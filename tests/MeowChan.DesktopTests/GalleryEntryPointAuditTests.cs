@@ -7,10 +7,13 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Platform;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using SkiaSharp;
@@ -120,6 +123,30 @@ public sealed class GalleryEntryPointAuditTests
         Assert.Equal(MediaMenuReasons.TagsUnknown, Assert.Single(said));
     });
 
+    [Fact]
+    public void TheFolderPickedForVideoFramesSurvivesSavingAnOpenSettingsDraft() => DownloadWindowFixture.Run(async fixture =>
+    {
+        using TempDirectory destination = new();
+        BooruResultActionsTests.Click(fixture.Find<Button>("SettingsNavigationButton"));
+        SettingsEditor editor = fixture.Window.SettingsEditor;
+        Assert.Empty(editor.GalleryFrameDirectory);
+        bool newShortcutHelp = !editor.ShowShortcutHelp;
+        editor.ShowShortcutHelp = newShortcutHelp;
+        fixture.Window.GalleryFramePickerForTests = () => Task.FromResult<string?>(destination.Path);
+
+        Assert.Equal((destination.Path, false), await fixture.Window.ResolveGalleryFrameDirectoryAsync());
+        Assert.Equal(destination.Path, editor.GalleryFrameDirectory);
+        Assert.Equal(newShortcutHelp, editor.ShowShortcutHelp);
+
+        bool saved = false;
+        editor.Saved += (_, _) => saved = true;
+        BooruResultActionsTests.Click(editor.FindControl<Button>("SaveSettingsButton")!);
+        await BooruTestSupport.WaitAsync(() => saved && !editor.IsBusy, "settings saved");
+        Config persisted = Config.LoadConfig(fixture.Window.SessionHost.ProfileDirectory);
+        Assert.Equal(destination.Path, persisted.GalleryFrameDirectory);
+        Assert.Equal(newShortcutHelp, persisted.ShowShortcutHelp);
+    });
+
     [Theory]
     [InlineData(ShortcutPlatform.Windows, KeyModifiers.Control)]
     [InlineData(ShortcutPlatform.Linux, KeyModifiers.Control)]
@@ -151,6 +178,22 @@ public sealed class GalleryEntryPointAuditTests
         Assert.Equal(MediaMenuReasons.Unavailable, Assert.Single(said));
     });
 
+    [Fact]
+    public void TheGalleryMoreMenuExposesSidecarImportAndBlocksLooseMedia() => WithViewer(viewer =>
+    {
+        Set(viewer, "_entry", LooseImage());
+        int requests = 0;
+        viewer.ImportSidecarRequested += _ => requests++;
+        typeof(GalleryViewer).GetMethod("RefreshOverflowItems", Fields)!.Invoke(viewer, null);
+
+        Button row = Assert.Single(viewer.OverflowMenuContent.GetLogicalDescendants().OfType<Button>(),
+            button => AutomationProperties.GetAutomationId(button) == "media.sidecar.import");
+        Assert.False(string.IsNullOrWhiteSpace(GalleryViewer.LabelOf(row)));
+        Assert.False(row.IsEnabled);
+        row.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(0, requests);
+    });
+
     // Enabled row whose click returns early: "Save frame as image" while no video frame is ready.
     [Fact]
     public void TheSaveFrameRowIsEnabledOnlyWhileAFrameCanBeSaved() => WithViewer(viewer =>
@@ -160,6 +203,28 @@ public sealed class GalleryEntryPointAuditTests
         saveFrame.IsEnabled = true; // the state the row had for a video that was still loading or had failed
         typeof(GalleryViewer).GetMethod("RefreshOverflowItems", Fields)!.Invoke(viewer, null);
         Assert.False(saveFrame.IsEnabled);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheVideoPictureInsetKeepsThePlayerAtTheViewportEdges(bool forceSoftware) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        await using var player = new GalleryVideoPlayer(0, forceSoftwareVideo: forceSoftware, pictureInset: 16);
+        Assert.Equal(default(Thickness), player.Margin);
+        bool software = forceSoftware || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+        Assert.Equal(new Thickness(software ? 16 : 0), player.SurfaceControl.Margin);
+        if (!software)
+        {
+            player.SetExternalTransportHost(new Panel());
+            Size viewport = new(800, 600);
+            player.Measure(viewport);
+            player.Arrange(new Rect(viewport));
+            Assert.Equal(new Rect(viewport), player.SurfaceControl.Bounds);
+            Assert.True(GalleryEdgeHit.At(new Point(799, 300), player.SurfaceControl.Bounds.Size).Post);
+            Assert.True(GalleryEdgeHit.At(new Point(400, 599), player.SurfaceControl.Bounds.Size).Controls);
+        }
     });
 
     [Theory]
@@ -227,6 +292,32 @@ public sealed class GalleryEntryPointAuditTests
         }
     });
 
+    [Fact]
+    public void SavingAFrameNeverWritesAfterTheContentBoundaryWithdraws() => DownloadWindowFixture.Run(async fixture =>
+    {
+        using TempDirectory destination = new();
+        await using var video = new GalleryVideoPlayer();
+        await using var viewer = new GalleryViewer();
+        Set(viewer, "_video", video);
+        GalleryEntry entry = LooseVideo("video-a", destination.Path);
+        int request = viewer.MediaRequestGeneration + 1;
+        Set(viewer, "_entry", entry);
+        Set(viewer, "_request", request);
+        Set(viewer, "_videoReadyRequest", request);
+        typeof(GalleryViewer).GetMethod("RefreshFrameCommands", Fields)!.Invoke(viewer, null);
+        bool allowed = true;
+        viewer.CaptureVideoFrameForTests = (_, path) =>
+        {
+            // The boundary tightens while the frame is being encoded.
+            allowed = false;
+            return GalleryFramePng.WriteAsync(new(1, 1, [0, 0, 255, 255]), path);
+        };
+
+        Assert.Null(await viewer.SaveVideoFrameAsync(entry, request, destination.Path, () => allowed));
+        Assert.Empty(Directory.EnumerateFiles(destination.Path));
+        Set(viewer, "_video", null);
+    });
+
     private static GalleryEntry LooseVideo(string id, string directory)
     {
         string name = id + ".mp4";
@@ -236,29 +327,48 @@ public sealed class GalleryEntryPointAuditTests
         return new(new(new("fixture", "b", "42"), manifest.Directory, asset.AssetId), manifest, asset, null, null, false, true);
     }
 
-    // WRONG TARGET: the Menu key with the focus on a tool of the dock opened the media menu; the dock's own menu is the layout menu (GL3).
     [Fact]
-    public void TheMenuKeyOnADockToolOpensTheLayoutMenuAndStaysTheMediaMenuElsewhere() => WithViewer(viewer =>
+    public void TheMenuKeyOnADockToolOpensTheLayoutMenuAndStaysTheMediaMenuElsewhere() => BooruComponentDispatcher.Run(async () =>
     {
-        Assert.True(viewer.IsLayoutMenuKeySource(Get<Button>(viewer, "_fit")));
-        Assert.True(viewer.IsLayoutMenuKeySource(viewer.OverflowButton));
-        Assert.False(viewer.IsLayoutMenuKeySource(viewer));            // the picture: the media menu
-        Assert.False(viewer.IsLayoutMenuKeySource(viewer.Filmstrip));  // a thumbnail: the shown medium's media menu
-        Assert.False(viewer.IsLayoutMenuKeySource(null));
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        await using GalleryViewer viewer = new();
+        viewer.ApplyWorkView(WorkView.Advanced);
+        viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false));
+        Window host = new() { Content = viewer, Width = 1440, Height = 900 };
+        try
+        {
+            host.Show();
+            host.PlatformImpl!.Activated?.Invoke();
+            Set(viewer, "_entry", LooseImage());
+            ContextGestures.Settle(host);
 
-        // Sweep S2 F4: a control with a menu of its own gets the key before the layout and the media menu. The slideshow toggle is a dock tool
-        // (IsLayoutMenuKeySource) but its own flyout comes first; chips and the speed button own a ContextMenu; the gallery's tools do not.
-        ToggleButton toggle = Get<ToggleButton>(viewer, "_slideshowToggle");
-        Assert.Same(toggle, viewer.ContextKeyOwner(toggle)); // its own flyout wins whether or not the windowless viewer counts it as a dock tool
-        Button chip = new() { Name = "GalleryTagPanelAssignedChip", ContextMenu = new ContextMenu() };
-        Assert.Same(chip, viewer.ContextKeyOwner(chip));
-        Button speed = new() { Name = "GalleryVideoSpeed", ContextMenu = new ContextMenu() };
-        Assert.Same(speed, viewer.ContextKeyOwner(speed));
-        Assert.Null(viewer.ContextKeyOwner(Get<Button>(viewer, "_fit")));
-        Assert.Null(viewer.ContextKeyOwner(viewer.OverflowButton));
-        Assert.Null(viewer.ContextKeyOwner(viewer));
-        Assert.Null(viewer.ContextKeyOwner(viewer.Filmstrip));
-        Assert.Null(viewer.ContextKeyOwner(null));
+            // The seeded entry exercises the media menu without decoding an image.
+            // Fit remains disabled until an image has actually been decoded.
+            Button tool = viewer.ModeViewButton;
+            var toolbar = Assert.Single(tool.GetVisualAncestors().OfType<GalleryToolbarPanel>());
+            ContextMenu customization = Assert.IsType<ContextMenu>(toolbar.ContextMenu);
+            foreach (Control anchor in new[] { tool, viewer.OverflowButton })
+            {
+                Assert.True(anchor.IsEffectivelyEnabled && anchor.IsEffectivelyVisible && anchor.Bounds.Width > 0);
+                Assert.True(viewer.IsLayoutMenuKeySource(anchor));
+                ContextGestures.MenuKey(anchor);
+                ViewFlyout view = viewer.GalleryView;
+                PopupContentAssertions.Rendered(view.Flyout.Popup, "Gallery View");
+                Assert.False(customization.IsOpen);
+                Assert.Null(viewer.MediaMenu);
+
+                Control row = Assert.IsAssignableFrom<Control>(view.EditorOf(GalleryLayoutMenu.FilmstripId));
+                ContextGestures.KeyStroke(row, Avalonia.Input.Key.Escape, PhysicalKey.Escape);
+                Assert.False(viewer.IsLayoutMenuOpen);
+            }
+
+            Assert.False(viewer.IsLayoutMenuKeySource(viewer.Filmstrip));
+            ContextGestures.MenuKey(viewer);
+            PopupContentAssertions.Rendered(Assert.IsType<ContextMenu>(viewer.MediaMenu), "Gallery media context menu");
+            Assert.False(viewer.IsLayoutMenuOpen);
+            Assert.False(customization.IsOpen);
+        }
+        finally { host.Close(); }
     });
 
     // WRONG TARGET (sweep S2 F4): the Menu key and Shift+F10 on a tag chip, the slideshow toggle or the speed button opened the gallery's media or
@@ -286,7 +396,7 @@ public sealed class GalleryEntryPointAuditTests
                     Assert.True(press.Handled);
                     Assert.Equal(1, requests);
                     Assert.Null(viewer.MediaMenu);
-                    Assert.Null(viewer.LayoutContextMenu);
+                    Assert.False(viewer.IsLayoutMenuOpen);
 
                     KeyEventArgs release = new() { RoutedEvent = InputElement.KeyUpEvent, Key = key, KeyModifiers = modifiers, Source = owner };
                     keyUp.Invoke(viewer, [owner, release]);
@@ -333,7 +443,7 @@ public sealed class GalleryEntryPointAuditTests
         Assert.Contains("_slideshowToggle.ContextRequested +=", Source("Desktop/GalleryViewer.SlideshowMenu.cs"));
         string viewer = Source("Desktop/GalleryViewer.cs");
         int own = viewer.IndexOf("ContextKeyOwner(e.Source)", StringComparison.Ordinal);
-        int layout = viewer.IndexOf("IsLayoutMenuKeySource(e.Source) && ShowLayoutContextMenu()", StringComparison.Ordinal);
+        int layout = viewer.IndexOf("&& SetLayoutMenuOpen(true, e.Source as Control)", StringComparison.Ordinal);
         Assert.True(own > 0 && layout > own);
         Assert.Contains("AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true)", viewer);
         Assert.Contains("_nativeVideoOverlay.AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true)", viewer);

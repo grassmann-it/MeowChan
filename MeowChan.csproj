@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <StartupObject>MeowChan.ProcessEntry</StartupObject>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
@@ -10,7 +11,7 @@
     <RepositoryUrl>https://github.com/grassmann-it/MeowChan</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <!-- The pinned Avalonia 12.1.4 native state callback distinguishes fullscreen feedback from explicit restore requests. -->
+    <!-- The native Avalonia state callback distinguishes fullscreen feedback from explicit restore requests. -->
     <AvaloniaAccessUnstablePrivateApis>true</AvaloniaAccessUnstablePrivateApis>
     <PublishTrimmed>false</PublishTrimmed>
     <!-- Desktop archives contain runtime files and notices; API docs/symbols stay in developer builds. -->
@@ -28,18 +29,26 @@
     <VlcMacEnabled Condition="'$(RuntimeIdentifier)' == 'osx-x64' Or '$(RuntimeIdentifier)' == 'osx-arm64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX')))">true</VlcMacEnabled>
     <VlcMacEnabled Condition="'$(VlcMacEnabled)' == ''">false</VlcMacEnabled>
     <!-- Runtime and self-contained/single-file options are selected when publishing. -->
+    <!-- P53-RAM: runtimeconfig.template.json sets System.GC.ConserveMemory=5 for a desktop workload whose
+         large live objects (thread snapshots, media index) otherwise linger between checks. Workstation GC stays
+         selected deliberately; DATAS (System.GC.DynamicAdaptationMode=1) only adapts Server GC heaps and would
+         multiply the per-core heap baseline of this many-thread desktop process instead of lowering it. -->
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Semi.Avalonia" Version="12.1.0.1" />
-    <PackageReference Include="Semi.Avalonia.DataGrid" Version="12.1.0.1" />
-    <PackageReference Include="Irihi.Ursa" Version="2.2.0" />
-    <PackageReference Include="Irihi.Ursa.Themes.Semi" Version="2.2.0" />
-    <PackageReference Include="Avalonia" Version="12.1.4" />
+    <PackageReference Include="Semi.Avalonia" Version="$(SemiAvaloniaVersion)" />
+    <PackageReference Include="Semi.Avalonia.ColorPicker" Version="$(SemiAvaloniaVersion)" />
+    <PackageReference Include="Semi.Avalonia.DataGrid" Version="$(SemiAvaloniaVersion)" />
+    <PackageReference Include="Irihi.Ursa" Version="$(UrsaVersion)" />
+    <PackageReference Include="Irihi.Ursa.Themes.Semi" Version="$(UrsaVersion)" />
+    <PackageReference Include="Avalonia" Version="$(MeowChanAvaloniaVersion)" />
+    <PackageReference Include="Xaml.Behaviors.Interactions.DragAndDrop" Version="12.2.0" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
-    <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="$(MeowChanAvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Labs.Notifications" Version="$(AvaloniaLabsNotificationsVersion)" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="$(AvaloniaDataGridVersion)" />
+    <PackageReference Include="Avalonia.Desktop" Version="$(MeowChanAvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="$(MeowChanAvaloniaVersion)" />
     <PackageReference Include="LibVLCSharp.Avalonia" Version="3.10.2" />
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24"
                       Condition="'$(RuntimeIdentifier)' == 'win-x64' Or $([System.String]::Copy('$(RuntimeIdentifiers)').Contains('win-x64')) Or ('$(RuntimeIdentifier)' == '' And '$(RuntimeIdentifiers)' == '')" />
@@ -51,16 +60,19 @@
     <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
 
     <!-- Embedded data stays available through the assembly in normal, published and single-file builds. -->
-    <!-- Every bundled language pack: the file name is the language code (es, fr, ru, zh-Hans, pt-BR, cs, ja, ...);
-         Texts.BundledPackCodes discovers them from this resource name, so a new pack needs no entry here. -->
-    <EmbeddedResource Include="Desktop/Localization/Packs/*.json" LogicalName="MeowChan.Desktop.Localization.Packs.%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="Desktop/Distribution/SpdxLicenseIds.txt" LogicalName="MeowChan.Marketplace.SpdxLicenseIds.txt" />
+    <EmbeddedResource Include="CHANGELOG.md" LogicalName="MeowChan.CHANGELOG.md" />
+    <!-- Fixed presets and versioned UIX-10 token defaults are pure data and are also read before Avalonia has loaded the application styles. -->
+    <EmbeddedResource Include="Desktop/WorkspaceStyles.axaml" LogicalName="MeowChan.WorkspaceStyles.axaml" />
+    <EmbeddedResource Include="Desktop/Theming/DesignTokens.axaml" LogicalName="MeowChan.DesignTokens.axaml" />
     <!-- Keep production XAML explicit so every build always emits the
          precompiled loaders used by AvaloniaXamlLoader.Load. Samples and
          archived build trees are intentionally not part of the app. -->
     <AvaloniaXaml Remove="**/*.axaml" />
     <AvaloniaXaml Include="App.axaml;Desktop/**/*.axaml" SubType="Designer" />
-    <AvaloniaResource Include="Assets/**" />
+    <AvaloniaResource Include="Assets/**" Exclude="Assets/branding/*-source.png;Assets/screenshots/**" />
     <None Update="Assets/meowchan.png" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Assets/meowchan-dark.png" CopyToPublishDirectory="PreserveNewest" />
     <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="docs/native-video-licenses.txt;docs/native-video-linux-sources.md;docs/native-video-sources.md;docs/native-video-source-manifest.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="docs/native-video-macos-sources.md;docs/native-video-macos-source-manifest.json;docs/native-video-macos-COPYING" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -68,12 +80,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="scripts/**/*.cs" />
+    <Compile Remove="scripts/**/*.cs;build/BundledLanguagePacks/**/*.cs" />
     <!-- Apphost acceptance shares private MainWindow partial state. Never ship it or its fixtures. -->
     <Compile Remove="Desktop/Apphost*.cs;Desktop/Shell/MainWindow.Apphost*Smoke.cs;Program.Development.cs"
              Condition="'$(Configuration)' != 'Debug'" />
     <Compile Include="tests/Shared/Apphost/*.cs" Condition="'$(Configuration)' == 'Debug'" />
     <Compile Include="Shared/UiResponsivenessProbe.cs" Link="Diagnostics/UiResponsivenessProbe.cs" />
+    <Compile Include="MeowChan.PluginWorker/WorkerEntry.cs;MeowChan.PluginWorker/WorkerServer.cs;MeowChan.PluginWorker/WorkspaceQuota.cs"
+             Link="PluginWorker/%(Filename)%(Extension)" />
     <ProjectReference Include="libmeowchan/libmeowchan.csproj" />
     <ProjectReference Include="MeowChan.PluginHost/MeowChan.PluginHost.csproj" />
   </ItemGroup>
@@ -92,5 +106,7 @@
       </Content>
     </ItemGroup>
   </Target>
+  <Import Project="build/BundledLanguagePacks.targets" />
   <Import Project="packaging/PluginDelivery.targets" />
+  <Import Project="build/MeowChan.BuildOrigin.targets" />
 </Project>

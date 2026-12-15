@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
+using System.Threading.Tasks;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.Gallery;
 
@@ -18,11 +21,13 @@ namespace MeowChan.Gallery;
 /// </summary>
 internal sealed class MediaAudioMap
 {
-    private readonly Dictionary<string, MediaAudio> _entries;
+    // Structurally shared: a new answer (or a dropped one) touches a path of the tree, never copies all entries. The scanner
+    // publishes the growing map every few hundred milliseconds, so a full copy per tick was quadratic over a large library.
+    private readonly ImmutableDictionary<string, MediaAudio> _entries;
 
-    private MediaAudioMap(Dictionary<string, MediaAudio> entries) => _entries = entries;
+    private MediaAudioMap(ImmutableDictionary<string, MediaAudio> entries) => _entries = entries;
 
-    internal static MediaAudioMap Empty { get; } = new(new Dictionary<string, MediaAudio>(StringComparer.Ordinal));
+    internal static MediaAudioMap Empty { get; } = new(ImmutableDictionary.Create<string, MediaAudio>(StringComparer.Ordinal));
 
     internal int Count => _entries.Count;
     internal IEnumerable<KeyValuePair<string, MediaAudio>> Entries => _entries;
@@ -39,19 +44,30 @@ internal sealed class MediaAudioMap
 
     internal bool WasProbed(string? key) => key != null && _entries.ContainsKey(key);
 
+    /// <summary>
+    /// This map with <paramref name="results"/> added or replaced. Shares every untouched entry with this map, so publishing a
+    /// small delta of a large map costs the delta, not the map. Returns this instance when nothing changes.
+    /// </summary>
     internal MediaAudioMap With(IEnumerable<KeyValuePair<string, MediaAudio>> results)
     {
         ArgumentNullException.ThrowIfNull(results);
-        Dictionary<string, MediaAudio> next = new(_entries, StringComparer.Ordinal);
+        ImmutableDictionary<string, MediaAudio>.Builder next = _entries.ToBuilder();
         foreach ((string sha, MediaAudio state) in results) next[sha] = state;
-        return new MediaAudioMap(next);
+        ImmutableDictionary<string, MediaAudio> built = next.ToImmutable();
+        return ReferenceEquals(built, _entries) ? this : new MediaAudioMap(built);
     }
 
-    /// <summary>Only the entries whose key is in <paramref name="keep"/>; drops results of media that left the index.</summary>
+    /// <summary>
+    /// Only the entries whose key is in <paramref name="keep"/>; drops results of media that left the index. Returns this
+    /// instance when every entry stays, so a scan over an unchanged library publishes nothing new.
+    /// </summary>
     internal MediaAudioMap Retain(IReadOnlySet<string> keep)
     {
         ArgumentNullException.ThrowIfNull(keep);
-        return new MediaAudioMap(_entries.Where(pair => keep.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
+        ImmutableDictionary<string, MediaAudio>.Builder? next = null;
+        foreach (string key in _entries.Keys)
+            if (!keep.Contains(key)) (next ??= _entries.ToBuilder()).Remove(key);
+        return next == null ? this : new MediaAudioMap(next.ToImmutable());
     }
 }
 
@@ -86,7 +102,6 @@ internal static class MediaAudioCache
     internal const int DefaultEntryLimit = 400_000;
     internal const int MinimumEntryLimit = 50_000;
     private const int CurrentVersion = 1;
-    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly JsonSerializerOptions Options = new()
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
@@ -98,15 +113,19 @@ internal static class MediaAudioCache
     private sealed record EntryDto(string Sha, long Len, int P, string R);
 
     /// <summary>Null when there is no usable cache. Never throws for file content problems.</summary>
-    internal static MediaAudioMap? Load(string path)
+    internal static MediaAudioMap? Load(string path) => LoadAsync(path, CancellationToken.None).GetAwaiter().GetResult();
+
+    internal static async Task<MediaAudioMap?> LoadAsync(string path, CancellationToken token)
     {
         try
         {
             using FileStream stream = RegularProfileFile.OpenRead(path);
             if (stream.Length > MaximumBytes) return null;
-            byte[] bytes = new byte[checked((int)stream.Length)];
-            stream.ReadExactly(bytes);
-            Document? document = JsonSerializer.Deserialize<Document>(StrictUtf8.GetString(bytes), Options);
+            using BudgetedMediaReadStream? budgeted = BudgetedMediaReadStream.ForVerification(stream, token);
+            using GalleryDiskReadStream? metered = budgeted == null ? new(stream, leaveOpen: true) : null;
+            // Read straight from the stream: the serializer buffers and validates UTF-8 itself, so the file is never held as bytes and text.
+            Document? document = await JsonSerializer.DeserializeAsync<Document>((Stream?)budgeted ?? metered!, Options, token)
+                .ConfigureAwait(false);
             if (document is not { Version: CurrentVersion } || document.Entries == null || document.Entries.Count > EntryCeiling) return null;
             HashSet<string> seen = new(StringComparer.Ordinal);
             List<KeyValuePair<string, MediaAudio>> current = new();
@@ -125,26 +144,34 @@ internal static class MediaAudioCache
 
     /// <summary>
     /// Atomic replace. A map above <paramref name="limits"/> (default: the default limits) is written with the first entries in
-    /// key order that fit, never above the technical ceilings; the rest is probed again when needed. Returns false when nothing
-    /// was written (not even an empty document fits); IO failures throw for the caller to ignore.
+    /// key order that fit, never above the technical ceilings; the rest is probed again when needed. The optional
+    /// <paramref name="publish"/> invokes the replacement synchronously if still authorized, or returns false without
+    /// replacing. Returns false when nothing was published; IO failures throw for the caller to ignore.
     /// </summary>
-    internal static bool Save(string path, MediaAudioMap map, MediaAudioCacheLimits? limits = null, CancellationToken token = default)
+    internal static bool Save(string path, MediaAudioMap map, MediaAudioCacheLimits? limits = null, CancellationToken token = default,
+        Func<Action, bool>? publish = null)
     {
         ArgumentNullException.ThrowIfNull(map);
+        token.ThrowIfCancellationRequested();
         MediaAudioCacheLimits effective = limits ?? MediaAudioCacheLimits.Default;
         long maximumBytes = Math.Min(Math.Max(0, effective.Bytes), MaximumBytes);
         int keep = Math.Min(Math.Max(0, effective.Entries), EntryCeiling);
-        List<EntryDto> all = map.Entries.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => new EntryDto(pair.Key[..64], long.Parse(pair.Key[65..], System.Globalization.CultureInfo.InvariantCulture), MediaAudioProbe.Version, Name(pair.Value))).ToList();
-        keep = Math.Min(keep, all.Count);
-        string json = Serialize(all, keep);
-        long size = StrictUtf8.GetByteCount(json);
-        while (size > maximumBytes && keep > 0)
+        // Only the keys are sorted; the document is never built as one string or byte array (that was two copies of a file of up
+        // to the byte limit). Each entry's size is known exactly from its fields, so the longest prefix that fits is chosen first
+        // and then streamed as UTF-8 into the temporary file.
+        string[] keys = new string[map.Count];
+        int count = 0;
+        foreach (KeyValuePair<string, MediaAudio> pair in map.Entries)
+            if (IsCacheableKey(pair.Key)) keys[count++] = pair.Key;
+        Array.Sort(keys, 0, count, StringComparer.Ordinal);
+        keep = Math.Min(keep, count);
+        long size = EnvelopeBytes;
+        int fit = 0;
+        for (; fit < keep; fit++)
         {
-            // Entries are about the same size: scale the count, always at least one entry less.
-            keep = Math.Min(keep - 1, (int)(keep * (double)maximumBytes / size));
-            json = Serialize(all, keep);
-            size = StrictUtf8.GetByteCount(json);
+            long next = size + EntryBytes(keys[fit], map.Get(keys[fit])) + (fit > 0 ? 1 : 0);
+            if (next > maximumBytes) break;
+            size = next;
         }
         if (size > maximumBytes) return false;
         // A cache needs neither a backup nor a preserved copy of the previous version: plain atomic replace.
@@ -153,13 +180,40 @@ internal static class MediaAudioCache
         string temporary = Path.Combine(directory, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
-            using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, StreamBufferBytes))
             {
-                stream.Write(StrictUtf8.GetBytes(json));
+                using (Utf8JsonWriter writer = new(stream))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("Version", CurrentVersion);
+                    writer.WriteStartArray("Entries");
+                    for (int i = 0; i < fit; i++)
+                    {
+                        if ((i & 1023) == 1023) token.ThrowIfCancellationRequested();
+                        string key = keys[i];
+                        writer.WriteStartObject();
+                        writer.WriteString("Sha", key.AsSpan(0, 64));
+                        writer.WriteNumber("Len", long.Parse(key.AsSpan(65), System.Globalization.NumberStyles.None,
+                            System.Globalization.CultureInfo.InvariantCulture));
+                        writer.WriteNumber("P", MediaAudioProbe.Version);
+                        writer.WriteString("R", Name(map.Get(key)));
+                        writer.WriteEndObject();
+                        if (writer.BytesPending >= StreamBufferBytes) writer.Flush();
+                    }
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                }
+                // The size was settled before writing; a mismatch would be a format drift, and the file is not published.
+                if (stream.Length != size) throw new IOException("The audio cache size does not match its prediction.");
                 stream.Flush(flushToDisk: true);
             }
-            token.ThrowIfCancellationRequested();
-            File.Move(temporary, path, overwrite: true);
+            void Replace()
+            {
+                token.ThrowIfCancellationRequested();
+                File.Move(temporary, path, overwrite: true);
+            }
+            if (publish != null) return publish(Replace);
+            Replace();
         }
         finally
         {
@@ -170,8 +224,17 @@ internal static class MediaAudioCache
         return true;
     }
 
-    private static string Serialize(List<EntryDto> all, int count) =>
-        JsonSerializer.Serialize(new Document(CurrentVersion, count == all.Count ? all : all.GetRange(0, count)), Options);
+    /// <summary>Write buffer of the cache file: large enough that writing a big cache takes few system calls.</summary>
+    internal const int StreamBufferBytes = 64 * 1024;
+
+    // {"Version":1,"Entries":[ ... ]}
+    internal static long EnvelopeBytes => "{\"Version\":,\"Entries\":[]}".Length + Digits(CurrentVersion);
+
+    // {"Sha":"<64 hex>","Len":<n>,"P":<n>,"R":"<name>"}: all ASCII, nothing the writer escapes.
+    internal static long EntryBytes(string key, MediaAudio state) =>
+        "{\"Sha\":\"\",\"Len\":,\"P\":,\"R\":\"\"}".Length + 64 + (key.Length - 65) + Digits(MediaAudioProbe.Version) + Name(state).Length;
+
+    private static int Digits(long value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture).Length;
 
     private static string Name(MediaAudio state) => state switch { MediaAudio.HasSound => "sound", MediaAudio.Silent => "silent", _ => "unknown" };
 
@@ -182,4 +245,20 @@ internal static class MediaAudioCache
     }
 
     private static bool Sha256(string? value) => value is { Length: 64 } && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    private static bool IsCacheableKey(string key)
+    {
+        if (key.Length <= 65 || key[64] != ':') return false;
+        ReadOnlySpan<char> sha = key.AsSpan(0, 64);
+        for (int i = 0; i < sha.Length; i++)
+        {
+            char c = sha[i];
+            if (c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f'))) return false;
+        }
+        ReadOnlySpan<char> lengthText = key.AsSpan(65);
+        if (!long.TryParse(lengthText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long length))
+            return false;
+        // Canonical decimal form (no leading zeros) matches Utf8JsonWriter output and EntryBytes's size prediction.
+        return lengthText.Length == Digits(length);
+    }
 }

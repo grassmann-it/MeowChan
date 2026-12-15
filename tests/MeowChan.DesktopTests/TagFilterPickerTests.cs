@@ -6,6 +6,7 @@ using MeowChan.Tags;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 
 namespace MeowChan.DesktopTests;
 
@@ -172,6 +173,20 @@ public sealed class TagFilterPickerTests : IDisposable
     }
 
     [Fact]
+    public void PerformerAliasShowsEachIdentityWithItsDisplayLabel()
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        FilterTermChoice[] choices =
+        [
+            new(MediaFilterField.Person, "Alex (A)", MediaFilterTerm.Person(first), SearchNames: ["Shared Alias", "Alex"]),
+            new(MediaFilterField.Person, "Alex (B)", MediaFilterTerm.Person(second), SearchNames: ["Shared Alias", "Alex"])
+        ];
+
+        Assert.Equal(choices, FilterTermPicker.Match(choices, "shared alias"));
+        Assert.Equal("Alex (B)", Assert.Single(FilterTermPicker.Match(choices, "Alex (B)")).Label);
+    }
+
+    [Fact]
     public void TheListShowsAHeadingPerGroupInTheFixedGroupOrder()
     {
         PrivateTagDefinition red = Tag("red");
@@ -205,7 +220,8 @@ public sealed class TagFilterPickerTests : IDisposable
         (FilterTermPicker picker, List<MediaFilterTerm> picked) = FullPicker(wip);
         Assert.True(picker.IsEnabled);
         Assert.Equal(Texts.T("media.filter.add"), AutomationProperties.GetName(picker));
-        Assert.Contains("chip-available", picker.Classes); // "+ Filter" is an offered chip
+        Assert.Contains("subtle", picker.Classes);
+        Assert.DoesNotContain("chip", picker.Classes);
         Assert.Equal("FilterTermPickerSearch", picker.Search.Name);
         Type(picker, "vid");
         Type(picker, "/g/", KeyModifiers.Shift);
@@ -217,7 +233,9 @@ public sealed class TagFilterPickerTests : IDisposable
         Assert.Empty(picker.ShownChoices);
         Type(picker, "fav", KeyModifiers.Shift);
         Assert.Equal(3, picked.Count);
-        TextBlock error = (TextBlock)((StackPanel)((Border)((Flyout)picker.Flyout!).Content!).Child!).Children.Single(child => child.Name == "FilterTermPickerError");
+        Control content = Assert.IsAssignableFrom<Control>(Assert.IsType<Flyout>(picker.Flyout).Content);
+        TextBlock error = Assert.Single(content.GetLogicalDescendants().OfType<TextBlock>(),
+            text => text.Name == "FilterTermPickerError");
         Assert.True(error.IsVisible);
         Assert.Equal(Texts.T("media.filter.add.cannotExclude", "Favorites only"), error.Text);
     }

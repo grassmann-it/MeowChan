@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -22,7 +23,7 @@ internal sealed class ContextMenuBuilder
     private readonly List<List<ContextMenuEntry>> _sections = [[]];
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
     private readonly List<Control> _appended = [];
-    private Dictionary<string, Action<MenuItem>>? _submenuConfigurations;
+    private Dictionary<string, Action<MenuItem>>? _rowConfigurations;
     private string? _name;
 
     /// <summary>The accessible name of the menu (what a screen reader announces when it opens).</summary>
@@ -61,11 +62,11 @@ internal sealed class ContextMenuBuilder
     /// </summary>
     internal ContextMenuBuilder Item(string id, string label, Action invoke, bool available = true, string? reason = null,
         Func<bool>? availableWhen = null, Func<string?>? reasonWhen = null, Func<string>? labelWhen = null, string? icon = null, bool dangerous = false,
-        string? tooltip = null)
+        string? tooltip = null, string? shortcutCommandId = null, string? gestureText = null)
     {
         ArgumentNullException.ThrowIfNull(invoke);
         return Add(new(ContextMenuEntryKind.Command, id, label, null, null, false, available, reason, invoke, true,
-            availableWhen, reasonWhen, labelWhen, Icon: icon, Dangerous: dangerous, Tooltip: tooltip));
+            availableWhen, reasonWhen, labelWhen, Icon: icon, Dangerous: dangerous, Tooltip: tooltip, ShortcutCommandId: shortcutCommandId, GestureText: gestureText));
     }
 
     /// <summary>
@@ -73,30 +74,32 @@ internal sealed class ContextMenuBuilder
     /// <paramref name="available"/> = false stays visible with its state, disabled, and says <paramref name="reason"/> as its tooltip and help text.
     /// </summary>
     internal ContextMenuBuilder Radio(string group, string id, string label, bool isChecked, Action invoke, bool available = true,
-        string? reason = null, string? icon = null)
+        string? reason = null, string? icon = null, string? shortcutCommandId = null, bool showChoiceIcon = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(group);
         ArgumentNullException.ThrowIfNull(invoke);
         if (isChecked && _sections.SelectMany(section => section).Any(entry => entry.Kind == ContextMenuEntryKind.Radio && entry.Group == group && entry.Checked))
             throw new ArgumentException("Only one entry of the group \"" + group + "\" can be checked.", nameof(isChecked));
-        return Add(new(ContextMenuEntryKind.Radio, id, label, null, group, isChecked, available, reason, invoke, true, Icon: icon));
+        return Add(new(ContextMenuEntryKind.Radio, id, label, null, group, isChecked, available, reason, invoke, true,
+            Icon: icon, ShortcutCommandId: shortcutCommandId, ShowChoiceIcon: showChoiceIcon));
     }
 
     /// <summary>A switch; a switch that is not <paramref name="available"/> stays visible with its state, disabled, and says <paramref name="reason"/>.</summary>
     internal ContextMenuBuilder Check(string id, string label, bool isChecked, Action invoke, bool available = true,
-        string? reason = null, string? icon = null)
+        string? reason = null, string? icon = null, string? shortcutCommandId = null, bool showChoiceIcon = false)
     {
         ArgumentNullException.ThrowIfNull(invoke);
-        return Add(new(ContextMenuEntryKind.Check, id, label, null, null, isChecked, available, reason, invoke, true, Icon: icon));
+        return Add(new(ContextMenuEntryKind.Check, id, label, null, null, isChecked, available, reason, invoke, true, Icon: icon, ShortcutCommandId: shortcutCommandId, ShowChoiceIcon: showChoiceIcon));
     }
 
     /// <summary>A switch presented with its catalog command's icon, label and shortcut.</summary>
-    internal ContextMenuBuilder Check(string commandId, bool isChecked, Action invoke, bool available = true, string? reason = null)
+    internal ContextMenuBuilder Check(string commandId, bool isChecked, Action invoke, bool available = true,
+        string? reason = null, string? keyContext = null)
     {
         ArgumentNullException.ThrowIfNull(invoke);
         string Label() => CommandCatalog.Label(commandId);
         return Add(new(ContextMenuEntryKind.Check, commandId, Label(), commandId, null, isChecked, available, reason, invoke,
-            LabelFactory: Label));
+            LabelFactory: Label, KeyContext: keyContext));
     }
 
     /// <summary>A submenu whose children are composed with the same section and availability rules.</summary>
@@ -107,9 +110,35 @@ internal sealed class ContextMenuBuilder
         ArgumentNullException.ThrowIfNull(children);
         Add(new(ContextMenuEntryKind.Submenu, id, label, null, null, false, available, reason, null,
             Children: children.Sections, Icon: icon, Tooltip: tooltip));
-        if (configure != null) (_submenuConfigurations ??= new(StringComparer.Ordinal)).Add(id, configure);
+        if (configure != null) ConfigureRow(id, configure);
         return this;
     }
+
+    /// <summary>A frozen list of choices. Short lists name each choice in place.</summary>
+    internal ContextMenuBuilder Choices(string id, string label, ContextMenuModel choices, string icon,
+        bool available = true, string? reason = null, bool heading = false)
+    {
+        ContextMenuEntry[] entries = choices.Entries.ToArray();
+        if (entries.Length == 0) return this;
+        if (entries.Length >= 3 && !heading) return Submenu(id, label, choices, available, reason, icon);
+        if (entries.Length >= 3) GroupHeading(id, label);
+        foreach (ContextMenuEntry choice in entries)
+        {
+            string Label() => entries.Length >= 3 ? choice.LabelFactory?.Invoke() ?? choice.Label
+                : Texts.T("menu.inlineChoice", label, choice.LabelFactory?.Invoke() ?? choice.Label);
+            Add(choice with
+            {
+                Label = Label(), LabelFactory = Label, Available = available && choice.Available,
+                Availability = () => available && (choice.Availability?.Invoke() ?? choice.Available),
+                Reason = available ? choice.Reason : reason,
+                ReasonFactory = available ? choice.ReasonFactory : null
+            });
+        }
+        return this;
+    }
+
+    internal void ConfigureRow(string id, Action<MenuItem> configure) =>
+        (_rowConfigurations ??= new(StringComparer.Ordinal)).Add(id, configure);
 
     /// <summary>A disabled explanatory sentence.</summary>
     internal ContextMenuBuilder Note(string text) =>
@@ -117,6 +146,15 @@ internal sealed class ContextMenuBuilder
 
     internal ContextMenuBuilder GroupHeading(string id, string text) =>
         Add(new(ContextMenuEntryKind.GroupHeading, id, text, null, null, false, false, null, null, false));
+
+    internal void Include(ContextMenuModel model)
+    {
+        for (int i = 0; i < model.Sections.Count; i++)
+        {
+            if (i > 0) Section();
+            foreach (ContextMenuEntry entry in model.Sections[i]) Add(entry);
+        }
+    }
 
     private ContextMenuBuilder Add(ContextMenuEntry entry)
     {
@@ -148,6 +186,7 @@ internal sealed class ContextMenuBuilder
         if (items.Count == 0) return null;
         ContextMenu menu = new() { ItemsSource = items };
         if (!string.IsNullOrEmpty(_name)) AutomationProperties.SetName(menu, _name);
+        MediaSourceMenu.ResolveOnOpen(menu);
         return menu;
     }
 
@@ -178,14 +217,22 @@ internal sealed class ContextMenuBuilder
         if (menu.ItemCount > 0) menu.Items.Clear();
     }
 
-    internal IReadOnlyList<Control> ComposeItems()
+    internal IReadOnlyList<Control> ComposeItems() => ComposeItems(ToModel());
+
+    internal IReadOnlyList<Control> ComposeItems(ContextMenuModel model)
     {
-        List<Control> items = [.. BuildItems(ToModel())];
-        if (_submenuConfigurations != null)
+        List<Control> items = [.. BuildItems(model)];
+        if (_rowConfigurations != null)
             foreach (MenuItem item in items.OfType<MenuItem>())
-                if (item.Tag is string id && _submenuConfigurations.TryGetValue(id, out Action<MenuItem>? configure)) configure(item);
+                ConfigureTree(item);
         items.AddRange(_appended);
         return items;
+    }
+
+    private void ConfigureTree(MenuItem row)
+    {
+        if (row.Tag is string id && _rowConfigurations!.TryGetValue(id, out Action<MenuItem>? configure)) configure(row);
+        foreach (MenuItem child in row.Items.OfType<MenuItem>()) ConfigureTree(child);
     }
 
     /// <summary>Creates the persistent empty popup used by controls whose entries are frozen at opening time.</summary>
@@ -226,14 +273,14 @@ internal sealed class ContextMenuBuilder
         }
         if (entry.Kind == ContextMenuEntryKind.GroupHeading)
         {
-            MenuItem heading = new() { Tag = entry.Id, Header = entry.Label, IsEnabled = false, Classes = { "menu-group-label" } };
+            MenuItem heading = new() { Tag = entry.Id, Header = CommandBindings.LiteralMenuHeader(entry.Label), IsEnabled = false, Classes = { "menu-group-label" } };
             AutomationProperties.SetName(heading, entry.Label);
             AutomationProperties.SetAutomationId(heading, entry.Id);
             return heading;
         }
         if (entry.Kind == ContextMenuEntryKind.Submenu)
         {
-            MenuItem submenu = new() { Header = entry.Label, IsEnabled = entry.Available, ItemsSource = Items(entry.Children ?? Array.Empty<IReadOnlyList<ContextMenuEntry>>()) };
+            MenuItem submenu = new() { Header = CommandBindings.LiteralMenuHeader(entry.Label), IsEnabled = entry.Available, ItemsSource = Items(entry.Children ?? Array.Empty<IReadOnlyList<ContextMenuEntry>>()) };
             AutomationProperties.SetName(submenu, entry.Label);
             AutomationProperties.SetAutomationId(submenu, entry.Id);
             if (!entry.Available && entry.Reason is { } unavailable)
@@ -249,6 +296,7 @@ internal sealed class ContextMenuBuilder
                 AutomationProperties.SetHelpText(submenu, entry.Tooltip);
             }
             submenu.Tag = entry.Id;
+            MenuLayout.SetIsSubmenuManaged(submenu, true);
             return submenu;
         }
         Action invoke = entry.Invoke ?? (() => { });
@@ -260,7 +308,7 @@ internal sealed class ContextMenuBuilder
             item = CommandBindings.CreateMenuItem(commandId, invoke, Available, Reason, Label, entry.ShowShortcut, entry.KeyContext);
         else
         {
-            item = new MenuItem { Header = Label(), Command = new DelegateCommand(invoke, Available), IsEnabled = Available() };
+            item = new MenuItem { Header = CommandBindings.LiteralMenuHeader(Label()), Command = new DelegateCommand(invoke, Available), IsEnabled = Available() };
             if (entry.Icon != null) item.Icon = CommandBindings.IconFromKey(entry.Icon, deferMask: true);
             AutomationProperties.SetName(item, Label());
             if (!Available() && Reason() != null)
@@ -277,7 +325,19 @@ internal sealed class ContextMenuBuilder
         }
         item.Tag = entry.Id;
         AutomationProperties.SetAutomationId(item, entry.Id);
+        if (entry.ShortcutCommandId is { } shortcutId)
+        {
+            string? shortcut = CommandCatalog.ShortcutDisplay(shortcutId);
+            MenuShortcutText.SetText(item, shortcut);
+            AutomationProperties.SetAcceleratorKey(item, shortcut ?? string.Empty);
+        }
+        if (entry.GestureText is { } gesture)
+        {
+            MenuShortcutText.SetText(item, gesture);
+            AutomationProperties.SetHelpText(item, gesture);
+        }
         if (entry.Dangerous) item.Classes.Add("danger");
+        if (entry.ShowChoiceIcon) item.Classes.Add("menu-choice-icon");
         if (entry.Kind == ContextMenuEntryKind.Radio)
         {
             item.ToggleType = MenuItemToggleType.Radio;
@@ -286,6 +346,7 @@ internal sealed class ContextMenuBuilder
         }
         else if (entry.Kind == ContextMenuEntryKind.Check)
         {
+            if (entry.CommandId != null) item.Classes.Add("menu-choice-icon");
             item.ToggleType = MenuItemToggleType.CheckBox;
             item.IsChecked = entry.Checked;
         }

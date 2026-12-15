@@ -167,7 +167,8 @@ public sealed class WindowChromeCoverageTests
         Assert.Contains("SetLabel(_maximize, WindowChromePolicy.MaximizeLabel(window.WindowState));", bar);
         Assert.Contains("SetLabel(_close, \"action.close\");", bar);
         Assert.Contains("_minimize.IsVisible = WindowChromePolicy.ShowsMinimize(_kind);", bar);
-        Assert.Contains("_maximize.IsVisible = WindowChromePolicy.ShowsMaximize(window.CanResize);", bar);
+        Assert.Contains("_maximize.IsVisible = !OmitMaximizeButton && WindowChromePolicy.ShowsMaximize(window.CanResize)", bar);
+        Assert.Contains("_kind != WindowChromeKind.Dialog || window.CanMaximize || window.WindowState == WindowState.Maximized", bar);
         Assert.Contains("IsVisible = WindowChrome.ShowsCaption(WindowChrome.Mode);", bar);
         Assert.Contains("IsVisible = WindowChrome.ShowsOwnCaptionButtons(WindowChrome.Mode) };", bar);
         Assert.Contains("16 + WindowChrome.LeadingInset(WindowChrome.Mode)", bar);
@@ -178,12 +179,18 @@ public sealed class WindowChromeCoverageTests
     public void FrameAppliesThePolicyAndCollapsesInTheSystemFallback()
     {
         string chrome = File.ReadAllText(Source("Desktop/WindowChrome.cs"));
-        Assert.Contains("if (OperatingSystem.IsWindows())\n            Win32Properties.SetWindowCornerPreference(window, CornerPreference(windows: true));", chrome.Replace("\r\n", "\n"));
+        Assert.Contains("if (OperatingSystem.IsWindows())\n            Win32Properties.SetWindowCornerPreference(window, CornerPreference(PlatformManners.For(PlatformDesktop.Windows).WindowCorners));", chrome.Replace("\r\n", "\n"));
+        Assert.Equal(Avalonia.Controls.Win32Properties.WindowCornerPreference.DoNotRound,
+            WindowChrome.CornerPreference(PlatformManners.For(PlatformDesktop.Windows).WindowCorners));
+        Assert.Equal(Avalonia.Controls.Win32Properties.WindowCornerPreference.Default,
+            WindowChrome.CornerPreference(PlatformManners.For(PlatformDesktop.MacOS).WindowCorners));
+        Assert.Equal(Avalonia.Controls.Win32Properties.WindowCornerPreference.Default,
+            WindowChrome.CornerPreference(PlatformManners.For(PlatformDesktop.LinuxOther).WindowCorners));
         Assert.Contains("window.WindowDecorations = WindowDecorations.BorderOnly;", chrome);
         Assert.Equal(2, Regex.Matches(chrome, @"window\.WindowDecorations = WindowDecorations\.Full;").Count);
         Assert.Contains("new RowDefinitions(\"Auto,*\")", chrome);
         Assert.Contains("root[!Panel.BackgroundProperty] = new DynamicResourceExtension(\"Workspace.Background\");", chrome);
-        Assert.Equal(48, WindowChrome.TitleBarHeight);
+        Assert.Equal(40, WindowChrome.TitleBarHeight);
         string main = File.ReadAllText(Source("Desktop/Shell/MainWindow.Chrome.cs"));
         Assert.Contains("WindowChrome.Apply(this);", main);
         Assert.Contains("WindowCaptionButtons.IsVisible = WindowChrome.ShowsOwnCaptionButtons(WindowChrome.Mode);", main);
@@ -220,18 +227,18 @@ public sealed class WindowChromeCoverageTests
     // The small modal prompts take the Dialog caption (no minimize) from the dialog factory (modals plan MD1/MD3).
     [Theory]
     [InlineData("Desktop/Views/Admission/ExperimentalActivationDialog.axaml.cs", @"DialogWindow\.Wrap\(this, modal: true\)")]
-    [InlineData("Desktop/Shell/MainWindow.ArchiveDeletion.cs", @"DialogWindow\.Frame\(dialog, [^;]*modal: true\)")]
+    [InlineData("Desktop/Controls/DialogPrompt.cs", @"DialogWindow\.Frame\(window, [^;]*modal: true\)")]
     public void SmallModalPromptsUseTheDialogVariant(string path, string factoryCall) =>
         Assert.Matches(factoryCall, File.ReadAllText(Source(path)));
 
     // Windows on the dialog factory (modals plan MD1) state modal or modeless; a modal one gets the Dialog caption there.
     [Theory]
-    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs", true)]
+    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs", false)]
     [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs", true)]
     [InlineData("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs", true)]
     [InlineData("Desktop/Views/Admission/BoardAdmissionWindow.cs", true)]
     [InlineData("Desktop/Views/Admission/ExperimentalActivationDialog.axaml.cs", true)]
-    [InlineData("Desktop/Shell/MainWindow.ArchiveDeletion.cs", true)]
+    [InlineData("Desktop/Controls/DialogPrompt.cs", true)]
     [InlineData("Desktop/Views/Archive/ArchivePage.Favorites.cs", true)]
     [InlineData("Desktop/Views/Plugins/PluginsPage.Migration.cs", true)]
     [InlineData("Desktop/Views/Booru/BooruWorkbenchWindow.cs", false)]
@@ -277,8 +284,11 @@ public sealed class WindowChromeCoverageTests
     {
         string source = File.ReadAllText(Source("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs"));
         Assert.Contains("DialogWindow.Wrap(this, modal: false);", source);
-        Assert.Contains("DialogWindow.Frame(confirm, ", source);
-        Assert.Contains("DialogWindow.Create(Title ?? string.Empty, DialogSize.S, modal: true", source);
+        Assert.Contains("DialogPrompt.ConfirmAsync(", source);
+        Assert.Contains("this, Title ?? string.Empty, explanation, action, Texts.T(\"bookmarks.keepEditing\"), danger: true", source);
+        string prompt = File.ReadAllText(Source("Desktop/Controls/DialogPrompt.cs"));
+        Assert.Contains("DialogWindow.Create(title, DialogSize.S, modal: true", prompt);
+        Assert.Contains("DialogWindow.Frame(window, DialogFrame.Build(header: null, content, DialogFooter.Build(accept, others, order: order)), modal: true);", prompt);
     }
 
     [Theory]

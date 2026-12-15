@@ -30,10 +30,22 @@ public sealed record PluginActivationSnapshot(string PluginId, bool Enabled, lon
     PluginReleaseSnapshot? LastGood, PluginReleaseSnapshot? Pinned,
     IReadOnlyList<PluginCandidateSnapshot> Candidates, string? Problem)
 {
+    // Read projection of the store's verified repair binding. SelectedCandidateId remains the durable anchor.
+    [JsonIgnore]
+    internal string? RepairTargetCandidateId { get; init; }
+    internal string? StartupCandidateId => RepairTargetCandidateId ?? SelectedCandidateId;
+    internal bool UsesCandidateFile(string id) => id == StartupCandidateId || id == Active?.CandidateId ||
+        id == Pending?.CandidateId || id == Pinned?.CandidateId;
+
     /// <summary>Set only for the exact active build that was automatically accepted via the
     /// supported SDK 1.0.0 to 1.1.0 transition. It is not an executable or permission grant.
     /// </summary>
     public PluginSdkTransitionSnapshot? AutomaticSdkTransition { get; init; }
+
+    // Not an activation grant. The desktop must use a separate, default-off site choice
+    // instead of applying new-profile defaults or reusing an old unscoped site preference.
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? BundledSourceOptIn { get; init; }
 
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal PluginCandidateSnapshot? ExplicitlySelectedBuild { get; init; }

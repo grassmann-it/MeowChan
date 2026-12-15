@@ -26,18 +26,29 @@ internal static class SettingsRowMenu
 
     /// <param name="label">The row's label (the menu's accessible name).</param>
     /// <param name="id">The setting's id, null when the row has none (then "Copy setting id" is unavailable).</param>
-    internal static ContextMenuBuilder Compose(string label, string? id, ResetState state, Action reset, Action copyId)
+    internal static ContextMenuBuilder Compose(string label, string? id, ResetState state, Action reset, Action copyId) =>
+        Compose(label, id, state, reset, copyId, canReset: true);
+
+    /// <param name="label">The row's label (the menu's accessible name).</param>
+    /// <param name="id">The setting's id, null when the row has none (then "Copy setting id" is unavailable).</param>
+    /// <param name="canReset">False when the editor is busy or unavailable so draft edits are paused.</param>
+    internal static ContextMenuBuilder Compose(string label, string? id, ResetState state, Action reset, Action copyId, bool canReset)
     {
         ArgumentNullException.ThrowIfNull(reset);
         ArgumentNullException.ThrowIfNull(copyId);
+        bool resetAvailable = canReset && state == ResetState.Resettable;
         string? reason = state switch
         {
             ResetState.NoDefault => Texts.T("ctxmenu.setting.noDefault"),
             ResetState.AtDefault => Texts.T("ctxmenu.setting.atDefault"),
-            _ => null
+            _ => canReset ? null : Texts.T("feedback.working")
         };
-        return new ContextMenuBuilder().Named(Texts.T("ctxmenu.name.setting") + ": " + label)
-            .Command(Reset, reset, state == ResetState.Resettable, reason)
-            .Section().Command(CopyId, copyId, id != null, id != null ? null : Texts.T("menu.unavailable.target"));
+        string menuName = string.IsNullOrWhiteSpace(label)
+            ? Texts.T("ctxmenu.name.setting")
+            : Texts.T("ctxmenu.name.setting") + ": " + label.Trim();
+        bool hasId = !string.IsNullOrWhiteSpace(id);
+        return new ContextMenuBuilder().Named(menuName)
+            .Command(Reset, reset, resetAvailable, reason)
+            .Section().Command(CopyId, copyId, hasId, hasId ? null : Texts.T("menu.unavailable.target"));
     }
 }

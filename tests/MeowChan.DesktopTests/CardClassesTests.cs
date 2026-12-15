@@ -18,9 +18,10 @@ public sealed class CardClassesTests
     public void TheFlushSectionIsTheSectionSurfaceWithInsetZeroAndTheControlRadius()
     {
         XElement root = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
-        XElement shared = Assert.Single(root.Elements(A + "Style"), style => ((string?)style.Attribute("Selector"))!.StartsWith("Border.workspace-section,"));
+        XElement shared = Assert.Single(root.Elements(A + "Style"), style => ((string?)style.Attribute("Selector"))!.StartsWith("Border.workspace-section,")
+            && style.Elements(A + "Setter").Any(setter => (string?)setter.Attribute("Property") == "Background"));
         Assert.Contains("Border.workspace-section-flush", (string)shared.Attribute("Selector")!);
-        Assert.Equal("{StaticResource Workspace.Radius.Control}", Value(shared, "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", Value(shared, "CornerRadius"));
         Assert.Equal("{DynamicResource Workspace.Panel}", Value(shared, "Background"));
         XElement flush = Assert.Single(root.Elements(A + "Style"), style => (string?)style.Attribute("Selector") == "Border.workspace-section-flush");
         Assert.Equal("0", Value(flush, "Padding"));
@@ -59,11 +60,16 @@ public sealed class CardClassesTests
     }
 
     [Fact]
-    public void TheSectionRadiusIsTheControlRadiusAndTheTokenCommentSaysSo()
+    public void TheShapeTokensKeepControlsCardsAndOverlaysSquareAndPreservePills()
     {
-        string styles = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
-        Assert.Contains("Control 5 (buttons, inputs, sections, cards, tiles), Group 8 (overlays, dialog body)", styles);
-        Assert.DoesNotContain("Group 8 (sections", styles);
+        XElement tokens = XDocument.Load(Root("Desktop/Theming/DesignTokens.axaml")).Root!;
+        XName key = XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml");
+        Dictionary<string, string> radii = tokens.Elements(A + "CornerRadius")
+            .ToDictionary(token => (string)token.Attribute(key)!, token => token.Value);
+        Assert.Equal("0", radii["Workspace.Shape.Radius.Control"]);
+        Assert.Equal("0", radii["Workspace.Shape.Radius.Card"]);
+        Assert.Equal("0", radii["Workspace.Shape.Radius.Overlay"]);
+        Assert.Equal("9999", radii["Workspace.Shape.Radius.Pill"]);
     }
 
     private static string? Value(XElement style, string property) =>

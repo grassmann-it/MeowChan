@@ -4,6 +4,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.PluginHost.Configuration;
 using MeowChan.PluginHost.Activation;
+using MeowChan.PluginSdk;
 
 namespace MeowChan.DesktopTests;
 
@@ -15,6 +16,8 @@ public sealed class Release102UpgradeFactAttribute : FactAttribute
 [Collection("Delivered plugin hosts")]
 public sealed class Release102UpgradeTests
 {
+    private const string EndchanPluginId = "meowchan.source.endchan";
+
     [Release102UpgradeFact]
     public async Task OldReleaseExplicitNewBundledSelectionPreservesHistoryAcrossTwoOfflineRestarts()
     {
@@ -33,18 +36,16 @@ public sealed class Release102UpgradeTests
         byte[] immutableBackup;
         byte[] immutableDigest;
         byte[] firstPreSelection;
+        using var originalEnvelope = JsonDocument.Parse(originalV1);
+        var originalProfile = SdkJson.Deserialize<PluginProfileSnapshot>(
+            originalEnvelope.RootElement.GetProperty("payload").GetBytesFromBase64());
         await using (var host = new DesktopSessionHost(profile, pluginTransportFactory: () => new HttpClient(new Offline())))
         {
             await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(90));
             Assert.Equal(DesktopSessionState.Ready, host.State);
             var store = Assert.IsType<PluginProfileStore>(host.Plugins!.ProfileStore);
             baseline = await store.ReadAsync();
-            using (var originalEnvelope = JsonDocument.Parse(originalV1))
-            {
-                var originalProfile = MeowChan.PluginSdk.SdkJson.Deserialize<PluginProfileSnapshot>(
-                    originalEnvelope.RootElement.GetProperty("payload").GetBytesFromBase64());
-                AssertPreserved(originalProfile, baseline);
-            }
+            AssertPreserved(originalProfile, baseline);
             foreach (JsonElement entry in old.GetProperty("plugins").EnumerateArray().Where(entry => !ChanSourceFamilies.Replaced.ContainsKey(entry.GetProperty("PluginId").GetString()!)))
             {
                 var now = Assert.Single(baseline.Plugins, p => p.PluginId == entry.GetProperty("PluginId").GetString());
@@ -78,6 +79,8 @@ public sealed class Release102UpgradeTests
             Assert.Equal(beforePreview, await File.ReadAllBytesAsync(statePath));
             Assert.Equal(preview.Rows.ToArray(), (await store.PreviewBundledReselectionsAsync()).Rows.ToArray());
             Assert.NotEmpty(preview.Rows);
+            var endchan = Assert.Single(preview.Rows, row => row.PluginId == EndchanPluginId);
+            Assert.True(endchan.CanConfirm, $"The historical Endchan split was blocked: {endchan.BlockedReason}.");
             blocked = preview.Rows.Where(r => !r.CanConfirm).ToArray();
             Assert.NotEmpty(blocked); // The genuine fixture deliberately pins 4chan and grants dimensions rights.
             Assert.Contains(blocked, r => r.PluginId == "meowchan.official.4chan");
@@ -106,8 +109,32 @@ public sealed class Release102UpgradeTests
                 Assert.Equal(retained.ExecutionRevision, offered.OldExecutionRevision);
                 Assert.Equal(now.Candidates.SingleOrDefault(c => c.CandidateId == offered.OldCandidateId)?.CandidatePath,
                     offered.OldPath);
-                Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(retained.Configuration, MeowChan.PluginSdk.SdkJson.CreateOptions()),
-                    JsonDocument.Parse(offered.ConfigurationJson!).RootElement));
+                PluginConfiguration expectedConfiguration = retained.Configuration;
+                if (offered.PluginId == EndchanPluginId)
+                {
+                    // Both historical fixtures have only Endchan. The reviewed split adds one empty Magrathea snapshot.
+                    var originalEndchan = Assert.Single(originalProfile.Plugins, p => p.PluginId == EndchanPluginId);
+                    var originalRelease = originalEndchan.Pending ?? originalEndchan.LastGood ?? originalEndchan.Active;
+                    Assert.NotNull(originalRelease);
+                    Assert.Equal(originalRelease.ExecutionRevision, retained.ExecutionRevision);
+                    var options = SdkJson.CreateOptions();
+                    Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(originalRelease.Configuration, options),
+                        JsonSerializer.SerializeToElement(retained.Configuration, options)),
+                        "Endchan configuration changed before explicit confirmation.");
+                    Assert.Equal("endchan", Assert.Single(retained.Description.Sources).SourceId);
+                    Assert.Equal(BundledCandidateMigration.Slot("MeowChan.Plugin.Endchan.plugin.json"), offered.SlotId);
+                    Assert.NotNull(target.Description);
+                    Assert.Equal(new[] { "endchan", "magrathea" }, target.Description.Sources.Select(source => source.SourceId).Order(StringComparer.Ordinal));
+                    var magrathea = Assert.Single(target.Description.Sources, source => source.SourceId == "magrathea");
+                    Assert.Equal("1", magrathea.Settings.Version);
+                    Assert.Empty(magrathea.Settings.Fields);
+                    var sourceSettings = new Dictionary<string, SettingsSnapshot>(retained.Configuration.SourceSettings, StringComparer.Ordinal);
+                    sourceSettings.Add("magrathea", new SettingsSnapshot("1", []));
+                    expectedConfiguration = retained.Configuration with { SourceSettings = sourceSettings };
+                }
+                using var offeredConfiguration = JsonDocument.Parse(offered.ConfigurationJson!);
+                Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(expectedConfiguration, SdkJson.CreateOptions()),
+                    offeredConfiguration.RootElement), $"Unexpected configuration change for {offered.PluginId}.");
                 // Each confirmation consumes a revision; obtain a fresh frozen row, never reuse stale approval.
                 var fresh = await store.PreviewBundledReselectionsAsync();
                 var row = Assert.Single(fresh.Rows, r => r.PluginId == offered.PluginId);
@@ -124,7 +151,7 @@ public sealed class Release102UpgradeTests
                 Assert.Equal(row.NewCandidateId, pending.Pending?.CandidateId);
                 Assert.Equal(row.NewExecutionRevision, pending.Pending?.ExecutionRevision);
                 Assert.Equal(row.ConfigurationJson, JsonSerializer.Serialize(pending.Pending!.Configuration,
-                    MeowChan.PluginSdk.SdkJson.CreateOptions()));
+                    SdkJson.CreateOptions()));
                 // A separate exact pre-selection backup is required, not a refreshed v1 backup.
                 Assert.Equal(firstPreSelection, await File.ReadAllBytesAsync(store.PreReselectionBackupPath));
                 Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(firstPreSelection)),
@@ -161,8 +188,10 @@ public sealed class Release102UpgradeTests
                 Assert.NotNull(now.Active);
                 Assert.Equal(row.NewCandidateId, now.Active.CandidateId);
                 Assert.Equal(row.NewExecutionRevision, now.Active.ExecutionRevision);
-                Assert.True(JsonElement.DeepEquals(JsonDocument.Parse(row.ConfigurationJson!).RootElement,
-                    JsonSerializer.SerializeToElement(now.Active.Configuration, MeowChan.PluginSdk.SdkJson.CreateOptions())));
+                using var offeredConfiguration = JsonDocument.Parse(row.ConfigurationJson!);
+                Assert.True(JsonElement.DeepEquals(offeredConfiguration.RootElement,
+                    JsonSerializer.SerializeToElement(now.Active.Configuration, SdkJson.CreateOptions())),
+                    $"Configuration changed for {id} on offline restart {restart + 1}.");
             }
             foreach (var row in blocked)
             {
@@ -202,7 +231,10 @@ public sealed class Release102UpgradeTests
                 Assert.DoesNotContain(proof.GetProperty("candidateId").GetString(), oldIds);
         if (currentPayload.RootElement.TryGetProperty("bindings", out var bindings))
             foreach (var binding in bindings.EnumerateArray())
+            {
+                Assert.DoesNotContain(binding.GetProperty("selectedCandidateId").GetString(), oldIds);
                 Assert.DoesNotContain(binding.GetProperty("targetCandidateId").GetString(), oldIds);
+            }
     }
 
     private static void AssertPreserved(PluginProfileSnapshot before, PluginProfileSnapshot after)

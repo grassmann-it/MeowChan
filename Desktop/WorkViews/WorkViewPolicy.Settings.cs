@@ -23,18 +23,22 @@ public static partial class WorkViewPolicy
         SettingsGroup("interface-more", Direct),
         // Downloads: check interval and parallel safety limit; folder, bandwidth and parallel downloads stay direct.
         SettingsGroup("downloads-more", Direct),
-        // Whole categories behind their heading: reading and media, behaviour (with the statistics block), storage limits
+        // Whole categories behind their heading: reading and media, behaviour (with statistics), storage limits
         // (except the disk reserve) and the shortcut table (the single-key switch stays direct).
         SettingsGroup("reading-media", Direct),
         SettingsGroup("behavior", Direct),
         SettingsGroup("limits", Collapsed),
         SettingsGroup("shortcuts", Collapsed),
+        SettingsGroup("system-notifications", Collapsed),
         // Safety and state (R5): never in a group, never reduced.
         Same("settings.safety.reserve", WorkViewPage.Settings, WorkViewKind.Element, Required, safety: true),
         Same("settings.footer.actions", WorkViewPage.Settings, WorkViewKind.Element, Required, safety: true),
         Same("settings.error.banner", WorkViewPage.Settings, WorkViewKind.Element, Required, safety: true),
-        // The search (AP12) is reachable in every view and always covers every group.
+        Same("settings.error.go-to-field", WorkViewPage.Settings, WorkViewKind.Element, Required, safety: true),
+        // The search (AP12) and page menu stay reachable in every view; group resets live in each section's menu.
         Same("settings.search", WorkViewPage.Settings, WorkViewKind.Element, Required),
+        Same("settings.more", WorkViewPage.Settings, WorkViewKind.Action, Required, "settings.more"),
+        Same("settings.reset.group", WorkViewPage.Settings, WorkViewKind.Derived, Overflow),
     ];
 
     private static WorkViewEntry SettingsGroup(string name, Presence simple) =>

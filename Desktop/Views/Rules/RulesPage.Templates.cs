@@ -77,8 +77,9 @@ public partial class RulesPage
     }
     internal bool CanExecuteTemplateCommand(string id) => IsEditable && _wizard.IsOpen && _wizard.HasScope && !_templateLoading && !_templateApplyBusy && !IsRuleConfirmationOpen && (id switch
     {
-        "rules.template-create" => _templates != null && _templateEditor == null,
-        "rules.template-edit" or "rules.template-delete" or "rules.template-preview" => _templates != null && _selectedTemplate != null && _templateEditor == null,
+        "rules.template-create" => CanPersistRules && _templates != null && _templateEditor == null,
+        "rules.template-edit" or "rules.template-delete" => CanPersistRules && _templates != null && _selectedTemplate != null && _templateEditor == null,
+        "rules.template-preview" => _templates != null && _selectedTemplate != null && _templateEditor == null,
         "rules.template-apply" => PreviewIsCurrent(),
         "rules.template-undo-apply" => _draft.TemplateUndo != null && !_draft.Stale && _templateEditor == null,
         _ => false
@@ -183,7 +184,9 @@ public partial class RulesPage
                 _templatePreviewHost = new StackPanel { Spacing = 8 }; panel.Children.Add(_templatePreviewHost);
                 _templateEditorHost = new StackPanel { Spacing = 8 }; panel.Children.Add(_templateEditorHost);
             }
-            _templateHintView!.Text = Texts.T("templates.hint");
+            _templateHintView!.Text = !CanPersistRules && IsEditable
+                ? RulesPluginsEarlyCatalog.T("rules.early.templatesReadOnly")
+                : Texts.T("templates.hint");
             _templateReloadButton!.Content = Texts.T("templates.reload");
             _templateReloadButton.IsEnabled = !_templateLoading && IsEditable && _loadTemplates != null;
             _templateCatalogErrorView!.Text = _templateError == null ? string.Empty
@@ -391,9 +394,11 @@ public partial class RulesPage
                 if (loaded.Catalog.Revision != preview.CatalogRevision)
                 { _templates = loaded.Catalog; _templateWarning = loaded.Warning; CacheTemplateCompatibility(); _templatePreview = null; _templateError = LocalizedTemplateError("templates.previewStale"); return; }
             }
-            if (_pluginServices != null)
+            if (_pluginServices != null && _pluginsReady)
             {
-                var profile = await _pluginServices.ProfileStore.ReadAsync(_filterLifetime.Token);
+                var profile = _pluginServices.ProfileStore is MeowChan.Desktop.PluginSession.FencedPluginProfileStore { CachedSnapshot: { } cached }
+                    ? cached
+                    : await _pluginServices.ProfileStore.ReadAsync(_filterLifetime.Token);
                 if (_ended) return;
                 if (profile.Revision != preview.PluginRevision)
                 { _pluginProfile = profile; CacheTemplateCompatibility(); _templatePreview = null; _templateError = LocalizedTemplateError("templates.previewStale"); return; }
@@ -420,19 +425,20 @@ public partial class RulesPage
     }
     private void RequestDeleteTemplate()
     {
+        if (!CanPersistRules) return;
         RuleTemplate? template = SelectedTemplate(); if (template == null || _templates == null || _templateDeleteConfirmation == null) return;
         string revision = _templates.Revision;
         long decisionGeneration = _ruleDecisionGeneration; RuleDraft target = _draft;
         _templateDeleteConfirmation.OpenAsync(template.Name, async () =>
         {
-            if (!IsEditable || _templates?.Revision != revision || SelectedTemplate()?.Id != template.Id) return;
+            if (!CanPersistRules || _templates?.Revision != revision || SelectedTemplate()?.Id != template.Id) return;
             await PublishTemplatesAsync(_templates.Templates.Where(t => t.Id != template.Id), revision);
-        }, Texts.T("templates.delete"), context: () => !_ended && IsEditable && IsEffectivelyVisible && decisionGeneration == _ruleDecisionGeneration && ReferenceEquals(target, _draft),
+        }, Texts.T("templates.delete"), context: () => !_ended && CanPersistRules && IsEffectivelyVisible && decisionGeneration == _ruleDecisionGeneration && ReferenceEquals(target, _draft),
             completedFocus: () => _templates?.Templates.Count > 0 ? _templateList : TemplateAction("create"));
     }
     private async Task<bool> PublishTemplatesAsync(IEnumerable<RuleTemplate> templates, string revision)
     {
-        if (_saveTemplates == null || !IsEditable) return false;
+        if (_saveTemplates == null || !CanPersistRules) return false;
         SetBusy(true);
         try { RuleTemplateSet saved = await _saveTemplates(templates.ToArray(), revision); if (_ended) return false; _templates = saved; _templateError = null; CacheTemplateCompatibility(); return true; }
         catch (Exception exception) { if (!_ended) _templateError = RawTemplateError(exception.Message); return false; }

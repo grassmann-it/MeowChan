@@ -43,20 +43,21 @@ public sealed class ReaderThreadFindUiTests
     }
 
     [Fact]
-    public void FindAndTagsAreToggleButtonsWithActiveStateAndAnEmbeddedClose()
+    public void FindAndTagsKeepTheirToggleIconsAndEachSurfaceOwnsItsCloseButton()
     {
         string xaml = Source("Desktop/Views/Archive/ArchivePage.axaml");
         Assert.Contains("<ToggleButton x:Name=\"ReaderFindOpen\"", xaml);
         Assert.Contains("<ToggleButton x:Name=\"ReaderTagsOpen\"", xaml);
-        Assert.DoesNotContain("ReaderToolsClose", xaml);
+        Assert.Contains("<controls:PanelCloseButton x:Name=\"ReaderFindClose\"", xaml);
+        Assert.Contains("<controls:PanelCloseButton x:Name=\"ReaderTagClose\"", xaml);
         string find = Source("Desktop/Views/Archive/ArchivePage.ThreadFind.cs");
         Assert.Contains("ReaderFindOpen.IsChecked = find;", find);
         Assert.Contains("ReaderTagsOpen.IsChecked = tags;", find);
         Assert.Contains("readerTool.stateOpen", find);
         Assert.Contains("OnThreadFindToggleClick", xaml);
         string page = Source("Desktop/Views/Archive/ArchivePage.axaml.cs");
-        Assert.Contains("ReaderFindOpen, CommandCatalog.Get(\"reader.find\").Icon, closeWhenChecked: true", page);
-        Assert.Contains("ReaderTagsOpen, CommandCatalog.Get(\"thread.tags\").Icon, closeWhenChecked: true", page);
+        Assert.Contains("ReaderFindOpen, CommandCatalog.Get(\"reader.find\").Icon);", page);
+        Assert.Contains("ReaderTagsOpen, CommandCatalog.Get(\"thread.tags\").Icon);", page);
         string empty = Source("Desktop/Views/Archive/ArchivePage.EmptyState.cs");
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(empty, "readerTool\\.closeHint").Count);
         // Export opens a card, not the shared row: it keeps its plain button.
@@ -93,8 +94,14 @@ public sealed class ReaderThreadFindUiTests
         string reader = Source("Desktop/Views/Archive/ArchivePage.Reader.cs");
         Assert.Contains("if (IsThreadFindSource(e.Source)) return;", reader);
         string find = Source("Desktop/Views/Archive/ArchivePage.ThreadFind.cs");
-        Assert.Contains("result.Texts[result.Hits[_threadFindCursor].TextIndex]", find);
-        Assert.Contains("ShowPost(hit.PostId)", find);
+        // The reader-find journey exercises Enter, Shift+Enter and explicit results-list selection against a real post.
+        Assert.Contains("OnThreadFindKeyDown, RoutingStrategies.Tunnel", find);
+        Assert.Contains("ActivateThreadFindHit(cursor);", find);
+        Assert.Contains("ActivateThreadFindHit(ReaderFindResults.SelectedIndex);", find);
+        Assert.Contains("result.Texts[result.Hits[cursor].TextIndex]", find);
+        Assert.Contains("if (_threadFindProjection!.IsConcealed(hit.PostId)) return;", find);
+        Assert.Contains("FocusPostAsync(hit.PostId, interactionRevision: null, restoreFocus: false", find);
+        Assert.Contains("stillRequested: () => _threadFindCursor == cursor && CanUseThreadFind(result)", find);
         Assert.Contains("ExpandPostForFind(hit.PostId)", find); // A folded post with a body hit opens (I6).
         Assert.Contains("request == _threadFindRequest", find);
         Assert.Contains("result.Matches(_thread.Summary.Id, _thread.Summary.Revision)", find);
@@ -119,7 +126,7 @@ public sealed class ReaderThreadFindUiTests
     {
         string find = Source("Desktop/Views/Archive/ArchivePage.ThreadFind.cs");
         Assert.Contains("case \"ReaderFindPrevious\": MoveThreadFind(false)", find);
-        // F17: Find and Tags are toggles in the toolbar (active state, x inside); Escape on either closes every open group.
+        // Escape on either toolbar toggle closes the open groups.
         Assert.Contains("CloseThreadTools()", find);
         Assert.DoesNotContain("ReaderToolsClose", find);
         Assert.Contains("case \"ReaderFindRetry\"", find);
@@ -210,7 +217,22 @@ public sealed class ReaderThreadFindUiTests
             @"ReaderTagsOpen\.AddHandler\(KeyDownEvent").Count);
         Assert.Contains("OnThreadFindKeyDown, RoutingStrategies.Tunnel)", find);
         Assert.DoesNotContain("KeyDown=\"OnThreadFindKeyDown\"", Source("Desktop/Views/Archive/ArchivePage.axaml"));
-        Assert.Contains("InitializeComponent(); InitializeThreadFind();", Source("Desktop/Views/Archive/ArchivePage.axaml.cs"));
+        string page = Source("Desktop/Views/Archive/ArchivePage.axaml.cs");
+        int ctorStart = page.IndexOf("public ArchivePage()", StringComparison.Ordinal);
+        Assert.True(ctorStart >= 0);
+        int ctorEnd = page.IndexOf("internal ArchivePage(", ctorStart, StringComparison.Ordinal);
+        Assert.True(ctorEnd > ctorStart);
+        string ctor = page[ctorStart..ctorEnd];
+        int xamlInit = ctor.IndexOf("InitializeComponent();", StringComparison.Ordinal);
+        int findInit = ctor.IndexOf("InitializeThreadFind();", StringComparison.Ordinal);
+        Assert.True(xamlInit >= 0, "ArchivePage() must initialize XAML before wiring thread find.");
+        Assert.True(findInit > xamlInit, "InitializeThreadFind() must run after InitializeComponent().");
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(ctor, @"\bInitializeComponent\(\);").Count);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(ctor, @"\bInitializeThreadFind\(\);").Count);
+        int xamlMeasure = ctor.IndexOf("PerformanceDiagnostics.Measure(\"archive.page.ctor.xaml\")", StringComparison.Ordinal);
+        int readerMeasure = ctor.IndexOf("PerformanceDiagnostics.Measure(\"archive.page.ctor.reader\")", StringComparison.Ordinal);
+        Assert.True(xamlMeasure >= 0 && xamlMeasure < xamlInit && xamlInit < readerMeasure && readerMeasure < findInit,
+            "XAML initialization must complete in its own phase before thread find initialization begins.");
         string handler = find[find.IndexOf("private void OnThreadFindKeyDown", StringComparison.Ordinal)..];
         Assert.Contains("e.Handled || _ended || ShortcutService.IsCapturing || IsReaderDialogOpen", handler);
         Assert.Contains("!IsThreadFindSource(e.Source)", handler);
@@ -229,7 +251,7 @@ public sealed class ReaderThreadFindUiTests
         Assert.True(dismissal > escape.IndexOf("DismissShellHelp()", StringComparison.Ordinal));
         Assert.True(dismissal > escape.IndexOf("_gallery.TryDismissOverlay()", StringComparison.Ordinal));
         Assert.True(dismissal < escape.IndexOf("LeaveFullscreen();", StringComparison.Ordinal));
-        Assert.True(dismissal < escape.IndexOf("CloseLargeReader();", StringComparison.Ordinal));
+        Assert.True(dismissal < escape.IndexOf("CloseLargeReaderFromEscape();", StringComparison.Ordinal));
         string reader = Source("Desktop/Views/Archive/ArchivePage.Reader.cs");
         int method = reader.IndexOf("internal bool TryDismissOverlay", StringComparison.Ordinal);
         string body = reader[method..reader.IndexOf("private void OnReaderFullscreenClick", method, StringComparison.Ordinal)];
@@ -330,7 +352,7 @@ public sealed class ReaderThreadFindUiTests
         Assert.True(validation > search.IndexOf("_threadFindCancellation?.Cancel();", StringComparison.Ordinal));
         Assert.True(validation > search.IndexOf("_threadFindResult = null;", StringComparison.Ordinal));
         Assert.True(validation > search.IndexOf("_threadFindCursor = -1;", StringComparison.Ordinal));
-        Assert.Contains("if (_ended || thread == null || _threadFindStatus != \"readerFind.searching\") return;", search);
+        Assert.Contains("if (_ended || thread == null || projection == null || _threadFindStatus != \"readerFind.searching\") return;", search);
         Assert.True(admission > validation);
         Assert.True(admission > search.IndexOf("LocalizeThreadFind();", validation, StringComparison.Ordinal));
         Assert.True(search.IndexOf("Task.Run", StringComparison.Ordinal) > admission);

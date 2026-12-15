@@ -78,15 +78,15 @@ public sealed class WorkStateLifecycleTests
             Intent = WorkIntent.Watching, IsThread = true
         });
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        }));
+        });
         ProbeThread firstThread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem firstItem = new(new Uri("https://stub.test/media.bin"), Path.Combine(directory.Path, "media.bin"),
             provider, firstThread, "media");
-        DownloadQueue firstQueue = new(1, 1L << 30);
+        await using DownloadQueue firstQueue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
         firstQueue.ConfigureWorkState(store);
@@ -106,7 +106,7 @@ public sealed class WorkStateLifecycleTests
 
         ProbeThread restoredThread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem restoredItem = new(firstItem.DownloadUri, firstItem.DestinationPath, provider, restoredThread, "media");
-        DownloadQueue restoredQueue = new(1, 1L << 30);
+        await using DownloadQueue restoredQueue = new(1, 1L << 30);
         restoredQueue.ConfigureWorkState(store);
         restoredQueue.BindWork(restoredThread, resource);
         try
@@ -131,7 +131,7 @@ public sealed class WorkStateLifecycleTests
         owner = store.CommitEnd(ThreadUrl, 1, ThreadSourceStateValue.NotFound, end)!;
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler(async (_, token) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create(async (_, token) =>
         {
             if (Interlocked.Increment(ref requests) == 1)
             {
@@ -139,9 +139,9 @@ public sealed class WorkStateLifecycleTests
                 await Task.Delay(Timeout.Infinite, token);
             }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
-        }));
+        });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store);
@@ -175,7 +175,7 @@ public sealed class WorkStateLifecycleTests
         using StubImageBoard provider = new();
         TerminalProbeThread? observed = null;
         provider.ThreadFactory = uri => observed = new TerminalProbeThread(provider.Board, uri);
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
             workStore: store);
         await registry.StartAsync(lease);
@@ -203,7 +203,7 @@ public sealed class WorkStateLifecycleTests
         TaskCompletionSource releaseOld = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource oldStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler(async (_, token) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create(async (_, token) =>
         {
             int ordinal = Interlocked.Increment(ref requests);
             if (ordinal == 1)
@@ -213,12 +213,12 @@ public sealed class WorkStateLifecycleTests
             }
             return new HttpResponseMessage(HttpStatusCode.OK)
             { Content = new ByteArrayContent(ordinal == 1 ? [1, 2, 3] : [1, 2, 3, 4]) };
-        }));
+        });
         ProbeThread firstThread = new(provider.Board, new Uri(ThreadUrl));
         string target = Path.Combine(directory.Path, "revision.bin");
         DownloadItem old = new(new Uri("https://stub.test/old.bin"), target, provider, firstThread, "media", expectedSize: 3);
         DownloadItem latest = new(new Uri("https://stub.test/new.bin"), target, provider, firstThread, "media", expectedSize: 4);
-        DownloadQueue firstQueue = new(1, 1L << 30);
+        await using DownloadQueue firstQueue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
         firstQueue.ConfigureWorkState(store);
@@ -240,7 +240,7 @@ public sealed class WorkStateLifecycleTests
         finally { releaseOld.TrySetResult(); await firstQueue.StopAllAsync(); }
 
         ProbeThread restoredThread = new(provider.Board, new Uri(ThreadUrl));
-        DownloadQueue restoredQueue = new(1, 1L << 30);
+        await using DownloadQueue restoredQueue = new(1, 1L << 30);
         restoredQueue.ConfigureWorkState(store);
         restoredQueue.BindWork(restoredThread, resource);
         try
@@ -282,15 +282,16 @@ public sealed class WorkStateLifecycleTests
             ThreadUrls = [url], DownloadDirectories = new() { [url] = directory.Path }
         });
         int endpoints = 0, mediaRequests = 0;
-        using HttpClient client = new(new DelegateHandler((request, _) =>
+        using DelegateHandler handler = new((request, _) =>
         {
             if (request.RequestUri!.AbsoluteUri.Contains("/thread/", StringComparison.Ordinal))
             { Interlocked.Increment(ref endpoints); return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)); }
             Interlocked.Increment(ref mediaRequests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]) });
-        }));
+        });
+        using HttpClient client = new(handler, disposeHandler: false);
         FourChanImageBoard provider = new(client);
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
             sessions, workStore: work);
         await registry.StartAsync(lease);
@@ -311,7 +312,8 @@ public sealed class WorkStateLifecycleTests
         int created = 0;
         provider.ThreadFactory = uri => { Interlocked.Increment(ref created); return new TerminalProbeThread(provider.Board, uri); };
         provider.Board.OnCheck = () => Task.FromResult<IEnumerable<IThread>>([provider.GetThread(new Uri(ThreadUrl))]);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, workStore: work);
         await registry.AddAsync("https://stub.test/g/catalog");
         await TestWait.UntilAsync(() => work.LoadResources().Any(item => item.Url == ThreadUrl && item.Intent == WorkIntent.Completed));
@@ -334,12 +336,13 @@ public sealed class WorkStateLifecycleTests
         SeedCompletedMissing(work, directory.Path);
         SessionStore sessions = new(directory.Path, lease);
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
-        }));
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        });
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
         await registry.StartAsync(lease);
         Assert.Equal(1, await registry.RetryCompletedMediaAsync(ThreadUrl));
@@ -353,7 +356,373 @@ public sealed class WorkStateLifecycleTests
     }
 
     [Fact]
-    public async Task PausedCompletedRepairResumesAfterRestartWithoutEndpoint()
+    public async Task CompletedRepairWithoutAnAcceptedAttemptDoesNotPersistRepairing()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        SeedCompletedMissing(work, directory.Path);
+        MediaWork alreadyAttempted = work.LoadMedia(ThreadUrl, 1).Single();
+        Assert.True(work.CommitMedia(alreadyAttempted with { ManualAttempt = true }));
+        SessionStore sessions = new(directory.Path, lease);
+        int requests = 0;
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
+        {
+            Interlocked.Increment(ref requests);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        CompletedRetryMonitor? monitor = null;
+        provider.ThreadFactory = uri => monitor = new CompletedRetryMonitor(provider.Board, uri);
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
+            directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
+        await registry.StartAsync(lease);
+
+        Assert.Equal(0, await registry.RetryCompletedMediaAsync(ThreadUrl));
+
+        Assert.Equal(WorkIntent.Completed, work.LoadResources().Single().Intent);
+        Assert.Equal(alreadyAttempted with { ManualAttempt = true }, work.LoadMedia(ThreadUrl, 1).Single());
+        Assert.True(monitor?.Drained);
+        Assert.Empty(registry.Threads);
+        Assert.Equal(0, Volatile.Read(ref requests));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShutdownRetriesFailedCompletedRepairMonitorStop(bool shutdownOverlapsFirstStop)
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        SeedCompletedMissing(work, directory.Path);
+        using StubImageBoard provider = new();
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource failFirstStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CompletedRetryMonitor monitor = new(provider.Board, new Uri(ThreadUrl))
+        {
+            BeforeStop = async attempt =>
+            {
+                if (attempt != 1) return;
+                stopping.SetResult();
+                await failFirstStop.Task.WaitAsync(TestWait.Timeout);
+                throw new IOException("First monitor stop failed.");
+            }
+        };
+        provider.ThreadFactory = _ => monitor;
+        await using DownloadQueue queue = new(1, 1L << 30);
+        // DisposeAsync also awaits StopAsync without a timeout. Don't hang the test runner on regression.
+        Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
+            new SessionStore(directory.Path, lease), workStore: work);
+        Task? shutdown = null;
+        try
+        {
+            await registry.StartAsync(lease);
+            Task<int> rejected = registry.RetryCompletedMediaAsync(ThreadUrl, "not-present");
+            await stopping.Task.WaitAsync(TestWait.Timeout);
+            if (shutdownOverlapsFirstStop) shutdown = registry.StopAsync();
+            Assert.Equal(1, monitor.StopAttempts);
+            Assert.False(monitor.Drained);
+            failFirstStop.SetResult();
+
+            var failure = await Assert.ThrowsAsync<IOException>(() => rejected.WaitAsync(TestWait.Timeout));
+            Assert.Equal("First monitor stop failed.", failure.Message);
+            Assert.Equal(WorkIntent.Completed, Assert.Single(work.LoadResources()).Intent);
+        }
+        finally
+        {
+            failFirstStop.TrySetResult();
+            await (shutdown ?? registry.StopAsync()).WaitAsync(TestWait.Timeout);
+            await registry.DisposeAsync();
+        }
+        Assert.Equal(2, monitor.StopAttempts);
+        Assert.True(monitor.Drained);
+        Assert.Empty(registry.Threads);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShutdownRetriesFailedAdmissionMonitorStop(bool shutdownOverlapsFirstStop)
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        using StubImageBoard provider = new();
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource failFirstStop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        InvalidOperationException startFailure = new("Monitor start failed.");
+        IOException stopFailure = new("First monitor stop failed.");
+        CompletedRetryMonitor monitor = new(provider.Board, new Uri(ThreadUrl))
+        {
+            StartFailure = startFailure,
+            BeforeStop = async attempt =>
+            {
+                if (attempt != 1) return;
+                stopping.SetResult();
+                await failFirstStop.Task.WaitAsync(TestWait.Timeout);
+                throw stopFailure;
+            }
+        };
+        provider.ThreadFactory = _ => monitor;
+        await using DownloadQueue queue = new(1, 1L << 30);
+        // DisposeAsync has no timeout and would hang the test runner on an epoch leak.
+        Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
+            new SessionStore(directory.Path, lease), workStore: work);
+        Task? shutdown = null;
+        try
+        {
+            await registry.StartAsync(lease);
+            Task<AdmissionResult> addition = registry.AddAsync(ThreadUrl);
+            await stopping.Task.WaitAsync(TestWait.Timeout);
+            Assert.Equal(1, monitor.StopAttempts);
+            Assert.False(monitor.Drained);
+            Assert.Empty(registry.Threads);
+            if (shutdownOverlapsFirstStop)
+            {
+                // A monitor callback may need this gate before StopMonitoringAsync can finish.
+                Assert.Equal(AdmissionStatus.Invalid, (await registry.AddAsync("not a URL").WaitAsync(TestWait.Timeout)).Status);
+                shutdown = registry.StopAsync();
+                Assert.False(shutdown.IsCompleted);
+            }
+            failFirstStop.SetResult();
+
+            var failure = await Assert.ThrowsAsync<AggregateException>(() => addition.WaitAsync(TestWait.Timeout));
+            Assert.Collection(failure.InnerExceptions,
+                error => Assert.Same(startFailure, error),
+                error => Assert.Same(stopFailure, error));
+            if (!shutdownOverlapsFirstStop)
+                Assert.Throws<InvalidOperationException>(() => monitor.RegisterRemovalSink(_ => { }));
+        }
+        finally
+        {
+            failFirstStop.TrySetResult();
+            await (shutdown ?? registry.StopAsync()).WaitAsync(TestWait.Timeout);
+            await registry.DisposeAsync();
+        }
+        Assert.Equal(2, monitor.StopAttempts);
+        Assert.True(monitor.Drained);
+        Assert.Empty(registry.Threads);
+        using IDisposable owner = monitor.RegisterRemovalSink(_ => { });
+    }
+
+    [Fact]
+    public async Task StorageConfirmationDoesNotPublishAgainstFailedWatchRetirement()
+    {
+        await ConfirmStorageDuringWatchSetupRollbackAsync(failStop: true, changeSelection: false);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StorageConfirmationWaitsForWatchRetirementAndRevalidatesSelection(bool changeSelection)
+    {
+        await ConfirmStorageDuringWatchSetupRollbackAsync(failStop: false, changeSelection: changeSelection);
+    }
+
+    private static async Task ConfirmStorageDuringWatchSetupRollbackAsync(bool failStop, bool changeSelection)
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        SeedCompletedMissing(work, directory.Path);
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(directory.Path));
+        MediaWork row = Assert.Single(work.LoadMedia(ThreadUrl, 1)) with { TargetVolume = null };
+        Assert.True(work.CommitMedia(row));
+        await using DownloadQueue queue = new(1, 1L << 30);
+        using StubImageBoard provider = new();
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource publishing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        InvalidOperationException startFailure = new("Monitor start failed.");
+        IOException stopFailure = new("First monitor stop failed.");
+        CompletedRetryMonitor retiring = new(provider.Board, new Uri(ThreadUrl))
+        {
+            StartFailure = startFailure,
+            BeforeStop = async attempt =>
+            {
+                if (attempt != 1) return;
+                stopping.SetResult();
+                await release.Task.WaitAsync(TestWait.Timeout);
+                if (failStop) throw stopFailure;
+            }
+        };
+        // Bound cleanup: a regression holding the Registry gate must not hang the runner.
+        Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
+            new SessionStore(directory.Path, lease), workStore: work) { ConfirmedDownloadRoot = root };
+        using CancellationTokenSource cancel = new();
+        try
+        {
+            await registry.StartAsync(lease);
+            provider.ThreadFactory = _ => retiring;
+            Task<int> retry = registry.RetryCompletedMediaAsync(ThreadUrl);
+            await stopping.Task.WaitAsync(TestWait.Timeout);
+            // A paused queue suppresses monitor starts; pause only once rollback is underway.
+            await queue.SetPausedAsync(true).WaitAsync(TestWait.Timeout);
+            provider.ThreadFactory = uri =>
+            {
+                // This resolve runs at publication, under both gates, after measurement.
+                publishing.TrySetResult();
+                return new ProbeThread(provider.Board, uri);
+            };
+            Task<StorageConfirmationResult> confirmation = registry.ConfirmStorageAsync(root,
+                new Dictionary<string, long> { [ThreadUrl] = 1 }, null, cancel.Token);
+            await publishing.Task.WaitAsync(TestWait.Timeout);
+            // Acquiring both gates here proves publication yielded to the retiring watch.
+            using (var admission = lease.Admission.EnterStoreWriter())
+                await registry.BindStorageRootAsync(root, () => { }, admission, cancel.Token).WaitAsync(TestWait.Timeout);
+            Assert.Equal(row, Assert.Single(work.LoadMedia(ThreadUrl, 1)));
+            Assert.Equal(WorkIntent.Completed, Assert.Single(work.LoadResources()).Intent);
+            Assert.False(confirmation.IsCompleted);
+
+            if (changeSelection)
+            {
+                row = row with { Failure = "Changed after measurement." };
+                Assert.True(work.CommitMedia(row));
+            }
+            release.SetResult();
+
+            if (failStop)
+            {
+                await Assert.ThrowsAsync<AggregateException>(() => retry.WaitAsync(TestWait.Timeout));
+                Assert.Same(stopFailure, await Assert.ThrowsAsync<IOException>(() => confirmation.WaitAsync(TestWait.Timeout)));
+            }
+            else
+            {
+                Assert.Same(startFailure, await Assert.ThrowsAsync<InvalidOperationException>(() => retry.WaitAsync(TestWait.Timeout)));
+                StorageConfirmationResult result = await confirmation.WaitAsync(TestWait.Timeout);
+                Assert.Equal(changeSelection ? 0 : 1, result.Scheduled);
+                Assert.Equal(changeSelection ? 1 : 0, result.Unresolved);
+            }
+
+            MediaWork saved = Assert.Single(work.LoadMedia(ThreadUrl, 1));
+            if (failStop || changeSelection)
+            {
+                Assert.Equal(row, saved);
+                Assert.Equal(WorkIntent.Completed, Assert.Single(work.LoadResources()).Intent);
+                Assert.Empty(registry.Threads);
+            }
+            else
+            {
+                Assert.Equal(MediaWorkStatus.Ready, saved.Status);
+                Assert.True(saved.ManualAttempt);
+                Assert.Equal(WorkIntent.Repairing, Assert.Single(work.LoadResources()).Intent);
+                Assert.NotSame(retiring, Assert.Single(registry.Threads));
+            }
+        }
+        finally
+        {
+            cancel.Cancel();
+            release.TrySetResult();
+            await registry.StopAsync().WaitAsync(TestWait.Timeout);
+            await registry.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task AdmissionQueriesDoNotReportRetainedFailedWatchAsWatching()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        using StubImageBoard provider = new();
+        CompletedRetryMonitor failed = new(provider.Board, new Uri(ThreadUrl))
+        {
+            StartFailure = new InvalidOperationException("Monitor start failed."),
+            BeforeStop = attempt => attempt == 1 ? Task.FromException(new IOException("First monitor stop failed.")) : Task.CompletedTask
+        };
+        ProbeThread healthy = new(provider.Board, new Uri("https://stub.test/g/thread/456"));
+        provider.ThreadFactory = uri => uri == failed.ThreadUri ? failed : healthy;
+        provider.Board.OnCheck = () => Task.FromResult<IEnumerable<IThread>>([failed, healthy]);
+        await using DownloadQueue queue = new(1, 1L << 30);
+        Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
+            new SessionStore(directory.Path, lease), workStore: work);
+        try
+        {
+            await registry.StartAsync(lease);
+            Assert.Equal(AdmissionStatus.Added, (await registry.AddAsync(healthy.ThreadUri.AbsoluteUri).WaitAsync(TestWait.Timeout)).Status);
+            await Assert.ThrowsAsync<AggregateException>(() => registry.AddAsync(ThreadUrl).WaitAsync(TestWait.Timeout));
+            Assert.Equal(1, failed.StopAttempts);
+            Assert.Same(healthy, Assert.Single(registry.Threads));
+
+            var preview = await registry.PreviewBoardAdmissionAsync(provider.Board.BoardUri.AbsoluteUri).WaitAsync(TestWait.Timeout);
+            var failedEntry = Assert.Single(preview.Threads, entry => entry.Url == ThreadUrl);
+            var healthyEntry = Assert.Single(preview.Threads, entry => entry.Url == healthy.ThreadUri.AbsoluteUri);
+            Assert.False(registry.ClassifyAdmission(ThreadUrl)!.AlreadyWatching);
+            Assert.False(failedEntry.AlreadyWatching);
+            Assert.False(failedEntry.ManuallyWatching);
+            Assert.True(registry.ClassifyAdmission(healthy.ThreadUri.AbsoluteUri)!.AlreadyWatching);
+            Assert.True(healthyEntry.AlreadyWatching);
+            Assert.True(healthyEntry.ManuallyWatching);
+        }
+        finally
+        {
+            await registry.StopAsync().WaitAsync(TestWait.Timeout);
+            await registry.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task ParallelCompletedRepairWaitsForRetiringWatchAndRetriesDifferentMedia()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        SeedCompletedMissing(work, directory.Path);
+        MediaWork firstMedia = Assert.Single(work.LoadMedia(ThreadUrl, 1)) with { ManualAttempt = true };
+        Assert.True(work.CommitMedia(firstMedia));
+        MediaWork secondMedia = firstMedia with
+        {
+            MediaIdentifier = "other", ManualAttempt = false,
+            DestinationPath = Path.Combine(directory.Path, "other.bin"), DownloadUrl = "https://stub.test/other.bin"
+        };
+        Assert.True(work.CommitMedia(secondMedia));
+        TaskCompletionSource<Uri> requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using StubImageBoard provider = StubImageBoardFactory.Create((request, _) =>
+        {
+            requested.TrySetResult(request.RequestUri!);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+        });
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CompletedRetryMonitor firstMonitor = new(provider.Board, new Uri(ThreadUrl))
+        {
+            BeforeStop = _ =>
+            {
+                stopping.SetResult();
+                return release.Task.WaitAsync(TestWait.Timeout);
+            }
+        };
+        provider.ThreadFactory = uri => firstMonitor.StopAttempts == 0 ? firstMonitor : new CompletedRetryMonitor(provider.Board, uri);
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
+            new SessionStore(directory.Path, lease), workStore: work);
+        await registry.StartAsync(lease);
+
+        Task<int> first = registry.RetryCompletedMediaAsync(ThreadUrl, firstMedia.MediaIdentifier);
+        Task<int> second;
+        try
+        {
+            await stopping.Task.WaitAsync(TestWait.Timeout);
+            second = registry.RetryCompletedMediaAsync(ThreadUrl, secondMedia.MediaIdentifier);
+            // The waiting retry must not hold the Registry gate while the first watch drains.
+            Assert.Equal(AdmissionStatus.Invalid, (await registry.AddAsync("not a URL").WaitAsync(TestWait.Timeout)).Status);
+            Assert.False(second.IsCompleted);
+            Assert.False(requested.Task.IsCompleted);
+        }
+        finally { release.TrySetResult(); }
+
+        Assert.Equal(0, await first.WaitAsync(TestWait.Timeout));
+        Assert.Equal(1, await second.WaitAsync(TestWait.Timeout));
+        Assert.Equal(new Uri(secondMedia.DownloadUrl), await requested.Task.WaitAsync(TestWait.Timeout));
+        Assert.True(firstMonitor.Drained);
+        Assert.Equal(firstMedia, work.LoadMedia(ThreadUrl, 1).Single(media => media.MediaIdentifier == firstMedia.MediaIdentifier));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PausedCompletedRepairResumesAfterRestartWithoutEndpoint(bool interruptedIntent)
     {
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
@@ -361,13 +730,13 @@ public sealed class WorkStateLifecycleTests
         SeedCompletedMissing(work, directory.Path);
         SessionStore sessions = new(directory.Path, lease);
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = new ByteArrayContent([1, 2, 3]) });
-        }));
-        DownloadQueue pausedQueue = new(1, 1L << 30);
+        });
+        await using DownloadQueue pausedQueue = new(1, 1L << 30);
         pausedQueue.SetPaused(true);
         await using (Registry first = new([provider], pausedQueue, directory.Path,
             TimeSpan.FromMinutes(1), 60, sessions, workStore: work))
@@ -377,7 +746,18 @@ public sealed class WorkStateLifecycleTests
             Assert.Equal(0, Volatile.Read(ref requests));
             Assert.Equal(WorkIntent.Repairing, work.LoadResources().Single().Intent);
         }
-        await using (Registry second = new([provider], new DownloadQueue(1, 1L << 30),
+        if (interruptedIntent)
+        {
+            // Recreate the two durable records at the crash boundary: the accepted
+            // queue row has reached disk, while the thread still has its prior intent.
+            var accepted = Assert.Single(work.LoadMedia(ThreadUrl, 1));
+            Assert.True(accepted.ManualAttempt);
+            Assert.Equal(MediaWorkStatus.Ready, accepted.Status);
+            var repairing = Assert.Single(work.LoadResources());
+            Assert.NotNull(work.CommitState(repairing with { Intent = WorkIntent.Completed }));
+        }
+        await using (DownloadQueue secondQueue = new(1, 1L << 30))
+        await using (Registry second = new([provider], secondQueue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work))
         {
             // The successful first Registry leaves this caller-owned lease Ready.
@@ -402,18 +782,20 @@ public sealed class WorkStateLifecycleTests
             Source = ThreadSourceStateValue.NotFound, EndObservedAt = ended });
         work.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1, MediaIdentifier = "missing",
             DestinationPath = Path.Combine(directory.Path, "missing.bin"), DownloadUrl = "https://stub.test/media.bin",
+            TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
             Status = MediaWorkStatus.Waiting, HttpStatus = 404, Failure = "Not found",
             Attempts = 5, ConsecutiveNotFound = 5, DueAt = DateTimeOffset.UtcNow.AddHours(2) });
         SessionStore sessions = new(directory.Path, lease);
         await sessions.SaveAsync(new SessionSnapshot { ThreadUrls = [ThreadUrl],
             DownloadDirectories = new() { [ThreadUrl] = directory.Path } });
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        }));
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        });
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
         await registry.StartAsync(lease);
         await TestWait.UntilAsync(() => work.LoadResources().Single().Intent == WorkIntent.Completed);
@@ -423,9 +805,11 @@ public sealed class WorkStateLifecycleTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Full404LadderSurvivesPollsAndUsesOneOuterAttempt(bool durable)
+    [InlineData(false, 0)]
+    [InlineData(false, 2)]
+    [InlineData(true, 2)]
+    [InlineData(true, 10)]
+    public async Task MissingMediaStopsAtTheConfirmationLimitAndCanBeRetriedManually(bool durable, int retries)
     {
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
@@ -434,37 +818,69 @@ public sealed class WorkStateLifecycleTests
         WorkResource owner = store.CommitIntent(new WorkResource { Url = ThreadUrl, OutputRoot = directory.Path,
             Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
-            Interlocked.Increment(ref requests);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        }));
+            int attempt = Interlocked.Increment(ref requests);
+            return Task.FromResult(new HttpResponseMessage(attempt % 2 == 1 ? HttpStatusCode.NotFound : HttpStatusCode.Gone));
+        });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem item = new(new Uri("https://stub.test/media.bin"), Path.Combine(directory.Path, "missing.bin"), provider, thread, "missing");
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         if (durable) lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store);
+        if (retries != 2) queue.SetDownloadRetryPolicy(new(3, 1, 5, retries));
         queue.BindWork(thread, owner);
         try
         {
             Assert.True(queue.TryEnqueue(item));
-            int[] minutes = [15, 30, 60, 120, 240, 240];
-            for (int i = 0; i < minutes.Length; i++)
+            for (int expected = 1; expected <= retries; expected++)
             {
-                int expected = i + 1;
-                await TestWait.UntilAsync(() => store.LoadMedia(ThreadUrl, 1).SingleOrDefault()?.Attempts == expected
+                int attempt = expected;
+                await TestWait.UntilAsync(() => store.LoadMedia(ThreadUrl, 1).SingleOrDefault()?.Attempts == attempt
                     && queue.GetCapacitySnapshot().Active == 0);
                 MediaWork failed = Assert.Single(store.LoadMedia(ThreadUrl, 1));
                 Assert.Equal(expected, requests);
+                Assert.Equal(expected, failed.ConsecutiveNotFound);
+                Assert.Equal(expected % 2 == 1 ? 404 : 410, failed.HttpStatus);
                 Assert.Equal(MediaWorkStatus.Waiting, failed.Status);
-                Assert.Equal(TimeSpan.FromMinutes(minutes[i]), failed.DueAt - failed.LastAttemptAt);
+                TimeSpan wait = TimeSpan.FromMinutes(15 * (1 << Math.Min(4, expected - 1)));
+                Assert.Equal(wait, failed.DueAt - failed.LastAttemptAt);
                 Assert.False(queue.TryEnqueue(item));
                 await clock.WaitForTimerAtAsync(failed.DueAt!.Value - DateTimeOffset.UnixEpoch);
-                if (i + 1 < minutes.Length) clock.Advance(TimeSpan.FromMinutes(minutes[i]));
+                clock.Advance(wait);
             }
+            await AssertRemovedAsync(retries + 1);
+            Assert.False(queue.TryEnqueue(item));
+            Assert.Equal(1, queue.RequestMediaRetry(thread, item.MediaIdentifier));
+            await AssertRemovedAsync(retries + 2);
         }
         finally { await queue.StopAllAsync(); }
+
+        async Task AssertRemovedAsync(int attempts)
+        {
+            await TestWait.UntilAsync(() => store.LoadMedia(ThreadUrl, 1).SingleOrDefault()?.Attempts == attempts
+                && queue.GetCapacitySnapshot().Active == 0);
+            MediaWork removed = Assert.Single(store.LoadMedia(ThreadUrl, 1));
+            Assert.Equal(attempts, requests);
+            Assert.Equal(attempts, removed.ConsecutiveNotFound);
+            Assert.Equal(attempts % 2 == 1 ? 404 : 410, removed.HttpStatus);
+            Assert.Equal(MediaWorkStatus.Expired, removed.Status);
+            Assert.Equal(MediaWorkFailureReason.SourceRemoved, removed.FailureReason);
+            Assert.Null(removed.DueAt);
+            Assert.False(removed.ManualAttempt);
+            Assert.True(removed.CanRequestRetry);
+        }
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(11)]
+    public void MissingMediaConfirmationLimitRejectsOutOfRangeSessionOptions(int retries)
+    {
+        using TempDirectory directory = new();
+        SessionOptions options = new() { DownloadPath = directory.Path, DownloadNotFoundRetries = retries };
+        Assert.Equal(nameof(SessionOptions.DownloadNotFoundRetries), Assert.Throws<ArgumentOutOfRangeException>(options.Validate).ParamName);
     }
 
     [Fact]
@@ -478,7 +894,7 @@ public sealed class WorkStateLifecycleTests
         TaskCompletionSource active = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler(async (_, token) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create(async (_, token) =>
         {
             if (Interlocked.Increment(ref requests) == 4)
             {
@@ -486,10 +902,10 @@ public sealed class WorkStateLifecycleTests
                 await release.Task.WaitAsync(token);
             }
             throw new HttpRequestException("temporary network error");
-        }));
+        });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem item = new(new Uri("https://stub.test/media.bin"), Path.Combine(directory.Path, "missing.bin"), provider, thread, "missing");
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         queue.ConfigureWorkState(store);
         queue.BindWork(thread, owner);
         try
@@ -535,7 +951,8 @@ public sealed class WorkStateLifecycleTests
         work.CommitIntent(new WorkResource { Url = ThreadUrl, OutputRoot = previousRoot, Generation = 7,
             Intent = WorkIntent.Completed, IsThread = true, Source = ThreadSourceStateValue.NotFound });
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue,
             Path.Combine(directory.Path, "new-default"), TimeSpan.FromMinutes(1), 60, persistSession: false, workStore: work);
         await registry.AddAsync(ThreadUrl);
         WorkResource admitted = Assert.Single(work.LoadResources());
@@ -555,16 +972,17 @@ public sealed class WorkStateLifecycleTests
             Source = ThreadSourceStateValue.NotFound, EndObservedAt = clock.GetUtcNow().AddHours(-12).AddMinutes(10) });
         store.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1, MediaIdentifier = "missing",
             DestinationPath = Path.Combine(directory.Path, "missing.bin"), DownloadUrl = "https://stub.test/media.bin",
+            TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
             Status = MediaWorkStatus.Waiting, HttpStatus = 404, Attempts = 1, ConsecutiveNotFound = 1,
             DueAt = clock.GetUtcNow().AddMinutes(15) });
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        }));
+        });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         queue.ConfigureWorkState(store);
         queue.BindWork(thread, owner);
         try
@@ -585,7 +1003,8 @@ public sealed class WorkStateLifecycleTests
         using TempDirectory directory = new();
         FailingIntentStore store = new();
         using StubImageBoard provider = new();
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: store);
         store.Fail = true;
         await Assert.ThrowsAsync<IOException>(() => registry.AddAsync(ThreadUrl));
@@ -610,7 +1029,8 @@ public sealed class WorkStateLifecycleTests
         FailingIntentStore store = new() { FailCompletion = true };
         using StubImageBoard provider = new();
         provider.ThreadFactory = uri => new TerminalProbeThread(provider.Board, uri);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: store);
         await registry.AddAsync(ThreadUrl);
         await TestWait.UntilAsync(() => registry.GetSnapshot().Warnings.Any(warning => warning.Contains("Completion could not be committed")));
@@ -657,7 +1077,8 @@ public sealed class WorkStateLifecycleTests
         MemoryWorkStateStore store = new();
         using StubImageBoard provider = new();
         provider.ThreadFactory = uri => new EndCallbackProbe(provider.Board, uri);
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: store);
         EndCallbackProbe old = Assert.IsType<EndCallbackProbe>((await registry.AddAsync(ThreadUrl)).Thread);
         await registry.RemoveThreadAsync(old);
@@ -685,14 +1106,16 @@ public sealed class WorkStateLifecycleTests
             EndObservedAt = DateTimeOffset.UtcNow.AddMinutes(-1) });
         work.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1, MediaIdentifier = "final",
             DestinationPath = Path.Combine(directory.Path, "final.bin"), DownloadUrl = "https://stub.test/media.bin",
+            TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
             Status = MediaWorkStatus.Ready, ExpectedSize = 3 });
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
-        }));
-        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
+        });
+        await using DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([provider], queue, directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);
         await registry.RestoreAsync();
         await registry.RestoreAsync();
@@ -781,8 +1204,12 @@ public sealed class WorkStateLifecycleTests
     public async Task EventOnlyConsumerSeesRestoredVerifiedMediaAfterWorkCacheRefresh()
     {
         using TempDirectory directory = new();
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
-            throw new InvalidOperationException("Verified media must restore without a network request.")));
+        int requests = 0;
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
+        {
+            Interlocked.Increment(ref requests);
+            throw new InvalidOperationException("Verified media must restore without a network request.");
+        });
         string target = Path.Combine(directory.Path, "verified.bin");
         ProbeThread original = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem item = new(new Uri("https://stub.test/media.bin"), target, provider, original, "verified", expectedSize: 3);
@@ -792,8 +1219,9 @@ public sealed class WorkStateLifecycleTests
         store.CommitIntent(new WorkResource { Url = ThreadUrl, OutputRoot = directory.Path,
             Generation = 1, IsThread = true, Intent = WorkIntent.Watching });
         store.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1, MediaIdentifier = "verified",
-            DestinationPath = target, DownloadUrl = item.DownloadUri.AbsoluteUri, ExpectedSize = 3, Status = MediaWorkStatus.Ready });
-        DownloadQueue queue = new(1, 1L << 30);
+            DestinationPath = target, TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
+            DownloadUrl = item.DownloadUri.AbsoluteUri, ExpectedSize = 3, Status = MediaWorkStatus.Ready });
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600, workStore: store);
         await registry.RestoreAsync();
@@ -814,6 +1242,7 @@ public sealed class WorkStateLifecycleTests
             ThreadSnapshot fresh = await observed.Task.WaitAsync(TestWait.Timeout);
             Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(fresh.Work!.Media).Status);
             Assert.Equal(1, fresh.Work.SavedMedia);
+            Assert.Equal(0, Volatile.Read(ref requests));
         }
         finally { store.ReleaseRefresh(); }
     }
@@ -824,15 +1253,16 @@ public sealed class WorkStateLifecycleTests
     public async Task EventOnlyConsumerSeesMediaFailureAfterWorkCacheRefresh(int status, MediaWorkStatus expected)
     {
         using TempDirectory directory = new();
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage((HttpStatusCode)status))));
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)));
         using RefreshGateStore store = new() { GateAfterStatus = expected };
         store.CommitIntent(new WorkResource { Url = ThreadUrl, OutputRoot = directory.Path,
             Generation = 1, IsThread = true, Intent = WorkIntent.Watching });
         store.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1, MediaIdentifier = "missing",
             DestinationPath = Path.Combine(directory.Path, "missing.bin"), DownloadUrl = "https://stub.test/media.bin",
+            TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
             Status = MediaWorkStatus.Ready });
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600, workStore: store);
         await registry.RestoreAsync();
@@ -907,6 +1337,7 @@ public sealed class WorkStateLifecycleTests
             Source = ThreadSourceStateValue.NotFound, EndObservedAt = DateTimeOffset.UtcNow.AddDays(-1) });
         Assert.True(work.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1,
             MediaIdentifier = "missing", DestinationPath = Path.Combine(directory, "missing.bin"),
+            TargetVolume = DownloadVolumeIdentity.Read(directory),
             DownloadUrl = "https://stub.test/media.bin", Status = MediaWorkStatus.Expired,
             HttpStatus = 404, Failure = "Not found", ConsecutiveNotFound = 1 }));
     }
@@ -919,6 +1350,32 @@ public sealed class WorkStateLifecycleTests
             await CaptureSourceStateAsync(ThreadSourceState.NotFound, cancellationToken);
             await SettleTerminalWorkAsync();
             await base.checkThreadAsync(queue, cancellationToken);
+        }
+    }
+
+    private sealed class CompletedRetryMonitor(IBoard board, Uri uri) : ProbeThread(board, uri), IThread
+    {
+        private Task? _settling;
+        private int _stopAttempts;
+        internal int StopAttempts => Volatile.Read(ref _stopAttempts);
+        internal Exception? StartFailure { get; init; }
+        internal Func<int, Task>? BeforeStop { get; init; }
+        internal bool Drained { get; private set; }
+
+        // Deterministically enter the real terminal callback before the retry is rejected.
+        // That callback must acquire the Registry gate even when CapturePending is false.
+        void IThread.StartMonitoring(DownloadQueue queue, string outputDirectory, TimeSpan interval)
+        {
+            _settling = SettleTerminalWorkAsync();
+            if (StartFailure is { } failure) throw failure;
+        }
+
+        async Task IThread.StopMonitoringAsync()
+        {
+            int attempt = Interlocked.Increment(ref _stopAttempts);
+            await (_settling ?? throw new InvalidOperationException("The terminal monitor was not started.")).WaitAsync(TestWait.Timeout);
+            if (BeforeStop is { } beforeStop) await beforeStop(attempt);
+            Drained = true;
         }
     }
     private sealed class ManualWorkTime : TimeProvider

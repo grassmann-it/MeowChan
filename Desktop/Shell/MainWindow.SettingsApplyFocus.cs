@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 
 namespace MeowChan;
 
@@ -15,6 +16,32 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private readonly record struct HeldFocus(TopLevel TopLevel, Control Element);
+    private bool? _startupPluginsReadyOverride;
+
+    // The session can publish Ready before the shell finishes restore and enables Apply.
+    private bool CanEditSettingsDraftEarly =>
+        !_isClosing && !_applyingPreferences && !_restoreCompleted && (_session.State switch
+        {
+            DesktopSessionState.Starting => true,
+            DesktopSessionState.Ready => _settingsEditor?.CanEditDraft == true,
+            _ => false
+        });
+
+    private bool ArePluginsReadyForSettings =>
+        _startupPluginsReadyOverride ?? (_restoreCompleted || _session.PluginsReady);
+
+    /// <summary>
+    /// Synchronizes SettingsEditor draft-editability vs. commit-readiness without disturbing active focus,
+    /// unsaved draft values, or an open search visit when startup transitions from Starting to Ready.
+    /// </summary>
+    internal void SyncEarlySettingsReadiness()
+    {
+        if (_settingsEditor == null) return;
+        _settingsEditor.AllowEarlyDraftEditing = () => CanEditSettingsDraftEarly;
+        bool canApply = WorkspaceEditorsAvailable;
+        bool canEdit = canApply || CanEditSettingsDraftEarly;
+        _settingsEditor.SetStartupAvailability(canEdit, canApply, storageRelocationReady: canApply, pluginsReady: ArePluginsReadyForSettings);
+    }
 
     private List<HeldFocus> HoldFocusForSettingsApply()
     {

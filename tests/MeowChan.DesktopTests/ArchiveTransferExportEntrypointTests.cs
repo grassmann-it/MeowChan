@@ -31,7 +31,7 @@ public sealed class ArchiveTransferExportEntrypointTests : IDisposable
         Assert.Equal("command.archive.transfer-export", command.LabelKey);
         Assert.Equal("Export archive", command.LabelEn);
         Assert.Equal("Archiv exportieren", command.LabelDe);
-        Assert.Equal("download", command.Icon);
+        Assert.Equal("upload", command.Icon);
         Assert.Equal(CommandScope.Archive, command.Scope);
         Assert.Equal(new[] { "archive-header" }, command.Contexts);
         Assert.Null(command.Shortcut);
@@ -52,18 +52,19 @@ public sealed class ArchiveTransferExportEntrypointTests : IDisposable
         Assert.Equal(WorkViewPage.Archive, export.Page);
         Assert.Equal(Presence.Overflow, export.For(WorkView.Barebones));
         Assert.Equal(Presence.Overflow, export.For(WorkView.Simple));
-        Assert.Equal(Presence.Direct, export.For(WorkView.Advanced));
+        Assert.Equal(Presence.Overflow, export.For(WorkView.Advanced));
         Assert.Equal((10, 15, 20), (import.OverflowOrder, export.OverflowOrder, cleanup.OverflowOrder));
     }
 
     [Fact]
-    public void TheHeaderButtonFollowsImportAndPrecedesCleanupAndTargetsItsClickHandler()
+    public void TheReaderButtonFollowsImportAndPrecedesCleanupAndTargetsItsClickHandler()
     {
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         XElement root = XDocument.Load(Source("Desktop/Views/Archive/ArchivePage.axaml")).Root!;
-        XElement bar = Assert.Single(root.Descendants().Where(e => (string?)e.Attribute(x + "Name") == "ArchiveHeaderActions"));
+        XElement bar = Assert.Single(root.Descendants().Where(e => (string?)e.Attribute(x + "Name") == "ReaderToolbar"));
         string[] order = bar.Elements().Select(e => (string?)e.Attribute(x + "Name") ?? "").ToArray();
-        Assert.Equal(["ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen", "RefreshArchiveButton"], order);
+        Assert.Equal(["ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen"],
+            order.Where(name => name is "ArchiveTransferPreview" or "ArchiveTransferExport" or "ArchiveCleanupOpen"));
         XElement button = bar.Elements().Single(e => (string?)e.Attribute(x + "Name") == "ArchiveTransferExport");
         Assert.Equal("archive.header.transfer-export", (string?)button.Attributes().Single(a => a.Name.LocalName == "WorkViewElement.Id"));
         string handler = Assert.IsType<string>((string?)button.Attribute("Click"));

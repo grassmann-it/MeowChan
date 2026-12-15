@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 using MeowChan.Archive;
 
@@ -64,13 +65,17 @@ internal sealed partial class GalleryViewer
         ? _video!.SourceSize
         : _info is { Width: > 0, Height: > 0 } info ? (info.Width, info.Height) : null;
 
-    private Size ViewportSize => IsVideoView ? _video!.SurfaceSize : _viewport.Bounds.Size;
+    private double PictureInset => _externalChrome ? 0 : WorkspaceMetrics.Space16;
+
+    private Size ViewportSize => IsVideoView ? _video!.SurfaceSize : InsetPictureSize(_viewport.Bounds.Size, PictureInset);
+
+    internal static Size InsetPictureSize(Size viewport, double inset) =>
+        new(Math.Max(0, viewport.Width - 2 * inset), Math.Max(0, viewport.Height - 2 * inset));
 
     /// <summary>The scene of the shown medium, or null while there is nothing to place (no decode yet, no video frame yet).</summary>
     private GalleryViewGeometry? CurrentGeometry => MediaSize is { } size
         ? new GalleryViewGeometry(size.Width, size.Height, ViewportSize.Width, ViewportSize.Height, DisplayScale,
-            // Fit enlargement is limited for images only; a video has always filled its area.
-            IsVideoView ? null : FitUpscaleCap, _maxZoomPercent, _rotation, _flipped)
+            IsVideoView && !_booruPlayback ? null : FitUpscaleCap, _maxZoomPercent, _rotation, _flipped, EffectiveFitMode)
         : null;
 
     private GalleryViewPlacement Placement => new(_zoom, _panX, _panY, _manualZoom, _actualZoom);
@@ -112,19 +117,25 @@ internal sealed partial class GalleryViewer
     private void FitIfAutomatic()
     {
         if (CurrentGeometry is not { } geometry) return;
-        GalleryViewPlacement next = GalleryViewMath.IfAutomatic(Placement, geometry);
-        if (!next.Manual) { Fit(retry: false); return; }
+        GalleryViewPlacement next = GalleryViewMath.IfAutomatic(Placement, geometry, _fitScrollPosition);
+        if (!next.Manual) { ApplyFit(next, retry: false); return; }
         Adopt(next);
         ApplyTransform();
     }
 
-    private void Fit() { Fit(retry: true); AnnounceView(zoom: true); }
+    private void Fit() => SelectFitMode(GalleryFitMode.Fit);
 
     private void Fit(bool retry)
     {
         if (CurrentGeometry is not { } geometry) return;
-        Adopt(GalleryViewMath.Fitted(geometry));
+        ApplyFit(GalleryViewMath.Fitted(geometry, _fitScrollPosition), retry);
+    }
+
+    private void ApplyFit(GalleryViewPlacement placement, bool retry)
+    {
+        Adopt(placement);
         ApplyTransform();
+        if (!IsVideoView) ReleaseDetailAtFit(); // P-065
         if (!IsVideoView) _ = RequestDecodeAsync(CurrentFitRequest(), debounce: !retry, retry: retry);
     }
 
@@ -137,7 +148,6 @@ internal sealed partial class GalleryViewer
             _image.Width = geometry.SourceWidth * _zoom / scale; _image.Height = geometry.SourceHeight * _zoom / scale;
         }
         ApplyPan();
-        UpdateQuality();
     }
 
     // The pan is kept inside the medium's edges and pushed to the surface (the image's transform, the video's matrix or crop).
@@ -150,19 +160,60 @@ internal sealed partial class GalleryViewer
         {
             _imageRotation.Angle = _rotation;
             _imageTranslation.X = _panX; _imageTranslation.Y = _panY;
+            if (!_manualZoom && geometry.FitScrollPosition(Placement) is { } position) _fitScrollPosition = position;
         }
+        UpdateSpreadStage();
+        UpdateSpreadNavigation();
+        UpdateQuality();
+    }
+
+    internal bool TryPanManually(KeyEventArgs e)
+    {
+        if (!_manualZoom || e.KeyModifiers != KeyModifiers.None || CurrentGeometry is not { } geometry) return false;
+        switch (e.Key)
+        {
+            case Key.Left: _panX += geometry.ViewportWidth / 10; break;
+            case Key.Right: _panX -= geometry.ViewportWidth / 10; break;
+            case Key.Up: _panY += geometry.ViewportHeight / 10; break;
+            case Key.Down: _panY -= geometry.ViewportHeight / 10; break;
+            default: return false;
+        }
+        ApplyPan();
+        return true;
+    }
+
+    internal static string FormatQuality(int width, int height, string? format, bool manualZoom, double zoom,
+        GalleryFitMode fitMode, double? fitScrollPosition, int rotation, bool previewPending, bool stillFrame)
+    {
+        string text = Texts.T("gallery.quality.dimensions", width.ToString(Texts.Culture), height.ToString(Texts.Culture));
+        if (!string.IsNullOrEmpty(format))
+            text = Texts.T("gallery.quality.segment", text, format);
+        string zoomText = manualZoom
+            ? Texts.T("gallery.quality.zoomPercent", (zoom * 100).ToString("0", Texts.Culture))
+            : FitModeLabel(fitMode);
+        text = Texts.T("gallery.quality.segment", text, zoomText);
+        if (fitScrollPosition is { } position)
+            text = Texts.T("gallery.quality.segment", text, Texts.T("gallery.fitMode.position", position.ToString("P0", Texts.Culture)));
+        if (rotation != 0)
+            text = Texts.T("gallery.quality.segment", text, Texts.T("viewer.view.rotationState", rotation.ToString(Texts.Culture)));
+        if (previewPending) text += Texts.T("gallery.viewer11");
+        if (stillFrame) text += Texts.T("gallery.viewer12");
+        return text;
     }
 
     private void UpdateQuality()
     {
         if (MediaSize is not { } size) return;
-        string zoom = _manualZoom ? (_zoom * 100).ToString("0", Texts.Culture) + "%" : Texts.T("gallery.fit");
-        string rotation = _rotation == 0 ? string.Empty : " · " + Texts.T("viewer.view.rotationState", _rotation.ToString(Texts.Culture));
-        if (IsVideoView) { _quality.Text = size.Width + " × " + size.Height + " · " + zoom + rotation; return; }
+        double? scrollPosition = CurrentGeometry?.FitScrollPosition(Placement);
+        if (IsVideoView)
+        {
+            _quality.Text = FormatQuality(size.Width, size.Height, format: null, _manualZoom, _zoom,
+                EffectiveFitMode, scrollPosition, _rotation, previewPending: false, stillFrame: false);
+            return;
+        }
         if (_info == null) return;
-        _quality.Text = _info.Width + " × " + _info.Height + " · " + _info.Format + " · " + zoom + rotation +
-            (_manualZoom && !HasOriginal ? Texts.T("gallery.viewer11") : string.Empty) +
-            (_info.StillFrame ? Texts.T("gallery.viewer12") : string.Empty);
+        _quality.Text = FormatQuality(_info.Width, _info.Height, _info.Format, _manualZoom, _zoom,
+            EffectiveFitMode, scrollPosition, _rotation, previewPending: _manualZoom && !HasOriginal, stillFrame: _info.StillFrame);
     }
 
     // ---- rotation ---------------------------------------------------------------------------------------------------
@@ -177,6 +228,8 @@ internal sealed partial class GalleryViewer
         GalleryViewGeometry after = before with { Rotation = next };
         GalleryViewPlacement placement = GalleryViewMath.Rotated(Placement, after, _flipped ? -steps : steps);
         _rotation = next;
+        RefreshSavedRotationMenu();
+        _fitScrollPosition = 0;
         Adopt(placement);
         if (!IsVideoView && !_manualZoom) Fit(retry: false); // The decode target follows the new orientation.
         else
@@ -184,6 +237,7 @@ internal sealed partial class GalleryViewer
             ApplyTransform();
             if (!IsVideoView) _ = EnsureDetailAsync();
         }
+        RefreshBlurredBackdropForCurrentMedia();
         AnnounceView(zoom: true, rotation: true);
     }
 
@@ -196,6 +250,7 @@ internal sealed partial class GalleryViewer
             SetFlipped(!_flipped);
             _panX = -_panX;
             ApplyPan();
+            RefreshBlurredBackdropForCurrentMedia();
         }
         else _flipHorizontal.IsChecked = _flipped;
     }
@@ -207,14 +262,18 @@ internal sealed partial class GalleryViewer
         _flipHorizontal.IsChecked = flipped;
     }
 
-    // A new medium starts upright; the same medium shown again (a video back from the reader) keeps its rotation.
+    private bool IsSameViewMedium(GalleryEntry entry) =>
+        _entry != null && _entry.EntryKey == entry.EntryKey
+        && _entry.Asset.Sha256 == entry.Asset.Sha256 && _entry.Asset.Length == entry.Asset.Length;
+
+    // A different medium starts from its default view, while a Reader round trip retains its current view.
     private void ResetViewForMedium(GalleryEntry entry)
     {
-        bool same = _entry != null && _entry.Key == entry.Key && _entry.Post?.PostId == entry.Post?.PostId
-            && _entry.Attachment?.Position == entry.Attachment?.Position;
+        bool same = IsSameViewMedium(entry);
         _rotation = GalleryViewMath.RotationForMedium(same, _rotation);
         SetFlipped(same && _flipped);
         _imageRotation.Angle = _rotation;
+        _fitScrollPosition = 0;
         _announceZoom = _announceRotation = false;
         _announceTimer.Stop();
     }
@@ -236,7 +295,8 @@ internal sealed partial class GalleryViewer
             if (!IsOverVideoSurface(e.Source, root) || !browse && CurrentGeometry == null) return;
         }
         else if (ReferenceEquals(root, _nativeVideoOverlay)) return;
-        Focus();
+        if (!TagScopeActive) Focus();
+        if (TryScrollFitByWheel(e)) { e.Handled = true; return; }
         if (browse) { BrowseByWheel(e.Delta.Y); e.Handled = true; return; }
         Point point = e.GetPosition(root);
         Zoom(GalleryGeometry.WheelFactor(e.Delta.Y), new Point(point.X - root.Bounds.Width / 2, point.Y - root.Bounds.Height / 2));
@@ -245,15 +305,27 @@ internal sealed partial class GalleryViewer
 
     private void OnViewPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_booruPlayback && !_dragging && sender is Control viewport && e.InitialPressMouseButton == MouseButton.Left
+            && !ItemActivation.IsOwnedByInteractivePart(e.Source, viewport) && TryToggleBooruPlayback())
+        {
+            e.Handled = true;
+            return;
+        }
         if (!_dragging) return;
         _dragging = false;
-        if (sender is Control root && ReferenceEquals(e.Pointer.Captured, root)) e.Pointer.Capture(null);
+        if (sender is Control root && ReferenceEquals(e.Pointer.Captured, root))
+        {
+            e.Pointer.Capture(null);
+            if (TagScopeActive && !_dragMoved) ReclaimGallerySurface();
+        }
     }
 
     private void OnViewPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (!_dragging || !_manualZoom || sender is not Control root) return;
+        if (!_dragging || sender is not Control root) return;
         Point point = e.GetPosition(root);
+        _dragMoved |= Math.Abs(point.X - _dragStart.X) > 3 || Math.Abs(point.Y - _dragStart.Y) > 3;
+        if (!_manualZoom) return;
         _panX += point.X - _dragPoint.X; _panY += point.Y - _dragPoint.Y; _dragPoint = point; ApplyPan();
     }
 
@@ -293,7 +365,7 @@ internal sealed partial class GalleryViewer
 
     private void SpeakView()
     {
-        string text = GalleryViewAnnouncement.Compose(_announceZoom, _announceRotation, _manualZoom, _zoom, _rotation);
+        string text = GalleryViewAnnouncement.Compose(_announceZoom, _announceRotation, _manualZoom, _zoom, _rotation, EffectiveFitMode);
         _announceZoom = _announceRotation = false;
         if (text.Length == 0) return;
         // An unchanged sentence is announced again only when the text actually changes: clear first.
@@ -305,14 +377,21 @@ internal sealed partial class GalleryViewer
 /// <summary>The one polite sentence that says where the picture is after zoom keys, the wheel, Fit, 1:1 or a rotation.</summary>
 internal static class GalleryViewAnnouncement
 {
-    internal static string Compose(bool zoom, bool rotation, bool manualZoom, double physicalZoom, int degrees)
+    internal static string Compose(bool zoom, bool rotation, bool manualZoom, double physicalZoom, int degrees,
+        GalleryFitMode fitMode = GalleryFitMode.Fit)
     {
         var parts = new System.Collections.Generic.List<string>(2);
         degrees = GalleryRotation.Normalize(degrees);
         if (zoom)
             parts.Add(manualZoom
                 ? Texts.T("viewer.view.zoomAnnounce", Math.Round(physicalZoom * 100).ToString("0", Texts.Culture))
-                : Texts.T("viewer.view.fitAnnounce"));
+                : fitMode switch
+                {
+                    GalleryFitMode.Width => Texts.T("command.gallery.fit-width"),
+                    GalleryFitMode.Height => Texts.T("command.gallery.fit-height"),
+                    GalleryFitMode.Fill => Texts.T("command.gallery.fit-fill"),
+                    _ => Texts.T("viewer.view.fitAnnounce")
+                });
         if (rotation)
             parts.Add(degrees == 0 ? Texts.T("viewer.view.rotationOff")
                 : Texts.T("viewer.view.rotationAnnounce", degrees.ToString(Texts.Culture)));

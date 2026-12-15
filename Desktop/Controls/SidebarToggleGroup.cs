@@ -14,16 +14,14 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>Adjacent sidebar switches that can be on independently.</summary>
 internal sealed class SidebarToggleGroup : StackPanel
 {
-    // Room for the labelled group beside the reader actions in the post column.
-    internal const double ReaderLabelWidth = 768;
-
     private readonly Dictionary<ToggleButton, (string Name, string Tip)> _descriptions = new();
 
     public SidebarToggleGroup()
     {
         Orientation = Orientation.Horizontal;
+        HorizontalAlignment = HorizontalAlignment.Right;
+        IsVisible = false;
         VerticalAlignment = VerticalAlignment.Center;
-        Spacing = 4;
         AutomationProperties.SetControlTypeOverride(this, AutomationControlType.Group);
         Children.CollectionChanged += OnSegmentsChanged;
     }
@@ -54,25 +52,46 @@ internal sealed class SidebarToggleGroup : StackPanel
 
     private void OnSegmentsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.OldItems != null)
+        if (e.Action != NotifyCollectionChangedAction.Move && e.OldItems != null)
             foreach (ToggleButton segment in e.OldItems)
             {
                 segment.PropertyChanged -= OnSegmentPropertyChanged;
                 _descriptions.Remove(segment);
             }
-        if (e.NewItems != null)
+        if (e.Action != NotifyCollectionChangedAction.Move && e.NewItems != null)
             foreach (ToggleButton segment in e.NewItems)
             {
                 segment.Classes.Add("segment");
-                segment.Classes.Add("segment-single");
                 segment.Classes.Add("toolbar-toggle");
+                segment.Classes.Add("sidebar-toggle");
                 segment.PropertyChanged += OnSegmentPropertyChanged;
             }
+        UpdateJoints();
     }
 
     private void OnSegmentPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
+        if (e.Property == IsVisibleProperty) UpdateJoints();
         if (e.Property == ToggleButton.IsCheckedProperty && sender is ToggleButton segment
             && _descriptions.TryGetValue(segment, out var description)) UpdateDescription(segment, description);
+    }
+    private void UpdateJoints()
+    {
+        int first = -1, last = -1;
+        for (int i = 0; i < Children.Count; i++)
+        {
+            if (!Children[i].IsVisible) continue;
+            if (first < 0) first = i;
+            last = i;
+        }
+        for (int i = 0; i < Children.Count; i++)
+        {
+            Classes classes = Children[i].Classes;
+            classes.Set("segment-first", first != last && i == first);
+            classes.Set("segment-middle", Children[i].IsVisible && i > first && i < last);
+            classes.Set("segment-last", first != last && i == last);
+            classes.Set("segment-single", first == last && i == first);
+        }
+        IsVisible = first >= 0;
     }
 }

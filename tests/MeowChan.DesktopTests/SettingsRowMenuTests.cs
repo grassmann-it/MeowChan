@@ -1,6 +1,14 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 
 namespace MeowChan.DesktopTests;
 
@@ -46,5 +54,161 @@ public sealed class SettingsRowMenuTests : IDisposable
         ContextMenuEntry copy = Model(SettingsRowMenu.ResetState.Resettable, id: null).Entries.Last();
         Assert.False(copy.Available);
         Assert.False(string.IsNullOrEmpty(copy.Reason));
+    }
+
+    [Fact]
+    public void RowCompositionDisablesResetWhenTheEditorIsUnavailable() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using SettingsEditor editor = new(new Config { RecheckTimer = 125 }) { IsAvailable = false };
+        Control input = editor.FindControl<Control>("RecheckTimerInput")!;
+
+        ContextMenuEntry reset = ResetEntry(editor, input);
+        Assert.False(reset.Available);
+        Assert.Equal(Texts.T("feedback.working"), reset.Reason);
+        Assert.Equal(125m, editor.RecheckTimer);
+    });
+
+    [Theory]
+    [InlineData("HeaderTaglineInput")]
+    [InlineData("WorkViewSwitchNoticeSecondsInput")]
+    public void RealRowResetUsesTheSameDefaultAsItsSection(string inputName) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        Config config = new() { DownloadPath = profile.Path, HeaderTagline = TaglinePicker.ModeOff, WorkViewSwitchNoticeSeconds = 20 };
+        Config defaults = new();
+        Config? saved = null;
+        using SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
+        Window window = new() { Width = 1100, Height = 850, Content = editor, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            var tagline = editor.FindControl<ComboBox>("HeaderTaglineInput")!;
+            var notice = editor.FindControl<NumericUpDown>("WorkViewSwitchNoticeSecondsInput")!;
+            bool resetsTagline = inputName == tagline.Name;
+            Control input = resetsTagline ? tagline : notice;
+            Assert.True(editor.RevealSetting(resetsTagline ? nameof(Config.HeaderTagline) : nameof(Config.WorkViewSwitchNoticeSeconds)));
+            ContextGestures.Settle(window);
+            Assert.True(input.IsEffectivelyVisible && input.IsAttachedToVisualTree());
+            ContextMenuEntry reset = ResetEntry(editor, input);
+            Assert.True(reset.Available, reset.Reason);
+            Assert.Null(reset.Reason);
+            reset.Invoke!();
+            AssertAtDefault(editor, input);
+
+            if (resetsTagline)
+            {
+                Assert.Equal(defaults.HeaderTagline, editor.SelectedHeaderTagline?.Value);
+                Assert.Same(editor.SelectedHeaderTagline, tagline.SelectedItem);
+                Assert.Equal(20m, notice.Value);
+                tagline.SelectedItem = editor.HeaderTaglineChoices.Single(choice => choice.Value == TaglinePicker.ModeOff);
+                editor.ResetDraft(SettingsEditor.SettingsResetScope.Interface);
+                Assert.Equal(defaults.HeaderTagline, editor.SelectedHeaderTagline?.Value);
+            }
+            else
+            {
+                Assert.Equal((decimal)defaults.WorkViewSwitchNoticeSeconds, notice.Value);
+                Assert.Equal(TaglinePicker.ModeOff, editor.SelectedHeaderTagline?.Value);
+                notice.Value = 20;
+                editor.ResetDraft(SettingsEditor.SettingsResetScope.Notifications);
+                Assert.Equal((decimal)defaults.WorkViewSwitchNoticeSeconds, notice.Value);
+            }
+            AssertAtDefault(editor, input);
+            Assert.Null(saved);
+            Assert.Equal(TaglinePicker.ModeOff, config.HeaderTagline);
+            Assert.Equal(20, config.WorkViewSwitchNoticeSeconds);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void InvalidRecheckDraftRemainsOnCancelAndRowResetClearsItsError() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        using TempDirectory profile = new();
+        Config? saved = null;
+        using SettingsEditor editor = new(new Config { DownloadPath = profile.Path }, candidate => { saved = candidate; return Task.CompletedTask; })
+        { IsAvailable = true };
+        Window window = new() { Width = 1100, Height = 850, Content = editor, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            var input = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
+            var fieldError = editor.FindControl<TextBlock>("RecheckTimerInputError")!;
+            const string group = "settings.group.downloads-more";
+            Assert.True(editor.RevealSetting(nameof(Config.RecheckTimer)));
+            ContextGestures.Settle(window);
+            Assert.True(input.IsEffectivelyVisible && input.IsAttachedToVisualTree());
+            string defaultText = Assert.IsType<string>(input.Text);
+            string defaultHelp = editor.RecheckTimerHelp;
+            Assert.Equal(60m, input.Value);
+            AssertAtDefault(editor, input);
+
+            input.Text = "abc";
+            Assert.Equal(60m, input.Value);
+            editor.FindControl<Button>("SaveSettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Settle(window);
+            Assert.True(fieldError.IsEffectivelyVisible);
+            Assert.Equal(fieldError.Text, editor.RecheckTimerHelp);
+            Assert.True(editor.GroupStates().Single(state => state.Id == group).HasError);
+
+            Button downloadsReset = SidePanelDesignTests.ById<Button>(editor, "DownloadsSectionMenuButton");
+            ContextGestures.Click(downloadsReset);
+            Control sectionMenu = PopupContentAssertions.Opened<ContextMenu>(window, downloadsReset);
+            MenuItem resetDownloads = SidePanelDesignTests.ById<MenuItem>(sectionMenu, "settings.reset.downloads");
+            ContextGestures.ClickMenuItem(resetDownloads, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(sectionMenu)));
+            Control confirmation = PopupContentAssertions.Opened<FlyoutPresenter>(window, downloadsReset);
+            Button cancel = SidePanelDesignTests.ById<Button>(confirmation, "settings.reset.cancel");
+            ContextGestures.Click(cancel);
+            ContextGestures.Settle(window);
+            Assert.DoesNotContain(window.OpenedPopups, popup => ReferenceEquals(popup.Child, confirmation));
+            Assert.False(cancel.IsAttachedToVisualTree() && cancel.IsEffectivelyVisible);
+            Assert.Equal("abc", input.Text);
+            Assert.Equal(60m, input.Value);
+            Assert.True(fieldError.IsVisible);
+            Assert.Equal(fieldError.Text, editor.RecheckTimerHelp);
+            Assert.Null(saved);
+
+            ContextMenuEntry reset = ResetEntry(editor, input);
+            Assert.True(reset.Available, reset.Reason);
+            Assert.Null(reset.Reason);
+            input.BringIntoView();
+            TextBox draft = Assert.Single(input.GetVisualDescendants().OfType<TextBox>(), text => text.Name == "PART_TextBox");
+            ContextGestures.ShiftF10(draft);
+            var row = editor.FindSettingRow(draft)!.Value.Element;
+            Control rowMenu = PopupContentAssertions.Opened<ContextMenu>(window, row);
+            MenuItem resetRow = SidePanelDesignTests.ById<MenuItem>(rowMenu, SettingsRowMenu.Reset);
+            ContextGestures.ClickMenuItem(resetRow, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(rowMenu)));
+            ContextGestures.Settle(window);
+            Assert.Equal(defaultText, input.Text);
+            Assert.Equal(60m, input.Value);
+            Assert.False(fieldError.IsVisible);
+            Assert.Equal(defaultHelp, editor.RecheckTimerHelp);
+            Assert.False(editor.GroupStates().Single(state => state.Id == group).HasError);
+            AssertAtDefault(editor, input);
+            TextBlock status = editor.FindControl<TextBlock>("SettingsFooterStatusText")!;
+            Assert.True(status.IsVisible);
+            Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(status));
+            Assert.Equal(Texts.T("settings.reset.done"), status.Text);
+            Assert.Equal(status.Text, editor.StatusMessage);
+            Assert.Null(saved);
+        }
+        finally { window.Close(); }
+    });
+
+    private static ContextMenuEntry ResetEntry(SettingsEditor editor, Control input) =>
+        Assert.Single(editor.ComposeRowMenu(input)!.ToModel().Entries, entry => entry.CommandId == SettingsRowMenu.Reset);
+
+    private static void AssertAtDefault(SettingsEditor editor, Control input)
+    {
+        ContextMenuEntry reset = ResetEntry(editor, input);
+        Assert.False(reset.Available);
+        Assert.Equal(Texts.T("ctxmenu.setting.atDefault"), reset.Reason);
     }
 }

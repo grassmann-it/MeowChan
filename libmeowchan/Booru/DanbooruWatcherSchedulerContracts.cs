@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Persistence;
 
 namespace MeowChan.Booru;
 
@@ -19,7 +20,10 @@ internal abstract record DanbooruWatcherSearchOutcome;
 /// is the cursor the page answers (null for the newest page of the query).
 /// </summary>
 internal sealed record DanbooruWatcherSearchSnapshot(string Query, string? BeforePostId, IReadOnlyList<BooruPostClaim> Posts,
-    bool IsEnd) : DanbooruWatcherSearchOutcome;
+    bool IsEnd) : DanbooruWatcherSearchOutcome
+{
+    internal long ObservationStamp { get; } = BooruObservationClock.Next();
+}
 
 /// <summary>The provider or the host transport asked to wait (429 cooldown, 502/503 after the host retry).</summary>
 internal sealed record DanbooruWatcherSearchDeferred(DateTimeOffset RetryAtUtc, string ReasonCode,
@@ -77,17 +81,56 @@ internal enum DanbooruWatcherAdmissionResult
     /// <summary>The queue refused the job; visible per post, retried only on explicit request.</summary>
     NotAdmitted,
     /// <summary>The user cancelled this post's original before; the finding is kept, nothing is re-queued.</summary>
-    KeptCancelled
+    KeptCancelled,
+    ContentBlocked,
+    SourceUnavailable,
+    TargetUnconfirmed,
+    InMediaTrash
 }
 
 internal interface IDanbooruWatcherAdmissionPort
 {
+    Task ObserveAsync(BooruPostClaim post, long stamp, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    Task ObserveAsync(BooruPostClaim post, long stamp, ProfileAdmissionToken? admission, CancellationToken cancellationToken) =>
+        ObserveAsync(post, stamp, cancellationToken);
+
+    Task<DanbooruWatcherAdmissionResult> AdmitAsync(BooruPostClaim post, string watcherId, string query,
+        long stamp, CancellationToken cancellationToken) => AdmitAsync(post, watcherId, query, cancellationToken);
+
     /// <summary>
     /// Persists the claim and the watcher finding, then admits the original to the shared queue. Must be
     /// idempotent per (post, watcher): a replay after a crash never creates a second job or finding.
     /// </summary>
     Task<DanbooruWatcherAdmissionResult> AdmitAsync(BooruPostClaim post, string watcherId, string query,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// P-066: records the claim, the watcher finding and the decided intent into <paramref name="pageBatch"/> without
+    /// a durable write of its own. A queue offer that needs the staged intent is returned as
+    /// <see cref="DanbooruWatcherStagedAdmission.Release"/>; the scheduler commits the page first. Ports without
+    /// staging admit immediately (the previous one-write-per-post contract).
+    /// </summary>
+    Task<DanbooruWatcherStagedAdmission> StageAsync(BooruPostClaim post, string watcherId, string query, long stamp,
+        BooruCatalogPageBatch pageBatch, CancellationToken cancellationToken) =>
+        DanbooruWatcherStagedAdmission.FromAsync(AdmitAsync(post, watcherId, query, stamp, cancellationToken));
+
+    Task<DanbooruWatcherStagedAdmission> StageAsync(BooruPostClaim post, string watcherId, string query, long stamp,
+        BooruCatalogPageBatch pageBatch, ProfileAdmissionToken? admission, CancellationToken cancellationToken) =>
+        StageAsync(post, watcherId, query, stamp, pageBatch, cancellationToken);
+}
+
+/// <summary>
+/// One newly found post of a page (P-066). <see cref="Result"/> is final unless <see cref="Release"/> is set; then it
+/// is the provisional <see cref="DanbooruWatcherAdmissionResult.Queued"/> and the scheduler invokes exactly one of
+/// <see cref="Release"/> (after the page commit) or <see cref="Abandon"/> (page not committed).
+/// </summary>
+internal sealed record DanbooruWatcherStagedAdmission(DanbooruWatcherAdmissionResult Result,
+    Func<CancellationToken, Task<DanbooruWatcherAdmissionResult>>? Release = null, Action? Abandon = null,
+    bool DeferredToPageCommit = false)
+{
+    internal static async Task<DanbooruWatcherStagedAdmission> FromAsync(Task<DanbooruWatcherAdmissionResult> admitted) =>
+        new(await admitted.ConfigureAwait(false));
 }
 
 /// <summary>Scheduler options. The defaults are the product defaults; tests override them explicitly.</summary>
@@ -98,7 +141,8 @@ internal sealed record DanbooruWatcherSchedulerOptions
     /// provider's 1 s start spacing: one check is at most five page requests, so the default keeps a
     /// watcher at no more than five metadata requests per hour.
     /// </summary>
-    internal static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(1);
+    internal const int DefaultIntervalMinutes = 60;
+    internal static readonly TimeSpan DefaultInterval = TimeSpan.FromMinutes(DefaultIntervalMinutes);
 
     /// <summary>Minimum gap between two automatic check starts (any watchers), e.g. after app start.</summary>
     internal static readonly TimeSpan DefaultCheckStartSpacing = TimeSpan.FromSeconds(5);
@@ -152,6 +196,16 @@ internal enum DanbooruWatcherCheckKind
     SourceUnavailable
 }
 
+/// <summary>Admission evidence for an individual new post. A queue response never proves a download completed.</summary>
+internal sealed record BooruWatcherCheckPost(string PostId, DanbooruWatcherAdmissionResult Admission);
+
+/// <summary>The latest bounded check, as observed at the admission boundary.</summary>
+internal sealed record BooruWatcherCheckReport(DateTimeOffset FinishedAtUtc, DanbooruWatcherCheckKind Kind,
+    IReadOnlyList<BooruWatcherCheckPost> Posts)
+{
+    internal const int MaximumPosts = DanbooruWatcher.MaximumPageSize * DanbooruWatcher.MaximumPageBudget;
+}
+
 /// <summary>Runtime summary of one check. Not persisted; per-post outcomes stay in the queue/catalog.</summary>
 internal sealed record DanbooruWatcherCheckSummary(
     DanbooruWatcherCheckKind Kind,
@@ -166,7 +220,10 @@ internal sealed record DanbooruWatcherCheckSummary(
     int KeptCancelled,
     string? Code = null,
     DateTimeOffset? RetryAtUtc = null,
-    bool Manual = false);
+    bool Manual = false)
+{
+    internal int HiddenCount { get; init; }
+}
 
 /// <summary>Bindable read model for one watcher (B6).</summary>
 internal sealed record DanbooruWatcherStatus(
@@ -184,7 +241,10 @@ internal sealed record DanbooruWatcherStatus(
     bool HasPartialProgress,
     bool BudgetLimited,
     int NextPage,
-    DanbooruWatcherCheckSummary? LastCheck);
+    DanbooruWatcherCheckSummary? LastCheck)
+{
+    internal DateTimeOffset? PauseUntilUtc { get; init; }
+}
 
 /// <summary>Bindable read model for the whole scheduler (B6).</summary>
 internal sealed record DanbooruWatcherSchedulerSnapshot(

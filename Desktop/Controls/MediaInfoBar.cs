@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -14,6 +15,7 @@ namespace MeowChan.Desktop.Controls;
 
 internal sealed class MediaInfoBar : Grid
 {
+    private static readonly Thickness InlineLabelMargin = new(0, WorkspaceMetrics.Space4, 0, 0);
     private readonly GalleryDecisionRow _rating;
     private readonly Button _edit;
     private readonly TextBlock _editLabel = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -21,53 +23,67 @@ internal sealed class MediaInfoBar : Grid
     private readonly Button _empty = new() { Name = "ReaderMediaSidebarTagsEmpty" };
     private readonly Control _tagIcon = CommandBindings.IconFromKey("tag", 16);
     private readonly Control _emptyTagIcon = CommandBindings.IconFromKey("tag", 16);
-    private readonly TextBlock _count = new();
-    private readonly TextBlock _zero = new() { Text = "0" };
-    internal ToggleButton Expand { get; } = new() { Name = "ReaderMediaSidebarExpand", Width = 32, Height = 32, MinWidth = 0,
-        Padding = new Thickness(0), Focusable = false, IsTabStop = false, Classes = { WorkspaceIcons.SquareClass } };
-    private readonly Control _expansionArrow = Chevron();
+    private readonly TextBlock _count = new() { Classes = { "tnum" } };
+    private readonly TextBlock _zero = new() { Text = "0", Classes = { "tnum" } };
+    internal ToggleButton Expand { get; } = new() { Name = "ReaderMediaSidebarExpand", Width = WorkspaceMetrics.InputHeight,
+        Height = WorkspaceMetrics.InputHeight, MinWidth = 0,
+        Padding = new Thickness(0), Focusable = false, IsTabStop = false, Classes = { "media-info-action" } };
+    private readonly IconGlyph _expansionArrow = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronUp);
     private readonly TagLine _chips;
     private readonly Grid _actions;
     private readonly StackPanel _editContent;
+    private readonly MediaColorLabelEditor? _colorLabel;
     private int _tagCount;
     private string? _blocked;
     private bool _expanded = true;
     private bool _canEdit;
     private bool _inline;
+    private readonly bool _keyboardActions;
 
-    internal MediaInfoBar(GalleryDecisionRow rating, Button editTags, Action<Control> edit, Action showAllTags)
+    internal MediaInfoBar(GalleryDecisionRow rating, Button editTags, Action<Control> edit, Action showAllTags, bool keyboardActions = false, MediaColorLabelEditor? colorLabel = null)
     {
         Name = "ReaderMediaSidebarInfoBar";
         RowDefinitions = new RowDefinitions("Auto,Auto");
         _rating = rating;
         _edit = editTags;
+        _keyboardActions = keyboardActions;
+        _colorLabel = colorLabel;
         _rating.FavoriteVisible = false;
         _rating.ClearButton.IsVisible = false;
         _rating.ClearGap = 0;
-        _edit.Focusable = _edit.IsTabStop = false;
-        _edit.Height = 32;
+        _rating.VerticalAlignment = VerticalAlignment.Center;
+        _edit.Focusable = _edit.IsTabStop = keyboardActions;
+        _edit.Height = WorkspaceMetrics.InputHeight;
         _edit.MinWidth = 0;
         _edit.Classes.Add("panel-action");
-        _editContent = Horizontal(CommandBindings.IconFromKey(CommandCatalog.Get("media.tags.edit").Icon, 16), _editLabel);
+        _edit.Classes.Add("media-info-action");
+        _editContent = Horizontal(CommandBindings.IconFromKey(CommandCatalog.Get("media.tags.edit").Icon, 16), _editLabel,
+            WorkspaceIcons.CreateChevron(compact: true));
         _edit.Content = _editContent;
         _edit.Click += (_, _) => edit(_edit);
         Expand.Content = _expansionArrow;
         // The tag icon of the count badge has the colour of its number (white on the accent, not the page's text colour).
         _toggle.Content = Horizontal(CommandBindings.FollowLabel(_tagIcon, _count), _count);
-        _empty.Content = Horizontal(CommandBindings.FollowLabel(_emptyTagIcon, _zero), _zero);
+        _empty.Content = Horizontal(CommandBindings.FollowLabel(_emptyTagIcon, _zero), _zero, WorkspaceIcons.CreateChevron(compact: true));
+        foreach (TextBlock label in new[] { _editLabel, _count, _zero })
+            label.PropertyChanged += (_, change) =>
+            {
+                if (IconLabel.IsTextMetricProperty(change.Property)) InvalidateMeasure();
+            };
         foreach (Button button in new Button[] { _toggle, _empty })
         {
             button.Classes.Add("ghost");
-            button.Focusable = button.IsTabStop = false;
+            button.Focusable = button.IsTabStop = keyboardActions;
             button.Height = 24;
             button.MinHeight = 0;
             button.MinWidth = WorkspaceMetrics.RatingStarMinWidth;
-            button.Padding = new Thickness(8, 0);
+            button.Padding = new Thickness(WorkspaceMetrics.Space8, 0);
             button.VerticalAlignment = VerticalAlignment.Center;
             ToolTip.SetShowOnDisabled(button, true);
         }
         _chips = new TagLine(showAllTags, (chip, tag) => TagChipCreated?.Invoke(chip, tag)) { Name = "ReaderMediaSidebarTags" };
-        foreach (Control control in new Control[] { _edit, _toggle, _empty, _chips })
+        Expand.Focusable = Expand.IsTabStop = keyboardActions;
+        foreach (Control control in new Control[] { _edit, Expand, _toggle, _empty, _chips })
             AutomationProperties.SetAutomationId(control, control.Name);
         _toggle.Click += (_, _) =>
         {
@@ -76,6 +92,14 @@ internal sealed class MediaInfoBar : Grid
         };
         _empty.Click += (_, _) => edit(_empty);
         _actions = CreateActionGrid(rating, new Grid { Children = { _toggle, _empty } }, Horizontal(_edit, Expand));
+        if (colorLabel != null)
+        {
+            _actions.RowDefinitions = new RowDefinitions("Auto,Auto");
+            SetRow(colorLabel, 1);
+            SetColumnSpan(colorLabel, _actions.ColumnDefinitions.Count);
+            colorLabel.Margin = InlineLabelMargin;
+            _actions.Children.Add(colorLabel);
+        }
         Children.Add(_actions);
         SetRow(_chips, 1);
         Children.Add(_chips);
@@ -91,6 +115,26 @@ internal sealed class MediaInfoBar : Grid
         return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,4,Auto"), Children = { rating, tags, action } };
     }
 
+    internal void MoveDecisionsTo(Panel ratingTarget, Panel labelTarget)
+    {
+        _actions.Children.Remove(_rating);
+        ratingTarget.Children.Add(_rating);
+        if (_colorLabel == null) return;
+        _actions.Children.Remove(_colorLabel);
+        if (ReferenceEquals(ratingTarget, labelTarget)) _colorLabel.Margin = default;
+        labelTarget.Children.Add(_colorLabel);
+    }
+
+    internal void RestoreDecisions()
+    {
+        if (_rating.Parent is Panel parent) parent.Children.Remove(_rating);
+        _actions.Children.Insert(0, _rating);
+        if (_colorLabel == null) return;
+        if (_colorLabel.Parent is Panel labelParent) labelParent.Children.Remove(_colorLabel);
+        _colorLabel.Margin = InlineLabelMargin;
+        _actions.Children.Add(_colorLabel);
+    }
+
     internal Control EditorAnchor => _edit;
 
     /// <summary>Called for each tag chip of the line when it is made; the owner gives it the tag's menu.</summary>
@@ -101,7 +145,8 @@ internal sealed class MediaInfoBar : Grid
     {
         Button chip = new()
         {
-            Name = name, Height = 24, MinHeight = 0, MinWidth = 0, Padding = new Thickness(8, 0), Focusable = true, IsTabStop = true,
+            Name = name, Height = 24, MinHeight = 0, MinWidth = 0, Padding = new Thickness(WorkspaceMetrics.Space8, 0),
+            Focusable = true, IsTabStop = true,
             Classes = { WorkspaceChips.Chip, WorkspaceChips.Compact },
             Content = new TextBlock { Text = tag, Classes = { WorkspaceChips.Label }, TextWrapping = TextWrapping.NoWrap }
         };
@@ -113,7 +158,7 @@ internal sealed class MediaInfoBar : Grid
     internal void SetTags(IReadOnlyList<string>? tags, string? blocked, bool canEdit)
     {
         _tagCount = tags?.Count ?? 0;
-        Expand.Focusable = Expand.IsTabStop = _tagCount != 0;
+        Expand.Focusable = Expand.IsTabStop = _keyboardActions || _tagCount != 0;
         _blocked = blocked;
         _canEdit = canEdit;
         _edit.IsEnabled = canEdit;
@@ -124,8 +169,13 @@ internal sealed class MediaInfoBar : Grid
     internal void ShowExpansion(bool open, bool pinned)
     {
         Expand.IsChecked = pinned;
-        _expansionArrow.RenderTransform = new RotateTransform(open ? 0 : 180);
-        string label = Texts.T(pinned ? "media.sidebar.unpin" : "media.sidebar.pin");
+        _expansionArrow.Role = open ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronUp;
+        UpdateExpansionLabel();
+    }
+
+    private void UpdateExpansionLabel()
+    {
+        string label = Texts.T(Expand.IsChecked == true ? "media.sidebar.unpin" : "media.sidebar.pin");
         ToolTip.SetTip(Expand, label);
         AutomationProperties.SetName(Expand, label);
     }
@@ -136,6 +186,7 @@ internal sealed class MediaInfoBar : Grid
         AutomationProperties.SetName(_edit, _editLabel.Text);
         ToolTip.SetShowOnDisabled(_edit, true);
         _chips.RefreshLanguage();
+        UpdateExpansionLabel();
         UpdateTagState();
         InvalidateMeasure();
     }
@@ -164,63 +215,67 @@ internal sealed class MediaInfoBar : Grid
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        double inset = availableSize.Width < 260 ? 4 : 8;
+        if (!double.IsFinite(availableSize.Width)) return base.MeasureOverride(availableSize);
+
+        double inset = availableSize.Width < 260 ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
         double width = Math.Max(0, availableSize.Width - 2 * inset);
         const double stars = 5 * WorkspaceMetrics.RatingStarMinWidth;
-        const double gap = 4;
+        const double gap = WorkspaceMetrics.Space4;
+        const double menuSegment = WorkspaceMetrics.ChevronCompact + gap;
         bool narrow = availableSize.Width < 260;
-        double iconWidth = narrow ? WorkspaceMetrics.RatingStarMinWidth : 32;
+        double iconWidth = narrow ? WorkspaceMetrics.RatingStarMinWidth : WorkspaceMetrics.InputHeight;
         Expand.Width = iconWidth;
-        double countInset = narrow ? 0 : 8;
+        double countInset = narrow ? 0 : WorkspaceMetrics.Space8;
         _toggle.Padding = _empty.Padding = new Thickness(countInset, 0);
         double expandWidth = Expand.IsVisible ? Expand.Width + gap : 0;
         width = Math.Max(0, width - expandWidth);
-        var digits = new FormattedText(_count.Text ?? "0", Texts.Culture, FlowDirection,
-            new Typeface(_count.FontFamily, _count.FontStyle, _count.FontWeight), _count.FontSize, _count.Foreground);
-        double tagButtonWidth = 16 + gap + Math.Ceiling(digits.WidthIncludingTrailingWhitespace) + 2 * countInset + 2;
-        var text = new FormattedText(_editLabel.Text ?? "", Texts.Culture, FlowDirection,
-            new Typeface(_editLabel.FontFamily, _editLabel.FontStyle, _editLabel.FontWeight), _editLabel.FontSize, _editLabel.Foreground);
-        double editWidth = Math.Ceiling(text.WidthIncludingTrailingWhitespace) + 16 + 8 + 24 + 2;
+        double digitsWidth = MediaSidebarFacts.MeasureTextWidth(_empty.IsVisible ? _zero : _count);
+        double tagButtonWidth = 16 + gap + digitsWidth + 2 * countInset + 2
+            + (_empty.IsVisible ? menuSegment : 0);
+        double editWidth = MediaSidebarFacts.MeasureTextWidth(_editLabel) + 16 + 2 * WorkspaceMetrics.Space8 + 24 + 2
+            + WorkspaceMetrics.ChevronCompact;
         double countWidth = Math.Max(64, tagButtonWidth);
         bool label = width > 288 && width >= stars + countWidth + gap + editWidth + 8;
         _edit.Classes.Set(WorkspaceIcons.SquareClass, !label);
         _editLabel.IsVisible = label;
-        _editContent.Spacing = label ? 8 : 0;
-        _edit.Width = label ? editWidth : iconWidth;
+        _editContent.Spacing = label ? WorkspaceMetrics.Space8 : gap;
+        _editContent.Children[^1].IsVisible = !narrow;
+        _edit.Width = label ? editWidth : narrow ? DockStageMetrics.CompactControl : 16 + menuSegment + 2;
         // Preserve the count and its pointer target when the icon and digits no longer fit together.
-        double tagSpace = Math.Max(WorkspaceMetrics.RatingStarMinWidth, width - stars - gap - _edit.Width);
+        double countMinimum = _empty.IsVisible
+            ? digitsWidth + menuSegment + 2 * countInset + 2
+            : WorkspaceMetrics.RatingStarMinWidth;
+        double tagSpace = Math.Max(countMinimum, width - stars - gap - _edit.Width);
         _toggle.MaxWidth = _empty.MaxWidth = tagSpace;
         _tagIcon.IsVisible = _emptyTagIcon.IsVisible = tagSpace >= tagButtonWidth;
-        _edit.Padding = new Thickness(label ? 12 : 0, 0);
-        _inline = _tagCount > 0 && width - stars - countWidth - _edit.Width - 2 * gap >= 200;
+        _edit.Padding = new Thickness(label ? WorkspaceMetrics.Space12 : 0, 0);
+        double inlineRoom = _inline ? 200 : 200 + WorkspaceMetrics.Space8;
+        _inline = _tagCount > 0 && width - stars - countWidth - _edit.Width - 2 * gap >= inlineRoom;
         _toggle.IsVisible = _tagCount > 0 && !_inline;
         _chips.IsVisible = _tagCount > 0 && (_expanded || _inline);
-        _actions.Margin = new Thickness(inset, 4);
-        SetRow(_chips, _inline ? 0 : 1);
+        _actions.Margin = new Thickness(inset, WorkspaceMetrics.Space4);
         _chips.Margin = _inline ? new Thickness(inset + stars + gap, 0, inset + _edit.Width + gap + expandWidth, 0)
-            : new Thickness(inset, 0, inset, 4);
+            : new Thickness(inset, 0, inset, WorkspaceMetrics.Space4);
+        if (_chips.IsVisible)
+            _chips.SetFitWidth(Math.Max(0, availableSize.Width - _chips.Margin.Left - _chips.Margin.Right));
+        int chipRow = _inline ? 0 : 1;
+        if (GetRow(_chips) != chipRow) SetRow(_chips, chipRow);
         return base.MeasureOverride(availableSize);
     }
 
     private static StackPanel Horizontal(params Control[] items)
     {
-        StackPanel panel = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        StackPanel panel = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Center };
         foreach (Control item in items) panel.Children.Add(item);
         return panel;
-    }
-
-    private static Avalonia.Controls.Shapes.Path Chevron()
-    {
-        var icon = WorkspaceIcons.Create(WorkspaceIcons.ChevronDown);
-        icon.Width = icon.Height = 12;
-        return icon;
     }
 
     private sealed class TagLine : StackPanel
     {
         private readonly Button _rest = new() { Name = "ReaderMediaSidebarMoreTags", Height = 24, MinHeight = 0, MinWidth = 0,
-            Classes = { WorkspaceChips.Chip, WorkspaceChips.Compact }, Padding = new Thickness(8, 0) };
-        private double _lastWidth = double.NaN;
+            Classes = { WorkspaceChips.Chip, WorkspaceChips.Compact, "tnum" }, Padding = new Thickness(WorkspaceMetrics.Space8, 0) };
+        private readonly DeferredLayoutUpdate _layoutUpdate;
+        private double _measuredWidth = double.NaN, _fittedWidth = double.NaN;
 
         private string[] _tags = [];
         private readonly Action<Button, string> _chipCreated;
@@ -228,12 +283,16 @@ internal sealed class MediaInfoBar : Grid
         internal TagLine(Action showAllTags, Action<Button, string> chipCreated)
         {
             _chipCreated = chipCreated;
+            _layoutUpdate = new(FitTags);
             AutomationProperties.SetAutomationId(_rest, _rest.Name);
             _rest.Focusable = _rest.IsTabStop = false;
+            // The overflow counter ("+2") writes its digits in one column, like the tag count beside it: the
+            // button's content is a plain string, so the tnum class alone would not reach its text.
+            _rest.SetValue(TextElement.FontFeaturesProperty, FontFeatureCollection.Parse("tnum"));
             Children.Add(_rest);
             Height = 24;
             Orientation = Orientation.Horizontal;
-            Spacing = 8;
+            Spacing = WorkspaceMetrics.Space8;
             _rest.Click += (_, _) => showAllTags();
         }
 
@@ -243,57 +302,63 @@ internal sealed class MediaInfoBar : Grid
             if (_tags.SequenceEqual(tags)) return;
             _tags = tags.ToArray();
             while (Children.Count > 1) Children.RemoveAt(Children.Count - 2);
-            _lastWidth = double.NaN;
+            _fittedWidth = double.NaN;
+            _layoutUpdate.Request();
             InvalidateMeasure();
         }
 
         internal void RefreshLanguage()
         {
             ToolTip.SetTip(_rest, Texts.T("media.sidebar.showAllTags"));
-            _lastWidth = double.NaN;
-            InvalidateMeasure();
+            _fittedWidth = double.NaN;
+            _layoutUpdate.Request();
         }
 
-        protected override Size MeasureOverride(Size availableSize)
+        internal void SetFitWidth(double width)
         {
-            if (_lastWidth != availableSize.Width)
+            if (_measuredWidth == width) return;
+            _measuredWidth = width;
+            _layoutUpdate.Request();
+        }
+
+        private void FitTags()
+        {
+            double width = _measuredWidth;
+            if (double.IsNaN(width) || _fittedWidth == width) return;
+            _fittedWidth = width;
+            int count = _tags.Length;
+            int visible = 0;
+            double used = 0;
+            _rest.IsVisible = true;
+            for (; visible < count; visible++)
             {
-                _lastWidth = availableSize.Width;
-                int count = _tags.Length;
-                int visible = 0;
-                double used = 0;
-                _rest.IsVisible = true;
-                for (; visible < count; visible++)
+                if (visible == Children.Count - 1)
                 {
-                    if (visible == Children.Count - 1)
-                    {
-                        Button made = CreateTagChip("ReaderMediaSidebarTag", _tags[visible]);
-                        _chipCreated(made, _tags[visible]);
-                        Children.Insert(visible, made);
-                    }
-                    Control chip = Children[visible];
-                    chip.IsVisible = true;
-                    chip.Measure(Size.Infinity);
-                    double next = used + (visible == 0 ? 0 : Spacing) + chip.DesiredSize.Width;
-                    if (next > availableSize.Width) break;
-                    used = next;
+                    Button made = CreateTagChip("ReaderMediaSidebarTag", _tags[visible]);
+                    _chipCreated(made, _tags[visible]);
+                    Children.Insert(visible, made);
                 }
-                // A short final badge can fit even when a +1 button would not. Reserve the overflow
-                // button only once we know there are genuinely hidden tags.
-                while (visible > 0 && visible < count)
-                {
-                    _rest.Content = "+" + (count - visible).ToString(Texts.Culture);
-                    _rest.Measure(Size.Infinity);
-                    if (used + Spacing + _rest.DesiredSize.Width <= availableSize.Width) break;
-                    visible--;
-                    used -= Children[visible].DesiredSize.Width + (visible == 0 ? 0 : Spacing);
-                }
-                for (int i = visible; i < Children.Count - 1; i++) Children[i].IsVisible = false;
-                _rest.IsVisible = visible < count;
-                _rest.Content = "+" + (count - visible).ToString(Texts.Culture);
-                AutomationProperties.SetName(_rest, _rest.Content + " · " + Texts.T("media.sidebar.showAllTags"));
+                Control chip = Children[visible];
+                chip.IsVisible = true;
+                chip.Measure(Size.Infinity);
+                double next = used + (visible == 0 ? 0 : Spacing) + chip.DesiredSize.Width;
+                if (next > width) break;
+                used = next;
             }
-            return base.MeasureOverride(availableSize);
+            // A short final badge can fit even when a +1 button would not. Reserve the overflow
+            // button only once we know there are genuinely hidden tags.
+            while (visible > 0 && visible < count)
+            {
+                _rest.Content = "+" + (count - visible).ToString(Texts.Culture);
+                _rest.Measure(Size.Infinity);
+                if (used + Spacing + _rest.DesiredSize.Width <= width) break;
+                visible--;
+                used -= Children[visible].DesiredSize.Width + (visible == 0 ? 0 : Spacing);
+            }
+            for (int i = visible; i < Children.Count - 1; i++) Children[i].IsVisible = false;
+            _rest.IsVisible = visible < count;
+            _rest.Content = "+" + (count - visible).ToString(Texts.Culture);
+            AutomationProperties.SetName(_rest, _rest.Content + " · " + Texts.T("media.sidebar.showAllTags"));
         }
     }
 }

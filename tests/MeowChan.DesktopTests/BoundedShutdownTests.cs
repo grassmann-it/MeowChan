@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using MeowChan.Desktop;
+using Microsoft.Extensions.Time.Testing;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -14,13 +15,21 @@ public sealed class BoundedShutdownTests
     public async Task AHangingStepEndsWithinTheLimitIsLoggedByNameAndTheStepsAfterItAreSkipped()
     {
         (ILogger log, CollectingSink sink) = Logger();
-        ShutdownBudget budget = new(TimeSpan.FromMilliseconds(300), log);
+        FakeTimeProvider time = new();
+        ShutdownBudget budget = new(TimeSpan.FromMilliseconds(300), log, time);
         TaskCompletionSource never = new();
         Stopwatch watch = Stopwatch.StartNew();
 
-        ShutdownStepOutcome[] first = await Task.WhenAll(
-            budget.RunAsync("engine-drain", never.Task),
-            budget.RunAsync("final-preferences", Task.Delay(20)));
+        Task<ShutdownStepOutcome> drain = budget.RunAsync("engine-drain", never.Task);
+        Task<ShutdownStepOutcome> preferences = budget.RunAsync("final-preferences", Task.Delay(TimeSpan.FromMilliseconds(20), time));
+        // Let the short step finish before advancing the shared deadline.
+        time.Advance(TimeSpan.FromMilliseconds(20));
+        Assert.Equal(ShutdownStepOutcome.Completed, await preferences.WaitAsync(TimeSpan.FromSeconds(5)));
+        time.Advance(TimeSpan.FromMilliseconds(279));
+        Assert.False(drain.IsCompleted);
+        Assert.False(budget.TimedOut);
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        ShutdownStepOutcome[] first = await Task.WhenAll(drain, preferences).WaitAsync(TimeSpan.FromSeconds(5));
         ShutdownStepOutcome after = await budget.RunAsync("session-stop", () => throw new InvalidOperationException("must not start"));
 
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), "The shutdown waited past its limit: " + watch.Elapsed);
@@ -124,7 +133,7 @@ public sealed class BoundedShutdownTests
         string close = source[source.IndexOf("private async Task CloseApplicationAsync()", StringComparison.Ordinal)..];
         int veto = close.IndexOf("ShutdownPreparation.ConfirmAsync", StringComparison.Ordinal);
         int closing = close.IndexOf("_isClosing = true;", StringComparison.Ordinal);
-        int hide = close.IndexOf("HideForShutdown();", StringComparison.Ordinal);
+        int hide = close.IndexOf("budget.Run(\"window-hide\", HideForShutdown);", StringComparison.Ordinal);
         int begin = close.IndexOf("_session.BeginShutdown()", StringComparison.Ordinal);
         Assert.True(veto > 0 && veto < closing && closing < hide && hide < begin, "veto, then closing state, then hide, then the session stop");
         // Every awaited step goes through the budget; none is awaited bare.
@@ -217,8 +226,8 @@ public sealed class BoundedShutdownTests
     {
         string source = Source("Desktop/Shell/MainWindow.Shutdown.cs");
         string close = CloseApplication();
-        int capture = close.IndexOf("CaptureOwnedWindowsForShutdown", StringComparison.Ordinal);
-        int hide = close.IndexOf("HideForShutdown();", StringComparison.Ordinal);
+        int capture = close.IndexOf("budget.Run(\"owned-windows\", CaptureOwnedWindowsForShutdown);", StringComparison.Ordinal);
+        int hide = close.IndexOf("budget.Run(\"window-hide\", HideForShutdown);", StringComparison.Ordinal);
         Assert.True(capture > 0 && capture < hide, "the owned windows are remembered before the hide disowns them");
         int closeOwned = close.IndexOf("budget.Run(\"owned-windows-close\", CloseOwnedWindowsForShutdown);", StringComparison.Ordinal);
         int finalClose = close.IndexOf("_allowClose = true;\n            Close();", StringComparison.Ordinal);
@@ -281,7 +290,11 @@ public sealed class BoundedShutdownTests
         string close = CloseApplication();
         int flush = close.IndexOf("_archivePage?.FlushQuickSettingsAsync()", StringComparison.Ordinal);
         Assert.True(flush > 0 && flush < close.IndexOf("_isClosing = true;", StringComparison.Ordinal));
-        Assert.Contains("FlushFinalPreferencesAsync(windowPreferences, galleryPreferences, readingPosition, quickSettings)", close);
+        int final = close.IndexOf("Task finalPreferences = FlushFinalPreferencesAsync(", StringComparison.Ordinal);
+        Assert.True(final > flush);
+        string finalCall = close[final..close.IndexOf(");", final, StringComparison.Ordinal)];
+        Assert.Matches(@"[,\s]quickSettings\s*(?:,|$)", finalCall);
+        Assert.Contains("budget.RunAsync(\"final-preferences\", finalPreferences)", close);
         string quick = Source("Desktop/Shell/MainWindow.QuickSettings.cs");
         string save = quick[quick.IndexOf("private async Task SaveQuickSettingsAsync", StringComparison.Ordinal)..];
         save = save[..save.IndexOf("\n    }", StringComparison.Ordinal)];
@@ -290,14 +303,13 @@ public sealed class BoundedShutdownTests
         string page = Source("Desktop/Views/Archive/ArchivePage.QuickSettings.cs");
         string pageFlush = page[page.IndexOf("internal Task FlushQuickSettingsAsync()", StringComparison.Ordinal)..];
         pageFlush = pageFlush[..pageFlush.IndexOf("private void CloseQuickSettings()", StringComparison.Ordinal)];
-        Assert.Contains("_readerQuickSettings?.Surface.FlushAsync()", pageFlush);
+        Assert.Contains("Task.WhenAll(_readerViewApplier?.FlushAsync()", pageFlush);
         Assert.Contains("_readerFontApplier?.FlushAsync()", pageFlush);
     }
 
-    // F4: long operations whose owners end only in ui-teardown (after session-stop) are cancelled before the session stops; the
-    // permanent deletion, which cannot stop half-way, is asked at the veto point instead of being cut by the time limit.
+    // F4: long operations whose owners end in UI teardown are cancelled before the session stops.
     [Fact]
-    public void LongOperationsAreCancelledBeforeTheSessionStopsAndARunningDeletionIsAskedAtTheVeto()
+    public void LongOperationsIncludingArchivePreviewAreCancelledBeforeTheSessionStops()
     {
         string source = Source("Desktop/Shell/MainWindow.Shutdown.cs");
         string close = CloseApplication();
@@ -308,28 +320,14 @@ public sealed class BoundedShutdownTests
         Assert.Contains("_archivePage?.CancelLongOperations();", operations);
         Assert.Contains("_cleanupDialog?.CancelForShutdown()", Source("Desktop/Views/Archive/ArchivePage.Cleanup.cs"));
 
-        // The deletion question is the first check of the veto, so the editors are asked with what they hold after the wait.
+        Assert.Contains("internal void CancelForShutdown() => CancelOperation();", Source("Desktop/ArchiveCleanupDialog.cs"));
+
         int veto = close.IndexOf("ShutdownPreparation.ConfirmAsync", StringComparison.Ordinal);
         string checks = close[veto..close.IndexOf("});", veto, StringComparison.Ordinal)];
-        Assert.True(checks.IndexOf("ConfirmCloseDuringArchiveDeletionAsync,", StringComparison.Ordinal)
-            < checks.IndexOf("_postBookmarkEditor?.PrepareToCloseAsync()", StringComparison.Ordinal));
-        // Every step the deletion dialog runs without a way to stop half-way marks the run, and every end clears it.
+        Assert.Contains("ConfirmCloseDuringArchiveDeletionAsync,", checks);
+        Assert.Contains("_postBookmarkEditor?.PrepareToCloseAsync()", checks);
         string deletion = Source("Desktop/Shell/MainWindow.ArchiveDeletion.cs");
-        Assert.Equal(3, Occurrences(deletion, "executing = true; BeginArchiveDeletionRun();").Count());
-        Assert.Equal(Occurrences(deletion, "executing = true;").Count(), Occurrences(deletion, "executing = true; BeginArchiveDeletionRun();").Count());
-        Assert.Equal(Occurrences(deletion, "finally { executing = false;").Count(), Occurrences(deletion, "finally { executing = false; EndArchiveDeletionRun();").Count());
-        int marked = deletion.IndexOf("executing = true; BeginArchiveDeletionRun(); delete.IsEnabled", StringComparison.Ordinal);
-        Assert.True(marked > 0 && marked < deletion.IndexOf("await _session.DeleteArchivePermanentlyAsync(plan)", StringComparison.Ordinal));
-        string ask = deletion[deletion.IndexOf("private async Task<bool> ConfirmCloseDuringArchiveDeletionAsync()", StringComparison.Ordinal)..];
-        ask = ask[..ask.IndexOf("\n    }\n", StringComparison.Ordinal)];
-        Assert.Contains("if (_archiveDeletionRun == null) return true;", ask);
-        Assert.Contains("if (!quitAfter) return false;", ask);
-        Assert.Contains("await run.Task;", ask);
-        foreach (string key in new[] { "shutdown.deletion.running", "shutdown.deletion.quitAfter", "shutdown.deletion.keepOpen" })
-        {
-            Assert.Contains("Texts.T(\"" + key + "\")", ask);
-            Assert.Contains("(\"" + key + "\", ", Source("Desktop/Localization/BuiltInCatalog.cs"));
-        }
+        Assert.Contains("ConfirmCloseDuringArchiveDeletionAsync() => Task.FromResult(true);", deletion);
         // The data-safety note no longer claims that ending the process loses at most one write.
         Assert.DoesNotContain("loses at most the write still in flight", Source("Desktop/BoundedShutdown.cs"));
     }
@@ -371,7 +369,7 @@ public sealed class BoundedShutdownTests
     [Fact]
     public void AFailingRowFrameClearsTheRowCommandGuard()
     {
-        string window = Source("Desktop/Shell/MainWindow.axaml.cs");
+        string window = Source("Desktop/Shell/MainWindow.DownloadsRows.cs");
         string continueRows = window[window.IndexOf("private void ContinueSessionRows()", StringComparison.Ordinal)..];
         continueRows = continueRows[..continueRows.IndexOf("private void ContinueSessionRowsCore()", StringComparison.Ordinal)];
         Assert.Contains("try { ContinueSessionRowsCore(); }", continueRows);

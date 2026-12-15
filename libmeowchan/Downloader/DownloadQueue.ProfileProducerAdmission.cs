@@ -57,18 +57,63 @@ public partial class DownloadQueue
 
     private ProfileLease? ResolveExecutionProfileLease(DownloadItem item)
     {
+        if (GetExecutionProfileError(item, out ProfileLease? expected) is { } error)
+            throw new InvalidOperationException(error);
+        return expected;
+    }
+
+    private string? GetExecutionProfileError(DownloadItem? item, out ProfileLease? expected, ProfileLease? targetProfile = null)
+    {
         ProfileLease? bound, store;
         lock (_stateLock)
         {
             bound = _boundProfileLease;
             store = (_workStore as WorkStateStore)?.ProfileLease;
         }
-        ProfileLease? expected = bound ?? store ?? item.ContentProfileLease;
+        ProfileLease? content = item?.ContentProfileLease ?? targetProfile;
+        expected = bound ?? store ?? content;
         if (store != null && !ReferenceEquals(store, expected))
-            throw new InvalidOperationException("The queue work store belongs to a different profile lease.");
-        if (item.ContentProfileLease != null && !ReferenceEquals(item.ContentProfileLease, expected))
-            throw new InvalidOperationException("The queue media item belongs to a different profile lease.");
-        return expected;
+            return "The queue work store belongs to a different profile lease.";
+        if (content != null && !ReferenceEquals(content, expected))
+            return "The queue media item belongs to a different profile lease.";
+        return null;
+    }
+
+    private string? GetQueueProfileError(DownloadItem? item, ProfileAdmissionToken? admission,
+        out ProfileLease? expected, bool requireToken, ProfileLease? targetProfile = null)
+    {
+        if (GetExecutionProfileError(item, out expected, targetProfile) is { } error) return error;
+        if (expected is { IsHeld: false }) return "The queue profile lease is no longer held.";
+        // A paused compatibility queue can observe reservations without a producer
+        // token. Actual workers still require the job's token for profile media.
+        if (admission == null)
+            return requireToken && expected != null
+                ? "Profile media execution requires the queue job's producer admission." : null;
+        if (expected == null)
+            return "Profile queue execution has no expected lease. Root must call BindProfileLease before installing the first producer epoch.";
+        try
+        {
+            // The producer Use owns the token's lifetime. Reuse the kernel's
+            // membership and role checks; actual writers pin their own I/O.
+            expected.Admission.RunWithToken(admission, static () => true, ProfileAdmissionKind.Ordinary);
+            return null;
+        }
+        catch (InvalidOperationException failure) { return failure.Message; }
+    }
+
+    private bool PrepareQueueProfile(ref DownloadItem item, ProfileAdmissionToken? admission, out ProfileLease? lease,
+        bool scheduled = false)
+    {
+        bool external = item.Thread is IExternalMediaWorkOwner;
+        string? error = GetQueueProfileError(item, admission, out lease, requireToken: external || JournalFor(item) != null);
+        if (error == null || item.QueueProfileFailure != null) return true;
+        // A saved retry is not a new user admission. Without authority it must
+        // leave its journal row (and any successor) alone.
+        if (scheduled) throw new ScheduledProfileAdmissionException();
+        // External owners require a durable admission receipt before queue publication.
+        if (external) return false;
+        item = item.WithQueueProfileFailure(error);
+        return true;
     }
 
     internal void PrepareProfileProducers()
@@ -91,7 +136,9 @@ public partial class DownloadQueue
             if (_producerEpoch != null && !ReferenceEquals(_producerEpoch, epoch))
                 throw new InvalidOperationException("The old queue epoch must drain first.");
             _profileBindingClosed = true;
+            bool changed = !ReferenceEquals(_producerEpoch, epoch);
             _producerEpoch = epoch;
+            if (changed && _scheduleTask != null) SignalScheduleLocked();
         }
     }
 
@@ -111,6 +158,7 @@ public partial class DownloadQueue
             _producerSuspended = false;
             _transferEpoch = new CancellationTokenSource();
             _producerResumed.TrySetResult();
+            SignalTargetPollLocked();
             PulseCapacityLocked();
             SignalScheduleLocked();
             if (_targetPolling == null && _targetPollingFailures < MaxLoopFailures && _targets.NextCheckAt != null)
@@ -137,6 +185,13 @@ public partial class DownloadQueue
 
     internal async Task SuspendProfileProducersAsync()
     {
+        Transition suspension;
+        lock (_stateLock)
+        {
+            if (_stopping) return;
+            suspension = BeginTransition(executing: false);
+        }
+        using Transition suspensionLifetime = suspension;
         await _pauseTransitions.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -201,11 +256,12 @@ public partial class DownloadQueue
                 resumed = _producerResumed.Task;
                 changed = thread != null ? _capacityChanged.Task : null;
             }
-            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, StoppingToken);
             BeforeProducerPark?.Invoke();
             if (thread != null) BeforeThreadProducerPark?.Invoke();
             await (changed == null ? resumed : Task.WhenAny(resumed, changed)).WaitAsync(linked.Token).ConfigureAwait(false);
         }
     }
     private sealed class ProducerSuspendedException() : InvalidOperationException("Queue producer execution is suspended.");
+    private sealed class ScheduledProfileAdmissionException : Exception { }
 }

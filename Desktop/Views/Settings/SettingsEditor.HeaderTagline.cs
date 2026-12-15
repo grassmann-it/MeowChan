@@ -35,8 +35,8 @@ public partial class SettingsEditor
     /// <summary>The quip row is usable only while the mode is "Always the same".</summary>
     public bool HeaderTaglineFixedEnabled => SelectedHeaderTagline?.Value == TaglinePicker.ModeFixed;
 
-    /// <summary>The minutes row is usable (and shown) only while the mode is "New every N minutes"; hidden, it never blocks a save.</summary>
-    public bool HeaderTaglineIntervalEnabled => SelectedHeaderTagline?.Value == TaglinePicker.ModeInterval;
+    /// <summary>The minutes row is shown only in a timed mode.</summary>
+    public bool HeaderTaglineIntervalEnabled => TaglinePicker.HasInterval(SelectedHeaderTagline?.Value);
 
     public SettingsChoice? SelectedHeaderTagline
     {
@@ -58,6 +58,13 @@ public partial class SettingsEditor
         set => SetField(ref _selectedHeaderTaglineFixed, value, nameof(SelectedHeaderTaglineFixed));
     }
 
+    internal void RefreshConfirmedHeaderTagline()
+    {
+        if (_isClosed || Choice(HeaderTaglineChoices, _config.HeaderTagline) is not { } choice) return;
+        RefreshGroupBaseline(HeaderTaglineInput, "value:" + choice.Value);
+        SelectedHeaderTagline = choice;
+    }
+
     /// <summary>Rebuilds both lists in the current language and selects the given mode and quip id; also refreshes the labels.</summary>
     private void RefreshHeaderTaglineChoices(string mode, string fixedId)
     {
@@ -67,7 +74,9 @@ public partial class SettingsEditor
             new(TaglinePicker.ModeFixed, Texts.T("settings.headerTagline.fixed")),
             new(TaglinePicker.ModeDaily, Texts.T("settings.headerTagline.daily")),
             new(TaglinePicker.ModePerStart, Texts.T("settings.headerTagline.perStart")),
-            new(TaglinePicker.ModeInterval, Texts.T("settings.headerTagline.interval"))
+            new(TaglinePicker.ModePerReopen, Texts.T("settings.headerTagline.perReopen")),
+            new(TaglinePicker.ModeInterval, Texts.T("settings.headerTagline.interval")),
+            new(TaglinePicker.ModeMixed, Texts.T("settings.headerTagline.mixed"))
         };
         IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
         var groups = pool.OrderBy(entry => entry.Category)
@@ -78,6 +87,7 @@ public partial class SettingsEditor
             .Select(entry => new SettingsChoice(entry.Id, entry.Text)).ToArray();
         if (HeaderTaglineFixedIdInput is { } picker)
         {
+            if (_refreshingLanguageLabels && picker.IsDropDownOpen) TransientPopupPolicy.PreserveDuringLayout(picker);
             if (!_headerTaglinePickerScrollBound)
             {
                 _headerTaglinePickerScrollBound = true;
@@ -108,11 +118,18 @@ public partial class SettingsEditor
             RaiseHeaderTaglineChanged(property);
         string normalized = TaglinePicker.NormalizeMode(mode);
         SelectedHeaderTagline = HeaderTaglineChoices.First(item => item.Value == normalized);
-        // Match the header fallback, including the original ID order when the classic quip is missing.
-        string? firstId = pool.Count == 0 ? null : pool[0].Id;
-        SelectedHeaderTaglineFixed = HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == fixedId)
-            ?? HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == TaglineCatalog.DefaultId)
-            ?? HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == firstId);
+        SelectedHeaderTaglineFixed = ResolveHeaderTaglineFixedChoice(fixedId, pool);
+    }
+
+    // Match the header fallback, including the original ID order when the classic quip is missing.
+    private SettingsChoice? ResolveHeaderTaglineFixedChoice(string fixedId, IReadOnlyList<TaglineEntry>? pool = null)
+    {
+        SettingsChoice? match = HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == fixedId)
+            ?? HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == TaglineCatalog.DefaultId);
+        if (match != null) return match;
+        IReadOnlyList<TaglineEntry> entries = pool ?? TaglineCatalog.Available();
+        string? firstId = entries.Count == 0 ? null : entries[0].Id;
+        return HeaderTaglineFixedChoices.FirstOrDefault(item => item.Value == firstId);
     }
 
     private static string HeaderTaglineCategoryLabel(TaglineCategory category) => category switch

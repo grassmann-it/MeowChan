@@ -8,6 +8,7 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 using Serilog;
@@ -28,8 +29,25 @@ public partial class MainWindow
     /// <summary>The profile list file; smokes point it into their private folder. Null: the per-user location.</summary>
     internal string? ProfileRegistryPath { get; set; }
     internal Window? ProfileDialogWindow => _profileDialog;
+    internal bool TemporaryFolderSession { get; set; }
+    internal bool ProfileSwitchingDisabled { get; set; }
+    private bool _folderDiscardPromptOpen;
 
-    private bool CanUseProfiles => _restoreCompleted && !_isClosing && IsEnabled && _session.State == DesktopSessionState.Ready
+    private async Task<bool> ConfirmTemporaryFolderCloseAsync()
+    {
+        if (!TemporaryFolderSession) return true;
+        if (_folderDiscardPromptOpen) return false;
+        _folderDiscardPromptOpen = true;
+        try
+        {
+            return await DialogPrompt.ConfirmAsync(this, Texts.T("profile.folderSession.discardTitle"),
+                Texts.T("profile.folderSession.discardHint"), Texts.T("profile.folderSession.discard"), Texts.T("profile.new.cancel"),
+                automationId: "TemporaryFolderDiscard");
+        }
+        finally { _folderDiscardPromptOpen = false; }
+    }
+
+    private bool CanUseProfiles => !ProfileSwitchingDisabled && _restoreCompleted && !_isClosing && IsEnabled && _session.State == DesktopSessionState.Ready
         && !WorkspaceCommandBusy && !HasVisibleShellDialog() && _profileDialog == null;
 
     private void InitializeProfileMenu()
@@ -88,7 +106,7 @@ public partial class MainWindow
     {
         string? path = ProfileRegistryPath ?? ProfileRegistry.DefaultFilePath();
         return new ProfileSwitchService(path == null ? null : new ProfileRegistry(path), ProfileLauncher, _session.ProfileDirectory,
-            _config.DownloadPath, () => _config.ProfileRegistryLimit);
+            _config.DownloadPath, () => _config.ProfileRegistryLimit, temporarySession: TemporaryFolderSession);
     }
 
     private void OpenProfileFolder() { if (!_isClosing) OpenDirectory(_session.ProfileDirectory); }
@@ -96,6 +114,7 @@ public partial class MainWindow
     internal async Task OpenNewProfileDialogAsync()
     {
         if (!CanUseProfiles) return;
+        ++_downloadsWatcherNavigationRevision;
         NewProfileDialog dialog = new(CreateProfileService(), _config.Language);
         _profileDialog = dialog;
         ProfileActionResult? result;
@@ -108,6 +127,7 @@ public partial class MainWindow
     internal async Task OpenSwitchProfileDialogAsync()
     {
         if (!CanUseProfiles) return;
+        ++_downloadsWatcherNavigationRevision;
         SwitchProfileDialog dialog = new(CreateProfileService());
         _profileDialog = dialog;
         ProfileSwitchOutcome? outcome;
@@ -130,7 +150,7 @@ public partial class MainWindow
                 ? Texts.T(note, result.ListNoteArgument, Texts.T("budgets.profileRegistry"), Texts.T("settings.storageLimits"))
                 : Texts.T(note));
         ShowNotification(Texts.T("profile.menu"), message,
-            result.ListNoteKey == null ? NotificationType.Information : NotificationType.Warning, operation: "profile.open");
+            result.ListNoteKey == null ? NotificationType.Success : NotificationType.Warning, operation: "profile.open");
     }
 
     private async Task RecordProfileAfterRestoreAsync()
@@ -167,7 +187,10 @@ public partial class MainWindow
             string[] others = await Task.Run(() => service.KnownProfileFolders()
                 .Where(path => !ProfileRegistry.SamePath(path, session.ProfileDirectory)).ToArray());
             StartupMediaFolderResult result = await StartupMediaFolderRegistration.RegisterAsync(session, argument, others);
-            if (_isClosing || result.MessageKey == null) return;
+            if (_isClosing) return;
+            if (argument.OpenMediaView && result.Status != StartupMediaFolderStatus.Refused)
+                NavigateWorkspace(WorkspacePage.Media);
+            if (result.MessageKey == null) return;
             ShowNotification(Texts.T("profile.menu"), StartupMediaFolderRegistration.Message(result),
                 result.Status == StartupMediaFolderStatus.Added ? NotificationType.Success : NotificationType.Warning, operation: "profile.mediaFolder");
         }

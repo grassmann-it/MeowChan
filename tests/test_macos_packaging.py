@@ -1,9 +1,11 @@
 """Fixture-only packaging checks; these do not launch or validate a macOS app."""
 
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import stat
 import struct
 import subprocess
@@ -110,6 +112,61 @@ class MacosPackagingTests(unittest.TestCase):
         self.assertEqual((b"icns", len(icon), b"ic08", len(icon) - 8), struct.unpack_from(">4sI4sI", icon))
         self.assertEqual(self.png, icon[16:])
         self.assertEqual(self.png, packaging.validate_icns(icon))
+
+    @unittest.skipUnless(sys.platform == "darwin" or shutil.which("llvm-lipo"), "lipo is unavailable")
+    def test_selects_each_native_slice_in_staging_and_keeps_other_binaries(self):
+        lipo = "/usr/bin/lipo" if sys.platform == "darwin" else shutil.which("llvm-lipo")
+        x64 = self.root / "thin-x64"
+        arm64 = self.root / "thin-arm64"
+        # Minimal Mach-O object headers are enough for the real lipo tool.
+        x64.write_bytes(struct.pack("<8I", 0xFEEDFACF, 0x01000007, 3, 1, 0, 0, 0, 0))
+        arm64.write_bytes(struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 1, 0, 0, 0, 0))
+        fat = self.root / "universal"
+        subprocess.run([lipo, "-create", x64, arm64, "-output", fat], check=True)
+        for name in (*packaging.THIN_LIBRARIES, "libUntouched.dylib"):
+            shutil.copyfile(fat, self.publish / name)
+        for runtime, thin in (("osx-x64", x64), ("osx-arm64", arm64)):
+            bundle, _ = self.package(output_directory=self.root / runtime, runtime=runtime)
+            for name in packaging.THIN_LIBRARIES:
+                self.assertEqual(thin.read_bytes(), (bundle / "Contents/MacOS" / name).read_bytes())
+                self.assertEqual(fat.read_bytes(), (self.publish / name).read_bytes())
+            self.assertEqual(fat.read_bytes(), (bundle / "Contents/MacOS/libUntouched.dylib").read_bytes())
+
+    def test_roundtrip_manifest_binds_whole_second_mtimes_only_for_cached_intel_plugins(self):
+        bundle = self.root / packaging.BUNDLE_NAME
+        native = bundle / "Contents/Resources/application/libvlc"
+        intel_cache = native / "osx-x64" / packaging.VLC_PLUGIN_CACHE
+        intel_plugin = intel_cache.parent / "libintel_plugin.dylib"
+        arm_cache = native / "osx-arm64" / packaging.VLC_PLUGIN_CACHE
+        arm_plugin = arm_cache.parent / "libarm_plugin.dylib"
+        intel_data = intel_cache.parent / "data.bin"
+        for path in (intel_plugin, intel_data, arm_plugin, arm_cache):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture")
+        even_second = 1_700_000_000_000_000_000
+
+        def set_mtime(path, timestamp):
+            os.utime(path, ns=(timestamp, timestamp))
+
+        set_mtime(intel_plugin, even_second)
+        uncached = packaging.tree_manifest(bundle)
+        set_mtime(intel_plugin, even_second + 1_000_000_000)
+        self.assertEqual(uncached, packaging.tree_manifest(bundle))
+
+        intel_cache.write_bytes(b"fixture Intel cache")
+        set_mtime(intel_plugin, even_second)
+        cached = packaging.tree_manifest(bundle)
+        set_mtime(intel_plugin, even_second + 900_000_000)
+        set_mtime(intel_data, even_second)
+        set_mtime(arm_plugin, even_second)
+        self.assertEqual(cached, packaging.tree_manifest(bundle))
+
+        set_mtime(intel_plugin, even_second + 1_000_000_000)
+        roundtrip = packaging.tree_manifest(bundle)
+        self.assertEqual(
+            {intel_plugin.relative_to(bundle).as_posix()},
+            {name for name in cached if cached[name] != roundtrip[name]},
+        )
 
     def test_archive_round_trip_includes_only_full_bundle(self):
         bundle, archive_path = self.package(archive_path=self.archive)
@@ -251,6 +308,16 @@ class MacosPackagingTests(unittest.TestCase):
             self.package(sign_adhoc=True)
         self.assert_no_bundle()
 
+    def test_local_replacement_is_explicit_and_never_uses_distribution_indexing(self):
+        with self.assertRaisesRegex(packaging.PackagingError, "signed Intel"):
+            self.package(runtime="osx-arm64", sign_adhoc=True, replacement_vlc=True)
+        for replacement in (False, True):
+            signer = mock.Mock()
+            with mock.patch.object(packaging.sys, "platform", "darwin"), mock.patch.object(packaging, "signing_module", return_value=signer), mock.patch.object(packaging, "validate_bundle"):
+                bundle, _ = self.package(runtime="osx-x64", sign_adhoc=True, replacement_vlc=replacement)
+            self.assertEqual(not replacement, signer.sign.call_args.kwargs["distribution"])
+            shutil.rmtree(bundle)
+
     def test_signed_layout_keeps_real_apphost_and_seals_resource_targets(self):
         # This is a layout-only test; Apple signature execution is covered by
         # the separate native fixture, never inferred from this mock.
@@ -315,18 +382,27 @@ int main(int argc, char **argv) {
         self.symlink("libvlccore.dylib", native / "libvlccore-alias.dylib")
         plugin = plugins / "libfixture_plugin.dylib"
         subprocess.run(["/usr/bin/clang", "-dynamiclib", str(core_source), "-install_name", "@rpath/libvlccore.dylib", "-o", str(core)], check=True)
-        # Portable fixtures use a text placeholder here. Apple's bundle signer
-        # correctly treats a .dylib sibling as code, so native fixtures need code.
-        subprocess.run(["/usr/bin/clang", "-dynamiclib", str(core_source), "-install_name", "@loader_path/libAvaloniaNative.dylib", "-o", str(self.publish / "libAvaloniaNative.dylib")], check=True)
+        # Exercise slice selection before the real signing and ZIP round trip.
+        subprocess.run(["/usr/bin/clang", "-arch", "x86_64", "-arch", "arm64", "-dynamiclib", str(core_source),
+                        "-install_name", "@loader_path/libAvaloniaNative.dylib", "-o", str(self.publish / "libAvaloniaNative.dylib")],
+                       check=True)
         plugin_name = f"@executable_path/libvlc/{runtime}/lib/vlc/plugins/libfixture_plugin.dylib"
         subprocess.run(["/usr/bin/clang", "-dynamiclib", str(plugin_source), str(core), "-install_name", plugin_name, "-o", str(plugin)], check=True)
         payload_dependency = self.publish / "native.dylib"
         subprocess.run(["/usr/bin/clang", "-dynamiclib", str(core_source), "-install_name", "@executable_path/native.dylib", "-o", str(payload_dependency)], check=True)
         subprocess.run(["/usr/bin/clang", str(source), str(payload_dependency), "-framework", "CoreFoundation", "-o", str(self.publish / "MeowChan")], check=True)
-        bundle, archive = self.package(archive_path=self.output / "native.zip", runtime=runtime, sign_adhoc=True)
+        # This synthetic load-command fixture has no LibVLC engine. Exercise the
+        # real signing/ZIP path and check where it asks for the native index.
+        signer = packaging.signing_module()
+        with mock.patch.object(packaging, "signing_module", return_value=signer), mock.patch.object(signer, "index_intel_vlc") as index:
+            bundle, archive = self.package(archive_path=self.output / "native.zip", runtime=runtime, sign_adhoc=True)
+        self.assertEqual(int(runtime == "osx-x64"), index.call_count)
         self.assertTrue(archive.is_file())
         report = packaging.signing_module().validate(bundle, runtime)
         self.assertEqual(5, report["macho_files"])
+        ui_library = bundle / "Contents/Resources/application/libAvaloniaNative.dylib"
+        self.assertEqual([platform.machine()],
+                         subprocess.check_output(["/usr/bin/lipo", "-archs", ui_library], text=True).split())
         dependencies, _ = packaging.signing_module().load_commands(packaging.signing_module().run("/usr/bin/otool", "-l", bundle / "Contents/Resources/application/libvlc" / runtime / "lib/vlc/plugins/libfixture_plugin.dylib"))
         self.assertIn("@loader_path/../../libvlccore.dylib", dependencies)
         extracted = self.root / "extracted ZIP with spaces"
@@ -526,6 +602,42 @@ class MacosDmgCreateRetryTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('meowchan_macos_dmg_retry', SCRIPT.with_name('package-macos-dmg.py'))
         self.dmg = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.dmg)
+
+    @unittest.skipIf(os.name == "nt", "DMG fixture requires a POSIX Applications symlink")
+    def test_verified_report_records_final_dmg_size_and_hash(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / 'MeowChan.app'
+            apphost = bundle / 'Contents/MacOS/MeowChan'
+            apphost.parent.mkdir(parents=True)
+            apphost.write_bytes(b'fixture apphost')
+            target = root / 'release.dmg'
+            image = b'\x00fixture disk image\xff'
+            signing = SimpleNamespace(validate=mock.Mock(return_value={'verified': True}))
+
+            def run(command, **_):
+                tool, *args = command
+                if tool == '/usr/bin/ditto':
+                    shutil.copytree(*args, symlinks=True)
+                elif args[0] == 'create':
+                    Path(args[-1]).write_bytes(image)
+                elif args[0] == 'attach':
+                    shutil.copytree(Path(args[-1]).parent / 'volume', args[-2], symlinks=True, dirs_exist_ok=True)
+                else:
+                    self.assertEqual('detach', args[0])
+                return SimpleNamespace(returncode=0)
+
+            modules = {'package-macos': packaging, 'macos-signing': signing}
+            with mock.patch.object(self.dmg.sys, 'platform', 'darwin'), \
+                 mock.patch.object(self.dmg, 'sibling_module', side_effect=modules.__getitem__), \
+                 mock.patch.object(self.dmg.subprocess, 'run', side_effect=run):
+                report = self.dmg.create_and_verify(bundle, target, root / 'installed', 'osx-arm64')
+
+            self.assertTrue(report['mountedAndCopied'])
+            self.assertEqual(3, signing.validate.call_count)
+            self.assertEqual(image, target.read_bytes())
+            self.assertEqual(len(image), report['dmgBytes'])
+            self.assertEqual(hashlib.sha256(image).hexdigest(), report['dmgSha256'])
 
     def test_transient_hdiutil_create_failure_retries_from_a_clean_target(self):
         with tempfile.TemporaryDirectory() as temporary:

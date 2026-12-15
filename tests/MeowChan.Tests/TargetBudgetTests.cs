@@ -14,8 +14,9 @@ public sealed class TargetBudgetTests
         using TempDirectory directory = new();
         byte[] payload = [4, 3, 2, 1];
         int requests = 0;
-        using StubImageBoard board = Provider(() => Interlocked.Increment(ref requests), payload);
-        DownloadQueue queue = new(1, 1L << 30, 1);
+        using StubProvider provider = new(() => Interlocked.Increment(ref requests), payload);
+        StubImageBoard board = provider.Board;
+        await using DownloadQueue queue = new(1, 1L << 30, 1);
         bool full = true;
         queue.TargetGate.ProbeOverride = (path, reserve, size, token) => Task.FromResult<string?>(path.EndsWith("full") && full ? "free-space-reserve" : null);
         DownloadItem blocked = Item(board, directory, "full", 1);
@@ -47,8 +48,9 @@ public sealed class TargetBudgetTests
     {
         using TempDirectory directory = new();
         BudgetTime clock = new();
-        using StubImageBoard board = Provider(() => { }, [1]);
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        using StubProvider provider = new(() => { }, [1]);
+        StubImageBoard board = provider.Board;
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         int probes = 0;
         bool offline = true;
         queue.TargetGate.ProbeOverride = (_, _, _, _) =>
@@ -65,9 +67,7 @@ public sealed class TargetBudgetTests
             offline = false;
             clock.Advance(TimeSpan.FromSeconds(1));
             Assert.True(await waiting.WaitAsync(TestWait.Timeout));
-            // The real transfer also owns a byte-budget timer; pay that separate debt explicitly.
-            await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(60) + TimeSpan.FromMilliseconds(1));
-            clock.Advance(TimeSpan.FromMilliseconds(1));
+            // Under P-076 a 1-byte transfer at 1 GiB/s fits within the 1 MiB burst and needs no bandwidth timer.
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
             Assert.True(File.Exists(item.DestinationPath));
             offline = true;
@@ -85,11 +85,41 @@ public sealed class TargetBudgetTests
     }
 
     [Fact]
+    public async Task BackwardClockJumpDoesNotStopAutomaticTargetPolling()
+    {
+        using TempDirectory directory = new();
+        BudgetTime clock = new();
+        using StubProvider provider = new(() => { }, [1]);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        int offline = 1;
+        queue.TargetGate.ProbeOverride = (_, _, _, _) =>
+            Task.FromResult<string?>(Volatile.Read(ref offline) != 0 ? "target-unavailable" : null);
+        DownloadItem item = Item(provider.Board, directory, "offline", 1);
+        Task<bool> waiting = queue.EnqueueAsync(item);
+        TimeSpan interval = DownloadTargetGate.RecheckInterval;
+        TimeSpan skew = TimeSpan.FromDays(60);
+        await clock.WaitForTimerAtAsync(interval);
+        clock.StepUtc(-skew);
+        clock.Advance(interval); // Fire the original timer; the next wall-clock due date is now > uint.MaxValue ms away.
+        await clock.WaitForTimerAtAsync(interval + TimeSpan.FromDays(7));
+        Assert.False(waiting.IsCompleted);
+
+        Volatile.Write(ref offline, 0);
+        clock.StepUtc(skew);
+        clock.Advance(TimeSpan.FromDays(7));
+        Assert.True(await waiting.WaitAsync(TestWait.Timeout));
+        await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+        Assert.Empty(queue.TargetWaitStates);
+        Assert.Equal(new byte[] { 1 }, await File.ReadAllBytesAsync(item.DestinationPath));
+    }
+
+    [Fact]
     public async Task PreTransferBlockReleasesWorkerWhileKeepingBoundedJobForRecovery()
     {
         using TempDirectory directory = new();
-        using StubImageBoard board = Provider(() => { }, [1, 2, 3]);
-        DownloadQueue queue = new(1, 1L << 30, 1);
+        using StubProvider provider = new(() => { }, [1, 2, 3]);
+        StubImageBoard board = provider.Board;
+        await using DownloadQueue queue = new(1, 1L << 30, 1);
         bool full = true;
         queue.TargetGate.ProbeOverride = (path, _, _, _) => Task.FromResult<string?>(path.EndsWith("full") && full ? "disk-full" : null);
         DownloadItem blocked = Item(board, directory, "full", 1);
@@ -111,11 +141,69 @@ public sealed class TargetBudgetTests
     }
 
     [Fact]
+    public async Task PublicationFailureFreesBothAcceptedSlotsForAHealthyTarget()
+    {
+        using TempDirectory directory = new();
+        byte[] payload = [4, 3, 2, 1];
+        using StubProvider provider = new(() => { }, payload);
+        StubImageBoard board = provider.Board;
+        DownloadItem active = Item(board, directory, "full", 1);
+        DownloadItem pending = Item(board, directory, "full", 2);
+        DownloadItem healthy = Item(board, directory, "healthy", 3);
+        using ManualResetEventSlim release = new();
+        TaskCompletionSource publishing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int fail = 1;
+        MediaStore mediaStore = new((source, destination, overwrite) =>
+        {
+            if (destination == active.DestinationPath && Volatile.Read(ref fail) == 1)
+            {
+                publishing.TrySetResult();
+                if (!release.Wait(TestWait.Timeout)) throw new TimeoutException("Publication was not released.");
+                throw new IOException("Controlled disk full at publication", unchecked((int)0x80070070));
+            }
+            File.Move(source, destination, overwrite);
+        });
+        await using DownloadQueue queue = new(1, 1L << 30, 1, mediaStore: mediaStore);
+        queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
+        try
+        {
+            Assert.True(await queue.EnqueueAsync(active).WaitAsync(TestWait.Timeout));
+            await publishing.Task.WaitAsync(TestWait.Timeout);
+            Assert.True(await queue.EnqueueAsync(pending).WaitAsync(TestWait.Timeout));
+            Assert.Equal((1, 1, 0), queue.GetCapacitySnapshot());
+            release.Set();
+
+            await TestWait.UntilAsync(() => queue.TargetWaitStates.Count == 1 && queue.GetCapacitySnapshot().Active == 0);
+            Assert.Equal("disk-full", Assert.Single(queue.TargetWaitStates).Reason);
+            Assert.Equal((0, 0, 0), queue.GetCapacitySnapshot());
+            Assert.True(queue.IsInQueue(active.DownloadUri.AbsoluteUri));
+            Assert.True(queue.IsInQueue(pending.DownloadUri.AbsoluteUri));
+            Assert.True(await queue.EnqueueAsync(healthy).WaitAsync(TestWait.Timeout));
+            await TestWait.UntilAsync(() => File.Exists(healthy.DestinationPath) && queue.GetCapacitySnapshot().Active == 0);
+            Assert.Equal(payload, File.ReadAllBytes(healthy.DestinationPath));
+            Assert.False(File.Exists(active.DestinationPath));
+            Assert.False(File.Exists(pending.DestinationPath));
+
+            Volatile.Write(ref fail, 0);
+            await queue.CheckTargetsAsync();
+            await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+            Assert.Equal(payload, File.ReadAllBytes(active.DestinationPath));
+            Assert.Equal(payload, File.ReadAllBytes(pending.DestinationPath));
+        }
+        finally
+        {
+            release.Set();
+            await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
+        }
+    }
+
+    [Fact]
     public async Task UnavailableFilterCapacityDoesNotBlockOrdinaryTransferAndWakeStartsFilter()
     {
         using TempDirectory directory = new();
-        using StubImageBoard board = Provider(() => { }, [1]);
-        DownloadQueue queue = new(1, 1L << 30, 2);
+        using StubProvider provider = new(() => { }, [1]);
+        StubImageBoard board = provider.Board;
+        await using DownloadQueue queue = new(1, 1L << 30, 2);
         CapacityFilter filter = new();
         DownloadItem filtered = Item(board, directory, "filtered", 1);
         filtered.Filter = filter;
@@ -144,6 +232,71 @@ public sealed class TargetBudgetTests
     }
 
     [Fact]
+    public async Task StopDrainsPhysicalProbeAfterItsCallerHasCancelled()
+    {
+        using TempDirectory directory = new();
+        using CancellationTokenSource caller = new();
+        await using DownloadQueue queue = new(1, 1L << 30);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int probes = 0;
+        queue.TargetGate.ProbeOverride = async (_, _, _, _) =>
+        {
+            Interlocked.Increment(ref probes);
+            started.TrySetResult();
+            // Model a native filesystem call that has no cancellation operation.
+            await release.Task;
+            return null;
+        };
+        try
+        {
+            Task<bool> waiting = queue.TargetGate.CheckAsync(directory.Path, null, caller.Token);
+            await started.Task.WaitAsync(TestWait.Timeout);
+            await caller.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TestWait.Timeout));
+
+            Task stop = queue.StopAllAsync();
+            Assert.Same(stop, queue.StopAllAsync());
+            Assert.False(stop.IsCompleted);
+            Assert.False(await queue.TargetGate.CheckAsync(Path.Combine(directory.Path, "late"), null, default)
+                .WaitAsync(TestWait.Timeout));
+            Assert.Equal(1, Volatile.Read(ref probes));
+            release.TrySetResult();
+            await stop.WaitAsync(TestWait.Timeout);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
+        }
+    }
+
+    [Fact]
+    public async Task RecheckDoesNotReplaceTheVolumeSeenBeforeAReserveWait()
+    {
+        DownloadTargetGate gate = new(TimeProvider.System, default);
+        string path = Path.GetTempPath();
+        string volume = "initial-volume";
+        string? blocked = "free-space-reserve";
+        gate.VolumeOverride = _ => volume;
+        gate.ProbeOverride = (_, _, _, _) => Task.FromResult(blocked);
+
+        Assert.False((await gate.ProbeTargetAsync(path, null, default, captureVolume: true)).Ready);
+        Assert.Equal("free-space-reserve", Assert.Single(gate.Snapshot()).Reason);
+        blocked = null;
+        await gate.CheckBlockedAsync(force: true, cancellationToken: default);
+        Assert.Empty(gate.Snapshot());
+
+        volume = "replacement";
+        Assert.False((await gate.ProbeTargetAsync(path, null, default, captureVolume: true)).Ready);
+        Assert.Equal("target-unavailable", Assert.Single(gate.Snapshot()).Reason);
+        volume = "initial-volume";
+        DownloadTargetGate.ProbeResult restored = await gate.ProbeTargetAsync(path, null, default, force: true, captureVolume: true);
+        Assert.True(restored.Ready);
+        Assert.Equal("initial-volume", restored.Volume);
+    }
+
+    [Fact]
     public async Task RealDiskProbeHonorsReserveAndExpectedSize()
     {
         using TempDirectory directory = new();
@@ -165,7 +318,8 @@ public sealed class TargetBudgetTests
         using TempDirectory destination = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         WorkStateStore store = new(profile.Path, lease);
-        using StubImageBoard board = Provider(() => { }, [7, 8, 9]);
+        using StubProvider provider = new(() => { }, [7, 8, 9]);
+        StubImageBoard board = provider.Board;
         DownloadItem first = Item(board, destination, "full", 1);
         DateTimeOffset ended = DateTimeOffset.UtcNow.AddHours(-1);
         WorkResource owner = store.CommitIntent(new WorkResource { Url = first.Thread.Url, OutputRoot = Path.GetDirectoryName(first.DestinationPath)!,
@@ -173,11 +327,12 @@ public sealed class TargetBudgetTests
         DateTimeOffset due = DateTimeOffset.UtcNow.AddSeconds(-1);
         MediaWork previous = new() { ResourceUrl = owner.Url, Generation = 1, MediaIdentifier = first.MediaIdentifier,
             DestinationPath = first.DestinationPath, DownloadUrl = first.DownloadUri.AbsoluteUri,
+            TargetVolume = DownloadVolumeIdentity.Read(Path.GetDirectoryName(first.DestinationPath)!),
             Status = MediaWorkStatus.Waiting, Attempts = 2, ConsecutiveNotFound = 2, HttpStatus = 404,
             LastAttemptAt = due.AddMinutes(-30), DueAt = due };
         Assert.True(store.CommitMedia(previous));
         MediaStore failingStore = new((_, _, _) => throw new IOException("Controlled disk full at publication", unchecked((int)0x80070070)));
-        DownloadQueue firstQueue = new(1, 1L << 30, mediaStore: failingStore);
+        await using DownloadQueue firstQueue = new(1, 1L << 30, mediaStore: failingStore);
         firstQueue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
@@ -190,7 +345,7 @@ public sealed class TargetBudgetTests
         await firstQueue.StopAllAsync().WaitAsync(TestWait.Timeout);
 
         DownloadItem restored = Item(board, destination, "full", 1);
-        DownloadQueue secondQueue = new(1, 1L << 30);
+        await using DownloadQueue secondQueue = new(1, 1L << 30);
         secondQueue.ConfigureWorkState(store);
         try
         {
@@ -212,18 +367,21 @@ public sealed class TargetBudgetTests
         WorkStateStore store = new(directory.Path, lease);
         BudgetTime clock = new();
         int requests = 0;
-        using StubImageBoard board = Provider(() => requests++, [1]);
+        using StubProvider provider = new(() => requests++, [1]);
+        StubImageBoard board = provider.Board;
         DownloadItem item = Item(board, directory, "offline", 1);
         DateTimeOffset ended = clock.GetUtcNow().AddHours(-12).AddSeconds(30);
         WorkResource owner = store.CommitIntent(new WorkResource { Url = item.Thread.Url, OutputRoot = directory.Path,
             Generation = 1, Intent = WorkIntent.Watching, IsThread = true, Source = ThreadSourceStateValue.NotFound, EndObservedAt = ended });
         MediaWork previous = new() { ResourceUrl = owner.Url, Generation = 1, MediaIdentifier = item.MediaIdentifier,
             DestinationPath = item.DestinationPath, DownloadUrl = item.DownloadUri.AbsoluteUri,
+            TargetVolume = DownloadVolumeIdentity.Read(Path.GetDirectoryName(item.DestinationPath)!),
             Status = MediaWorkStatus.Waiting, Attempts = 3, ConsecutiveNotFound = 3, HttpStatus = 404,
             LastAttemptAt = clock.GetUtcNow().AddMinutes(-60), DueAt = clock.GetUtcNow().AddSeconds(-1) };
         store.CommitMedia(previous);
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>("target-unavailable");
+        queue.SetDownloadRetryPolicy(DownloadRetryPolicy.Default with { NotFoundRetries = 3 });
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store);
@@ -252,12 +410,13 @@ public sealed class TargetBudgetTests
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
         WorkStateStore store = new(directory.Path, lease);
-        using StubImageBoard board = Provider(() => { }, [1, 2]);
+        using StubProvider provider = new(() => { }, [1, 2]);
+        StubImageBoard board = provider.Board;
         DownloadItem item = Item(board, directory, "media", 1);
         item.Filter = new OmitFilter(noMatch);
         WorkResource owner = store.CommitIntent(new WorkResource { Url = item.Thread.Url, OutputRoot = directory.Path,
             Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store); queue.BindWork(item.Thread, owner);
@@ -281,8 +440,19 @@ public sealed class TargetBudgetTests
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
     }
 
-    private static StubImageBoard Provider(Action requested, byte[] payload) => new(new DelegateHandler((_, _) =>
-    { requested(); return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) }); }));
+    private sealed class StubProvider : IDisposable
+    {
+        internal StubImageBoard Board { get; }
+        internal StubProvider(Action requested, byte[] payload)
+        {
+            Board = StubImageBoardFactory.Create((_, _) =>
+            {
+                requested();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
+            });
+        }
+        public void Dispose() => Board.Dispose();
+    }
     private static DownloadItem Item(StubImageBoard board, TempDirectory directory, string target, int id)
     {
         IThread thread = board.GetThread(new Uri($"https://stub.test/g/thread/{id}"));

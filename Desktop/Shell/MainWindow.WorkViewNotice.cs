@@ -111,18 +111,18 @@ public partial class MainWindow
         var notice = _workViewSwitchNotices.Applied(from, to, _config.WorkViewSwitchNoticeSeconds, WorkViewSwitchNoticeEnabled);
         if (notice == null) return;
         FeedbackToastContent? content = null;
-        content = ShowTransientActionNotification(WorkViewSwitchCatalog.T("workview.switch.title"),
-            WorkViewSwitchCatalog.CompactSummary(notice.Diff), notice.Duration,
+        content = ShowTransientActionNotification(() => (WorkViewSwitchCatalog.T("workview.switch.title"),
+            WorkViewSwitchCatalog.CompactSummary(notice.Diff)), notice.Duration,
             [
-                new FeedbackToastAction(WorkViewSwitchCatalog.T("workview.switch.undo"),
+                new FeedbackToastAction(() => WorkViewSwitchCatalog.T("workview.switch.undo"),
                     () => SetWorkViewAsync(notice.Diff.From, undoNotice: notice), "rotate-ccw"),
-                new FeedbackToastAction(WorkViewSwitchCatalog.T("workview.switch.details"),
+                new FeedbackToastAction(() => WorkViewSwitchCatalog.T("workview.switch.details"),
                     () => RequestWorkViewOverviewAsync(notice), "info")
             ], () =>
             {
                 _workViewSwitchNotices.Dismiss(notice);
                 if (ReferenceEquals(_workViewSwitchToast, content)) _workViewSwitchToast = null;
-            });
+            }, operation: "workview.switch");
         _workViewSwitchToast = content;
         if (content == null) _workViewSwitchNotices.Dismiss(notice);
     }
@@ -159,6 +159,6 @@ public partial class MainWindow
     {
         FeedbackToastContent? content = _workViewSwitchToast;
         _workViewSwitchToast = null;
-        if (content != null) _notificationManager.Close(content);
+        if (content != null) WorkspaceToasts.Close(content);
     }
 }

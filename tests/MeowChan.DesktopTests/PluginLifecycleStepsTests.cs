@@ -1,3 +1,6 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Compilation;
@@ -7,6 +10,7 @@ using MeowChan.PluginSdk;
 namespace MeowChan.DesktopTests;
 
 /// <summary>Installed → Enabled → Active, and the one next action, for the states a plugin file goes through.</summary>
+[Collection("Booru exact navigation")]
 public sealed class PluginLifecycleStepsTests
 {
     private const string PluginId = "fixture.lifecycle";
@@ -96,20 +100,28 @@ public sealed class PluginLifecycleStepsTests
     public void AnAutomaticSdkTransitionIsNamedBeforeAnythingElseAndKeepsItsOwnButton()
     {
         PluginCatalogEntry entry = Entry(Release("new"), Candidate("new"));
-        entry = entry with { Activation = entry.Activation! with { AutomaticSdkTransition = new PluginSdkTransitionSnapshot("1.0.0", "1.1.0", "new") } };
+        entry = entry with { Activation = entry.Activation! with { AutomaticSdkTransition = new PluginSdkTransitionSnapshot("1.0.0", SdkContract.Version, "new") } };
         Assert.Equal(PluginNextAction.ApproveSdkTransition, View(entry).Next);
     }
 
     [Fact]
-    public void AFailingWorkerOfTheActiveBuildIsAProblemAtTheLastStep()
+    public void AFailingWorkerOfTheActiveBuildIsAProblemAtTheLastStep() => BooruComponentDispatcher.Run(() =>
     {
         PluginCatalogEntry entry = Entry(Release("build"), Candidate("build"));
         PluginWorkerSnapshot failing = new(new("instance", "build", "active-config"), "intervention-required", 100, null, "Worker failed.", []);
-        PluginLifecycleView view = View(entry, [new(PluginId, failing)]);
+        PluginEntryPresentation presentation = PluginEntryPresentation.Create(entry, [new(PluginId, failing)]);
+        PluginLifecycleView view = PluginLifecycleSteps.Create(entry, presentation);
         Assert.Equal(new[] { PluginStepState.Done, PluginStepState.Done, PluginStepState.Problem }, States(view));
         Assert.Equal(PluginNextAction.FixProblem, view.Next);
         Assert.False(view.ActiveNow);
-    }
+
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using PluginsPage page = new();
+        page.RenderLifecycle(entry, presentation);
+        Border problem = Assert.IsType<Border>(page.FindControl<WrapPanel>("PluginStepChips")!.Children[2]);
+        Assert.Equal(ChipTone.Attention, WorkspaceChips.ToneOf(problem));
+        Assert.DoesNotContain(WorkspaceChips.ToneWarning, problem.Classes);
+    });
 
     [Fact]
     public void ACandidateWithABuildProblemIsBlockedAtInstalled()
@@ -143,6 +155,24 @@ public sealed class PluginLifecycleStepsTests
         Assert.False(PluginEntryPresentation.Create(other).NeedsRepairReview);
         Assert.NotEqual(PluginNextAction.ReviewRepair, View(other).Next);
     }
+
+    [Fact]
+    public void AFileJustAddedShowsItsNextStepAsInformationNotAsAnUnclassedWarning() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using PluginsPage page = new();
+        PluginCatalogEntry entry = new("new-file", null, "new-file", "/plugins/new.cs", null, null, null, []);
+        var presentation = PluginEntryPresentation.Create(entry);
+        page.RenderLifecycle(entry, presentation);
+        page.RefreshPluginAttention(entry, presentation);
+        Border card = page.FindControl<Border>("PluginStatusCard")!;
+        TextBlock title = page.FindControl<TextBlock>("PluginStatusTitle")!;
+        Assert.True(card.IsVisible);
+        Assert.Contains("workspace-status", card.Classes);
+        Assert.DoesNotContain(WorkspaceBanner.WarningClass, card.Classes);
+        Assert.Equal(MeowChan.Desktop.Localization.Texts.T("plugins.status.restartNeeded"), title.Text);
+        Assert.DoesNotContain("workspace-status-warning", title.Classes);
+    });
 
     private static PluginDescription Description() =>
         new(PluginId, "Lifecycle fixture", "1.0.0", SdkContract.Version, "Reads a supported source.", [], [], new("1", []), []);

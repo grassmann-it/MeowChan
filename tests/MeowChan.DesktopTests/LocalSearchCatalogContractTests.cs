@@ -41,9 +41,9 @@ public sealed class LocalSearchCatalogContractTests : IDisposable
     [Fact]
     public void ThreeSearchCatalogsHaveDisjointKeysAndMatchingPlaceholderMultisets()
     {
-        Assert.Equal(new[] { 15, 20, 24 }, Catalogs.Select(catalog => catalog.Entries.Length).ToArray());
+        Assert.Equal(new[] { 42, 21, 24 }, Catalogs.Select(catalog => catalog.Entries.Length).ToArray());
         var allEntries = Catalogs.SelectMany(catalog => catalog.Entries).ToArray();
-        Assert.Equal(59, allEntries.Length);
+        Assert.Equal(87, allEntries.Length);
         Assert.Equal(allEntries.Length, allEntries.Select(entry => entry.Key).Distinct(StringComparer.Ordinal).Count());
 
         foreach (var catalog in Catalogs)
@@ -110,8 +110,7 @@ public sealed class LocalSearchCatalogContractTests : IDisposable
 
     private static IReadOnlyDictionary<string, string> BundledLocalSearchTranslations(string language)
     {
-        string resource = "MeowChan.Desktop.Localization.Packs." + language + ".json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)!;
+        using Stream stream = Texts.OpenBundledPack(language);
         Assert.NotNull(stream);
         using JsonDocument document = JsonDocument.Parse(stream);
         return document.RootElement.GetProperty("strings").EnumerateObject()

@@ -16,11 +16,11 @@ public sealed class ShortcutTableRow
 {
     internal ShortcutTableRow(CommandDefinition command, int catalogIndex, string group, IReadOnlyList<string> areas,
         IReadOnlyList<ShortcutGesture> gestures, IReadOnlyList<string> gestureTexts, ShortcutRowStatus status,
-        IReadOnlyList<ShortcutConflict> conflicts, IReadOnlyList<ShortcutIssue> problems, bool underMore, int preference, string? area)
+        IReadOnlyList<ShortcutConflict> conflicts, IReadOnlyList<ShortcutIssue> problems, bool underMore, int preference, string? area, VideoStepLimitOptions? videoSteps)
     {
         Command = command; CatalogIndex = catalogIndex; Group = group; Areas = areas; Gestures = gestures; GestureTexts = gestureTexts;
         Status = status; Conflicts = conflicts; Problems = problems; UnderMore = underMore; Preference = preference;
-        Label = ShortcutHelp.ActionLabel(command.Id, area);
+        Label = ShortcutHelp.ActionLabel(command.Id, area, videoSteps);
         SearchText = string.Join("\n", new[] { Label, command.Id, string.Join(" ", command.ExecutionContexts) }.Concat(gestureTexts))
             .ToLower(CultureInfo.InvariantCulture);
     }
@@ -78,7 +78,7 @@ public sealed class ShortcutTableModel
         => Build(draft, EffectiveShortcutBindings.Build(draft, platform), currentArea, preferred, underMore);
 
     public static ShortcutTableModel Build(ShortcutBindingsSection draft, EffectiveShortcutBindings snapshot, string? currentArea = null,
-        IReadOnlyList<string>? preferred = null, Func<string, bool>? underMore = null)
+        IReadOnlyList<string>? preferred = null, Func<string, bool>? underMore = null, VideoStepLimitOptions? videoSteps = null)
     {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -116,7 +116,7 @@ public sealed class ShortcutTableModel
                 conflicts.TryGetValue(command.Id, out var c) ? c.DistinctBy(x => (x.OtherCommandId, x.BlocksSave)).ToArray() : Array.Empty<ShortcutConflict>(),
                 problems.TryGetValue(command.Id, out var p) ? p.ToArray() : Array.Empty<ShortcutIssue>(),
                 underMore?.Invoke(command.Id) == true,
-                preference.TryGetValue(command.Id, out int rank) ? rank : int.MaxValue, currentArea));
+                preference.TryGetValue(command.Id, out int rank) ? rank : int.MaxValue, currentArea, videoSteps));
         }
         return new ShortcutTableModel(currentArea, platform, rows.AsReadOnly());
 

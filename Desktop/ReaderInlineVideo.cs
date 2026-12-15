@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Input;
+using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -55,6 +58,8 @@ internal readonly record struct ReaderInlineVideoOptions(bool Enabled, bool Auto
     internal bool SidebarStartMuted { get; init; }
     /// <summary>The gallery's seek step (seconds of one "," or "." key), also used by the reader's video keys.</summary>
     internal int SeekStepSeconds { get; init; } = Config.GalleryVideoSeekStepSecondsDefault;
+    /// <summary>The gallery's volume wheel step (percent of one notch over the speaker).</summary>
+    internal int VolumeWheelStep { get; init; } = Config.GalleryVideoVolumeWheelStepDefault;
 
     internal long MaxFileBytes => (long)Math.Clamp(MaxFileMiB, MaxFileMiBMinimum, MaxFileMiBMaximum) * 1024 * 1024;
 
@@ -69,7 +74,8 @@ internal readonly record struct ReaderInlineVideoOptions(bool Enabled, bool Auto
         SidebarAutoplay = config.ReaderSidebarVideoAutoplay,
         SidebarLoop = config.ReaderSidebarVideoLoop,
         SidebarStartMuted = config.ReaderSidebarVideoStartMuted,
-        SeekStepSeconds = config.GalleryVideoSeekStepSeconds
+        SeekStepSeconds = config.GalleryVideoSeekStepSeconds,
+        VolumeWheelStep = config.GalleryVideoVolumeWheelStep
     };
 
     internal ReaderInlineVideoOptions Clamped() => this with
@@ -77,7 +83,8 @@ internal readonly record struct ReaderInlineVideoOptions(bool Enabled, bool Auto
         MaxPlayers = Math.Clamp(MaxPlayers, MaxPlayersMinimum, MaxPlayersMaximum),
         MaxFileMiB = Math.Clamp(MaxFileMiB, MaxFileMiBMinimum, MaxFileMiBMaximum),
         Volume = Math.Clamp(Volume, 0, 100),
-        SeekStepSeconds = VideoKeyboardSteps.ClampSeconds(SeekStepSeconds)
+        SeekStepSeconds = VideoKeyboardSteps.ClampSeconds(SeekStepSeconds),
+        VolumeWheelStep = Math.Clamp(VolumeWheelStep, Config.GalleryVideoVolumeWheelStepMinimum, Config.GalleryVideoVolumeWheelStepMaximum)
     };
 }
 
@@ -144,6 +151,10 @@ internal static class ReaderInlineVideoRules
 
     /// <summary>The same for the sidebar's viewer: its own "start muted"; its autoplay is not muted by force.</summary>
     internal static bool StartMutedViewer(ReaderInlineVideoOptions options, bool? sessionChoice) => sessionChoice ?? options.SidebarStartMuted;
+
+    internal static bool StartMutedForSlot(ReaderInlineVideoOptions options, bool? sessionChoice,
+        bool viewer, bool autoplay, bool? resumedMuted) => resumedMuted
+        ?? (viewer ? StartMutedViewer(options, sessionChoice) : StartMuted(options, sessionChoice, autoplay));
 }
 
 /// <summary>What a key does to the selected post's video (the gallery's commands, used in the reader).</summary>
@@ -248,8 +259,8 @@ internal interface IReaderInlineVideoOwner
 /// The reader's inline players (R10). No player exists until a video is asked to play and the setting is on; at most
 /// <see cref="ReaderInlineVideoOptions.MaxPlayers"/> are live at any time (the least recently used one is released first); only one
 /// plays: starting one pauses every other. The reader pauses them when it is covered, minimised or a video scrolls out, and releases
-/// them all when it closes, switches threads or the setting goes off. Owners are referenced only while their player is live, so a
-/// recycled post never stays reachable through the controller. UI thread only.
+/// them all when it closes, switches threads or the setting goes off. The controller tracks an owner until its player's native
+/// cleanup completes. UI thread only.
 /// </summary>
 internal sealed class ReaderInlineVideoController
 {
@@ -262,12 +273,16 @@ internal sealed class ReaderInlineVideoController
     }
 
     private readonly List<Live> _live = new();
-    private readonly List<Task> _releasing = new();
+    private readonly object _startAdmission = new();
+    private readonly List<(IReaderInlineVideoOwner Owner, Task Completion)> _releasing = new();
+    private Exception? _releaseFailure; // Sticky proof of failed ownership release, guarded by _releasing.
     private long _clock;
+    private volatile bool _closedForShutdown;
 
     internal ReaderInlineVideoOptions Options { get; private set; } = ReaderInlineVideoOptions.Default;
     /// <summary>The shell's gallery gate; while it owns playback this controller cannot create or resume an inline player.</summary>
     internal PlaybackArbitrationGate? PlaybackGate { get; set; }
+    internal bool WaitForPlayerDisposal { get; init; }
     /// <summary>The focused card's video may autoplay (autoplay chosen and the media sidebar is not presenting the focused media).</summary>
     internal bool AutoplayInPosts { get; set; }
     /// <summary>Mute or unmute as the person chose it with a speaker in this reader session (null: not chosen, the gallery's setting decides).</summary>
@@ -292,12 +307,14 @@ internal sealed class ReaderInlineVideoController
     internal long Released { get; private set; }
     internal int PlayingCount => _live.Count(live => live.Player.IsPlaying);
     /// <summary>The disposals still running (a player's native cleanup may take a moment).</summary>
-    internal Task WhenReleasedAsync()
+    internal Task WhenReleasedAsync() => WhenReleasedAsync(null);
+
+    private Task WhenReleasedAsync(IReaderInlineVideoOwner? owner)
     {
         lock (_releasing)
         {
-            _releasing.RemoveAll(task => task.IsCompleted);
-            return Task.WhenAll(_releasing.ToArray());
+            return Task.WhenAll(_releasing.Where(release => owner == null || ReferenceEquals(release.Owner, owner))
+                .Select(release => release.Completion));
         }
     }
 
@@ -341,48 +358,58 @@ internal sealed class ReaderInlineVideoController
 
     /// <summary>
     /// Plays this owner's video: an existing player resumes; otherwise (only while the setting is on) one is created with
-    /// <paramref name="create"/> after room was made, and started. Every other video pauses first. False when nothing plays.
+    /// <paramref name="create"/> after room was made, and started. <paramref name="canCreate"/> must still hold through startup.
+    /// Every other video pauses first. False when nothing plays.
     /// </summary>
     internal async Task<bool> PlayAsync(IReaderInlineVideoOwner owner, Func<IReaderInlineVideoPlayer>? create = null, Func<bool>? canCreate = null)
     {
-        if (PlaybackGate?.GalleryOwnsPlayback == true) return false;
+        bool PlaybackAllowed() => !_closedForShutdown && Options.Enabled
+            && PlaybackGate?.GalleryOwnsPlayback != true && canCreate?.Invoke() != false;
+
+        if (!PlaybackAllowed()) return false;
         Live? live = Find(owner);
         if (live == null)
         {
-            if (!Options.Enabled || create == null) return false;
-            Task others = PauseOthersAsync(owner);
-            // Let a competing gallery handoff win before allocating a native player. A double-click can queue a second
-            // activation while the first one is still yielding; creating here synchronously would leave a player behind
-            // for the gallery to release even though playback never started.
-            await Task.Yield();
-            if (PlaybackGate?.GalleryOwnsPlayback == true || canCreate?.Invoke() == false) return false;
+            if (create == null) return false;
+            // Give queued window close and gallery handoff input priority over native allocation.
+            if (SynchronizationContext.Current is AvaloniaSynchronizationContext)
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            else
+                await Task.Yield();
+            if (!PlaybackAllowed()) return false;
+            await PauseOthersAsync(owner);
+            if (!PlaybackAllowed() || Find(owner) != null) return false;
             // Room first: the bound holds at every moment, also while the new player starts.
             Trim(Options.MaxPlayers - 1, keep: owner);
-            live = new Live(owner, create()) { Used = ++_clock };
-            _live.Insert(0, live);
-            Created++;
-            SetCurrent(owner);
-            await others;
-            if (Find(owner) != live || PlaybackGate?.GalleryOwnsPlayback == true)
+            await WhenReleasedAsync(WaitForPlayerDisposal ? null : owner);
+            if (WaitForPlayerDisposal && _releaseFailure != null) return false;
+
+            Task? starting = null;
+            lock (_startAdmission)
             {
-                if (Find(owner) == live) await Release(live);
-                return false;
+                if (!PlaybackAllowed() || Find(owner) != null || _live.Count >= Options.MaxPlayers) return false;
+                live = new Live(owner, create()) { Used = ++_clock };
+                _live.Insert(0, live);
+                Created++;
+                SetCurrent(owner);
+                if (Find(owner) == live && PlaybackAllowed()) starting = live.Player.StartAsync();
             }
-            await live.Player.StartAsync();
-            if (Find(owner) != live || PlaybackGate?.GalleryOwnsPlayback == true)
+            if (starting != null) await starting;
+            if (starting == null || Find(owner) != live || !PlaybackAllowed())
             {
-                if (Find(owner) == live) await Release(live);
+                await Release(live);
                 return false;
             }
             owner.PlaybackChanged(true);
             return true;
         }
         await PauseOthersAsync(owner);
-        if (Find(owner) != live || PlaybackGate?.GalleryOwnsPlayback == true) return false;
+        if (Find(owner) != live || !PlaybackAllowed()) return false;
         live.Used = ++_clock;
         SetCurrent(owner);
         await live.Player.PlayAsync();
-        if (Find(owner) == live) owner.PlaybackChanged(true);
+        if (Find(owner) != live || !PlaybackAllowed()) return false;
+        owner.PlaybackChanged(true);
         return true;
     }
 
@@ -394,7 +421,7 @@ internal sealed class ReaderInlineVideoController
     internal void OnUserPlayback(IReaderInlineVideoOwner owner, bool playing)
     {
         if (Find(owner) is not { } live) return;
-        if (PlaybackGate?.GalleryOwnsPlayback == true)
+        if (_closedForShutdown || PlaybackGate?.GalleryOwnsPlayback == true)
         {
             if (playing) OpenActions.Start(() => PauseAsync(owner), "reader.video.pause");
             return;
@@ -422,13 +449,29 @@ internal sealed class ReaderInlineVideoController
         Task.WhenAll(_live.Where(live => !ReferenceEquals(live.Owner, except) && live.Player.IsPlaying).ToArray().Select(live => PauseAsync(live.Owner)));
 
     /// <summary>This owner's player is disposed (its post was recycled or scrolled away on a native surface, its medium changed).</summary>
-    internal Task ReleaseAsync(IReaderInlineVideoOwner owner) => Find(owner) is { } live ? Release(live) : Task.CompletedTask;
+    internal Task ReleaseAsync(IReaderInlineVideoOwner owner)
+    {
+        Task release = Find(owner) is { } live ? Release(live) : Task.CompletedTask;
+        return Task.WhenAll(release, WhenReleasedAsync(owner));
+    }
 
     /// <summary>The reader closed, switched threads or the setting went off: every player is disposed.</summary>
     internal Task ReleaseAllAsync()
     {
-        foreach (Live live in _live.ToArray()) Release(live);
-        return WhenReleasedAsync();
+        Task[] releases = _live.ToArray().Select(Release).ToArray();
+        return Task.WhenAll(Task.WhenAll(releases), WhenReleasedAsync());
+    }
+
+    /// <summary>Application shutdown: seals the controller against any new or resuming player and waits for every release.</summary>
+    internal async Task CloseForShutdownAsync()
+    {
+        _closedForShutdown = true;
+        Task releases;
+        lock (_startAdmission) releases = ReleaseAllAsync();
+        await releases;
+        Exception? failure;
+        lock (_releasing) failure = _releaseFailure;
+        if (failure != null) ExceptionDispatchInfo.Throw(failure);
     }
 
     // Keeps at most `count` players, releasing the least recently used first; `keep` (not live yet when it asks for room) never goes.
@@ -444,26 +487,40 @@ internal sealed class ReaderInlineVideoController
 
     private Task Release(Live live)
     {
-        if (!_live.Remove(live)) return Task.CompletedTask;
-        Released++;
-        if (ReferenceEquals(Current, live.Owner)) SetCurrent(null, notifyPrevious: false);
-        live.Owner.PlayerReleased();
-        Task disposal = DisposeAsync(live.Player);
-        lock (_releasing)
-        {
-            _releasing.RemoveAll(task => task.IsCompleted);
-            if (!disposal.IsCompleted) _releasing.Add(disposal);
-        }
-        return disposal;
+        if (!_live.Remove(live)) return WhenReleasedAsync(live.Owner);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Register before notifying the owner. Its presentation callback may re-enter release.
+        lock (_releasing) _releasing.Add((live.Owner, release.Task));
+        return CompleteReleaseAsync(live, release);
     }
 
-    private static async Task DisposeAsync(IReaderInlineVideoPlayer player)
+    private async Task CompleteReleaseAsync(Live live, TaskCompletionSource release)
     {
-        try { await player.DisposeAsync(); }
-        catch (Exception error) when (error is not OutOfMemoryException)
+        try
+        {
+            try
+            {
+                Released++;
+                if (ReferenceEquals(Current, live.Owner)) SetCurrent(null, notifyPrevious: false);
+                live.Owner.PlayerReleased();
+            }
+            finally { await live.Player.DisposeAsync(); }
+        }
+        catch (Exception error)
         {
             // The gallery's player keeps ownership of a native cleanup that failed and reports it itself.
+            // Normal eviction can continue, but even a historical failure must reach terminal shutdown.
+            lock (_releasing) _releaseFailure ??= error;
+            if (error is OutOfMemoryException) throw;
             Serilog.Log.Warning(error, "Disposing a reader inline video player failed; its cleanup ownership stays with the player.");
+        }
+        finally
+        {
+            lock (_releasing)
+            {
+                release.SetResult();
+                _releasing.Remove((live.Owner, release.Task));
+            }
         }
     }
 

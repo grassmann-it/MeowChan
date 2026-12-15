@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -14,6 +18,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
@@ -22,9 +27,16 @@ public partial class ArchivePage
     private CancellationTokenSource? _threadFindCancellation;
     private long _threadFindRequest;
     private ReaderThreadFindIndex? _threadFindResult;
+    private ReaderPostProjection? _threadFindProjection;
+    private HashSet<string>? _threadFindRevealedSpoilers;
     private int _threadFindCursor = -1;
+    private CancellationTokenSource? _threadFindDebounce;
+    private int _threadFindPendingMove;
+    private bool _threadFindSyncingSelection;
     private string _threadFindStatus = "readerFind.ready";
     internal Task ThreadFindTask { get; private set; } = Task.CompletedTask;
+    // Typing waits this long before one search starts; Enter, option and filter clicks and history picks start at once. Zero: no wait.
+    internal TimeSpan ThreadFindDebounce { get; set; } = TimeSpan.FromMilliseconds(140);
 
     private void InitializeThreadFind()
     {
@@ -32,15 +44,30 @@ public partial class ArchivePage
         // No XAML bubble registration and no handledEventsToo replay after a click.
         ReaderFindBar.AddHandler(KeyDownEvent,
             OnThreadFindKeyDown, RoutingStrategies.Tunnel);
+        ReaderFindQuery.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.TextProperty) ScheduleThreadFindSearch();
+        };
+        ReaderFindDetails.AddHandler(KeyDownEvent, OnThreadFindKeyDown, RoutingStrategies.Tunnel);
+        ReaderFindResults.ItemTemplate = new FuncDataTemplate<int?>((item, _) =>
+            item is int index ? BuildThreadFindRow(index) : new Control());
+        ListRowActions.OnActivate(ReaderFindResults, ActivateSelectedThreadFindRow);
+        // A click on a hit row jumps straight to it; programmatic selection (cursor sync) does not.
+        ReaderFindResults.SelectionChanged += (_, _) =>
+        {
+            if (!_threadFindSyncingSelection && ReaderFindResults.IsVisible) ActivateThreadFindHit(ReaderFindResults.SelectedIndex);
+        };
+        InitializeThreadFindBar();
+        VisibleThreadProjectionChanged += (_, _) => RefreshThreadFindVisibility();
         WireThreadToolsRow();
         LocalizeThreadFind();
     }
 
-    // F02: Find and Tags share one row; it shows while either group is open, its single x closes every open group.
+    // Find and Tags share a host. Each surface owns its close button.
     private void WireThreadToolsRow()
     {
-        PopupToggle.Prepare(ReaderFindOpen);
-        PopupToggle.Prepare(ReaderTagsOpen);
+        WorkViewMoreSurface.PrepareKeyboardToggle(ReaderFindOpen);
+        WorkViewMoreSurface.PrepareKeyboardToggle(ReaderTagsOpen);
         void OnChange(object? sender, Avalonia.AvaloniaPropertyChangedEventArgs e)
         {
             if (e.Property == Avalonia.Visual.IsVisibleProperty) UpdateThreadToolsRow();
@@ -58,10 +85,8 @@ public partial class ArchivePage
         if (_ended) return;
         bool find = ReaderFindBar.IsVisible, tags = ReaderTagBar.IsVisible;
         ReaderToolsRow.IsVisible = find || tags;
-        ReaderFindDetails.IsVisible = find;
         ReaderTagDetails.IsVisible = tags;
-        // F17: the toolbar buttons are the toggles. Active while their group is open (highlighted, with an x inside); the state is also
-        // named in the accessible name and the tip, and the toggle's own click closes the group again.
+        // The toolbar toggles tint the active button and keep its icon. The accessible name and tip also report the open state.
         ReaderFindOpen.IsChecked = find;
         ReaderTagsOpen.IsChecked = tags;
         PopupToggle.Present(ReaderFindOpen, find);
@@ -82,7 +107,7 @@ public partial class ArchivePage
         if (tags) CloseTagBar(restoreFocus: true);
     }
 
-    // Escape on the shared x closes the row like it does inside either group; Enter keeps the button's native activation.
+    // Escape on either toolbar toggle closes the open groups.
     private void OnThreadToolsCloseKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || _ended || ShortcutService.IsCapturing || IsReaderDialogOpen
@@ -93,7 +118,7 @@ public partial class ArchivePage
     }
 
     internal bool IsThreadFindSource(object? source) => source is Avalonia.Visual visual
-        && visual.GetSelfAndVisualAncestors().Contains(ReaderFindBar);
+        && visual.GetSelfAndVisualAncestors().Contains(ReaderFindSurface);
 
     internal static bool ReaderInputIsComposing(object? source) => source is Avalonia.Visual visual
         && visual.GetSelfAndVisualAncestors().OfType<TextBox>().FirstOrDefault() is { } editor
@@ -138,18 +163,19 @@ public partial class ArchivePage
         ThreadFindTask = SearchThreadFindAsync();
     }
 
-    private void OnThreadFindQueryChanged(object? sender, TextChangedEventArgs e)
-    {
-        if (this.FindControl<StackPanel>("ReaderFindBar")?.IsVisible == true && ReaderScope == SearchScope.Text)
-            ThreadFindTask = SearchThreadFindAsync();
-    }
-
     private void CloseThreadFind()
     {
+        RememberThreadFindQuery();
+        CancelThreadFindDebounce();
+        _threadFindPendingMove = 0;
         ++_threadFindRequest;
         _threadFindCancellation?.Cancel();
         _threadFindResult = null;
+        _threadFindProjection = null;
+        _threadFindRevealedSpoilers = null;
         _threadFindCursor = -1;
+        ClearFindHighlight();
+        ReaderFindListToggle.IsChecked = false;
         _threadFindStatus = "readerFind.ready";
         ReaderFindCarryOffer.Hide();
         ReaderFindBar.IsVisible = false;
@@ -158,6 +184,8 @@ public partial class ArchivePage
 
     private bool AcceptThreadFind(long request, ReaderThreadFindIndex result) => !_ended
         && request == _threadFindRequest && ReaderFindBar.IsVisible && ReaderScope == SearchScope.Text
+        && string.Equals(result.Query, ReaderFindQuery.Text, StringComparison.Ordinal)
+        && result.Options == CurrentThreadFindOptions()
         && _thread != null && result.Matches(_thread.Summary.Id, _thread.Summary.Revision);
 
     // Validate the original input, not a prefix truncated by TextBox.MaxLength.
@@ -165,28 +193,63 @@ public partial class ArchivePage
     internal static string ThreadFindQueryStatus(string query) => query.Length > 512 || query.IndexOf('\0') >= 0
         ? "readerFind.invalid" : query.Length == 0 ? "readerFind.ready" : "readerFind.searching";
 
+    private void RefreshThreadFindVisibility()
+    {
+        if (!_ended && ReaderFindBar.IsVisible && ReaderScope == SearchScope.Text)
+            ThreadFindTask = SearchThreadFindAsync();
+    }
+
+    private void RefreshThreadFindSpoilers()
+    {
+        if (_threadFindRevealedSpoilers is { } revealed
+            && !revealed.SetEquals(CaptureReaderRevealedSpoilers()))
+            RefreshThreadFindVisibility();
+    }
+
     private async Task SearchThreadFindAsync()
     {
         long request = ++_threadFindRequest;
         _threadFindCancellation?.Cancel();
         _threadFindResult = null;
+        _threadFindProjection = null;
+        _threadFindRevealedSpoilers = null;
         _threadFindCursor = -1;
+        ClearFindHighlight();
         var thread = _thread;
         string query = ReaderFindQuery.Text ?? "";
+        var projection = VisibleThreadProjection;
+        var options = CurrentThreadFindOptions();
         _threadFindStatus = ThreadFindQueryStatus(query);
+        // No text but an active filter is a real search: every matching visible post counts once.
+        if (_threadFindStatus == "readerFind.ready" && options.HasFilters) _threadFindStatus = "readerFind.searching";
+        if (_threadFindStatus is "readerFind.ready" or "readerFind.invalid") _threadFindPendingMove = 0;
+        if (_threadFindStatus == "readerFind.searching" && projection == null)
+            _threadFindStatus = "readerFind.waitForView";
         LocalizeThreadFind();
-        if (_ended || thread == null || _threadFindStatus != "readerFind.searching") return;
+        if (_ended || thread == null || projection == null || _threadFindStatus != "readerFind.searching") return;
+        bool hideSpoilers = ReaderSpoilerModePreference != ReaderSpoilerMode.Always;
+        var revealedSpoilers = hideSpoilers ? CaptureReaderRevealedSpoilers() : null;
+        _threadFindRevealedSpoilers = revealedSpoilers;
+        var postContext = options.OwnTagsOnly ? ThreadFindPostContext(thread) : null;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _threadFindCancellation = cancellation;
         try
         {
             var factory = ThreadFindIndexFactory;
+            ReaderFindLimits limits = _readerFindLimits;
             var result = await Task.Run(() => factory != null ? factory(thread, query, cancellation.Token)
-                : ReaderThreadFindIndex.Create(thread, query, cancellationToken: cancellation.Token), cancellation.Token);
-            if (!AcceptThreadFind(request, result) || cancellation.IsCancellationRequested) return;
+                : ReaderThreadFindIndex.Create(thread, query, limits: limits, cancellationToken: cancellation.Token,
+                    visiblePosts: projection, hideSpoilers: hideSpoilers, revealedSpoilers: revealedSpoilers,
+                    options: options, context: postContext), cancellation.Token);
+            if (!AcceptThreadFind(request, result) || cancellation.IsCancellationRequested
+                || !ReferenceEquals(VisibleThreadProjection, projection)) return;
+            _threadFindProjection = projection;
             _threadFindResult = result;
             _threadFindStatus = "readerFind.count";
             LocalizeThreadFind();
+            int pendingMove = _threadFindPendingMove;
+            _threadFindPendingMove = 0;
+            if (pendingMove != 0) MoveThreadFind(pendingMove > 0);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception)
@@ -200,23 +263,95 @@ public partial class ArchivePage
         }
     }
 
+    private bool CanUseThreadFind(ReaderThreadFindIndex result) => _threadFindProjection != null
+        && ReferenceEquals(VisibleThreadProjection, _threadFindProjection) && AcceptThreadFind(_threadFindRequest, result);
+
     private void MoveThreadFind(bool forward)
     {
-        var result = _threadFindResult;
-        if (result == null || !AcceptThreadFind(_threadFindRequest, result)) return;
-        _threadFindCursor = forward ? ReaderThreadFindIndex.Next(_threadFindCursor, result.Hits.Count)
-            : ReaderThreadFindIndex.Previous(_threadFindCursor, result.Hits.Count);
-        if (_threadFindCursor >= 0)
+        RememberThreadFindQuery();
+        if (_threadFindDebounce != null)
         {
-            ReaderFindText hit = result.Texts[result.Hits[_threadFindCursor].TextIndex];
-            if (hit.Field == ReaderFindField.Body) ExpandPostForFind(hit.PostId);
-            ShowPost(hit.PostId);
-            if (hit.Field == ReaderFindField.Body) ExpandPostForFind(hit.PostId);
+            // Enter while a typed query still waits: search now, then move.
+            _threadFindPendingMove = forward ? 1 : -1;
+            CancelThreadFindDebounce();
+            ThreadFindTask = SearchThreadFindAsync();
+            return;
         }
-        LocalizeThreadFind();
+        if (_threadFindResult is not { } result || !CanUseThreadFind(result)) return;
+        int cursor = forward ? ReaderThreadFindIndex.Next(_threadFindCursor, result.Hits.Count)
+            : ReaderThreadFindIndex.Previous(_threadFindCursor, result.Hits.Count);
+        ActivateThreadFindHit(cursor);
     }
+
+    private void ActivateThreadFindHit(int cursor)
+    {
+        if (_threadFindResult is not { } result || !CanUseThreadFind(result)
+            || (uint)cursor >= (uint)result.Hits.Count) return;
+        ReaderFindText hit = result.Texts[result.Hits[cursor].TextIndex];
+        if (_threadFindProjection!.IsConcealed(hit.PostId)) return;
+        _threadFindCursor = cursor;
+        if (hit.Field == ReaderFindField.Body) ExpandPostForFind(hit.PostId);
+        OpenActions.Start(() => FocusPostAsync(hit.PostId, interactionRevision: null, restoreFocus: false,
+            stillRequested: () => _threadFindCursor == cursor && CanUseThreadFind(result), prepareReplies: true), "reader.find-position");
+        UpdateThreadFindPresentation(resetRows: false);
+        if (ReaderFindResults.IsVisible && ReaderFindResults.SelectedIndex != cursor)
+        {
+            SelectThreadFindRow(cursor);
+            ReaderFindResults.ScrollIntoView(cursor);
+        }
+        ApplyFindHighlight(result, cursor);
+    }
+
+    private void SelectThreadFindRow(int index)
+    {
+        bool previous = _threadFindSyncingSelection;
+        _threadFindSyncingSelection = true;
+        try { ReaderFindResults.SelectedIndex = index; }
+        finally { _threadFindSyncingSelection = previous; }
+    }
+
+    private void OnThreadFindListToggleClick(object? sender, RoutedEventArgs e)
+    {
+        UpdateThreadFindList(resetRows: false);
+        if (!ReaderFindResults.IsVisible) return;
+        if (ReaderFindResults.SelectedIndex < 0) SelectThreadFindRow(0);
+        ReaderFindResults.ScrollIntoView(ReaderFindResults.SelectedIndex);
+        ReaderFindResults.Focus();
+    }
+
+    private void ActivateSelectedThreadFindRow()
+    {
+        if (ReaderFindResults.IsVisible) ActivateThreadFindHit(ReaderFindResults.SelectedIndex);
+    }
+
+    private void UpdateThreadFindList(bool resetRows)
+    {
+        var result = _threadFindResult;
+        bool hasHits = result?.Hits.Count > 0;
+        bool show = hasHits && ReaderFindListToggle.IsChecked == true;
+        bool returnFocus = !show && (ReaderFindResults.IsKeyboardFocusWithin
+            || !hasHits && ReaderFindListToggle.IsKeyboardFocusWithin);
+        ReaderFindListToggle.IsVisible = hasHits;
+        if (resetRows || !show || ReaderFindResults.ItemsSource == null)
+        {
+            int selected = ReaderFindResults.SelectedIndex;
+            bool syncing = _threadFindSyncingSelection;
+            _threadFindSyncingSelection = true;
+            try
+            {
+                ReaderFindResults.ItemsSource = show ? Enumerable.Range(0, result!.Hits.Count).ToArray() : null;
+                if (show) ReaderFindResults.SelectedIndex = selected >= 0 ? selected : _threadFindCursor;
+            }
+            finally { _threadFindSyncingSelection = syncing; }
+        }
+        ReaderFindResults.IsVisible = show;
+        ReaderFindExcerpt.IsVisible = !show && ReaderFindExcerpt.Inlines?.Count > 0;
+        if (returnFocus && ReaderFindBar.IsVisible && ReaderScope == SearchScope.Text) ReaderFindQuery.Focus();
+    }
+
     private void OnNextThreadFind(object? sender, RoutedEventArgs e) => MoveThreadFind(true);
     private void OnPreviousThreadFind(object? sender, RoutedEventArgs e) => MoveThreadFind(false);
+    private void OnThreadFindCloseClick(object? sender, RoutedEventArgs e) => DismissThreadFind();
     // One explicit attempt with the unchanged query against the current thread and revision. Never automatic.
     private void OnRetryThreadFind(object? sender, RoutedEventArgs e)
     {
@@ -240,6 +375,9 @@ public partial class ArchivePage
         if (TryMoveThreadFindByShortcut(e)) return;
         int gesture = ThreadFindGesture(e.Key, e.KeyModifiers);
         if (gesture == 0) return; // Space, Tab, modified Enter/Escape retain native ownership.
+        // List navigation and native activation stay with the details controls.
+        if (gesture != 2 && e.Source is Avalonia.Visual details
+            && details.GetSelfAndVisualAncestors().Contains(ReaderFindDetails)) return;
         // The scope chip keeps its own Enter (opens the scope menu).
         if (gesture != 2 && e.Source is Avalonia.Visual chip && chip.GetSelfAndVisualAncestors().Contains(ReaderFindScope)) return;
         if (gesture != 2 && ReaderScope != SearchScope.Text)
@@ -251,6 +389,8 @@ public partial class ArchivePage
             RunReaderScope(ReaderScopedBox);
             return;
         }
+        // The option toggles, filter pills, history, list and close buttons keep their own Enter (they toggle or open).
+        if (gesture == 1 && FocusedFindButton(e.Source) is { Name: { } owner } && ThreadFindNativeEnterButtons.Contains(owner)) return;
         e.Handled = true;
         if (gesture == 2) DismissThreadFind();
         else if (gesture == 1 && FocusedFindButton(e.Source) is { } button)
@@ -266,26 +406,39 @@ public partial class ArchivePage
         else MoveThreadFind(gesture == 1);
     }
 
+    private static readonly string[] ThreadFindNativeEnterButtons =
+    {
+        "ReaderFindMatchCase", "ReaderFindWholeWord", "ReaderFindRegex", "ReaderFindFilterMedia", "ReaderFindFilterReplies",
+        "ReaderFindFilterOwnTags", "ReaderFindFilterReset", "ReaderFindHistoryButton", "ReaderFindListToggle", "ReaderFindClose"
+    };
+
     private static Button? FocusedFindButton(object? source) => (source as Avalonia.Visual)?
         .GetSelfAndVisualAncestors().OfType<Button>().FirstOrDefault(b => b.Name?.StartsWith("ReaderFind", StringComparison.Ordinal) == true);
 
-    private void LocalizeThreadFind()
+    private void LocalizeThreadFind() => UpdateThreadFindPresentation(resetRows: true);
+
+    private void UpdateThreadFindPresentation(bool resetRows)
     {
         ReaderFindOpen.Content = Texts.T("readerFind.open");
+        Avalonia.Automation.AutomationProperties.SetName(ReaderFindResults, Texts.T("readerFind.list"));
         ReaderFindQuery.PlaceholderText = Texts.T("readerFind.query");
-        WorkspaceIcons.MakeSquare(ReaderFindPrevious, WorkspaceIcons.ChevronUp, Texts.T("readerFind.previous"));
-        WorkspaceIcons.MakeSquare(ReaderFindNext, WorkspaceIcons.ChevronDown, Texts.T("readerFind.next"));
+        LocalizeThreadFindBar();
         UpdateThreadToolsRow();
         ReaderFindRetry.Content = Texts.T("readerFind.retry");
         ReaderFindRetry.IsVisible = _threadFindStatus == "readerFind.failed";
         var result = _threadFindResult;
         bool hits = result?.Hits.Count > 0;
+        bool failed = result?.Error is { } error && error != ReaderFindError.None;
         ReaderFindPrevious.IsEnabled = hits;
         ReaderFindNext.IsEnabled = hits;
-        ReaderFindPosition.IsVisible = result != null;
-        ReaderFindPosition.Text = result == null ? null
-            : Texts.T("reader.sidebar.position", _threadFindCursor + 1, result.Hits.Count);
-        ReaderFindStatus.Text = result == null ? Texts.T(_threadFindStatus)
+        ReaderFindPosition.IsVisible = result != null && !failed;
+        ReaderFindPosition.Text = result == null || failed ? null
+            : !hits ? Texts.T("readerFind.noHits")
+            : (_threadFindCursor + 1).ToString(Texts.Culture) + " / " + result.Hits.Count.ToString(Texts.Culture);
+        // The keyboard hint lives in the field's tooltip; the line below the bar only speaks when there is something to say.
+        ReaderFindStatus.Text = result == null ? (_threadFindStatus == "readerFind.ready" ? null : Texts.T(_threadFindStatus))
+            : result.Error == ReaderFindError.RegexInvalid ? Texts.T("readerFind.regexInvalid")
+            : result.Error == ReaderFindError.RegexTimedOut ? Texts.T("readerFind.regexTimedOut")
             : result.Truncation == ReaderFindTruncation.None ? null : Texts.T("readerFind.truncated");
         TextBlock excerpt = ReaderFindExcerpt;
         excerpt.Inlines!.Clear();
@@ -293,19 +446,41 @@ public partial class ArchivePage
         {
             var hit = result.Hits[_threadFindCursor];
             var text = result.Texts[hit.TextIndex];
-            var snippet = ThreadFindSnippet(text.Text, hit.Offset, hit.Length);
             // Offsets address the index's full plaintext, NEVER the truncated reader body.
-            // ShowPost selects only the containing post; this inert run shows the exact hit.
-            string field = Texts.T(text.Field == ReaderFindField.Body ? "readerFind.body" : "readerFind.subject");
-            excerpt.Inlines.Add(new Run { Text = Texts.T("readerFind.location", text.PostId,
-                field, hit.Offset + 1, hit.Length) + "\n" });
-            excerpt.Inlines.Add(new Run { Text = snippet.Before });
-            excerpt.Inlines.Add(new Run { Text = snippet.Match, FontWeight = FontWeight.SemiBold });
-            excerpt.Inlines.Add(new Run { Text = snippet.After });
-            if (text.Field == ReaderFindField.Body && hit.Offset + hit.Length > 65536)
-                excerpt.Inlines.Add(new Run { Text = "\n" + Texts.T("readerFind.beyondDisplay") });
+            // ShowPost selects the containing post and the body highlights the hit; this inert excerpt names it in words.
+            if (hit.Kind == ReaderFindHitKind.Filter)
+            {
+                excerpt.Inlines.Add(new Run { Text = Texts.T("readerFind.filterHit", text.PostId) + "\n" });
+                excerpt.Inlines.Add(new Run { Text = ThreadFindFilterSnippet(text.Text) });
+            }
+            else
+            {
+                var snippet = ThreadFindSnippet(text.Text, hit.Offset, hit.Length);
+                string field = Texts.T(text.Field == ReaderFindField.Body ? "readerFind.badgeBody" : "readerFind.badgeSubject");
+                excerpt.Inlines.Add(new Run { Text = Texts.T("readerFind.location", text.PostId,
+                    field, _threadFindCursor + 1, result.Hits.Count) + "\n" });
+                AddThreadFindSnippet(excerpt, snippet);
+                string limitation = ThreadFindDisplayLimitation(text, hit);
+                if (limitation.Length > 0) excerpt.Inlines.Add(new Run { Text = "\n" + limitation });
+            }
         }
+        UpdateThreadFindList(resetRows);
         UpdateUnifiedSearch(); // the File name and SHA-256 scopes replace status and actions
+        if (failed) ReaderFindStatus.Classes.Set("workspace-error", true);
+        UpdateThreadFindBarState();
+    }
+
+    private static string ThreadFindDisplayLimitation(ReaderFindText text, ReaderFindHit hit) =>
+        text.Field == ReaderFindField.Body && hit.Offset + hit.Length > ReaderBodyFormatting.DisplayTextLimit
+            ? Texts.T("readerFind.beyondDisplay") : string.Empty;
+
+    private static void AddThreadFindSnippet(TextBlock block, (string Before, string Match, string After) snippet)
+    {
+        block.Inlines!.Add(new Run { Text = snippet.Before });
+        Run match = new() { Text = snippet.Match, FontWeight = FontWeight.SemiBold };
+        match[!TextElement.BackgroundProperty] = new DynamicResourceExtension("Workspace.AccentSurface");
+        block.Inlines.Add(match);
+        block.Inlines.Add(new Run { Text = snippet.After });
     }
 
     internal static (string Before, string Match, string After) ThreadFindSnippet(string text, int offset, int length)

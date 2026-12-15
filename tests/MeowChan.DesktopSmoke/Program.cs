@@ -2,9 +2,11 @@ using MeowChan.Testing;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
+using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Layout;
 using Avalonia.Logging;
 using Avalonia.Media.Imaging;
 using Avalonia.Interactivity;
@@ -55,8 +57,12 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.FirstOrDefault() == "--offline-demo")
+            return OfflineDemo.Run(args);
         if (args is ["--review-fixtures"] or ["--review-fixture-generate"])
             return ReviewFixtureScenes.Run(args[0] == "--review-fixture-generate");
+        if (args is ["--aj-native-receiver", string receiverDirectory])
+            return MediaOriginalDropChecks.RunReceiver(receiverDirectory);
         long entryTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
         DateTimeOffset entryUtc = DateTimeOffset.UtcNow;
         if (args.Length == 1 && args[0] == "--startup-timing-contract")
@@ -247,6 +253,14 @@ internal static class Program
                     VideoGalleryChecks.SeedAsync(profile, fixture).GetAwaiter().GetResult();
             }
             if (_run?.Seed != null) _run.Seed(profile).GetAwaiter().GetResult();
+            // Seeded profiles contain current-format data. Publish the manifest so startup opens
+            // the fixture in place instead of treating it as a pre-1.2.0 profile.
+            if (!File.Exists(Path.Combine(profile, ProfileManifest.FileName)))
+            {
+                using ProfileLease lease = ProfileLease.Acquire(profile);
+                ProfileUpgrade.Complete(lease, []);
+            }
+            string[]? startupProfileFiles = _lockedProfileMode ? ReadStartupProfileFiles(profile) : null;
             using ProfileLease? conflictingLease = _lockedProfileMode && !_damagedSettingsCause ? ProfileLease.Acquire(profile) : null;
             Avalonia.Logging.Logger.Sink = sink;
             Console.WriteLine("SMOKE isolated profile: " + profile);
@@ -264,7 +278,8 @@ internal static class Program
                         : _trayHostMode ? "private StatusNotifier watcher/host" : "no native tray"));
                 appBuilder.With(new X11PlatformOptions
                 {
-                    RenderingMode = new X11RenderingMode[] { X11RenderingMode.Software }
+                    RenderingMode = new X11RenderingMode[] { X11RenderingMode.Software },
+                    OverlayPopups = selected.Id == "downloads-intake"
                 });
             }
             int exitCode;
@@ -300,12 +315,24 @@ internal static class Program
             int expectedExitCode = _lockedProfileMode ? 2 : 0;
             if (exitCode != expectedExitCode || !_checksPassed || !_closed || _failure != null || !sink.Errors.IsEmpty)
             {
+                if (sink.Errors.TryPeek(out string? first))
+                    Console.Error.WriteLine($"SMOKE AVALONIA FIRST: scene={selectorScenario} {first.ReplaceLineEndings(" ")}");
                 startupTiming?.Finish(false, $"exit={exitCode}, checks={_checksPassed}, closed={_closed}, errors={sink.Errors.Count}; {_failure}");
                 Console.Error.WriteLine($"SMOKE FAILED: exit={exitCode}, checks={_checksPassed}, closed={_closed}, errors={sink.Errors.Count}; {_failure}");
                 return 1;
             }
 
-            if (!_lockedProfileMode)
+            if (_lockedProfileMode)
+            {
+                if (conflictingLease != null && !ProfileLease.IsInUse(profile))
+                    throw new InvalidOperationException("The startup refusal did not preserve the held profile lease.");
+                conflictingLease?.Dispose();
+                if (ProfileUpgrade.HasPublishedGeneration(profile)
+                    || !ReadStartupProfileFiles(profile).SequenceEqual(startupProfileFiles!))
+                    throw new InvalidOperationException("The startup refusal changed the profile files.");
+                Console.WriteLine("SMOKE startup refusal preserved the profile files.");
+            }
+            else
             {
                 using ProfileLease reacquired = ProfileLease.Acquire(profile);
                 Console.WriteLine("SMOKE profile lease released after normal close.");
@@ -331,6 +358,23 @@ internal static class Program
         }
     }
 
+    internal static object MeasurementGeometry(Window window)
+    {
+        Screen? screen = window.Screens.ScreenFromWindow(window);
+        return new
+        {
+            clientWidth = window.ClientSize.Width, clientHeight = window.ClientSize.Height,
+            screenWidth = screen?.Bounds.Width, screenHeight = screen?.Bounds.Height, renderScaling = window.RenderScaling
+        };
+    }
+
+    internal static int LayoutCycleCount => ((SmokeLogSink)Avalonia.Logging.Logger.Sink!).LayoutCycleCount;
+
+    private static string[] ReadStartupProfileFiles(string profile) => Directory.EnumerateFiles(profile, "*", SearchOption.AllDirectories)
+        .Order(StringComparer.Ordinal)
+        .Select(path => Path.GetRelativePath(profile, path) + ":" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))))
+        .ToArray();
+
     private static async Task RunAsync()
     {
         Window? window = null;
@@ -338,6 +382,11 @@ internal static class Program
         {
             IClassicDesktopStyleApplicationLifetime desktop = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
                 ?? throw new InvalidOperationException("Desktop lifetime was not initialized.");
+            // The asynchronous profile check can replace the initial progress window
+            // with the actual workspace or startup-error window.
+            if (desktop.MainWindow is ProfileCopyWindow)
+                await WaitUntilAsync(() => desktop.MainWindow is not null and not ProfileCopyWindow,
+                    () => $"startupWindow={desktop.MainWindow?.GetType().Name}");
             window = desktop.MainWindow ?? throw new InvalidOperationException("No startup window was created.");
             window.Closing += (sender, e) => Console.WriteLine(
                 $"SMOKE MainWindow.Closing observed: reason={e.CloseReason}, cancel at event={e.Cancel}, owned windows={window.OwnedWindows.Count}, enabled={window.IsEnabled}.");
@@ -359,26 +408,29 @@ internal static class Program
             await CheckDesktopFitAsync(window);
             if (_lockedProfileMode)
             {
-                if (window is not StartupErrorWindow)
-                    throw new InvalidOperationException("A conflicting profile did not produce StartupErrorWindow.");
-                string expectedText = _damagedSettingsCause ? "settings.json.bak" : "Another MeowChan instance";
-                await WaitUntilAsync(() => window.GetVisualDescendants().OfType<TextBlock>()
-                    .Any(block => block.IsVisible && block.Text?.Contains(expectedText, StringComparison.Ordinal) == true));
-                if (_damagedSettingsCause)
-                {
-                    string shown = window.GetVisualDescendants().OfType<TextBlock>().First(block => block.Text?.Contains(expectedText, StringComparison.Ordinal) == true).Text!;
-                    string language = Environment.GetEnvironmentVariable("MEOWCHAN_LOCKED_PROFILE_LANGUAGE") ?? "en";
-                    if (MeowChan.Desktop.Localization.Texts.Language != language)
-                        throw new InvalidOperationException("The startup window did not use the saved language " + language + ".");
-                    if (shown != MeowChan.Desktop.Localization.Texts.T("settings.startup.backup", "settings.json", "settings.json.bak", Config.GetConfigDirectory()))
-                        throw new InvalidOperationException("The startup window did not show the localized settings text: " + shown);
-                    if (shown.Contains("BackupRecovery", StringComparison.Ordinal) || shown.Contains("settings.startup", StringComparison.Ordinal))
-                        throw new InvalidOperationException("The startup window shows a technical name.");
-                }
+                if (window is not StartupErrorWindow || desktop.Windows.OfType<MainWindow>().Any())
+                    throw new InvalidOperationException("The refused profile did not stop at StartupErrorWindow.");
+                string language = _damagedSettingsCause
+                    ? Environment.GetEnvironmentVariable("MEOWCHAN_LOCKED_PROFILE_LANGUAGE") ?? "en" : "en";
+                if (MeowChan.Desktop.Localization.Texts.Language != language)
+                    throw new InvalidOperationException("The startup window did not use the saved language " + language + ".");
+                string expected = _damagedSettingsCause
+                    ? MeowChan.Desktop.Localization.Texts.T("settings.startup.backup", "settings.json", "settings.json.bak", Config.GetConfigDirectory())
+                    : "This profile is already open in another window. Switch to that window.";
+                SelectableTextBlock detail = window.GetVisualDescendants().OfType<SelectableTextBlock>()
+                    .Single(block => block.Name == "StartupErrorMessage");
+                if (!detail.IsEffectivelyVisible || detail.Text != expected)
+                    throw new InvalidOperationException("The startup window did not show the expected localized error: " + detail.Text);
+                if (_damagedSettingsCause && (!expected.Contains("settings.json.bak", StringComparison.Ordinal)
+                    || expected.Contains("BackupRecovery", StringComparison.Ordinal) || expected.Contains("settings.startup", StringComparison.Ordinal)))
+                    throw new InvalidOperationException("The startup window did not name the backup in user-facing terms.");
                 CaptureWindow(window, _damagedSettingsCause ? "smoke-startup-error-settings-"
-                    + (Environment.GetEnvironmentVariable("MEOWCHAN_LOCKED_PROFILE_LANGUAGE") ?? "en") + ".png" : "smoke-startup-error.png");
+                    + language + ".png" : "smoke-startup-error.png");
                 string exitLabel = MeowChan.Desktop.Localization.Texts.T("action.exit");
-                Button exit = window.GetVisualDescendants().OfType<Button>().Single(button => button.Content as string == exitLabel);
+                Button exit = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "StartupErrorExit");
+                if (!exit.IsEffectivelyVisible || !exit.IsEffectivelyEnabled || exit.Content as string != exitLabel)
+                    throw new InvalidOperationException("The startup error did not offer a visible, enabled Exit button.");
+                Console.WriteLine("SMOKE startup error: " + detail.Text);
                 _checksPassed = true;
                 exit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 return;
@@ -525,6 +577,13 @@ internal static class Program
             }
             if (_downloadSessionMode)
             {
+                if (Environment.GetEnvironmentVariable("MEOWCHAN_W5_DOWNLOADS_ONLY") == "1")
+                {
+                    await W5DownloadChecks.RunAsync(mainWindow, desktop);
+                    _checksPassed = true;
+                    desktop.Shutdown();
+                    return;
+                }
                 if (Environment.GetEnvironmentVariable("MEOWCHAN_SHELL_PREFERENCES_ONLY") == "1")
                 {
                     await RunOptionalCheckAsync("ShellPreferenceCoalescingChecks", mainWindow);
@@ -1007,20 +1066,37 @@ internal static class Program
     private sealed class SmokeLogSink : ILogSink
     {
         public ConcurrentQueue<string> Errors { get; } = new ConcurrentQueue<string>();
+        private int _layoutCycleCount;
+        public int LayoutCycleCount => Volatile.Read(ref _layoutCycleCount);
 
         public bool IsEnabled(LogEventLevel level, string area) => level >= LogEventLevel.Warning;
 
         public void Log(LogEventLevel level, string area, object? source, string messageTemplate)
-            => Record(level, area, messageTemplate);
+            => Record(level, area, messageTemplate, source as Visual);
 
         public void Log(LogEventLevel level, string area, object? source, string messageTemplate, params object?[] propertyValues)
-            => Record(level, area, messageTemplate + " " + string.Join(", ", propertyValues));
+            => Record(level, area, messageTemplate + " " + string.Join(", ", propertyValues),
+                propertyValues.OfType<Visual>().FirstOrDefault() ?? source as Visual);
 
-        private void Record(LogEventLevel level, string area, string message)
+        private void Record(LogEventLevel level, string area, string message, Visual? item)
         {
+            bool cycle = area == "Layout" && (message.Contains("cycle", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("loop", StringComparison.OrdinalIgnoreCase));
             string line = $"AVALONIA [{level}] [{area}] {message}";
+            bool failure = level >= LogEventLevel.Error || area == "Binding" || cycle;
+            if (failure)
+                line += " visual=" + (item == null ? "unavailable" :
+                    string.Join(" > ", item.GetSelfAndVisualAncestors().Select(visual =>
+                        string.IsNullOrEmpty(visual.Name) ? visual.GetType().Name : $"{visual.GetType().Name}#{visual.Name}")));
+            if (cycle)
+            {
+                Interlocked.Increment(ref _layoutCycleCount);
+                if (item is Layoutable layout)
+                    line += $" (measure={LayoutInformation.GetPreviousMeasureConstraint(layout)}, bounds={layout.Bounds})";
+            }
             Console.WriteLine(line);
-            if (level >= LogEventLevel.Error || area == "Binding") Errors.Enqueue(line);
+            if (failure)
+                Errors.Enqueue(line);
         }
     }
 }

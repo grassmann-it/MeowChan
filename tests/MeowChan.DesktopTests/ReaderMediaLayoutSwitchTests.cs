@@ -20,7 +20,7 @@ public sealed class ReaderMediaLayoutSwitchTests
     private static readonly string[] MediaToolNames =
     [
         "ArchiveRatingFilter", "ArchiveMediaSort", "ArchiveVersionScope", "ArchiveFavoritesFilter",
-        "ArchiveMediaColumnsButton", "ArchiveMediaLayoutTiles", "ArchiveMediaLayoutTable"
+        "ArchiveThreadMediaMenuButton", "ArchiveMediaColumnsButton", "ArchiveMediaLayoutTiles", "ArchiveMediaLayoutTable"
     ];
 
     [Fact]
@@ -52,6 +52,24 @@ public sealed class ReaderMediaLayoutSwitchTests
 
             page.MediaTilesPreference = true;
             Assert.Equal((true, false), (tiles.IsChecked, table.IsChecked));
+        }));
+    }
+
+    [Fact]
+    public void TheArchiveGridFitsTwoColumnsAt360DipAtEveryTileSize()
+    {
+        BooruComponentDispatcher.Run(() => WithPage(page =>
+        {
+            ListBox tiles = page.FindControl<ListBox>("ArchiveMediaTiles")!;
+            foreach (MediaTileSize size in Enum.GetValues<MediaTileSize>())
+            {
+                page.MediaTileSizePreference = size;
+                var panel = Assert.IsType<MediaTilePanel>(tiles.ItemsPanel.Build());
+                panel.Measure(new Size(360, 420));
+                Assert.Equal(2, panel.Columns);
+                Assert.Equal(180d, panel.ItemWidth);
+                Assert.Equal(MediaTileMetrics.ImageHeight(172) + ArchiveTileMetrics.BelowPreview, panel.ItemHeight, 6);
+            }
         }));
     }
 

@@ -316,6 +316,62 @@ public sealed class GalleryWheelModeTests : IDisposable
         Assert.Empty(moves);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SwitchingAwayFromBrowseWhileStepsWaitDropsTheQueuedSteps(bool viaToggle) => WithViewer((viewer, viewport, moves) =>
+    {
+        viewer.ConfigureWheelMode("Browse");
+        RaiseWheel(viewport, -1);                       // the first turn starts the move; the shell is still on its way
+        for (int i = 0; i < 4; i++) RaiseWheel(viewport, -1);
+        if (viaToggle)
+        {
+            viewer.WheelBrowseToggle.IsChecked = false;
+            viewer.WheelBrowseToggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        }
+        else
+        {
+            viewer.ConfigureWheelMode("Zoom");
+        }
+        Assert.Equal("Zoom", viewer.WheelMode);
+        Land(viewer);
+        Assert.Equal(new[] { 1 }, moves);               // the started move stays, the queued turns are dropped
+    });
+
+    [Fact]
+    public void ReapplyingTheSameBrowseModeKeepsTheQueuedSteps() => WithViewer((viewer, viewport, moves) =>
+    {
+        viewer.ConfigureWheelMode("Browse");
+        RaiseWheel(viewport, -1);
+        for (int i = 0; i < 3; i++) RaiseWheel(viewport, -1);
+        viewer.ConfigureWheelMode(" browse ");          // the same mode, only written differently: nothing is discarded
+        Land(viewer);
+        Assert.Equal(new[] { 1, 3 }, moves);
+    });
+
+    [Fact]
+    public void ReapplyingTheSameBrowseModeKeepsTheTouchpadGesture() => WithViewer((viewer, viewport, moves) =>
+    {
+        viewer.ConfigureWheelMode("Browse");
+        for (int i = 0; i < 3; i++) RaiseWheel(viewport, -0.3);
+        Assert.Empty(moves);
+        viewer.ConfigureWheelMode("Browse");            // the same mode: the half-finished gesture survives
+        RaiseWheel(viewport, -0.3);
+        Assert.Equal(new[] { 1 }, moves);
+    });
+
+    [Fact]
+    public void SwitchingAwayAndBackDiscardsTheTouchpadGesture() => WithViewer((viewer, viewport, moves) =>
+    {
+        viewer.ConfigureWheelMode("Browse");
+        for (int i = 0; i < 3; i++) RaiseWheel(viewport, 0.3);
+        Assert.Empty(moves);
+        viewer.ConfigureWheelMode("Zoom");
+        viewer.ConfigureWheelMode("Browse");
+        RaiseWheel(viewport, 0.3);
+        Assert.Empty(moves);                            // the partial gesture from the old mode does not catch up
+    });
+
     [Fact]
     public void TheFilmstripKeepsItsOwnWheelWhateverTheMode() => WithViewer((viewer, viewport, moves) =>
     {
@@ -327,7 +383,7 @@ public sealed class GalleryWheelModeTests : IDisposable
         Assert.Contains("_viewport.PointerWheelChanged += OnViewWheel;", viewerCode);
         Assert.Contains("_nativeVideoOverlay.PointerWheelChanged += OnViewWheel;", viewerCode);
         Assert.Contains("PointerWheelChanged += OnWheel;", Source("Desktop/Controls/GalleryFilmstrip.cs"));
-        Assert.Contains("AdjustVolumeBy(Math.Sign(e.Delta.Y) * VolumeWheelStep);", Source("Desktop/GalleryVideoPlayer.Transport.cs"));
+        Assert.Contains("AdjustVolumeBy(Math.Sign(e.Delta.Y) * _volumeWheelStep);", Source("Desktop/GalleryVideoPlayer.Transport.cs"));
     });
 
     [Fact]
@@ -388,7 +444,13 @@ public sealed class GalleryWheelModeTests : IDisposable
         Assert.Equal("{Binding GalleryWheelModeChoices}", (string?)input.Attribute("ItemsSource"));
         Assert.Contains("Hint", input.Attributes().Single(a => a.Name.LocalName == "AutomationProperties.HelpText").Value);
         System.Xml.Linq.XElement row = input.Ancestors().First(a => a.Name.LocalName == "Grid" && ((string?)a.Attribute("Classes"))?.Contains("settings-row") == true);
+        System.Xml.Linq.XElement adjacentChoice = Assert.Single(group.Descendants(),
+            e => (string?)e.Attribute(x + "Name") == "GalleryBackgroundInput");
+        System.Xml.Linq.XElement adjacentRow = adjacentChoice.Ancestors().First(a => a.Name.LocalName == "Grid"
+            && ((string?)a.Attribute("Classes"))?.Contains("settings-row") == true);
         Assert.Equal("*,280", (string?)row.Attribute("ColumnDefinitions"));
+        foreach (string layout in new[] { "ColumnDefinitions", "RowDefinitions", "ColumnSpacing" })
+            Assert.Equal(adjacentRow.Attribute(layout)!.Value, row.Attribute(layout)!.Value);
         Assert.Equal("settings-divider", (string?)row.Parent!.Attribute("Classes"));
         Assert.Contains("[\"GalleryWheelMode\"] =", Source("Desktop/Views/Settings/SettingsSearchAliases.cs"));
         Assert.Contains("Choice(GalleryWheelModeInput, () => SelectedGalleryWheelMode?.Value,", Source("Desktop/Views/Settings/SettingsEditor.RowMenu.cs"));
@@ -396,7 +458,7 @@ public sealed class GalleryWheelModeTests : IDisposable
         Assert.Contains("RefreshGalleryWheelModeChoices(config.GalleryWheelMode);", viewer);                                     // start, discard, reset
         Assert.Contains("candidate.GalleryWheelMode = SelectedGalleryWheelMode?.Value ?? _config.GalleryWheelMode;", viewer);   // save
         Assert.Contains("nameof(GalleryWheelModeLabel), nameof(GalleryWheelModeHint)", viewer);                                  // a language change
-        Assert.Contains("nameof(SelectedGalleryWheelMode)", Source("Desktop/Views/Settings/SettingsEditor.axaml.cs"));          // and is no edit
+        Assert.Contains("nameof(SelectedGalleryWheelMode)", Source("Desktop/Views/Settings/SettingsEditor.GalleryWheel.cs"));   // and is no edit
         // The row's default in the reset menu is the default of the setting.
         Assert.Equal("Zoom", new Config().GalleryWheelMode);
     }

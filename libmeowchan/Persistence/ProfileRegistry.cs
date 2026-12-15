@@ -75,7 +75,8 @@ internal sealed class ProfileRegistry
     private static string? Rooted(string root, params string[] parts) =>
         string.IsNullOrWhiteSpace(root) || !System.IO.Path.IsPathFullyQualified(root) ? null : System.IO.Path.Combine([root, .. parts]);
 
-    internal static StringComparison PathComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    internal static StringComparison PathComparison => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     internal static bool SamePath(string left, string right) =>
         string.Equals(ProfileLease.NormalizeDirectory(left), ProfileLease.NormalizeDirectory(right), PathComparison);
@@ -108,11 +109,14 @@ internal sealed class ProfileRegistry
     /// <paramref name="openedUtc"/> keeps what the entry already has. A new entry beyond <paramref name="limit"/> is not
     /// added (<see cref="ProfileRegistryChange.LimitReached"/>); nothing is ever dropped to make room. A file written by
     /// a newer version is never replaced (<see cref="ProfileRegistryChange.Refused"/>).
+    /// An <paramref name="upgradeSource"/> entry is replaced by the working folder, retaining its label.
     /// </summary>
     /// <exception cref="IOException">The registry is locked by another window for too long, or cannot be written.</exception>
-    internal ProfileRegistryChange Register(string path, string? name, Guid? id, DateTimeOffset? openedUtc, int limit)
+    internal ProfileRegistryChange Register(string path, string? name, Guid? id, DateTimeOffset? openedUtc, int limit,
+        string? upgradeSource = null)
     {
         string normalized = NormalizeEntryPath(path);
+        string? previous = upgradeSource == null ? null : NormalizeEntryPath(upgradeSource);
         int effectiveLimit = Math.Clamp(limit, MinimumLimit, LimitCeiling);
         return WithLock(() =>
         {
@@ -120,6 +124,18 @@ internal sealed class ProfileRegistry
             if (loaded.State == ProfileRegistryState.Unsupported) return ProfileRegistryChange.Refused;
             List<ProfileRegistryEntry> entries = loaded.Entries.ToList();
             int index = entries.FindIndex(entry => string.Equals(entry.Path, normalized, PathComparison));
+            int previousIndex = previous == null ? -1 : entries.FindIndex(entry => string.Equals(entry.Path, previous, PathComparison));
+            if (previousIndex >= 0 && previousIndex != index)
+            {
+                ProfileRegistryEntry source = entries[previousIndex];
+                ProfileRegistryEntry? working = index >= 0 ? entries[index] : null;
+                if (index >= 0) entries.RemoveAt(index);
+                if (index >= 0 && index < previousIndex) previousIndex--;
+                entries[previousIndex] = new(name == null ? source.Name : NormalizeName(name, normalized), normalized,
+                    id ?? working?.Id ?? source.Id, openedUtc?.ToUniversalTime() ?? working?.LastOpenedUtc ?? source.LastOpenedUtc);
+                Write(entries, loaded.State);
+                return ProfileRegistryChange.Updated;
+            }
             ProfileRegistryChange change;
             if (index >= 0)
             {
@@ -136,7 +152,7 @@ internal sealed class ProfileRegistry
             else
             {
                 if (entries.Count >= effectiveLimit) return ProfileRegistryChange.LimitReached;
-                entries.Add(new(NormalizeName(name, normalized), normalized, id, openedUtc?.ToUniversalTime()));
+                entries.Add(new(NormalizeName(name, previous ?? normalized), normalized, id, openedUtc?.ToUniversalTime()));
                 change = ProfileRegistryChange.Added;
             }
             Write(entries, loaded.State);
@@ -188,14 +204,31 @@ internal sealed class ProfileRegistry
         byte[] bytes;
         try
         {
-            FileInfo info = new(path);
-            if (!info.Exists) return new(null, Missing: !Directory.Exists(path), false);
-            if (info.LinkTarget != null || info.Length > MaximumBytes) return new(null, false, false);
-            bytes = File.ReadAllBytes(path);
+            // The profile list is outside any live profile and can legitimately have no parent yet.
+            if (RegistryEntryMissing(path)) return new(null, Missing: true, false);
+            byte[]? saved = RegularProfileFile.ReadBoundedBytes(path, MaximumBytes);
+            if (saved == null)
+                return new(null, Missing: RegistryEntryMissing(path), false);
+            bytes = saved;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return new(null, false, false); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        { return new(null, false, false); }
         try { return Parse(bytes); }
         catch (InvalidDataException) { return new(null, false, false); }
+    }
+
+    private static bool RegistryEntryMissing(string path)
+    {
+        string entry = path;
+        while (true)
+        {
+            try
+            {
+                if (!RegularProfileFile.TryGetEntryAttributes(entry, out FileAttributes attributes)) return true;
+                return entry != path && (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory;
+            }
+            catch (DirectoryNotFoundException) when (Path.GetDirectoryName(entry) is { } parent) { entry = parent; }
+        }
     }
 
     private static ReadResult Parse(byte[] bytes)
@@ -232,11 +265,13 @@ internal sealed class ProfileRegistry
         if (item.ValueKind != JsonValueKind.Object) throw new InvalidDataException("A profile entry is not an object.");
         if (!newer && item.EnumerateObject().Any(property => property.Name is not ("name" or "path" or "id" or "lastOpenedUtc")))
             throw new InvalidDataException("A profile entry has unknown properties.");
-        string path = item.GetProperty("path").GetString() ?? throw new InvalidDataException("A profile entry has no folder.");
+        string path = item.TryGetProperty("path", out JsonElement folder) && folder.ValueKind == JsonValueKind.String
+            ? folder.GetString()! : throw new InvalidDataException("A profile entry has no folder.");
         if (!System.IO.Path.IsPathFullyQualified(path) || path.Length > MaximumPathLength || path.Any(char.IsControl))
             throw new InvalidDataException("A profile entry has an invalid folder.");
         path = ProfileLease.NormalizeDirectory(path);
-        string name = item.GetProperty("name").GetString() ?? throw new InvalidDataException("A profile entry has no name.");
+        string name = item.TryGetProperty("name", out JsonElement label) && label.ValueKind == JsonValueKind.String
+            ? label.GetString()! : throw new InvalidDataException("A profile entry has no name.");
         if (name.Length == 0 || name.Length > MaximumNameLength || name.Any(char.IsControl))
             throw new InvalidDataException("A profile entry has an invalid name.");
         Guid? id = null;

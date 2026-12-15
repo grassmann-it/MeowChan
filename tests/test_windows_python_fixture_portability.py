@@ -45,28 +45,28 @@ class WindowsPythonFixturePortabilityTests(unittest.TestCase):
             (root / "bin").mkdir()
             bash = root / "bin/bash.exe"
             bash.touch()
-            with mock.patch.object(ap04.sys, "platform", "win32"), \
-                    mock.patch.object(ap04.shutil, "which", return_value=str(git)) as which:
-                self.assertEqual(str(bash.resolve()), ap04.syntax_bash())
+            with mock.patch.object(ap04.workflow_shell, "os", SimpleNamespace(name="nt", environ={})), \
+                    mock.patch.object(ap04.workflow_shell.shutil, "which", return_value=str(git)) as which:
+                self.assertEqual(str(bash.resolve()), ap04.workflow_shell.workflow_bash())
             which.assert_called_once_with("git")
 
     def test_missing_windows_git_bash_fails_closed(self):
-        with mock.patch.object(ap04.sys, "platform", "win32"), \
-                mock.patch.object(ap04.shutil, "which", return_value=None):
-            with self.assertRaisesRegex(RuntimeError, "Git for Windows Bash not found"):
+        with mock.patch.object(ap04.workflow_shell, "os", SimpleNamespace(name="nt", environ={})), \
+                mock.patch.object(ap04.workflow_shell.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "Git for Windows Bash"):
                 ap04.check_shell_syntax("echo valid\n")
 
     def test_shell_receives_lf_bytes_and_literal_executable_path(self):
         script = 'if true; then\n  echo "quoted path with spaces"\nfi\n'
         shell = "C:/Program Files/Git/bin/bash.exe"
-        with mock.patch.object(ap04, "syntax_bash", return_value=shell), \
+        with mock.patch.object(ap04.workflow_shell, "workflow_bash", return_value=shell), \
                 mock.patch.object(ap04.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
             ap04.check_shell_syntax(script)
         run.assert_called_once_with([shell, "--noprofile", "--norc", "-n"],
                                     input=script.encode("utf-8"), capture_output=True, timeout=30)
 
     def test_shell_failure_reports_stdout_even_when_stderr_empty(self):
-        with mock.patch.object(ap04, "syntax_bash", return_value="wrong-shell"), \
+        with mock.patch.object(ap04.workflow_shell, "workflow_bash", return_value="wrong-shell"), \
                 mock.patch.object(ap04.subprocess, "run", return_value=subprocess.CompletedProcess(
                     [], 1, b"launcher unavailable", b"")):
             with self.assertRaisesRegex(AssertionError, "(?s)shell='wrong-shell'.*exit=1.*launcher unavailable.*stderr:"):

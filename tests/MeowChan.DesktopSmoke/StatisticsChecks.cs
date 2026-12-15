@@ -70,6 +70,9 @@ internal static class StatisticsChecks
     private static async Task GenerateTrafficAsync(CancellationToken stop)
     {
         SourceCounters first = TransferMeter.For(Fixture), second = TransferMeter.For(SecondFixture);
+        using StatusSourceCaptures.FailedTransport failed = new();
+        using MeteringHandler metering = new(failed);
+        using HttpMessageInvoker transport = new(metering, disposeHandler: false);
         for (long tick = 0; !stop.IsCancellationRequested; tick++)
         {
             double wave = 0.5 + 0.5 * Math.Sin(tick / 7.0);
@@ -80,7 +83,7 @@ internal static class StatisticsChecks
             if (tick % 9 == 0) Interlocked.Add(ref first.DiskRead, 220_000);
             Interlocked.Increment(ref first.Requests);
             if (tick % 3 == 0) Interlocked.Increment(ref second.Requests);
-            if (tick % 41 == 7) Interlocked.Increment(ref second.Errors);
+            if (tick % 41 == 7) await StatusSourceCaptures.RecordHttpFailuresAsync(transport, SecondFixture, 1);
             try { await Task.Delay(200, stop); } catch (OperationCanceledException) { return; }
         }
     }
@@ -140,7 +143,7 @@ internal static class StatisticsChecks
         string text = AutomationProperties.GetName(Speed(window))!;
         Require(ToolTip.GetTip(Speed(window)) as string == text, scenario + ": the tooltip differs from the accessible name.");
         Require(DiskRowShown(window) == disk, scenario + ": the disk value is " + (disk ? "missing" : "shown") + ".");
-        // The header matrix has no Network/Disk titles or glyphs: solid words are Down/Read, dashed words Up/Write.
+        // Both layouts name the directions: solid series are Down/Read, dashed series Up/Write.
         string netDown = TextOf(window, "TransferDownMark"), netUp = TextOf(window, "TransferUpMark");
         string diskWrite = TextOf(window, "TransferWriteMark"), diskRead = TextOf(window, "TransferReadMark");
         Require(HeaderWordIs(window, "TransferDownMark", "stats.header.down") && HeaderWordIs(window, "TransferUpMark", "stats.header.up")
@@ -207,7 +210,7 @@ internal static class StatisticsChecks
         Require(settings.StatsHeaderGraphChoices.Select(choice => choice.Value).SequenceEqual(["Auto", "Network", "Disk", "NetworkAndDisk", "SideBySide", "Text", "Off"]),
             "The header graph setting does not offer Auto, Network, Disk, NetworkAndDisk, SideBySide, Text and Off.");
         Require(settings.SelectedStatsHeaderGraph?.Value == "Auto" && settings.StatsHeaderGraphLabel == Texts.T("stats.headerGraph.label")
-            && settings.StatsHeaderGraphHint == "Chooses what the header shows. Automatic: network and disk, each with its own graph, in every view. Side by side needs a wide window; narrow windows drop the graphs and keep the values. Each graph has its own scale. In the header, download and read are drawn solid with a filled area, upload and write dashed. Off hides the display and stops its measuring; Settings › Appearance and the tray menu bring it back.",
+            && settings.StatsHeaderGraphHint == "Chooses what the header shows. Automatic: network and disk, each with its own graph, in every view. Side by side needs a wide window; narrow windows drop the graphs and keep the values. Each graph has its own scale. In the header, download and read are drawn solid with a filled area, upload and write dashed. Off hides the display while recording continues. Settings › Appearance and the tray menu bring it back.",
             "The header graph setting lost its default, label or hint.");
         Require(AutomationProperties.GetName(input) == settings.StatsHeaderGraphLabel && AutomationProperties.GetHelpText(input) == settings.StatsHeaderGraphHint,
             "The header graph setting has no accessible name or help text.");
@@ -280,8 +283,7 @@ internal static class StatisticsChecks
         Control header = Cell("WorkspaceHeader");
         Require(speed.Bounds.Height <= header.Bounds.Height + 0.5 && origin.Y >= -0.5, $"{value}{tag}: the header button is taller than the title bar ({speed.Bounds.Height} vs {header.Bounds.Height}).");
         Rect logo = new(Cell("WorkspaceLogo").TranslatePoint(default, window)!.Value, Cell("WorkspaceLogo").Bounds.Size);
-        Rect version = new(Cell("WorkspaceVersion").TranslatePoint(default, window)!.Value, Cell("WorkspaceVersion").Bounds.Size);
-        Require(origin.X >= Math.Max(logo.Right, version.Right) + 11, value + tag + ": the header metrics overlap the brand.");
+        Require(origin.X >= logo.Right + 11, value + tag + ": the header metrics overlap the brand.");
         if (layout.TwoLineLabels)
         {
             if (layout.NetValue && layout.DiskValue)
@@ -347,6 +349,10 @@ internal static class StatisticsChecks
                 Require(Near(value.FontSize, metaSize) && value.FontWeight == FontWeight.Normal
                     && value.TextAlignment == TextAlignment.Right && value.Bounds.Width >= 56,
                     scenario + ": the rate lost its meta size, regular weight or minimum shared width: " + rate);
+                string rateText = value.Text ?? string.Empty;
+                string unit = rateText[(rateText.LastIndexOf(' ') + 1)..];
+                Require(unit is "B/s" or "KiB/s" or "MiB/s" or "GiB/s" or "TiB/s" or "PiB/s" or "EiB/s" or "ZiB/s" or "YiB/s",
+                    $"{scenario}: {rate} has an invalid binary rate unit in '{rateText}'.");
             }
             if (layout.TwoLineLabels)
                 Require(Near(b.Top - a.Bottom, 0) && Near(a.Right, b.Right) && Near(wordA.Left, wordB.Left),
@@ -361,8 +367,9 @@ internal static class StatisticsChecks
             {
                 Rect plot = Bounds(graphName);
                 Require(Near(wordA.Left - plot.Right, 8), scenario + ": graph/word gap is not 8 DIP.");
+                double lineHeight = window.FindControl<TextBlock>(first)!.LineHeight;
                 Require(Near(plot.Width, layout.TwoLineLabels ? 120 : 128)
-                    && Near(plot.Height, layout.TwoLineLabels ? 30 : 14),
+                    && Near(plot.Height, layout.TwoLineLabels ? 30 : lineHeight),
                     scenario + ": graph dimensions do not match the word matrix.");
             }
         }
@@ -558,6 +565,9 @@ internal static class StatisticsChecks
         link.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Enter });
         await Program.WaitUntilAsync(() => window.DiagnosticsSegmentShown && window.DiagnosticsPageHost.Content is DiagnosticsPage { SourceFilter: SecondFixture, ProblemsOnly: true },
             () => "segment " + window.StatusSegmentSelected + ", filter " + (window.DiagnosticsPageHost.Content as DiagnosticsPage)?.SourceFilter);
+        var diagnostics = (DiagnosticsPage)window.DiagnosticsPageHost.Content!;
+        Require(diagnostics.FindControl<DataGrid>("DiagnosticsGrid")!.ItemsSource!.Cast<DiagnosticEntry>().Count()
+            == int.Parse(row.Errors, Texts.Culture), "The keyboard link did not display exactly the counted errors.");
         // Back to the statistics for what follows.
         await OpenPageAsync(window, byGraphClick: false);
     }
@@ -671,7 +681,7 @@ internal static class StatisticsChecks
         Console.WriteLine("SMOKE statistics captures: " + variant + " (" + Texts.Language + ").");
     }
 
-    // The window claims samples only while the graph or the page is visible; nothing runs for nobody.
+    // The window draws only while the graph or the page is visible. The session keeps the history either way.
     private static async Task ClaimAsync(MainWindow window)
     {
         await GoToAsync(window, "navigation.downloads", MainWindow.WorkspacePage.Downloads);
@@ -681,7 +691,7 @@ internal static class StatisticsChecks
         await PresentationChecks.SwitchModeAsync(window, "Barebones");
         await GoToAsync(window, "navigation.downloads", MainWindow.WorkspacePage.Downloads);
         window.Width = Math.Max(window.MinWidth, 660);
-        await Program.WaitUntilAsync(() => !Speed(window).IsVisible && window.IoStatsClaim == IoStatsVisibility.None && Hub(window).SamplingMode == IoStatsVisibility.None,
+        await Program.WaitUntilAsync(() => !Speed(window).IsVisible && window.IoStatsClaim == IoStatsVisibility.None && Hub(window).SamplingMode == IoStatsVisibility.HiddenWindow,
             () => $"claim {window.IoStatsClaim}, mode {Hub(window).SamplingMode}, graph {Speed(window).IsVisible}");
         await GoToStatisticsAsync(window);
         await Program.WaitUntilAsync(() => window.IoStatsClaim == IoStatsVisibility.Window && Hub(window).SamplingMode == IoStatsVisibility.Window,
@@ -689,12 +699,12 @@ internal static class StatisticsChecks
         await Settle(window);
         Program.CaptureWindow(window, "smoke-statistics-page-narrow.png");
         await GoToAsync(window, "navigation.downloads", MainWindow.WorkspacePage.Downloads);
-        await Program.WaitUntilAsync(() => window.IoStatsClaim == IoStatsVisibility.None && Hub(window).SamplingMode == IoStatsVisibility.None,
+        await Program.WaitUntilAsync(() => window.IoStatsClaim == IoStatsVisibility.None && Hub(window).SamplingMode == IoStatsVisibility.HiddenWindow,
             () => $"claim {window.IoStatsClaim}, mode {Hub(window).SamplingMode}");
         await PresentationChecks.SwitchModeAsync(window, "Advanced");
         await EnsureWideAsync(window);
         await Program.WaitUntilAsync(() => Speed(window).IsVisible && window.IoStatsClaim == IoStatsVisibility.Window);
-        Console.WriteLine("SMOKE statistics claim: held with the graph or the page, released when neither is visible.");
+        Console.WriteLine("SMOKE statistics claim: visible updates follow the displays, while the session retains history.");
     }
 
     private static async Task ResetAsync(MainWindow window)

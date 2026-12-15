@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -21,9 +22,9 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class TaggingPageProgressLayoutTests
 {
-    private static readonly double[] Widths = [760, 1440];
+    private static readonly double[] Widths = [800, 950, 1280, 1920];
     private static readonly string[] ProgressKeys =
-        ["tagging.page.progress.results", "tagging.page.progress", "tagging.page.progressName", "tagging.page.percent"];
+        ["tagging.page.progress.compact", "tagging.page.progress.reviewed", "tagging.page.progress", "tagging.page.progressName", "tagging.page.percent"];
 
     [Theory]
     [InlineData(1.0)]
@@ -36,7 +37,7 @@ public sealed class TaggingPageProgressLayoutTests
         using TempDirectory profile = new();
         new Config
         {
-            DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced"
+            DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced", TaggingPagePanel = false
         }.SaveConfig(profile.Path);
         BooruComponentDispatcher.Wait(ExerciseAsync());
 
@@ -89,11 +90,12 @@ public sealed class TaggingPageProgressLayoutTests
                     Assert.Equal(language, Texts.Language);
                     foreach (string key in ProgressKeys)
                         Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), language + " · " + key);
-                    string label = Texts.Count("tagging.page.progress.results", 201, 2, 201);
+                    string label = Texts.T("tagging.page.progress.reviewed", 2, 201);
+                    string compact = Texts.T("tagging.page.progress.compact", 2, 201);
                     string breakdown = Texts.T("tagging.page.progress", 199, 1, 1);
                     string percent = Texts.T("tagging.page.percent", 0d);
                     string name = Texts.T("tagging.page.progressName");
-                    Assert.Equal(label, count.Text);
+                    Assert.Equal(compact, count.Text);
                     Assert.Equal(name + " · " + label, AutomationProperties.GetName(count));
                     Assert.Equal(breakdown, AutomationProperties.GetHelpText(count));
                     Assert.Equal(breakdown, ToolTip.GetTip(count));
@@ -109,14 +111,29 @@ public sealed class TaggingPageProgressLayoutTests
                     translatedWhileOpen |= stayedOpen && ReferenceEquals(before, openTip) && !Equals(beforeText, openTip.Content);
 
                     CheckGeometry(header, bar, count, page.StartButton, $"{language}/{width}/{scale}");
-                    if (width == 760)
+                    if (width == 950) Assert.True(bar.Bounds.Width >= TaggingHeaderSettings.ProgressTrackMin - 1);
+                    if (width == 1920 && language == "en") Assert.InRange(bar.Bounds.Width, 359, 361);
+                    if (width == 800)
                     {
+                        if (language == "en")
+                        {
+                            DockPanel progress = Assert.IsAssignableFrom<DockPanel>(count.GetVisualParent());
+                            Rect slot = progress.Bounds;
+                            double initialWidth = count.Bounds.Width;
+                            count.Text = Texts.T("tagging.page.progress.compact", 200, 201);
+                            header.InvalidateMeasure(); // The queue render invalidates the header after setting the count.
+                            window.UpdateLayout();
+                            Assert.Equal(slot, progress.Bounds);
+                            Assert.Equal(initialWidth, count.Bounds.Width, precision: 1);
+                            CheckGeometry(header, bar, count, page.StartButton, $"{language}/{width}/{scale} (count grew in the same slot)");
+                        }
+
                         // Exercise the widest numeric format in the arranged header without persisting a 50,000-row queue.
-                        count.Text = Texts.Count("tagging.page.progress.results", Config.TagQueueLimitMaximum,
+                        count.Text = Texts.T("tagging.page.progress.compact",
                             Config.TagQueueLimitMaximum, Config.TagQueueLimitMaximum);
                         window.UpdateLayout();
                         CheckGeometry(header, bar, count, page.StartButton, $"{language}/{width}/{scale} (queue limit)");
-                        count.Text = label;
+                        count.Text = compact;
                         window.UpdateLayout();
                     }
                 }
@@ -148,12 +165,16 @@ public sealed class TaggingPageProgressLayoutTests
         Rect available = new Rect(header.Bounds.Size).Inflate(1);
         Assert.True(bar.IsEffectivelyVisible && count.IsEffectivelyVisible, stage);
         Assert.InRange(track.Height, 3, 5);
-        Assert.True(track.Width >= 63 && available.Contains(track), $"{stage} · {track}");
+        Assert.True(available.Contains(track), $"{stage} · {track}");
+        Assert.InRange(track.Width, TaggingHeaderSettings.ProgressTrackFloor - 1, TaggingHeaderSettings.ProgressTrackMax + 1);
         Assert.True(available.Contains(number), $"{stage} · {number}");
         Assert.InRange(number.X - track.Right, 3, 5);
         Assert.InRange(track.X - start.Right, 7, 9);
         Assert.InRange(Math.Abs(number.Center.Y - track.Center.Y), 0, 1);
-        Assert.InRange(count.TextLayout.WidthIncludingTrailingWhitespace, 1, number.Width + 1);
+        TextLayout layout = count.TextLayout;
+        Assert.True(layout.WidthIncludingTrailingWhitespace >= 1 && layout.WidthIncludingTrailingWhitespace <= number.Width + 1,
+            $"{stage} · '{count.Text}' · {count.FontFamily} at {count.FontSize} DIP · text {layout.WidthIncludingTrailingWhitespace:0.##} DIP "
+            + $"({layout.Width:0.##} without trailing whitespace), desired {count.DesiredSize.Width:0.##}, allocated {number.Width:0.##} DIP");
         Assert.False(Assert.Single(count.TextLayout.TextLines).HasCollapsed, stage);
     }
 

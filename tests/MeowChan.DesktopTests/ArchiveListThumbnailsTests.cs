@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Avalonia;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -55,17 +56,23 @@ public sealed class ArchiveListThumbnailsTests
     }
 
     [Theory]
-    [InlineData("png", "@160x120")]
-    [InlineData("jpg", "@160x120")]
-    [InlineData("webm", "@poster160x120")]
-    [InlineData("mp4", "@poster160x120")]
-    [InlineData("txt", null)]
-    public async Task ImageAndVideoKeysKeepTheirSeparateSmallPreviewRepresentations(string extension, string? suffix)
+    [InlineData("png", "@160x120", "@132x132")]
+    [InlineData("jpg", "@160x120", "@132x132")]
+    [InlineData("webm", "@poster160x120", "@poster132x132")]
+    [InlineData("mp4", "@poster160x120", "@poster132x132")]
+    [InlineData("txt", null, null)]
+    public async Task ImageAndVideoKeysKeepTheirSeparateSmallPreviewRepresentations(string extension, string? suffix, string? sizedSuffix)
     {
         using TempDirectory temp = new();
         var (row, _, _) = await FixtureAsync(temp.Path, extension);
-        if (suffix == null) Assert.Null(ArchiveListThumbnails.CacheKey(row));
-        else Assert.EndsWith(suffix, ArchiveListThumbnails.CacheKey(row));
+        CheckKey(suffix, ArchiveListThumbnails.CacheKey(row));
+        CheckKey(sizedSuffix, ArchiveListThumbnails.CacheKey(row, new PixelSize(132, 132)));
+
+        static void CheckKey(string? expected, string? key)
+        {
+            if (expected == null) Assert.Null(key);
+            else Assert.EndsWith(expected, key);
+        }
     }
 
     [Fact]
@@ -73,10 +80,18 @@ public sealed class ArchiveListThumbnailsTests
     {
         var page = Source("Views/Archive/ArchivePage.axaml.cs");
         var list = page.Method("LoadListThumbnailAsync");
-        Assert.Single(list.Calls(nameof(ArchivePage.SelectListPreview)));
-        Assert.Single(page.Method(nameof(ArchivePage.SelectListPreview)).Calls("Resolve", "MediaAttachmentResolver"));
+        var resolveList = Assert.Single(list.Calls(nameof(ArchivePage.ReadListPreviewAsync)));
+        Assert.IsType<AwaitExpressionSyntax>(resolveList.Parent);
+        var readList = page.Method(nameof(ArchivePage.ReadListPreviewAsync));
+        Assert.Single(readList.Calls(nameof(MediaAssetReader.OpenAsync), nameof(MediaAssetReader)));
+        Assert.Single(readList.Calls(nameof(ArchivePage.SelectListPreview)));
+        Assert.Single(page.Method(nameof(ArchivePage.SelectListPreview))
+            .Calls(nameof(MediaAttachmentResolver.ResolveOrPreview), nameof(MediaAttachmentResolver)));
         var loadList = Assert.Single(list.Calls(nameof(ArchiveListThumbnails.LoadAsync), nameof(ArchiveListThumbnails)));
+        Assert.True(resolveList.Span.End < loadList.SpanStart);
         Assert.Contains(loadList.ArgumentList.Arguments, argument => argument.Expression is IdentifierNameSyntax { Identifier.ValueText: "_thumbnailGate" });
+        Assert.Contains(loadList.ArgumentList.Arguments, argument => argument.NameColon?.Name.Identifier.ValueText == "target"
+            && argument.Expression is IdentifierNameSyntax { Identifier.ValueText: "size" });
         Assert.Empty(list.Calls("WaitAsync", "_thumbnailGate"));
         Assert.Single(Source("ArchiveListThumbnails.cs").Method(nameof(ArchiveListThumbnails.LoadAsync))
             .Calls(nameof(MediaTileThumbnails.LoadPosterAsync), nameof(MediaTileThumbnails)));
@@ -159,9 +174,8 @@ public sealed class ArchiveListThumbnailsTests
         Assert.Null(await Load());
         Assert.Equal(1, decodes);
         Assert.Equal(0, first.Disposals); // kept for other, still valid occurrences of those bytes
-        Preview other = cache.Add("another-video", new Preview());
+        cache.BudgetBytes = 0;
         Assert.Equal(1, first.Disposals); // failed verification did not acquire/leak an invisible lease
-        cache.Release(other);
     }
 
     [Fact]
@@ -191,18 +205,24 @@ public sealed class ArchiveListThumbnailsTests
     public async Task CanceledVerificationNeverLeasesOrDecodesAWarmPoster(bool canceledBeforeStart)
     {
         MediaThumbnailCache<Preview> cache = new(1);
-        Preview warm = cache.Add("video", new()); cache.Release(warm);
+        Preview warm = Assert.IsType<Preview>(await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "video",
+            _ => Task.FromResult<byte[]?>([1]), (_, _) => Task.FromResult<Preview?>(new()), CancellationToken.None));
+        cache.Release(warm);
         using CancellationTokenSource canceled = new();
         if (canceledBeforeStart) canceled.Cancel();
-        int checks = 0;
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "video", _ =>
+        try
         {
-            checks++; canceled.Cancel(); return Task.FromResult<byte[]?>([1]); // models a producer that returns despite cancellation
-        }, (_, _) => throw new InvalidOperationException("A canceled view must not decode."), canceled.Token));
-        Assert.Equal(canceledBeforeStart ? 0 : 1, checks);
-        Preview other = cache.Add("other", new());
+            Assert.Equal(1, cache.Count);
+            Assert.Equal(0, warm.Disposals);
+            int checks = 0;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "video", _ =>
+            {
+                checks++; canceled.Cancel(); return Task.FromResult<byte[]?>([1]); // models a producer that returns despite cancellation
+            }, (_, _) => throw new InvalidOperationException("A canceled view must not decode."), canceled.Token));
+            Assert.Equal(canceledBeforeStart ? 0 : 1, checks);
+        }
+        finally { cache.BudgetBytes = 0; }
         Assert.Equal(1, warm.Disposals);
-        cache.Release(other);
     }
 
     [Fact]
@@ -210,13 +230,13 @@ public sealed class ArchiveListThumbnailsTests
     {
         MediaThumbnailCache<Preview> cache = new(1);
         using CancellationTokenSource canceled = new();
-        Preview late = new();
+        Preview? late = null;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "video",
             _ => Task.FromResult<byte[]?>([1]), (_, _) =>
             {
-                canceled.Cancel(); return Task.FromResult<Preview?>(late);
+                canceled.Cancel(); return Task.FromResult<Preview?>(late = new());
             }, canceled.Token));
-        Assert.Equal(1, late.Disposals);
+        Assert.Equal(1, Assert.IsType<Preview>(late).Disposals);
         Assert.Equal(0, cache.Count);
         Assert.Null(cache.TryAcquire("video"));
     }
@@ -225,12 +245,20 @@ public sealed class ArchiveListThumbnailsTests
     public async Task LargeUncachedPosterStillVerifiesAndRemainsOwnedByItsView()
     {
         MediaThumbnailCache<Preview> cache = new(1);
-        Preview preview = new(); int checks = 0;
-        Assert.Same(preview, await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, null,
+        Preview? decoded = null;
+        int checks = 0;
+        Preview preview = Assert.IsType<Preview>(await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, null,
             _ => { checks++; return Task.FromResult<byte[]?>([1]); },
-            (_, _) => Task.FromResult<Preview?>(preview), CancellationToken.None));
-        Assert.Equal(1, checks); Assert.Equal(0, cache.Count);
-        cache.Release(preview); Assert.Equal(1, preview.Disposals);
+            (_, _) => Task.FromResult<Preview?>(decoded = new()), CancellationToken.None));
+        try
+        {
+            Assert.Same(decoded, preview);
+            Assert.Equal(1, checks);
+            Assert.Equal(0, cache.Count);
+            Assert.Equal(0, preview.Disposals);
+        }
+        finally { cache.Release(preview); }
+        Assert.Equal(1, preview.Disposals);
     }
 
     private static string RepositoryRoot([CallerFilePath] string path = "") =>

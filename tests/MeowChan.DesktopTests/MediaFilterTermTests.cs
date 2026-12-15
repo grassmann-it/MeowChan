@@ -19,11 +19,12 @@ public sealed class MediaFilterTermTests
     }
 
     [Fact]
-    public void OnlyTagTypeSourceBoardQueueAndSourceTagCanExclude()
+    public void OnlyNegatableFieldsCanExclude()
     {
         foreach (MediaFilterField field in Enum.GetValues<MediaFilterField>())
-            Assert.Equal(field is MediaFilterField.Tag or MediaFilterField.Type or MediaFilterField.Source or MediaFilterField.Board
-                or MediaFilterField.Queue or MediaFilterField.SourceTag, MediaFilterTerm.CanExclude(field));
+            Assert.Equal(field is MediaFilterField.Tag or MediaFilterField.Type or MediaFilterField.Source or MediaFilterField.SourceKind
+                or MediaFilterField.Board or MediaFilterField.Queue or MediaFilterField.SourceTag or MediaFilterField.SourceCategory
+                or MediaFilterField.Kind, MediaFilterTerm.CanExclude(field));
         Assert.True(MediaFilterTerm.Type(MediaLibraryKindFilter.Video).Toggled().Exclude);
         Assert.False(MediaFilterTerm.Type(MediaLibraryKindFilter.Video).Toggled().Toggled().Exclude);
         MediaFilterTerm favorite = MediaFilterTerm.Flag(MediaFilterField.Favorite);
@@ -43,9 +44,30 @@ public sealed class MediaFilterTermTests
             Assert.Equal(field, MediaFilterTerm.FieldOf(MediaFilterTerm.KeyOf(field)));
             Assert.Equal(field, MediaFilterTerm.FieldOf(" " + MediaFilterTerm.KeyOf(field).ToUpperInvariant() + " "));
         }
-        Assert.Equal(["tag", "type", "sound", "source", "board", "rating", "fav", "missing", "untagged", "thread", "name", "queue", "booru", "in", "threadset"], keys);
+        Assert.Equal(["tag", "type", "sound", "source", "board", "rating", "fav", "missing", "untagged", "thread", "name", "queue", "booru", "in", "threadset", "color", "orientation", "person", "booru-category", "kind", "source-kind"], keys);
         Assert.Null(MediaFilterTerm.FieldOf("typ"));
         Assert.Null(MediaFilterTerm.FieldOf(null));
+    }
+
+    [Fact]
+    public void ExactlyOneLabelRoundTripsThroughCoreAndQueryIndependentlyOfRating()
+    {
+        MediaFilterTerm blue = MediaFilterTerm.Label("blue"), red = MediaFilterTerm.Label("red"), rating = MediaFilterTerm.Rating(3);
+        IReadOnlyList<MediaFilterTerm> terms = MediaFilterTermSet.With([rating, red], blue);
+        Assert.Equal(new[] { rating, blue }, MediaFilterTermSet.Ordered(terms));
+        MediaLibraryFilter filter = MediaFilterTerms.ToFilter(terms);
+        Assert.Equal("blue", filter.Label);
+        Assert.Equal(3, filter.MinimumRating);
+        Assert.Equal(new[] { rating, blue }, MediaFilterTerms.FromFilter(filter));
+        Assert.Equal(new[] { rating }, MediaFilterTermSet.WithoutField(terms, MediaFilterField.Label));
+
+        string query = MediaFilterQuery.Serialize(terms);
+        Assert.Equal("rating:>=3 color:blue", query);
+        Assert.Equal(new[] { rating, blue }, MediaFilterQuery.Apply([], MediaFilterQuery.Parse("rating:>=3 color:RED color:BLUE"), (_, _) => null).Terms);
+        Assert.Equal(MediaFilterQueryProblem.UnknownValue, Assert.Single(MediaFilterQuery.Parse("color:orange").Problems).Problem);
+        Assert.Equal(MediaFilterQueryProblem.CannotExclude, Assert.Single(MediaFilterQuery.Parse("-color:blue").Problems).Problem);
+        Assert.Throws<ArgumentException>(() => MediaFilterTerms.ToFilter([red, blue]));
+        Assert.Throws<ArgumentException>(() => MediaFilterTerms.ToFilter([blue with { Exclude = true }]));
     }
 
     [Fact]

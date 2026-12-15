@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -52,7 +53,7 @@ public sealed class FirstRunEffectiveLimitInteractionRegressionTests : IDisposab
         fixture.EnterParallel(invalid);
         Assert.Equal(initialRevision + 1, fixture.Window.DraftRevision);
         Assert.Equal(invalid, fixture.Parallel.Text);
-        Assert.Equal(Expected("setup.parallelEffectiveInvalid", 12), fixture.Summary.Text);
+        Assert.Equal(ExpectedLimitHint("setup.parallelEffectiveInvalid", 12), fixture.Summary.Text);
         fixture.AssertHelpMatchesSummary();
         Assert.Equal(new FirstRunSetupRawDraft(fixture.Folder.Text, fixture.Bandwidth.Text, invalid), fixture.Draft.Current);
 
@@ -139,8 +140,8 @@ public sealed class FirstRunEffectiveLimitInteractionRegressionTests : IDisposab
             // The actual limit-label refresh used by RefreshPreview; deliberately
             // no full RefreshLabels/Window.Title or dispatcher on a constructor-free Window.
             fixture.RefreshLimit();
-            Assert.Equal(valid ? Expected("setup.parallelEffective", 12, 48, 12)
-                : Expected("setup.parallelEffectiveInvalid", 12), fixture.Summary.Text);
+            Assert.Equal(valid ? ExpectedLimitHint("setup.parallelEffective", 12, 48, 12)
+                : ExpectedLimitHint("setup.parallelEffectiveInvalid", 12), fixture.Summary.Text);
             if (language == "de") Assert.NotEqual(english, fixture.Summary.Text);
             fixture.AssertHelpMatchesSummary();
             Assert.Equal("de-DE", CultureInfo.CurrentCulture.Name); // display language is not input parsing culture
@@ -174,6 +175,46 @@ public sealed class FirstRunEffectiveLimitInteractionRegressionTests : IDisposab
         Assert.Null(Get<DownloadDestinationStatus?>(fixture.Window, "_checkStatus"));
         Assert.False(fixture.LimitsError.IsVisible);
     }
+
+    [Fact]
+    public void LocalizedBandwidthDraftCommitsExactBytesEvenAfterRelabeling() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory directory = new();
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+        Texts.SetLanguage("de");
+        DownloadDestinationValidator validator = new(1, (path, _) => new(DownloadDestinationStatus.Ready, path));
+        TaskCompletionSource<FirstRunSetupValues> accepted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FirstRunSetupWindow window = new(new Config { DownloadPath = directory.Path, BandwidthLimiter = 1310720 }, values =>
+        {
+            accepted.SetResult(values);
+            return Task.FromResult(new FirstRunSetupCommitResult(true));
+        }, validator);
+        try
+        {
+            window.Show();
+            TextBox bandwidth = window.FindControl<TextBox>("SetupBandwidthInput")!;
+            Button accept = window.FindControl<Button>("SetupAcceptButton")!;
+            Assert.Equal("1,25", bandwidth.Text);
+
+            bandwidth.Text = "1.5";
+            accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(window.FindControl<TextBlock>("SetupLimitsError")!.IsEffectivelyVisible);
+            Assert.False(accepted.Task.IsCompleted);
+
+            bandwidth.Text = "1,5";
+            Texts.SetLanguage("en");
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal("1,5", bandwidth.Text);
+            Assert.Equal(Texts.T("setup.bandwidth") + " (MiB/s)", AutomationProperties.GetName(bandwidth));
+            accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            FirstRunSetupValues result = BooruComponentDispatcher.Wait(accepted.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(1572864L, result.BandwidthBytesPerSecond);
+            Assert.Equal("en-US", CultureInfo.CurrentCulture.Name);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
 
     [Fact]
     public void CheckingAValidFolderKeepsTheUnchangedParallelLimitErrorVisible() => BooruComponentDispatcher.Run(() =>
@@ -214,7 +255,7 @@ public sealed class FirstRunEffectiveLimitInteractionRegressionTests : IDisposab
         finally { window.Close(); }
     });
 
-    private static string Expected(string key, params object[] args)
+    private static string ExpectedLimitHint(string key, params object[] args)
     {
         var entry = FirstRunLimitCatalog.Entries.Single(entry => entry.Key == key);
         // A count of exactly one selects the singular text of the plural-aware path.
@@ -222,7 +263,11 @@ public sealed class FirstRunEffectiveLimitInteractionRegressionTests : IDisposab
             ? MeowChan.Desktop.Localization.CountCatalog.Entries.Cast<(string Key, string English, string German)?>().FirstOrDefault(e => e!.Value.Key == key + ".one")
             : null;
         if (singular is { } one) entry = one;
-        return string.Format(Texts.Culture, Texts.Language == "de" ? entry.German : entry.English, args);
+        bool german = Texts.Language == "de";
+        string preview = string.Format(Texts.Culture, german ? entry.German : entry.English, args);
+        var range = FirstRunLimitCatalog.Entries.Single(entry => entry.Key == "setup.parallelRange");
+        return preview + " " + string.Format(Texts.Culture, german ? range.German : range.English,
+            Config.MaxParallelDownloadsDefault, Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
     }
 
     private sealed class ControlsFixture
@@ -244,12 +289,15 @@ public sealed class FirstRunEffectiveLimitInteractionRegressionTests : IDisposab
             Parallel.Text = baseline.MaxParallelDownloads.ToString(CultureInfo.InvariantCulture);
             Draft = new(new(Folder.Text, Bandwidth.Text, Parallel.Text));
             Set(Window, "_baseline", Baseline);
+            // This constructor-free fixture explicitly supplies the draft culture.
+            Set(Window, "_inputCulture", CultureInfo.CurrentCulture);
             Set(Window, "_draft", Draft);
             Set(Window, "SetupFolderInput", Folder);
             Set(Window, "SetupBandwidthInput", Bandwidth);
             Set(Window, "SetupParallelInput", Parallel);
             Set(Window, "SetupEffectiveParallelLimit", Summary);
             Set(Window, "SetupNormalizedPath", new TextBlock());
+            Set(Window, "SetupEmptyState", new WorkspaceEmptyState());
             Set(Window, "SetupFolderStatus", new TextBlock());
             Set(Window, "SetupPathError", new TextBlock());
             Set(Window, "SetupLimitsError", LimitsError);
@@ -268,7 +316,7 @@ public sealed class FirstRunEffectiveLimitInteractionRegressionTests : IDisposab
         }
         internal void AssertSummary(int effective, int requested, int cap)
         {
-            Assert.Equal(Expected("setup.parallelEffective", effective, requested, cap), Summary.Text);
+            Assert.Equal(ExpectedLimitHint("setup.parallelEffective", effective, requested, cap), Summary.Text);
             AssertHelpMatchesSummary();
         }
         internal void AssertHelpMatchesSummary() => Assert.Equal(Texts.T("setup.positiveLimits") + " "

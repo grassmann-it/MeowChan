@@ -38,7 +38,7 @@ public partial class ArchivePage
         {
             MediaAssetSnapshot snapshot = await _openMedia(directory, _lifetime.Token);
             if (_ended || !owner.IsVisible) return;
-            MediaHashSearchDialog dialog = new(snapshot, _lifetime.Token, hash)
+            MediaHashSearchDialog dialog = new(snapshot, _lifetime.Token, hash, MediaHashSearchPageSize)
             {
                 Width = Math.Max(360, Math.Min(760, owner.ClientSize.Width - 32)),
                 Height = Math.Max(360, Math.Min(640, owner.ClientSize.Height - 32))

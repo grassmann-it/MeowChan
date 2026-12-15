@@ -20,10 +20,11 @@ namespace MeowChan.DesktopSmoke;
 // The page's host paths (edit media tags, gallery close) run through the shell's real wiring, not through stubs.
 internal static partial class MediaPageChecks
 {
-    private static async Task HostPathsAsync(MainWindow owner, string profile)
+    private static async Task HostPathsAsync(MainWindow owner, string profile, bool colorLabels = false)
     {
         new Config { DownloadsPaused = true, SaveUrlsOnExit = false, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Simple" }.SaveConfig(profile);
-        await SeedAsync(profile);
+        if (colorLabels) await SeedDuplicatesAsync(profile);
+        else await SeedAsync(profile);
         await using DesktopSessionHost session = new(profile, Array.Empty<IImageBoard>());
         await using MainWindow shell = new(session) { Width = 1400, Height = 900 };
         Exception? failureBeforeCleanup = null;
@@ -39,6 +40,11 @@ internal static partial class MediaPageChecks
             MediaPage page = (MediaPage)host.Content!;
             Require(ReferenceEquals(page, shell.MediaPageForTests), "The shell's media page is not the page on screen.");
             await page.BuildTask.WaitAsync(Deadline);
+            if (colorLabels)
+            {
+                await ColorLabelJourneyAsync(shell, page, session);
+                return;
+            }
             // By thread: B's file, A's file with a post, A's loose file.
             Require(page.ShownEntries.Count == 3, "The shell's media page must show the three saved files.");
             MediaLibraryTileRow Row(string? post, bool loose = false) => ((MediaLibraryTileRow[])page.Grid.ItemsSource!)
@@ -178,6 +184,17 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => ToolTip.GetTip(after) is string tip && tip.Contains(Texts.T("media.state.rating", Texts.T("media.state.ratingValue", 3))));
             await UntilAsync(FocusInGrid);
             Require(page.Grid.SelectedItem is MediaLibraryTileRow { Entry.PostId: "100" }, "The tile selection was lost by closing the gallery.");
+            // The overview belongs to the Media route even though its page and session survive navigation.
+            page.ShowSizeOverview();
+            await UntilAsync(() => page.SizeOverviewWindow is { IsVisible: true, Overview: not null });
+            MediaSizeOverviewWindow overview = page.SizeOverviewWindow!;
+            SmokeNavigation.GoTo(shell, MainWindow.WorkspacePage.Settings);
+            Require(shell.SelectedPage == MainWindow.WorkspacePage.Settings && !host.IsVisible
+                && page.SizeOverviewWindow == null && !overview.IsVisible,
+                "Leaving Media for Settings must synchronously close the open size overview.");
+            Require(ReferenceEquals(shell.MediaPageForTests, page) && session.State == DesktopSessionState.Ready,
+                "The route change must retain the Media page and its ready session.");
+
             Console.WriteLine("SMOKE media page host [en]: real main window -> Medien page -> tile -> Edit media tags (real dialog, two tags, tile shows them after refresh, focus on grid); changed and unbound file refused with a notice and nothing written; gallery from the page -> favorite and rating changed there -> close -> tile shows both, focus on grid.");
         }
         catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }

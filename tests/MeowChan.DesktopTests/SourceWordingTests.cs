@@ -221,18 +221,18 @@ public sealed class SourceWordingTests : IDisposable
 
         IReadOnlyList<SourceBadge> unknown = SourceWording.Badges(null, isActive: false, isBuiltIn: true);
         Assert.Equal(["Built-in", "unverified", "Unclassified", "Not activated"], unknown.Select(badge => badge.Value));
-        // Unverified maintenance and an inactive plugin are chips; an unclassified maturity is not (the detail view says it).
+        // Only unverified maintenance and inactive status appear as chips.
         Assert.Equal(["Maintenance unverified", "Not activated"], unknown.Where(badge => badge.Deviates).Select(badge => badge.ChipText));
         Assert.DoesNotContain(unknown, badge => badge.Warning);
 
         SourceBadge experimental = Assert.Single(SourceWording.Badges(
             new("s", "S", SourceWordingMaintenance.ThirdParty, SourceWordingMaturity.Experimental), true, false)
             .Where(badge => badge.Deviates));
-        Assert.Equal(("Experimental", true), (experimental.ChipText, experimental.Warning));
+        Assert.Equal(("Experimental", false), (experimental.ChipText, experimental.Warning));
     }
 
     [Fact]
-    public void BadgeValuesAreOneWordGermanAndTheMetaLineIsAlwaysComplete()
+    public void MetaLineShowsKnownMaturityAndOmitsUnclassifiedMaturityInEveryLanguage()
     {
         Texts.SetLanguage("de");
         IReadOnlyList<SourceBadge> badges = SourceWording.Badges(
@@ -240,10 +240,21 @@ public sealed class SourceWordingTests : IDisposable
         Assert.Equal(["Plugin", "ungeprüft", "Experimentell", "Nicht aktiviert"], badges.Select(badge => badge.Value));
         Assert.Equal("Pflege ungeprüft", badges.Single(badge => badge.Kind == SourceBadgeKind.Maintenance).ChipText);
         Assert.Equal("Typ: Plugin · Pflege: ungeprüft · Reife: Experimentell · Status: Nicht aktiviert", SourceWording.DescribeMeta(badges));
-        foreach (string language in new[] { "en", "es", "fr", "ru" })
+        Assert.Equal("Typ: Eingebaut · Pflege: ungeprüft · Status: Aktiv",
+            SourceWording.DescribeMeta(SourceWording.Badges(null, isActive: true, isBuiltIn: true)));
+        foreach (LanguageInfo language in Texts.Languages)
         {
-            Texts.SetLanguage(language);
-            string meta = SourceWording.DescribeMeta(SourceWording.Badges(null, true, true));
+            Texts.SetLanguage(language.Code);
+            string format = Assert.IsType<string>(Texts.Own("sources.metaLineWithoutMaturity"));
+            string type = Texts.T("sources.badge.type.builtin");
+            string maintenance = Texts.T("sources.maintenance.unverifiedDetail");
+            string status = Texts.T("sources.badge.status.active");
+            string meta = SourceWording.DescribeMeta(SourceWording.Badges(null, isActive: true, isBuiltIn: true));
+            Assert.Equal(string.Format(format, type, maintenance, status), meta);
+            Assert.Contains(type, meta, StringComparison.Ordinal);
+            Assert.Contains(maintenance, meta, StringComparison.Ordinal);
+            Assert.Contains(status, meta, StringComparison.Ordinal);
+            Assert.DoesNotContain(Texts.T("sources.maturity.unclassified"), meta, StringComparison.Ordinal);
             Assert.DoesNotContain("{", meta, StringComparison.Ordinal);
             Assert.NotEqual("sources.metaLine", meta);
         }
@@ -313,6 +324,140 @@ public sealed class SourceWordingTests : IDisposable
         Assert.Equal((SourceWordingMaintenance.Unknown, SourceWordingMaturity.Experimental),
             (withPolicy[1].Classification!.Maintenance, withPolicy[1].Classification!.Maturity));
         Assert.Null(withoutPolicy[0].Classification);
+    }
+
+    [Fact]
+    public void ExactMaturityEvidenceCanOverrideDeclaredExperimentalAndFailsClosedOnMismatch()
+    {
+        SourceDescription source = Source("danbooru", "Danbooru", SourceMaturity.Experimental);
+        PluginDescription plugin = Plugin("meowchan.official.danbooru", "Danbooru",
+            "Fixture retained description", source);
+        string execution = "exact-execution";
+        string hash = SourceWording.DescriptionFingerprint(plugin);
+
+        SourceWordingMaturityEvidence stable = new(
+            plugin.PluginId, source.SourceId, execution, hash, SourceWordingMaturity.Stable);
+        SourceWordingMaturityEvidence beta = new(
+            plugin.PluginId, source.SourceId, execution, hash, SourceWordingMaturity.Beta, "sources.maturityHint.konachan");
+
+        SourceWordingClassification promotedStable = SourceWording.Classify(plugin, source, execution, null, [stable]);
+        Assert.Equal(SourceWordingMaturity.Stable, promotedStable.Maturity);
+        Assert.Null(promotedStable.MaturityHintKey);
+
+        SourceWordingClassification promotedBeta = SourceWording.Classify(plugin, source, execution, null, [beta]);
+        Assert.Equal(SourceWordingMaturity.Beta, promotedBeta.Maturity);
+        Assert.Equal("sources.maturityHint.konachan", promotedBeta.MaturityHintKey);
+
+        // Stale execution revision, changed description, conflicting evidence or undefined maturity fall back to declared Experimental.
+        SourceWordingClassification stale = SourceWording.Classify(plugin, source, "stale-execution", null, [stable]);
+        Assert.Equal(SourceWordingMaturity.Experimental, stale.Maturity);
+        Assert.Null(stale.MaturityHintKey);
+
+        PluginDescription changed = plugin with { Description = "Modified locally." };
+        SourceWordingClassification changedView = SourceWording.Classify(changed, changed.Sources[0], execution, null, [beta]);
+        Assert.Equal(SourceWordingMaturity.Experimental, changedView.Maturity);
+        Assert.Null(changedView.MaturityHintKey);
+
+        SourceWordingClassification conflicting = SourceWording.Classify(plugin, source, execution, null, [stable, beta]);
+        Assert.Equal(SourceWordingMaturity.Experimental, conflicting.Maturity);
+        Assert.Null(conflicting.MaturityHintKey);
+
+        SourceWordingClassification invalid = SourceWording.Classify(plugin, source, execution, null,
+            [beta with { Maturity = SourceWordingMaturity.Unclassified }]);
+        Assert.Equal(SourceWordingMaturity.Experimental, invalid.Maturity);
+        Assert.Null(invalid.MaturityHintKey);
+    }
+
+    [Fact]
+    public void BetaBadgesRankStatusNotesAndPluginHintsAreDerivedCentrally()
+    {
+        SourceWordingClassification stable = new("danbooru", "Danbooru",
+            SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Stable);
+        SourceWordingClassification unlabelled = new("lainchan", "Lainchan",
+            SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Unclassified);
+        SourceWordingClassification beta = new("sushichan", "SushiChan",
+            SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Beta, "sources.maturityHint.sushichan");
+        SourceWordingClassification experimental = new("wizchan", "Wizchan",
+            SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Experimental);
+
+        Assert.True(SourceWording.MaturityRank(stable) < SourceWording.MaturityRank(unlabelled));
+        Assert.True(SourceWording.MaturityRank(unlabelled) < SourceWording.MaturityRank(beta));
+        Assert.True(SourceWording.MaturityRank(beta) < SourceWording.MaturityRank(experimental));
+
+        SourceBadge betaBadge = Assert.Single(SourceWording.Badges(beta, isActive: true, isBuiltIn: false)
+            .Where(badge => badge.Deviates));
+        Assert.Equal((SourceBadgeKind.Maturity, "Beta", "Beta", false),
+            (betaBadge.Kind, betaBadge.Value, betaBadge.ChipText, betaBadge.Warning));
+
+        Assert.Equal(string.Empty, SourceWording.RowStatusText(stable));
+        Assert.Equal(string.Empty, SourceWording.RowStatusText(unlabelled));
+        Assert.Equal("Beta", SourceWording.RowStatusText(beta));
+        Assert.Equal("Experimental", SourceWording.RowStatusText(experimental));
+
+        Assert.Equal(string.Empty, SourceWording.PluginRowStatusText([stable]));
+        Assert.Equal(string.Empty, SourceWording.PluginRowStatusText([unlabelled]));
+        Assert.Equal("Beta", SourceWording.PluginRowStatusText([unlabelled, beta]));
+        Assert.Equal("Experimental", SourceWording.PluginRowStatusText([unlabelled, beta, experimental]));
+
+        Assert.Equal(string.Empty, SourceWording.DetailNote(stable));
+        Assert.Equal(string.Empty, SourceWording.DetailNote(unlabelled));
+        Assert.Equal(Texts.T("sources.experimentalNote"), SourceWording.DetailNote(experimental));
+        string betaDetail = SourceWording.DetailNote(beta);
+        string sushiHint = SourceWording.ResolveText("sources.maturityHint.sushichan");
+        string betaNote = SourceWording.ResolveText("sources.betaNote");
+        Assert.NotEqual("sources.maturityHint.sushichan", sushiHint);
+        Assert.NotEqual("sources.betaNote", betaNote);
+        Assert.Contains(sushiHint, betaDetail, StringComparison.Ordinal);
+        Assert.Contains(betaNote, betaDetail, StringComparison.Ordinal);
+
+        IReadOnlyList<string> stableHints = SourceWording.PluginDetailHints([stable]);
+        Assert.Single(stableHints);
+        Assert.DoesNotContain(stableHints, line => line.Contains("Experimental", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(stableHints, line => line.Contains("Beta", StringComparison.OrdinalIgnoreCase));
+
+        IReadOnlyList<string> mixedHints = SourceWording.PluginDetailHints([unlabelled, beta, experimental]);
+        Assert.Contains("SushiChan: " + sushiHint, mixedHints);
+        Assert.Contains(SourceWording.ResolveText("plugins.betaHint", "SushiChan"), mixedHints);
+        Assert.Contains(Texts.T("plugins.experimentalHint", "Wizchan"), mixedHints);
+    }
+
+    [Fact]
+    public void BetaActivationUsesNeutralTitleAndDedicatedIntegrityTextInAllTwelveLanguages()
+    {
+        string[] twelveLanguages = ["en", "de", "cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"];
+        foreach (string language in twelveLanguages)
+        {
+            Texts.SetLanguage(language);
+            foreach (string key in SourceWording.FallbackTexts.Keys)
+            {
+                Assert.True(SourceWording.FallbackTexts[key].ContainsKey(language),
+                    $"Missing fallback translation for {key} in {language}.");
+                string resolved = SourceWording.ResolveText(key, "SushiChan");
+                Assert.False(string.IsNullOrWhiteSpace(resolved), $"{key} in {language}");
+                Assert.NotEqual(key, resolved);
+                Assert.DoesNotContain("{0}", resolved, StringComparison.Ordinal);
+            }
+
+            string betaTitle = SourceWording.ActivationTitle(SourceWordingMaturity.Beta, "SushiChan");
+            string experimentalTitle = SourceWording.ActivationTitle(SourceWordingMaturity.Experimental, "SushiChan");
+            Assert.Contains("SushiChan", betaTitle, StringComparison.Ordinal);
+            Assert.NotEqual(experimentalTitle, betaTitle);
+
+            string strictBeta = SourceWording.ActivationExplanation(SourceWordingMaturity.Beta, requestsMismatchPermission: false, "SushiChan");
+            string strictExperimental = SourceWording.ActivationExplanation(SourceWordingMaturity.Experimental, requestsMismatchPermission: false, "SushiChan");
+            string mismatchBeta = SourceWording.ActivationExplanation(SourceWordingMaturity.Beta, requestsMismatchPermission: true, "BBW-Chan");
+            string mismatchExperimental = SourceWording.ActivationExplanation(SourceWordingMaturity.Experimental, requestsMismatchPermission: true, "BBW-Chan");
+            Assert.Contains("SushiChan", strictBeta, StringComparison.Ordinal);
+            Assert.NotEqual(strictExperimental, strictBeta);
+            Assert.Contains("BBW-Chan", mismatchBeta, StringComparison.Ordinal);
+            Assert.NotEqual(mismatchExperimental, mismatchBeta);
+
+            string meta = SourceWording.DescribeMeta(SourceWording.Badges(
+                new("konachan", "Konachan", SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Beta, "sources.maturityHint.konachan"),
+                isActive: false, isBuiltIn: false));
+            Assert.DoesNotContain("{", meta, StringComparison.Ordinal);
+            Assert.DoesNotContain("sources.maturity.beta", meta, StringComparison.Ordinal);
+        }
     }
 
     private static SourceMediaIntegrityPolicyView Policy(string? ownerId, string sourceId, SourceMaturity maturity) =>

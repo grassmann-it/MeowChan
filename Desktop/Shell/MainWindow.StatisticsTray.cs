@@ -6,8 +6,8 @@ public partial class MainWindow
     // window, also from the tray or a minimized state, and opens the statistics segment of the Status page.
     partial void ShowStatisticsFromTray()
     {
-        if (_isClosing) return;
+        if (!CanRunTrayWindowAction || _shutdownRunning) return;
         RestoreWindow();
-        ShowStatus(StatusSegment.Statistics);
+        if (ShowStatistics()) RecordStartupInputAccepted(WorkspacePage.Status);
     }
 }

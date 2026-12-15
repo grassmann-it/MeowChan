@@ -9,9 +9,15 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class SettingsFieldId
 {
+    internal const string DownloadPath = nameof(DownloadPath);
+    internal const string SubmitUrlsOnPaste = nameof(SubmitUrlsOnPaste);
+    internal const string MonitorClipboardUrls = nameof(MonitorClipboardUrls);
+    internal const string RecheckTimer = nameof(RecheckTimer);
     internal const string ReadingFontSize = nameof(ReadingFontSize);
     internal const string ReaderPostWidth = nameof(ReaderPostWidth);
+    internal const string ReaderColorScheme = nameof(ReaderColorScheme);
     internal const string ReaderThumbnailWidth = nameof(ReaderThumbnailWidth);
+    internal const string ReaderOpeningMediaWidth = nameof(ReaderOpeningMediaWidth);
     internal const string ReaderDateStyle = nameof(ReaderDateStyle);
     internal const string ReaderSpoilers = nameof(ReaderSpoilers);
     internal const string ReaderExpandReplies = nameof(ReaderExpandReplies);
@@ -27,9 +33,21 @@ internal static class SettingsFieldId
     internal const string ReaderMediaSidebar = nameof(ReaderMediaSidebar);
     internal const string ReaderMediaSidebarScope = nameof(ReaderMediaSidebarScope);
     internal const string MediaSidebarInfo = nameof(MediaSidebarInfo);
+    internal const string MediaControls = nameof(MediaControls);
+    internal const string MediaSidebarAutoHide = nameof(MediaSidebarAutoHide);
+    internal const string MediaControlsHideMs = nameof(MediaControlsHideMs);
     internal const string ReaderMediaSidebarSide = nameof(ReaderMediaSidebarSide);
     internal const string ReaderMediaSidebarWidth = nameof(ReaderMediaSidebarWidth);
     internal const string ReaderMediaSidebarMinimumWidth = nameof(ReaderMediaSidebarMinimumWidth);
+    internal const string ReaderMediaSidebarPlacement = nameof(ReaderMediaSidebarPlacement);
+    internal const string ReaderMediaSidebarDockHeight = nameof(ReaderMediaSidebarDockHeight);
+    internal const string MediaPanelPlacement = nameof(MediaPanelPlacement);
+    internal const string MediaPanelDockHeight = nameof(MediaPanelDockHeight);
+    internal const string TaggingPanelPlacement = nameof(TaggingPanelPlacement);
+    internal const string TaggingPanelDockHeight = nameof(TaggingPanelDockHeight);
+    internal const string BooruMediaSidebarPlacement = nameof(BooruMediaSidebarPlacement);
+    internal const string BooruMediaSidebarDockHeight = nameof(BooruMediaSidebarDockHeight);
+    internal const string ReaderContentMinimumWidth = nameof(ReaderContentMinimumWidth);
     internal const string ReaderMediaClick = nameof(ReaderMediaClick);
     internal const string ReaderInlineVideoAutoplayMuted = nameof(ReaderInlineVideoAutoplayMuted);
     internal const string ReaderKeepImagesExpanded = nameof(ReaderKeepImagesExpanded);
@@ -43,14 +61,26 @@ internal static class SettingsFieldId
     internal const string VideoVolume = nameof(VideoVolume);
     /// <summary>"Repeat video" (the gallery's own setting; the reader's inline videos follow it).</summary>
     internal const string GalleryVideoRepeat = nameof(GalleryVideoRepeat);
+    /// <summary>"Keep playback speed for next video" (the gallery's own setting).</summary>
+    internal const string GalleryKeepVideoSpeed = nameof(GalleryKeepVideoSpeed);
+    /// <summary>The folder saved video frames go to (the gallery's own setting).</summary>
+    internal const string GalleryFrameDirectory = nameof(GalleryFrameDirectory);
     internal const string ReaderInlineVideoMaxPlayers = nameof(ReaderInlineVideoMaxPlayers);
     internal const string ReaderInlineVideoMaxFileMiB = nameof(ReaderInlineVideoMaxFileMiB);
     internal const string ReaderMediaStripLimit = nameof(ReaderMediaStripLimit);
     internal const string ReaderMediaGrid = nameof(ReaderMediaGrid);
     internal const string ReaderMediaGridTextLimit = nameof(ReaderMediaGridTextLimit);
 
+    internal const string BooruTabTitleFormat = nameof(BooruTabTitleFormat);
+    internal const string BooruTabSourcePrefix = nameof(BooruTabSourcePrefix);
+
     /// <summary>The "Media folders" group of Storage and limits (a group, not an input: the Plugins page links to it).</summary>
     internal const string MediaFolders = nameof(MediaFolders);
+    /// <summary>The toggle of the local photo similarity index in Storage &amp; limits.</summary>
+    internal const string PhotoHashEnabled = nameof(PhotoHashEnabled);
+    internal const string PhotoHashVideoPostersEnabled = nameof(PhotoHashVideoPostersEnabled);
+    /// <summary>The shared background read budget for media folder hashing and photo similarity indexing.</summary>
+    internal const string FolderSourceHashReadMiBPerMinute = nameof(FolderSourceHashReadMiBPerMinute);
 
     /// <summary>The suffix of an input control's name on the settings page.</summary>
     internal const string InputSuffix = "Input";

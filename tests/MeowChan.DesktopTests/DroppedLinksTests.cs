@@ -8,6 +8,71 @@ namespace MeowChan.DesktopTests;
 public sealed class DroppedLinksTests
 {
     [Fact]
+    public void FileDropChecksTheWholeOfferBeforeReadingNativeItems()
+    {
+        using var first = new FixtureFolder(new Uri(Path.Combine(Path.GetTempPath(), "first-drop")));
+        using var second = new FixtureFolder(new Uri(Path.Combine(Path.GetTempPath(), "second-drop")));
+        int reads = 0;
+        using DataTransfer transfer = Transfer(DataTransferItem.Create(DataFormat.File, () => { reads++; return first; }),
+            DataTransferItem.Create(DataFormat.File, () => { reads++; return second; }));
+
+        Assert.Equal(DroppedContentKind.FileLimit, DroppedLinks.Read(transfer, maximumFileRoots: 1).Kind);
+        Assert.Equal(0, reads);
+        Assert.True(DroppedLinks.Read(transfer, maximumFileRoots: 2).HasCompleteFilePaths);
+    }
+
+    [Fact]
+    public void FileDropDoesNotAcceptOnlyPartOfANativeOffer()
+    {
+        using var folder = new FixtureFolder(new Uri(Path.Combine(Path.GetTempPath(), "first-drop")));
+        using DataTransfer transfer = Transfer(DataTransferItem.CreateFile(folder), DataTransferItem.Create(DataFormat.File, () => (IStorageItem?)null));
+        DroppedContent result = DroppedLinks.Read(transfer, maximumFileRoots: 2);
+
+        Assert.Equal(DroppedContentKind.Files, result.Kind);
+        Assert.False(result.HasCompleteFilePaths);
+    }
+
+    [Fact]
+    public void NativeFileOfferWithoutReadableItemsIsNotReportedAsALinkDrop()
+    {
+        using DataTransfer transfer = Transfer(DataTransferItem.Create(DataFormat.File, () => (IStorageItem?)null));
+        DroppedContent result = DroppedLinks.Read(transfer, maximumFileRoots: 2);
+        Assert.Equal(DroppedContentKind.Files, result.Kind);
+        Assert.False(result.HasCompleteFilePaths);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public void TextFileAliasMustCoverTheWholeUnreadableNativeOffer(int aliasCount, bool complete)
+    {
+        using TempDirectory folder = new();
+        string[] paths = Enumerable.Range(0, aliasCount).Select(index => Path.Combine(folder.Path, $"drop-{index}.png")).ToArray();
+        string alias = string.Join("\n", paths.Select(path => new Uri(path).AbsoluteUri));
+        using DataTransfer transfer = Transfer(
+            DataTransferItem.Create(DataFormat.File, () => (IStorageItem?)null),
+            DataTransferItem.Create(DataFormat.File, () => (IStorageItem?)null),
+            DataTransferItem.CreateText(alias));
+
+        DroppedContent result = DroppedLinks.Read(transfer, maximumFileRoots: 3);
+
+        Assert.Equal(DroppedContentKind.Files, result.Kind);
+        Assert.Equal(2, result.FileCount);
+        Assert.Equal(complete, result.HasCompleteFilePaths);
+        Assert.Equal(complete ? paths : Array.Empty<string>(), result.Paths);
+    }
+
+    [Fact]
+    public void FileUriTextCannotBypassTheLimitButOrdinaryLinksAreUnaffected()
+    {
+        using DataTransfer files = Transfer(DataTransferItem.CreateText("file:///first.png\nfile:///second.png"));
+        Assert.Equal(DroppedContentKind.FileLimit, DroppedLinks.Read(files, maximumFileRoots: 1).Kind);
+        using DataTransfer links = Transfer(DataTransferItem.CreateText("https://example.invalid/one\nhttps://example.invalid/two"));
+        Assert.Equal(DroppedContentKind.Links, DroppedLinks.Read(links, maximumFileRoots: 1).Kind);
+    }
+
+    [Fact]
     public async Task DroppedTextIsForwardedUnchangedAndAdmittedLikeTypedText()
     {
         const string text = " https://boards.4chan.org/g/thread/1\r\nnot a URL, https://8kun.top/test/ \n";
@@ -109,21 +174,90 @@ public sealed class DroppedLinksTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ExistingPathWithCommaIsPassedIntactForImport(bool includeFolder)
+    public void ExistingPathAndFileUriWithCommaArePassedIntactForImport(bool includeFolder)
     {
         using TempDirectory folder = new();
         string file = Path.Combine(folder.Path, "cat, red.png");
         File.WriteAllText(file, "x");
-        string text = includeFolder ? $"{file}\r\n{folder.Path}" : file;
+        string literalUri = new Uri(file).AbsoluteUri.Replace("%2C", ",", StringComparison.OrdinalIgnoreCase);
+        string escapedUri = literalUri.Replace(",", "%2C", StringComparison.Ordinal);
         string[] expectedPaths = includeFolder ? [file, folder.Path] : [file];
-        using DataTransfer transfer = Transfer(DataTransferItem.CreateText(text));
+        foreach (string entry in new[] { file, literalUri, escapedUri })
+        {
+            string text = includeFolder ? $"{entry}\r\n{folder.Path}" : entry;
+            using DataTransfer transfer = Transfer(DataTransferItem.CreateText(text));
 
-        DroppedContent content = DroppedLinks.Read(transfer);
+            DroppedContent content = DroppedLinks.Read(transfer);
+
+            Assert.Equal(DroppedContentKind.Files, content.Kind);
+            Assert.Equal(expectedPaths.Length, content.FileCount);
+            Assert.Equal(expectedPaths, content.Paths);
+            Assert.Null(content.Text);
+        }
+    }
+
+    [Theory]
+    [InlineData("file://server.invalid/share/cat, red.png")]
+    [InlineData("file://server.invalid/share/cat%2C%20red.png")]
+    [InlineData(@"\\server.invalid\share\cat, red.png")]
+    public void UncTargetWithCommaStaysIntactWithoutProbingTheShare(string text)
+    {
+        DroppedContent content = DroppedLinks.Classify(text, [], NoPathProbe);
 
         Assert.Equal(DroppedContentKind.Files, content.Kind);
-        Assert.Equal(expectedPaths.Length, content.FileCount);
-        Assert.Equal(expectedPaths, content.Paths);
+        Assert.Equal(1, content.FileCount);
         Assert.Null(content.Text);
+        if (OperatingSystem.IsWindows())
+            Assert.Equal(new[] { @"\\server.invalid\share\cat, red.png" }, content.Paths);
+    }
+
+    [Theory]
+    [InlineData(", ")]
+    [InlineData("\r\n")]
+    public void UncUrisWithCommasStillAllowMultipleEntries(string separator)
+    {
+        string text = "file://server.invalid/share/cat, red.png" + separator + "file://server.invalid/share/dog, blue.png";
+
+        DroppedContent content = DroppedLinks.Classify(text, [], NoPathProbe);
+
+        Assert.Equal(DroppedContentKind.Files, content.Kind);
+        Assert.Equal(2, content.FileCount);
+        if (OperatingSystem.IsWindows())
+            Assert.Equal(new[] { @"\\server.invalid\share\cat, red.png", @"\\server.invalid\share\dog, blue.png" }, content.Paths);
+    }
+
+    [Theory]
+    [InlineData(@"\\server.invalid\share\")]
+    [InlineData("file://server.invalid/share/")]
+    public void LongUncListsDoNotAllocateCopiesOfTheRemainingLine(string prefix)
+    {
+        const int count = 512;
+        string Entry(int index) => $"{prefix}image-{index}, red.png";
+        string text = string.Join(" ,\t", Enumerable.Range(0, count).Select(Entry));
+        _ = DroppedLinks.Classify($"{Entry(0)}, {Entry(1)}", [], NoPathProbe);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        DroppedContent content = DroppedLinks.Classify(text, [], NoPathProbe);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(DroppedContentKind.Files, content.Kind);
+        Assert.Equal(count, content.FileCount);
+        if (OperatingSystem.IsWindows())
+            Assert.Equal(Enumerable.Range(0, count).Select(index => $@"\\server.invalid\share\image-{index}, red.png"),
+                content.Paths);
+        // The old outer loop alone copies more than 10 MiB of suffixes for these inputs.
+        Assert.True(allocated < 2 * 1024 * 1024, $"Classifying the UNC list allocated {allocated:N0} bytes.");
+    }
+
+    [Fact]
+    public void AUrlAfterACommaInAUncUriStillGoesToAdmission()
+    {
+        const string text = "file://server.invalid/share/cat, red.png, https://boards.4chan.org/g/thread/1";
+
+        DroppedContent content = DroppedLinks.Classify(text, [], NoPathProbe);
+
+        Assert.Equal(DroppedContentKind.Links, content.Kind);
+        Assert.Equal(text, content.Text);
     }
 
     [Theory]
@@ -201,6 +335,8 @@ public sealed class DroppedLinksTests
     [InlineData(DragDropEffects.Move | DragDropEffects.Link, DragDropEffects.Link)]
     public void DropsCopyOrLinkButNeverMove(DragDropEffects requested, DragDropEffects expected)
         => Assert.Equal(expected, DroppedLinks.AcceptedEffect(requested));
+
+    private static bool NoPathProbe(string _) => throw new InvalidOperationException("UNC classification must not probe the file system.");
 
     private static DataTransfer Transfer(params DataTransferItem[] items)
     {

@@ -1,7 +1,9 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
@@ -100,7 +102,7 @@ public sealed class BuiltMenuIconAuditTests
                 Assert.Equal(preference == "System" ? "Dark" : "System", selected);
             }
         }
-        var graph = HeaderIoMenu.Compose(null, _ => { }, () => { }, () => { }).Build()!;
+        var graph = HeaderIoMenu.Compose(new Config(), _ => { }, _ => { }, () => { }, () => { }).Build()!;
         MenuIconAudit.Verify("header-io", graph.Items.OfType<Control>(), IoStatsDisplay.HeaderGraphChoices
             .Select(value => new MenuIconAudit.Exception("header-io", HeaderIoMenu.EntryId(value), "Graph arrangement value.")).ToArray());
     });
@@ -144,7 +146,16 @@ public sealed class BuiltMenuIconAuditTests
         MenuItem theme = Assert.Single(appMenu.Items.OfType<MenuItem>(),
             row => ControlAutomationPeer.CreatePeerForElement(row)?.GetAutomationId() == "ThemeMenuItem");
         Assert.Equal(ThemeVariant.Dark, window.ActualThemeVariant);
+        window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
+        ContextGestures.Settle(window);
         appMenu.IsSubMenuOpen = true;
+        ContextGestures.Settle(window);
+        Popup appPopup = Assert.Single(appMenu.GetVisualDescendants().OfType<Popup>(), popup => popup.Name == "PART_Popup");
+        Border appFrame = Assert.IsType<Border>(appPopup.Child);
+        Rect popupBounds = new(appFrame.TranslatePoint(default, window)!.Value, appFrame.Bounds.Size);
+        Assert.True(new Rect(window.ClientSize).Contains(popupBounds), $"App menu {popupBounds}");
+        ScrollViewer appScroll = Assert.IsType<ScrollViewer>(appFrame.Child);
+        Assert.True(appScroll.Extent.Height <= appScroll.Viewport.Height + 1);
         AssertThemeAction("sun", "Switch to light theme");
 
         Avalonia.Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
@@ -199,22 +210,30 @@ public sealed class BuiltMenuIconAuditTests
                 [Item("_trayExitItem")] = "app.quit",
                 [stats.RatesItem] = "rate"
             };
-            List<MenuIconAudit.Exception> exceptions =
-            [
-                new("tray", "rate", OperatingSystem.IsLinux()
-                    ? "The Linux tray uses one statistics shortcut."
-                    : "Live rate summary and a link to statistics.")
-            ];
             if (!OperatingSystem.IsLinux())
             {
                 ids.Add(stats.DiskItem, "disk");
                 ids.Add(stats.DetailItem, "detail");
-                exceptions.Add(new("tray", "disk", "Live disk summary and a link to statistics."));
-                exceptions.Add(new("tray", "detail", "Live activity summary and a link to statistics."));
             }
             MenuIconAudit.VerifyNative("tray", tray.Menu!.Items.OfType<NativeMenuItem>()
-                    .Select((item, index) => (ids.GetValueOrDefault(item, "row." + index), item)),
-                exceptions.ToArray());
+                .Select((item, index) => (ids.GetValueOrDefault(item, "row." + index), item)));
+
+            // Downloads "⋯" intake menu: checkboxes keep their toggle state; every action item carries a valid catalog mask.
+            Button intakeButton = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "DownloadsIntakeMenuButton");
+            MenuFlyout intakeFlyout = Assert.IsType<MenuFlyout>(intakeButton.Flyout);
+            Control[] intakeItems = intakeFlyout.Items.OfType<Control>().ToArray();
+            MenuItem[] intakeCheckboxes = intakeItems.OfType<MenuItem>()
+                .Where(row => row.ToggleType == MenuItemToggleType.CheckBox).ToArray();
+            Assert.Equal(2, intakeCheckboxes.Length);
+            Assert.All(intakeCheckboxes, item => Assert.Null(item.Icon));
+            MenuItem[] intakeActions = intakeItems.OfType<MenuItem>()
+                .Where(row => row.ToggleType == MenuItemToggleType.None).ToArray();
+            Assert.Equal(8, intakeActions.Length);
+            MenuIconAudit.Verify("downloads-intake", intakeActions);
+            Assert.Equal(
+                new[] { "clipboard", "link", "archive", "download-cloud", "list", "sliders", "hard-drive", "folder-check" },
+                intakeActions.Select(MenuIcons.KeyOf).ToArray());
         }
         finally
         {
@@ -239,6 +258,8 @@ public sealed class BuiltMenuIconAuditTests
 
         ContextMenu OpenTaglineMenu()
         {
+            if (!subtitle.IsEffectivelyVisible) BooruReviewTestPlatform.Resize(window, 1920);
+            Assert.True(subtitle.IsEffectivelyVisible);
             subtitle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Apps });
             var opened = Assert.IsType<ContextMenu>(subtitle.ContextMenu);
             Assert.True(opened.IsOpen);
@@ -259,14 +280,23 @@ public sealed class BuiltMenuIconAuditTests
             var candidate = new PluginCandidateSnapshot("fixture", "fixture", null, description, true, null);
             var entry = new PluginCatalogEntry("fixture", "fixture", candidate.CandidateId, null, description, null, candidate, []);
             Field(typeof(PluginsPage), "_catalog").SetValue(page, new PluginCatalogSnapshot(new(0, [], []), [entry], []));
-            Field(typeof(PluginsPage), "_selectedKey").SetValue(page, entry.Key);
+            Field(typeof(PluginsPage), "_entries").SetValue(page, new Dictionary<string, PluginCatalogEntry> { [entry.Key] = entry });
+            page.Select(entry.Key);
+            window.UpdateLayout();
             List<string> opened = [];
             page.OpenSourceWatches = opened.Add;
             Button origin = page.FindControl<Button>("PluginsAdd")!;
             page.OpenPluginActionMenu(entry.Key, origin);
             ContextMenu actionMenu = Assert.IsType<ContextMenu>(page.PluginActionMenu);
+            Assert.True(actionMenu.IsOpen);
+            MenuItem[] visibleActions = actionMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
+            MenuItem reasons = Assert.Single(visibleActions,
+                item => AutomationProperties.GetName(item) == Texts.T("plugins.unavailableActions"));
+            MenuItem explanation = Assert.IsType<MenuItem>(Assert.Single(reasons.Items.Cast<object>()));
+            Assert.StartsWith(CommandCatalog.Label("plugins.enable"), Assert.IsType<TextBlock>(explanation.Header).Text);
             MenuIconAudit.Verify("plugins", actionMenu.Items.OfType<Control>(),
-                new MenuIconAudit.Exception("plugins", "row.3/row.0", "Explanation of the unavailable activation action."));
+                new MenuIconAudit.Exception("plugins", $"row.{Array.IndexOf(visibleActions, reasons)}/row.0",
+                    "Explanation of the unavailable activation action."));
             MenuItem watches = Assert.Single(actionMenu.Items.OfType<MenuItem>(), row => Equals(row.Tag, "plugins.watches"));
             MenuItem[] sources = watches.Items.OfType<MenuItem>().ToArray();
             Assert.Equal(2, sources.Length);
@@ -274,8 +304,12 @@ public sealed class BuiltMenuIconAuditTests
             sources[1].Command!.Execute(null);
             Assert.Equal(new[] { "beta" }, opened);
 
-            BooruComponentDispatcher.Wait(page.ExecuteSelectedPluginActionAsync("plugins.watches"));
+            TextBlock heading = page.FindControl<TextBlock>("PluginHeading")!;
+            heading.Focusable = true;
+            Assert.True(heading.Focus());
+            BooruComponentDispatcher.Wait(page.ExecutePluginShortcutAsync("plugins.watches"));
             ContextMenu sourcesMenu = Assert.IsType<ContextMenu>(page.PluginActionMenu);
+            Assert.True(sourcesMenu.IsOpen);
             MenuIconAudit.Verify("plugin-sources", sourcesMenu.Items.OfType<Control>());
             MenuItem first = Assert.IsType<MenuItem>(sourcesMenu.Items[0]);
             Assert.Equal("alpha · alpha", Assert.IsType<TextBlock>(first.Header).Text);

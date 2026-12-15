@@ -14,7 +14,46 @@ namespace MeowChan.DesktopSmoke;
 
 internal static class SettingsChecks
 {
-    internal static async Task RunAsync(MainWindow owner)
+    private static readonly string[] FirstValidationFields =
+    [
+        "RecheckTimerInput", "BandwidthInput", "ParallelDownloadsInput", "ReserveInput",
+        "ProductionWorkersInput", "WorkerIdleMinutesInput", "SourceHeapMiBInput", "FilterHeapMiBInput",
+        "PrivateTagLimitInput", "PrivateTagFileMiBInput", "PrivateTagCustomKindLimitInput", "MediaIndexCacheMiBInput",
+        "JournalStartupCacheMiBInput", "FavoriteEntryLimitInput", "FavoriteFileLimitMiBInput", "PostBookmarkLimitInput",
+        "SavedSearchLimitInput", "ReaderGroupLimitInput", "ProfileRegistryLimitInput", "SourcesWatchPreviewRowsInput",
+        "ExportConfirmFilesInput", "ExportConfirmGiBInput",
+    ];
+
+    private static readonly string[] SecondValidationFields =
+    [
+        "PosterCacheLimitMiBInput", "PosterCacheFileLimitInput", "AudioProbeCacheLimitMiBInput", "AudioProbeCacheEntriesInput",
+        "ThumbnailCacheTilesInput", "GalleryImageCacheMiBInput", "GalleryPreloadAheadInput", "GalleryPreloadBehindInput",
+        "ImageTileDiskCacheMiBInput", "PixelBufferReleaseSecondsInput", "ClipboardUrlLimitInput", "ClipboardTextLimitKiBInput",
+        "ImportMaxFilesPerBatchInput", "ImportMaxBatchGiBInput", "ImportMaxFileMiBInput", "ImportMaxTotalFilesInput",
+        "ImportCatalogLimitMiBInput", "ImportMaxTagsPerBatchInput", "ImportMaxBatchesInput", "MediaIndexMaxEntriesInput",
+        "MediaIndexMaxThreadsInput",
+    ];
+
+    internal static async Task RunFieldValidationAsync(MainWindow owner, string language, bool secondHalf)
+    {
+        string profile = TemporaryWorkspacePaths.CreateDirectory("meowchan-settings-fields-");
+        string originalLanguage = Texts.Language;
+        IReadOnlyList<string> fields = secondHalf ? SecondValidationFields : FirstValidationFields;
+        try
+        {
+            await CheckFieldErrorsAsync(owner, profile, language, fields);
+            Console.WriteLine($"SMOKE settings fields: language={language}; validated {fields.Count} fields.");
+        }
+        finally
+        {
+            Texts.SetLanguage(originalLanguage);
+            Directory.Delete(profile, recursive: true);
+        }
+    }
+
+    internal static Task RunCoreAsync(MainWindow owner) => RunAsync(owner, includeFieldValidation: false);
+
+    internal static async Task RunAsync(MainWindow owner, bool includeFieldValidation = true)
     {
         string profile = Path.Combine(TemporaryWorkspacePaths.TempRoot, "meowchan-settings-smoke-" + Guid.NewGuid().ToString("N"));
         try
@@ -24,7 +63,14 @@ internal static class SettingsChecks
             await CheckDirectSaveAsync(owner, Path.Combine(profile, "direct-save"));
             await CheckPickerAsync(owner, Path.Combine(profile, "picker"));
             await SettingsSectionChecks.RunAsync(owner, Path.Combine(profile, "sections"));
-            await CheckFieldErrorsAsync(owner, Path.Combine(profile, "field-errors"));
+            if (includeFieldValidation)
+            {
+                foreach (string language in new[] { "en", "de" })
+                {
+                    await RunFieldValidationAsync(owner, language, secondHalf: false);
+                    await RunFieldValidationAsync(owner, language, secondHalf: true);
+                }
+            }
             await CheckNumericBlurDraftAsync(owner, Path.Combine(profile, "blur-drafts"));
             await CheckCancelPreferencesAsync(owner, Path.Combine(profile, "cancel-preferences"));
             await CheckGalleryVolumeMergeAsync(owner, Path.Combine(profile, "gallery-volume"));
@@ -112,9 +158,9 @@ internal static class SettingsChecks
                 Require(File.ReadAllText(Path.Combine(profile, "settings.json")) == committed,
                     "Cancelling gallery playback preferences wrote the draft.");
             }
-            finally { if (cancel.IsVisible) cancel.Close(); await cancelled; }
+            finally { if (cancel.IsVisible) cancel.CloseWithoutAsking(); await cancelled; }
         }
-        finally { if (window.IsVisible) window.Close(); await dialog; }
+        finally { if (window.IsVisible) window.CloseWithoutAsking(); await dialog; }
         Console.WriteLine("SMOKE gallery settings: duration validation, single paired overlay/auto-hide, legacy migration, profile commit, concurrent volume and discard passed.");
     }
 
@@ -167,7 +213,7 @@ internal static class SettingsChecks
                 && loaded.TaggingCardsDefault && string.Join(",", loaded.TaggingCards) == "favorite,skip,back,stamp,done",
                 "The tagging settings commit lost a chosen field.");
         }
-        finally { if (window.IsVisible) window.Close(); await dialog; }
+        finally { if (window.IsVisible) window.CloseWithoutAsking(); await dialog; }
         Console.WriteLine("SMOKE tagging settings: defaults, swapping card slots, own error line, commit of stamp size, walk window, card count, card choice and start choice passed.");
     }
 
@@ -229,7 +275,7 @@ internal static class SettingsChecks
             }
             finally
             {
-                if (window.IsVisible) window.Close();
+                if (window.IsVisible) window.CloseWithoutAsking();
                 await dialog;
             }
         }
@@ -298,12 +344,13 @@ internal static class SettingsChecks
         }
         finally
         {
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog;
         }
     }
 
-    private static async Task CheckFieldErrorsAsync(MainWindow owner, string profile)
+    private static async Task CheckFieldErrorsAsync(MainWindow owner, string profile, string language,
+        IReadOnlyList<string> fields)
     {
         Config config = Config.LoadConfig(profile);
         int commits = 0;
@@ -312,98 +359,97 @@ internal static class SettingsChecks
         try
         {
             await WaitUntilAsync(() => window.IsVisible);
-            foreach (string language in new[] { "en", "de" })
+            Texts.SetLanguage(language);
+            foreach (string name in fields)
             {
-                Texts.SetLanguage(language);
-                foreach (string name in new[] { "RecheckTimerInput", "BandwidthInput", "ParallelDownloadsInput", "ReserveInput",
-                    "ProductionWorkersInput", "WorkerIdleMinutesInput", "SourceHeapMiBInput", "FilterHeapMiBInput",
-                    "PrivateTagLimitInput", "PrivateTagFileMiBInput", "MediaIndexCacheMiBInput",
-                    "FavoriteEntryLimitInput", "FavoriteFileLimitMiBInput", "PostBookmarkLimitInput", "SavedSearchLimitInput", "ReaderGroupLimitInput", "ProfileRegistryLimitInput", "SourcesWatchPreviewRowsInput", "ExportConfirmFilesInput", "ExportConfirmGiBInput", "PosterCacheLimitMiBInput", "PosterCacheFileLimitInput", "AudioProbeCacheLimitMiBInput", "AudioProbeCacheEntriesInput", "ThumbnailCacheTilesInput", "GalleryImageCacheMiBInput", "GalleryPreloadAheadInput", "GalleryPreloadBehindInput", "ClipboardUrlLimitInput", "ClipboardTextLimitKiBInput", "ImportMaxFilesPerBatchInput", "ImportMaxBatchGiBInput", "ImportMaxFileMiBInput", "ImportMaxTotalFilesInput", "ImportCatalogLimitMiBInput", "ImportMaxTagsPerBatchInput", "ImportMaxBatchesInput", "MediaIndexMaxEntriesInput", "MediaIndexMaxThreadsInput" })
-                {
-                    Console.WriteLine($"SMOKE settings field begin: language={language}; field={name}; window={window.Bounds}; state={window.WindowState}.");
-                    window.Editor.CancelChanges();
-                    await SettingsSectionChecks.OpenFieldAsync(window.Editor, name);
-                    NumericUpDown input = window.Editor.FindControl<NumericUpDown>(name)!;
-                    List<Expander> groups = new();
-                    for (var parent = input.Parent; parent != null; parent = parent.Parent)
-                        if (parent is Expander group) { groups.Add(group); group.IsExpanded = true; }
-                    window.UpdateLayout();
-                    input.ApplyTemplate();
-                    TextBox editingSurface = input.GetVisualDescendants().OfType<TextBox>().Single(text => text.Name == "PART_TextBox");
-                    decimal? previousValue = input.Value;
-                    editingSurface.Focus();
-                    editingSurface.Text = "invalid draft";
-                    // App changes the vendor locale before the editor's Texts handler.
-                    // Preserve raw text even before Save has created a field error.
-                    Texts.SetLanguage(language == "en" ? "de" : "en");
-                    Require(input.Text == "invalid draft" && !window.Editor.HasError && commits == 0,
-                        "The vendor locale refresh replaced an unvalidated numeric draft or committed it.");
-                    Texts.SetLanguage(language);
-                    Require(input.Text == "invalid draft", "Restoring the vendor locale replaced an unvalidated numeric draft.");
-                    // Users enter text in an existing editor, then may hide its group.
-                    // Save must reopen that group and restore the actual editing focus.
-                    await SettingsSectionChecks.OpenAsync(window.Editor, "settings.interface");
-                    foreach (Expander group in groups) group.IsExpanded = false;
-                    window.UpdateLayout();
-                    Button save = window.Editor.FindControl<Button>("SaveSettingsButton")!;
-                    save.Focus();
-                    Click(save);
-                    TextBlock error = window.Editor.FindControl<TextBlock>(name + "Error")!;
-                    try
-                    {
-                        await WaitUntilAsync(() => !window.Editor.IsBusy && error.IsEffectivelyVisible
-                            && (input.IsFocused || input.IsKeyboardFocusWithin));
-                    }
-                    catch
-                    {
-                        ScrollViewer scroll = window.Editor.FindControl<ScrollViewer>("SettingsScrollViewer")!;
-                        TextBox? inner = input.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(text => text.Name == "PART_TextBox");
-                        Console.WriteLine($"SMOKE settings field failure: language={language}; field={name}; raw='{input.Text}'; value={input.Value}; busy={window.Editor.IsBusy}; error='{error.Text}'; hasError={window.Editor.HasError}; details='{window.Editor.ErrorDetails}'; commits={commits}.");
-                        Console.WriteLine($"SMOKE settings field geometry: window={window.Bounds}; input={input.Bounds}; inputVisible={input.IsEffectivelyVisible}; inputEnabled={input.IsEffectivelyEnabled}; inputOrigin={input.TranslatePoint(default, scroll)}; error={error.Bounds}; errorVisible={error.IsEffectivelyVisible}; errorOrigin={error.TranslatePoint(default, scroll)}; scroll={scroll.Bounds}; viewport={scroll.Viewport}; offset={scroll.Offset}.");
-                        Console.WriteLine($"SMOKE settings field focus: focused={window.FocusManager?.GetFocusedElement()}; rootFocused={input.IsFocused}; rootFocusWithin={input.IsKeyboardFocusWithin}; innerExists={inner != null}; innerFocused={inner?.IsFocused}; innerVisible={inner?.IsEffectivelyVisible}; innerBounds={inner?.Bounds}; innerRaw='{inner?.Text}'.");
-                        foreach (Expander group in input.GetVisualAncestors().OfType<Expander>())
-                            Console.WriteLine($"SMOKE settings field ancestor: header='{group.Header}'; expanded={group.IsExpanded}; visible={group.IsEffectivelyVisible}; bounds={group.Bounds}.");
-                        Program.CaptureWindow(window, $"smoke-settings-field-failure-{language}-{name}.png");
-                        throw;
-                    }
-                    Console.WriteLine($"SMOKE settings field passed: language={language}; field={name}; raw='{input.Text}'.");
-                    Require(window.IsVisible && input.GetVisualDescendants().OfType<TextBox>().Any(text => text.Name == "PART_TextBox" && text.IsFocused),
-                        "Revealing validation did not focus the materialized numeric text box.");
-                    Require(commits == 0 && input.Text == "invalid draft" && input.Value == previousValue,
-                        "Invalid field text was committed/corrected or changed its last accepted numeric value.");
-                    Require(window.Editor.GetVisualDescendants().OfType<TextBlock>()
-                        .Count(text => text.Name?.EndsWith("InputError") == true && text.IsVisible) == 1,
-                        "An invalid field marked unrelated settings fields.");
-                    if (name == "ReserveInput")
-                    {
-                        string alternate = language == "en" ? "de" : "en";
-                        Texts.SetLanguage(alternate);
-                        await WaitUntilAsync(() => error.Text?.Contains(window.Editor.ReserveLabel) == true
-                            && Avalonia.Automation.AutomationProperties.GetHelpText(input) == error.Text);
-                        Require(input.Text == "invalid draft", "Translating a field error changed its invalid draft text.");
-                        Texts.SetLanguage(language);
-                        Require(input.Text == "invalid draft", "Restoring the UI language changed its invalid draft text.");
-                    }
-                    Require(Avalonia.Automation.AutomationProperties.GetHelpText(input) == error.Text,
-                        "The input's accessible help did not identify its validation error.");
-                    Point? position = error.TranslatePoint(default, window.Editor.FindControl<ScrollViewer>("SettingsScrollViewer")!);
-                    Require(position.HasValue && position.Value.Y >= -1, "The field error stayed above the scroll viewport.");
-                }
+                Console.WriteLine($"SMOKE settings field begin: language={language}; field={name}; window={window.Bounds}; state={window.WindowState}.");
                 window.Editor.CancelChanges();
-                await WaitUntilAsync(() => Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>("ReserveInput")!)
-                    == window.Editor.ReserveInputHelp);
-                Require(Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>("ReserveInput")!)?.Contains(window.Editor.ReserveHint) == true,
-                    "Discard removed the reserve explanation from accessible help.");
-                foreach (string advanced in new[] { "ProductionWorkersInput", "WorkerIdleMinutesInput", "SourceHeapMiBInput", "FilterHeapMiBInput" })
-                    Require(Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>(advanced)!)?.Contains(window.Editor.BudgetRestartHint) == true,
-                        "Discard or a language change removed the advanced budget restart explanation.");
-                Require(!window.Editor.HasError && !window.Editor.HasErrorDetails, "Discard retained validation or technical error state.");
+                await SettingsSectionChecks.OpenFieldAsync(window.Editor, name);
+                NumericUpDown input = window.Editor.FindControl<NumericUpDown>(name)!;
+                List<Expander> groups = new();
+                for (var parent = input.Parent; parent != null; parent = parent.Parent)
+                    if (parent is Expander group) { groups.Add(group); group.IsExpanded = true; }
+                window.UpdateLayout();
+                input.ApplyTemplate();
+                TextBox editingSurface = input.GetVisualDescendants().OfType<TextBox>().Single(text => text.Name == "PART_TextBox");
+                decimal? previousValue = input.Value;
+                editingSurface.Focus();
+                editingSurface.Text = "invalid draft";
+                // App changes the vendor locale before the editor's Texts handler.
+                // Preserve raw text even before Save has created a field error.
+                Texts.SetLanguage(language == "en" ? "de" : "en");
+                Require(input.Text == "invalid draft" && !window.Editor.HasError && commits == 0,
+                    "The vendor locale refresh replaced an unvalidated numeric draft or committed it.");
+                Texts.SetLanguage(language);
+                Require(input.Text == "invalid draft", "Restoring the vendor locale replaced an unvalidated numeric draft.");
+                // Users enter text in an existing editor, then may hide its group.
+                // Save must reopen that group and restore the actual editing focus.
+                await SettingsSectionChecks.OpenAsync(window.Editor, "settings.interface");
+                foreach (Expander group in groups) group.IsExpanded = false;
+                window.UpdateLayout();
+                Button save = window.Editor.FindControl<Button>("SaveSettingsButton")!;
+                save.Focus();
+                Click(save);
+                TextBlock error = window.Editor.FindControl<TextBlock>(name + "Error")!;
+                try
+                {
+                    await WaitUntilAsync(() => !window.Editor.IsBusy && error.IsEffectivelyVisible
+                        && (input.IsFocused || input.IsKeyboardFocusWithin));
+                }
+                catch
+                {
+                    ScrollViewer scroll = window.Editor.FindControl<ScrollViewer>("SettingsScrollViewer")!;
+                    TextBox? inner = input.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(text => text.Name == "PART_TextBox");
+                    Console.WriteLine($"SMOKE settings field failure: language={language}; field={name}; raw='{input.Text}'; value={input.Value}; busy={window.Editor.IsBusy}; error='{error.Text}'; hasError={window.Editor.HasError}; details='{window.Editor.ErrorDetails}'; commits={commits}.");
+                    Console.WriteLine($"SMOKE settings field geometry: window={window.Bounds}; input={input.Bounds}; inputVisible={input.IsEffectivelyVisible}; inputEnabled={input.IsEffectivelyEnabled}; inputOrigin={input.TranslatePoint(default, scroll)}; error={error.Bounds}; errorVisible={error.IsEffectivelyVisible}; errorOrigin={error.TranslatePoint(default, scroll)}; scroll={scroll.Bounds}; viewport={scroll.Viewport}; offset={scroll.Offset}.");
+                    Console.WriteLine($"SMOKE settings field focus: focused={window.FocusManager?.GetFocusedElement()}; rootFocused={input.IsFocused}; rootFocusWithin={input.IsKeyboardFocusWithin}; innerExists={inner != null}; innerFocused={inner?.IsFocused}; innerVisible={inner?.IsEffectivelyVisible}; innerBounds={inner?.Bounds}; innerRaw='{inner?.Text}'.");
+                    foreach (Expander group in input.GetVisualAncestors().OfType<Expander>())
+                        Console.WriteLine($"SMOKE settings field ancestor: header='{group.Header}'; expanded={group.IsExpanded}; visible={group.IsEffectivelyVisible}; bounds={group.Bounds}.");
+                    Program.CaptureWindow(window, $"smoke-settings-field-failure-{language}-{name}.png");
+                    throw;
+                }
+                Console.WriteLine($"SMOKE settings field passed: language={language}; field={name}; raw='{input.Text}'.");
+                Require(window.IsVisible && input.GetVisualDescendants().OfType<TextBox>().Any(text => text.Name == "PART_TextBox" && text.IsFocused),
+                    "Revealing validation did not focus the materialized numeric text box.");
+                Require(commits == 0 && input.Text == "invalid draft" && input.Value == previousValue,
+                    "Invalid field text was committed/corrected or changed its last accepted numeric value.");
+                Require(window.Editor.GetVisualDescendants().OfType<TextBlock>()
+                    .Count(text => text.Name?.EndsWith("InputError") == true && text.IsVisible) == 1,
+                    "An invalid field marked unrelated settings fields.");
+                if (name == "ReserveInput")
+                {
+                    string alternate = language == "en" ? "de" : "en";
+                    Texts.SetLanguage(alternate);
+                    await WaitUntilAsync(() => error.Text?.Contains(window.Editor.ReserveLabel) == true
+                        && Avalonia.Automation.AutomationProperties.GetHelpText(input) == error.Text);
+                    Require(input.Text == "invalid draft", "Translating a field error changed its invalid draft text.");
+                    Texts.SetLanguage(language);
+                    Require(input.Text == "invalid draft", "Restoring the UI language changed its invalid draft text.");
+                }
+                Require(Avalonia.Automation.AutomationProperties.GetHelpText(input) == error.Text,
+                    "The input's accessible help did not identify its validation error.");
+                Point? position = error.TranslatePoint(default, window.Editor.FindControl<ScrollViewer>("SettingsScrollViewer")!);
+                Require(position.HasValue && position.Value.Y >= -1, "The field error stayed above the scroll viewport.");
             }
+            window.Editor.CancelChanges();
+            await WaitUntilAsync(() => Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>("ReserveInput")!)
+                == window.Editor.ReserveInputHelp);
+            Require(Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>("ReserveInput")!)?.Contains(window.Editor.ReserveHint) == true,
+                "Discard removed the reserve explanation from accessible help.");
+            foreach ((string advanced, string hint) in new[]
+            {
+                ("ProductionWorkersInput", window.Editor.ProductionWorkersHint),
+                ("WorkerIdleMinutesInput", window.Editor.WorkerIdleMinutesHint),
+                ("SourceHeapMiBInput", window.Editor.SourceHeapMiBHint),
+                ("FilterHeapMiBInput", window.Editor.FilterHeapMiBHint)
+            })
+                Require(Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>(advanced)!)?.Contains(hint) == true,
+                    "Discard or a language change removed the advanced worker budget explanation for " + advanced + ".");
+            Require(!window.Editor.HasError && !window.Editor.HasErrorDetails, "Discard retained validation or technical error state.");
         }
         finally
         {
-            Texts.SetLanguage("en");
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog;
         }
     }
@@ -453,12 +499,19 @@ internal static class SettingsChecks
             Require(File.ReadAllText(Path.Combine(profile, "settings.json")) == original, "The dialog saved settings before its apply callback committed.");
             await AssertErrorInViewportAsync(window);
 
+            Require(window.Editor.FindControl<TextBlock>("BandwidthUnlimitedStatus") == null,
+                "Settings kept a loose unlimited line beneath the bandwidth input.");
+            TextBlock bandwidthHint = window.Editor.FindControl<TextBlock>("BandwidthHintText")!;
+            await WaitUntilAsync(() => bandwidthHint.IsVisible);
+            Require(bandwidthHint.Text?.Contains(Texts.T("settings.bandwidthUnlimited"), StringComparison.Ordinal) == true,
+                "Settings did not explain zero as unlimited in the bandwidth description.");
+
             (string Field, Action Edit)[] invalidEdits =
             {
                 ("RecheckTimerInput", () => window.Editor.RecheckTimer = null),
                 ("RecheckTimerInput", () => window.Editor.RecheckTimer = 60.5m),
                 ("ParallelDownloadsInput", () => window.Editor.MaxParallelDownloads = 1.5m),
-                ("BandwidthInput", () => window.Editor.BandwidthLimiterMB = 0),
+                ("BandwidthInput", () => window.Editor.BandwidthLimiterMB = -1),
                 ("BandwidthInput", () => window.Editor.BandwidthLimiterMB = 8796093022208m)
             };
             foreach (var invalid in invalidEdits)
@@ -483,7 +536,11 @@ internal static class SettingsChecks
 
             window.Editor.RecheckTimer = 120;
             window.Editor.MaxParallelDownloads = 3;
-            window.Editor.BandwidthLimiterMB = 2;
+            window.Editor.BandwidthLimiterMB = 0;
+            await WaitUntilAsync(() => bandwidthHint.IsVisible);
+            Require(bandwidthHint.IsVisible && bandwidthHint.Text?.Contains(Texts.T("settings.bandwidthUnlimited"), StringComparison.Ordinal) == true,
+                "Settings did not label zero as unlimited in the bandwidth description.");
+            window.Editor.JournalStartupCacheMiB = 64;
             applyResult = Task.CompletedTask;
             Click(save);
             await dialog.WaitAsync(TimeSpan.FromSeconds(5));
@@ -491,6 +548,10 @@ internal static class SettingsChecks
             Require(config.RecheckTimer == 120 && config.MaxParallelDownloads == 3, "Successful settings apply did not update the live configuration.");
             Require(Config.LoadConfig(profile).RecheckTimer == 120, "Successful settings apply did not commit the isolated profile.");
             Config saved = Config.LoadConfig(profile);
+            Require(config.BandwidthLimiter == 0 && saved.BandwidthLimiter == 0,
+                "Settings did not persist unlimited bandwidth as zero.");
+            Require(config.JournalStartupCacheMiB == 64 && saved.JournalStartupCacheMiB == 64,
+                "Successful settings apply did not persist the work journal startup cache budget.");
             Require(config.Theme == "Light" && config.WorkspaceMode == "Advanced" && config.Language == "de" && config.CompactDensity
                 && saved.Theme == "Light" && saved.WorkspaceMode == "Advanced" && saved.Language == "de" && saved.CompactDensity,
                 "Successful settings apply did not persist all appearance preferences.");
@@ -504,7 +565,7 @@ internal static class SettingsChecks
                 if (window.IsVisible)
                 {
                     await WaitUntilAsync(() => !window.Editor.IsBusy);
-                    window.Close();
+                    window.CloseWithoutAsking();
                 }
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsChecks: " + exception));
         }
@@ -543,7 +604,7 @@ internal static class SettingsChecks
         {
             Texts.SetLanguage("en");
             if (window.IsVisible)
-                window.Close();
+                window.CloseWithoutAsking();
         }
     }
 
@@ -566,30 +627,58 @@ internal static class SettingsChecks
         using SettingsEditor editor = new(config, async candidate => { await Task.Yield(); candidate.SaveConfig(); });
         Window host = new() { Width = 900, Height = 700, Content = editor };
         host.Show(owner);
+        string originalLanguage = Texts.Language;
         try
         {
             await WaitUntilAsync(() => editor.Bounds.Width > 0);
+            TextBlock status = editor.FindControl<TextBlock>("SettingsFooterStatusText")!;
+            Button save = editor.FindControl<Button>("SaveSettingsButton")!;
+
+            Task WaitForStatusAsync(string key, string language)
+            {
+                string expected = Texts.T(key);
+                return WaitUntilAsync(() => Texts.Language == language && !editor.IsBusy
+                    && editor.StatusMessage == expected && editor.BusyStatusMessage == expected
+                    && status.IsEffectivelyVisible && status.Bounds.Width > 0 && status.Bounds.Height > 0
+                    && status.Text == expected,
+                    () => $"language={Texts.Language} (expected {language}), busy={editor.IsBusy}, expected='{expected}', "
+                        + $"model='{editor.StatusMessage}', footer model='{editor.BusyStatusMessage}', "
+                        + $"footer visible={status.IsEffectivelyVisible}, bounds={status.Bounds}, footer text='{status.Text}'");
+            }
+
             Require(editor.StatusMessage != Texts.T("settings.saved"), "A fresh editor claims saved settings.");
             editor.RecheckTimer = 125;
             Require(editor.StatusMessage != Texts.T("settings.saved"), "An edit before any save claims saved settings.");
-            Click(editor.FindControl<Button>("SaveSettingsButton")!);
-            await WaitUntilAsync(() => !editor.IsBusy && editor.StatusMessage == Texts.T("settings.saved"));
-            string originalLanguage = Texts.Language;
-            try
-            {
-                Texts.SetLanguage(originalLanguage == "de" ? "en" : "de");
-                await WaitUntilAsync(() => editor.StatusMessage == Texts.T("settings.saved"));
-            }
-            finally { Texts.SetLanguage(originalLanguage); }
-            await WaitUntilAsync(() => editor.StatusMessage == Texts.T("settings.saved"));
-            editor.RecheckTimer = 130;
-            Require(editor.StatusMessage == Texts.T("settings.unsaved"), "A follow-up edit left the old saved confirmation visible.");
+            Click(save);
+            await WaitForStatusAsync("settings.saved", originalLanguage);
+            Require(Config.LoadConfig(profile).RecheckTimer == 125, "Saved status without the first value on disk.");
+
+            string translatedLanguage = originalLanguage == "de" ? "en" : "de";
+            Texts.SetLanguage(translatedLanguage);
+            await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+            await WaitForStatusAsync("settings.saved", translatedLanguage);
+            Texts.SetLanguage(originalLanguage);
+            await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+            await WaitForStatusAsync("settings.saved", originalLanguage);
+
+            await SettingsSectionChecks.OpenAsync(editor, "settings.downloads");
+            NumericUpDown timer = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
+            _ = SettingsSectionChecks.NumericEditingSurface(editor, timer);
+            await WaitForStatusAsync("settings.saved", originalLanguage);
+            timer.SetCurrentValue(NumericUpDown.ValueProperty, 130m);
+            await WaitUntilAsync(() => editor.RecheckTimer == 130m);
+            await WaitForStatusAsync("settings.unsaved", originalLanguage);
+            Require(Config.LoadConfig(profile).RecheckTimer == 125, "Editing the timer wrote the draft before Save.");
             editor.ShowShortcutHelp = !editor.ShowShortcutHelp;
-            Click(editor.FindControl<Button>("SaveSettingsButton")!);
-            await WaitUntilAsync(() => !editor.IsBusy && editor.StatusMessage == Texts.T("settings.saved"));
+            Click(save);
+            await WaitForStatusAsync("settings.saved", originalLanguage);
             Require(Config.LoadConfig(profile).RecheckTimer == 130, "Saved status without the persisted value.");
         }
-        finally { host.Close(); }
+        finally
+        {
+            Texts.SetLanguage(originalLanguage);
+            host.Close();
+        }
     }
 
     private static async Task CheckDirectSaveAsync(MainWindow owner, string profile)
@@ -617,7 +706,7 @@ internal static class SettingsChecks
         finally
         {
             if (window.IsVisible)
-                window.Close();
+                window.CloseWithoutAsking();
         }
     }
 
@@ -651,7 +740,7 @@ internal static class SettingsChecks
                 pending.TrySetCanceled();
                 await WaitUntilAsync(() => !window.Editor.IsBusy);
                 if (window.IsVisible)
-                    window.Close();
+                    window.CloseWithoutAsking();
                 if (parent.IsVisible)
                     parent.Close();
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsChecks: " + exception));
@@ -675,6 +764,8 @@ internal static class SettingsChecks
                 wrongThread = true;
         };
         TaskCompletionSource<IReadOnlyList<IStorageFolder>> pending = new TaskCompletionSource<IReadOnlyList<IStorageFolder>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource<IReadOnlyList<IStorageFolder>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var late = new TaskCompletionSource<IReadOnlyList<IStorageFolder>>(TaskCreationOptions.RunContinuationsAsynchronously);
         Exception? failureBeforeCleanup = null;
         try
         {
@@ -687,17 +778,23 @@ internal static class SettingsChecks
             await AssertErrorInViewportAsync(window);
 
             provider.CanPickFolder = true;
-            provider.Result = Task.FromResult<IReadOnlyList<IStorageFolder>>(Array.Empty<IStorageFolder>());
+            provider.Result = cancelled.Task;
             Click(browse);
-            Require(!window.Editor.IsBusy && !window.Editor.HasError && window.Editor.DownloadPath == originalPath, "Cancelling the folder picker changed settings or reported an error.");
+            await WaitUntilAsync(() => provider.PickerCalls == 1 && window.Editor.IsBusy);
+            cancelled.SetResult(Array.Empty<IStorageFolder>());
+            await WaitUntilAsync(() => !window.Editor.IsBusy);
+            Require(!window.Editor.HasError && window.Editor.DownloadPath == originalPath && config.DownloadPath == originalPath,
+                "Cancelling the folder picker changed settings or reported an error.");
 
             provider.Result = Task.FromException<IReadOnlyList<IStorageFolder>>(new IOException("Synthetic folder picker failure."));
             Click(browse);
+            await WaitUntilAsync(() => !window.Editor.IsBusy);
             Require(window.Editor.HasError && !window.Editor.IsBusy && window.Editor.DownloadPath == originalPath, "Folder picker failure was not shown without changing the path.");
             await AssertErrorInViewportAsync(window);
 
             provider.Result = pending.Task;
             Click(browse);
+            await WaitUntilAsync(() => provider.PickerCalls == 3);
             Require(window.Editor.IsBusy && !browse.IsEffectivelyEnabled, "Pending folder picker did not disable the form.");
             int calls = provider.PickerCalls;
             Click(browse);
@@ -713,11 +810,12 @@ internal static class SettingsChecks
             FixtureStorageFolder remote = new FixtureStorageFolder(new Uri("content://fixture/nonlocal"));
             provider.Result = Task.FromResult<IReadOnlyList<IStorageFolder>>(new IStorageFolder[] { remote });
             Click(browse);
+            await WaitUntilAsync(() => !window.Editor.IsBusy);
             Require(window.Editor.HasError && window.Editor.DownloadPath == selectedPath && remote.Disposed, "Nonlocal folder was accepted or not disposed.");
             // A provider response after the editor lifetime ends must still be disposed.
-            var late = new TaskCompletionSource<IReadOnlyList<IStorageFolder>>(TaskCreationOptions.RunContinuationsAsynchronously);
             provider.Result = late.Task;
             Click(browse);
+            await WaitUntilAsync(() => provider.PickerCalls == 5);
             window.Editor.Dispose();
             var ignored = new FixtureStorageFolder(new Uri(Path.Combine(profile, "late ignored")));
             late.SetResult(new IStorageFolder[] { ignored });
@@ -732,11 +830,13 @@ internal static class SettingsChecks
         {
             await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
             {
+                cancelled.TrySetCanceled();
                 pending.TrySetCanceled();
+                late.TrySetCanceled();
                 if (window.IsVisible)
                 {
                     await WaitUntilAsync(() => !window.Editor.IsBusy);
-                    window.Close();
+                    window.CloseWithoutAsking();
                 }
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsChecks: " + exception));
         }
@@ -804,13 +904,14 @@ internal static class SettingsChecks
             throw new InvalidOperationException(message);
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition)
+    private static async Task WaitUntilAsync(Func<bool> condition, Func<string>? describe = null)
     {
         DateTime deadline = DateTime.UtcNow.AddSeconds(5);
         while (!condition())
         {
             if (DateTime.UtcNow >= deadline)
-                throw new TimeoutException("Settings smoke condition was not met.");
+                throw new TimeoutException(describe == null ? "Settings smoke condition was not met."
+                    : "Settings smoke condition was not met. " + describe());
             await Task.Delay(20);
         }
     }
@@ -825,7 +926,8 @@ internal static class SettingsChecks
     internal sealed class FixtureStorageProvider : IStorageProvider
     {
         public bool CanOpen => false;
-        public bool CanSave => false;
+        public bool CanSave => PickedSaveFile != null;
+        internal IStorageFile? PickedSaveFile { get; set; }
         public bool CanPickFolder { get; set; } = true;
         public int PickerCalls { get; private set; }
         public Task<IReadOnlyList<IStorageFolder>> Result { get; set; } = Task.FromResult<IReadOnlyList<IStorageFolder>>(Array.Empty<IStorageFolder>());
@@ -837,7 +939,7 @@ internal static class SettingsChecks
         }
         public Task<IReadOnlyList<IStorageFile>> OpenFilePickerAsync(FilePickerOpenOptions options) => throw new NotSupportedException();
         public Task<OpenFilePickerResult> OpenFilePickerWithResultAsync(FilePickerOpenOptions options) => throw new NotSupportedException();
-        public Task<IStorageFile?> SaveFilePickerAsync(FilePickerSaveOptions options) => throw new NotSupportedException();
+        public Task<IStorageFile?> SaveFilePickerAsync(FilePickerSaveOptions options) => Task.FromResult(PickedSaveFile);
         public Task<SaveFilePickerResult> SaveFilePickerWithResultAsync(FilePickerSaveOptions options) => throw new NotSupportedException();
         public Task<IStorageBookmarkFile?> OpenFileBookmarkAsync(string bookmark) => throw new NotSupportedException();
         public Task<IStorageBookmarkFolder?> OpenFolderBookmarkAsync(string bookmark) => throw new NotSupportedException();

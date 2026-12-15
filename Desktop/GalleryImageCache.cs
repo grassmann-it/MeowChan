@@ -75,6 +75,32 @@ internal sealed class GalleryImageCache<T> where T : class, IDisposable
     /// <summary>Memory of the kept images in bytes (leased and not; a replaced or pushed-out image that is still shown is not counted).</summary>
     internal long Bytes { get { lock (_gate) return _bytes; } }
 
+    /// <summary>Unique leased and unleased pixels, including active images evicted from the LRU.</summary>
+    internal (long Active, long Warm) PixelBytes
+    {
+        get { var usage = Usage; return (usage.Active, usage.Warm); }
+    }
+
+    internal (int Entries, long Active, long Warm, long EvictedActive, int Leases) Usage
+    {
+        get
+        {
+            lock (_gate)
+            {
+                long active = 0, warm = 0, evicted = 0;
+                int leases = 0;
+                foreach (Slot slot in _byBitmap.Values)
+                {
+                    leases += slot.Leases;
+                    if (slot.Leases > 0) active += slot.Bytes;
+                    else warm += slot.Bytes;
+                    if (slot.Evicted) evicted += slot.Bytes;
+                }
+                return (_byKey.Count, active, warm, evicted, leases);
+            }
+        }
+    }
+
     /// <summary>Drops every kept image (an image that is still shown is disposed by its last <see cref="Release"/>); tests and diagnostics.</summary>
     internal void Clear()
     {
@@ -86,6 +112,8 @@ internal sealed class GalleryImageCache<T> where T : class, IDisposable
 
     /// <summary>The memory a decoded image of this bitmap uses in bytes.</summary>
     internal long BytesOf(T bitmap) => GalleryImageCache.BytesOf(_sizeOf(bitmap));
+
+    internal bool Owns(T bitmap) { lock (_gate) return _byBitmap.ContainsKey(bitmap); }
 
     /// <summary>Images in the set.</summary>
     internal int Count { get { lock (_gate) return _byKey.Count; } }
@@ -283,6 +311,41 @@ internal sealed class GalleryImageCache<T> where T : class, IDisposable
         if (dispose) bitmap.Dispose();
     }
 
+    /// <summary>
+    /// P-065: drops every kept image that no view leases right now and returns how many were dropped. Leased ones stay kept and
+    /// valid until they are given back. Called by <see cref="PixelBufferRelease"/> once the set or the window was unused for the
+    /// configured time.
+    /// </summary>
+    internal int ReleaseUnused()
+    {
+        List<T> dropped = new();
+        lock (_gate)
+        {
+            for (LinkedListNode<Slot>? node = _recent.Last; node != null;)
+            {
+                LinkedListNode<Slot>? previous = node.Previous;
+                if (node.Value.Leases == 0 && Evict(node.Value) is { } bitmap) dropped.Add(bitmap);
+                node = previous;
+            }
+        }
+        foreach (T bitmap in dropped) bitmap.Dispose();
+        return dropped.Count;
+    }
+
+    /// <summary>Open leases over all kept and pushed-out images (P-065: a set without any lease is unused).</summary>
+    internal int OpenLeases
+    {
+        get
+        {
+            lock (_gate)
+            {
+                int leases = 0;
+                foreach (Slot slot in _byBitmap.Values) leases += slot.Leases;
+                return leases;
+            }
+        }
+    }
+
     private static bool Covers(Slot slot, GalleryDecodeRequest.Fit fit) =>
         GalleryFitTarget.Covers(slot.Size, GalleryFitTarget.Calculate(slot.Info, fit));
 
@@ -469,8 +532,18 @@ internal static class GalleryImageCache
     /// Images decoded at display size are shown from and kept in <see cref="Shared"/>; the result is leased (give it back with
     /// <c>Shared.Release</c>). The original size is never kept: it can be huge and is asked for explicitly.
     /// </summary>
-    internal static Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeAsync(GalleryEntry entry, GalleryDecodeRequest request,
-        CancellationToken cancellationToken) => DecodeThrough(Shared, GalleryImageDecoder.DecodeAsync, entry, request, cancellationToken);
+    internal static async Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeAsync(GalleryEntry entry, GalleryDecodeRequest request,
+        CancellationToken cancellationToken)
+    {
+        var limits = Config.MediaDecoderOptions.Current;
+        cancellationToken.ThrowIfCancellationRequested();
+        GalleryImageDecoder.RequireImageLength(entry, limits);
+        var result = await DecodeThrough(Shared, (media, target, token) => GalleryImageDecoder.DecodeAsync(media, target, token, limits),
+            entry, request, cancellationToken).ConfigureAwait(false);
+        if (result.Info.Pixels <= limits.ImagePixels) return result;
+        Shared.Release(result.Bitmap);
+        throw GalleryImageDecoder.PixelLimit(limits.ImageMP);
+    }
 
     /// <summary>
     /// Shows a display-size request from <paramref name="cache"/> when the requested occurrence is proven, otherwise decodes it and

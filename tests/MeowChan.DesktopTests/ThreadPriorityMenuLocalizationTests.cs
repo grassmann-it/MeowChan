@@ -113,8 +113,7 @@ public sealed class ThreadPriorityMenuLocalizationTests : IDisposable
     {
         if (language == "en") return BuiltInCatalog.English[key];
         if (language == "de") return BuiltInCatalog.German[key];
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-            "MeowChan.Desktop.Localization.Packs." + language + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(language);
         Assert.NotNull(stream);
         using JsonDocument document = JsonDocument.Parse(stream);
         JsonProperty entry = Assert.Single(document.RootElement.GetProperty("strings")

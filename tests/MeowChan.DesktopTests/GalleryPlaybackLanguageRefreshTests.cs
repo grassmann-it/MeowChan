@@ -5,11 +5,12 @@ using System.Text.RegularExpressions;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
-// No native window, player or running dispatcher timer. Root owns isolated execution.
+// The component dispatcher owns the controls used for relabeling.
 [Collection("Localization")]
 public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
 {
@@ -17,28 +18,52 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
     public GalleryPlaybackLanguageRefreshTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage(_previous); }
 
+    private static readonly string[] DecodingKeys =
+    [
+        "settings.videoDecoding.label", "settings.videoDecoding.automatic",
+        "settings.videoDecoding.off", "settings.videoDecoding.hint", "video.decoding.recovered"
+    ];
+
     [Fact]
     public void ViewerEntriesAreCompleteUniqueAndUseTheGlobalCatalog()
     {
         // FIX-112-MENU, design brief §3: „drei neue kurze Texte und zwei Überschriften („Playback“, „View“) in allen gebündelten Sprachen“.
         string[] groupKeys = ["viewer.playback.group.playback", "viewer.playback.group.view",
-            "viewer.playback.menu.mode", "viewer.playback.menu.seconds", "viewer.playback.menu.videos"];
-        int expectedCount = 42 + groupKeys.Length;
+            "viewer.playback.menu.mode", "viewer.playback.menu.seconds", "viewer.playback.menu.videos",
+            "viewer.playback.pictureOnly", "viewer.playback.pictureOnlyHelp", "viewer.playback.order",
+            "viewer.playback.order.view", "viewer.playback.order.reverse", "viewer.playback.order.shuffle", "viewer.playback.orderHelp"];
+        // Grouped gallery More-menu sections (9f229704c) and C3 playback speed persistence (r15-f-c3-c6).
+        string[] moreGroupKeys = ["viewer.playback.group.zoom", "viewer.playback.group.rotate",
+            "viewer.playback.group.spread", "viewer.playback.group.tags", "viewer.playback.group.file"];
+        string[] speedKeys = ["viewer.playback.keepSpeed", "viewer.playback.keepSpeedHelp"];
+        int expectedCount = 42 + groupKeys.Length + moreGroupKeys.Length + speedKeys.Length;
         string[] keys = GalleryPlaybackCatalog.Entries.Select(entry => entry.Key).ToArray();
         Assert.Equal(expectedCount, keys.Length);
-        Assert.Equal(expectedCount, keys.Distinct().Count());
-        Assert.All(groupKeys, key => Assert.Contains(key, keys));
+        Assert.Equal(expectedCount, keys.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(groupKeys.Concat(moreGroupKeys).Concat(speedKeys), key => Assert.Contains(key, keys));
+        // Since 11fa17d3d, decoder settings belong to R08dSettingsCatalog and the global catalog, not GalleryPlaybackCatalog.
+        var decodingEntries = R08dSettingsCatalog.Entries.Where(entry => DecodingKeys.Contains(entry.Key, StringComparer.Ordinal)).ToArray();
+        Assert.Equal(DecodingKeys.Length, decodingEntries.Length);
+        Assert.All(DecodingKeys, key => Assert.DoesNotContain(key, keys));
         Assert.Equal(12, Texts.Languages.Count);
         foreach (var language in Texts.Languages)
         {
             string code = language.Code;
             Texts.SetLanguage(code);
-            using Stream? stream = code is "en" or "de" ? null : typeof(Texts).Assembly.GetManifestResourceStream(
-                Texts.BundledPackResourcePrefix + code + ".json") ?? throw new InvalidOperationException("Missing bundled pack: " + code);
-            using var pack = stream == null ? null : JsonDocument.Parse(stream);
+            using JsonDocument? pack = code is "en" or "de" ? null : ReadBundledPack(code);
+            foreach (var entry in decodingEntries)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(entry.English));
+                Assert.False(string.IsNullOrWhiteSpace(entry.German));
+                string expected = pack?.RootElement.GetProperty("strings").GetProperty(entry.Key).GetString()
+                    ?? (code == "de" ? BuiltInCatalog.German[entry.Key] : BuiltInCatalog.English[entry.Key]);
+                Assert.Equal(code switch { "en" => entry.English, "de" => entry.German, _ => expected }, Texts.T(entry.Key));
+                Assert.Equal(expected, Texts.T(entry.Key));
+                Assert.NotEqual(entry.Key, expected);
+            }
             foreach (var entry in GalleryPlaybackCatalog.Entries)
             {
-                Assert.StartsWith("viewer.playback.", entry.Key);
+                Assert.StartsWith("viewer.playback.", entry.Key, StringComparison.Ordinal);
                 Assert.False(string.IsNullOrWhiteSpace(entry.English));
                 Assert.False(string.IsNullOrWhiteSpace(entry.German));
                 string expected = code switch
@@ -56,13 +81,19 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         Assert.Equal(GalleryPlaybackCatalog.OverlayControls, GalleryPlaybackCatalog.AutoHideControls);
     }
 
+    private static JsonDocument ReadBundledPack(string code)
+    {
+        using Stream stream = Texts.OpenBundledPack(code);
+        return JsonDocument.Parse(stream);
+    }
+
     [Fact]
-    public void SameCodeUserPackReloadUsesNormalTextsAndRefreshesChoices()
+    public void SameCodeUserPackReloadUsesNormalTextsAndRefreshesChoices() => BooruComponentDispatcher.Run(() =>
     {
         using var directory = new TempDirectory();
         const string key = "viewer.playback.manual";
         var viewer = (GalleryViewer)RuntimeHelpers.GetUninitializedObject(typeof(GalleryViewer));
-        var selector = new ComboBox();
+        var selector = new CascadingMenu();
         var preferences = new GalleryPlaybackPreferences(GalleryPlaybackMode.Slideshow);
         Set(viewer, "_playbackMode", selector);
         Set(viewer, "_playbackPreferences", preferences);
@@ -76,18 +107,18 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
             Texts.SetLanguage("fr");
             Assert.Empty(Texts.Warnings);
             viewer.RefreshPlaybackModeChoices(Labels());
-            Assert.Equal(1, selector.SelectedIndex);
+            Assert.Equal(1, selector.SelectedChoice);
             Assert.Same(preferences, Get<GalleryPlaybackPreferences>(viewer, "_playbackPreferences"));
             Assert.False(Get<bool>(viewer, "_updatingPlaybackControls"));
         }
         Reload(new() { [key] = "Manuel v1" });
-        var first = selector.ItemsSource;
+        var first = selector.ChoiceLabels;
         Assert.Equal("Manuel v1", GalleryPlaybackCatalog.Get(key));
         Reload(new() { [key] = "Manuel v2" });
         Assert.Equal("fr", Texts.Language);
         Assert.Equal("Manuel v2", GalleryPlaybackCatalog.Get(key));
-        Assert.NotSame(first, selector.ItemsSource);
-        Assert.Equal("Manuel v2", Assert.IsType<string[]>(selector.ItemsSource)[0]);
+        Assert.NotSame(first, selector.ChoiceLabels);
+        Assert.Equal("Manuel v2", Assert.IsType<string[]>(selector.ChoiceLabels)[0]);
         // A valid sparse pack replaces the bundle without translating playback.manual.
         // English fallback belongs solely to Texts, not GalleryPlaybackCatalog.
         Reload(new() { ["action.cancel"] = "Annuler" });
@@ -95,8 +126,8 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         Assert.Equal("Annuler", Texts.T("action.cancel"));
         Assert.Equal("Manual", Texts.T(key));
         Assert.Equal(Texts.T(key), GalleryPlaybackCatalog.Get(key));
-        Assert.Equal("Manual", Assert.IsType<string[]>(selector.ItemsSource)[0]);
-    }
+        Assert.Equal("Manual", Assert.IsType<string[]>(selector.ChoiceLabels)[0]);
+    });
 
     [Theory]
     [InlineData("en")]
@@ -119,20 +150,16 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    public void ChoiceRefreshPreservesSemanticIndexAndSuppressesSelectionFeedback(int mode)
+    public void ChoiceRefreshPreservesSemanticIndexAndSuppressesSelectionFeedback(int mode) => BooruComponentDispatcher.Run(() =>
     {
         var viewer = (GalleryViewer)RuntimeHelpers.GetUninitializedObject(typeof(GalleryViewer));
-        var selector = new ComboBox();
+        var selector = new CascadingMenu();
         var preferences = new GalleryPlaybackPreferences((GalleryPlaybackMode)mode, ImageSeconds: 17,
             MediaFocus: true, OverlayControls: true, AutoHideControls: true, OverlayPostContext: true);
         Set(viewer, "_playbackMode", selector);
         Set(viewer, "_playbackPreferences", preferences);
-        int changes = 0, unguarded = 0, preferenceWrites = 0;
-        selector.SelectionChanged += (_, _) =>
-        {
-            changes++;
-            if (!Get<bool>(viewer, "_updatingPlaybackControls")) unguarded++;
-        };
+        int choicesMade = 0, preferenceWrites = 0;
+        selector.ChoiceSelected += _ => choicesMade++;
         viewer.PlaybackPreferencesChanged += _ => preferenceWrites++;
         foreach (string language in new[] { "en", "de", "fr", "es", "ru" })
         {
@@ -141,28 +168,27 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
             string[] Labels() => new[] { "manual", "slideshow" }
                 .Select(suffix => GalleryPlaybackCatalog.Get("viewer.playback." + suffix)).ToArray();
             viewer.RefreshPlaybackModeChoices(Labels());
-            Assert.Equal(mode, selector.SelectedIndex);
-            var first = selector.ItemsSource;
+            Assert.Equal(mode, selector.SelectedChoice);
+            var first = selector.ChoiceLabels;
             viewer.RefreshPlaybackModeChoices(Labels());
-            Assert.Same(first, selector.ItemsSource); // ordinary interaction ticks do not churn choices
+            Assert.Same(first, selector.ChoiceLabels); // ordinary interaction ticks do not churn choices
             Texts.Initialize(); // same code, refreshed global catalog snapshot
             viewer.RefreshPlaybackModeChoices(Labels());
-            Assert.Same(first, selector.ItemsSource); // unchanged catalog content does not churn choices
-            Assert.Equal(Labels(), Assert.IsType<string[]>(selector.ItemsSource));
-            Assert.Equal(mode, selector.SelectedIndex);
+            Assert.Same(first, selector.ChoiceLabels); // unchanged catalog content does not churn choices
+            Assert.Equal(Labels(), Assert.IsType<string[]>(selector.ChoiceLabels));
+            Assert.Equal(mode, selector.SelectedChoice);
             Assert.Same(preferences, Get<GalleryPlaybackPreferences>(viewer, "_playbackPreferences"));
             Assert.False(Get<bool>(viewer, "_updatingPlaybackControls"));
         }
-        Assert.True(changes > 0);
-        Assert.Equal(0, unguarded);
+        Assert.Equal(0, choicesMade);
         Assert.Equal(0, preferenceWrites);
         Set(viewer, "_updatingPlaybackControls", true);
         viewer.RefreshPlaybackModeChoices(new[] { "Manual", "Slideshow" });
         Assert.True(Get<bool>(viewer, "_updatingPlaybackControls")); // retain outer refresh guard
-    }
+    });
 
     [Fact]
-    public void RelabelingDoesNotResetCountdownGenerationTimerOrRawDiagnostic()
+    public void RelabelingDoesNotResetCountdownGenerationTimerOrRawDiagnostic() => BooruComponentDispatcher.Run(() =>
     {
         var viewer = (GalleryViewer)RuntimeHelpers.GetUninitializedObject(typeof(GalleryViewer));
         var clock = new Clock();
@@ -172,9 +198,9 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         slideshow.BeginMedia(41, video: false, hasNext: true);
         slideshow.ImageReady(41);
         slideshow.Start();
-        var timer = new DispatcherTimer(); // remains stopped; no dispatcher loop runs
+        var timer = new DispatcherTimer();
         var raw = new TextBlock { Text = "provider: errno=42 / сырой / ü" };
-        Set(viewer, "_playbackMode", new ComboBox());
+        Set(viewer, "_playbackMode", new CascadingMenu());
         Set(viewer, "_playbackPreferences", new GalleryPlaybackPreferences(GalleryPlaybackMode.Slideshow));
         Set(viewer, "_slideshow", slideshow);
         Set(viewer, "_interactionTimer", timer);
@@ -201,25 +227,33 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         clock.Advance(TimeSpan.FromSeconds(1));
         slideshow.Tick();
         Assert.Equal(1, advances); // original five-second deadline, not restarted at relabel
-    }
+    });
 
     [Fact]
     public void BundledPacksMatchEveryPlaybackEntryAndPreserveFormattingContracts()
     {
-        var expected = GalleryPlaybackCatalog.Entries.Select(entry => entry.Key).Order(StringComparer.Ordinal).ToArray();
-        foreach (string language in new[] { "es", "fr", "ru" })
+        var decodingEntries = R08dSettingsCatalog.Entries.Where(entry => DecodingKeys.Contains(entry.Key, StringComparer.Ordinal)).ToArray();
+        Assert.Equal(DecodingKeys.Length, decodingEntries.Length);
+        var catalogEntries = GalleryPlaybackCatalog.Entries.Concat(decodingEntries).ToArray();
+        var expected = catalogEntries.Select(entry => entry.Key).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(catalogEntries.Length, expected.Distinct(StringComparer.Ordinal).Count());
+        IReadOnlyList<string> bundled = Texts.BundledPackCodes();
+        Assert.Equal(10, bundled.Count);
+        foreach (string language in bundled)
         {
-            string resource = "MeowChan.Desktop.Localization.Packs." + language + ".json";
+            string resource = "MeowChan.Desktop.Localization.Packs." + language + ".json.gz";
             Assert.Contains(resource, typeof(Texts).Assembly.GetManifestResourceNames());
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)!;
+            using Stream stream = Texts.OpenBundledPack(language);
             Assert.NotNull(stream);
             using var pack = JsonDocument.Parse(stream);
             Assert.Equal(language, pack.RootElement.GetProperty("code").GetString());
             var strings = pack.RootElement.GetProperty("strings");
             Assert.Equal(expected, strings.EnumerateObject()
-                .Where(item => item.Name.StartsWith("viewer.playback.", StringComparison.Ordinal))
+                .Where(item => item.Name.StartsWith("viewer.playback.", StringComparison.Ordinal)
+                    || item.Name.StartsWith("settings.videoDecoding.", StringComparison.Ordinal)
+                    || item.Name == "video.decoding.recovered")
                 .Select(item => item.Name).Order(StringComparer.Ordinal).ToArray());
-            foreach (var entry in GalleryPlaybackCatalog.Entries)
+            foreach (var entry in catalogEntries)
             {
                 var value = strings.GetProperty(entry.Key);
                 Assert.Equal(JsonValueKind.String, value.ValueKind);
@@ -237,7 +271,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         string refresh = source[source.IndexOf("    private void RefreshPlaybackControls()", StringComparison.Ordinal)..
             source.IndexOf("    private static void SetToggleLabel(", StringComparison.Ordinal)];
         Assert.Contains("RefreshPlaybackModeChoices(new[]", refresh);
-        Assert.Contains("SequenceEqual(labels, StringComparer.Ordinal)", refresh);
+        Assert.Contains("SequenceEqual(labels, StringComparer.Ordinal)", ReadSource("Desktop/Controls/CascadingMenu.cs"));
         Assert.DoesNotContain("_playbackLabelsLanguage", source);
         Assert.DoesNotContain("GalleryViewerText.Get", source);
         foreach (string forbidden in new[] { "ConfigurePlayback(", "ChangePlaybackPreferences(", ".SetMode(",

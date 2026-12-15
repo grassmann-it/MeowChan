@@ -443,7 +443,7 @@ internal static class SecondarySettingsLanguageRefreshChecks
             try
             {
                 if (window != null) ShortcutsWindow.For(window)?.CloseWithoutAsking();
-                if (window?.IsVisible == true) window.Close();
+                if (window?.IsVisible == true) window.CloseWithoutAsking();
                 if (dialog != null) await dialog.WaitAsync(Deadline);
             }
             finally
@@ -614,7 +614,9 @@ internal static class SecondarySettingsLanguageRefreshChecks
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static string T(string key)
     {
-        string value = Texts.T(key);
+        string value = key == "settings.galleryPlayback.imageSecondsHelp"
+            ? Texts.T(key, new Config().GallerySlideshowSeconds, GalleryPlaybackPreferences.ImageSecondsMinimum, GalleryPlaybackPreferences.ImageSecondsMaximum)
+            : Texts.T(key);
         Require(!string.IsNullOrWhiteSpace(value) && value != key, "Unresolved fixture catalog key: " + key);
         return value;
     }

@@ -1,9 +1,32 @@
 using System.Text.Json;
+using MeowChan.Desktop;
+using System.Text.Json.Nodes;
 
 namespace MeowChan.DesktopTests;
 
 public sealed class ConfigTests
 {
+    [Fact]
+    public void BooruSearchMemoryLimitsSurviveSettingsSaveReloadAndPortableExport()
+    {
+        using TempDirectory directory = new();
+        Config live = Config.LoadConfig(directory.Path);
+        Assert.Equal((20, 12, 32), (live.BooruSearchHistoryLimit, live.BooruPinnedTagLimit, live.BooruSearchMemoryScopeLimit));
+        Config draft = live.Clone();
+        draft.BooruSearchHistoryLimit = 50;
+        draft.BooruPinnedTagLimit = 41;
+        draft.BooruSearchMemoryScopeLimit = 42;
+        live.CopySettingsFieldsFrom(draft);
+        live.SaveConfig(directory.Path);
+
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal((50, 41, 42), (loaded.BooruSearchHistoryLimit, loaded.BooruPinnedTagLimit, loaded.BooruSearchMemoryScopeLimit));
+        var portable = SettingsTransfer.Export(loaded, "1.2.0");
+        Assert.Equal(50, portable[nameof(Config.BooruSearchHistoryLimit)]!.GetValue<int>());
+        Assert.Equal(41, portable[nameof(Config.BooruPinnedTagLimit)]!.GetValue<int>());
+        Assert.Equal(42, portable[nameof(Config.BooruSearchMemoryScopeLimit)]!.GetValue<int>());
+    }
+
     [Fact]
     public void UnchangedVideoVolumeDraftPreservesDirectPreferenceButExplicitEditWins()
     {
@@ -84,7 +107,7 @@ public sealed class ConfigTests
         Assert.Equal("Simple", config.WorkspaceMode);
         Assert.Equal(60, config.RecheckTimer);
         Assert.Equal(5, config.MaxParallelDownloads);
-        Assert.Equal(1024 * 1024, config.BandwidthLimiter);
+        Assert.Equal(5_242_880L, config.BandwidthLimiter);
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "MeowChan"), config.DownloadPath);
         Assert.True(Path.IsPathFullyQualified(config.DownloadPath));
         config.Validate();
@@ -284,11 +307,6 @@ public sealed class ConfigTests
     [InlineData("{")]
     [InlineData("null")]
     [InlineData("[]")]
-    [InlineData("{\"RecheckTimer\":0}")]
-    [InlineData("{\"RecheckTimer\":9}")]
-    [InlineData("{\"RecheckTimer\":4294968}")]
-    [InlineData("{\"BandwidthLimiter\":0}")]
-    [InlineData("{\"MaxParallelDownloads\":0}")]
     [InlineData("{\"DownloadPath\":null}")]
     [InlineData("{\"DownloadPath\":\" \"}")]
     [InlineData("{\"SchemaVersion\":2}")]
@@ -304,6 +322,29 @@ public sealed class ConfigTests
         Assert.Equal(60, config.RecheckTimer);
         Assert.Equal(5, config.MaxParallelDownloads);
         Assert.Equal(invalidJson, File.ReadAllText(SettingsPath(directory)));
+        Assert.Single(Directory.GetFiles(directory.Path));
+        config.Validate();
+    }
+
+    [Theory]
+    [InlineData(nameof(Config.RecheckTimer), 0, 10)]
+    [InlineData(nameof(Config.RecheckTimer), 9, 10)]
+    [InlineData(nameof(Config.RecheckTimer), 4294968, 4294967)]
+    [InlineData(nameof(Config.BandwidthLimiter), -1, 0)]
+    [InlineData(nameof(Config.MaxParallelDownloads), 0, 1)]
+    public void OutOfRangeNumericSettingsAreRepairedInMemoryAndPreserveOriginal(string property, long value, long expected)
+    {
+        using TempDirectory directory = new();
+        string settings = SettingsPath(directory);
+        string original = JsonSerializer.Serialize(new Dictionary<string, long> { [property] = value });
+        File.WriteAllText(settings, original);
+
+        Config config = Config.LoadConfig(directory.Path);
+
+        Assert.Null(config.LoadWarning);
+        Assert.True(config.AllowsOrdinaryWrites);
+        Assert.Equal(expected, JsonSerializer.SerializeToElement(config).GetProperty(property).GetInt64());
+        Assert.Equal(original, File.ReadAllText(settings));
         Assert.Single(Directory.GetFiles(directory.Path));
         config.Validate();
     }
@@ -797,13 +838,13 @@ public sealed class ConfigTests
     public void ARevisionOneFileKeepsA270ListWidthThroughLoadCloneCopyAndSaveWhileAnOldFileMovesOnceAndIsStampedOnSave()
     {
         // Astra W112-69 B §4: a newly selected 12 must survive restart, so Booru adds a second one-shot migration.
-        Assert.Equal(2, new Config().PreferenceDefaultsRevision);
+        Assert.Equal(Config.CurrentPreferenceDefaultsRevision, new Config().PreferenceDefaultsRevision);
         const string old = "{\"LayoutProfiles\":{\"Barebones\":{\"ArchiveSplitWidth\":270},\"Advanced\":{\"ArchiveSplitWidth\":270}}}";
         using (TempDirectory directory = new())
         {
             File.WriteAllText(SettingsPath(directory), old);
             Config loaded = Config.LoadConfig(directory.Path);
-            Assert.Equal(2, loaded.PreferenceDefaultsRevision);
+            Assert.Equal(Config.CurrentPreferenceDefaultsRevision, loaded.PreferenceDefaultsRevision);
             Assert.Equal(330d, loaded.GetLayoutProfile("Barebones").ArchiveSplitWidth);
             Assert.Equal(330d, loaded.GetLayoutProfile("Advanced").ArchiveSplitWidth);
             // The person drags it back to 270 (keyboard steps of 10): neither a clone nor a save nor the next load may move it again.
@@ -814,7 +855,7 @@ public sealed class ConfigTests
             Assert.Equal(270d, copy.GetLayoutProfile("Barebones").ArchiveSplitWidth);
             loaded.SaveConfig();
             using (JsonDocument saved = JsonDocument.Parse(File.ReadAllText(SettingsPath(directory))))
-                Assert.Equal(2, saved.RootElement.GetProperty("PreferenceDefaultsRevision").GetInt32());
+                Assert.Equal(Config.CurrentPreferenceDefaultsRevision, saved.RootElement.GetProperty("PreferenceDefaultsRevision").GetInt32());
             Config again = Config.LoadConfig(directory.Path);
             Assert.Equal(270d, again.GetLayoutProfile("Barebones").ArchiveSplitWidth);
             Assert.Equal(330d, again.GetLayoutProfile("Advanced").ArchiveSplitWidth);
@@ -1015,5 +1056,240 @@ public sealed class ConfigTests
         current.WorkspaceMode = "Barebones";
         Assert.False(current.CompactDensity);
         Assert.Equal("Normal", current.ReadingFontSize);
+    }
+
+    [Fact]
+    public void TheInspectorDockWidthClampsBetweenTheSplitterBounds()
+    {
+        Assert.Equal((288.0, 320.0, 1200.0, 560.0, 880.0), (Config.DownloadsInspectorDockWidthMinimum,
+            Config.DownloadsInspectorDockWidthDefault, Config.DownloadsInspectorDockWidthMaximum,
+            Config.DownloadsInspectorDockWidthWide, Config.DownloadsInspectorDockWidthReading));
+        Config config = new() { DownloadsInspectorDockWidth = 1200 };
+        Assert.Equal(1200, config.DownloadsInspectorDockWidth);
+        config.DownloadsInspectorDockWidth = 1201;
+        Assert.Equal(1200, config.DownloadsInspectorDockWidth);
+        config.DownloadsInspectorDockWidth = 0;
+        Assert.Equal(288, config.DownloadsInspectorDockWidth);
+        Assert.Null(new Config { DownloadsInspectorDockWidth = double.NaN }.DownloadsInspectorDockWidth);
+        Assert.Null(new Config { DownloadsInspectorDockWidth = double.PositiveInfinity }.DownloadsInspectorDockWidth);
+    }
+
+    [Theory]
+    [InlineData("""{"InspectorMediaHeightPercent":60}""", 100)]
+    [InlineData("""{"InspectorMediaHeightPercent":45}""", 45)]
+    [InlineData("""{"InspectorMediaHeightPercent":60,"DownloadsDetailsDockSize":"Half"}""", 60)]
+    public void LegacyDefaultMediaHeightMovesToFullHeightAndOtherChoicesSurvive(string json, int expected)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory), json);
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal(expected, loaded.InspectorMediaHeightPercent);
+        Assert.Equal(json, File.ReadAllText(SettingsPath(directory)));
+    }
+
+    [Fact]
+    public void DownloadsDetailsDockPreferencesClampAndSurviveCopyReloadAndExport()
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory), """{"DownloadsDetailsDockSize":"Unknown","DownloadsDetailsDockHeight":null,"DownloadsDetailsListRows":999}""");
+        Config configured = Config.LoadConfig(directory.Path);
+        Assert.Equal(DetailsDockSize.Half, configured.DownloadsDetailsDockSize);
+        Assert.Equal(280, configured.DownloadsDetailsDockHeight);
+        Assert.Equal(8, configured.DownloadsDetailsListRows);
+        configured.DownloadsDetailsDockHeight = double.PositiveInfinity;
+        Assert.Equal(280, configured.DownloadsDetailsDockHeight);
+        configured.DownloadsDetailsDockHeight = 1;
+        Assert.Equal(160, configured.DownloadsDetailsDockHeight);
+        configured.DownloadsDetailsDockHeight = 5000;
+        Assert.Equal(4096, configured.DownloadsDetailsDockHeight);
+        configured.DownloadsDetailsListRows = 1;
+        Assert.Equal(2, configured.DownloadsDetailsListRows);
+        configured.DownloadsDetailsDockSize = DetailsDockSize.Custom;
+        configured.DownloadsDetailsDockHeight = 276;
+        configured.DownloadsDetailsListRows = 4;
+        configured.SaveConfig(directory.Path);
+
+        Config restored = Config.LoadConfig(directory.Path);
+        foreach (Config copy in new[] { configured.Clone(), restored })
+        {
+            Assert.Equal(DetailsDockSize.Custom, copy.DownloadsDetailsDockSize);
+            Assert.Equal(276, copy.DownloadsDetailsDockHeight);
+            Assert.Equal(4, copy.DownloadsDetailsListRows);
+        }
+        var portable = SettingsTransfer.Export(restored, "1.2.0");
+        Assert.Equal("Custom", portable[nameof(Config.DownloadsDetailsDockSize)]!.GetValue<string>());
+        Assert.Equal(276, portable[nameof(Config.DownloadsDetailsDockHeight)]!.GetValue<double>());
+        Assert.Equal(4, portable[nameof(Config.DownloadsDetailsListRows)]!.GetValue<int>());
+    }
+
+    [Theory]
+    [InlineData("""{"Downloads":{"Mode":"Pinned","Height":328,"TabId":"posts"},"Archive":{"Mode":"Full"},"Media":{"Mode":"Rail"},"Gallery":{"Mode":"Full","TabId":"posts"}}""")]
+    [InlineData("""["damaged"]""")]
+    public void RemovedBottomDockPreferencesAreIgnoredWhenLoadingAndSavingProfiles(string states)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory), """{"RecheckTimer":120,"DownloadsInspectorDockWidth":480,"BottomDockDefaultHeight":"obsolete","BottomDockMinHeight":900,"BottomDockMaxHeightPercent":10,"GalleryMinPictureHeight":480,"BottomDockViews":"""
+            + states + "}");
+
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal(120, loaded.RecheckTimer);
+        Assert.Equal(480, loaded.DownloadsInspectorDockWidth);
+        loaded.SaveConfig(directory.Path);
+
+        using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(SettingsPath(directory)));
+        foreach (string key in new[] { "BottomDockViews", "BottomDockDefaultHeight", "BottomDockMinHeight",
+            "BottomDockMaxHeightPercent", "GalleryMinPictureHeight" })
+            Assert.False(saved.RootElement.TryGetProperty(key, out _), key);
+    }
+
+    [Fact]
+    public void TheAutomaticDockWidthAndAnExplicitLegacyDefaultRoundTripSeparately()
+    {
+        using TempDirectory directory = new();
+        Config config = new();
+        Assert.Null(config.DownloadsInspectorDockWidth);
+        config.SaveConfig(directory.Path);
+        Assert.Null(Config.LoadConfig(directory.Path).DownloadsInspectorDockWidth);
+
+        config.DownloadsInspectorDockWidth = 320;
+        config.SaveConfig(directory.Path);
+        Assert.Equal(320, Config.LoadConfig(directory.Path).DownloadsInspectorDockWidth);
+    }
+
+    [Fact]
+    public void TheInspectorDockWidthSurvivesSaveReloadAndPortableExportAtTheNewMaximum()
+    {
+        using TempDirectory directory = new();
+        Config live = Config.LoadConfig(directory.Path);
+        live.DownloadsInspectorDockWidth = 1200;
+        live.SaveConfig(directory.Path);
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal(1200, loaded.DownloadsInspectorDockWidth);
+        var portable = SettingsTransfer.Export(loaded, "1.2.0");
+        Assert.Equal(1200, portable[nameof(Config.DownloadsInspectorDockWidth)]!.GetValue<double>());
+    }
+
+    [Theory]
+    [InlineData(320, 1920, 560)]
+    [InlineData(560, 1920, 880)]
+    [InlineData(880, 1920, 320)]
+    [InlineData(400, 1920, 560)]
+    [InlineData(720, 1920, 560)]
+    [InlineData(288, 1920, 560)]
+    [InlineData(559.8, 1920, 880)]
+    [InlineData(560, 1280, 782)]
+    [InlineData(782, 1280, 320)]
+    public void TheSplitterDoubleClickCyclesThreeSizesWithinTheAvailableWidth(double current, double width, double expected) =>
+        Assert.Equal(expected, MainWindow.NextInspectorDockWidth(current, width));
+
+    [Fact]
+    public void ThreadPreviewPreferencesClampAndSurvivePortableTransfer()
+    {
+        Config config = new();
+        Assert.Equal((InspectorSplitMode.Auto, 42, 3), (config.InspectorSplitMode, config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
+        config.InspectorSplitPostsPercent = 0;
+        config.InspectorExcerptLines = 0;
+        Assert.Equal((30, 1), (config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
+        config.InspectorSplitPostsPercent = 100;
+        config.InspectorExcerptLines = 9;
+        Assert.Equal((70, 8), (config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
+        config.InspectorSplitMode = InspectorSplitMode.On;
+        config.InspectorStartupTab = InspectorDetailTab.Media;
+        config.LastInspectorTab = InspectorDetailTab.Posts;
+        config.LastWatcherInspectorTab = InspectorDetailTab.Media;
+        Assert.Equal(InspectorDetailTab.Posts, config.Clone().LastInspectorTab);
+        Assert.Equal(InspectorDetailTab.Media, config.Clone().LastWatcherInspectorTab);
+        config.GetLayoutProfile("Simple").InspectorSplitModeOverride = InspectorSplitMode.Off;
+
+        SettingsImportResult transfer = SettingsTransfer.TryImport(SettingsTransfer.Export(config.Clone(), "1.2.0").ToJsonString());
+        Config imported = Assert.IsType<Config>(transfer.Settings);
+        config = new Config();
+        config.CopyFrom(imported);
+        Assert.Equal((InspectorSplitMode.On, 70, 8), (imported.InspectorSplitMode, imported.InspectorSplitPostsPercent, imported.InspectorExcerptLines));
+        Assert.Equal((InspectorSplitMode.On, 70, 8), (config.InspectorSplitMode, config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
+        Assert.Equal(InspectorDetailTab.Media, imported.InspectorStartupTab);
+        Assert.Equal(InspectorDetailTab.Media, config.InspectorStartupTab);
+        Assert.Equal(InspectorDetailTab.Posts, imported.LastInspectorTab);
+        Assert.Equal(InspectorDetailTab.Info, imported.LastWatcherInspectorTab);
+        Assert.Equal(InspectorSplitMode.Off, imported.GetLayoutProfile("Simple").InspectorSplitModeOverride);
+    }
+
+    [Theory]
+    [InlineData(4, "Collapsed", false)]
+    [InlineData(4, "Last", true)]
+    [InlineData(5, "Last", false)]
+    [InlineData(5, "Expanded", true)]
+    public void LegacyPreviewProfilesStartInPostsAndKeepTheirPlacement(int revision, string startup, bool wasExpanded)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory), $$"""
+            {
+                "PreferenceDefaultsRevision": {{revision}},
+                "WorkspaceMode": "Advanced",
+                "LayoutProfiles": {
+                    "Advanced": {
+                        "InspectorPreviewExpanded": {{(wasExpanded ? "true" : "false")}},
+                        "InspectorShowsMedia": true,
+                        "InspectorSplitModeOverride": "Off"
+                    }
+                },
+                "InspectorPreviewStartup": "{{startup}}",
+                "InspectorHeaderPercent": 45,
+                "DownloadsPreviewDockHeight": 424,
+                "ThreadPreviewPlacement": "Bottom"
+            }
+            """);
+
+        Config config = Config.LoadConfig(directory.Path);
+        Assert.Equal(Config.CurrentPreferenceDefaultsRevision, config.PreferenceDefaultsRevision);
+        Assert.Equal(InspectorDetailTab.Posts, config.InspectorStartupTab);
+        Assert.Equal(InspectorDetailTab.Posts, config.LastInspectorTab);
+        Assert.Equal(ThreadPreviewPlacement.Bottom, config.ThreadPreviewPlacement);
+        Assert.Equal(InspectorSplitMode.Off, config.GetLayoutProfile("Advanced").InspectorSplitModeOverride);
+
+        config.SaveConfig(directory.Path);
+        string saved = File.ReadAllText(SettingsPath(directory));
+        foreach (string key in new[] { "InspectorPreviewExpanded", "InspectorShowsMedia", "InspectorPreviewStartup",
+            "InspectorHeaderPercent", "DownloadsPreviewDockHeight" })
+            Assert.DoesNotContain(key, saved);
+        Assert.Equal(InspectorDetailTab.Posts, Config.LoadConfig(directory.Path).InspectorStartupTab);
+    }
+
+    [Fact]
+    public void MalformedDetailPreferencesUseDefaults()
+    {
+        Config config = JsonSerializer.Deserialize("""
+            {"ThreadPreviewPlacement":"old", "InspectorStartupTab":{}, "LastInspectorTab":42, "LastWatcherInspectorTab":null}
+            """, ConfigJsonContext.Default.Config)!;
+        Assert.Equal(ThreadPreviewPlacement.Auto, config.ThreadPreviewPlacement);
+        Assert.Equal(InspectorDetailTab.Posts, config.InspectorStartupTab);
+        Assert.Equal(InspectorDetailTab.Posts, config.LastInspectorTab);
+        Assert.Equal(InspectorDetailTab.Info, config.LastWatcherInspectorTab);
+    }
+
+    [Fact]
+    public void LastUsedDistinguishesThreadAndWatcherDetails()
+    {
+        Config original = new()
+        {
+            InspectorStartupTab = InspectorDetailTab.Last,
+            LastInspectorTab = InspectorDetailTab.Media,
+            LastWatcherInspectorTab = InspectorDetailTab.Posts
+        };
+        Config copy = new();
+        copy.CopyFrom(original.Clone());
+        Assert.Equal(InspectorDetailTab.Media, copy.GetInspectorStartupTab(watcher: false));
+        Assert.Equal(InspectorDetailTab.Posts, copy.GetInspectorStartupTab(watcher: true));
+    }
+
+    [Theory]
+    [InlineData("\"Unknown\"")]
+    [InlineData("42")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public void UnknownThreadPreviewSplitModeUsesAuto(string json)
+    {
+        Config loaded = JsonSerializer.Deserialize("{\"InspectorSplitMode\":" + json + "}", ConfigJsonContext.Default.Config)!;
+        Assert.Equal(InspectorSplitMode.Auto, loaded.InspectorSplitMode);
     }
 }

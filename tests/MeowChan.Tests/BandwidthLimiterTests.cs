@@ -122,15 +122,15 @@ public sealed class BandwidthLimiterTests
         BandwidthLimiter limiter = new BandwidthLimiter(long.MaxValue, clock);
         using CancellationTokenSource cancellation = new CancellationTokenSource();
         Task cancelled = limiter.ThrottleAsync(int.MaxValue, cancellation.Token);
-        Assert.Equal(TimeSpan.FromMilliseconds(1), await clock.NextTimerAsync());
+        Assert.Equal(TimeSpan.FromTicks(1), await clock.NextTimerAsync());
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
 
         clock.Advance(TimeSpan.FromDays(1000000));
         limiter.UpdateMaxBytesPerSecond(long.MaxValue);
         Task transfer = limiter.ThrottleAsync(int.MaxValue, CancellationToken.None);
-        Assert.Equal(TimeSpan.FromMilliseconds(1), await clock.NextTimerAsync());
-        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(TimeSpan.FromTicks(1), await clock.NextTimerAsync());
+        clock.Advance(TimeSpan.FromTicks(1));
         await transfer.WaitAsync(TestWait.Timeout);
     }
 
@@ -148,13 +148,49 @@ public sealed class BandwidthLimiterTests
     }
 
     [Fact]
+    public async Task UnlimitedChunksFinishImmediatelyWithoutDebtOrTimersAndStillHonorCancellation()
+    {
+        DeterministicTimeProvider clock = new();
+        BandwidthLimiter limiter = new(0, clock);
+
+        Assert.Equal(0, limiter.MaxBytesPerSecond);
+        Assert.True(limiter.ThrottleAsync(int.MaxValue, CancellationToken.None).IsCompletedSuccessfully);
+        Assert.True(limiter.ThrottleAsync(int.MaxValue, CancellationToken.None).IsCompletedSuccessfully);
+        Assert.Equal(0m, limiter.OutstandingBytes);
+        Assert.Equal(0, clock.ActiveTimers);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => limiter.ThrottleAsync(1, new CancellationToken(true)));
+    }
+
+    [Fact]
+    public async Task SwitchingToUnlimitedReleasesActiveAndQueuedTransfersAndDropsOldDebt()
+    {
+        DeterministicTimeProvider clock = new();
+        BandwidthLimiter limiter = new(10, clock);
+        Task active = limiter.ThrottleAsync(100, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromSeconds(10), await clock.NextTimerAsync());
+        Task queued = limiter.ThrottleAsync(100, CancellationToken.None);
+        Assert.False(active.IsCompleted);
+        Assert.False(queued.IsCompleted);
+
+        limiter.UpdateMaxBytesPerSecond(0);
+        await Task.WhenAll(active, queued).WaitAsync(TestWait.Timeout);
+        Assert.Equal(0, clock.ActiveTimers);
+        Assert.Equal(0m, limiter.OutstandingBytes);
+
+        limiter.UpdateMaxBytesPerSecond(10);
+        Task limitedAgain = limiter.ThrottleAsync(10, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromSeconds(1), await clock.NextTimerAsync());
+        Assert.False(limitedAgain.IsCompleted);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await limitedAgain.WaitAsync(TestWait.Timeout);
+    }
+
+    [Fact]
     public async Task InvalidInputsAreRejectedAndZeroBytesNeedNoTimer()
     {
         DeterministicTimeProvider clock = new DeterministicTimeProvider();
-        Assert.Throws<ArgumentOutOfRangeException>(() => new BandwidthLimiter(0, clock));
         Assert.Throws<ArgumentOutOfRangeException>(() => new BandwidthLimiter(-1, clock));
         BandwidthLimiter limiter = new BandwidthLimiter(10, clock);
-        Assert.Throws<ArgumentOutOfRangeException>(() => limiter.UpdateMaxBytesPerSecond(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => limiter.UpdateMaxBytesPerSecond(-1));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => limiter.ThrottleAsync(-1, CancellationToken.None));
         await limiter.ThrottleAsync(0, CancellationToken.None);

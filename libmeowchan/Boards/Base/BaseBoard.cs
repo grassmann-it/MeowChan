@@ -22,6 +22,40 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
     private readonly CoalescedSubscriptions<PropertyChangedEventHandler> _propertyChanges;
     private readonly SingleOwnerCallback<Func<IThread, CancellationToken, ValueTask>> _discovery = new SingleOwnerCallback<Func<IThread, CancellationToken, ValueTask>>();
     private RequestPolicyProgress? _requestProgress;
+    private ObservedCatalogPages? _directCatalogPages;
+    internal Action<ObservedCatalogPages?>? CatalogPagesChanged { get; set; }
+    internal bool ObservesCatalogPages => CatalogPagesChanged != null && SessionQueue?.AdaptiveRecheck != null;
+    internal void PublishCatalogPages(ObservedCatalogPages? pages) => CatalogPagesChanged?.Invoke(pages);
+
+    // Inside the classic adapter's catalog gate. Only its accepted response can update the page proof.
+    // acceptedRoot is the root of the catalog document the board just accepted; the caller keeps it alive.
+    internal void PublishDirectCatalogPages(Uri? requested, Uri? actual, System.Text.Json.JsonElement? acceptedRoot, bool conditionalNotModified,
+        CancellationToken token)
+    {
+        if (!ObservesCatalogPages || CatalogEndgameSource.CatalogEndpoint(ImageBoard.Name, BoardCode, BoardUri) is not { } endpoint
+            || requested != endpoint || actual != null && actual != endpoint)
+        {
+            _directCatalogPages = null;
+        }
+        else
+        {
+            DateTimeOffset now = SessionQueue!.UtcNow;
+            _directCatalogPages = acceptedRoot is { } root ? NumberedCatalogPages.Read(root, now, token)
+                : conditionalNotModified && _directCatalogPages != null ? _directCatalogPages with { ObservedAtUtc = now } : null;
+        }
+        PublishCatalogPages(_directCatalogPages);
+    }
+    /// <summary>
+    /// P-067: the sink owner's admission revision (rules, suppression, ended watches, transient refusals). An
+    /// unchanged catalog snapshot that already reached the same sink at the same revision is not reported again.
+    /// Null keeps the previous behavior: every check reports every listed thread.
+    /// </summary>
+    internal Func<long>? DiscoveryRevision { get; set; }
+    private IEnumerable<IThread>? _deliveredCatalog;
+    private object? _deliveredSink;
+    private long _deliveredRevision;
+    private long _skippedDiscoveryRounds;
+    internal long SkippedDiscoveryRounds => Interlocked.Read(ref _skippedDiscoveryRounds);
     private CancellationTokenSource? _monitoringCancellation;
     private Task? _monitoringTask;
     private DownloadQueue? _sessionQueue;
@@ -176,6 +210,7 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
                 }
                 catch (SourceCheckDeferredException deferred)
                 {
+                    PublishCatalogPages(null);
                     // Only proven initial no-send admission may bypass the normal check floor.
                     deferredCheck = deferred;
                     if (deferred.Failure != null) SetCheckFailure(FailureInfo.FromException(deferred.Failure, media: false));
@@ -191,6 +226,7 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
                 }
                 catch (Exception exception)
                 {
+                    PublishCatalogPages(null);
                     SetCheckFailure(FailureInfo.FromException(exception, media: false));
                     Logger.Error(exception, "Error checking for new threads on board {BoardCode}", BoardCode);
                 }
@@ -214,6 +250,7 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
             SetCheckFailure(FailureInfo.FromException(exception, media: false));
             Logger.Error(exception, "Monitoring stopped unexpectedly for board {BoardCode}", BoardCode);
         }
+        finally { PublishCatalogPages(null); }
     }
 
     protected virtual Task WaitForNextCheckAsync(TimeSpan interval, CancellationToken cancellationToken)
@@ -225,11 +262,28 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
     {
         cancellationToken.ThrowIfCancellationRequested();
         IEnumerable<IThread> threads = await GetThreadsAsync(cancellationToken).ConfigureAwait(false);
+        // Read the revision before reporting: a change while this round runs makes the next round report again.
+        Func<IThread, CancellationToken, ValueTask>? owner = _discovery.Current;
+        long? revision = owner == null ? null : DiscoveryRevision?.Invoke();
+        if (revision is long current && ReferenceEquals(threads, _deliveredCatalog) && ReferenceEquals(owner, _deliveredSink)
+            && current == _deliveredRevision)
+        {
+            Interlocked.Increment(ref _skippedDiscoveryRounds);
+            return;
+        }
+        _deliveredCatalog = null;
         foreach (IThread thread in threads)
         {
             if (cancellationToken.IsCancellationRequested) return;
             Func<IThread, CancellationToken, ValueTask>? sink = _discovery.Current;
             if (sink != null) await sink(thread, cancellationToken).ConfigureAwait(false);
+        }
+        // Only a complete round to the same sink counts as delivered; a failed sink call threw above.
+        if (revision is long delivered && !cancellationToken.IsCancellationRequested && ReferenceEquals(owner, _discovery.Current))
+        {
+            _deliveredCatalog = threads;
+            _deliveredSink = owner;
+            _deliveredRevision = delivered;
         }
     }
 

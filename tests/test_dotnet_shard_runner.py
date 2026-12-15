@@ -1,10 +1,15 @@
 import importlib.util
+import io
 import json
+import os
 import signal
 import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
+from contextlib import redirect_stderr, redirect_stdout
+from functools import partial
 from pathlib import Path
 from unittest import mock
 
@@ -75,6 +80,172 @@ EXPECTED_LANES = {
 
 
 class DotnetShardRunnerTests(unittest.TestCase):
+    def test_reused_results_ignore_prior_trx_when_current_failure_produces_none(self):
+        project_path = EXPECTED_SHARDS["shard-03"][0]
+        project = Path(project_path).stem
+        prior_xml = (b'<TestRun><Results><UnitTestResult testId="1" outcome="Failed"/></Results>'
+                     b'<TestDefinitions><UnitTest id="1"><TestMethod className="Foreign.Tests" '
+                     b'name="PriorFailure"/></UnitTest></TestDefinitions></TestRun>')
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "shard-03" / project
+            directory.mkdir(parents=True)
+            legacy = directory / (project + ".trx")
+            legacy.write_bytes(prior_xml)
+            future_ns = 2_000_000_000_000_000_000
+            os.utime(legacy, ns=(future_ns, future_ns))
+            attempts = []
+
+            def launch(command, **kwargs):
+                if command[2] != project_path:
+                    return FakeProcess()
+                logger = next(arg for arg in command if arg.startswith("trx;LogFileName="))
+                trx = directory / logger.split("=", 1)[1]
+                attempts.append(trx)
+                if len(attempts) == 1:
+                    trx.write_bytes(prior_xml.replace(b"Foreign.Tests", b"Current.Tests")
+                                    .replace(b"PriorFailure", b"CurrentFailure"))
+                    os.utime(trx, ns=(future_ns, future_ns))
+                return mock.Mock(returncode=23)
+
+            def shard(name, projects, **kwargs):
+                return runner.run_shard(name, projects, project_runner=partial(runner.run_project, popen_factory=launch), **kwargs)
+
+            def run():
+                with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as diagnostics:
+                    code = runner.run_all(results_root=root, repo_root=ROOT, dotnet="dotnet", lane="lane-c",
+                        shard_timeout_seconds=10, light_shard_timeout_seconds=10, project_timeout_seconds=10,
+                        light_project_timeout_seconds=10, cleanup_grace_seconds=0, shard_runner=shard)
+                self.assertEqual(1, code)
+                self.assertEqual(23, json.loads((directory / "status.json").read_text())["exit_code"])
+                return output.getvalue(), diagnostics.getvalue()
+
+            with mock.patch.object(runner.time, "time_ns", return_value=future_ns - 1):
+                status = f"shard-03 {project}: failed exit=23"
+                log, diagnostics = run()
+                self.assertIn(status + " failed tests: Current.Tests.CurrentFailure\n", log)
+                self.assertIn("Current.Tests.CurrentFailure case=1 outcome=Failed", diagnostics)
+                retry_log, diagnostics = run()
+                self.assertIn(status + "\n", retry_log)
+                self.assertNotIn("failed tests:", retry_log)
+                self.assertEqual(f"shard-03 {project}: TRX unavailable\n", diagnostics)
+            self.assertEqual(prior_xml, legacy.read_bytes())
+            self.assertTrue(attempts[0].is_file())
+            self.assertFalse(attempts[1].exists())
+
+    def test_normal_project_failure_prints_safe_cases_and_frames_beyond_ten_methods(self):
+        project = Path(EXPECTED_SHARDS["shard-03"][0]).stem
+        private = r"\\private-host\share\case-98.7"
+        source = "tests/MeowChan.Tests/ProfileDatabaseDrainTests.cs"
+        later_source = "libmeowchan/Persistence/ProfileDatabaseGate.cs"
+        execution = "00000000-0000-0000-0000-000000000001"
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "shard-03" / project
+
+            def launch(command, **kwargs):
+                if command[2] != EXPECTED_SHARDS["shard-03"][0]:
+                    return FakeProcess()
+                root = ET.Element("TestRun", xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010")
+                results = ET.SubElement(root, "Results")
+                definitions = ET.SubElement(root, "TestDefinitions")
+                def row(identity, member, outcome="Failed", cls="Example.Tests", stack=None):
+                    result = ET.SubElement(results, "UnitTestResult", testId=identity, outcome=outcome, testName=private)
+                    error_info = ET.SubElement(ET.SubElement(result, "Output"), "ErrorInfo")
+                    ET.SubElement(error_info, "Message").text = private
+                    if stack:
+                        result.set("executionId", execution)
+                        ET.SubElement(error_info, "StackTrace").text = stack
+                    unit = ET.SubElement(definitions, "UnitTest", id=identity, name=private)
+                    ET.SubElement(unit, "TestMethod", className=cls, name=member)
+                for i in range(runner.MAX_FAILURE_NAMES + 1):
+                    row(str(i), f"Test{i:02}({private})")
+                row("repeat", "Test00", stack=(f"   at Dependency.Entry({private}) in {private}/Example.cs:line 91\n"
+                                               f"   at Example.Tests.Test00({private}) in {ROOT / source}:line 39\n"
+                                               f"   at Product.Call() in {ROOT / later_source}:line 11"))
+                row("ok", "PassedCase", "Passed")
+                row("skip", "SkippedCase", "NotExecuted")
+                row("path", "Member", cls=private)
+                row("ambiguous", "First")
+                row("ambiguous", "Second")
+                ET.SubElement(results, "UnitTestResult", testId="missing", outcome="Failed", testName=private)
+                logger = next(arg for arg in command if arg.startswith("trx;LogFileName="))
+                ET.ElementTree(root).write(directory / logger.split("=", 1)[1])
+                (directory / "Sequence_other.xml").write_text('<TestSequence><Test Name="Example.Other"/></TestSequence>')
+                kwargs["stdout"].write(private.encode())
+                return mock.Mock(returncode=23)
+
+            def shard(name, projects, **kwargs):
+                return runner.run_shard(name, projects, project_runner=partial(runner.run_project, popen_factory=launch), **kwargs)
+
+            with mock.patch.object(runner.time, "time_ns", return_value=1), \
+                 redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as diagnostics:
+                code = runner.run_all(results_root=Path(temporary), repo_root=ROOT, dotnet="dotnet", lane="lane-c",
+                    shard_timeout_seconds=10, light_shard_timeout_seconds=10, project_timeout_seconds=10,
+                    light_project_timeout_seconds=10, cleanup_grace_seconds=0, shard_runner=shard)
+            self.assertEqual(1, code)
+            self.assertEqual(23, json.loads((directory / "status.json").read_text())["exit_code"])
+            log = output.getvalue()
+            detail = diagnostics.getvalue()
+            names = ", ".join(f"Example.Tests.Test{i:02}" for i in range(runner.MAX_FAILURE_NAMES))
+            self.assertIn(f"shard-03 {project}: failed exit=23 failed tests: {names}, ... (omitted_methods=1)\n", log)
+            self.assertIn("failed methods=11 cases=16 unmapped_cases=4", detail)
+            self.assertEqual(1, detail.count("Example.Tests.Test00"))
+            self.assertIn(f"Test00 case=2 outcome=Failed execution={execution} failed_cases=2 frame={source}:39", detail)
+            self.assertIn("Example.Tests.Test10 case=1 outcome=Failed failed_cases=1 frame=unavailable", detail)
+            for forbidden in (private, temporary, str(ROOT), later_source, "PassedCase", "SkippedCase", "First", "Second", "Example.Other"):
+                self.assertNotIn(forbidden, log + detail)
+            self.assertIn(private.encode(), next(directory.glob("*.trx")).read_bytes())
+
+    def test_unusable_trx_and_unsafe_or_ambiguous_sequence_leave_process_status(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            project = dict(project="Example.Tests.csproj", results_directory=temporary, status="timed_out", exit_code=124,
+                           command=runner.build_test_command("dotnet", "Example.Tests.csproj", directory))
+            shards = [dict(shard="shard-03", projects=[project])]
+            def report():
+                with redirect_stdout(io.StringIO()) as output:
+                    runner._print_project_failures(shards, 0)
+                return output.getvalue()
+            fallback = "shard-03 Example.Tests: timed_out exit=124\n"
+            self.assertEqual(fallback, report())
+            trx = directory / "Example.Tests.trx"
+            trx.write_text("<TestRun>")
+            sequence = directory / "Sequence_attempt.xml"
+            for last in ('DisplayName="Private.User"', 'Name="C:\\Users\\private.Test"', 'Name="NoClass"'):
+                sequence.write_text(f'<TestSequence><Test Name="Earlier.Test"/><Test {last}/></TestSequence>')
+                self.assertEqual(fallback, report())
+            sequence.write_text('<TestSequence><Test Name="Known.Last(98.7)" DisplayName="Private.User"/></TestSequence>')
+            observed = fallback.rstrip() + " last observed: Known.Last (hang cause unknown)\n"
+            self.assertEqual(observed, report())
+            trx.write_text('<?xml version="1.0" encoding="unknown-encoding"?><TestRun/>')
+            self.assertEqual(observed, report())
+            trx.write_text('<!DOCTYPE TestRun [<!ENTITY value "Case">]><TestRun/>')
+            self.assertIsNone(runner._diagnostic_xml(trx, 0))
+            with mock.patch.object(runner, "MAX_DIAGNOSTIC_BYTES", 8):
+                self.assertEqual(fallback, report())
+            self.assertIsNone(runner._diagnostic_xml(sequence, sequence.stat().st_mtime_ns + 1))
+            (directory / "Sequence_another.xml").write_bytes(sequence.read_bytes())
+            self.assertEqual(fallback, report())
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX special files")
+    def test_blame_skips_fifo_and_symlinks_without_opening_them(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "results"
+            directory.mkdir()
+            target = Path(temporary) / "outside"
+            target.mkdir()
+            xml = target / "Sequence_old.xml"
+            xml.write_text('<TestSequence><Test Name="Outside.Test"/></TestSequence>')
+            (directory / "attachment").symlink_to(target, target_is_directory=True)
+            (directory / "Sequence_link.xml").symlink_to(xml)
+            os.mkfifo(directory / "Sequence_pipe.xml")
+            with mock.patch.object(ET, "parse") as reader:
+                self.assertIsNone(runner._last_observed(directory, 0))
+                reader.assert_not_called()
+            current = directory / "Sequence_run.xml"
+            current.write_text('<TestSequence><Test Name="Current.Test"/></TestSequence>')
+            self.assertEqual("Current.Test", runner._last_observed(directory, 0))
+
     def test_eight_shards_are_disjoint_and_cover_expected_projects(self):
         self.assertEqual({key: list(value) for key, value in runner.SHARDS.items()}, EXPECTED_SHARDS)
         projects = [project for shard in runner.SHARDS.values() for project in shard]
@@ -229,7 +400,9 @@ class DotnetShardRunnerTests(unittest.TestCase):
                 timeout_seconds=kwargs["shard_timeout_seconds"],
             )
 
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
+            runner, "_print_project_failures", side_effect=BrokenPipeError
+        ):
             root = Path(temporary)
             exit_code = runner.run_all(
                 results_root=root,

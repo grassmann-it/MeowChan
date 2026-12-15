@@ -1,19 +1,150 @@
+using System;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.WorkViews;
+using Serilog;
 
 namespace MeowChan;
 
 public partial class MainWindow
 {
     private bool _minimumSizeCorrectionQueued;
+    private bool _nativeMinimumQueued;
     private Size? _startupWindowClient;
     private bool _applyingStartupWindowSize;
     private bool _startupSizeCorrectionQueued;
     private Size? _startupFrameClient;
+    private bool _startedInTrayPending;
+    private bool _startupDialogForcedVisible;
+
+    private bool HasBlockingStartupDialogBeforeOpen() =>
+        ProfileStartup.FolderSession != null
+        || SessionHost.LegacyProfileSourceChanged
+        || FirstRunSetupCoordinator.CanOffer(_config, DesktopSessionState.Ready);
+
+    internal bool PrepareStartInTray()
+    {
+        if (_startupDialogForcedVisible
+            || !StartInTrayPolicy.ShouldStartInTray(_config.StartInTray, ProfileStartup.StartMinimized,
+                TemporaryFolderSession, HasBlockingStartupDialogBeforeOpen(), _trayIcon?.IsVisible == true))
+            return false;
+        _startedInTrayPending = true;
+        ShowInTaskbar = false;
+        WindowState = WindowState.Minimized;
+        _minimizeRestore.PrimeRestoreTarget(_config.WindowMaximized ? WindowState.Maximized : WindowState.Normal);
+        return true;
+    }
+
+    internal void EnsureVisibleForStartupDialog()
+    {
+        bool wasPending = _startedInTrayPending;
+        _startupDialogForcedVisible = true;
+        _startedInTrayPending = false;
+        if (_isClosing || _shutdownRunning) return;
+        if (!_hasOpened)
+        {
+            if (wasPending)
+            {
+                ShowInTaskbar = true;
+                if (WindowState == WindowState.Minimized)
+                    WindowState = _minimizeRestore.RestoreTarget;
+            }
+            return;
+        }
+        if (!IsVisible || WindowState == WindowState.Minimized || !ShowInTaskbar)
+            RestoreWindow();
+    }
+
+    private async void CompleteStartInTrayAfterOpen()
+    {
+        bool requested = _startedInTrayPending
+            || (!_startupDialogForcedVisible && (_config.StartInTray || ProfileStartup.StartMinimized));
+        if (!requested) return;
+
+        try
+        {
+            if (_isClosing || _startupDialogForcedVisible || TemporaryFolderSession
+                || HasVisibleShellDialog() || HasBlockingStartupDialogBeforeOpen())
+            {
+                if (!_isClosing) EnsureVisibleForStartupDialog();
+                else _startedInTrayPending = false;
+                return;
+            }
+
+            if (_trayIcon?.IsVisible != true)
+            {
+                bool needsRestore = _startedInTrayPending || !IsVisible || WindowState == WindowState.Minimized || !ShowInTaskbar;
+                _startedInTrayPending = false;
+                Log.Information("Start in tray requested, but no native tray icon is available; showing the main window.");
+                if (needsRestore) RestoreWindow();
+                return;
+            }
+
+            if (!_startedInTrayPending)
+            {
+                _startedInTrayPending = true;
+                ShowInTaskbar = false;
+                WindowState = WindowState.Minimized;
+                _minimizeRestore.PrimeRestoreTarget(_config.WindowMaximized ? WindowState.Maximized : WindowState.Normal);
+            }
+
+            int request = ++_trayMinimizeRequest;
+            bool linux = OperatingSystem.IsLinux();
+            LinuxTrayHostMonitor? monitor = linux ? TrayHostMonitor() : null;
+            bool available;
+            if (linux)
+            {
+                available = monitor != null
+                    && await monitor.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true));
+            }
+            else
+            {
+                // Let Opened and RestoreWindowPreferences complete before hiding the freshly opened window.
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Loaded).GetTask();
+                available = true;
+            }
+
+            if (_isClosing || request != _trayMinimizeRequest)
+            {
+                _startedInTrayPending = false;
+                return;
+            }
+            if (_startupDialogForcedVisible || TemporaryFolderSession || HasVisibleShellDialog() || HasBlockingStartupDialogBeforeOpen())
+            {
+                EnsureVisibleForStartupDialog();
+                return;
+            }
+            if (_trayIcon?.IsVisible != true)
+            {
+                _startedInTrayPending = false;
+                Log.Information("Start in tray requested, but no native tray icon is available; showing the main window.");
+                RestoreWindow();
+                return;
+            }
+            if (!available)
+            {
+                _startedInTrayPending = false;
+                Log.Information("Start in tray requested, but the Linux StatusNotifier host or registered application icon is unavailable; showing the main window.");
+                RestoreWindow();
+                return;
+            }
+
+            _startedInTrayPending = false;
+            Hide();
+            ShowInTaskbar = false;
+            monitor?.StartWatching(LinuxTrayHostMonitor.ProbeInterval(_session.Config.TrayHostProbeMinutes), () => OnTrayHostLost(request));
+        }
+        catch (Exception error) when (UnhandledErrors.TryRecover(error, "startup.startInTray"))
+        {
+            _startedInTrayPending = false;
+            if (!_isClosing && !_shutdownRunning && (!IsVisible || WindowState == WindowState.Minimized || !ShowInTaskbar))
+                RestoreWindow();
+        }
+    }
 
     private void InitializeStartupWindowSize()
     {
@@ -51,8 +182,7 @@ public partial class MainWindow
         }, DispatcherPriority.Loaded);
     }
 
-    private Size WorkspaceMinimumSize => WorkViewDensity.Compact(ConfiguredWorkView)
-        ? new Size(640, 480) : new Size(760, 500);
+    private Size WorkspaceMinimumSize => new(340, WorkViewDensity.Compact(ConfiguredWorkView) ? 480 : 500);
 
     private Size FitWorkspaceMinimum(Screen screen) => WindowStartupGeometry.Fit(
         ClientSize, FrameSize, WorkspaceMinimumSize, screen.WorkingArea, RenderScaling,
@@ -62,7 +192,15 @@ public partial class MainWindow
     {
         if (MinWidth != minimum.Width) MinWidth = minimum.Width;
         if (MinHeight != minimum.Height) MinHeight = minimum.Height;
-        X11WindowMinimum.Apply(this, minimum);
+        if (!OperatingSystem.IsLinux() || _nativeMinimumQueued) return;
+        // The native correction makes synchronous X11 round trips. Resize
+        // notifications in the same frame can share the latest correction.
+        _nativeMinimumQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _nativeMinimumQueued = false;
+            if (!_isClosing) X11WindowMinimum.Apply(this, new Size(MinWidth, MinHeight));
+        }, DispatcherPriority.Background);
     }
 
     private void RefreshWorkspaceMinimumAfterResize()
@@ -165,7 +303,7 @@ public partial class MainWindow
         _applyingStartupWindowSize = true;
         try { RequestNormalWindowSize(fit.Client); }
         finally { _applyingStartupWindowSize = false; }
-        Position = fit.Position;
+        if (Position != fit.Position) Position = fit.Position;
         if (_startupWindowClient != null)
         {
             _lastNormalClient = fit.Client;

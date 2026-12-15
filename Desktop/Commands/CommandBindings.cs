@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
@@ -14,25 +13,18 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Layout;
 using Avalonia.Platform;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Interactivity;
-using SkiaSharp;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.Desktop.Commands;
 
 /// <summary>UI wiring for the shared action inventory. Targets are captured by the caller.</summary>
 public static class CommandBindings
 {
-    // Catalog icons are immutable app resources. Keep one decoded mask per icon;
-    // controls/brushes remain separate so foreground and theme bindings stay local.
-    private static readonly Dictionary<string, Bitmap> IconMasks = new(StringComparer.Ordinal);
-    // Application-owned immutable native images, shared by menu items (which borrow their Icon).
-    // Only CommandCatalog.Get can supply a mask name: at most two tones per distinct catalog mask,
-    // never per command/label/shortcut or arbitrary caller key. Do not dispose on menu/window close.
-    private static readonly Dictionary<(string Mask, bool Dark), Bitmap> NativeIcons = new();
     private static readonly ConditionalWeakTable<Button, ButtonContent> ButtonContents = new();
     private static readonly ConditionalWeakTable<AvaloniaObject, RefreshCallback> Presentations = new();
     // One callback holder per owner. Observe swaps Refresh in place and registers the owner with the ShortcutService once per
@@ -108,17 +100,17 @@ public static class CommandBindings
     /// <summary>Number of presentations currently registered for a shortcut-snapshot refresh (tests: it must not grow on re-apply).</summary>
     internal static int ObserverCount => ShortcutService.ObserverCount;
 
-    private sealed record ButtonContent(string Id, int Size, bool WithLabel, Control Root, TextBlock? Label);
+    private sealed record ButtonContent(string Id, int Size, bool WithLabel, bool WrapLabel, bool OpensMenu, Control Root, TextBlock? Label);
 
     public static MenuItem CreateMenuItem(string id, Action execute, Func<bool>? canExecute = null,
         Func<string?>? unavailableReason = null, Func<string>? label = null, bool showShortcut = true) =>
         CreateMenuItem(id, execute, canExecute, unavailableReason, label, showShortcut, null);
 
     internal static MenuItem CreateMenuItem(string id, Action execute, Func<bool>? canExecute,
-        Func<string?>? unavailableReason, Func<string>? label, bool showShortcut, string? keyContext)
+        Func<string?>? unavailableReason, Func<string>? label, bool showShortcut, string? keyContext, Func<string>? state = null)
     {
         var item = new MenuItem { Command = new DelegateCommand(execute, canExecute) };
-        Apply(item, id, unavailableReason, label, showShortcut, keyContext);
+        Apply(item, id, unavailableReason, label, showShortcut, keyContext, state);
         item.IsEnabled = canExecute?.Invoke() ?? true;
         return item;
     }
@@ -156,12 +148,12 @@ public static class CommandBindings
         Observe(item, () => Apply(item, id, unavailableReason, label, showShortcut, keyContext, state));
         var definition = CommandCatalog.Get(id);
         string visibleLabel = label?.Invoke() ?? CommandCatalog.Label(id);
-        item.Header = visibleLabel;
+        item.Header = LiteralMenuHeader(visibleLabel);
         item.Icon = Icon(id, state: state?.Invoke());
         EffectiveShortcutBindings bindings = ShortcutService.Current;
-        item.InputGesture = showShortcut
-            ? bindings.For(definition.Id).FirstOrDefault(gesture => keyContext == null || ShortcutHelp.ActsHere(id, gesture, keyContext, bindings))?.Resolve(bindings.Platform)
-            : null;
+        SetMenuGesture(item, showShortcut
+            ? bindings.For(definition.Id).FirstOrDefault(gesture => keyContext == null || ShortcutHelp.ActsHere(id, gesture, keyContext, bindings))
+            : null, bindings.Platform);
         string? reason = unavailableReason?.Invoke();
         var tip = showShortcut ? Tooltip(id, reason, visibleLabel, keyContext)
             : string.IsNullOrWhiteSpace(reason) ? visibleLabel : visibleLabel + " · " + reason;
@@ -172,54 +164,61 @@ public static class CommandBindings
         AutomationProperties.SetHelpText(item, tip);
     }
 
+    internal static string LiteralMenuHeader(string text) => text.Replace("_", "__", StringComparison.Ordinal);
+
     /// <summary>A native menu entry. <paramref name="label"/> and <paramref name="shortcut"/> let the menu bar show its own
     /// title and only the chords it may advertise; both are read again whenever the bindings or the language change.
     /// Set <paramref name="applyIcon"/> to false when the caller owns its icon (such as the tray's platform-specific tones).
     /// Otherwise Icon borrows an immutable application-owned bitmap; callers must not dispose it.</summary>
     public static void Apply(NativeMenuItem item, string id, Func<string>? label = null, Func<string?>? shortcut = null, bool applyIcon = true)
     {
-        Observe(item, () => Apply(item, id, label, shortcut, applyIcon));
         var definition = CommandCatalog.Get(id);
+        Observe(item, () => Apply(item, id, label, shortcut, applyIcon));
         string? display = shortcut != null ? shortcut() : CommandCatalog.ShortcutDisplay(id);
         item.Header = (label?.Invoke() ?? CommandCatalog.Label(id)) + (string.IsNullOrEmpty(display) ? "" : "  " + display);
         // Clipboard import is a Downloads shortcut. The native tray action remains
         // explicit and must not register an application-wide paste accelerator.
         item.Gesture = null; // Routed context checks own execution; native accelerators cannot enforce them.
-        if (applyIcon)
-        {
-            Bitmap icon = NativeIcon(id);
-            if (!ReferenceEquals(item.Icon, icon)) item.Icon = icon;
-        }
+        if (applyIcon) IconRuntime.FollowNative(item, definition.Icon, IsDarkNativeMenu, commandIcon: true);
+        else IconRuntime.StopFollowingCommandIcon(item);
+    }
+
+    /// <summary>Applies a shared catalog native menu icon (re-applied on theme/binding refreshes) without replacing the caller's label.</summary>
+    internal static void ApplyNativeIcon(NativeMenuItem item, string id)
+    {
+        string role = CommandCatalog.Get(id).Icon;
+        Observe(item, () => ApplyNativeIcon(item, id));
+        IconRuntime.FollowNative(item, role, IsDarkNativeMenu, commandIcon: true);
     }
 
     public static void Apply(Button button, string id, Func<string?>? unavailableReason = null,
-        bool iconOnly = false, int iconSize = 16, bool iconWithLabel = false)
+        bool iconOnly = false, int iconSize = 16, bool iconWithLabel = false, string? keyContext = null, bool opensMenu = false)
     {
         Track(button, id);
-        Observe(button, () => Apply(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel));
-        PresentButton(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel);
+        Observe(button, () => Apply(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel, keyContext, opensMenu));
+        PresentButton(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel, keyContext, opensMenu);
     }
 
     // The owning view routes this key from its working control. A visible sibling's button must never claim it.
-    internal static void ApplyLocallyRoutedButton(Button button, string id)
+    internal static void ApplyLocallyRoutedButton(Button button, string id, bool opensMenu = false)
     {
-        Observe(button, () => ApplyLocallyRoutedButton(button, id));
-        PresentButton(button, id, null, iconOnly: false, iconSize: 16, iconWithLabel: true);
+        Observe(button, () => ApplyLocallyRoutedButton(button, id, opensMenu));
+        PresentButton(button, id, null, iconOnly: false, iconSize: 16, iconWithLabel: true, opensMenu: opensMenu);
     }
 
     private static void PresentButton(Button button, string id, Func<string?>? unavailableReason,
-        bool iconOnly, int iconSize, bool iconWithLabel)
+        bool iconOnly, int iconSize, bool iconWithLabel, string? keyContext = null, bool opensMenu = false)
     {
         string label = CommandCatalog.Label(id);
         button.Classes.Set("command-icon", iconOnly || iconWithLabel);
         if (iconOnly || iconWithLabel)
-            ApplyButtonContent(button, id, iconSize, iconWithLabel ? CompactLabel(id) : null);
+            ApplyButtonContent(button, id, iconSize, iconWithLabel ? CompactLabel(id) : null, opensMenu: opensMenu);
         else
         {
             ButtonContents.Remove(button);
             button.Content = label;
         }
-        string tip = Tooltip(id, unavailableReason?.Invoke());
+        string tip = Tooltip(id, unavailableReason?.Invoke(), keyContext: keyContext);
         ToolTip.SetTip(button, tip);
         AutomationProperties.SetName(button, label);
         AutomationProperties.SetHelpText(button, tip);
@@ -230,59 +229,63 @@ public static class CommandBindings
         ApplyLabeled(button, id, visibleLabel, null, iconSize);
 
     internal static void ApplyLabeled(Button button, string id, string visibleLabel, Func<string, string>? describe,
-        int iconSize = 16, string? keyContext = null)
+        int iconSize = 16, string? keyContext = null, bool wrapLabel = false, bool opensMenu = false)
     {
         Track(button, id);
-        Observe(button, () => ApplyLabeled(button, id, visibleLabel, describe, iconSize, keyContext));
-        button.Classes.Set("command-icon", true);
-        ApplyButtonContent(button, id, iconSize, visibleLabel);
+        Observe(button, () => ApplyLabeled(button, id, visibleLabel, describe, iconSize, keyContext, wrapLabel, opensMenu));
         string tip = CommandCatalog.ShortcutTooltipDisplay(id, keyContext) is string shortcut
             ? visibleLabel + " · " + shortcut : visibleLabel;
-        tip = describe?.Invoke(tip) ?? tip;
+        PresentLabeledButton(button, id, visibleLabel, describe?.Invoke(tip) ?? tip, iconSize, wrapLabel, opensMenu);
+    }
+
+    internal static void ApplyClickOnlyLabel(Button button, string id, string label) =>
+        PresentLabeledButton(button, id, label, label, 16, wrapLabel: false, opensMenu: false);
+
+    private static void PresentLabeledButton(Button button, string id, string label, string tip, int iconSize, bool wrapLabel, bool opensMenu)
+    {
+        button.Classes.Set("command-icon", true);
+        ApplyButtonContent(button, id, iconSize, label, wrapLabel, opensMenu);
         ToolTip.SetTip(button, tip);
-        AutomationProperties.SetName(button, visibleLabel);
+        AutomationProperties.SetName(button, label);
         AutomationProperties.SetHelpText(button, tip);
     }
 
-    private static void ApplyButtonContent(Button button, string id, int iconSize, string? label)
+    private static void ApplyButtonContent(Button button, string id, int iconSize, string? label, bool wrapLabel = false, bool opensMenu = false)
     {
         bool withLabel = label != null;
         if (ButtonContents.TryGetValue(button, out ButtonContent? current)
-            && current.Id == id && current.Size == iconSize && current.WithLabel == withLabel
+            && current.Id == id && current.Size == iconSize && current.WithLabel == withLabel && current.WrapLabel == wrapLabel
+            && current.OpensMenu == opensMenu
             && ReferenceEquals(button.Content, current.Root))
         {
             if (current.Label != null) current.Label.Text = label;
             return;
         }
 
-        TextBlock? text = withLabel
-            ? new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } : null;
-        Control content = ButtonIcon(id, iconSize, text);
-        if (text != null)
-        {
-            StackPanel panel = new()
-            {
-                Orientation = Orientation.Horizontal,
-                Classes = { "command-icon-label" },
-                VerticalAlignment = VerticalAlignment.Center,
-                Children = { content, text }
-            };
-            panel.SetValue(StackPanel.SpacingProperty, 4, Avalonia.Data.BindingPriority.Style);
-            content = panel;
-        }
+        TextBlock? text = withLabel ? new TextBlock { Text = label } : null;
+        Control icon = ButtonIcon(id, iconSize, text);
+        Control content = text is { } labelText
+            ? new IconLabel(icon, labelText, wrap: wrapLabel, trailingIcon: opensMenu ? WorkspaceIcons.CreateMenuChevron(labelText) : null)
+            : opensMenu ? WorkspaceIcons.WithFlyoutChevron(icon, compact: true) : icon;
         button.Content = content;
         ButtonContents.Remove(button);
-        ButtonContents.Add(button, new ButtonContent(id, iconSize, withLabel, content, text));
+        ButtonContents.Add(button, new ButtonContent(id, iconSize, withLabel, wrapLabel, opensMenu, content, text));
     }
 
     private static string CompactLabel(string id)
     {
         return id switch
         {
+            "input.focus-download-search" => MeowChan.Desktop.Localization.Texts.T("downloads.search"),
+            "archive.post-link" => MeowChan.Desktop.Localization.Texts.T("archive.header.postLink"),
+            "archive.refresh" => MeowChan.Desktop.Localization.Texts.T("archive.refresh"),
+            "archive.back-to-list" => MeowChan.Desktop.Localization.Texts.T("gallery.list"),
             "reader.close" => MeowChan.Desktop.Localization.Texts.T("command.reader.close.compact"),
             "reader.expand" => MeowChan.Desktop.Localization.Texts.T("command.reader.expand.compact"),
             "gallery.open" => MeowChan.Desktop.Localization.Texts.T("command.gallery.open.compact"),
             "window.fullscreen" => MeowChan.Desktop.Localization.Texts.T("command.window.fullscreen.compact"),
+            "reader.history-back" => MeowChan.Desktop.Localization.Texts.T("command.reader.history-back.compact"),
+            "reader.history-forward" => MeowChan.Desktop.Localization.Texts.T("command.reader.history-forward.compact"),
             _ => CommandCatalog.Label(id)
         };
     }
@@ -322,6 +325,15 @@ public static class CommandBindings
             notes.Add(Localization.Texts.T("command." + id + ".tip"));
         else if (!CommandCatalog.HasGenericScope(id) && CommandCatalog.ScopeHint(id) is string scope)
             notes.Add(scope);
+        string? pageDescription = id switch
+        {
+            "navigation.archive" => "archive.description",
+            "navigation.media" => "nav.media.hint",
+            "navigation.sources" => "nav.sources.hint",
+            "navigation.status" => "nav.status.hint",
+            _ => null
+        };
+        if (pageDescription != null) notes.Add(Localization.Texts.T(pageDescription));
         if (CommandCatalog.DialogHint(id) is string dialog) notes.Add(dialog);
         if (!string.IsNullOrWhiteSpace(unavailableReason)) notes.Add(unavailableReason);
         return notes.Count == 0 ? headline : headline + "\n" + string.Join(" · ", notes);
@@ -352,51 +364,43 @@ public static class CommandBindings
     /// </summary>
     internal static Control IconFromKey(string icon, int size = 16, bool deferMask = false)
     {
+        if (WorkspaceIcons.IsChevron(icon))
+        {
+            var chevron = WorkspaceIcons.CreateChevron(icon, compact: size <= WorkspaceMetrics.ChevronCompact);
+            MenuIcons.Record(chevron, icon);
+            return chevron;
+        }
+
+        if (icon == "lock")
+        {
+            IconGlyph glyph = WorkspaceIcons.Create(icon);
+            MenuIcons.Record(glyph, icon);
+            return glyph;
+        }
+
         var mask = new ImageBrush { Stretch = Stretch.Uniform };
         var visual = new Border
         {
             Width = size,
             Height = size,
-            OpacityMask = mask
+            OpacityMask = mask,
+            IsHitTestVisible = false
         };
+        AutomationProperties.SetAccessibilityView(visual, AccessibilityView.Raw);
         visual.Bind(Border.BackgroundProperty, visual.GetObservable(TextElement.ForegroundProperty));
-        if (deferMask)
+        void Refresh()
         {
-            // Menu items can reserve the icon column before the rendering platform is available.
-            visual.AttachedToVisualTree += LoadMask;
-
-            void LoadMask(object? sender, VisualTreeAttachmentEventArgs e)
-            {
-                mask.Source = IconMask(icon);
-                visual.AttachedToVisualTree -= LoadMask;
-            }
+            if (!deferMask || visual.IsAttachedToVisualTree() || mask.Source != null)
+                mask.Source = IconRuntime.Mask(icon);
         }
-        else mask.Source = IconMask(icon);
+        IconRuntime.Follow(visual, Refresh);
+        if (deferMask) visual.AttachedToVisualTree += (_, _) => Refresh();
+        else Refresh();
         MenuIcons.Record(visual, icon);
         return visual;
     }
 
-    internal static Bitmap IconMask(string icon)
-    {
-        lock (IconMasks)
-        {
-            if (IconMasks.TryGetValue(icon, out Bitmap? bitmap)) return bitmap;
-            try
-            {
-                using Stream stream = AssetLoader.Open(new Uri(IconUri(icon)));
-                bitmap = new Bitmap(stream);
-            }
-            catch (IOException error)
-            {
-                // A name without a mask file is a bug of the caller (the icon-catalog guard test fails for it), but it must not take a page
-                // down: the icon stays empty (a fully transparent mask) and the missing name is logged once.
-                Serilog.Log.Warning(error, "The icon mask {Icon} does not exist in the catalog; an empty icon is shown instead.", icon);
-                bitmap = new WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-            }
-            IconMasks.Add(icon, bitmap);
-            return bitmap;
-        }
-    }
+    internal static Bitmap IconMask(string icon) => IconRuntime.Mask(icon);
 
     /// <summary>
     /// Shows the catalog icon <paramref name="icon"/> before the text of a button whose content is a string, without replacing that
@@ -404,42 +408,34 @@ public static class CommandBindings
     /// action of a toolbar carries an icon (the Reader toolbar rule) whatever sets its label. A button that holds a control as
     /// content (a button of <see cref="ApplyLabeled"/>) is not templated.
     /// </summary>
-    internal static void ShowIconBeforeText(Button button, string icon, int size = 16, bool closeWhenChecked = false, IObservable<bool>? showLabel = null)
+    internal static void ShowIconBeforeText(ContentControl control, string icon, int size = 16, bool closeWhenChecked = false,
+        IObservable<bool>? showLabel = null, bool wrapLabel = false, bool opensMenu = false, Func<string>? compactLabel = null)
     {
-        MeowChan.Desktop.Controls.IconButtons.Record(button, icon);
-        button.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
+        if (control is Button button) MeowChan.Desktop.Controls.IconButtons.Record(button, icon);
+        control.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
         {
-            TextBlock text = new() { Text = content?.ToString(), VerticalAlignment = VerticalAlignment.Center };
+            TextBlock text = new() { Text = compactLabel?.Invoke() ?? content?.ToString() };
             if (showLabel != null) text.Bind(Visual.IsVisibleProperty, showLabel);
-            StackPanel panel = new()
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 4,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children = { ButtonIcon(icon, size, text, byKey: true), text }
-            };
-            // F17: a toggle tool shows a small x inside its own button while it is on (the bar it opened closes with it).
+            Control visual = ButtonIcon(icon, size, text, byKey: true);
+            IconGlyph? trailing = opensMenu ? WorkspaceIcons.CreateMenuChevron(text) : null;
+            // The close glyph is a second slot while the toggle's tool is open.
             if (closeWhenChecked)
             {
-                Avalonia.Controls.Shapes.Path close = MeowChan.Desktop.Controls.WorkspaceIcons.Create(MeowChan.Desktop.Controls.WorkspaceIcons.CloseSmall);
-                close.Margin = new Thickness(4, 0, 0, 0);
-                close.VerticalAlignment = VerticalAlignment.Center;
+                IconGlyph close = WorkspaceIcons.Create(WorkspaceIcons.CloseSmall);
                 close.Name = "ToolActiveClose";
-                // Follows the owner's IsChecked through the captured button (no ancestor lookup, which is not resolvable while the template
-                // content is still detached); the subscription ends with the content (a new label builds a new content).
-                Avalonia.Controls.Primitives.ToggleButton owner = (Avalonia.Controls.Primitives.ToggleButton)button;
+                Avalonia.Controls.Primitives.ToggleButton owner = (Avalonia.Controls.Primitives.ToggleButton)control;
                 close.IsVisible = owner.IsChecked == true;
-                WeakReference<Avalonia.Controls.Shapes.Path> weak = new(close);
+                WeakReference<IconGlyph> weak = new(close);
                 void Follow(object? sender, AvaloniaPropertyChangedEventArgs e)
                 {
                     if (e.Property != Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty) return;
-                    if (weak.TryGetTarget(out Avalonia.Controls.Shapes.Path? target)) target.IsVisible = owner.IsChecked == true;
-                    else owner.PropertyChanged -= Follow; // a rebuilt content replaced this one
+                    if (weak.TryGetTarget(out IconGlyph? target)) target.IsVisible = owner.IsChecked == true;
+                    else owner.PropertyChanged -= Follow;
                 }
                 owner.PropertyChanged += Follow;
-                panel.Children.Add(close);
+                trailing = close;
             }
-            return panel;
+            return new IconLabel(visual, text, wrap: wrapLabel, trailingIcon: trailing);
         });
     }
 
@@ -447,17 +443,17 @@ public static class CommandBindings
     /// <see cref="ShowIconBeforeText"/> once: for a button whose string label is set again with every language refresh, so the template
     /// is not rebuilt each time and a template that is already there (an icon chosen earlier) stays.
     /// </summary>
-    internal static void EnsureIconBeforeText(Button button, string icon, int size = 16)
+    internal static void EnsureIconBeforeText(ContentControl control, string icon, int size = 16, bool wrapLabel = false, bool opensMenu = false)
     {
-        if (button.ContentTemplate == null) ShowIconBeforeText(button, icon, size);
+        if (control.ContentTemplate == null) ShowIconBeforeText(control, icon, size, wrapLabel: wrapLabel, opensMenu: opensMenu);
     }
 
     internal static Control ButtonIcon(string id, int size, TextBlock? label = null, bool byKey = false)
     {
-        Border icon = (Border)(byKey ? IconFromKey(id, size) : Icon(id, size));
+        Control icon = byKey ? IconFromKey(id, size) : Icon(id, size);
         // Follow the rendered label, including Semi's TextBlock-specific disabled
         // opacity. Icon-only content inherits the presenter's state foreground.
-        if (label != null) FollowLabel(icon, label);
+        if (label != null && icon is not IconGlyph) FollowLabel(icon, label);
         return icon;
     }
 
@@ -468,40 +464,37 @@ public static class CommandBindings
     internal static Control TintedIcon(string icon, int size, string token)
     {
         Control visual = IconFromKey(icon, size);
-        visual[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(token);
+        var property = visual is IconGlyph ? IconGlyph.ForegroundProperty : Border.BackgroundProperty;
+        visual[!property] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(token);
         return visual;
     }
 
     /// <summary>Draws <paramref name="icon"/> in the colour of the text it stands beside, when that text has a colour of its own (muted, a state style).</summary>
     internal static Control FollowLabel(Control icon, TextBlock label)
     {
-        icon.Bind(Border.BackgroundProperty, label.GetObservable(TextBlock.ForegroundProperty));
+        var property = icon is IconGlyph ? IconGlyph.ForegroundProperty : Border.BackgroundProperty;
+        icon.Bind(property, label.GetObservable(TextBlock.ForegroundProperty));
         return icon;
     }
 
-    public static string IconUri(string icon) => "avares://MeowChan/Assets/icons/feather/masks/" + icon + ".png";
+    public static string IconUri(string icon) => IconCatalog.FeatherUri(icon);
 
-    private static Bitmap NativeIcon(string id)
+    internal static bool UseDarkNativeIcons(bool isMacOS, PlatformThemeVariant? platformTheme, Avalonia.Styling.ThemeVariant? appTheme) =>
+        isMacOS && platformTheme is { } system
+            ? system == PlatformThemeVariant.Dark
+            : MeowChan.Desktop.Theming.ThemePreference.IsDark(appTheme);
+
+    internal static void RefreshNativeIcon(NativeMenuItem item, string id)
     {
-        string maskName = CommandCatalog.Get(id).Icon;
-        bool dark = Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
-        lock (NativeIcons)
-        {
-            if (NativeIcons.TryGetValue((maskName, dark), out Bitmap? cached)) return cached;
-            using Stream source = AssetLoader.Open(new Uri(IconUri(maskName)));
-            using SKBitmap mask = SKBitmap.Decode(source);
-            byte tone = dark ? (byte)240 : (byte)30;
-            for (int y = 0; y < mask.Height; y++)
-                for (int x = 0; x < mask.Width; x++)
-                    mask.SetPixel(x, y, new SKColor(tone, tone, tone, mask.GetPixel(x, y).Alpha));
-            using SKImage image = SKImage.FromBitmap(mask);
-            using SKData png = image.Encode(SKEncodedImageFormat.Png, 100);
-            using Stream output = png.AsStream();
-            Bitmap icon = new(output);
-            NativeIcons.Add((maskName, dark), icon);
-            return icon;
-        }
+        Bitmap icon = NativeIcon(id);
+        if (!ReferenceEquals(item.Icon, icon)) item.Icon = icon;
     }
+
+    private static Bitmap NativeIcon(string id) => IconRuntime.Native(CommandCatalog.Get(id).Icon, IsDarkNativeMenu());
+
+    private static bool IsDarkNativeMenu() => UseDarkNativeIcons(OperatingSystem.IsMacOS(),
+        Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant,
+        Application.Current?.ActualThemeVariant);
 
     internal static void BindExisting(Control control, string id, bool preserveHelp = false)
     {
@@ -554,13 +547,19 @@ public static class CommandBindings
         return host.GetVisualDescendants().OfType<Control>().Any(c => c.IsVisible && c is Button or MenuItem or ComboBox or TabItem or Expander
             && Actions.TryGetValue(c, out var a) && !CommandRouter.HasExplicitRegistration(a.Id, context) && Matches(e, a.Id));
     }
-    internal static bool RouteMenuAction(ContextMenu menu, KeyEventArgs e)
+    internal static bool RouteMenuAction(ContextMenu menu, KeyEventArgs e, Action<string>? unavailable = null)
     {
         if (e.Handled || ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key)) return false;
-        var matches = menu.Items.OfType<MenuItem>().Where(item => Actions.TryGetValue(item, out var a) && Matches(e, a.Id)).ToArray();
+        MenuItem[] matches = MediaMenuBuilder.MenuItems(menu, parent => parent.IsVisible && parent.IsEnabled)
+            .Where(item => item.IsVisible && item.ItemCount == 0 && item.InputGesture != null
+                && Actions.TryGetValue(item, out var action) && Matches(e, action.Id)).ToArray();
         if (matches.Length == 0) return false;
         e.Handled = true;
-        if (matches.Length == 1 && matches[0].IsEnabled) InvokeExistingControl(matches[0]);
+        if (matches is [var item])
+        {
+            if (item.IsEnabled && (item.Command?.CanExecute(item.CommandParameter) ?? true)) InvokeExistingControl(item);
+            else unavailable?.Invoke(AutomationProperties.GetHelpText(item) ?? MediaMenuReasons.Unavailable);
+        }
         return true;
     }
     /// <summary>The catalog command a control presents (Apply/ApplyLabeled/BindExisting), if any.</summary>
@@ -596,6 +595,14 @@ public static class CommandBindings
     }
 
     /// <summary>Resolves the same platform gesture used by menu and help presentations.</summary>
+    internal static void SetMenuGesture(MenuItem item, ShortcutGesture? gesture, ShortcutPlatform platform)
+    {
+        item.InputGesture = gesture?.Resolve(platform);
+        string? text = gesture?.Display(platform);
+        MenuShortcutText.SetText(item, text);
+        AutomationProperties.SetAcceleratorKey(item, text ?? string.Empty);
+    }
+
     public static bool Matches(KeyEventArgs e, string id)
     {
         if (ShortcutService.IsCapturing) return false;
@@ -652,6 +659,7 @@ public static class CommandBindings
         bool functionKey = e.Key >= Key.F1 && e.Key <= Key.F24;
         bool primaryModifier = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         if (IsShellNavigationCommand(id) && IsTextSafeChord(e)) return true;
+        if (id is "window.close" or "window.minimize" && e.KeyModifiers.HasFlag(KeyModifiers.Meta)) return true;
         // macOS full screen (⌃⌘F) and help (⌘?) have no F-key: two or more modifiers, one of them Ctrl/⌘, cannot be typed text.
         bool chorded = primaryModifier && System.Numerics.BitOperations.PopCount(
             (uint)(e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Alt | KeyModifiers.Shift))) >= 2;

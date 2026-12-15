@@ -1,10 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Platform;
 using Avalonia.LogicalTree;
+using Avalonia.Platform;
 using Avalonia.Media;
-using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
@@ -42,6 +42,11 @@ public sealed class GalleryInfoStatusLayoutTests
                 Assert.Equal(GalleryViewer.StatusMaxLines, text.MaxLines);
                 Assert.Equal(2, text.MaxLines);
                 Assert.Equal(TextTrimming.CharacterEllipsis, text.TextTrimming);
+                if (text.Name == "GalleryOverlayFallbackNotice")
+                    Assert.Equal(GalleryPlaybackCatalog.Get("viewer.playback.overlayUnavailable"), ToolTip.GetTip(text));
+                else
+                    Assert.Null(ToolTip.GetTip(text));
+                text.Text = string.Empty;
                 Assert.Null(ToolTip.GetTip(text));
                 text.Text = reason;
                 Assert.Equal(reason, ToolTip.GetTip(text));

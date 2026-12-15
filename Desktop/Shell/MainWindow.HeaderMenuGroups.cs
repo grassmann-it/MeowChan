@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 
 namespace MeowChan;
 
@@ -20,12 +21,14 @@ public partial class MainWindow
     {
         if (_headerMenuArranged) return;
         _headerMenuArranged = true;
+        CommandBindings.BindExisting(WorkspaceMenuItem, "navigation.app-menu");
         Dictionary<string, Control?> known = new()
         {
             ["resume"] = _resumeReadingMenu, ["history"] = _readingHistoryMenu, ["postBookmarks"] = _postBookmarksMenu,
-            ["readerGroups"] = ReaderGroupsMenuItem, ["import"] = ManualImportMenuItem, ["booru"] = _booruMenu, ["profile"] = _profileMenu,
+            ["readerGroups"] = ReaderGroupsMenuItem, ["import"] = ManualImportMenuItem, ["booru"] = _booruMenu, ["trash"] = CreateTrashMenuItem(), ["profile"] = _profileMenu,
             ["pause"] = PauseMenuItem, ["theme"] = _themeMenu, ["fullscreen"] = _fullscreenMenu, ["view"] = _workViewGroupMenu,
-            ["settings"] = SettingsMenuItem, ["shortcuts"] = ShortcutHelpMenuItem, ["updates"] = _checkUpdatesMenu, ["about"] = AboutMenuItem,
+            ["settings"] = SettingsMenuItem, ["palette"] = CreateCommandPaletteMenu(), ["shortcuts"] = ShortcutHelpMenuItem, ["guide"] = UserGuideMenuItem,
+            ["updates"] = _checkUpdatesMenu, ["about"] = AboutMenuItem,
             ["exit"] = ExitMenuItem
         };
         // Whatever else is in the menu (an entry a later change adds) is kept, behind the collection's own entries.
@@ -45,6 +48,8 @@ public partial class MainWindow
                     WorkspaceMenuItem.Items.Add(HeaderMenuLabel(entry.Group, entry.Key));
                     break;
                 default:
+                    if (present[entry.Key] is MenuItem action)
+                        action.MinHeight = WorkspaceMetrics.InputHeight;
                     WorkspaceMenuItem.Items.Add(present[entry.Key]);
                     break;
             }

@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia.Controls;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
@@ -14,6 +16,7 @@ namespace MeowChan.DesktopTests;
 /// the page area; the pages are read from their markup and code here, measured on the real window by the smoke footer-navigation
 /// (PageTitleOffsetChecks).
 /// </summary>
+[Collection("Avalonia global state")]
 public sealed class ShellMenuAndTitleOffsetTests
 {
     private static readonly XNamespace A = "https://github.com/avaloniaui";
@@ -97,6 +100,25 @@ public sealed class ShellMenuAndTitleOffsetTests
             File.ReadAllText(Root("Desktop/Commands/CommandCatalog.cs")));
     }
 
+    [Theory]
+    [InlineData("navigation.continue-reading", "book-open")]
+    [InlineData("post-bookmarks.open-manager", "bookmark")]
+    [InlineData("help.user-guide", "help-circle")]
+    [InlineData("viewer.shortcut-help", "keyboard")]
+    public void HeaderMenuActionsUseDistinctVisibleIcons(string command, string icon) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Assert.Equal(icon, MenuIcons.KeyOf(CommandBindings.Icon(command)));
+            Assert.Equal(48, CommandBindings.IconMask(icon).PixelSize.Width);
+            if (command == "viewer.shortcut-help")
+            {
+                XElement item = Assert.Single(XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"))
+                    .Descendants(A + "MenuItem"), element => (string?)element.Attribute(X + "Name") == "ShortcutHelpMenuItem");
+                Assert.Contains("menu-choice-icon", (string?)item.Attribute("Classes"));
+            }
+        });
+
     // ---- LY-03: one title offset ----
 
     [Fact]
@@ -112,24 +134,27 @@ public sealed class ShellMenuAndTitleOffsetTests
     {
         // Archive, Plugins/Sources and Rules put their head in a grid with the page margin; Rules used to add 12 on top (title at 77 instead of 64).
         foreach (string file in new[] { "Desktop/Views/Archive/ArchivePage.axaml", "Desktop/Views/Plugins/PluginsPage.axaml", "Desktop/Views/Rules/RulesPage.axaml" })
-            Assert.Contains("Margin=\"{StaticResource Workspace.Inset.Page}\"", File.ReadAllText(Root(file)));
+            Assert.Contains("Margin=\"{DynamicResource Workspace.Inset.Page}\"", File.ReadAllText(Root(file)));
         XElement rules = Assert.Single(XDocument.Load(Root("Desktop/Views/Rules/RulesPage.axaml")).Descendants(), e => (string?)e.Attribute(X + "Name") == "RulesHeader");
-        Assert.Equal(0d, Top((string)rules.Attribute("Margin")!));
+        Assert.Equal(0d, Top((string?)rules.Attribute("Margin") ?? "0"));
     }
 
     [Theory]
-    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader")]
-    [InlineData("Desktop/Views/Settings/SettingsEditor.axaml", "SettingsHeader")]
-    public void ThePagesThatSetTheirOwnHeadMarginStartTheTitleAtTheOneOffset(string file, string name)
+    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader", "Workspace.Inset.PageHeader", PageHeader.PageTopOffset)]
+    [InlineData("Desktop/Views/Settings/SettingsEditor.axaml", "SettingsHeader", "Workspace.Inset.SettingsHeading", WorkspaceMetrics.Space16)]
+    public void ThePagesThatSetTheirOwnHeadMarginUseTheDesignToken(string file, string name, string token, double expectedTop)
     {
         XElement head = Assert.Single(XDocument.Load(Root(file)).Descendants(), e => (string?)e.Attribute(X + "Name") == name);
-        Assert.Equal(PageHeader.PageTopOffset, Top((string)head.Attribute("Margin")!));
+        Assert.Equal("{DynamicResource " + token + "}", (string?)head.Attribute("Margin"));
+        XElement resources = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Element(A + "Styles.Resources")!;
+        string inset = (string)Assert.Single(resources.Descendants(A + "Thickness").Where(e => (string?)e.Attribute(X + "Key") == token));
+        Assert.Equal(expectedTop, Top(inset));
     }
 
     [Fact]
-    public void TheTaggingPageHeadStartsAtTheOneOffsetFromTheConstant()
+    public void TheTaggingPageHeadFollowsTheSharedInset()
     {
         string code = File.ReadAllText(Root("Desktop/Views/Tagging/TaggingPage.cs"));
-        Assert.Contains("Margin = new Thickness(12, PageHeader.PageTopOffset, 12, 8)", code);
+        Assert.Contains("[!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPageHeading)", code);
     }
 }

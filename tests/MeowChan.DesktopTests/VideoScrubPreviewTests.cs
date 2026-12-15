@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan.Desktop;
+using MeowChan.Gallery;
 using MeowChan.Storage;
 using SkiaSharp;
 
@@ -107,6 +108,54 @@ public sealed class VideoScrubPreviewTests
         Assert.Equal(TimeSpan.FromSeconds(95), decoder.Calls.Last().Start);
         Assert.Equal(new[] { VideoScrubFrameKey.For(asset, 10).FileName, VideoScrubFrameKey.For(asset, 19).FileName }.Order(),
             Directory.GetFiles(cache.Directory).Select(Path.GetFileName).Order());
+    }
+
+    [Fact]
+    public async Task ReaderKeyframesShareTheBudgetAndAreDecodedOnceAcrossHoverVisits()
+    {
+        using TempDirectory temp = new();
+        var (manifest, asset) = await ManifestAsync(temp.Path, "clip.webm", new byte[] { 1, 2, 3, 4 });
+        GalleryEntry entry = new(new(new("offline", "reader", "1"), temp.Path, asset.AssetId),
+            manifest, asset, null, null, false, false);
+        FakeDecoder decoder = new();
+        using SemaphoreSlim gate = new(1, 1);
+        VideoScrubPreviewCache cache = new(Path.Combine(temp.Path, "scrub"), new VideoScrubPreviewOptions(8), decoder, gate);
+        long[] positions = ReaderHoverVideoOptions.Default.FramePositions(10_003).ToArray();
+
+        Assert.Equal(10, positions.Length);
+        Assert.Empty(decoder.Calls);
+        foreach (long position in positions)
+        {
+            byte[]? png = await ReaderHoverVideoFrames.ReadFramePngAsync(cache, entry, position, context: null, CancellationToken.None);
+            Assert.NotNull(png);
+        }
+        foreach (long position in positions)
+        {
+            byte[]? png = await ReaderHoverVideoFrames.ReadFramePngAsync(cache, entry, position, context: null, CancellationToken.None);
+            Assert.NotNull(png);
+        }
+
+        Assert.Equal(positions.Select(ms => TimeSpan.FromMilliseconds(ms)), decoder.Calls.Select(call => call.Start));
+        Assert.True(decoder.AllStreamsDisposed);
+        Assert.NotEqual(VideoScrubFrameKey.For(asset, 0), VideoScrubFrameKey.ForKeyframe(asset, 0));
+        FileInfo[] stored = new DirectoryInfo(cache.Directory).GetFiles("*.png");
+        Assert.Equal(positions.Length, stored.Length);
+        Assert.InRange(stored.Sum(file => file.Length), 1, cache.Options.CacheLimitBytes);
+    }
+
+    [Fact]
+    public async Task ScrubSessionPassesVerifiedAssetPathAsSourceNameToDecoder()
+    {
+        using TempDirectory temp = new();
+        var (manifest, asset) = await ManifestAsync(temp.Path, "clip.webm", new byte[] { 1, 2, 3, 4 });
+        RecordingSourceNameDecoder decoder = new();
+        using SemaphoreSlim gate = new(1, 1);
+        VideoScrubPreviewCache cache = new(Path.Combine(temp.Path, "scrub"), VideoScrubPreviewOptions.Default, decoder, gate);
+        await using VideoScrubPreviewSession session = cache.OpenSession(manifest, asset)!;
+
+        VideoScrubFrame frame = Assert.IsType<VideoScrubFrame>(await session.GetSlotAsync(4, Duration, CancellationToken.None));
+        Assert.Equal(4, frame.Slot);
+        Assert.Equal(asset.Path, Assert.Single(decoder.SourceNames));
     }
 
     [Fact]
@@ -839,6 +888,24 @@ public sealed class VideoScrubPreviewTests
         {
             Streams.Enqueue(verifiedVideo);
             throw new InvalidOperationException("synthetic synchronous decoder failure");
+        }
+    }
+
+    private sealed class RecordingSourceNameDecoder : IVideoScrubFrameDecoder
+    {
+        internal ConcurrentQueue<string?> SourceNames { get; } = new();
+
+        public Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token) =>
+            DecodeAsync(verifiedVideo, start, maximumWidth, maximumHeight, token, context: null, sourceName: null);
+
+        public async Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token,
+            VideoDecodeContext? context, string? sourceName)
+        {
+            await using (verifiedVideo)
+            {
+                SourceNames.Enqueue(sourceName);
+                return Png(120, 60);
+            }
         }
     }
 

@@ -5,7 +5,7 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
-using AvaloniaPath = Avalonia.Controls.Shapes.Path;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
@@ -36,13 +36,13 @@ public sealed class GalleryEdgeHandleFocusTests
             handle.Resources[key] = new SolidColorBrush(TokenColor(key));
     }
 
-    private static (Button Handle, Border Face, AvaloniaPath Chevron) Build(bool post)
+    private static (Button Handle, Border Face, IconGlyph Chevron) Build(bool post)
     {
         Button handle = GalleryViewer.CreateEdgeIndicator(post);
         SupplyTokens(handle);
         handle.ApplyTemplate();
-        Border face = Assert.Single(handle.GetVisualDescendants().OfType<Border>(), border => border.Child is AvaloniaPath);
-        return (handle, face, Assert.Single(handle.GetVisualDescendants().OfType<AvaloniaPath>()));
+        Border face = Assert.Single(handle.GetVisualDescendants().OfType<Border>(), border => border.Child is IconGlyph);
+        return (handle, face, Assert.Single(handle.GetVisualDescendants().OfType<IconGlyph>()));
     }
 
     private static void SetFocusVisible(Button handle, bool on) => ((IPseudoClasses)handle.Classes).Set(GalleryEdgeHandleVisual.FocusVisiblePseudoClass, on);
@@ -53,7 +53,7 @@ public sealed class GalleryEdgeHandleFocusTests
         var (handle, face, chevron) = Build(post);
         Assert.Null(face.Background);
         Assert.Null(face.BorderBrush);
-        Assert.Equal(TokenColor(GalleryEdgeHandleVisual.RestGlyph), SolidColor(chevron.Stroke));
+        Assert.Equal(TokenColor(GalleryEdgeHandleVisual.RestGlyph), SolidColor(chevron.Foreground));
         Assert.False(face.IsHitTestVisible);
         // The 44 dip transparent hit surface and the localized name are unchanged.
         Assert.Equal(44, handle.Width);
@@ -67,12 +67,12 @@ public sealed class GalleryEdgeHandleFocusTests
         SetFocusVisible(handle, true);
         Assert.Equal(TokenColor(GalleryEdgeHandleVisual.FocusDisc), SolidColor(face.Background));
         Assert.Equal(TokenColor(GalleryEdgeHandleVisual.FocusRing), SolidColor(face.BorderBrush));
-        Assert.Equal(TokenColor(GalleryEdgeHandleVisual.FocusRing), SolidColor(chevron.Stroke));
+        Assert.Equal(TokenColor(GalleryEdgeHandleVisual.FocusRing), SolidColor(chevron.Foreground));
         Assert.Equal(new Avalonia.Thickness(GalleryEdgeHandleVisual.RingThickness), face.BorderThickness);
         SetFocusVisible(handle, false);
         Assert.Null(face.Background);
         Assert.Null(face.BorderBrush);
-        Assert.Equal(TokenColor(GalleryEdgeHandleVisual.RestGlyph), SolidColor(chevron.Stroke));
+        Assert.Equal(TokenColor(GalleryEdgeHandleVisual.RestGlyph), SolidColor(chevron.Foreground));
     }
 
     // Both tones of the indicator are measured against the picture behind the handle: the disc (90 % dark over the picture) and the white ring.

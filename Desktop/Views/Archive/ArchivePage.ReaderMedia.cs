@@ -24,6 +24,8 @@ public partial class ArchivePage
 
     /// <summary>The hover preview of the reader (smoke seam).</summary>
     internal ReaderHoverEnlarge? HoverEnlarge => _hoverEnlarge;
+    internal Func<ResourceId, bool>? ReaderHoverPrivacy { get; set; }
+    internal void RevokeReaderHoverContent() => _hoverEnlarge?.RevokeCheckedContent();
 
     /// <summary>
     /// Set by a surface that presents the focused post's media itself (the media sidebar): the card then stays at its ordinary size
@@ -52,6 +54,8 @@ public partial class ArchivePage
             ? ReaderDisplayPreferences.FocusedScalePercent(media) : 100;
         ArchivePosts.SetValue(ReaderPostLayout.FocusScalePercentProperty, scale);
         _hoverEnlarge?.Configure(media);
+        _sidebarDock?.RefreshHeader();
+        DescribeThreadListHeader();
         LayoutMediaSidebar();
         ApplyInlineVideoLive(media); // R10: inline video settings act live too // R8: the sidebar switch, side and width act live too
     }
@@ -59,7 +63,9 @@ public partial class ArchivePage
     private void InitializeReaderMedia()
     {
         Panel? host = QuotePreviewPopup.Parent as Panel ?? ArchiveReaderPane;
-        _hoverEnlarge = new ReaderHoverEnlarge(host);
+        _hoverEnlarge = new ReaderHoverEnlarge(host,
+            () => !_ended && _available && !_obscuredByGallery && !_readerView.HideMedia && !IsReaderDialogOpen,
+            () => ScrubPreviewCache, () => PlaybackGate);
         ArchivePosts.SetValue(ArchiveAttachmentView.HoverEnlargeProperty, _hoverEnlarge);
         InitializeInlineVideo();
         ApplyReaderMediaLive();

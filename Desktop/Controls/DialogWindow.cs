@@ -1,6 +1,8 @@
 using System;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -20,19 +22,43 @@ internal static class DialogWindow
     internal static WindowChromeKind KindFor(bool modal) => modal ? WindowChromeKind.Dialog : WindowChromeKind.Window;
 
     /// <summary>A new dialog window with <paramref name="title"/>, configured by <see cref="Configure"/>.</summary>
-    internal static Window Create(string title, DialogSize size, bool modal, bool heightToContent = false)
+    internal static Window Create(string title, DialogSize size, bool modal, bool heightToContent = false, bool? maximize = null)
     {
         Window window = new() { Title = title };
-        Configure(window, size, modal, heightToContent);
+        Configure(window, size, modal, heightToContent, maximize);
         return window;
+    }
+
+    /// <summary>
+    /// Rule 2.12 / X5 (polish plan 04.12.2026): whether a dialog offers maximize. Only content that grows with the window (lists,
+    /// pictures, workbenches) earns it; a confirmation, a single question or any dialog whose height follows its content (the
+    /// contact sheet, a prompt) only closes. R15: that holds for a modeless window too: a window whose height follows its content has nothing
+    /// to maximize, so it offers no button either (<c>heightToContent</c> wins over modeless). Other modeless windows keep it, they are
+    /// windows of their own. A dialog decides for itself with
+    /// <c>maximize</c> (true for a list in a form-size dialog, false for a large dialog with a fixed task such as the first run).
+    /// </summary>
+    internal static bool OffersMaximize(DialogSize size, bool modal, bool heightToContent) =>
+        !heightToContent && (!modal || size != DialogSize.S);
+
+    internal static async Task<T> ShowActiveDialogAsync<T>(Window window, Window owner)
+    {
+        Task<T> closed = window.ShowDialog<T>(owner);
+        // Request native activation once the dialog is mapped and the owner's input dispatch has completed.
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (window.IsVisible && !window.IsActive) window.Activate();
+        }, DispatcherPriority.Background);
+        return await closed;
     }
 
     /// <summary>
     /// Applies the size step, centring on the owner, the taskbar policy and the fit to the screen at the first opening.
     /// With <paramref name="heightToContent"/> the height follows the content up to the step's height (a short confirmation).
+    /// <paramref name="maximize"/> overrides <see cref="OffersMaximize"/>; without maximize the app caption omits the button and a
+    /// double-click on the caption does nothing, while the window can still be resized by its edges (long languages).
     /// Call once, before the window is shown.
     /// </summary>
-    internal static void Configure(Window window, DialogSize size, bool modal, bool heightToContent = false)
+    internal static void Configure(Window window, DialogSize size, bool modal, bool heightToContent = false, bool? maximize = null)
     {
         ArgumentNullException.ThrowIfNull(window);
         Size preferred = WorkspaceMetrics.DialogPreferredSize(size), minimum = WorkspaceMetrics.DialogMinimumSize(size);
@@ -49,6 +75,7 @@ internal static class DialogWindow
             window.Height = preferred.Height;
             window.MinHeight = minimum.Height;
         }
+        window.CanMaximize = maximize ?? OffersMaximize(size, modal, heightToContent);
         window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
         if (modal) window.ShowInTaskbar = false;
         DialogFit.OnOpen(window);

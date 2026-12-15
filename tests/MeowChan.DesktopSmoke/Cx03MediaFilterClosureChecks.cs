@@ -124,7 +124,7 @@ internal static partial class MediaPageChecks
             page.ResetFilters();
             Require(page.CurrentFilter().IsEmpty && page.ShownEntries.Count == 1 && page.ShownEntries[0].Thread == by
                 && page.SelectedTiles.Count == 0 && exportAll.IsEnabled && page.ActiveFilterCount == 0
-                && source.Items.Count == 2 && board.Items.Count == 2, "Explicit reset must restore only the new snapshot, without restoring selection or stale choices.");
+                && source.Items.Count == 5 && board.Items.Count == 2, "Explicit reset must restore only the new snapshot, without restoring selection or stale choices.");
 
             await Rebuild(first);
             Select(board, Texts.T("media.filter.boardOfSource", "x", "filter-a")); // Board-only implies its own source.

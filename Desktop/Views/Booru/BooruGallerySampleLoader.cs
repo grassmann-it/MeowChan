@@ -9,6 +9,8 @@ namespace MeowChan.Desktop.Booru;
 
 internal readonly record struct BooruGallerySampleLimits(int Bytes, long CacheBytes, int MaximumPixels, int MaximumWidth, int TimeoutSeconds)
 {
+    internal (int Bytes, int MaximumPixels, int MaximumWidth) DisplayLimits => (Bytes, MaximumPixels, MaximumWidth);
+
     internal static BooruGallerySampleLimits FromSettings(int? sampleMiB = null, int? cacheMiB = null,
         int? maximumPixels = null, int? maximumWidth = null, int? timeoutSeconds = null) => new(
         Math.Clamp(sampleMiB ?? Config.BooruGallerySampleMiBDefault,
@@ -29,6 +31,7 @@ internal sealed class BooruGallerySampleLoader
     internal static readonly TimeSpan DefaultDelay = TimeSpan.FromMilliseconds(200);
 
     private Action? _cancel;
+    internal Func<BooruPostView, bool>? AllowsMedia { get; set; }
     internal BooruGallerySampleState State { get; private set; } = BooruGallerySampleState.NotOffered;
     internal BooruGallerySampleLimits Limits { get; private set; }
 
@@ -41,9 +44,10 @@ internal sealed class BooruGallerySampleLoader
     internal void Pause()
     {
         if (State != BooruGallerySampleState.Loading) return;
-        _cancel?.Invoke();
+        Action? cancel = _cancel;
         _cancel = null;
         State = BooruGallerySampleState.Deferred;
+        cancel?.Invoke();
     }
 
     internal Task? Start(IBooruSamplePort? port, BooruPostView post, Func<BooruGallerySampleLimits>? settings,
@@ -55,15 +59,13 @@ internal sealed class BooruGallerySampleLoader
         TimeSpan delay, Func<byte[], int, int, (IImage? Image, BooruGallerySampleState State)> decode,
         Func<IImage, byte[], bool> adopt, Action changed, Func<TimeSpan, CancellationToken, Task>? waitAsync = null)
     {
-        if (State != BooruGallerySampleState.Deferred || port is null) return null;
-        Limits = settings?.Invoke() ?? BooruGallerySampleLimits.FromSettings();
+        if (State != BooruGallerySampleState.Deferred || port is null || AllowsMedia?.Invoke(post) == false) return null;
         State = BooruGallerySampleState.Loading;
-        BooruGallerySampleLimits limits = Limits;
-        return OpenActions.StartObserved(() => LoadAsync(port, post, limits, delay, decode, adopt, changed, waitAsync ?? Task.Delay),
+        return OpenActions.StartObserved(() => LoadAsync(port, post, settings, delay, decode, adopt, changed, waitAsync ?? Task.Delay),
             "booru.gallery.sample");
     }
 
-    private async Task LoadAsync(IBooruSamplePort port, BooruPostView post, BooruGallerySampleLimits limits,
+    private async Task LoadAsync(IBooruSamplePort port, BooruPostView post, Func<BooruGallerySampleLimits>? settings,
         TimeSpan delay, Func<byte[], int, int, (IImage? Image, BooruGallerySampleState State)> decode,
         Func<IImage, byte[], bool> adopt, Action changed, Func<TimeSpan, CancellationToken, Task> waitAsync)
     {
@@ -74,18 +76,35 @@ internal sealed class BooruGallerySampleLoader
         byte[]? encoded = null;
         try
         {
+            BooruGallerySampleLimits limits = default;
             BooruGallerySampleState state;
             try
             {
                 await waitAsync(delay, token);
                 token.ThrowIfCancellationRequested();
-                BooruSampleResult result = await port.LoadSampleAsync(post, limits.Bytes, limits.CacheBytes,
-                    TimeSpan.FromSeconds(limits.TimeoutSeconds), token);
-                state = result.TimedOut ? BooruGallerySampleState.TimedOut : BooruGallerySampleState.Failed;
-                if (result.Bytes is { Length: > 0 } bytes && bytes.Length <= limits.Bytes)
+                if (AllowsMedia?.Invoke(post) == false)
                 {
-                    encoded = bytes;
-                    (image, state) = await Task.Run(() => decode(bytes, limits.MaximumWidth, limits.MaximumPixels), token);
+                    state = BooruGallerySampleState.Deferred;
+                }
+                else
+                {
+                    limits = settings?.Invoke() ?? BooruGallerySampleLimits.FromSettings();
+                    BooruSampleResult result = await port.LoadSampleAsync(post, limits.Bytes, limits.CacheBytes,
+                        TimeSpan.FromSeconds(limits.TimeoutSeconds), token);
+                    token.ThrowIfCancellationRequested();
+                    if (AllowsMedia?.Invoke(post) == false)
+                    {
+                        state = BooruGallerySampleState.Deferred;
+                    }
+                    else
+                    {
+                        state = result.TimedOut ? BooruGallerySampleState.TimedOut : BooruGallerySampleState.Failed;
+                        if (result.Bytes is { Length: > 0 } bytes && bytes.Length <= limits.Bytes)
+                        {
+                            encoded = bytes;
+                            (image, state) = await Task.Run(() => decode(bytes, limits.MaximumWidth, limits.MaximumPixels), token);
+                        }
+                    }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
@@ -101,6 +120,13 @@ internal sealed class BooruGallerySampleLoader
             {
                 if (token.IsCancellationRequested) return;
                 _cancel = null;
+                Limits = limits;
+                if (AllowsMedia?.Invoke(post) == false)
+                {
+                    State = BooruGallerySampleState.Deferred;
+                    changed();
+                    return;
+                }
                 if (image is not null && encoded is not null)
                 {
                     if (adopt(image, encoded)) image = null;

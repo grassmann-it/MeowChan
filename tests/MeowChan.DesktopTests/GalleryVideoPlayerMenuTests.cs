@@ -5,10 +5,10 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
-using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -34,71 +34,66 @@ public sealed class GalleryVideoPlayerMenuTests
     public void CatalogIconsAndLocalizedLabelsFitThePlayerMenuAcrossBundledLanguages(double scale, bool largerText) => WithPlayer((player, anchor) =>
     {
         TopLevel.GetTopLevel(anchor)!.SetRenderScaling(scale);
-        var viewer = new GalleryViewer();
-        try
+        player.ObserveAudioTracks([new(1, "Original"), new(2, ""), new(3, "Commentary")], 1);
+        if (largerText)
+            foreach (MenuItem item in player.PlayerMenu.Items.OfType<MenuItem>()) item.FontSize = 20;
+
+        foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
         {
-            var overflowRepeat = Assert.IsType<GalleryViewer.OverflowItem>(
-                Assert.Single(viewer.OverflowItems, item => item.Name == "GalleryVideoRepeatToggle").Tag);
-            player.ObserveAudioTracks([new(1, "Original"), new(2, "")], 1);
-            if (largerText)
-                foreach (MenuItem item in player.PlayerMenu.Items.OfType<MenuItem>()) item.FontSize = 20;
-
-            foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
-            {
-                ReaderFonts.Apply(Application.Current!, language);
-                Texts.SetLanguage(language);
-                Assert.Equal(language, Texts.Language);
-                MenuItem[] rows = Open(player, anchor);
-                TopLevel popup = TopLevel.GetTopLevel(rows[0])!;
-                popup.SetRenderScaling(scale);
-                Settle(rows[0]);
-                Assert.Equal(scale, popup.RenderScaling);
-                string[] commands = ["video.speed-choose", "video.audio-track", "video.snapshot", "gallery.rotate", "video.loop"];
-                MenuIconAudit.Verify("video-player", rows, VideoRates.Choices.Select((_, index) =>
-                    new MenuIconAudit.Exception("video-player", "GalleryVideoMenuSpeed/GalleryVideoMenuSpeedChoices." + index,
-                        "Playback rate value.")).Concat(Enumerable.Range(0, 2).Select(index =>
-                    new MenuIconAudit.Exception("video-player", "GalleryVideoMenuAudio/GalleryVideoAudioTracks." + index,
-                        "Audio track value."))).ToArray());
-                Assert.Equal(commands.Select(id => CommandCatalog.Get(id).Icon), rows.Select(MenuIcons.KeyOf));
-                Assert.Equal(overflowRepeat.IconKey, MenuIcons.KeyOf(rows[4]));
+            ReaderFonts.Apply(Application.Current!, language);
+            Texts.SetLanguage(language);
+            Assert.Equal(language, Texts.Language);
+            MenuItem[] rows = Open(player, anchor);
+            TopLevel popup = TopLevel.GetTopLevel(rows[0])!;
+            popup.SetRenderScaling(scale);
+            Settle(rows[0]);
+            Assert.Equal(scale, popup.RenderScaling);
+            string[] commands = ["video.speed-choose", "video.audio-track", "video.snapshot", "gallery.rotate", "video.loop"];
+            MenuIconAudit.Verify("video-player", rows, VideoRates.Choices.Select((_, index) =>
+                new MenuIconAudit.Exception("video-player", "GalleryVideoMenuSpeed/GalleryVideoMenuSpeedChoices." + index,
+                    "Playback rate value.")).Concat(Enumerable.Range(0, 3).Select(index =>
+                new MenuIconAudit.Exception("video-player", "GalleryVideoMenuAudio/GalleryVideoAudioTrack:" + (index + 1),
+                    "Audio track value."))).ToArray());
+            Assert.Equal(commands.Select(id => CommandCatalog.Get(id).Icon), rows.Select(MenuIcons.KeyOf));
                 Assert.Equal(MenuItemToggleType.CheckBox, rows[4].ToggleType);
-                MenuItem repeat = Assert.Single(rows, row => MenuIcons.KeyOf(row) == overflowRepeat.IconKey);
-                Assert.Equal(repeat.IsChecked, AssertChipLayout(repeat).Background != null);
+            MenuItem repeat = Assert.Single(rows, row => MenuIcons.KeyOf(row) == CommandCatalog.Get("video.loop").Icon);
+            Assert.Equal(repeat.IsChecked, AssertChipLayout(repeat).Background != null);
 
-                AssertLayout(rows[0], Texts.T("viewer.video.speedMenu"));
-                AssertLayout(rows[1], Texts.T("viewer.video.audioTrack"));
-                var menu = Assert.IsAssignableFrom<MenuBase>(rows[0].FindAncestorOfType<MenuBase>());
-                Assert.InRange(menu.Bounds.Width, MenuLayout.DefaultMinimumWidth - 1, MenuLayout.DefaultMaximumWidth + 1);
-                Assert.Null(rows[0].InputGesture);
-                Assert.Null(rows[1].InputGesture);
-                Assert.True(rows[0].Focus(NavigationMethod.Directional));
-                SendKey(rows[0], Key.Right);
-                Assert.True(rows[0].IsSubMenuOpen);
-                var rates = AssertChoices(rows[0], VideoRates.Choices.Select(GalleryVideoPlayer.RateLabel), "1×");
-                foreach (MenuItem rate in rates)
-                {
-                    MenuStateChip chip = AssertChipLayout(rate);
-                    Assert.Equal(rate.IsChecked, chip.Background != null);
-                    Assert.NotNull(chip.BorderBrush);
-                    Assert.Equal(rate.IsChecked, Assert.Single(chip.GetVisualDescendants().OfType<Ellipse>()).IsEffectivelyVisible);
-                }
-                SendKey(Assert.IsType<MenuItem>(rows[0].Items[0]), Key.Left);
-                Assert.False(rows[0].IsSubMenuOpen);
-                Assert.True(rows[0].IsFocused);
-                if (language is "de" or "ja") CaptureMenu(popup, language, scale);
-                SendKey(rows[0], Key.Escape);
-                Assert.False(player.PlayerMenu.IsOpen);
-                Assert.True(anchor.IsFocused);
+            AssertLayout(rows[0], Texts.T("viewer.video.speedMenu"));
+            AssertLayout(rows[1], Texts.T("viewer.video.audioTrack"));
+            var menu = Assert.IsAssignableFrom<MenuBase>(rows[0].FindAncestorOfType<MenuBase>());
+            Assert.InRange(menu.Bounds.Width, MenuLayout.DefaultMinimumWidth - 1, MenuLayout.DefaultMaximumWidth + 1);
+            Assert.Null(rows[0].InputGesture);
+            Assert.Null(rows[1].InputGesture);
+            Assert.True(rows[0].Focus(NavigationMethod.Directional));
+            SendKey(rows[0], Key.Right);
+            Assert.True(rows[0].IsSubMenuOpen);
+            Popup submenu = Assert.Single(rows[0].GetVisualDescendants().OfType<Popup>(), candidate => candidate.Name == "PART_Popup");
+            PopupContentAssertions.Rendered(submenu, "Gallery video playback rates");
+            var rates = AssertChoices(rows[0], VideoRates.Choices.Select(GalleryVideoPlayer.RateLabel), "1×");
+            foreach (MenuItem rate in rates)
+            {
+                MenuStateChip chip = AssertChipLayout(rate);
+                Assert.Null(chip.Background);
+                Assert.Null(chip.BorderBrush);
+                Border mark = Assert.Single(chip.GetVisualDescendants().OfType<Border>(), part => part.Name == "PART_CheckBar");
+                Assert.Equal(rate.IsChecked, mark.IsEffectivelyVisible);
             }
+            SendKey(Assert.IsType<MenuItem>(rows[0].Items[0]), Key.Left);
+            Assert.False(rows[0].IsSubMenuOpen);
+            Assert.True(rows[0].IsFocused);
+            if (language is "de" or "ja") CaptureMenu(popup, language, scale);
+            SendKey(rows[0], Key.Escape);
+            Assert.False(player.PlayerMenu.IsOpen);
+            Assert.True(anchor.IsFocused);
         }
-        finally { BooruComponentDispatcher.Wait(viewer.DisposeAsync().AsTask()); }
     });
 
     [Fact]
     public void OpenMenuRelocalizesWithoutReplacingFocusedAudioChoice() => WithPlayer((player, anchor) =>
     {
         Texts.SetLanguage("en");
-        player.ObserveAudioTracks([new(4, "Original"), new(9, "")], 9);
+        player.ObserveAudioTracks([new(4, "Original"), new(9, ""), new(10, "Commentary")], 9);
         MenuItem[] rows = Open(player, anchor);
         Assert.True(rows[1].Focus(NavigationMethod.Directional));
         SendKey(rows[1], Key.Right);
@@ -116,7 +111,7 @@ public sealed class GalleryVideoPlayerMenuTests
         Assert.Equal(Texts.T("viewer.video.audioTrack"), ControlAutomationPeer.CreatePeerForElement(rows[1])?.GetName());
         Assert.Equal(CommandCatalog.Label("video.snapshot"), AutomationProperties.GetName(rows[2]));
         Assert.StartsWith(CommandCatalog.Label("video.snapshot"), Assert.IsType<string>(ToolTip.GetTip(rows[2])));
-        AssertChoices(rows[1], ["Original", Texts.T("viewer.video.audioTrack.item", 2)], Texts.T("viewer.video.audioTrack.item", 2));
+        AssertChoices(rows[1], ["Original", Texts.T("viewer.video.audioTrack.item", 2), "Commentary"], Texts.T("viewer.video.audioTrack.item", 2));
     });
 
     [Fact]
@@ -129,10 +124,10 @@ public sealed class GalleryVideoPlayerMenuTests
             BooruComponentDispatcher.Wait(player.ShowAsync(UnavailableVideo("first.webm"), CancellationToken.None));
             Settle(anchor);
             EnableFakeTransport(player);
-            player.ObserveAudioTracks([new(4, "Original"), new(9, "")], 4);
+            player.ObserveAudioTracks([new(4, "Original"), new(9, ""), new(10, "Commentary")], 4);
             MenuItem[] rows = Open(player, anchor);
             MenuItem[] rates = AssertChoices(rows[0], VideoRates.Choices.Select(GalleryVideoPlayer.RateLabel), "1×");
-            AssertChoices(rows[1], ["Original", Texts.T("viewer.video.audioTrack.item", 2)], "Original");
+            AssertChoices(rows[1], ["Original", Texts.T("viewer.video.audioTrack.item", 2), "Commentary"], "Original");
             Assert.True(rows[0].Focus(NavigationMethod.Directional));
             SendKey(rows[0], Key.Right);
             MenuItem faster = Assert.Single(rates, choice => Equals(choice.Header, "1,5×"));
@@ -143,7 +138,7 @@ public sealed class GalleryVideoPlayerMenuTests
 
             rows = Open(player, anchor);
             AssertChoices(rows[0], VideoRates.Choices.Select(GalleryVideoPlayer.RateLabel), "1,5×");
-            MenuItem[] tracks = AssertChoices(rows[1], ["Original", Texts.T("viewer.video.audioTrack.item", 2)], "Original");
+            MenuItem[] tracks = AssertChoices(rows[1], ["Original", Texts.T("viewer.video.audioTrack.item", 2), "Commentary"], "Original");
             Assert.True(rows[1].Focus(NavigationMethod.Directional));
             SendKey(rows[1], Key.Right);
             Assert.True(tracks[1].Focus(NavigationMethod.Directional));
@@ -152,7 +147,7 @@ public sealed class GalleryVideoPlayerMenuTests
             Assert.Equal(9, Assert.Single(requests));
 
             rows = Open(player, anchor);
-            AssertChoices(rows[1], ["Original", Texts.T("viewer.video.audioTrack.item", 2)], Texts.T("viewer.video.audioTrack.item", 2));
+            AssertChoices(rows[1], ["Original", Texts.T("viewer.video.audioTrack.item", 2), "Commentary"], Texts.T("viewer.video.audioTrack.item", 2));
 
             // Show runs the real medium transition; missing verified bytes keep it off the native backend.
             BooruComponentDispatcher.Wait(player.ShowAsync(UnavailableVideo("next.webm"), CancellationToken.None));
@@ -162,19 +157,24 @@ public sealed class GalleryVideoPlayerMenuTests
             Assert.Equal(1f, player.Rate);
             EnableFakeTransport(player);
             rows = Open(player, anchor);
-            Assert.False(rows[1].IsVisible);
-            Assert.Empty(rows[1].Items);
+            Assert.DoesNotContain(rows, row => row.Name == "GalleryVideoMenuAudio" || row.Tag is VideoAudioTrackChoice);
             player.PlayerMenu.Hide();
 
             player.ObserveAudioTracks([new(6, "Single track")], 6);
             rows = Open(player, anchor);
-            Assert.False(rows[1].IsVisible);
+            Assert.DoesNotContain(rows, row => row.Name == "GalleryVideoMenuAudio" || row.Tag is VideoAudioTrackChoice);
+            TopLevel popup = TopLevel.GetTopLevel(rows[0])!;
+            CaptureMenu(popup, "de-single-track", popup.RenderScaling);
             player.PlayerMenu.Hide();
 
             player.ObserveAudioTracks([new(2, "Dub"), new(3, "Director")], 3);
             rows = Open(player, anchor);
-            Assert.True(rows[1].IsEffectivelyVisible);
-            AssertChoices(rows[1], ["Dub", "Director"], "Director");
+            MenuItem[] choices = rows.Where(row => row.Tag is VideoAudioTrackChoice).ToArray();
+            Assert.Equal(2, choices.Length);
+            Assert.All(choices, row => Assert.Empty(row.Items));
+            Assert.Equal(3, Assert.IsType<VideoAudioTrackChoice>(Assert.Single(choices, row => row.IsChecked).Tag).Id);
+            Assert.Equal(Texts.T("menu.inlineChoice", Texts.T("viewer.video.audioTrack"), "Dub"), choices[0].Header);
+            Assert.Equal(Texts.T("menu.inlineChoice", Texts.T("viewer.video.audioTrack"), "Director"), choices[1].Header);
         }, id =>
         {
             requests.Add(id);
@@ -202,6 +202,7 @@ public sealed class GalleryVideoPlayerMenuTests
         Assert.True(anchor.Focus(NavigationMethod.Tab));
         Press(anchor, Key.Enter);
         Assert.True(player.PlayerMenu.IsOpen);
+        PopupContentAssertions.Rendered(player.PlayerMenu.Popup, "Gallery video options");
         return player.PlayerMenu.Items.Cast<MenuItem>().ToArray();
     }
 
@@ -242,9 +243,15 @@ public sealed class GalleryVideoPlayerMenuTests
     {
         var chip = Assert.Single(row.GetVisualDescendants().OfType<MenuStateChip>());
         var header = Assert.Single(row.GetVisualDescendants().OfType<ContentPresenter>(), part => part.Name == "PART_HeaderPresenter");
-        Assert.InRange(chip.Bounds.Width, 23, 25);
-        Assert.InRange(chip.TranslatePoint(default, row)!.Value.X, 15, 17);
-        Assert.InRange(header.TranslatePoint(default, row)!.Value.X, 47, 49);
+        var root = Assert.Single(row.GetVisualDescendants().OfType<Border>(), part => part.Name == "PART_LayoutRoot");
+        double pixel = 1 / TopLevel.GetTopLevel(row)!.RenderScaling;
+        double left = root.TranslatePoint(default, row)!.Value.X + root.BorderThickness.Left + row.Padding.Left;
+        double chipLeft = chip.TranslatePoint(default, row)!.Value.X;
+        double headerLeft = header.TranslatePoint(default, row)!.Value.X;
+        Assert.Equal(15, row.Padding.Left);
+        Assert.InRange(Math.Abs(chip.Bounds.Width - MenuLayout.ChipColumn), 0, pixel);
+        Assert.InRange(Math.Abs(chipLeft - left), 0, pixel);
+        Assert.InRange(Math.Abs(headerLeft - (chipLeft + chip.Bounds.Width + MenuLayout.ColumnGap)), 0, pixel);
         return chip;
     }
 

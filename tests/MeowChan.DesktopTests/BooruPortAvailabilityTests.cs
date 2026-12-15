@@ -23,6 +23,120 @@ public sealed class BooruPortAvailabilityTests
     private static readonly byte[] Image = [0xFF, 0xD8, 0xFF, 1, 2, 3, 4];
 
     [Fact]
+    public async Task WatcherFindingActionRechecksLiveContentScopeAndSourceAvailability()
+    {
+        await using Fixture f = new(pluginSource: true);
+        string watcherId = f.SeedPausedWatcher();
+        await f.StartAsync();
+        IBooruWatcherPort port = f.Composition.Services.Watchers;
+        DateTimeOffset seen = DateTimeOffset.UtcNow;
+        BooruPostClaim allowed = new("danbooru", "42", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g");
+        f.Catalog.RecordObservation(allowed, seen, BooruFindingKind.Watcher, watcherId, "cat");
+        f.Catalog.RecordObservation(allowed with { PostId = "43" }, seen, BooruFindingKind.OneShot, null, null);
+        BooruWatcherView card = Assert.Single(await port.ListAsync(CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal("42", card.LatestPostId);
+        Assert.True(await port.CanOpenFindingAsync(watcherId, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+        Assert.False(await port.CanOpenFindingAsync(watcherId, allowed.Identity with { InstanceId = "other" },
+            CancellationToken.None).WaitAsync(Deadline));
+        Assert.False(await port.CanOpenFindingAsync(watcherId, allowed.Identity with { PostId = "43" },
+            CancellationToken.None).WaitAsync(Deadline));
+        Assert.False(await port.CanOpenFindingAsync("different-watcher", allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+
+        BooruWorkspaceContent content = f.Composition.Services.Content!;
+        BooruContentProfileSnapshot before = content.Snapshot;
+        BooruContentSettings stricter = before.Settings with { GlobalBlacklist = "rating:g" };
+        content.Publish(new(BooruContentProfileState.Ready, stricter, new(before.Revision + 1, stricter)));
+        Assert.False(await port.CanOpenFindingAsync(watcherId, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+        BooruWatcherView filtered = Assert.Single(await port.ListAsync(CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal(0, filtered.HitCount);
+        Assert.Null(filtered.LatestPostId);
+
+        content.Publish(before);
+        Assert.True(await port.CanOpenFindingAsync(watcherId, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+        f.SetEnabled(false);
+        Assert.False(await port.CanOpenFindingAsync(watcherId, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+    }
+
+    // 1.2.0: the host itself withholds gelbooru.com watchers. The running build's descriptor (an older candidate that
+    // stays active) may still declare the Watcher operation; a stored, due watcher must not start or send anything.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheHostWithholdsGelbooruComWatchersWhateverTheRunningPluginDeclaresAndStartsNoCheck(bool gelbooruCom)
+    {
+        await using Fixture f = new(pluginSource: true, gelbooruCom: gelbooruCom);
+        BooruAccountOperations declared = f.Binding.Source.Account?.Operations ?? BooruAccountOperations.None;
+        Assert.Equal(gelbooruCom, declared.HasFlag(BooruAccountOperations.Watcher)); // the old declaration is still in effect
+        string watcher = f.SeedWatcher(paused: !gelbooruCom);
+        Assert.True(f.Binding.SupportsWatchers);
+        Assert.Equal(gelbooruCom, f.Binding.WatchersWithheld);
+        Assert.Equal(!gelbooruCom, f.Binding.RunsWatchers);
+        Assert.Equal(gelbooruCom, f.Composition.Services.WatchersWithheld);
+        Assert.Equal(gelbooruCom, f.Composition.Services.Watchers.IsWithheld);
+
+        await f.StartAsync();
+        BooruWatcherView stored = Assert.Single(await f.Composition.Services.Watchers.ListAsync(CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal(watcher, stored.WatcherId);
+        if (gelbooruCom)
+        {
+            Assert.False(f.Composition.WatcherHost.Scheduler.GetSnapshot().Running);
+            await Task.Delay(250);
+            Assert.False(f.Composition.WatcherHost.Scheduler.GetSnapshot().Running);
+            Assert.Equal(0, f.Worker.Calls);
+            Assert.Equal(0, f.WorkerResolutions);
+            Assert.Equal(0, f.Http.Previews + f.Http.Originals);
+        }
+        else await WaitAsync(() => f.Composition.WatcherHost.Scheduler.GetSnapshot().Running); // the counter-probe still runs watchers
+    }
+
+    // The production port of a withheld source refuses every watcher command, but reading stays open: a stored
+    // finding opens as long as the source is available, the content filter allows it and the finding is current.
+    [Fact]
+    public async Task AWithheldSourceStillOpensAStoredFindingThroughTheProductionPortButRefusesEveryCommand()
+    {
+        await using Fixture f = new(pluginSource: true, gelbooruCom: true);
+        string watcher = f.SeedWatcher(paused: false);
+        await f.StartAsync();
+        IBooruWatcherPort port = f.Composition.Services.Watchers;
+        Assert.True(port.IsWithheld);
+        DateTimeOffset seen = DateTimeOffset.UtcNow;
+        BooruPostClaim allowed = new("gelbooru", "42", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g");
+        f.Catalog.RecordObservation(allowed, seen, BooruFindingKind.Watcher, watcher, "cat");
+        f.Catalog.RecordObservation(allowed with { PostId = "43" }, seen, BooruFindingKind.OneShot, null, null);
+        BooruWatcherView card = Assert.Single(await port.ListAsync(CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal("42", card.LatestPostId);
+
+        Assert.True(await port.CanOpenFindingAsync(watcher, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+        Assert.False(await port.CanOpenFindingAsync(watcher, allowed.Identity with { PostId = "43" }, CancellationToken.None).WaitAsync(Deadline));
+        Assert.False(await port.CanOpenFindingAsync("different-watcher", allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+
+        long writes = f.Catalog.Counters.Writes;
+        AssertWithheld(await port.CreateAsync("dog", CancellationToken.None));
+        AssertWithheld(await port.CheckNowAsync(watcher, CancellationToken.None));
+        AssertWithheld(await port.PauseAsync(watcher, CancellationToken.None));
+        AssertWithheld(await port.ResumeAsync(watcher, CancellationToken.None));
+        AssertWithheld(await port.RemoveAsync(watcher, CancellationToken.None));
+        AssertWithheld(await port.RestartFromNowAsync(watcher, CancellationToken.None));
+        Assert.Equal(writes, f.Catalog.Counters.Writes);
+        Assert.Single(await port.ListAsync(CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal(0, f.Worker.Calls);
+        Assert.Equal(0, f.WorkerResolutions);
+
+        // Revoking the content filter refuses the stored finding again.
+        BooruWorkspaceContent content = f.Composition.Services.Content!;
+        BooruContentProfileSnapshot before = content.Snapshot;
+        BooruContentSettings stricter = before.Settings with { GlobalBlacklist = "rating:g" };
+        content.Publish(new(BooruContentProfileState.Ready, stricter, new(before.Revision + 1, stricter)));
+        Assert.False(await port.CanOpenFindingAsync(watcher, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+        content.Publish(before);
+        Assert.True(await port.CanOpenFindingAsync(watcher, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+
+        // A source that is switched off still refuses to open anything.
+        f.SetEnabled(false);
+        Assert.False(await port.CanOpenFindingAsync(watcher, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+    }
+
+    [Fact]
     public async Task HeldPortsRejectEveryMutationWhileDisabledAndReuseTheOriginalQueueOnReenable()
     {
         await using Fixture f = new();
@@ -236,12 +350,16 @@ public sealed class BooruPortAvailabilityTests
         AssertUnavailable(await loading.WaitAsync(Deadline));
         await stopping.WaitAsync(Deadline);
         Assert.Equal(0, f.Composition.Originals.ActiveCount);
-        Assert.Equal(BooruOriginalIntent.NotAdmitted, Assert.Single(f.Catalog.Read().Posts).OriginalIntent);
+        BooruPostRecord refused = Assert.Single(f.Catalog.Read().Posts);
+        Assert.Equal(BooruOriginalIntent.NotAdmitted, refused.OriginalIntent);
+        Assert.Null(refused.OriginalOutputRoot);
+        Assert.Null(refused.OriginalOutputVolume);
         f.Queue.ResumeProfileProducers();
         await f.Queue.SetPausedAsync(false);
         Assert.Equal(0, f.Http.Originals);
         Assert.Equal(0, f.Composition.Originals.ActiveCount);
 
+        f.SwitchOutputRoot(Path.Combine(Path.GetDirectoryName(f.ConfirmedOutputRoot.Path)!, "new-media"));
         f.SetEnabled(true);
         if (stop)
         {
@@ -255,6 +373,147 @@ public sealed class BooruPortAvailabilityTests
             BooruLoadOrigin.OneShot, CancellationToken.None)).Status);
         await WaitAsync(() => f.Catalog.Read().Posts.Single().LocalAssetId != null);
         Assert.Equal(1, f.Http.Originals);
+        BooruPostRecord linked = Assert.Single(f.Catalog.Read().Posts);
+        Assert.Equal(f.ConfirmedOutputRoot.Path, linked.OriginalOutputRoot);
+        Assert.Equal(Path.Combine(f.ConfirmedOutputRoot.Path, "danbooru", "3", "3.jpg"), linked.LocalPath);
+    }
+
+    [Fact]
+    public async Task SourceRevokedAtQueuedNotificationAndDuringCapacityWaitNeverBindsOldRoot()
+    {
+        await using Fixture f = new(pluginSource: true, maxPendingDownloads: 1);
+        await f.StartAsync();
+        const string queuedId = "6";
+        const string blockerId = "7";
+        const string capacityId = "8";
+        string rootA = f.ConfirmedOutputRoot.Path;
+        string rootB = Path.Combine(Path.GetDirectoryName(rootA)!, "new-media");
+        BooruOriginalQueue originals = f.Composition.Originals;
+        BooruPostRecord? writeAhead = null;
+
+        void RevokeBeforeQueueOffer(BooruOriginalDownloadOutcome outcome)
+        {
+            if (outcome.PostId != queuedId || outcome.State != BooruOriginalDownloadState.Queued) return;
+            writeAhead = f.Catalog.TryGetPost("danbooru", queuedId);
+            // The runtime changes its source state before composition can cancel the port lease.
+            f.SetEnabled(false, notify: false);
+        }
+
+        IBooruQueuePort port = f.Composition.Services.Queue;
+        originals.OutcomeChanged += RevokeBeforeQueueOffer;
+        try
+        {
+            AssertUnavailable(await port.LoadOriginalAsync(Post(queuedId), BooruLoadOrigin.Search,
+                CancellationToken.None).WaitAsync(Deadline));
+        }
+        finally
+        {
+            originals.OutcomeChanged -= RevokeBeforeQueueOffer;
+            f.SetEnabled(false);
+        }
+        BooruPostRecord reserved = Assert.IsType<BooruPostRecord>(writeAhead);
+        Assert.Equal(BooruOriginalIntent.Requested, reserved.OriginalIntent);
+        // Fail-closed: write-ahead never binds rootA before queue admission!
+        Assert.Null(reserved.OriginalOutputRoot);
+        Assert.Null(reserved.OriginalOutputVolume);
+        BooruPostRecord refused = Assert.Single(f.Catalog.Read().Posts);
+        Assert.Equal(BooruOriginalIntent.NotAdmitted, refused.OriginalIntent);
+        Assert.Null(refused.OriginalOutputRoot);
+        Assert.Null(refused.OriginalOutputVolume);
+
+        // Re-enable under rootA to test revocation during capacity wait.
+        f.SetEnabled(true);
+        await WaitAsync(() => f.Composition.IsAvailable && f.Composition.WatcherHost.Scheduler.GetSnapshot().Running);
+        Assert.Empty(await f.Composition.WatcherHost.Recovery.WaitAsync(Deadline));
+
+        Assert.Equal(BooruLoadStatus.Queued, (await port.LoadOriginalAsync(Post(blockerId),
+            BooruLoadOrigin.OneShot, CancellationToken.None).WaitAsync(Deadline)).Status);
+        Task<BooruLoadResult> waiting = port.LoadOriginalAsync(Post(capacityId), BooruLoadOrigin.OneShot, CancellationToken.None);
+        await WaitAsync(() => f.Queue.GetCapacitySnapshot().WaitingAdmission == 1);
+        Assert.Null(f.Catalog.TryGetPost("danbooru", capacityId)!.OriginalOutputRoot);
+
+        // Revoke source while capacityId waits, then free the slot by cancelling blockerId.
+        f.SetEnabled(false, notify: false);
+        Assert.True(await originals.CancelAsync(blockerId).WaitAsync(Deadline));
+        AssertUnavailable(await waiting.WaitAsync(Deadline));
+        f.SetEnabled(false);
+        BooruPostRecord capacityRefused = f.Catalog.TryGetPost("danbooru", capacityId)!;
+        Assert.Equal(BooruOriginalIntent.NotAdmitted, capacityRefused.OriginalIntent);
+        Assert.Null(capacityRefused.OriginalOutputRoot);
+        Assert.Null(capacityRefused.OriginalOutputVolume);
+
+        // Switch root to B and re-enable: zero transfers recovered, explicit requests bind B!
+        f.SwitchOutputRoot(rootB);
+        f.SetEnabled(true);
+        await WaitAsync(() => f.Composition.IsAvailable && f.Composition.WatcherHost.Scheduler.GetSnapshot().Running);
+        Assert.Empty(await f.Composition.WatcherHost.Recovery.WaitAsync(Deadline));
+        Assert.Equal(0, originals.ActiveCount);
+        await f.Queue.SetPausedAsync(false);
+        Assert.Equal(0, f.Http.Originals);
+
+        foreach (string id in new[] { queuedId, capacityId })
+        {
+            Assert.Equal(BooruLoadStatus.Queued, (await port.LoadOriginalAsync(Post(id),
+                BooruLoadOrigin.OneShot, CancellationToken.None).WaitAsync(Deadline)).Status);
+            await WaitAsync(() => f.Catalog.TryGetPost("danbooru", id)?.LocalAssetId != null);
+            BooruPostRecord linked = f.Catalog.TryGetPost("danbooru", id)!;
+            Assert.Equal(rootB, linked.OriginalOutputRoot);
+            Assert.Equal(Path.Combine(rootB, "danbooru", id, id + ".jpg"), linked.LocalPath);
+            Assert.False(File.Exists(Path.Combine(rootA, "danbooru", id, id + ".jpg")));
+        }
+        Assert.Equal(2, f.Http.Originals);
+    }
+
+    [Fact]
+    public async Task SourceRevokedAfterQueueAcceptedKeepsOldRootWhileNewPostUsesB()
+    {
+        await using Fixture f = new(pluginSource: true);
+        await f.StartAsync();
+        const string oldId = "9";
+        const string newId = "10";
+        DownloadRootBinding targetA = f.ConfirmedOutputRoot;
+        string rootA = targetA.Path;
+        string rootB = Path.Combine(Path.GetDirectoryName(rootA)!, "new-media");
+        TaskCompletionSource accepted = Signal(), release = Signal();
+        BooruPostRecord? boundAtHook = null;
+        f.Composition.Originals.AfterQueueAcceptedForTests = id =>
+        {
+            boundAtHook = f.Catalog.TryGetPost("danbooru", id);
+            accepted.TrySetResult();
+            return release.Task;
+        };
+        Task<BooruLoadResult> loading = f.Composition.Services.Queue.LoadOriginalAsync(Post(oldId),
+            BooruLoadOrigin.OneShot, CancellationToken.None);
+        try
+        {
+            await accepted.Task.WaitAsync(Deadline);
+            // Already durable on disk at TryCommitAdmission!
+            BooruPostRecord bound = Assert.IsType<BooruPostRecord>(boundAtHook);
+            Assert.Equal(targetA.Path, bound.OriginalOutputRoot);
+            Assert.Equal(targetA.Volume, bound.OriginalOutputVolume);
+            f.SetEnabled(false);
+        }
+        finally { release.TrySetResult(); }
+        AssertUnavailable(await loading.WaitAsync(Deadline));
+        f.Composition.Originals.AfterQueueAcceptedForTests = null;
+
+        f.SwitchOutputRoot(rootB);
+        f.SetEnabled(true);
+        await WaitAsync(() => f.Composition.IsAvailable && f.Composition.WatcherHost.Scheduler.GetSnapshot().Running);
+        await f.Queue.SetPausedAsync(false);
+        await WaitAsync(() => f.Catalog.TryGetPost("danbooru", oldId)?.LocalAssetId != null);
+
+        Assert.Equal(BooruLoadStatus.Queued, (await f.Composition.Services.Queue.LoadOriginalAsync(Post(newId),
+            BooruLoadOrigin.OneShot, CancellationToken.None).WaitAsync(Deadline)).Status);
+        await WaitAsync(() => f.Catalog.TryGetPost("danbooru", newId)?.LocalAssetId != null);
+
+        BooruPostRecord oldLinked = f.Catalog.TryGetPost("danbooru", oldId)!;
+        Assert.Equal(rootA, oldLinked.OriginalOutputRoot);
+        Assert.Equal(Path.Combine(rootA, "danbooru", oldId, oldId + ".jpg"), oldLinked.LocalPath);
+
+        BooruPostRecord newLinked = f.Catalog.TryGetPost("danbooru", newId)!;
+        Assert.Equal(rootB, newLinked.OriginalOutputRoot);
+        Assert.Equal(Path.Combine(rootB, "danbooru", newId, newId + ".jpg"), newLinked.LocalPath);
     }
 
     [Fact]
@@ -284,6 +543,28 @@ public sealed class BooruPortAvailabilityTests
         Assert.Equal(1, f.Http.Originals);
     }
 
+    [Fact]
+    public async Task StopDrainsAnAbandonedPreviewEvenAfterItsLastCallerLeft()
+    {
+        await using Fixture f = new();
+        await f.StartAsync();
+        f.Http.HoldPreviews = true;
+        using CancellationTokenSource caller = new();
+        Task<byte[]?> preview = f.Composition.Services.Previews.LoadPreviewAsync(Post("10"), caller.Token);
+        Task shutdown;
+        try
+        {
+            await WaitAsync(() => f.Http.Previews == 1);
+            caller.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preview.WaitAsync(Deadline));
+            shutdown = f.Composition.StopAsync();
+            Assert.False(shutdown.IsCompleted);
+            Assert.False(f.Composition.IsAvailable);
+        }
+        finally { f.Http.ReleasePreviews.TrySetResult(); }
+        await shutdown.WaitAsync(Deadline);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -311,7 +592,7 @@ public sealed class BooruPortAvailabilityTests
             Assert.Null(await held.Previews.LoadPreviewAsync(Post("13"), CancellationToken.None));
             Assert.Equal(2, f.Http.Previews);
             Assert.False(f.Composition.IsAvailable);
-            Assert.True(f.Http.PreviewToken.IsCancellationRequested);
+            await WaitAsync(() => f.Http.PreviewToken.IsCancellationRequested);
         }
         finally { f.Http.ReleasePreviews.TrySetResult(); }
         Assert.Null(await first.WaitAsync(Deadline));
@@ -541,6 +822,9 @@ public sealed class BooruPortAvailabilityTests
         AssertUnavailable(await watchers.RestartFromNowAsync(id, CancellationToken.None));
     }
 
+    private static void AssertWithheld(BooruWatcherCommandResult result) =>
+        Assert.Equal((BooruWatcherCommandStatus.Rejected, "source-withheld"), (result.Status, result.Code));
+
     private static void AssertUnavailable(BooruLoadResult result) =>
         Assert.Equal((BooruLoadStatus.Failed, BooruCodes.SourceUnavailable), (result.Status, result.Code));
     private static void AssertUnavailable(BooruWatcherCommandResult result) =>
@@ -558,6 +842,7 @@ public sealed class BooruPortAvailabilityTests
         try
         {
             await BooruTestSupport.SearchAsync(model, "cat");
+            await WaitAsync(() => model.View.Rows.Single().CanLoad);
             return model;
         }
         catch
@@ -568,7 +853,7 @@ public sealed class BooruPortAvailabilityTests
     }
 
     private static BooruPostView Post(string id) => BooruPostView.From(new BooruPost(new BooruPostId("danbooru", id),
-        BooruFieldPresence.Media, Media:
+        BooruFieldPresence.Media | BooruFieldPresence.Rating, Rating: BooruRating.General, RawRating: "g", Media:
         [
             new BooruMediaVariant(BooruMediaRole.Preview, new Uri($"https://cdn.donmai.us/preview/{id}.jpg")),
             new BooruMediaVariant(BooruMediaRole.Original, new Uri($"https://cdn.donmai.us/original/{id}.jpg"),
@@ -583,25 +868,32 @@ public sealed class BooruPortAvailabilityTests
         private readonly BooruHostHttp _metadata;
         private volatile bool _enabled = true;
         private readonly BooruProviderBinding _binding;
+        private DownloadRootBinding _confirmedOutputRoot;
 
-        internal Fixture(bool paused = true)
+        internal Fixture(bool paused = true, bool pluginSource = false, int maxPendingDownloads = 256, bool gelbooruCom = false)
         {
             string profile = Path.Combine(_directory.Path, "profile");
             _lease = ProfileLease.Acquire(profile);
             profile = _lease.ProfileDirectory;
-            Queue = new DownloadQueue(1, 1L << 30);
+            Queue = new DownloadQueue(1, 1L << 30, maxPendingDownloads);
             Queue.ConfigureWorkState(new WorkStateStore(profile, _lease));
             Queue.BindProfileLease(_lease);
             Catalog = new BooruCatalogStore(profile, _lease);
             Catalog.Read();
             _lease.Admission.CompleteStartup();
+            if (pluginSource)
+            {
+                using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter();
+                var content = new BooruContentProfileStore(_lease);
+                content.SaveAdmitted(new(BooruPostClaimRating.General, "", []), content.Load().Revision, admission);
+            }
             Producers = new BooruProducerLifecycle(_lease.Admission);
             Producers.Open();
             Queue.SetPaused(paused);
             Http = new MemoryHttp();
             _transport = new HttpClient(Http) { Timeout = Timeout.InfiniteTimeSpan };
             RequestPolicyState policy = new();
-            SourceDescription source = new("danbooru", "Danbooru", new Uri("https://danbooru.donmai.us/"),
+            SourceDescription source = gelbooruCom ? GelbooruComSource() : new SourceDescription("danbooru", "Danbooru", new Uri("https://danbooru.donmai.us/"),
                 SourceCapabilities.PostSearch | SourceCapabilities.Previews | SourceCapabilities.OriginalMedia, [],
                 [new HttpHostDeclaration("danbooru.donmai.us", HttpHostPurpose.Metadata),
                  new HttpHostDeclaration("cdn.donmai.us", HttpHostPurpose.PreviewMedia | HttpHostPurpose.OriginalMedia)],
@@ -610,8 +902,13 @@ public sealed class BooruPortAvailabilityTests
             BooruHostServices services = new(new NoInnerHttp(), _metadata);
             Worker = new MemoryWorker();
             _binding = new BooruProviderBinding(source, services, _transport, policy,
-                ResolveWorkerAsync, () => _enabled);
-            Composition = BooruSessionComposition.Create(_binding, Queue, Catalog, Path.Combine(_directory.Path, "media"), Producers);
+                ResolveWorkerAsync, () => _enabled)
+            {
+                PluginId = pluginSource ? "meowchan.official.danbooru" : null,
+                SourceEnabled = gelbooruCom ? new Func<bool>(() => _enabled) : null
+            };
+            _confirmedOutputRoot = ConfirmOutputRoot(Path.Combine(_directory.Path, "media"));
+            Composition = BooruSessionComposition.Create(_binding, Queue, Catalog, () => ConfirmedOutputRoot, Producers);
             Composition.SyncSessionPause();
         }
 
@@ -638,17 +935,71 @@ public sealed class BooruPortAvailabilityTests
         internal MemoryWorker Worker { get; }
         internal DownloadQueue Queue { get; }
         internal BooruCatalogStore Catalog { get; }
+        internal DownloadRootBinding ConfirmedOutputRoot => Volatile.Read(ref _confirmedOutputRoot);
         internal BooruProducerLifecycle Producers { get; }
         internal BooruSessionComposition Composition { get; }
 
-        internal string SeedPausedWatcher()
+        internal void SwitchOutputRoot(string path)
+        {
+            Volatile.Write(ref _confirmedOutputRoot, ConfirmOutputRoot(path));
+            Queue.NotifyAdmissionTargetsChanged();
+        }
+
+        private static DownloadRootBinding ConfirmOutputRoot(string path)
+        {
+            Directory.CreateDirectory(path);
+            return DownloadRootBinding.Capture(path)
+                ?? throw new InvalidOperationException("The test download root has no verified volume.");
+        }
+
+        internal BooruProviderBinding Binding => _binding;
+
+        // The source as an older, still active candidate declares it: gelbooru.com with a Watcher account operation.
+        private static SourceDescription GelbooruComSource()
+        {
+            BooruQueryParameter[] dapi =
+            [
+                new("page", BooruParameterKind.Fixed, FixedValue: "dapi"),
+                new("s", BooruParameterKind.Fixed, FixedValue: "post"),
+                new("q", BooruParameterKind.Fixed, FixedValue: "index"),
+                new("json", BooruParameterKind.Fixed, FixedValue: "1")
+            ];
+            const HttpHostPurpose media = HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia;
+            return new SourceDescription("gelbooru", "Gelbooru (gelbooru.com)", new Uri("https://gelbooru.com/"),
+                SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia | SourceCapabilities.Previews, [],
+                [new HttpHostDeclaration("gelbooru.com", HttpHostPurpose.Metadata), new HttpHostDeclaration("img3.gelbooru.com", media),
+                 new HttpHostDeclaration("img4.gelbooru.com", media), new HttpHostDeclaration("simg3.gelbooru.com", media),
+                 new HttpHostDeclaration("video-cdn1.gelbooru.com", media)],
+                new SettingsSchema("1", []), PostOrderKind.DecimalPostId)
+            {
+                Maturity = SourceMaturity.Experimental,
+                BooruProfile = new BooruSourceProfile(
+                [
+                    new(BooruEndpointKind.Search, "/index.php", [.. dapi, new("tags", BooruParameterKind.TagQuery),
+                        new("limit", BooruParameterKind.Limit), new("pid", BooruParameterKind.PageIndex, Required: true)]),
+                    new(BooruEndpointKind.Post, "/index.php", [.. dapi, new("id", BooruParameterKind.PostId),
+                        new("limit", BooruParameterKind.Fixed, FixedValue: "1")])
+                ], new(8, ["general", "g", "sensitive", "s", "questionable", "q", "explicit", "e"], BeforeCursorPrefix: "id:<"),
+                    [BooruTagCategory.General], [BooruRating.General, BooruRating.Sensitive, BooruRating.Questionable, BooruRating.Explicit],
+                    1000, 100),
+                Account = new BooruAccountDescriptor(BooruAccountAccess.Required, BooruAccountScheme.Query,
+                    [new("api_key", BooruAccountFieldKind.ApiKey, "API key", true, "api_key"),
+                     new("user_id", BooruAccountFieldKind.UserId, "User ID", true, "user_id")],
+                    BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher,
+                    new Uri("https://gelbooru.com/index.php?page=account&s=options"))
+            };
+        }
+
+        internal string SeedWatcher(bool paused)
         {
             Composition.WatcherHost.Scheduler.Load();
             Assert.True(Composition.WatcherHost.Scheduler.AddWatcher("cat").Accepted);
             string id = Assert.Single(Composition.WatcherHost.Scheduler.GetSnapshot().Watchers).WatcherId;
-            Assert.True(Composition.WatcherHost.Scheduler.Pause(id).Accepted);
+            if (paused) Assert.True(Composition.WatcherHost.Scheduler.Pause(id).Accepted);
             return id;
         }
+
+        internal string SeedPausedWatcher() => SeedWatcher(paused: true);
 
         internal async Task StartAsync()
         {
@@ -661,10 +1012,10 @@ public sealed class BooruPortAvailabilityTests
             _lease.Admission.BeginShutdown();
         }
 
-        internal void SetEnabled(bool enabled)
+        internal void SetEnabled(bool enabled, bool notify = true)
         {
             _enabled = enabled;
-            _binding.RaiseAvailabilityChanged();
+            if (notify) _binding.RaiseAvailabilityChanged();
         }
 
         public async ValueTask DisposeAsync()
@@ -677,7 +1028,7 @@ public sealed class BooruPortAvailabilityTests
                 Producers.BeginStop();
                 await Composition.StopAsync().WaitAsync(Deadline);
                 await Producers.StopAsync().WaitAsync(Deadline);
-                await Queue.StopAllAsync().WaitAsync(Deadline);
+                await Queue.DisposeAsync().AsTask().WaitAsync(Deadline);
             }
             finally
             {

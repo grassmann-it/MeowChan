@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -18,7 +19,6 @@ using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Tags;
-using Ursa.Controls;
 
 namespace MeowChan;
 
@@ -44,17 +44,20 @@ public sealed partial class TaggingPage
     internal Button ClearDoneButton => _clearDone;
     internal Button AddButton => _add;
     internal HelpButton HelpButton => _help;
-    internal ActionToolBar Actions => _actions;
+    internal StackPanel Actions => _actions;
 
     // The seams of the commands that leave the page (the shell wires them; a page without it has none and those entries are off).
     /// <summary>Opens the gallery over these entries (queue order) starting at the given index of the list.</summary>
     internal Func<IReadOnlyList<TagQueueItem>, int, Task>? OpenGallery { get; set; }
+    /// <summary>Opens local similarity results for the chosen queue entry (supplied by the shell).</summary>
+    internal Func<TagQueueItem, Task>? FindSimilar { get; set; }
     /// <summary>Shows the entry's post in its thread (the archive reader).</summary>
     internal Func<TagQueueItem, Task>? ShowInThread { get; set; }
     /// <summary>Opens the media page on the entry.</summary>
     internal Func<TagQueueItem, Task>? ShowInMedia { get; set; }
     /// <summary>Opens the folder of the entry's file.</summary>
     internal Func<TagQueueItem, Task>? ShowInFolder { get; set; }
+    internal Func<TagQueueItem, bool, Func<bool>, Task>? UsePanelSourceLinkAsync { get; set; }
     internal Func<TagQueueItem, Task>? OpenExternal { get; set; }
     /// <summary>Copies the path of the entry's file.</summary>
     internal Func<TagQueueItem, Task>? CopyPath { get; set; }
@@ -70,25 +73,16 @@ public sealed partial class TaggingPage
         _clearDone.Command = new DelegateCommand(() => _ = ClearFinishedAsync(), () => CanChange && _queueWork.Queue.Done > 0);
         _clear.Command = new DelegateCommand(AskClear, () => !_queueWork.Ended && !_queueWork.Busy && !_queueWork.Loading && _queueWork.Loaded
             && (_queueWork.Queue.Count > 0 && _queueWork.Queue.CanWrite || _queueWork.LoadError != null));
-        _addAndHelp.Items.Add(_add);
-        _addAndHelp.Items.Add(_help);
-        foreach (Control item in new Control[] { _groupManage, _clearDone, _clear })
-            _actions.Items.Add(item);
-        _listPresentation.Items.Add(_columnsButton);
-        _listPresentation.Items.Add(_viewToggle);
-        _listPresentation.Items.Add(_panelToggle);
+        InitializeHeaderControls();
         InitializePanel();
-
-        // Ursa's More toggle precedes its items in the visual tree. Keep tab
-        // order local to the header and follow the visual order across lines.
-        KeyboardNavigation.SetTabNavigation(_header, KeyboardNavigationMode.Local);
-        Control[] stops = [_start, _add, _help, _stampButton, _group, _filter, _columnsButton, _viewToggle.First, _viewToggle.Second];
-        for (int i = 0; i < stops.Length; i++) stops[i].TabIndex = 2 * i;
-        _actions.TemplateApplied += (_, _) =>
+        _header.KeyDown += (_, e) =>
         {
-            if (_actions.More is not { } more) return;
-            more.TabIndex = _filter.TabIndex + 1;
-            AutomationProperties.SetAutomationId(more, "tagging.actions.more");
+            if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None
+                || OpenSelectionMenu != null || OpenListMenu != null) return;
+            if (DismissStampByEscape() || TryDismissClearQuestion()) { e.Handled = true; return; }
+            if (SelectedCount == 0) return;
+            e.Handled = true;
+            ClearSelection();
         };
         // The error banner's "Retry" reads the queue file again (RetryLoadAsync is a no-op unless the page may reload now).
         AutomationProperties.SetAutomationId(_retryLoad, "tagging.retry");
@@ -97,40 +91,22 @@ public sealed partial class TaggingPage
         _clearNo.Click += (_, _) => CloseClearQuestion(focusClear: true);
         _clearConfirm.KeyDown += (_, e) => { if (e.Key == Key.Escape) e.Handled = TryDismissClearQuestion(); };
 
-        _menuHost = new ContextMenuHost(_list, ComposeFocusedRowMenu, fallbackFocus: () => FocusContent());
+        _menuHost = ContextMenuHost.ForMedia(_list, ComposeFocusedRowMenu, fallbackFocus: () => FocusContent());
         InstallRowContext(_list);
         _list.AddHandler(KeyDownEvent, OnListKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnResultSpaceUp, RoutingStrategies.Tunnel, handledEventsToo: true);
-        // A double-click on an entry runs "Continue here" like Enter; one that cannot (a finished entry, a busy queue) says why in the status line
-        // instead of doing nothing (the gate used to sit here, so the sentence of ExecuteRowCommandAsync was never reached).
-        _list.DoubleTapped += (_, e) =>
-        {
-            if (e.Source is Visual visual && visual.FindAncestorOfType<ListBoxItem>(includeSelf: true) != null)
-                OpenActions.Start(() => ExecuteRowCommandAsync("tagging.continue-here", explain: true), "tagging.list.doubleClick");
-        };
+        AddHandler(LostFocusEvent, (_, e) => { if (ReferenceEquals(e.Source, _spaceRow)) _spaceRow = null; },
+            RoutingStrategies.Bubble, handledEventsToo: true);
+        _list.DoubleTapped += OnRowGalleryDoubleTapped;
         _list.SelectionChanged += OnSelectionChanged;
         InstallMiddleClick(_list);
-    }
-
-    private void SetViewCompact(bool compact)
-    {
-        bool visible = !compact;
-        if (_columnsButton.Content is StackPanel { Children: [_, Control thumbnails] } && thumbnails.IsVisible != visible)
-        {
-            thumbnails.IsVisible = visible;
-            TaggingHeader.InvalidateGroupMeasure(thumbnails);
-        }
-        if (_viewToggle.First.Content is not StackPanel { Children: [_, Control label] } || label.IsVisible == visible) return;
-        _viewToggle.SetLabelsVisible(visible);
-        TaggingHeader.InvalidateGroupMeasure(label);
-        if (_viewToggle.Second.Content is StackPanel { Children: [_, Control second] })
-            TaggingHeader.InvalidateGroupMeasure(second);
     }
 
     // A middle click opens the clicked entry's file with the default program.
     private readonly MiddleClickTracker _middleClick = new();
     private readonly PressOpenedContextGate _rowContextGate = new();
-    private bool _openingPointerMenu;
+    private TaggingQueueRow? _pressedContextRow;
+    private ContextMenu? _pressedRowMenu;
 
     private void InstallRowContext(ListBox surface)
     {
@@ -154,9 +130,19 @@ public sealed partial class TaggingPage
         }
         SetContextLead(surface, row);
         (surface.ContainerFromItem(row) as Control)?.Focus();
-        _openingPointerMenu = true;
-        try { ActiveMenuHost?.Show(atPointer: true); }
-        finally { _openingPointerMenu = false; }
+        _selectionMenuHost?.Close();
+        _pressedContextRow = row;
+        try
+        {
+            ActiveMenuHost?.Show(atPointer: true);
+            if (OpenListMenu is not { } menu) return;
+            _pressedRowMenu = menu;
+            menu.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_pressedRowMenu, menu)) _pressedRowMenu = null;
+            };
+        }
+        finally { _pressedContextRow = null; }
     }
 
     private void OnRowContextRequested(object? sender, ContextRequestedEventArgs e)
@@ -206,57 +192,171 @@ public sealed partial class TaggingPage
     }
 
     /// <summary>The context menu of the selected entries (null without a selection); composed fresh at every opening.</summary>
-    private ContextMenuBuilder? ComposeFocusedRowMenu()
+    private ContextMenu? ComposeFocusedRowMenu()
     {
+        _selectionMenuHost?.Close();
+        if (_pressedContextRow is { } pressed) return BuildRowMediaMenu(pressed);
         ListBox surface = ActiveList;
-        if (!_openingPointerMenu && ItemActivation.ItemAt<TaggingQueueRow>(TopLevel.GetTopLevel(surface)?.FocusManager?.GetFocusedElement(), surface) is { } row)
+        if (ItemActivation.ItemAt<TaggingQueueRow>(TopLevel.GetTopLevel(surface)?.FocusManager?.GetFocusedElement(), surface) is { } row)
             SetContextLead(surface, row);
-        return ComposeRowMenu();
+        return Lead is { } lead ? BuildRowMediaMenu(lead) : null;
     }
 
-    private ContextMenuBuilder? ComposeRowMenu()
+    private ContextMenu BuildRowMediaMenu(TaggingQueueRow row, ReaderMediaSidebar? panel = null)
     {
+        MediaLibraryEntry entry = EntryOf(row.Item);
+        TaggingQueueRow[] selection = Selected.ToArray();
+        bool Current() => !_queueWork.Ended && IsEffectivelyVisible && ReferenceEquals(RowForPanel(row.Key), row)
+            && selection.SequenceEqual(Selected) && Lead?.Key == row.Key
+            && (panel == null || IsPanelShown && _panelRow?.Key == row.Key && !panel.IsShowingStalePicture);
+        var shell = TopLevel.GetTopLevel(this) as MainWindow;
+        Control origin = (Control?)panel?.FrameArea ?? ActiveList.ContainerFromItem(row) as Control ?? ActiveList;
+        bool canResolve = shell != null && selection.Length <= 1 && RowsAllowed([row]);
         TaggingCommandContext context = CommandContext();
-        if (context.Lead == null) return null;
+
+        ContextMenu Build(GalleryEntry? resolved, bool resolving, ContextMenu? existing = null)
+        {
+            Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+            if (resolved != null) shell!.AddResolvedMediaActions(handlers, resolved, origin, Current);
+            if (OpenGallery != null && (panel == null || !_tagBusy))
+                handlers[MediaMenuAction.Open] = panel == null ? () => OpenRowGalleryAsync(row, explain: false) : OpenPanelGalleryAsync;
+            void Add(MediaMenuAction action, string id)
+            {
+                if (Lead?.Key == row.Key && TaggingRowCommands.Evaluate(id, context).Available)
+                    handlers[action] = () => ExecuteRowCommandAsync(id);
+            }
+            if (TaggingRowCommands.Evaluate(context.Selected.Count > 1 ? TaggingCommands.TagTogether : TaggingCommands.Tag, context).Available)
+                handlers[MediaMenuAction.RateAndTag] = panel != null && context.Selected.Count <= 1
+                    ? panel.EditTagsAsync : () => RateAndTagByKeyAsync(panel != null ? ActiveList : origin);
+            Add(MediaMenuAction.ShowInThread, TaggingCommands.ShowInThread);
+            Add(MediaMenuAction.ShowInFolder, TaggingCommands.ShowInFolder);
+            Add(MediaMenuAction.CopyPath, TaggingCommands.CopyPath);
+            Add(MediaMenuAction.CopyFileName, TaggingCommands.CopyFileName);
+            IReadOnlyList<Control>? extra = null;
+            if (ComposeRowMenu(context) is { } queue)
+            {
+                string[] common = [TaggingCommands.OpenGallery, TaggingCommands.ShowInThread, TaggingCommands.ShowInFolder,
+                    TaggingCommands.CopyPath, TaggingCommands.CopyFileName,
+                    selection.Length > 1 ? TaggingCommands.Tag : TaggingCommands.TagTogether];
+                string[] panelOnly = panel != null
+                    ? [TaggingCommands.MoveUp, TaggingCommands.MoveDown, TaggingCommands.MoveFirst, TaggingCommands.MoveLast, TaggingCommands.GroupMenu, TaggingCommands.GroupNew, TaggingCommands.GroupRemove]
+                    : [];
+                extra = queue.ComposeItems(new(queue.ToModel().Sections.Select(section => (IReadOnlyList<ContextMenuEntry>)section
+                    .Where(item => !common.Contains(item.Id) && !panelOnly.Contains(item.Id)
+                        && (panel == null || !item.Id.StartsWith(TaggingCommands.GroupPrefix, StringComparison.Ordinal))).ToArray()).Where(section => section.Count > 0).ToArray()));
+            }
+            List<Control>? leading = null;
+            if (panel?.StageBar is { } stage)
+            {
+                leading = stage.OverflowItems(Current);
+                ReaderPlaybackMenu.AddStageVideoMenu(leading, _panelVideo, SidebarVideoSettings, Current);
+            }
+            return MediaSurfaceMenu.Build(MediaMenuSurface.Tagging,
+                resolved != null ? MediaMenuTarget.Of(resolved) : MediaMenuTarget.Of(entry),
+                Current, handlers, present: canResolve ? MediaFileActions.IsPresent(resolved) : panel == null || _panelFileAvailable == true,
+                hasPost: entry.PostId != null, extraItems: extra, hasProviderPost: resolved != null && shell!.GalleryProviderPostUrl(resolved) != null,
+                configure: facts => (resolved == null ? facts : shell!.ResolvedMediaMenuFacts(facts, resolved)) with
+                {
+                    SeveralSelected = selection.Length > 1,
+                    FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
+                }, existingMenu: existing, leadingItems: leading, showLocalRows: canResolve,
+                exclude: action => selection.Length > 1 && action == MediaMenuAction.RateAndTag);
+        }
+
+        ContextMenu menu = Build(null, canResolve);
+        if (canResolve)
+            MediaSurfaceMenu.ResolveWhenOpened(menu, Current, token => shell!.ResolveTaggingMenuEntryAsync(entry, Current, token),
+                resolved => Build(resolved, resolving: false, existing: menu));
+        return menu;
+    }
+
+    private void OnRowGalleryDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is not ListBox list || !ItemActivation.IsItemDoubleClick(e, list)
+            || ItemActivation.ItemAt<TaggingQueueRow>(e.Source, list) is not { } row) return;
+        e.Handled = true;
+        OpenActions.Start(() => OpenRowGalleryAsync(row), "tagging.row.gallery");
+    }
+
+    private Task OpenRowGalleryAsync(TaggingQueueRow row, bool explain = true)
+    {
+        if (_queueWork.Ended || !ReferenceEquals(RowForPanel(row.Key), row)) return Task.CompletedTask;
+        if (OpenGallery == null || !RowsAllowed([row]))
+        {
+            if (explain) ShowStatus(Texts.T(OpenGallery == null ? "tagging.menu.reason.notReady" : "tagging.page.openGallery.missing"));
+            return Task.CompletedTask;
+        }
+        return OpenGalleryAsync([row], row);
+    }
+
+    private ContextMenuBuilder? ComposeRowMenu(TaggingCommandContext context)
+    {
+        if (context.Lead is not { } leadRow) return null;
         string names = SelectionFileNames(context.Selected);
         TagQueueKey[] keys = context.Selected.Select(row => row.Key).ToArray();
-        TagQueueKey lead = context.Lead.Key;
-        bool Current() => !_queueWork.Ended && Lead?.Key == lead && keys.SequenceEqual(Selected.Select(row => row.Key));
+        TagQueueKey lead = leadRow.Key;
+        int scopeRevision = FocusWalkScopeRevision;
+        bool TargetExists() => !_queueWork.Ended && IsEffectivelyVisible && ReferenceEquals(RowForPanel(lead), leadRow)
+            && RowsAllowed(context.Selected);
+        bool SelectionIsCurrent() => Lead?.Key == lead && keys.SequenceEqual(Selected.Select(row => row.Key));
+        bool Current() => TargetExists() && SelectionIsCurrent();
         return TaggingQueueMenu.Compose(context, id => () => OpenActions.Start(() =>
         {
-            if (_queueWork.Ended) return Task.CompletedTask;
+            if (!TargetExists()) return Task.CompletedTask;
             if (id == TaggingCommands.CopyFileName) return MenuClipboard.CopyAsync(this, names, ShowStatus);
             if (id == TaggingCommands.Remove)
                 return CanChange && keys.All(Queue.Contains)
                     ? AfterAsync(_queueWork.RemoveAsync(keys), select: RowAfter(context.Selected)?.Key) : Task.CompletedTask;
-            if (!Current()) return Task.CompletedTask;
+            if (!SelectionIsCurrent() || id == TaggingCommands.ContinueHere && scopeRevision != FocusWalkScopeRevision)
+                return Task.CompletedTask;
             return ExecuteRowCommandAsync(id);
-        }, "tagging.menu"), menu =>
+        }, "tagging.menu"), HasSuggestions(leadRow.Item)
+            ? () => OpenActions.Start(() => Current() ? ShowTagSuggestionsAsync(leadRow.Item) : Task.CompletedTask, "tagging.suggestions") : null, mediaSource: menu =>
         {
-            MediaLibraryEntry entry = EntryOf(context.Lead.Item);
+            MediaLibraryEntry entry = EntryOf(leadRow.Item);
             bool several = keys.Length > 1;
-            string? provider = entry.BooruPostId;
-            MediaSourceMenuData source = provider == null
+            var provider = entry.BooruIdentity;
+            MediaSourceMenuData source = provider is null
                 ? new(null, MediaSourceMenu.OwnTags(_userData?.TagSnapshot, MediaTagSubjects.Of(entry)))
-                : MediaSourceMenuData.ForProvider(provider, several ? null : MediaSourceMenu.ReadProvider(provider, ReadBooruCatalog));
+                : MediaSourceMenuData.ForProvider(provider.Value, several ? null : MediaSourceMenu.ReadProvider(provider.Value, ReadBooruCatalog));
             MediaSourceMenu.AddTo(menu, source, Current, text => MenuClipboard.CopyAsync(this, text, ShowStatus),
-                readOriginal: provider == null ? () => MediaSourceMenu.ReadOriginalAsync(entry, OpenPanelManifestAsync, _lifetime.Token) : null,
-                blocked: several ? MediaMenuReasons.SeveralSelected : null);
+                readOriginal: provider is null ? token => MediaSourceMenu.ReadOriginalAsync(entry, OpenPanelManifestAsync, token) : null,
+                blocked: several ? MediaMenuReasons.SeveralSelected : null, lookup: MainWindow.Md5LookupFor(this),
+                readMd5: async token => MediaSourceMenu.Md5(await MediaSourceMenu.ReadAssetAsync(entry, OpenPanelManifestAsync, token)));
         });
+    }
+
+    private bool RowsAllowed(IReadOnlyList<TaggingQueueRow> rows)
+    {
+        if (!rows.Any(row => row.Item.BooruPost != null || BooruMediaIdentity.IsBooruThread(row.Item.Thread))) return true;
+        var boundary = _host.ReadLocalMediaBoundary();
+        return rows.All(row => boundary.Allows(row.Item.ToLibraryEntry()));
     }
 
     private static string SelectionFileNames(IReadOnlyList<TaggingQueueRow> selected) =>
         string.Join(Environment.NewLine, selected.Select(row => MeowChan.Desktop.MediaActions.MediaFileActions.FileName(row.Item.Name)));
 
     /// <summary>The menu as plain data (smoke and test seam); null without a selection.</summary>
-    internal ContextMenuModel? ListMenuModel() => ComposeRowMenu()?.ToModel();
+    internal ContextMenuModel? ListMenuModel() => ComposeRowMenu(CommandContext())?.ToModel();
 
     /// <summary>Opens the context menu on the list (the keyboard way: under the list).</summary>
-    internal void ShowListMenu() => ActiveMenuHost?.Show(atPointer: false);
+    internal void ShowListMenu()
+    {
+        _selectionMenuHost?.Close();
+        ActiveMenuHost?.Show(atPointer: false);
+    }
     internal ContextMenu? OpenListMenu => ActiveMenuHost?.OpenMenu;
 
+    private void CloseOpenMenus(bool keepPressedRowMenu = false)
+    {
+        _selectionMenuHost?.Close();
+        if (!keepPressedRowMenu || !ReferenceEquals(_menuHost?.OpenMenu, _pressedRowMenu)) _menuHost?.Close();
+        if (!keepPressedRowMenu || !ReferenceEquals(_gridMenuHost?.OpenMenu, _pressedRowMenu)) _gridMenuHost?.Close();
+        PopupToggle.Close(_emptyMore);
+    }
+
     private TaggingCapabilities Capabilities => new(CanChange, StartTagging != null && CanChange, CanTag, _queueWork.StampNames.Count > 0,
-        OpenGallery != null, ShowInThread != null, ShowInMedia != null, ShowInFolder != null, CopyPath != null);
+        OpenGallery != null, ShowInThread != null, ShowInMedia != null, ShowInFolder != null, CopyPath != null, FindSimilar != null);
 
     private TaggingCommandContext CommandContext() => new(_queueWork.Queue, Filter, Selected, Lead, Capabilities, _effectiveScope);
 
@@ -274,7 +374,9 @@ public sealed partial class TaggingPage
 
     private void LocalizeCommands()
     {
-        ApplyToolbarIcons();
+        CommandBindings.Apply(_add, "tagging.add", iconWithLabel: true);
+        CommandBindings.Apply(_clearDone, "tagging.clear-done", iconWithLabel: true);
+        CommandBindings.Apply(_clear, "tagging.clear", iconWithLabel: true);
         _clearNo.Content = Texts.T("queue.ask.no");
         _help.Source = () =>
         {
@@ -285,23 +387,8 @@ public sealed partial class TaggingPage
                 Shortcut("tagging.continue-here"), Shortcut("tagging.remove"),
                 Shortcut("tagging.move-up"), Shortcut("tagging.move-down"))).ToArray() };
         };
-        _actions.RefreshOverflowLabel();
-    }
-
-    // "Add…" and "Remove finished" always show their icon with their word (U06: removing the finished entries is a named action, not a
-    // bare icon; the bar already moves it under "More" when room runs out). "Clear queue…" is rare and destructive: icon-only at the end
-    // of the bar (label and key in tooltip and accessible name); a work view that moves it under "More" gives it its icon with the label.
-    private void ApplyToolbarIcons()
-    {
-        CommandBindings.Apply(_add, "tagging.add", iconWithLabel: true);
-        CommandBindings.Apply(_clearDone, "tagging.clear-done", iconWithLabel: true);
-        _clearDone.Classes.Set(WorkspaceIcons.SquareClass, false);
-        {
-            bool reduced = ToolBar.GetOverflowMode(_clear) == OverflowMode.Always;
-            CommandBindings.Apply(_clear, "tagging.clear", iconOnly: !reduced, iconWithLabel: reduced);
-            // Geometry is local to this page; labelled overflow presentations must not retain an icon-only width.
-            _clear.Classes.Set(WorkspaceIcons.SquareClass, !reduced);
-        }
+        foreach (Button button in new[] { _add, _clearDone, _clear }) PrepareHeaderLabel(button);
+        DescribeHeaderMore();
     }
 
     private static string Shortcut(string id) => CommandCatalog.ShortcutDisplay(id) ?? CommandCatalog.Label(id);
@@ -327,7 +414,8 @@ public sealed partial class TaggingPage
     /// </summary>
     internal Task ExecuteRowCommandAsync(string id, bool explain = false)
     {
-        // T1: a double-click or Enter on a finished or skipped row says why nothing starts (only open entries can be continued from).
+        if (!RowsAllowed(Selected)) return Task.CompletedTask;
+        // Continue here still explains why a finished or skipped row cannot be resumed.
         if (id == TaggingCommands.ContinueHere && StartTagging != null && CanChange && Lead is { Item.State: not TagQueueState.Open })
         {
             ShowStatus(Texts.T("tagging.page.continue.notOpen"));
@@ -350,13 +438,14 @@ public sealed partial class TaggingPage
         TagQueueKey[] keys = selected.Select(row => row.Key).ToArray();
         return id switch
         {
-            TaggingCommands.ContinueHere => StartAsync(lead.Index),
+            TaggingCommands.ContinueHere => StartAsync(lead.Key),
             TaggingCommands.Tag or TaggingCommands.TagTogether => TagSelectionAsync(),
             TaggingCommands.ApplyStamp => ApplyStampToSelectionAsync(),
-            TaggingCommands.MarkDone => AfterAsync(_queueWork.SetStatesAsync(keys, TagQueueState.Done)),
+            TaggingCommands.MarkDone => MarkSelectionDoneAsync(keys),
             TaggingCommands.MarkOpen => AfterAsync(_queueWork.SetStatesAsync(keys, TagQueueState.Open)),
             TaggingCommands.MarkSkipped => AfterAsync(_queueWork.SetStatesAsync(keys, TagQueueState.Skipped)),
             TaggingCommands.OpenGallery => OpenGalleryAsync(selected, lead),
+            TaggingCommands.FindSimilar => Leaving(FindSimilar, Effective(lead.Item)),
             TaggingCommands.ShowInThread => Leaving(ShowInThread, lead.Item),
             TaggingCommands.ShowInMedia => Leaving(ShowInMedia, lead.Item),
             TaggingCommands.ShowInFolder => Leaving(ShowInFolder, lead.Item),
@@ -371,14 +460,66 @@ public sealed partial class TaggingPage
         };
     }
 
+    private bool _selectionChecklistOpen;
+
+    private async Task MarkSelectionDoneAsync(TagQueueKey[] keys)
+    {
+        if (_selectionChecklistOpen) return;
+
+        TagQueueSnapshot queue = Queue;
+        TagQueueItem[] toCheck = keys.Select(queue.IndexOf)
+            .Where(index => index >= 0)
+            .Select(index => queue.Items[index])
+            .Where(item => item.State != TagQueueState.Done && queue.ChecklistFor(item.GroupId).Count > 0)
+            .ToArray();
+
+        int needsConfirmation = 0;
+        if (toCheck.Length > 0)
+        {
+            PrivateTagLoadSnapshot? loaded = TagServices?.Load();
+            PrivateTagStoreSnapshot? snapshot = loaded is { State: PrivateTagLoadState.Ready } ? loaded.Snapshot : null;
+            needsConfirmation = toCheck.Count(item => !TagQueueActions.ChecklistSatisfied(
+                snapshot, MediaTagSubjects.Of(EntryOf(item)), queue.ChecklistFor(item.GroupId)));
+        }
+
+        if (needsConfirmation > 0)
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner)
+            {
+                ShowStatus(Texts.T("tagging.checklist.batch", needsConfirmation));
+                return;
+            }
+
+            var scope = (_selectedGroupId, _ungroupedSelected, Filter, Scope);
+            _selectionChecklistOpen = true;
+            try
+            {
+                bool accepted = await DialogPrompt.ConfirmAsync(owner, Texts.T("tagging.checklist.title"),
+                    Texts.T("tagging.checklist.batch", needsConfirmation), Texts.T("tagging.checklist.bypass"),
+                    Texts.T("queue.ask.no"), danger: false, automationId: "tagging.checklist.batch");
+                if (!accepted || !CanChange) return;
+                if (await _queueWork.RefreshAsync())
+                {
+                    Show();
+                    return;
+                }
+                if (scope != (_selectedGroupId, _ungroupedSelected, Filter, Scope)
+                    || Queue.Revision != queue.Revision || !keys.SequenceEqual(Selected.Select(row => row.Key))) return;
+            }
+            finally { _selectionChecklistOpen = false; }
+        }
+
+        await AfterAsync(_queueWork.SetStatesAsync(keys, TagQueueState.Done));
+    }
+
     private static Task Leaving(Func<TagQueueItem, Task>? action, TagQueueItem item) => action == null ? Task.CompletedTask : action(item);
 
     // One selected entry opens the gallery over everything shown (the way into a browse), several open it over exactly the selection.
     private Task OpenGalleryAsync(IReadOnlyList<TaggingQueueRow> selected, TaggingQueueRow lead)
     {
         if (OpenGallery is not { } open) return Task.CompletedTask;
-        TagQueueItem[] window = (selected.Count > 1 ? selected : _rows).Select(row => row.Item).ToArray();
-        int start = Array.FindIndex(window, item => item.Key == lead.Key);
+        TagQueueItem[] window = (selected.Count > 1 ? selected : _rows).Select(row => Effective(row.Item)).ToArray();
+        int start = Array.FindIndex(window, item => item.Key == Effective(lead.Item).Key);
         return start < 0 ? Task.CompletedTask : open(window, start);
     }
 
@@ -395,16 +536,22 @@ public sealed partial class TaggingPage
     // type-ahead; a key that matches a command is consumed even when the command does not apply right now.
     private void OnListKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || _queueWork.Ended || ShortcutService.IsCapturing || !MainWindow.IsListCommandSource(e.Source, ActiveList)) return;
-        // Esc (fixed) clears a selection before anything else; without one the key is left to the window.
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && SelectedCount > 0)
+        if (e.Handled || _tagPopover?.IsOpen == true || _queueWork.Ended || ShortcutService.IsCapturing
+            || !MainWindow.IsListCommandSource(e.Source, ActiveList)) return;
+        if (OpenListMenu != null || OpenSelectionMenu != null) return;
+        // Esc (fixed) dismisses any open local popover or confirmation before clearing a selection; without one the key is left to the window.
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
-            e.Handled = true;
-            ClearSelection();
-            return;
+            if (DismissStampByEscape() || TryDismissClearQuestion()) { e.Handled = true; return; }
+            if (SelectedCount > 0)
+            {
+                e.Handled = true;
+                ClearSelection();
+                return;
+            }
         }
         // R: "Rate and tag…" on the entry the key came from (or the selection), as on the media page; before, the key did nothing on this page.
-        if (ShortcutService.Current.Matches(e, "media.rating.edit"))
+        if (ShortcutService.Current.Matches(e, "media.rating.edit", "tagging"))
         {
             e.Handled = true;
             ListBoxItem? item = ResultItem(e.Source);
@@ -412,16 +559,25 @@ public sealed partial class TaggingPage
             OpenActions.Start(() => RateAndTagByKeyAsync(item), "tagging.list.rateAndTag");
             return;
         }
+        if ((ItemActivation.IsPrimaryKey(e) || ShortcutService.Current.Matches(e, TaggingCommands.OpenGallery, "tagging"))
+            && !ShortcutService.Current.Matches(e, TaggingCommands.ContinueHere, "tagging")
+            && ItemActivation.ItemAt<TaggingQueueRow>(e.Source, ActiveList) is { } galleryRow)
+        {
+            e.Handled = true;
+            OpenActions.Start(() => OpenRowGalleryAsync(galleryRow), "tagging.row.gallery");
+            return;
+        }
         foreach (string id in TaggingCommands.All)
         {
-            if (!ShortcutService.Current.Matches(e, id)) continue;
+            if (!ShortcutService.Current.Matches(e, id, "tagging")) continue;
             e.Handled = true;
             // The Tag key over several entries is "Tag together…" (the entry of one medium is off for a selection).
             string command = id == TaggingCommands.Tag && Selected.Count > 1 ? TaggingCommands.TagTogether : id;
-            if (id == TaggingCommands.ContinueHere && Lead == null && ResultItem(e.Source)?.DataContext is TaggingQueueRow focused)
+            if (id == TaggingCommands.ContinueHere && ResultItem(e.Source)?.DataContext is TaggingQueueRow focused)
             {
-                if (focused.Item.State == TagQueueState.Open)
-                    OpenActions.Start(() => StartAsync(focused.Index), "tagging.list.key");
+                if (!CanChange || StartTagging == null) ShowStatus(Texts.T("tagging.menu.reason.busy"));
+                else if (focused.Item.State == TagQueueState.Open)
+                    OpenActions.Start(() => StartAsync(focused.Key), "tagging.list.key");
                 else ShowStatus(Texts.T("tagging.page.continue.notOpen"));
             }
             else OpenActions.Start(() => ExecuteRowCommandAsync(command, explain: true), "tagging.list.key");
@@ -445,17 +601,22 @@ public sealed partial class TaggingPage
     private void OnPanelKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || _tagBusy || ShortcutService.IsCapturing || _taggingPanel is not { } panel
-            || CommandRouter.IsNativeInput(e.Source, e.Key)) return;
+            || panel.IsInlineTagSource(e.Source) || CommandRouter.IsNativeInput(e.Source, e.Key)) return;
         if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Escape or Key.Up or Key.Down)
         {
             e.Handled = true;
             FocusContent(_panelRow?.Key);
             if (e.Key != Key.Escape && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control row)
-                row.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = e.Key, KeyModifiers = e.KeyModifiers,
-                    PhysicalKey = e.PhysicalKey, KeyDeviceType = e.KeyDeviceType });
+                row.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = KeyDownEvent,
+                    Key = e.Key, KeyModifiers = e.KeyModifiers, PhysicalKey = e.PhysicalKey, KeyDeviceType = e.KeyDeviceType,
+                    KeySymbol = e.KeySymbol, KeyText = e.KeyText, AlternateKeyText = e.AlternateKeyText,
+                    ConsumedModifiers = e.ConsumedModifiers, PlatformKeyInfo = e.PlatformKeyInfo
+                });
             return;
         }
-        if (e.Key == Key.Enter && ReferenceEquals(e.Source, panel.Frame))
+        if (e.Key == Key.Enter && (ReferenceEquals(e.Source, panel) || ReferenceEquals(e.Source, panel.Frame)))
         {
             e.Handled = true;
             OpenPanelGallery();
@@ -467,7 +628,21 @@ public sealed partial class TaggingPage
             OpenActions.Start(panel.EditTagsFromShortcutAsync, "tagging.panel.tags");
             return;
         }
+        if (ShortcutService.Current.Matches(e, TaggingCommands.FindSimilar, "tagging"))
+        {
+            e.Handled = true;
+            FindSimilarForPanelRow(_panelRow);
+            return;
+        }
         TryPanelDecisionKey(e, _panelRow, restrictSelection: false);
+    }
+
+    private void FindSimilarForPanelRow(TaggingQueueRow? row)
+    {
+        if (_queueWork.Ended || row == null || !RowsAllowed([row])) return;
+        (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(EntryOf(row.Item), several: false, wired: FindSimilar != null);
+        if (available) OpenActions.Start(() => Leaving(FindSimilar, Effective(row.Item)), "tagging.panel.similar");
+        else if (!string.IsNullOrWhiteSpace(reason)) ShowStatus(reason);
     }
 
     private static readonly string[] PanelDecisionCommands = ["favorites.toggle", "media.rating.clear",
@@ -503,23 +678,29 @@ public sealed partial class TaggingPage
         return true;
     }
 
-    private async Task WritePanelDecisionAsync(string id, TaggingQueueRow row)
+    private async Task WritePanelDecisionAsync(string id, TaggingQueueRow row, Func<bool>? targetCurrent = null)
     {
         if (_tagBusy || _panelWriting || ExecutePanelDecisionAsync is not { } execute || _queueWork.Ended) return;
         MediaLibraryEntry entry = EntryOf(row.Item);
         MediaLibraryUserData? data = _userData;
-        if (MediaLibraryFilterEngine.AssetKey(entry) == null || data == null
-            || !(id == "favorites.toggle" ? data.FavoritesAvailable : data.RatingsAvailable)) return;
+        if (MediaLibraryFilterEngine.AssetKey(entry) == null || data == null) return;
+        bool available = id == "favorites.toggle" ? data.FavoritesAvailable
+            : id.StartsWith("media.label.", StringComparison.Ordinal) ? data.LabelSource != null : data.RatingsAvailable;
+        if (!available || targetCurrent?.Invoke() == false) return;
         if (_panelRow?.Key == row.Key && _panelFileAvailable != true) return;
         _panelWriting = true;
         try
         {
-            await execute(id, entry, () => !_queueWork.Ended && RowForPanel(row.Key) != null);
+            await execute(id, entry, () => !_queueWork.Ended && RowForPanel(row.Key) != null && targetCurrent?.Invoke() != false);
         }
         finally
         {
             _panelWriting = false;
-            if (!_queueWork.Ended) Show();
+            if (!_queueWork.Ended)
+            {
+                if (_viewMode == TaggingViewMode.Grid) RefreshGridDecisions();
+                else Show();
+            }
         }
     }
 
@@ -535,17 +716,42 @@ public sealed partial class TaggingPage
             () => state.Favorite == MediaLibraryFlag.Yes, () => WritePanelDecisionAsync("favorites.toggle", row));
         panel.ConfigureRating(() => Writable() && state.RatingKnown, () => state.UserRating,
             value => WritePanelDecisionAsync(value is int stars ? "media.rating.set-" + stars : "media.rating.clear", row));
-        panel.SetTags(state.CanEditMediaTags ? state.MediaTags : null, PanelTagBlocked(entry));
+        string? blocked = PanelTagBlocked(entry);
+        panel.SetTags(state.CanEditMediaTags ? state.MediaTags : null, blocked);
+        bool TargetCurrent() => !_queueWork.Ended && IsPanelShown && _panelFileAvailable == true
+            && _panelRow?.Key == row.Key && (PendingPanelCursorKey ?? row.Key) == row.Key && RowsAllowed([row]);
+        panel.SetSectionTagTarget(TargetCurrent, state.LabelKnown ? state.Label : null);
+        RefreshTaggingPost(panel);
+        panel.ConfigureColorLabel(() => Writable() && TargetCurrent(), state.LabelKnown, state.Label,
+            value => WritePanelDecisionAsync(value == null ? "media.label.clear" : MediaLabelText.CommandId(value), row, TargetCurrent));
+        TagQueueGroup? stampGroup = _queueWork.ActiveGroup;
+        panel.SetBottomTagTarget(blocked == null ? MediaTagSubjects.Of(entry) : null, TagServices, () =>
+        {
+            var context = TagContextFor(row, selection: false);
+            return (TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context)) with
+            { ReadSourceTags = ReadBooruCatalog, Stamp = _queueWork.StampForGroup(stampGroup) };
+        }, TargetCurrent, () => { if (!_queueWork.Ended) Show(keepScroll: true); }, stampGroup,
+            stamp => _queueWork.IsInlineStampCurrent(stampGroup, stamp));
+        panel.SetBottomActions(new(
+            Location: UsePanelSourceLinkAsync != null && entry.SourceKind == MediaSourceKind.Imageboard
+                ? () => UsePanelSourceLinkAsync(row.Item, false, TargetCurrent) : null,
+            Post: entry.PostId != null && ShowInThread is { } post
+                ? () => TargetCurrent() ? post(row.Item) : Task.CompletedTask : null,
+            Folder: ShowInFolder is { } folder ? () => TargetCurrent() ? folder(row.Item) : Task.CompletedTask : null,
+            CopyLink: UsePanelSourceLinkAsync != null && entry.SourceKind == MediaSourceKind.Imageboard
+                ? () => UsePanelSourceLinkAsync(row.Item, true, TargetCurrent) : null), entry.PostId ?? entry.BooruPostId);
     }
 
     private string? PanelTagBlocked(MediaLibraryEntry entry)
     {
-        if (entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread))
+        if (entry.LocalSlot == null && (entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread)))
             return Texts.T("booru.media.tags.unavailable");
         if (_panelFileAvailable != true)
             return _panelFileAvailable == false ? MediaMenuReasons.NotSaved : Texts.T("reader.sidebar.loading");
         MediaLibraryEntryState state = MediaLibraryEntryState.Of(entry, _userData ?? MediaLibraryUserData.Unavailable);
-        if (!state.TagsKnown) return MediaMenuReasons.TagsUnknown;
+        bool awaitingBoundKey = entry is { SourceKind: MediaSourceKind.Imageboard, PostId: not null,
+            Position: not null, AttachmentRevisionKey: null, LocalSlot: null };
+        if (!state.TagsKnown || awaitingBoundKey) return Texts.T("reader.sidebar.loading");
         if (!state.CanEditMediaTags) return Texts.T("tags.media.unsupported");
         return TagServices == null ? MediaMenuReasons.Unavailable : null;
     }
@@ -554,7 +760,8 @@ public sealed partial class TaggingPage
 
     private async Task OpenPanelGalleryAsync()
     {
-        if (_tagBusy || _panelOpening || _panelFileAvailable != true || _panelRow is not { } row || OpenGallery is not { } open) return;
+        if (_tagBusy || _panelOpening || _panelFileAvailable != true || _panelRow is not { } row || !RowsAllowed([row])
+            || OpenGallery is not { } open) return;
         int index = PanelIndex(row.Key);
         if (index < 0) return;
         _panelOpening = true;
@@ -567,7 +774,7 @@ public sealed partial class TaggingPage
         if (e.Key != Key.Space) return;
         ListBoxItem? pressed = _spaceRow;
         _spaceRow = null;
-        if (e.Handled || pressed == null || e.KeyModifiers != KeyModifiers.None || !pressed.IsFocused
+        if (e.Handled || _tagPopover?.IsOpen == true || pressed == null || e.KeyModifiers != KeyModifiers.None || !pressed.IsFocused
             || ShortcutService.IsCapturing || !ReferenceEquals(ResultItem(e.Source), pressed)
             || !MainWindow.IsListCommandSource(e.Source, ActiveList)) return;
 
@@ -578,23 +785,34 @@ public sealed partial class TaggingPage
         else ActiveList.Selection.Select(index);
     }
 
-    /// <summary>Moves the cursor to <paramref name="index"/> (an entry the user picked) and hands over to the gallery.</summary>
-    internal async Task StartAsync(int? index)
+    /// <summary>Starts in the visible scope, optionally at the exact entry the user picked.</summary>
+    internal async Task StartAsync(TagQueueKey? key)
     {
-        if (StartTagging is not { } start || _queueWork.Ended) return;
-        int? target = index ?? TaggingQueueView.Resume(Queue, _selectedGroupId, _ungroupedSelected, _effectiveScope);
-        if (target is not { } position || position < 0 || position >= Queue.Count) return;
-        TaggingWalkScope walk = new(_selectedGroupId, _ungroupedSelected, _effectiveScope, Queue.Items[position].Key);
-        if (index is { } at)
+        if (StartTagging is not { } start || !CanChange) return;
+        int scopeRevision = FocusWalkScopeRevision;
+        TaggingWalkScope walk = new(_selectedGroupId, _ungroupedSelected, _visibleOpenScope, key) { RequireStart = key != null };
+        if (key is { } selected)
         {
-            if (!CanChange) return;
-            Task<bool> moved = _queueWork.SetCursorAsync(at);
+            if (walk.OpenIndexOf(Queue, selected) < 0) { ShowStatus(NoOpenInView); return; }
+            Task<bool> moved = _queueWork.SetOpenCursorAsync(selected, walk.Includes);
             UpdateActions();
             bool done = await moved;
-            Show();
+            if (_queueWork.Ended) return;
+            Show(keepScroll: true);
             if (!done) { ShowStatus(_queueWork.Status); return; }
+            if (scopeRevision != FocusWalkScopeRevision) return;
+            TaggingWalkScope current = new(_selectedGroupId, _ungroupedSelected, _visibleOpenScope, selected);
+            if (current.OpenIndexOf(Queue, selected) < 0) { ShowStatus(NoOpenInView); return; }
         }
-        else if (!CanStart) return;
+        else
+        {
+            if (TaggingQueueView.Resume(Queue, _selectedGroupId, _ungroupedSelected, _visibleOpenScope) is not { } position)
+            {
+                ShowStatus(NoOpenInView);
+                return;
+            }
+            walk = walk with { Start = Queue.Items[position].Key };
+        }
         await start(walk);
     }
 
@@ -648,7 +866,7 @@ public sealed partial class TaggingPage
     /// <summary>Waits for one controller command, then shows the queue it committed (or kept) and the sentence it left.</summary>
     private async Task AfterAsync(Task<bool> command, TagQueueKey? select = null)
     {
-        bool hadFocus = ActiveList.IsKeyboardFocusWithin || _selectionBar.IsKeyboardFocusWithin;
+        bool hadFocus = ActiveList.IsKeyboardFocusWithin || _selectionBar.IsKeyboardFocusWithin || _selMore.IsFocused;
         UpdateActions();
         bool done = await command;
         if (_queueWork.Ended) return;
@@ -662,9 +880,8 @@ public sealed partial class TaggingPage
     private TagQueueKey? _pendingSelect;
 
     /// <summary>
-    /// Selects the row of <paramref name="key"/>, brings it into view and puts the keyboard on it (QW6: the way back from the gallery
-    /// marks the medium shown last). A filter that hides the row is set back to "All entries"; before the queue is loaded the request
-    /// waits for it. False when the page has ended.
+    /// Marks the return row when it is visible. The current filters and any surviving selection stay in place when the target is hidden.
+    /// Before the queue is loaded the request waits for it. False when the page has ended.
     /// </summary>
     internal bool SelectKey(TagQueueKey key)
     {
@@ -679,13 +896,11 @@ public sealed partial class TaggingPage
     {
         if (_pendingSelect is not { } key || _queueWork.Ended || !_queueWork.Loaded) return;
         _pendingSelect = null;
-        if (!_queueWork.Queue.Contains(key)) return; // removed meanwhile: nothing to mark
-        if (_rows.All(row => row.Key != key) && Filter != TaggingQueueFilter.All) Filter = TaggingQueueFilter.All; // re-renders the rows
         SelectOnly(key, focus: false);
         // The list is laid out after this turn (the page may just have become the shown one): scroll and focus then.
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (!_queueWork.Ended && IsEffectivelyVisible) SelectOnly(key, focus: true);
+            if (!_queueWork.Ended && IsEffectivelyVisible) FocusContent(key);
         }, Avalonia.Threading.DispatcherPriority.Input);
     }
 

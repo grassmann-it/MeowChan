@@ -606,7 +606,13 @@ public sealed class Schema10MediaOperationsMigrationTests
         }
         byte[] upgraded = File.ReadAllBytes(database.Path);
         await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(database.DirectoryPath, lease)) { }
-        Assert.Equal(upgraded, File.ReadAllBytes(database.Path));
+        byte[] reopened = File.ReadAllBytes(database.Path);
+        // On local volumes ArchiveCatalog switches DELETE -> WAL on open and WAL -> DELETE on close,
+        // bumping SQLite's header file_change_counter (24..28) and version-valid-for (92..96) without
+        // modifying schema_cookie, user_version, journal format bytes (both 1 in DELETE), or any page.
+        Assert.Equal(WithoutSqliteChangeCounter(upgraded), WithoutSqliteChangeCounter(reopened));
+        Assert.False(File.Exists(database.Path + "-wal"));
+        Assert.False(File.Exists(database.Path + "-shm"));
     }
 
     [Fact]
@@ -953,6 +959,17 @@ public sealed class Schema10MediaOperationsMigrationTests
     {
         using SqliteCommand command = ArchiveSql.Command(connection, transaction, sql);
         command.ExecuteNonQuery();
+    }
+
+    private static byte[] WithoutSqliteChangeCounter(byte[] database)
+    {
+        byte[] copy = (byte[])database.Clone();
+        if (copy.Length >= 96)
+        {
+            Array.Clear(copy, 24, 4); // SQLite header file_change_counter
+            Array.Clear(copy, 92, 4); // SQLite header version-valid-for number
+        }
+        return copy;
     }
 
     private sealed class SyntheticDatabase : IDisposable

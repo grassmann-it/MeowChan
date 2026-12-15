@@ -1,64 +1,82 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
         x:Class="MeowChan.SavedArchiveSearchesDialog">
-    <!-- UX103 P7 dialog frame: fixed header, local error strip, scrolling body, fixed footer.
-         The footer wraps its eight actions (filled in code by DialogFooter.Fill, Apply primary right-most); the minimum size
-         (SavedArchiveSearchesDialog.MinimumHeight) is sized so that, in the longest of the 12 languages, header, error strip
-         (or status), wrapped footer and a usable body fit together (SavedSearchesFooterBudgetTests). -->
+    <!-- R15 modal pass + B6: DialogFrame with subtitle header, local error strip, fillBody master-detail (list actions above
+         list + growing details) and a lean footer (list: Reload/Recover leading, Close and Apply right-most; editor: Cancel and
+         Confirm right-most without a second Close). -->
     <Grid RowDefinitions="Auto,Auto,*,Auto" KeyboardNavigation.TabNavigation="Cycle">
-        <Border x:Name="DialogFrameHeader" Padding="16,16,16,8">
-            <TextBlock x:Name="SavedSearchHint" TextWrapping="Wrap" />
+        <Border x:Name="DialogFrameHeader" Padding="{DynamicResource Workspace.Inset.DialogHeader}">
+            <TextBlock x:Name="SavedSearchHint" Classes="dialog-subtitle" TextWrapping="Wrap" />
         </Border>
-        <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="16,0,16,8" IsVisible="False">
-            <Border Classes="workspace-error">
-                <ScrollViewer MaxHeight="72" HorizontalScrollBarVisibility="Disabled">
-                    <TextBlock x:Name="SavedSearchError" Classes="workspace-error" TextWrapping="Wrap" />
-                </ScrollViewer>
-            </Border>
+        <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="{DynamicResource Workspace.Inset.DialogError}" IsVisible="False">
+            <TextBlock x:Name="SavedSearchError" />
         </Border>
-        <ScrollViewer x:Name="DialogFrameBody" Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-            <Grid x:Name="SavedSearchBody" Margin="16,0,16,8" RowDefinitions="Auto,Auto">
-                <Grid x:Name="SavedSearchWorkspace" ColumnDefinitions="220,*" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.12}">
-                    <ListBox x:Name="SavedSearchList" Focusable="True" MinHeight="120" MaxHeight="280" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
-                    <ScrollViewer x:Name="SavedSearchSelection" Grid.Column="1" MaxHeight="280" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                            <TextBlock x:Name="SavedSearchSelectionName" Classes="section-title" TextWrapping="Wrap" />
-                            <TextBlock x:Name="SavedSearchSelectionDefinition" Classes="workspace-meta" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </ScrollViewer>
+        <Border x:Name="DialogFrameBody" Grid.Row="2" Classes="workspace-dialog-body" ClipToBounds="True">
+            <Grid x:Name="SavedSearchBody">
+                <Grid x:Name="SavedSearchWorkspace" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}">
+                    <controls:EqualWidthWrapPanel x:Name="SavedSearchListActions" MinColumns="2" BalanceRows="True">
+                        <Button x:Name="SavedSearchCreate" Classes="stretch-action" />
+                        <Button x:Name="SavedSearchRename" Classes="stretch-action" />
+                        <Button x:Name="SavedSearchReplace" Classes="stretch-action" />
+                        <Button x:Name="SavedSearchDelete" Classes="danger stretch-action wrap-action-text" />
+                    </controls:EqualWidthWrapPanel>
+                    <Grid x:Name="SavedSearchSplit" Grid.Row="1" ColumnDefinitions="1.1*,*" ColumnSpacing="{StaticResource Workspace.Space.16}" RowSpacing="{StaticResource Workspace.Space.12}">
+                        <ListBox x:Name="SavedSearchList" Focusable="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.Styles>
+                                <Style Selector="ListBoxItem">
+                                    <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Comfortable}" />
+                                    <Setter Property="Padding" Value="0" />
+                                </Style>
+                            </ListBox.Styles>
+                        </ListBox>
+                        <Border x:Name="SavedSearchSelectionCard" Grid.Column="1" Classes="dialog-section-card" Padding="12,0,12,12">
+                            <ScrollViewer x:Name="SavedSearchSelection" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                    <Border x:Name="SavedSearchSelectionHeading" MinHeight="{DynamicResource Workspace.Layout.RowHeight.Comfortable}">
+                                        <TextBlock x:Name="SavedSearchSelectionName" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock x:Name="SavedSearchSelectionDefinition" Classes="workspace-meta" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                        <controls:WorkspaceEmptyState x:Name="SavedSearchSelectionState" Grid.Column="1"
+                                                      IconRole="search" IsVisible="False" />
+                    </Grid>
                 </Grid>
-                <ScrollViewer x:Name="SavedSearchEditorScroll" Grid.Row="1" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="SavedSearchEditor" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
-                    <TextBlock x:Name="SavedSearchPrompt" Classes="section-title" TextWrapping="Wrap" />
-                    <TextBox x:Name="SavedSearchName" />
-                    <ScrollViewer MaxHeight="160" HorizontalScrollBarVisibility="Disabled">
-                        <TextBlock x:Name="SavedSearchDefinition" Classes="workspace-meta" TextWrapping="Wrap" />
-                    </ScrollViewer>
-                    <StackPanel x:Name="SavedSearchConflictPanel" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
-                        <TextBlock x:Name="SavedSearchConflictTitle" Classes="section-title" TextWrapping="Wrap" />
-                        <TextBlock x:Name="SavedSearchConflictCurrent" Classes="workspace-meta" TextWrapping="Wrap" />
+                <ScrollViewer x:Name="SavedSearchEditorScroll" IsVisible="False" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="SavedSearchEditor" Classes="workspace-dialog-content" IsVisible="False">
+                        <Border Classes="dialog-section-card">
+                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                <TextBlock x:Name="SavedSearchPrompt" Classes="section-title" TextWrapping="Wrap" />
+                                <StackPanel x:Name="SavedSearchNameField" Classes="workspace-field">
+                                    <TextBlock x:Name="SavedSearchNameLabel" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBox x:Name="SavedSearchName" />
+                                </StackPanel>
+                                <TextBlock x:Name="SavedSearchDefinition" Classes="workspace-meta" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="SavedSearchConflictCard" Classes="workspace-warning dialog-banner" IsVisible="False">
+                            <StackPanel x:Name="SavedSearchConflictPanel" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
+                                <TextBlock x:Name="SavedSearchConflictTitle" Classes="section-title" TextWrapping="Wrap" />
+                                <TextBlock x:Name="SavedSearchConflictCurrent" Classes="workspace-meta" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
-                    <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
-                        <Button x:Name="SavedSearchConfirm" Classes="primary" />
-                        <Button x:Name="SavedSearchCancelEdit" />
-                    </WrapPanel>
-                </StackPanel>
                 </ScrollViewer>
             </Grid>
-        </ScrollViewer>
+        </Border>
         <Border x:Name="DialogFrameFooter" Grid.Row="3" Classes="workspace-dialog-footer">
             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                 <ScrollViewer x:Name="SavedSearchStatusHost" MaxHeight="48" HorizontalScrollBarVisibility="Disabled">
                     <TextBlock x:Name="SavedSearchStatus" TextWrapping="Wrap" />
                 </ScrollViewer>
                 <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
-                    <Button x:Name="SavedSearchCreate" />
-                    <Button x:Name="SavedSearchApply" Classes="primary" />
-                    <Button x:Name="SavedSearchRename" />
-                    <Button x:Name="SavedSearchReplace" />
-                    <Button x:Name="SavedSearchDelete" Classes="danger" />
                     <Button x:Name="SavedSearchReload" />
                     <Button x:Name="SavedSearchRecover" IsVisible="False" />
                     <Button x:Name="SavedSearchClose" />
+                    <Button x:Name="SavedSearchApply" Classes="primary" />
+                    <Button x:Name="SavedSearchCancelEdit" IsVisible="False" />
+                    <Button x:Name="SavedSearchConfirm" Classes="primary" IsVisible="False" />
                 </WrapPanel>
             </StackPanel>
         </Border>

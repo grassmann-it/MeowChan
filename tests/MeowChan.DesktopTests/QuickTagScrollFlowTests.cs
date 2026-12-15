@@ -43,6 +43,10 @@ public sealed class QuickTagScrollFlowTests
             Application app = TokenApplication.Bind();
             app.Styles.Insert(0, new SemiTheme());
             app.Styles.Insert(1, new UrsaSemiTheme());
+            app.Styles.Add(new Style(selector => selector.OfType<Button>().Class(WorkspaceChips.SourceButton))
+            {
+                Setters = { new Setter(Layoutable.WidthProperty, 96d), new Setter(Layoutable.HeightProperty, 28d) }
+            });
             Texts.Initialize(); Texts.SetLanguage("en");
             using TempDirectory temp = new();
             using ProfileLease lease = ProfileLease.Acquire(temp.Path);
@@ -77,12 +81,13 @@ public sealed class QuickTagScrollFlowTests
             GallerySidePanel? panel = host == "panel" ? new GallerySidePanel(new PanelCloseButton("Close"))
                 { TagContent = surface, Segment = GallerySidePanelSegment.Tags } : null;
             Root root = new() { Child = popover?.Frame ?? (Control?)panel ?? surface };
-            ScrollViewer scroll = Assert.IsType<ScrollViewer>(surface.Content);
+            ScrollViewer scroll = popover == null ? Assert.IsType<ScrollViewer>(surface.Content)
+                : Assert.Single(Assert.IsType<Grid>(surface.Content).Children.OfType<ScrollViewer>());
             // The popover delegates its bounded viewport to the reusable surface, as does the gallery panel: never two active owners.
             scroll.Theme = (ControlTheme)app.FindResource(typeof(ScrollViewer))!;
             try
             {
-                double height = host == "panel" ? 360 : QuickTagPopover.MaximumHeight;
+                double height = host == "panel" ? 360 : QuickTagPopover.FallbackMaximumHeight;
                 void Layout()
                 {
                     for (int pass = 0; pass < 6; pass++)
@@ -110,7 +115,6 @@ public sealed class QuickTagScrollFlowTests
                             assigned.Chip.Width = 120; assigned.Chip.Height = 28;
                             assigned.Remove.Width = 28; assigned.Remove.Height = 28;
                         }
-                        foreach (Button button in surface.SuggestionButtons) { button.Width = 96; button.Height = 28; }
                         foreach (Layoutable child in root.GetVisualDescendants().OfType<Layoutable>().Reverse()) child.InvalidateMeasure();
                         root.InvalidateMeasure();
                         root.Measure(new Size(width, height));
@@ -120,7 +124,11 @@ public sealed class QuickTagScrollFlowTests
                 Layout();
                 ScrollContentPresenter presenter = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().Single();
                 Assert.Equal(60, surface.AssignedButtons.Count);
-                Assert.Equal(18, surface.Shown.Count);
+                // r92: the flyout caps the strip at two rows; the gallery panel (FillSuggestions) keeps every chip of its viewport.
+                bool capped = host != "panel";
+                int shownBefore = surface.Shown.Count;
+                if (capped) Assert.InRange(surface.SuggestionButtons.Select(button => button.TranslatePoint(default, surface)!.Value.Y).Distinct().Count(), 1, QuickTagSurface.FlowSuggestionRows);
+                else Assert.Equal(width == 280 ? 16 : 18, surface.Shown.Count);
                 Assert.True(scroll.Extent.Height > scroll.Viewport.Height * 2, $"extent={scroll.Extent}; viewport={scroll.Viewport}; scroll={scroll.Bounds}; presenter={presenter.Bounds}; presenterExtent={presenter.Extent}; presenterViewport={presenter.Viewport}; content={contentSize(scroll)}");
                 // Ignore the input's closed autocomplete template; neither tag block has an inner viewport.
                 Grid content = Assert.IsType<Grid>(scroll.Content);
@@ -140,7 +148,7 @@ public sealed class QuickTagScrollFlowTests
                 Layout();
                 var fullyVisibleRows = surface.SuggestionButtons.Select(button => (Y: button.TranslatePoint(default, presenter)!.Value.Y, button.Bounds.Height))
                     .Where(row => row.Y >= 0 && row.Y + row.Height <= scroll.Viewport.Height).Select(row => row.Y).Distinct().Count();
-                Assert.True(fullyVisibleRows >= 3, $"visible suggestion rows={fullyVisibleRows}; viewport={scroll.Viewport}");
+                Assert.True(fullyVisibleRows >= (capped ? QuickTagSurface.FlowSuggestionRows : 3), $"visible suggestion rows={fullyVisibleRows}; viewport={scroll.Viewport}");
                 Assert.True(surface.AssignedButtons[0].Chip.TranslatePoint(default, presenter)!.Value.Y < 0, "assigned tags scroll away in the same flow");
                 // Exercise the routed focus-reveal path (managed event, not native focus/input acceptance).
                 scroll.Offset = default;
@@ -155,8 +163,9 @@ public sealed class QuickTagScrollFlowTests
                 surface.Refresh();
                 Layout();
                 Assert.Equal(61, surface.AssignedButtons.Count);
-                Assert.Same(scroll, surface.Content);
-                Assert.Equal(17, surface.SuggestionButtons.Count);
+                Assert.Same(content, scroll.Content);
+                if (capped) Assert.InRange(surface.SuggestionButtons.Select(button => button.TranslatePoint(default, surface)!.Value.Y).Distinct().Count(), 1, QuickTagSurface.FlowSuggestionRows);
+                else Assert.Equal(shownBefore, surface.SuggestionButtons.Count);
                 Assert.True(((Control)surface.SuggestionButtons[0].Parent!).Parent is WrapPanel);
             }
             finally { root.Child = null; popover?.Close(); Texts.SetLanguage("en"); }

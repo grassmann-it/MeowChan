@@ -21,6 +21,8 @@ using MeowChan.Storage;
 using MeowChan.Testing;
 using SkiaSharp;
 
+using MeowChan.Desktop.Controls;
+
 namespace MeowChan.DesktopSmoke;
 
 // Invoke from the parent's isolated video-fixture scenario, not a personal desktop.
@@ -164,6 +166,10 @@ internal static partial class GalleryPlaybackFeatureChecks
             fixture.Viewer.ConfigurePlayback(new(ImageSeconds: 1, OverlayControls: false, AutoHideControls: false)); // the scenario starts docked
             Require(notifications == 0, "Applying stored preferences emitted a user-change/save event.");
             await fixture.ShowAsync(image);
+            Border chrome = Find<Border>(fixture.Viewer, "GalleryOverlayControls");
+            Require(Visible(chrome) && !chrome.GetVisualAncestors().OfType<Control>().Any(parent => parent.Name == "GalleryOverlayFooter"),
+                "The saved-choice fixture did not start with usable docked controls.");
+            using MediaNativeInput native = new(fixture.Window);
             async Task OpenOverflowAsync()
             {
                 fixture.Viewer.SetOverflowOpen(true);
@@ -174,14 +180,15 @@ internal static partial class GalleryPlaybackFeatureChecks
             {
                 var section = owner.SessionHost.Config.ShortcutBindings.Set("gallery.overlay-toggle", [ShortcutGesture.Parse("Primary+Shift+F6")]);
                 ShortcutService.Publish(section);
-                Click(Find<Button>(fixture.Viewer, "GalleryToolsToggle")); // Secondary overlay button now hidden.
+                await native.ClickButtonAsync(await FocusToolsActionAsync(fixture, native));
+                Require(changed?.MediaFocus == true, "The native tools action did not hide the optional tools.");
                 fixture.Viewer.Focus();
-                using MediaNativeInput native = new(fixture.Window);
                 await native.KeyAsync(MediaNativeInput.F6, modified: true);
                 Require(changed?.OverlayControls == true && changed.AutoHideControls, "Configured native shortcut did not enable the paired overlay action.");
                 await native.KeyAsync(MediaNativeInput.F6, modified: true);
                 Require(changed?.OverlayControls == false && !changed.AutoHideControls, "Repeated native shortcut did not disable both halves of the same choice.");
-                Click(Find<Button>(fixture.Viewer, "GalleryToolsToggle"));
+                await native.ClickButtonAsync(await FocusToolsActionAsync(fixture, native));
+                Require(changed?.MediaFocus == false, "The native tools action did not restore the optional tools.");
                 Require(ToolTip.GetTip(Find<Button>(fixture.Viewer, "GalleryOverlayToggle"))?.ToString()?.Contains("F6") == true,
                     "Live shortcut change is missing from the effective tooltip.");
                 fixture.Viewer.SetInteractionAvailable(false);
@@ -190,13 +197,13 @@ internal static partial class GalleryPlaybackFeatureChecks
                 fixture.Viewer.SetInteractionAvailable(true);
             }
             finally { ShortcutService.Publish(owner.SessionHost.Config.ShortcutBindings); }
-            ComboBox mode = Find<ComboBox>(fixture.Viewer, "GalleryPlaybackModeSelector");
-            Require(mode.ItemCount == 2, "Playback modes must be the exclusive Manual/Slideshow choices; Repeat video is its own row.");
+            CascadingMenu mode = Find<CascadingMenu>(fixture.Viewer, "GalleryPlaybackModeSelector");
+            Require(mode.Row.ItemCount == 2, "Playback modes must be the exclusive Manual/Slideshow choices; Repeat video is its own row.");
             await OpenOverflowAsync();
             Click(Find<ToggleButton>(fixture.Viewer, "GalleryVideoRepeatToggle"));
             Require(changed?.VideoRepeat == true && changed.Mode == GalleryPlaybackMode.Manual,
                 "The Repeat video row did not publish the matching preference without changing the mode.");
-            mode.SelectedIndex = (int)GalleryPlaybackMode.Slideshow;
+            SmokeActionClick.Execute((MenuItem)mode.Row.Items[(int)GalleryPlaybackMode.Slideshow]!);
             Require(changed?.Mode == GalleryPlaybackMode.Slideshow, "Selecting Slideshow did not publish the matching preference.");
             await OpenOverflowAsync();
             Click(Find<Button>(fixture.Viewer, "GalleryOverlayToggle"));
@@ -210,7 +217,7 @@ internal static partial class GalleryPlaybackFeatureChecks
             await OpenOverflowAsync();
             Click(Find<Button>(fixture.Viewer, "GalleryPostOverlayToggle"));
             Require(changed?.OverlayPostContext == true, "Post overlay did not publish its own preference.");
-            Click(Find<Button>(fixture.Viewer, "GalleryToolsToggle"));
+            await native.ClickButtonAsync(await FocusToolsActionAsync(fixture, native));
             Require(changed == expected, "UI preference changes lost another playback/display field.");
             Require(notifications >= 7, "Not all explicit UI changes reached the preference owner.");
         }
@@ -301,6 +308,7 @@ internal static partial class GalleryPlaybackFeatureChecks
             fixture.Window.Width = presentation.Width;
             await LayoutAsync(fixture.Window);
             viewer.Focus();
+            await native.MoveAsync(viewer, new Point(viewer.Bounds.Width * .45, viewer.Bounds.Height * .30));
             await UntilAsync(() => !Visible(chrome), "Idle edge overlay did not collapse with MediaFocus=false.");
             Require(focus.IsChecked == false && overlay.IsChecked == true,
                 "Effective auto-hide silently enabled MediaFocus or lost its independently requested overlay.");
@@ -318,6 +326,15 @@ internal static partial class GalleryPlaybackFeatureChecks
             await UntilAsync(() => !Visible(chrome), "Controls did not collapse after leaving the activated edge indicator.");
             await native.KeyAsync(MediaNativeInput.Tab); // Explicit keyboard access, not reveal-only navigation/modifiers.
             await UntilAsync(() => Visible(chrome), "Tab keyboard access could not reveal the hidden controls.");
+            Border info = Find<Border>(viewer, "GalleryOverlayInfo");
+            byte footerAlpha = VideoPlayMark.IsHighContrast(viewer) ? (byte)255
+                : presentation.Theme == ThemeVariant.Light ? (byte)238 : (byte)232;
+            Color tone = ((ISolidColorBrush)viewer.FindResource(presentation.Theme, "Workspace.Overlay")).Color;
+            Color footerSurface = Color.FromArgb(footerAlpha, tone.R, tone.G, tone.B);
+            Require(chrome.Background is ISolidColorBrush toolbarBrush && toolbarBrush.Color == footerSurface,
+                "The overlay toolbar did not use the theme's footer surface.");
+            Require(info.Background is ISolidColorBrush infoBrush && infoBrush.Color == footerSurface,
+                "The overlay info line did not use the same footer surface.");
             RequireSingleOverlayChoice(viewer); // Actual expanded UI: exactly one visible, actionable choice.
             Require(moves == 0 && closes == 0 && viewer.CaptureState().Key == image.Key,
                 "Merely revealing controls performed a media/navigation action.");
@@ -332,21 +349,22 @@ internal static partial class GalleryPlaybackFeatureChecks
             // exercising keyboard focus instead of treating the detached row as bar chrome.
             viewer.SetOverflowOpen(true);
             await UntilAsync(() => viewer.IsOverflowOpen, "Playback choices overflow menu did not open.");
-            ComboBox mode = Find<ComboBox>(viewer, "GalleryPlaybackModeSelector");
-            Require(mode.Focus(NavigationMethod.Tab), "Could not focus an overlay control.");
-            mode.IsDropDownOpen = true;
-            await HoldAsync(TimeSpan.FromSeconds(4), () => Require(Visible(chrome) && mode.IsDropDownOpen,
+            CascadingMenu mode = Find<CascadingMenu>(viewer, "GalleryPlaybackModeSelector");
+            Require(mode.Row.Focus(NavigationMethod.Tab), "Could not focus an overlay control.");
+            mode.Row.Open();
+            await HoldAsync(TimeSpan.FromSeconds(4), () => Require(Visible(chrome) && mode.Row.IsSubMenuOpen,
                 "Auto-hide removed a focused control or an open playback menu."));
             await native.KeyAsync(MediaNativeInput.Escape);
-            Require(!mode.IsDropDownOpen && closes == 0, "Escape in the playback popup closed the gallery or failed to close its popup.");
+            Require(!mode.Row.IsSubMenuOpen && closes == 0, "Escape in the playback popup closed the gallery or failed to close its popup.");
+            viewer.SetOverflowOpen(false);
+            await UntilAsync(() => !viewer.IsOverflowOpen, "The playback overflow stayed open after closing its submenu.");
             Require(ReferenceEquals(pixels, Find<Image>(viewer, "GalleryImage").Source) && fixture.Decodes == decodes,
                 "Overlay idle/reveal, focus or locale changes restarted the real verified image decode.");
             Program.CaptureWindow(fixture.Window, $"smoke-gallery-feature-overlay-{presentation.Language}-{presentation.Theme}.png");
         }
         fixture.Window.Width = 1000;
-        // Keep the persisted favorite badge populated for the post-overlay
-        // regression below. It is passive chrome and must not disappear merely
-        // because the readable context panel is open.
+        // The favorite is known independently of the rating. The Post row
+        // takes over the favorite action from the corner while it is open.
         viewer.SetFavorite(true);
         viewer.ConfigurePlayback(docked with { OverlayPostContext = true });
         // Native resize is asynchronous, especially at non-unit scale. A dispatcher
@@ -357,6 +375,9 @@ internal static partial class GalleryPlaybackFeatureChecks
             return Math.Abs(fixture.Window.ClientSize.Width - 1000) < 1 && Math.Abs(viewer.Bounds.Width - 1000) < 1;
         }, "Native fixture resize did not reach the requested context-test width.");
         double fullWidth = viewport.Bounds.Width;
+        ToggleButton favoriteBadge = Find<ToggleButton>(viewer, "GalleryFavoriteIndicator");
+        Require(Visible(favoriteBadge) && favoriteBadge.IsChecked == true && favoriteBadge.IsHitTestVisible && favoriteBadge.Focusable,
+            "The closed post panel did not leave the saved favorite badge visible and actionable.");
         Button postIndicator = RequireEdgeIndicator(viewer, "GalleryPostEdgeIndicator");
         Require(postIndicator.Focus(NavigationMethod.Tab), "Image post-edge indicator is not keyboard reachable.");
         await native.KeyAsync(MediaNativeInput.Space);
@@ -365,26 +386,47 @@ internal static partial class GalleryPlaybackFeatureChecks
         Border context = Find<Border>(viewer, "GalleryContext");
         Require(viewer.CaptureState().ContextOpen && context.IsEffectivelyVisible && context.Opacity == 1,
             "Optional post overlay is missing or fades its entire readable content.");
-        SelectableTextBlock[] postText = context.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
-        Require(postText.Length > 0 && postText.All(text => text.Opacity == 1)
-            && context.Background is SolidColorBrush background && background.Color.A is > 0 and < 255,
-            "Post overlay must use only a translucent background, retaining actual opaque post text.");
+        Color postSurface = ((ISolidColorBrush)context.FindResource(context.ActualThemeVariant, "Workspace.Overlay")).Color;
+        Require(context.Background is ISolidColorBrush background && background.Color == postSurface
+            && background.Color.A == 255 && background.Opacity == 1,
+            "The post panel must use the opaque themed overlay surface.");
+        SelectableTextBlock[] postText = context.GetVisualDescendants().OfType<SelectableTextBlock>()
+            .Where(text => text.IsEffectivelyVisible).ToArray();
+        Require(postText.Length > 0 && postText.All(text => text.Opacity == 1
+            && text.Foreground is ISolidColorBrush { Opacity: 1, Color.A: 255 }),
+            "The post overlay must render readable opaque text.");
         Console.WriteLine("SMOKE post overlay geometry: " + JsonSerializer.Serialize(new
         { before = fullWidth, after = viewport.Bounds.Width, window = fixture.Window.ClientSize.ToString(),
             viewer = viewer.Bounds.ToString(), contextParent = (context.Parent as Control)?.Name }));
+        Program.CaptureWindow(fixture.Window, "smoke-gallery-feature-post-overlay.png");
         Require(Math.Abs(viewport.Bounds.Width - fullWidth) < 1, "Overlay post context still reserves the docked media column.");
-        Control favoriteBadge = Find<Control>(viewer, "GalleryFavoriteIndicator");
-        Point? favoriteOrigin = favoriteBadge.TranslatePoint(default, viewer);
-        Point? contextOrigin = context.TranslatePoint(default, viewer);
-        Require(favoriteBadge.IsEffectivelyVisible && favoriteOrigin is { } favoritePoint
-            && contextOrigin is { } contextPoint
-            // Tom's rule of 14.11.: the badge sits directly right of the way back at the top left; the panel (at the right) never covers it.
-            && (favoritePoint.X + favoriteBadge.Bounds.Width <= contextPoint.X + 1 || favoritePoint.Y + favoriteBadge.Bounds.Height <= contextPoint.Y + 1),
-            "Opening the right-hand post context covered the visible favorite badge instead of starting below the top row.");
+        Button back = Find<Button>(viewer, "GalleryClose");
+        Require(Visible(back) && back.TranslatePoint(default, viewer) is { } backPoint
+            && context.TranslatePoint(default, viewer) is { } contextPoint
+            && (backPoint.X + back.Bounds.Width <= contextPoint.X + 1 || backPoint.Y + back.Bounds.Height <= contextPoint.Y + 1),
+            "The right-hand post context covers the gallery back button.");
+        Require(!favoriteBadge.IsEffectivelyVisible, "The corner duplicates the favorite shown in the open Post row.");
+        GalleryDecisionRow postDecision = viewer.PostDecisionRow
+            ?? throw new InvalidOperationException("The open post overlay is missing its decision row.");
+        ToggleButton panelFavorite = postDecision.FavoriteButton;
+        Require(context.IsVisualAncestorOf(panelFavorite) && Visible(panelFavorite) && panelFavorite.IsEffectivelyEnabled
+            && panelFavorite.IsChecked == true && panelFavorite.IsTabStop && panelFavorite.Focus(NavigationMethod.Tab),
+            "The Post row did not expose a visible, checked and keyboard-reachable favorite with the rating unavailable.");
+        Require(postDecision.StarButtons.All(star => !star.IsEffectivelyEnabled),
+            "The Post row enabled rating controls without a known rating state.");
+        List<GalleryEntry> favoriteRequests = new();
+        viewer.FavoriteToggleRequested += favoriteRequests.Add;
+        await native.ClickButtonAsync(panelFavorite);
+        viewer.FavoriteToggleRequested -= favoriteRequests.Add;
+        Require(favoriteRequests.Count == 1 && favoriteRequests[0] == image,
+            "A native click on the Post favorite did not request exactly one toggle for the displayed image.");
         Click(Find<Button>(viewer, "GalleryToggleContext"));
+        Require(!viewer.CaptureState().ContextOpen, "Closing the post overlay left it open.");
         viewer.ConfigurePlayback(docked); // Effective, fully usable fallback; no unsupported native transparency assumption.
         viewer.Focus();
         await LayoutAsync(fixture.Window);
+        Require(Visible(favoriteBadge) && favoriteBadge.IsChecked == true && favoriteBadge.IsHitTestVisible && favoriteBadge.Focusable,
+            "The checked corner favorite did not return after closing the post overlay.");
         await HoldAsync(TimeSpan.FromSeconds(4), () => Require(Visible(chrome), "Docked fallback inherited overlay auto-hide."));
         Point? dockedPosition = chrome.TranslatePoint(default, viewport);
         Require(dockedPosition.HasValue && dockedPosition.Value.Y >= viewport.Bounds.Height - 1,
@@ -392,8 +434,9 @@ internal static partial class GalleryPlaybackFeatureChecks
         RequireSingleControlsChoice(viewer);
         Require(overlay.IsEffectivelyEnabled && overlay.IsChecked == false,
             "The single paired control must remain actionable from docked OFF.");
-        foreach (string name in new[] { "GalleryClose", "GalleryPrevious", "GalleryNext", "GalleryToolsToggle" })
+        foreach (string name in new[] { "GalleryClose", "GalleryPrevious", "GalleryNext" })
             Require(Find<Control>(viewer, name).IsEffectivelyVisible, "Docked fallback lost an essential action: " + name);
+        await CheckDockedToolsActionAsync(fixture, native);
         Program.CaptureWindow(fixture.Window, "smoke-gallery-feature-docked.png");
         viewer.ConfigurePlayback(docked with { MediaFocus = true });
         await LayoutAsync(fixture.Window);
@@ -507,8 +550,9 @@ internal static partial class GalleryPlaybackFeatureChecks
             // An unsupported native transparency backend must remain usable, not be
             // relabelled as successful edge coverage. Image edge checks still run separately.
             await HoldAsync(TimeSpan.FromMilliseconds(800), () => Require(Visible(controls), "Native fallback hid its docked controls."));
-            foreach (string name in new[] { "GalleryClose", "GalleryPrevious", "GalleryNext", "GalleryToolsToggle", "GalleryVideoPlayPause" })
+            foreach (string name in new[] { "GalleryClose", "GalleryPrevious", "GalleryNext", "GalleryVideoPlayPause" })
                 Require(Find<Control>(viewer, name).IsEffectivelyVisible, "Native fallback lost an essential action: " + name);
+            await CheckDockedToolsActionAsync(fixture, native);
             await native.ClickAsync(Find<Button>(viewer, "GalleryVideoPlayPause"));
             GalleryVideoPlayer fallbackPlayer = viewer.GetGalleryVisualDescendants().OfType<GalleryVideoPlayer>().Single();
             await UntilAsync(async () => (await fallbackPlayer.InspectPlaybackAsync()).State == "Playing", "Native fallback Play failed.");
@@ -527,7 +571,8 @@ internal static partial class GalleryPlaybackFeatureChecks
         object ObserveEdges() => new
         {
             viewer = viewer.Bounds.ToString(), body = Find<Grid>(viewer, "GalleryViewport").Bounds.ToString(),
-            fields = new[] { "_lastPointerScreen", "_controlsHot", "_postHot", "_pointerInControls", "_overlayHidden", "_keyboardInteraction" }
+            fields = new[] { "_lastPointerScreen", "_lastIndicatorMotion", "_lastOverlayActivity", "_overlayActivityHeld",
+                "_controlsHot", "_postHot", "_pointerInControls", "_overlayHidden", "_keyboardInteraction" }
                 .ToDictionary(name => name, name => typeof(GalleryViewer).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(viewer)?.ToString())
         };
         async Task BottomAsync()
@@ -555,7 +600,12 @@ internal static partial class GalleryPlaybackFeatureChecks
         await UntilAsync(CenterMotionVisible, "Actual center motion did not show the footer, remove its reveal target and show the post hint.");
         Require(!Visible(post), "Center motion opened the post panel.");
         Program.CaptureWindow(fixture.Window, "smoke-gallery-edge-motion-hints.png");
-        await UntilAsync(CenterMotionHidden, "Center-motion controls/hint did not expire after native pointer idle.");
+        await Program.WaitUntilAsync(CenterMotionHidden, Deadline, () => "Center-motion controls/hint did not expire after native pointer idle: "
+            + JsonSerializer.Serialize(new
+            {
+                footer = Visible(controls), controlsHint = MediaInteractionSmokeHelpers.EdgeHintVisible(controlsHint),
+                postHint = MediaInteractionSmokeHelpers.EdgeHintVisible(postIndicator), edges = ObserveEdges()
+            }));
         await HoldAsync(TimeSpan.FromMilliseconds(1600), () => Require(CenterMotionHidden()
             && !Visible(controls) && !Visible(post), "Stationary timer ticks revived controls or opened panels."));
         Program.CaptureWindow(fixture.Window, "smoke-gallery-edge-idle-hints.png");
@@ -589,13 +639,13 @@ internal static partial class GalleryPlaybackFeatureChecks
             var state = await player.InspectPlaybackAsync();
             return state.State == "Playing" && state.Length > 0 && Math.Abs(state.Time - state.Length * .05) < 1000;
         }, "Edge transport seek changed native Playing intent.");
-        foreach (string name in new[] { "GalleryVideoVolume", "GalleryVideoLoop" })
+        foreach (string name in new[] { "GalleryVideoVolume", "GalleryVideoMenu" })
         {
-            // The individual action can be disabled (Repeat while Slideshow owns
-            // playback) and can move between the dock and the overlay root. Keep the
-            // enabled transport as the strict native target, then calculate the named
-            // action's point from that same current transport instance. This avoids
-            // pairing a stale child control with a newly transferred presentation.
+            // Transport actions (including the player menu that houses Repeat) can move
+            // between the dock and the overlay root. Keep the enabled transport as the
+            // strict native target, then calculate the named action's point from that
+            // same current transport instance. This avoids pairing a stale child control
+            // with a newly transferred presentation.
             await native.MoveAsync(
                 () => NativeTargetAsync<Border>(viewer, "GalleryVideoTransport"),
                 currentTransport =>
@@ -904,7 +954,7 @@ internal static partial class GalleryPlaybackFeatureChecks
 
     private static void AssertChoices(GalleryViewer viewer, GalleryPlaybackPreferences preferences)
     {
-        Require(Find<ComboBox>(viewer, "GalleryPlaybackModeSelector").SelectedIndex == (int)preferences.Mode,
+        Require(Find<CascadingMenu>(viewer, "GalleryPlaybackModeSelector").SelectedChoice == (int)preferences.Mode,
             "Recreated viewer lost its saved playback mode.");
         foreach ((string name, bool expected) in new[] {
             ("GalleryToolsToggle", preferences.MediaFocus), ("GalleryOverlayToggle", preferences.OverlayControls),
@@ -951,6 +1001,71 @@ internal static partial class GalleryPlaybackFeatureChecks
             "Feature action is not visibly keyboard reachable: " + button.Name);
         SendKey(button, Key.Space); // Ordinary Button/ToggleButton activation, including its checked state.
     }
+    private static async Task<Button> FocusToolsActionAsync(Fixture fixture, MediaNativeInput native)
+    {
+        GalleryViewer viewer = fixture.Viewer;
+        const string command = "gallery.tools-toggle";
+        await LayoutAsync(fixture.Window);
+        Border chrome = Find<Border>(viewer, "GalleryOverlayControls");
+        Button toolbar = Find<Button>(viewer, "GalleryToolsToggle");
+        Button row = viewer.OverflowItems.Single(button => AutomationProperties.GetAutomationId(button) == command);
+        bool inOverflow = row.IsVisible;
+        string Describe() => JsonSerializer.Serialize(new
+        {
+            viewer = viewer.Bounds.ToString(), viewer.ControlsHiddenNow, viewer.IsOverflowOpen, inOverflow,
+            docked = !chrome.GetVisualAncestors().OfType<Control>()
+                .Any(parent => parent.Name == "GalleryOverlayFooter"),
+            toolbar = MediaInteractionSmokeHelpers.DescribeTarget(toolbar),
+            row = MediaInteractionSmokeHelpers.DescribeTarget(row),
+            focus = (fixture.Window.FocusManager?.GetFocusedElement() as Control)?.Name
+        });
+        Console.WriteLine("SMOKE gallery tools before activation " + Describe());
+        Button action = toolbar;
+        if (inOverflow)
+        {
+            Require(!toolbar.IsVisible, "The tools action appears both on the toolbar and in More.");
+            if (!viewer.IsOverflowOpen)
+            {
+                Button more = await MediaInteractionSmokeHelpers.WaitForNativeTargetAsync(native, viewer, () => viewer.OverflowButton,
+                    "Gallery More was not reachable for the tools action.");
+                await native.ClickButtonAsync(more);
+            }
+            await Program.WaitUntilAsync(() =>
+            {
+                if (!viewer.IsOverflowOpen || !row.IsAttachedToVisualTree()
+                    || TopLevel.GetTopLevel(row) is not { } root
+                    || !ReferenceEquals(root, TopLevel.GetTopLevel(viewer.OverflowMenuContent))) return false;
+                MediaInteractionSmokeHelpers.BringOverflowTargetIntoView(viewer, row);
+                return MediaInteractionSmokeHelpers.IsPointerTargetReady(row);
+            }, () => "The tools action did not become a native hit target in More: " + Describe());
+            action = row;
+        }
+        else
+        {
+            if (viewer.IsOverflowOpen)
+            {
+                viewer.SetOverflowOpen(false);
+                await UntilAsync(() => !viewer.IsOverflowOpen, "The playback menu obscures the toolbar toggle.");
+            }
+            await MediaInteractionSmokeHelpers.WaitForNativeTargetAsync(native, viewer, toolbar,
+                "The toolbar tools action was not reachable.");
+        }
+        await Program.WaitUntilAsync(() => Visible(action) && action.IsEffectivelyEnabled && action.Focusable
+            && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(action))
+            && action.Focus(NavigationMethod.Tab) && action.IsKeyboardFocusWithin,
+            () => "The tools action was not visibly keyboard reachable: " + Describe());
+        Console.WriteLine("SMOKE gallery tools focused " + Describe());
+        return action;
+    }
+
+    private static async Task CheckDockedToolsActionAsync(Fixture fixture, MediaNativeInput native)
+    {
+        await FocusToolsActionAsync(fixture, native);
+        if (!fixture.Viewer.IsOverflowOpen) return;
+        fixture.Viewer.SetOverflowOpen(false);
+        await UntilAsync(() => !fixture.Viewer.IsOverflowOpen, "The docked tools menu did not close after checking focus.");
+    }
+
     private static async Task RevealAutoHiddenTransportAsync(Fixture fixture)
     {
         GalleryViewer viewer = fixture.Viewer;

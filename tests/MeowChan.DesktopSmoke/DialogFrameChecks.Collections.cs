@@ -2,8 +2,10 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -49,56 +51,71 @@ internal static partial class DialogFrameChecks
 
     private static async Task PostBookmarksFrameAsync(MainWindow owner, DesktopSessionHost host, PostBookmarkKey key)
     {
-        PostBookmarksDialog? dialog = null;
+        using PostBookmarksDialog dialog = new(host, (_, _) => Task.FromResult(false));
+        dialog.Show(owner); await dialog.InitializeAsync();
+        Button open = dialog.FindControl<Button>("OpenTarget")!;
+        TextBox note = dialog.FindControl<TextBox>("Note")!;
+        TextBlock status = dialog.FindControl<TextBlock>("Status")!;
+        await Program.WaitUntilAsync(() => open.IsEnabled && status.Text == Texts.T("bookmarks.available", "Dialog frame fixture"));
+        Require(Find<Control>(dialog, "DialogFrameErrorStrip") is { IsVisible: false }, "post-bookmarks: error strip shown without an error.");
+        await VerifyFrameAsync(dialog, "post-bookmarks overview", "collections-post-bookmarks");
+        await CollectionsAtMinimumAsync(dialog, () => VerifyFrameAsync(dialog, "post-bookmarks overview minimum", "collections-post-bookmarks-min"));
+
+        // Real validation failure: the draft stays, Status keeps its text, the strip shows it.
+        note.Text = "invalid \u0001 draft";
+        await Program.WaitUntilAsync(() => status.Text == Texts.T("bookmarks.invalidNote"));
+        await VerifyErrorStripAsync(dialog, "post-bookmarks invalid note", Texts.T("bookmarks.invalidNote"));
+        Require(Find<Control>(dialog, "StatusHost") is { IsVisible: false }, "post-bookmarks: error repeated in the footer status line.");
+        Capture(dialog, "collections-post-bookmarks-error");
+
+        // Discard question on Close: framed itself; Escape keeps editing as before.
+        // The validation message stays until the next status, as before; the draft becomes valid again.
+        note.Text = "dirty valid draft";
+        await Settle();
+        dialog.FindControl<Button>("Cancel")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Program.WaitUntilAsync(() => dialog.OwnedWindows.Any(window => window.IsVisible));
+        Window confirm = dialog.OwnedWindows.Single(window => window.IsVisible);
+        await VerifyFrameAsync(confirm, "post-bookmarks discard question", "collections-post-bookmarks-confirm");
+        var escape = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+        confirm.RaiseEvent(escape);
+        await Program.WaitUntilAsync(() => !confirm.IsVisible);
+        Require(escape.Handled && dialog.IsVisible && note.Text == "dirty valid draft", "post-bookmarks: Escape on the question lost the draft or closed the dialog.");
+
+        note.Text = "original note";
+        await Settle();
+        var close = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+        dialog.RaiseEvent(close);
+        await Program.WaitUntilAsync(() => !dialog.IsVisible);
+
+        Button trigger = new() { Content = Texts.T("bookmarks.edit"), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        Window postHost = new() { Width = 700, Height = 450, Content = trigger };
+        postHost.Show(owner);
         try
         {
-            dialog = new PostBookmarksDialog(host, (_, _) => Task.FromResult(false));
-            dialog.Show(owner); await dialog.InitializeAsync();
-            Button open = dialog.FindControl<Button>("OpenTarget")!;
-            TextBox note = dialog.FindControl<TextBox>("Note")!;
-            TextBlock status = dialog.FindControl<TextBlock>("Status")!;
-            await Program.WaitUntilAsync(() => open.IsEnabled && status.Text == Texts.T("bookmarks.available", "Dialog frame fixture"));
-            Require(Find<Control>(dialog, "DialogFrameErrorStrip") is { IsVisible: false }, "post-bookmarks: error strip shown without an error.");
-            await VerifyFrameAsync(dialog, "post-bookmarks overview", "collections-post-bookmarks");
-            PostBookmarksDialog overview = dialog;
-            await CollectionsAtMinimumAsync(overview, () => VerifyFrameAsync(overview, "post-bookmarks overview minimum", "collections-post-bookmarks-min"));
-
-            // Real validation failure: the draft stays, Status keeps its text, the strip shows it.
-            note.Text = "invalid \u0001 draft";
-            await Program.WaitUntilAsync(() => status.Text == Texts.T("bookmarks.invalidNote"));
-            await VerifyErrorStripAsync(dialog, "post-bookmarks invalid note", Texts.T("bookmarks.invalidNote"));
-            Require(Find<Control>(dialog, "StatusHost") is { IsVisible: false }, "post-bookmarks: error repeated in the footer status line.");
-            Capture(dialog, "collections-post-bookmarks-error");
-
-            // Discard question on Close: framed itself; Escape keeps editing as before.
-            // The validation message stays until the next status, as before; the draft becomes valid again.
-            note.Text = "dirty valid draft";
+            using PostBookmarkPopover editor = new(host, key, trigger, trigger);
+            await editor.ShowAsync();
             await Settle();
-            dialog.FindControl<Button>("Cancel")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Program.WaitUntilAsync(() => dialog.OwnedWindows.Any(window => window.IsVisible));
-            Window confirm = dialog.OwnedWindows.Single(window => window.IsVisible);
-            await VerifyFrameAsync(confirm, "post-bookmarks discard question", "collections-post-bookmarks-confirm");
-            var escape = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
-            confirm.RaiseEvent(escape);
-            await Program.WaitUntilAsync(() => !confirm.IsVisible);
-            Require(escape.Handled && dialog.IsVisible && note.Text == "dirty valid draft", "post-bookmarks: Escape on the question lost the draft or closed the dialog.");
+            Require(editor.Flyout.IsOpen && ReferenceEquals(editor.Flyout.Target, trigger) && !postHost.OwnedWindows.Any(),
+                "post-bookmarks editor: the single-post editor is not anchored in the host.");
+            Require(editor.Bounds.Height > 0 && editor.Bounds.Height < postHost.Bounds.Height,
+                "post-bookmarks editor: did not fit inside the host.");
+            Require(editor.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PostBookmarkSave").IsVisible,
+                "post-bookmarks editor: Save is unavailable.");
+            Capture(postHost, "collections-post-bookmark-editor");
+            editor.Dispose();
 
-            note.Text = "original note";
+            postHost.Width = 360;
             await Settle();
-            var close = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
-            dialog.RaiseEvent(close);
-            await Program.WaitUntilAsync(() => !dialog.IsVisible);
-            dialog = null;
-
-            // Single-post editor: no list, same frame.
-            dialog = new PostBookmarksDialog(host, (_, _) => Task.FromResult(false));
-            dialog.Show(owner); await dialog.InitializeAsync(key);
-            Require(!dialog.FindControl<ListBox>("Bookmarks")!.IsVisible, "post-bookmarks editor: list visible.");
-            await VerifyFrameAsync(dialog, "post-bookmarks editor", "collections-post-bookmark-editor");
-            PostBookmarksDialog editor = dialog;
-            await CollectionsAtMinimumAsync(editor, () => VerifyFrameAsync(editor, "post-bookmarks editor minimum"));
+            using PostBookmarkPopover narrowEditor = new(host, key, trigger, trigger);
+            await narrowEditor.ShowAsync();
+            await Settle();
+            Require(narrowEditor.Flyout.IsOpen && narrowEditor.Bounds.Width + 16 <= postHost.ClientSize.Width
+                && narrowEditor.Bounds.Height < postHost.Bounds.Height,
+                "post-bookmarks editor: the flyout spills outside the narrow host.");
         }
-        finally { dialog?.CloseForProfileEnd(); }
+        finally { postHost.Close(); }
+
     }
 
     private static async Task SavedSearchesFrameAsync(MainWindow owner, DesktopSessionHost host, string profile)
@@ -134,12 +151,22 @@ internal static partial class DialogFrameChecks
             Button rename = dialog.FindControl<Button>("SavedSearchRename")!;
             rename.Command!.Execute(null);
             await Program.WaitUntilAsync(() => dialog.FindControl<StackPanel>("SavedSearchEditor")!.IsVisible);
+            Control editorFooter = Part<Control>(dialog, DialogFrame.FooterName, "saved searches editor");
+            Button cancelEdit = dialog.FindControl<Button>("SavedSearchCancelEdit")!;
+            Button confirmEdit = dialog.FindControl<Button>("SavedSearchConfirm")!;
+            Button closeButton = dialog.FindControl<Button>("SavedSearchClose")!;
+            Require(cancelEdit.IsEffectivelyVisible && confirmEdit.IsEffectivelyVisible
+                && cancelEdit.GetVisualAncestors().Contains(editorFooter)
+                && confirmEdit.GetVisualAncestors().Contains(editorFooter)
+                && !closeButton.IsEffectivelyVisible,
+                "saved searches editor: Cancel and Confirm must stand in the footer without a second Close.");
             await VerifyFrameAsync(dialog, "saved searches editor", "collections-saved-searches-editor");
             await CollectionsAtMinimumAsync(manager, () => VerifyFrameAsync(manager, "saved searches editor minimum"));
             var cancel = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
             dialog.RaiseEvent(cancel);
             await Program.WaitUntilAsync(() => !dialog.FindControl<StackPanel>("SavedSearchEditor")!.IsVisible);
-            Require(cancel.Handled && dialog.IsVisible, "saved searches: Escape did not just leave the editor.");
+            Require(cancel.Handled && dialog.IsVisible && closeButton.IsEffectivelyVisible && !cancelEdit.IsEffectivelyVisible,
+                "saved searches: Escape did not just leave the editor and restore the list footer.");
             var close = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
             dialog.RaiseEvent(close);
             await closed; dialog = null;
@@ -148,13 +175,21 @@ internal static partial class DialogFrameChecks
             string store = Path.Combine(profile, "archive-searches.json");
             await File.WriteAllTextAsync(store, "{ not json");
             File.Delete(store + ".bak");
+            SavedArchiveSearchSnapshot unreadable = await host.LoadSavedArchiveSearchesAsync();
+            Require(unreadable.State == SavedSearchStoreState.Failed && !string.IsNullOrEmpty(unreadable.Error),
+                "saved searches: unreadable store fixture did not fail.");
             (dialog, closed) = await OpenSavedSearchesAsync(window, page, host);
             string statusText = dialog.FindControl<TextBlock>("SavedSearchStatus")!.Text ?? "";
-            Require(statusText.Length > 0 && statusText != Texts.T("savedSearch.hint"), "saved searches: unreadable store fixture did not fail.");
+            Require(statusText == Texts.T("savedSearch.readonly") + " " + Texts.T("savedSearch.readonly.reload"),
+                "saved searches: unreadable store did not show localized read-only guidance.");
             await VerifyErrorStripAsync(dialog, "saved searches unreadable store", statusText);
             Capture(dialog, "collections-saved-searches-error");
             SavedArchiveSearchesDialog failed = dialog;
-            await CollectionsAtMinimumAsync(failed, () => VerifyErrorStripAsync(failed, "saved searches unreadable store minimum", statusText));
+            await CollectionsAtMinimumAsync(failed, async () =>
+            {
+                await VerifyErrorStripAsync(failed, "saved searches unreadable store minimum", statusText);
+                await VerifyErrorDetailsAsync(failed, "saved searches unreadable store minimum", unreadable.Error!);
+            });
             dialog.FindControl<Button>("SavedSearchClose")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await closed; dialog = null;
         }
@@ -235,10 +270,11 @@ internal static partial class DialogFrameChecks
             await CollectionsAtMinimumAsync(shown, () => VerifyFrameAsync(shown, "media tags minimum", "collections-media-tags-min"));
 
             media.Input.Text = "bad\tname";
-            media.AddButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Program.WaitUntilAsync(() => !media.Session.Busy && media.Status.Text == Texts.T("tags.error.invalidName"));
             await VerifyErrorStripAsync(media, "media tags invalid name", Texts.T("tags.error.invalidName"));
             Require(media.Input.Text == "bad\tname", "media tags: refused draft was not kept.");
+            Require(!media.AddButton.IsEnabled && media.Surface.Empty.Text == Texts.T("tags.dialog.noMatchOnly", "bad\tname"),
+                "media tags: the invalid draft still offers an Add action or its Enter hint.");
             Capture(media, "collections-media-tags-error");
             await CollectionsAtMinimumAsync(shown, () => VerifyErrorStripAsync(shown, "media tags invalid name minimum", Texts.T("tags.error.invalidName")));
 

@@ -12,40 +12,25 @@ using MeowChan.Testing;
 
 namespace MeowChan.DesktopSmoke;
 
-// Shell group: permanent archive deletion, gallery details, About, first-run setup and the
-// startup error window. Private fixtures only: an unknown thread id (nothing can be deleted),
-// a synthetic gallery entry, an About link without a target, and an injected setup save failure.
+// Shell group: retired archive deletion, gallery details, About, first-run setup and the startup error window.
 internal static partial class DialogFrameChecks
 {
     private static partial async Task RunShellAsync(MainWindow owner)
     {
-        await CheckArchiveDeletionFrameAsync(owner);
+        await CheckArchiveDeletionStaysClosedAsync(owner);
         await CheckGalleryDetailsFrameAsync(owner);
         await CheckAboutFrameAsync(owner);
         await CheckFirstRunFrameAsync(owner);
         await CheckStartupErrorFrameAsync(owner);
     }
 
-    private static async Task CheckArchiveDeletionFrameAsync(MainWindow owner)
+    private static async Task CheckArchiveDeletionStaysClosedAsync(MainWindow owner)
     {
-        Window? Dialog() => owner.OwnedWindows.FirstOrDefault(item => item.Name == "ArchivePermanentDeleteDialog");
         IReadOnlyList<ResourceId> unknown = [new ResourceId("dialog-frame", "none", "0")];
-        Task running = Invoke(owner, "DeleteArchivePermanentlyAsync", unknown, null);
-        await Program.WaitUntilAsync(() => Dialog()?.IsVisible == true || running.IsCompleted);
-        if (running.IsCompleted) await running;
-        Window dialog = Dialog() ?? throw new InvalidOperationException("Archive deletion dialog did not open.");
-        Require(!ShellFind<Button>(dialog, "ArchivePermanentDeleteConfirm").IsEnabled, "Unknown selection must not be deletable.");
-        Require(ShellFind<Button>(dialog, "ArchivePermanentDeleteConfirm").Classes.Contains("danger"), "Destructive action is not marked danger.");
-        Button cancel = ShellFind<Button>(dialog, "ArchivePermanentDeleteCancel");
-        Button confirm = ShellFind<Button>(dialog, "ArchivePermanentDeleteConfirm");
-        Require(cancel.TranslatePoint(new Point(0, 0), confirm) is { } offset && offset.X < 0, "Cancel is not separated before the destructive action.");
-        await VerifyFrameAsync(dialog, "shell archive delete", "shell-archive-delete");
-        string blocker = Texts.Language == "de" ? "kann nicht vollständig gelöscht werden" : "cannot be fully deleted";
-        await VerifyErrorStripAsync(dialog, "shell archive delete blocker", blocker);
-        await ShellAtMinimumAsync(dialog, "shell archive delete minimum", "shell-archive-delete-min");
-        PressEscape(dialog);
-        await Program.WaitUntilAsync(() => Dialog() == null);
-        await running.WaitAsync(TimeSpan.FromSeconds(10));
+        await Invoke(owner, "DeleteArchivePermanentlyAsync", unknown, null).WaitAsync(TimeSpan.FromSeconds(10));
+        Require(!owner.OwnedWindows.Any(item => item.Name == "ArchivePermanentDeleteDialog"),
+            "The retired archive deletion route opened a dialog.");
+        Require(!owner.IsArchiveDeletionRunning, "The retired archive deletion route started a write.");
     }
 
     private static async Task CheckGalleryDetailsFrameAsync(MainWindow owner)

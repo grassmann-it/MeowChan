@@ -104,13 +104,22 @@ Original reference provenance: `GalleryErrorInteractionChecks.cs` at full commit
 `ba1842af424bc1275ec0d440fa89be009f7a072f`, after native pointer fix `ef5de36a4`.
 Reviewed amendment after ARM run `43938129569`, job `133548071463`: based on
 `b3339ec86`, only `EnterClosingRootAsync` changes in the implementation suffix.
-The amended source is identified by Git content blob `dbd46fffb7f9a86fd5d71913c9b6ffa79f1ae6c5`
-(identifier only; no Git lookup at test time). The preflight now accepts a live
-local hit when the top-level snapshot disagrees, matching `MediaNativeInput`.
-Both native motion acknowledgements now additionally require the actual event
-source in the target subtree and `target.IsPointerOver`. Screen containment,
-activation, two coordinates, two-second delivery deadlines, final footer/root
-over-state and terminal retirement assertions remain unchanged.
+Later reviewed updates (`4077eb868`, `3cfb61f15`, `3e3f2b1d7`) added deterministic
+`await using` disposal for `GalleryViewer`/`GalleryVideoPlayer`/`DesktopSessionHost`/`MainWindow`
+fixtures, explicitly activated layout roots before resizing, resolved live painted
+`GalleryMore`/`GalleryVideoPlayPause` targets via `WaitForNativeTargetAsync`, and
+moved `EnterClosingRootAsync` to dynamic target resolution (`native.MoveAsync(resolveTarget, ...)`)
+while retaining all 4 layout-root cases, all 3 footer heights (`180/280/180`),
+working-area containment, target-subtree native motion delivery with 2-second timeout,
+`footer.IsPointerOver && pointerRoot.IsPointerOver`, all 4 notification cases, and all
+failure/reader-return assertions.
+The full-height dock update (`9c637e06d`) changes only the layout-root assertions:
+the post overlay reserves the footer height plus `WorkspaceMetrics.GalleryChromeGap`,
+while the full-height docked panel reserves the gap alone. For the embedded docked root,
+the check now also measures the horizontal gap between the footer and context panel.
+All four layout-root combinations, all three height samples, native pointer delivery and
+retirement checks, and the notification and failure journeys are retained. The reviewed
+source is Git content blob `46281bd2a9d644b339bf7ab2f9126fdde5653533` (identifier only).
 
 The reference covers the suffix beginning at the exact `BOUNDARY` declaration in
 `check_contract.py` through EOF. Decode as UTF-8 with universal-newline
@@ -118,7 +127,7 @@ normalization, then encode as UTF-8 and hash with SHA-256. Thus CRLF checkouts a
 LF source archives agree. Expected digest:
 
 ```text
-30e0249daba7892eb73f24fa429487bc7b5857f7dc00d2bd868bdc1d7a1ada98
+1d271843bdcc07531ee7d86aec10fd6e701d7e58e0a0f0b285cd0152466fcf91
 ```
 
 The digest is checked in, not obtained from Git at test time. It protects the

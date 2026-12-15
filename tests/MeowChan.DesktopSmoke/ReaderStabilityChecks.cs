@@ -106,9 +106,9 @@ internal static class ReaderStabilityChecks
         // geometry after a Loaded pass and again after Background settles.
         for (int index = 1; index < 168; index++) await Navigate(Key.Down, (1000 + index).ToString());
         for (int index = 166; index >= 0; index--) await Navigate(Key.Up, (1000 + index).ToString());
-        Require(posts.ItemsPanelRoot is VirtualizingStackPanel, "Reader navigation disabled virtualization.");
-        Require(posts.GetVisualDescendants().OfType<ListBoxItem>().Count() < 50,
-            "Mixed reader realized too many cards.");
+        Require(posts.ItemsPanelRoot is VirtualizingPanel, "Reader navigation disabled virtualization.");
+        int realized = posts.GetRealizedContainers().Count();
+        Require(realized is > 0 and < 50, $"Mixed reader realized {realized} cards after navigation.");
 
         ScrollViewer wheelTarget = posts.GetVisualDescendants().OfType<ScrollViewer>().First();
         using (Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true))
@@ -202,6 +202,8 @@ internal static class ReaderStabilityChecks
         // the enclosing frame correctly owns the cycle instead; explicitly choose
         // pane-only layout here, after the unchanged sidebar/navigation coverage.
         ReaderMediaPreferences previousMedia = ReaderSmokeSetup.Choose(page, sidebar: false);
+        bool threadListWasHidden = page.ArchiveThreadListHiddenPreference;
+        page.ArchiveThreadListHiddenPreference = true;
         Exception? tabFailure = null;
         try
         {
@@ -221,6 +223,7 @@ internal static class ReaderStabilityChecks
             await SmokeCleanup.RunAsync(tabFailure, () =>
             {
                 pane.ClearValue(KeyboardNavigation.TabNavigationProperty);
+                page.ArchiveThreadListHiddenPreference = threadListWasHidden;
                 ReaderSmokeSetup.Restore(page, previousMedia);
                 return Task.CompletedTask;
             }, error => Console.Error.WriteLine("SMOKE cleanup failed restoring reader Tab fixture: " + error));
@@ -246,22 +249,25 @@ internal static class ReaderStabilityChecks
 
     private static async Task CheckDelayedReplyCountsAsync(MainWindow window, ArchivePage page, ListBox posts)
     {
-        await Resize(900);
-        await page.FocusPostAsync("1048");
-        await Resize(1915);
-        await page.FocusPostAsync("1050");
-        await Program.WaitUntilAsync(() => VisibleRows(posts).All(row => row.BacklinkCount.HasValue));
-        await Flush(window);
+        // The sidebar reads the selected post's reply page independently of viewport count publication.
+        ReaderMediaPreferences originalMedia = ReaderSmokeSetup.Choose(page, sidebar: false);
         var previous = page.BeforeInlineReplyCountsPublicationAsync;
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        page.BeforeInlineReplyCountsPublicationAsync = async (_, _, token) =>
-        {
-            entered.TrySetResult();
-            await release.Task.WaitAsync(token);
-        };
         try
         {
+            await Resize(900);
+            await page.FocusPostAsync("1048");
+            await Resize(1915);
+            await page.FocusPostAsync("1050");
+            await Program.WaitUntilAsync(() => VisibleRows(posts).All(row => row.BacklinkCount.HasValue));
+            await Flush(window);
+            page.BeforeInlineReplyCountsPublicationAsync = async (thread, _, token) =>
+            {
+                if (thread != Thread) return;
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            };
             // Navigation uses the refreshed list while the viewport's counts are held.
             await page.LoadThreadAsync(Thread, resetPage: false).WaitAsync(TimeSpan.FromSeconds(10));
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -283,6 +289,7 @@ internal static class ReaderStabilityChecks
         {
             release.TrySetResult();
             page.BeforeInlineReplyCountsPublicationAsync = previous;
+            ReaderSmokeSetup.Restore(page, originalMedia);
         }
         async Task Resize(double width)
         {

@@ -137,7 +137,28 @@ public sealed class ShellAuditTests
         string shell = Source("Desktop", "Shell", "MainWindow.Fullscreen.cs");
         int branch = shell.IndexOf($"CommandBindings.Matches(e, \"{id}\"))", shell.IndexOf("TryRunUnroutedShellCommand(e)", StringComparison.Ordinal), StringComparison.Ordinal);
         Assert.True(branch > 0, id);
-        string body = shell[branch..shell.IndexOf("NavigateWorkspace(", branch, StringComparison.Ordinal)];
+        if (id == "navigation.settings")
+        {
+            int call = shell.IndexOf("NavigateByShellCommand(\"navigation.settings\")", branch, StringComparison.Ordinal);
+            int branchEnd = shell.IndexOf("\n        }", branch, StringComparison.Ordinal);
+            Assert.InRange(call, branch, branchEnd - 1);
+            string navigation = Source("Desktop", "Shell", "MainWindow.CommandPalette.cs");
+            Assert.Contains("id == \"navigation.settings\" ? WorkspacePage.Settings", navigation, StringComparison.Ordinal);
+            AssertOverlayClosesBeforeNavigation(navigation, "private bool NavigateByShellCommand", "return page switch");
+        }
+        else
+        {
+            AssertOverlayClosesBeforeNavigation(shell[branch..], "CommandBindings.Matches", "NavigateWorkspace(WorkspacePage.Downloads)");
+        }
+    }
+
+    private static void AssertOverlayClosesBeforeNavigation(string source, string startMarker, string navigationMarker)
+    {
+        int start = source.IndexOf(startMarker, StringComparison.Ordinal);
+        Assert.True(start >= 0, startMarker);
+        int navigation = source.IndexOf(navigationMarker, start, StringComparison.Ordinal);
+        Assert.True(navigation > start, navigationMarker);
+        string body = source[start..navigation];
         Assert.Contains("CloseGallery(restoreOrigin: false)", body, StringComparison.Ordinal);
         Assert.Contains("CloseLargeReader(restoreOrigin: false)", body, StringComparison.Ordinal);
     }
@@ -218,7 +239,9 @@ public sealed class ShellAuditTests
         string shell = Source("Desktop", "Shell", "MainWindow.Fullscreen.cs");
         Assert.DoesNotContain("if (id == \"navigation.tagging\") continue;", shell, StringComparison.Ordinal);
         Assert.Contains("ShellPageCommand(e, CanOpenBooru)", shell, StringComparison.Ordinal);
-        Assert.Contains("WorkspacePage.Tagging => ShowTaggingPage()", shell, StringComparison.Ordinal);
+        Assert.Contains("NavigateByShellCommand(pageCommand)", shell, StringComparison.Ordinal);
+        string navigation = Source("Desktop", "Shell", "MainWindow.CommandPalette.cs");
+        Assert.Contains("WorkspacePage.Tagging => ShowTaggingPage()", navigation, StringComparison.Ordinal);
         // No second, narrower route is left behind for the tagging key.
         Assert.DoesNotContain("new CommandRegistration(\"navigation.tagging\"", Source("Desktop", "Shell", "MainWindow.TaggingPage.cs"), StringComparison.Ordinal);
     }

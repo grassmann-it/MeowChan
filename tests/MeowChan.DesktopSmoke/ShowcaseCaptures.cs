@@ -58,7 +58,21 @@ internal static class ShowcaseCaptures
         await CaptureAsync(window, "smoke-1.0-gallery-focus.png");
         Click(GalleryButton(gallery, "GalleryToolsToggle"));
         Click(GalleryButton(gallery, "GalleryToggleContext"));
-        await Program.WaitUntilAsync(() => GalleryButton(gallery, "GalleryFit").IsEffectivelyVisible);
+        GalleryViewer viewer = (GalleryViewer)gallery.Content!;
+        await Program.WaitUntilAsync(() => viewer.ShownChromePlan.Tools);
+        if (viewer.ShownChromePlan.Zoom)
+            await Program.WaitUntilAsync(() => GalleryButton(gallery, "GalleryFit").IsEffectivelyVisible);
+        else
+        {
+            viewer.OverflowFlyout.ShowAt(viewer.OverflowButton);
+            try
+            {
+                Button fitRow = viewer.OverflowItems.Single(button =>
+                    Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "gallery.fit");
+                await Program.WaitUntilAsync(() => viewer.IsOverflowOpen && fitRow.IsEffectivelyVisible);
+            }
+            finally { viewer.OverflowFlyout.Hide(); }
+        }
         await CheckGalleryModeGeometryAsync(window, gallery);
         Click(GalleryButton(gallery, "GalleryClose"));
 
@@ -71,26 +85,19 @@ internal static class ShowcaseCaptures
         await WaitForArchiveTilesAsync(window, page);
         await CaptureAsync(window, "v0.9.0-archive.png");
 
-        // Exercise native ToggleButton activation (including its checked-state
-        // transition), then leave the original List layout for later scenes.
-        ToggleButton listLayout = page.FindControl<ToggleButton>("ArchiveLayoutList")!;
-        ToggleButton tableLayout = page.FindControl<ToggleButton>("ArchiveLayoutTable")!;
+        // Re-select the active radio entry to verify that the choice stays selected.
         ListBox threadList = page.FindControl<ListBox>("ArchiveThreads")!;
         DataGrid threadTable = page.FindControl<DataGrid>("ArchiveThreadTable")!;
         foreach (bool tableMode in new[] { true, false })
         {
-            ToggleButton active = tableMode ? tableLayout : listLayout;
-            ToggleButton inactive = tableMode ? listLayout : tableLayout;
+            string layout = tableMode ? "Table" : "List";
+            string other = tableMode ? "List" : "Table";
             Control shown = tableMode ? threadTable : threadList;
             Control hidden = tableMode ? threadList : threadTable;
             for (int activation = 0; activation < 2; activation++)
             {
-                active.Focus();
-                active.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-                active.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Enter });
-                await Program.WaitUntilAsync(() => active.IsChecked == true && inactive.IsChecked == false && !page.IsBusy);
-                // At 1440 DIP the table uses the narrow layout and retains the
-                // selected reader. Follow its real Back action to show results.
+                SmokeActionClick.SetArchiveView(page, layout);
+                await Program.WaitUntilAsync(() => page.ArchiveLayoutPreference == layout && !page.IsBusy);
                 if (!shown.IsEffectivelyVisible)
                 {
                     Button back = page.FindControl<Button>("ArchiveBackButton")!;
@@ -98,9 +105,12 @@ internal static class ShowcaseCaptures
                         throw new InvalidOperationException("The chosen archive layout is hidden without a reachable Back action.");
                     new ButtonAutomationPeer(back).Invoke();
                 }
-                await Program.WaitUntilAsync(() => active.IsChecked == true && inactive.IsChecked == false
-                    && shown.IsEffectivelyVisible && !hidden.IsEffectivelyVisible && !page.IsBusy);
-                Console.WriteLine($"SHOWCASE archive layout={page.ArchiveLayoutPreference}; activation={activation + 1}; selected={active.IsChecked}; other={inactive.IsChecked}; results={shown.IsEffectivelyVisible}; pageWidth={page.Bounds.Width}.");
+                await Program.WaitUntilAsync(() => shown.IsEffectivelyVisible && !hidden.IsEffectivelyVisible && !page.IsBusy);
+                MenuItem selected = SmokeActionClick.ArchiveViewChoice(page, layout);
+                MenuItem inactive = SmokeActionClick.ArchiveViewChoice(page, other);
+                if (!selected.IsChecked || inactive.IsChecked)
+                    throw new InvalidOperationException("The archive view radio choices disagree with the visible result layout.");
+                SmokeActionClick.Close(SmokeActionClick.OpenArchiveMenu(page));
             }
             await CaptureAsync(window, tableMode ? "smoke-1.0-archive-table.png" : "smoke-1.0-archive-list.png");
         }
@@ -113,9 +123,9 @@ internal static class ShowcaseCaptures
         await Program.WaitUntilAsync(() => window.OwnedWindows.OfType<AboutWindow>().Any(about => about.IsVisible));
         AboutWindow about = window.OwnedWindows.OfType<AboutWindow>().Single();
         await Program.WaitUntilAsync(() => about.FindControl<Image>("CatLogo")!.Source != null && about.FindControl<Image>("CatLogoDark")!.Source != null && about.Bounds.Width > 0);
-        Button donate = about.FindControl<Button>("DonationLink")!;
-        if (!donate.IsEffectivelyVisible || donate.Tag?.ToString() != "https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ")
-            throw new InvalidOperationException("The visible About support link does not match the project donation destination.");
+        Button support = about.FindControl<Button>("DonationLink")!;
+        if (!support.IsEffectivelyVisible || support.Tag?.ToString() != "https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN")
+            throw new InvalidOperationException("The visible About support link does not match the project's PayPal URL.");
         await CaptureAsync(about, "v0.9.0-about.png");
         about.FindControl<TabControl>("AboutTabs")!.SelectedIndex = 1;
         await Program.WaitUntilAsync(() => about.FindControl<TextBlock>("VideoCreditsText")!.IsEffectivelyVisible);
@@ -179,6 +189,7 @@ internal static class ShowcaseCaptures
                         DestinationPath = Path.Combine(entry.Snapshot.DownloadDirectory, "architecture-" + (number + 1).ToString("00") + ".png"),
                         DownloadUrl = "https://showcase.invalid/art/architecture-" + (number + 1).ToString("00") + ".png",
                         OriginalFileName = "architecture-" + (number + 1).ToString("00") + ".png",
+                        TargetVolume = "fixture:known",
                         Status = number < scene.Saved ? MediaWorkStatus.Succeeded : MediaWorkStatus.Waiting,
                         Attempts = 1, LastAttemptAt = attempted,
                         ConsecutiveNotFound = number < scene.Saved ? 0 : 1,
@@ -208,9 +219,10 @@ internal static class ShowcaseCaptures
                 throw new InvalidOperationException("The first showcase media 404 must retain its real fifteen-minute retry interval.");
             if (retryWork.SavedMedia != 17 || retryWork.MissingMedia != 1
                 || retryWork.NextDueAt == null || retryWork.Deadline != null
-                || !waiting.Progress.Contains("1 waiting (404)", StringComparison.Ordinal)
-                || !waiting.ErrorDetails.Contains("Earliest retry:", StringComparison.Ordinal))
+                || !waiting.Progress.Contains(Texts.Count("work.waitingCount", 1, 1, "404"), StringComparison.Ordinal)
+                || !waiting.ErrorDetails.Contains(Texts.T("work.nextDue", TimestampText.Detail(retryWork.NextDueAt.Value)), StringComparison.Ordinal))
                 throw new InvalidOperationException("The showcase media-404 work projection lost saved counts, retry schedule or active-source semantics.");
+            string expectedRetry = Texts.T("work.nextDue", TimestampText.Detail(retryWork.NextDueAt.Value));
             // Simple's grid shows compact state/counts; full media retry progress is available
             // through its real Details inspector (and the grid tooltip), not a grid TextBlock.
             grid.SelectedItem = waiting;
@@ -221,17 +233,17 @@ internal static class ShowcaseCaptures
             {
                 window.UpdateLayout();
                 SelectableTextBlock progress = window.FindControl<SelectableTextBlock>("InspectorProgress")!;
-                SelectableTextBlock error = window.FindControl<SelectableTextBlock>("InspectorError")!;
+                TextBlock shown = window.FindControl<TextBlock>("InspectorCondensedStatistics")!;
+                TabItem problems = window.FindControl<TabItem>("InspectorProblemsTab")!;
+                TextBlock problemCount = window.FindControl<TextBlock>("InspectorProblemsTabCount")!;
                 SelectableTextBlock context = window.FindControl<SelectableTextBlock>("InspectorContext")!;
                 return window.FindControl<Border>("WorkspaceInspector")!.IsEffectivelyVisible
-                    && progress.IsEffectivelyVisible && progress.Bounds.Width > 0
-                    && progress.Text == waiting.Progress
-                    && progress.Text!.Contains("1 waiting (404)", StringComparison.Ordinal)
-                    && error.IsEffectivelyVisible && error.Text == waiting.IssueDetails
-                    && error.Text!.Contains("404", StringComparison.Ordinal)
-                    && !error.Text.Contains("Earliest retry:", StringComparison.Ordinal)
+                    && shown.IsEffectivelyVisible && shown.Bounds.Width > 0
+                    && progress.Text == Texts.T("detail.statistics", waiting.CompletedMedia, waiting.SelectedMedia,
+                        Math.Max(0, waiting.SelectedMedia - waiting.CompletedMedia), waiting.Queued, waiting.Active)
+                    && problems.IsEffectivelyVisible && problemCount.Text == "1"
                     && context.IsEffectivelyVisible && context.Text == waiting.ContextDetails
-                    && context.Text!.Contains("Earliest retry:", StringComparison.Ordinal);
+                    && context.Text!.Contains(expectedRetry, StringComparison.Ordinal);
             });
             await CaptureAsync(window, "v0.9.0-downloads.png");
         }

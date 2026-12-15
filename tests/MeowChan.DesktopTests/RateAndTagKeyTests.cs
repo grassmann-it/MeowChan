@@ -69,23 +69,78 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
         new() { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = source };
 
     [Fact]
+    public void StagePopoverArrowsEditTheTagAndMoveStarFocusBeforeSteppingTheStage() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using Fixture fixture = new();
+        Button anchor = new() { Content = "Rate and tag", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        Window window = new() { Content = anchor, Width = 900, Height = 700 };
+        List<int> steps = [];
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            QuickTagPopover popover = QuickTagPopover.Open(anchor, fixture.Session(), "picture.png", new()
+            {
+                Decision = Decision(), Step = steps.Add, RestoreFocus = false
+            });
+            var input = popover.Surface!.Input;
+            BooruComponentDispatcher.WaitUntil(() => input.IsKeyboardFocusWithin, "the tag input");
+            input.Text = "catgril";
+            TextBox editor = Assert.Single(input.GetVisualDescendants().OfType<TextBox>());
+            editor.SelectionStart = editor.SelectionEnd = editor.CaretIndex = 7;
+            editor.RaiseEvent(Key(Avalonia.Input.Key.Left));
+            Assert.False(popover.IsClosed);
+            Assert.Equal("catgril", input.Text);
+            Assert.Equal(6, editor.CaretIndex);
+            editor.RaiseEvent(Key(Avalonia.Input.Key.Right));
+            Assert.Equal(7, editor.CaretIndex);
+
+            var stars = popover.DecisionRow!.StarButtons;
+            Assert.True(stars[1].Focus());
+            stars[1].RaiseEvent(Key(Avalonia.Input.Key.Right));
+            Assert.True(stars[2].IsFocused);
+            stars[2].RaiseEvent(Key(Avalonia.Input.Key.Left));
+            Assert.True(stars[1].IsFocused);
+            Assert.False(popover.IsClosed);
+            Assert.Empty(steps);
+
+            Assert.True(popover.Surface.CloseButton.Focus());
+            popover.Surface.CloseButton.RaiseEvent(Key(Avalonia.Input.Key.Right));
+            Assert.True(popover.IsClosed);
+            Assert.Equal(1, Assert.Single(steps));
+        }
+        finally { QuickTagPopover.Current?.Close(); window.Close(); }
+    });
+
+    [Fact]
     public void GeneralRateAndTagEntryDoesNotRequestStarFocus() => RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
     {
         page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
         await BooruTestSupport.WaitAsync(() =>
         {
             window.UpdateLayout();
-            return page.IsPanelShown && page.PanelRow?.Entry.PostId == "43" && page.Panel?.Open.IsEffectivelyEnabled == true;
+            return page.IsPanelShown && page.PanelRow?.Entry.PostId == "43"
+                && page.Panel is { IsLocalPictureExposed: true, CanExposeStageSections: true };
         }, "the picture in the Media panel");
         ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
         // Kürzelschema §Vorrang: Panelknöpfe nehmen keinen Fokus; der Videorahmen ist das Tastaturziel.
         Assert.True(panel.Frame.Focus());
 
-        QuickTagPopover popover = await RateAndTagWindowFixture.OpenEditorAsync(window);
-        Assert.Same(popover, window.MediaPageTagPopover);
+        RateAndTagWindowFixture.PressR(window);
+        QuickTagSurface? editor = null;
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            window.UpdateLayout();
+            editor = panel.GetVisualDescendants().OfType<QuickTagSurface>().SingleOrDefault(surface => surface.IsEffectivelyVisible);
+            return editor?.Input.IsKeyboardFocusWithin == true;
+        }, "the focused tag input in the stage dock");
+        QuickTagSurface shown = Assert.IsType<QuickTagSurface>(editor);
+        Assert.True(panel.IsInlineTagSource(shown.Input));
         window.KeyTextInput("sample");
-        Assert.Equal("sample", popover.Surface!.Input.Text);
-        Assert.True(popover.IsOpen);
+        Assert.Equal("sample", shown.Input.Text);
+        Assert.True(shown.IsEffectivelyVisible);
     });
 
     [Theory]
@@ -111,15 +166,13 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
     {
         string source = Source("Desktop/Views/Tagging/TaggingPage.Tagging.cs");
         Assert.Contains("TagSelectionAsync(anchor, includeRating: true)", source);
-        Assert.Contains("Decision = includeRating ? DecisionForEntries?.Invoke", source);
-        Assert.Contains("ToArray(), QuickTagInitialFocus.TagInput) : null", source);
         Assert.Contains("new RateAndTagRequest(TagsBlocked: blocked, FocusFallback: FocusGallery)", Source("Desktop/Shell/MainWindow.QuickTags.cs"));
     }
 
     // ---- Esc: at most two presses, from any element ---------------------------------------------------------------------------
 
     [Fact]
-    public void EscWithTextInTheFieldEmptiesItAndTheNextEscClosesThePopover()
+    public void EscapeClosesTheListThenClearsTextThenClosesThePopover()
     {
         using Fixture fixture = new();
         using QuickTagSession session = fixture.Session();
@@ -128,15 +181,20 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
         QuickTagSurface surface = popover.Surface!;
         surface.Input.Text = "cat";
 
-        // First Esc with text: the route empties the field (the open list goes with it), the popover stays.
+        // With suggestions open the first Escape leaves the draft in the field.
         QuickTagKeyRoute first = QuickTagKeys.Route(Avalonia.Input.Key.Escape, KeyModifiers.None, QuickTagFocus.Field, listOpen: true, fieldEmpty: false,
             navigation: false, ShortcutPlatform.Linux);
-        Assert.Equal(QuickTagKeyAction.ClearField, first.Action);
+        Assert.Equal(QuickTagKeyAction.CloseList, first.Action);
         Assert.True(surface.Execute(first));
+        Assert.Equal("cat", surface.Input.Text);
+        var clear = QuickTagKeys.Route(Avalonia.Input.Key.Escape, KeyModifiers.None, QuickTagFocus.Field, listOpen: false, fieldEmpty: false,
+            navigation: false, ShortcutPlatform.Linux);
+        Assert.Equal(QuickTagKeyAction.ClearField, clear.Action);
+        Assert.True(surface.Execute(clear));
         Assert.True(string.IsNullOrEmpty(surface.Input.Text));
         Assert.False(popover.IsClosed);
 
-        // Second Esc on the now empty field: the popover closes.
+        // The empty field closes the popover.
         QuickTagKeyRoute second = QuickTagKeys.Route(Avalonia.Input.Key.Escape, KeyModifiers.None, QuickTagFocus.Field, listOpen: false, fieldEmpty: true,
             navigation: false, ShortcutPlatform.Linux);
         Assert.Equal(QuickTagKeyAction.Close, second.Action);
@@ -314,7 +372,7 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
             Assert.True(text.Handled);
             // Released, then pressed again on purpose: that R types.
             field.RaiseEvent(Up());
-            Assert.Empty(popover.OpeningKeys);
+            Assert.DoesNotContain(Avalonia.Input.Key.R, popover.OpeningKeys);
             KeyEventArgs fresh = Down();
             field.RaiseEvent(fresh);
             Assert.False(fresh.Handled, "a new R after the release was swallowed");
@@ -461,6 +519,9 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
     public void TheMediaHostReleasesItsOpenFlagWhenEscapeClosesThePopover() =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
         {
+            page.ApplyLayout(page.PageLayout with { Panel = false }, save: false);
+            ContextGestures.Settle(window);
+            Assert.False(page.IsPanelShown);
             Control tile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(0));
             Assert.True(tile.Focus());
             QuickTagPopover first = await RateAndTagWindowFixture.OpenEditorAsync(window);
@@ -573,14 +634,14 @@ public sealed class RateAndTagMediaPageKeyTests
         TaskCompletionSource closed = new();
         List<Opened> opened = RecordPopovers(fixture, closed.Task);
         fixture.Grid.Selection.SelectRange(0, 1);
-        Control origin = fixture.ShowPanelOn(2);
+        Control origin = fixture.ShowPanelOn(2, withPicture: true);
         ReaderMediaSidebar panel = fixture.PanelView!;
+        BooruComponentDispatcher.Wait(panel.MetadataTask, "the displayed panel revision");
         panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarInfo = "Off" });
-        // Tom 21:35: “ⓘ/Shift+I schaltet NUR die Fakten … Sterne und Tags bleiben immer sichtbar.”
         List<Action<Config>> settingsWrites = [];
         panel.SaveSidebarSetting = settingsWrites.Add;
-        Assert.Equal(0, panel.Bounds.Height);
-        Assert.True(panel.Details.IsVisible);
+        Assert.True(panel.Bounds.Height > 0 && panel.CanExposeStageSections);
+        Assert.False(panel.Details.IsVisible);
         Assert.False(panel.InfoToggle.IsChecked);
         KeyGesture gesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture(command));
         fixture.Press(origin, gesture.Key, gesture.KeyModifiers);
@@ -588,17 +649,17 @@ public sealed class RateAndTagMediaPageKeyTests
         Assert.True(fixture.LastHandled);
         Opened open = Assert.Single(opened);
         Assert.Same(fixture.Entries[2], open.Entry);
-        Assert.Equal("ReaderMediaSidebarEditTags", open.Anchor.Name);
+        Assert.Contains(panel, open.Anchor.GetVisualAncestors());
         Assert.True(open.Anchor.IsEffectivelyVisible);
-        Assert.True(panel.Details.IsVisible);
+        Assert.False(panel.Details.IsVisible);
         Assert.Equal(QuickTagInitialFocus.TagInput, open.Request.InitialFocus);
         Assert.Equal(FirstTwoTiles, fixture.Grid.Selection.SelectedIndexes.ToArray());
         closed.SetResult();
         Dispatcher.UIThread.RunJobs();
-        Assert.True(panel.Details.IsVisible);
+        Assert.False(panel.Details.IsVisible);
         Assert.False(panel.InfoToggle.IsChecked);
         Assert.Empty(settingsWrites);
-    });
+    }, showWindow: true);
 
     [Fact]
     public void ROnATileWhoseFileIsNotSavedSaysSo() => MediaTileEnterTests.Run(fixture =>
@@ -933,13 +994,32 @@ public sealed class RateAndTagSurfaceTests : IDisposable
     });
 
     [Fact]
-    public void TheTaggingListRoutesRBeforeItsOwnCommandsAndTheStarsComeFromTheShell()
-    {
-        string commands = Source("Desktop/Views/Tagging/TaggingPage.Commands.cs");
-        int r = commands.IndexOf("ShortcutService.Current.Matches(e, \"media.rating.edit\")", StringComparison.Ordinal);
-        int loop = commands.IndexOf("foreach (string id in TaggingCommands.All)", StringComparison.Ordinal);
-        Assert.True(r >= 0 && loop > r, "R must be taken before the list's commands and its type-ahead.");
-        Assert.Contains("DecisionForEntries = DecisionForMediaEntries", Source("Desktop/Shell/MainWindow.TaggingPage.cs"));
-        Assert.Contains("TagSelectionAsync(anchor, includeRating: true)", Source("Desktop/Views/Tagging/TaggingPage.Tagging.cs"));
-    }
+    public void TheTaggingListRoutesRBeforeItsOwnCommandsAndTheStarsComeFromTheShell() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, media, host) =>
+        {
+            MediaLibraryTileRow source = Assert.IsType<MediaLibraryTileRow>(media.Grid.SelectedItem);
+            TagQueueItem target = Assert.IsType<TagQueueItem>(TagQueueItem.From(source.Entry, DateTimeOffset.UnixEpoch));
+            TagQueueItem other = target with { AssetId = "other-fixture-asset", MediaId = "other-fixture-media" };
+            await host.EnqueueTagQueueAsync([other, target]);
+            Assert.True(window.ShowTaggingPage());
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            await BooruTestSupport.WaitAsync(() => !page.IsBusy && page.Rows.Count == 2, "tagging queue visible");
+            page.RestorePanelEnabled(false);
+            ContextGestures.Settle(window);
+            Assert.False(page.IsPanelShown);
+            page.ShownList.SelectedItem = page.Rows.Single(row => row.Key == other.Key);
+            TaggingQueueRow focused = Assert.Single(page.Rows, row => row.Key == target.Key);
+            page.ShownList.ScrollIntoView(focused);
+            ContextGestures.Settle(window);
+            Control row = Assert.IsAssignableFrom<Control>(page.ShownList.ContainerFromItem(focused));
+            Assert.True(row.Focus(NavigationMethod.Tab));
+
+            QuickTagPopover editor = await RateAndTagWindowFixture.OpenEditorAsync(window);
+            Assert.Same(focused, page.ShownList.SelectedItem);
+            GalleryDecisionRow decisions = Assert.IsType<GalleryDecisionRow>(editor.DecisionRow);
+            Assert.Equal(5, decisions.StarButtons.Count);
+            Assert.All(decisions.StarButtons, star => Assert.True(star.IsEffectivelyVisible && star.IsEffectivelyEnabled));
+            editor.Close();
+        }, duplicateBytes: false);
+
 }

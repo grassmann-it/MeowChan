@@ -1,6 +1,11 @@
+using System;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -16,6 +21,24 @@ public partial class DiagnosticsPage
     private void InitializeRowInteraction()
     {
         AddHandler(KeyDownEvent, (_, e) => RouteDiagnosticFilterKey(e), RoutingStrategies.Tunnel);
+        TextBox details = this.FindControl<TextBox>("DiagnosticDetails")!;
+        ScrollViewer detailScroll = this.FindControl<ScrollViewer>("DiagnosticDetailScroll")!;
+        ScrollViewer contentScroll = this.FindControl<ScrollViewer>("DiagnosticsContentScroll")!;
+        detailScroll.AddHandler(RequestBringIntoViewEvent, (_, e) =>
+        {
+            if (!ReferenceEquals(e.TargetObject, details)) return;
+            // The inner presenter may already have handled the request. Reveal the editor in
+            // the page as well, once the inner offset and the page layout have been arranged.
+            e.Handled = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_ended || !details.IsAttachedToVisualTree() || !details.IsEffectivelyVisible
+                    || contentScroll.Presenter is not ScrollContentPresenter { Viewport.Height: > 0 } presenter) return;
+                // Keep the editor's leading edge reachable when the viewport is shorter than it.
+                double height = Math.Min(details.Bounds.Height, presenter.Viewport.Height);
+                presenter.BringDescendantIntoView(details, new Rect(0, 0, details.Bounds.Width, height));
+            }, DispatcherPriority.Loaded);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         foreach (string name in new[] { "DiagnosticsGrid", "PlatformGrid" })
         {
             DataGrid grid = this.FindControl<DataGrid>(name)!;
@@ -32,17 +55,47 @@ public partial class DiagnosticsPage
         bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
         using var context = EffectiveShortcutBindings.EnterKeyContext("diagnostics");
         if (!escape && !CommandBindings.Matches(e, "input.focus-diagnostics-search")) return false;
-        if (this.FindControl<ComboBox>("DiagnosticSourceFilter")!.IsDropDownOpen) return true;
-        SearchBox text = this.FindControl<SearchBox>("DiagnosticTextFilter")!;
-        if (text.IsKeyboardFocusWithin && text.IsComposing) return true;
+        if (DiagnosticFilterOwnsInput()) return true;
         if (escape)
         {
-            e.Handled = TryDismissDiagnosticFilters();
+            e.Handled = TryDismissDiagnosticFilters() || TryClearDiagnosticSelection();
             return e.Handled;
         }
         FocusSearch();
         e.Handled = true;
         return true;
+    }
+
+    internal bool TryClearDiagnosticSelection()
+    {
+        if (_ended || !IsEffectivelyVisible || Selected == null) return false;
+        DataGrid platformGrid = this.FindControl<DataGrid>("PlatformGrid")!;
+        if (DiagnosticGrid.ContextMenu?.IsOpen == true || platformGrid.ContextMenu?.IsOpen == true) return false;
+        Border detailPane = this.FindControl<Border>("DiagnosticDetailPane")!;
+        Control grip = this.FindControl<Control>("DiagnosticSplitGrip")!;
+        if (!detailPane.IsKeyboardFocusWithin && !grip.IsFocused
+            && !DiagnosticGrid.IsKeyboardFocusWithin && !platformGrid.IsKeyboardFocusWithin)
+            return false;
+        bool fromPlatform = CurrentDiagnosticLead == null && platformGrid.SelectedItem != null;
+        DataGrid returnGrid = fromPlatform ? platformGrid : DiagnosticGrid;
+        // Clearing either table raises SelectionChanged synchronously and can hide
+        // the detail editor before RefreshSelection receives the original table.
+        returnGrid.Focus(NavigationMethod.Tab);
+        _diagnosticSelection = [];
+        _diagnosticLead = null;
+        _diagnosticSelectionRemoved = false;
+        ClearOtherSelection(DiagnosticGrid);
+        ClearOtherSelection(platformGrid);
+        RefreshSelection();
+        return true;
+    }
+
+    private bool DiagnosticFilterOwnsInput() => this.FindControl<ComboBox>("DiagnosticSourceFilter")!.IsDropDownOpen
+        || this.FindControl<SearchBox>("DiagnosticTextFilter") is { IsKeyboardFocusWithin: true, IsComposing: true };
+
+    internal void FocusSearchFromMenu()
+    {
+        if (!DiagnosticFilterOwnsInput()) FocusSearch();
     }
 
     /// <summary>Whether the row has a primary action (a target that can be shown in Downloads).</summary>
@@ -78,7 +131,7 @@ public partial class DiagnosticsPage
         if (CommandBindings.Matches(e, "diagnostics.copy"))
         {
             e.Handled = true;
-            if (!_ended && _available && _copy != null) await CopyFrozenDiagnosticAsync(entry);
+            if (!_ended && _copy != null) await CopyFrozenDiagnosticAsync(entry);
         }
     }
 }

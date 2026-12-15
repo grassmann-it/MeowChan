@@ -89,13 +89,16 @@ public sealed class DialogFitCoverageTests
     }
 
     [Fact]
-    public void TheImportDialogKeepsItsFooterOutsideTheScrollingBodySoALoweredMinimumScrolls()
+    public void TheTagPromotionHeaderStaysAboveTheConstrainedScrollableRows()
     {
-        // Modals plan MD2: the import dialog sits in the dialog frame, whose body scrolls between the title bar and the footer.
-        string source = File.ReadAllText(Source("Desktop/Views/Media/ManualImportDialog.cs"));
-        Assert.Contains("DialogFrame.Build(header: null, body, footer)", source);
-        Assert.Contains("DialogFooter.Build(_import, new Control[] { _cancel, _close, _showBatch })", source);
-        Assert.DoesNotContain("Children.Add(body)", source);
+        string source = File.ReadAllText(Source("Desktop/Views/Collections/TagPromotionDialog.cs"));
+        Assert.Contains("""Grid tableContent = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*") };""", source);
+        Assert.Contains("Grid.SetRow(headerRule, 1);", source);
+        Assert.Contains("Grid.SetRow(scroll, 2);", source);
+        Assert.Contains("tableContent.Children.Add(headerRow);", source);
+        Assert.Contains("tableContent.Children.Add(scroll);", source);
+        Assert.Contains("""DialogFrame.Body(new Border { Classes = { "dialog-section-card" }, Child = tableContent })""", source);
+        Assert.Contains("DialogFrame.Build(null, body, DialogFooter.Build(confirm, [cancel]), fillBody: true)", source);
     }
 
     // The window's own opening height: from the XAML root for a XAML window, else from the constructor assignment.

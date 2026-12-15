@@ -22,13 +22,16 @@ public partial class RulesPage
         if (_ended || _wizard.IsOpen) return null;
         MediaRuleScope scope = row.Scope;
         MediaRuleScope? parent = ParentOf(scope);
-        string? reason = IsEditable ? null : Texts.T(_busy ? "rules.saving" : "rules.unavailable");
+        string? reason = IsEditable ? null : (_busy ? Texts.T("rules.saving") : RulesLoadingOrUnavailableText());
+        string? persistReason = CanPersistRules ? null : (IsEditable ? RulesPluginsEarlyCatalog.T("rules.early.saveWhenReady") : reason);
         return RulesRowMenu.Compose(row, draftRow, parent, parent == null ? null : FormatScope(parent), IsEditable, reason,
             edit: () => OpenRuleFromOverview(scope),
             openParent: () => { if (parent != null) OpenRuleFromOverview(parent); },
             toggle: () => _ = ToggleRuleAsync(scope),
             copySummary: () => _ = CopyOverviewSummaryAsync(owner, RulesRowMenu.Summary(row)),
-            removeOrDiscard: () => { if (IsEditable) removeOrDiscard(); });
+            removeOrDiscard: () => { if (draftRow ? IsEditable : CanPersistRules) removeOrDiscard(); },
+            canPersist: CanPersistRules,
+            persistUnavailableReason: persistReason);
     }
 
     private async System.Threading.Tasks.Task CopyOverviewSummaryAsync(Control owner, string summary)

@@ -51,7 +51,7 @@ public sealed partial class MediaPage
     private async Task ShowFolderVersionNoteAsync(FolderVersionServices services, MediaLibraryEntry[] files, int stamp)
     {
         bool found;
-        try { found = await Task.Run(() => files.Any(entry => services.Find(entry) != null), _lifetime.Token); }
+        try { found = await Task.Run(() => files.Any(entry => services.Find(entry) != null), _lifetime); }
         catch (OperationCanceledException) { return; }
         if (stamp != _folderNoteStamp || _lifetime.IsCancellationRequested || _selectionBusy) return;
         if (!found) { ClearFolderVersionNote(); return; }

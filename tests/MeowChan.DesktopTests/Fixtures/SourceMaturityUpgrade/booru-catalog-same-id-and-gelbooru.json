@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 2,
+  "posts": [
+    {
+      "sourceId": "danbooru",
+      "postId": "42",
+      "post": {
+        "sourceId": "danbooru",
+        "postId": "42",
+        "fields": "Rating, Tags, Media",
+        "postUrl": "https://danbooru.donmai.us/posts/42",
+        "createdAtUtc": null,
+        "rating": "General",
+        "rawRating": "g",
+        "score": null,
+        "favoriteCount": null,
+        "tags": [
+          {
+            "name": "cat_ears",
+            "category": "General"
+          }
+        ],
+        "media": [
+          {
+            "role": "Original",
+            "url": "https://cdn.donmai.us/original/cc/a3/danbooru-42.png",
+            "extension": ".png",
+            "expectedSize": 136,
+            "width": 4,
+            "height": 4,
+            "expectedMd5": "LaZDHlpfh+g/1/Y7TBkVqw=="
+          }
+        ],
+        "sourceClaim": null,
+        "isDeleted": false,
+        "isBanned": false
+      },
+      "firstSeenAtUtc": "2026-11-15T10:00:00Z",
+      "lastSeenAtUtc": "2026-11-15T10:05:00Z",
+      "localAssetId": "__DANBOORU_42_ASSET_ID__",
+      "localPath": "__DANBOORU_42_PATH__",
+      "findings": [
+        {
+          "findingId": "danbooru|42|Watcher|watcher-danbooru|cat_ears",
+          "kind": "Watcher",
+          "watcherId": "watcher-danbooru",
+          "query": "cat_ears",
+          "foundAtUtc": "2026-11-15T10:00:00Z"
+        }
+      ],
+      "originalIntent": "Linked"
+    },
+    {
+      "sourceId": "aibooru",
+      "postId": "42",
+      "post": {
+        "sourceId": "aibooru",
+        "postId": "42",
+        "fields": "Rating, Tags, Media",
+        "postUrl": "https://aibooru.online/posts/42",
+        "createdAtUtc": null,
+        "rating": "General",
+        "rawRating": "g",
+        "score": null,
+        "favoriteCount": null,
+        "tags": [
+          {
+            "name": "blue_sky",
+            "category": "General"
+          }
+        ],
+        "media": [
+          {
+            "role": "Original",
+            "url": "https://cdn.aibooru.download/original/37/2b/aibooru-42.png",
+            "extension": ".png",
+            "expectedSize": 152,
+            "width": 5,
+            "height": 4,
+            "expectedMd5": "2gVUEt5QbPJB2QpQfN232Q=="
+          }
+        ],
+        "sourceClaim": null,
+        "isDeleted": false,
+        "isBanned": false
+      },
+      "firstSeenAtUtc": "2026-11-15T10:05:00Z",
+      "lastSeenAtUtc": "2026-11-15T10:10:00Z",
+      "localAssetId": "__AIBOORU_42_ASSET_ID__",
+      "localPath": "__AIBOORU_42_PATH__",
+      "findings": [
+        {
+          "findingId": "aibooru|42|Search||blue_sky",
+          "kind": "Search",
+          "watcherId": null,
+          "query": "blue_sky",
+          "foundAtUtc": "2026-11-15T10:05:00Z"
+        }
+      ],
+      "originalIntent": "Linked"
+    },
+    {
+      "sourceId": "konachan",
+      "postId": "42",
+      "post": {
+        "sourceId": "konachan",
+        "postId": "42",
+        "fields": "Rating, Tags, Media",
+        "postUrl": "https://konachan.com/post/show/42",
+        "createdAtUtc": null,
+        "rating": "General",
+        "rawRating": "s",
+        "score": null,
+        "favoriteCount": null,
+        "tags": [
+          {
+            "name": "forest",
+            "category": "General"
+          }
+        ],
+        "media": [
+          {
+            "role": "Original",
+            "url": "https://konachan.com/image/konachan-42.png",
+            "extension": ".png",
+            "expectedSize": 168,
+            "width": 6,
+            "height": 4,
+            "expectedMd5": "nbOaeFIawWuuKXaJgPt/uA=="
+          }
+        ],
+        "sourceClaim": null,
+        "isDeleted": false,
+        "isBanned": false
+      },
+      "firstSeenAtUtc": "2026-11-15T10:10:00Z",
+      "lastSeenAtUtc": "2026-11-15T10:15:00Z",
+      "localAssetId": "__KONACHAN_42_ASSET_ID__",
+      "localPath": "__KONACHAN_42_PATH__",
+      "findings": [
+        {
+          "findingId": "konachan|42|Search||forest",
+          "kind": "Search",
+          "watcherId": null,
+          "query": "forest",
+          "foundAtUtc": "2026-11-15T10:10:00Z"
+        }
+      ],
+      "originalIntent": "Linked"
+    }
+  ],
+  "watchers": [
+    {
+      "watcherId": "watcher-danbooru",
+      "sourceId": "danbooru",
+      "query": "cat_ears",
+      "state": "Paused",
+      "createdAtUtc": "2026-11-15T09:55:00Z",
+      "lastCheckedAtUtc": "2026-11-15T10:05:00Z",
+      "cooldownUntilUtc": null,
+      "errorCode": null,
+      "highWaterMark": "42",
+      "nextPage": 0,
+      "baselineEstablished": true,
+      "knownPostIds": [
+        "42"
+      ]
+    },
+    {
+      "watcherId": "watcher-gelbooru",
+      "sourceId": "gelbooru",
+      "query": "scenery",
+      "state": "Paused",
+      "createdAtUtc": "2026-11-15T09:58:00Z",
+      "lastCheckedAtUtc": "2026-11-15T10:02:00Z",
+      "cooldownUntilUtc": null,
+      "errorCode": null,
+      "highWaterMark": "103",
+      "nextPage": 0,
+      "baselineEstablished": true,
+      "knownPostIds": [
+        "103"
+      ]
+    }
+  ]
+}

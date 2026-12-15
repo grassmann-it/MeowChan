@@ -186,7 +186,7 @@ internal static class ReaderPostStarChecks
         if (view == null) { failures.Add("unavailable: card not realized"); return; }
         ArchiveFavoriteButton star = view.GetVisualDescendants().OfType<ArchiveFavoriteButton>().Single();
         Avalonia.Controls.Presenters.ContentPresenter? surface = star.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().FirstOrDefault();
-        Avalonia.Media.Color muted = SmokeThemeResources.Color(window, "Workspace.Muted");
+        Avalonia.Media.Color muted = SmokeThemeResources.Color(star, "Reader.Muted");
         string? tip = ToolTip.GetTip(star) as string;
         Console.WriteLine($"SMOKE star probe unavailable: enabled={star.IsEffectivelyEnabled} visible={star.IsEffectivelyVisible} tip={tip} " +
             $"foreground={surface?.Foreground} muted={muted} opacity={surface?.Opacity} showOnDisabled={ToolTip.GetShowOnDisabled(star)}");
@@ -276,7 +276,7 @@ internal static class ReaderPostStarChecks
         window.GetVisualDescendants().OfType<T>().First(control => control.Name == name && control.IsEffectivelyVisible);
 
     private static void Navigate(MainWindow window, string page, bool activate) =>
-        typeof(MainWindow).GetMethod("NavigateWorkspace", Private)!.Invoke(window, [Enum.Parse(typeof(MainWindow.WorkspacePage), page), activate]);
+        typeof(MainWindow).GetMethod("NavigateWorkspace", Private)!.Invoke(window, [Enum.Parse(typeof(MainWindow.WorkspacePage), page), activate, null]);
 
     private static async Task Settle(Window window)
     {

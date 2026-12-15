@@ -4,26 +4,38 @@ using System.Threading.Tasks;
 namespace MeowChan.Desktop.Theming;
 
 /// <summary>
-/// TH3: the one commit path of the colour dialog, the twin of <c>ShortcutBindingsCommit</c>: put the draft into a copy of the
-/// committed profile, persist it through the window's settings path (which saves and applies it live, <c>ApplyAppearance</c>) or,
-/// without one, save the profile and apply the colours here, and copy the result back. Only the colours are committed; every other
-/// Settings draft stays as it is. The caller has checked the gate (<see cref="ThemeConfiguratorModel.CanApply"/>); the runtime
-/// checks it again and keeps a refused variant on its built-in palette.
+/// Persists a single profile candidate for the theme studio. The window's settings path owns publication when available.
+/// The caller checks <see cref="ThemeConfiguratorModel.CanApply"/> before committing colours.
 /// </summary>
 internal static class ThemeColorsCommit
 {
-    internal static async Task CommitAsync(Config committed, ThemeColorOverrides draft, Func<Config, Task>? apply)
+    internal static async Task CommitAsync(Config committed, ThemeColorOverrides? draft, Func<Config, Task>? apply,
+        bool applyPublishesConfig = false, ThemeStudioEdit? dimensions = null)
     {
         ArgumentNullException.ThrowIfNull(committed);
-        ArgumentNullException.ThrowIfNull(draft);
         Config candidate = committed.Clone();
-        candidate.ThemeOverrides = draft;
-        if (apply != null) await apply(candidate);
-        else
+        if (draft != null) candidate.ThemeOverrides = draft;
+        await CommitCandidateAsync(committed, candidate, apply, applyPublishesConfig, dimensions, colorsChanged: draft != null);
+        if (apply == null) ThemeRuntime.TryApplyConfiguration(committed, out _);
+    }
+
+    internal static async Task CommitCandidateAsync(Config committed, Config candidate, Func<Config, Task>? apply,
+        bool applyPublishesConfig, ThemeStudioEdit? dimensions, bool colorsChanged = false, bool userThemeChanged = false)
+    {
+        dimensions?.MergeInto(ThemeStudioDimensions.From(candidate)).Normalized().WriteTo(candidate);
+        if (apply != null)
         {
-            candidate.SaveConfig();
-            ThemeRuntime.ApplyOverrides(candidate.ThemeOverrides);
+            await apply(candidate);
+            if (applyPublishesConfig) return;
         }
-        committed.ThemeOverrides = candidate.ThemeOverrides;
+        else candidate.SaveConfig();
+
+        if (colorsChanged) committed.ThemeOverrides = candidate.ThemeOverrides;
+        if (userThemeChanged)
+        {
+            committed.UserThemes = candidate.UserThemes;
+            committed.Theme = candidate.Theme;
+        }
+        dimensions?.MergeInto(ThemeStudioDimensions.From(committed)).Normalized().WriteTo(committed);
     }
 }

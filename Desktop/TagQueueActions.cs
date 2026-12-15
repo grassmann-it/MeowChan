@@ -18,7 +18,17 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class TagQueueActions
 {
-    /// <summary>Queue entries of media index entries; the second value counts the ones that cannot take part (no saved file, provider medium).</summary>
+    internal static bool ChecklistSatisfied(PrivateTagStoreSnapshot? snapshot, MediaTagSubject? subject, IReadOnlyList<string> names)
+    {
+        if (names.Count == 0) return true;
+        if (snapshot == null || subject == null) return false;
+        if (subject is MediaTagSubject.Local { Expected: { } expected } local
+            && snapshot.ResolveLocal(local.Observation).Target != expected) return false;
+        HashSet<TagId> applied = snapshot.TagsOf(subject).Select(tag => tag.Id).ToHashSet();
+        return names.Any(name => snapshot.Resolve(name, out _) is { } tag && applied.Contains(tag.Id));
+    }
+
+    /// <summary>Queue entries of media index entries, with a count of the entries that have no saved file or private tag target.</summary>
     internal static (IReadOnlyList<TagQueueItem> Items, int Skipped) ItemsOf(IEnumerable<MediaLibraryEntry> entries, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -26,7 +36,7 @@ internal static class TagQueueActions
         int skipped = 0;
         foreach (MediaLibraryEntry entry in entries)
         {
-            TagQueueItem? item = entry.BooruPostId != null ? null : TagQueueItem.From(entry, now);
+            TagQueueItem? item = ProviderWithoutLocalTarget(entry) ? null : TagQueueItem.From(entry, now);
             if (item == null) skipped++; else items.Add(item);
         }
         return (items, skipped);
@@ -40,7 +50,7 @@ internal static class TagQueueActions
         int skipped = 0;
         foreach (GalleryEntry entry in entries)
         {
-            TagQueueItem? item = BooruMediaIdentity.IsBooruThread(entry.Key.Thread) ? null : TagQueueItem.From(entry, now);
+            TagQueueItem? item = ProviderWithoutLocalTarget(entry) ? null : TagQueueItem.From(entry, now);
             if (item == null) skipped++; else items.Add(item);
         }
         return (items, skipped);
@@ -77,9 +87,19 @@ internal static class TagQueueActions
         catch (Exception error) when (TaggingQueueController.IsQueueError(error)) { return DescribeFailure(error); }
     }
 
-    /// <summary>The reason an entry cannot be queued (shown in the menu), or null when it can. A provider medium has no tag target.</summary>
-    internal static string? BlockedReason(bool saved, bool providerMedia) =>
-        !saved ? Texts.T("media.menu.reason.notSaved") : providerMedia ? Texts.T("booru.media.tags.unavailable") : null;
+    internal static string? BlockedReason(MediaLibraryEntry entry) =>
+        BlockedReason(entry.Presence == MediaLibraryPresence.Present, ProviderWithoutLocalTarget(entry));
+
+    internal static string? BlockedReason(GalleryEntry entry) => BlockedReason(true, ProviderWithoutLocalTarget(entry));
+
+    private static bool ProviderWithoutLocalTarget(MediaLibraryEntry entry) => entry.BooruPostId != null && entry.LocalSlot == null;
+
+    private static bool ProviderWithoutLocalTarget(GalleryEntry entry) =>
+        BooruMediaIdentity.IsBooruThread(entry.Key.Thread) && !entry.LocalTagEligible;
+
+    /// <summary>The reason an entry cannot be queued (shown in the menu), or null when it can.</summary>
+    internal static string? BlockedReason(bool saved, bool providerWithoutLocalTarget) =>
+        !saved ? Texts.T("media.menu.reason.notSaved") : providerWithoutLocalTarget ? Texts.T("booru.media.tags.unavailable") : null;
 
     internal static Task<string> AddAsync(DesktopSessionHost host, IEnumerable<MediaLibraryEntry> entries, CancellationToken token = default)
     {
@@ -87,10 +107,11 @@ internal static class TagQueueActions
         return AddAsync(host, items, skipped, token);
     }
 
-    internal static Task<string> AddAsync(DesktopSessionHost host, IEnumerable<GalleryEntry> entries, CancellationToken token = default)
+    internal static Task<(string Message, int Added, bool NeedsAttention)> AddGalleryAsync(DesktopSessionHost host,
+        IEnumerable<GalleryEntry> entries, CancellationToken token = default)
     {
         (IReadOnlyList<TagQueueItem> items, int skipped) = ItemsOf(entries, DateTimeOffset.UtcNow);
-        return AddAsync(host, items, skipped, token);
+        return AddCountedItemsAsync(host, items, skipped, token);
     }
 
     /// <summary>
@@ -100,28 +121,29 @@ internal static class TagQueueActions
     internal static Task<(string Message, int Added)> AddCountedAsync(DesktopSessionHost host, IEnumerable<MediaLibraryEntry> entries,
         CancellationToken token = default) => AddCountedAsync(host, entries, groupId: null, token);
 
-    internal static Task<(string Message, int Added)> AddCountedAsync(DesktopSessionHost host, IEnumerable<MediaLibraryEntry> entries,
+    internal static async Task<(string Message, int Added)> AddCountedAsync(DesktopSessionHost host, IEnumerable<MediaLibraryEntry> entries,
         string? groupId, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(entries);
         (IReadOnlyList<TagQueueItem> items, int skipped) = ItemsOf(entries, DateTimeOffset.UtcNow);
         IReadOnlyList<TagQueueItem> scoped = groupId == null ? items : items.Select(item => item with { GroupId = groupId }).ToArray();
-        return AddCountedItemsAsync(host, scoped, skipped, token);
+        (string message, int added, _) = await AddCountedItemsAsync(host, scoped, skipped, token);
+        return (message, added);
     }
 
-    private static async Task<(string Message, int Added)> AddCountedItemsAsync(DesktopSessionHost host, IReadOnlyList<TagQueueItem> items,
+    private static async Task<(string Message, int Added, bool NeedsAttention)> AddCountedItemsAsync(DesktopSessionHost host, IReadOnlyList<TagQueueItem> items,
         int skipped, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(host);
-        if (items.Count == 0) return (Describe(null, skipped), 0);
+        if (items.Count == 0) return (Describe(null, skipped), 0, false);
         try
         {
             TagQueueAddResult result = await host.EnqueueTagQueueAsync(items, token).ConfigureAwait(true);
-            return (Describe(result, skipped), result.Added);
+            return (Describe(result, skipped), result.Added, result.OverLimit > 0);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
-        { return (DescribeFailure(error), 0); }
+        { return (DescribeFailure(error), 0, true); }
     }
 
     /// <summary>Writes the entries and returns the sentence for the surface's status line. A failure is a sentence too, never an exception.</summary>

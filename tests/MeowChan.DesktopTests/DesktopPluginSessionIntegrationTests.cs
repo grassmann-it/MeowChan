@@ -4,7 +4,9 @@ using System.Text;
 using System.Text.Json;
 using MeowChan.Admission;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Updates;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -29,6 +31,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
     [InlineData("meowchan.source.kohlchan", "kohlchan", true)]
     [InlineData("meowchan.source.wizchan", "wizchan", true)]
     [InlineData("meowchan.source.endchan", "endchan", true)]
+    [InlineData("meowchan.source.endchan", "magrathea", true)]
     [InlineData("meowchan.source.leftypol", "leftypol", true)]
     [InlineData("meowchan.source.2ch", "2ch", true)]
     [InlineData("meowchan.source.uboachan", "uboachan", true)]
@@ -36,9 +39,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
     [InlineData("meowchan.source.sushichan", "sushichan", true)]
     [InlineData("meowchan.source.sevenchan", "sevenchan", true)]
     [InlineData("meowchan.source.bbwchan", "bbwchan", true)]
-    [InlineData("meowchan.source.anonimageboards", "anonimageboards", true)]
     [InlineData("meowchan.source.eightchanmoe", "eightchanmoe", true)]
-    [InlineData("meowchan.source.gurocx", "gurocx", true)]
     [InlineData("meowchan.source.fchan", "fchan", true)]
     [InlineData("meowchan.source.capybarachan", "capybarachan", true)]
     [InlineData("meowchan.source.4chan", "4chan", false)]
@@ -65,7 +66,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             Assert.True(ExperimentalSourceActivationPolicy.InitiallyEnabled(family));
             Assert.True(ChanSourceFamilies.IsFamily(family));
         }
-        foreach (string site in new[] { "leftypol", "sushichan", "uboachan", "wizchan" })
+        foreach (string site in new[] { "leftypol", "sushichan", "uboachan", "wizchan", "dobrochan" })
         {
             Assert.True(ExperimentalSourceActivationPolicy.IsEligible(ChanSourceFamilies.Vichan, site));
             Assert.False(ChanSourceFamilies.DefaultEnabled(ChanSourceFamilies.Vichan, site));
@@ -82,7 +83,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.False(ChanSourceFamilies.IsFamily("meowchan.source.kohlchan"));
         // Strict provider-hash policy is a property of the source and follows it into the family.
         foreach ((string owner, string source, bool strict) in new[] { (ChanSourceFamilies.Vichan, "uboachan", true),
-            (ChanSourceFamilies.Vichan, "sushichan", true), (ChanSourceFamilies.Jschan, "zzzchan", true),
+            (ChanSourceFamilies.Vichan, "sushichan", true), (ChanSourceFamilies.Vichan, "dobrochan", true), (ChanSourceFamilies.Jschan, "zzzchan", true),
             (ChanSourceFamilies.Vichan, "wizchan", false), (ChanSourceFamilies.Vichan, "leftypol", false) })
         {
             Assert.Equal(strict, ExperimentalSourceActivationPolicy.IsStrictExperimentalSource(owner, source));
@@ -101,8 +102,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
     [InlineData("2ch", true)] [InlineData("uboachan", true)]
     [InlineData("zzzchan", true)] [InlineData("sushichan", true)]
     [InlineData("sevenchan", false)] [InlineData("bbwchan", false)]
-    [InlineData("anonimageboards", false)] [InlineData("eightchanmoe", false)]
-    [InlineData("gurocx", false)] [InlineData("fchan", false)] [InlineData("capybarachan", false)]
+    [InlineData("eightchanmoe", false)] [InlineData("fchan", false)] [InlineData("capybarachan", false)]
     [InlineData("leftypol", false)] [InlineData("kohlchan", false)]
     public void ExperimentalMaturityDoesNotImplyAMismatchPermission(string source, bool strict)
     {
@@ -111,6 +111,50 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.Equal(!strict, ExperimentalSourceActivationPolicy.RequestsMismatchPermission(owner, source));
         Assert.False(ExperimentalSourceActivationPolicy.IsStrictExperimentalSource("other-owner", source));
         Assert.False(ExperimentalSourceActivationPolicy.RequestsMismatchPermission("other-owner", source));
+    }
+
+    [Fact]
+    public async Task RemovedPlaceholderRegistrationsDoNotWarnOrActivateAtStartup()
+    {
+        using TempDirectory profile = new();
+        using DesktopPluginFixtures fixture = new() { RejectAll = true };
+        Configure(profile.Path);
+        PluginProfileStore store = new(profile.Path);
+        string[] retiredIds = ["meowchan.source.anonimageboards", "meowchan.source.gurocx"];
+        PluginCandidateObservation[] previousInventory = retiredIds.Select(pluginId =>
+        {
+            PluginArtifact artifact = new("compile-" + pluginId, "execution-" + pluginId,
+                Path.Combine(profile.Path, pluginId + ".dll"), new string('a', 64), "sdk", "compiler", []);
+            PluginDescription description = new(pluginId, pluginId, "1.0.0", SdkContract.Version,
+                "Former bundled placeholder.", [], [], new("1", []), [])
+            { DeclarationStatus = PluginDeclarationStatus.Blocked };
+            return new PluginCandidateObservation(pluginId, pluginId, artifact, description);
+        }).ToArray();
+        PluginProfileSnapshot previous = await store.ApplyStartupAsync(previousInventory, 0);
+        Assert.All(previous.Plugins, plugin => Assert.NotNull(plugin.Active));
+
+        await using DesktopSessionHost host = Create(profile.Path, fixture);
+        try
+        {
+            await host.StartAsync().WaitAsync(Deadline);
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            Assert.Null(host.StartupError);
+            Assert.Empty(host.GetView().Warnings);
+            Assert.NotNull(host.Plugins);
+            Assert.Empty(host.Plugins.Warnings);
+            Assert.Empty(host.Plugins.Runtime.GetSnapshots());
+            Assert.Empty(fixture.Requests);
+
+            PluginProfileSnapshot current = await host.Plugins.ProfileStore.ReadAsync();
+            foreach (string pluginId in retiredIds)
+            {
+                PluginActivationSnapshot retired = Assert.Single(current.Plugins, plugin => plugin.PluginId == pluginId);
+                Assert.Null(retired.Active);
+                Assert.Null(retired.Problem);
+                Assert.NotNull(retired.LastGood);
+            }
+        }
+        finally { await StopAndVerifyAsync(host); }
     }
 
     [Theory]
@@ -130,7 +174,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         for (int restart = 0; restart < 2; restart++)
         {
             using DesktopPluginFixtures fixture = new() { RejectAll = true };
-            DesktopSessionHost host = Create(profile.Path, fixture);
+            await using DesktopSessionHost host = Create(profile.Path, fixture);
             try
             {
                 PluginProfileSnapshot state = await StartAndInspectPayloadAsync(host, fixture);
@@ -156,7 +200,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         using TempDirectory profile = new();
         using DesktopPluginFixtures fixture = new();
         Configure(profile.Path);
-        DesktopSessionHost host = Create(profile.Path, fixture);
+        await using DesktopSessionHost host = Create(profile.Path, fixture);
         Dictionary<string, string> revisions;
         try
         {
@@ -205,7 +249,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         for (int restart = 0; restart < 2; restart++)
         {
             using DesktopPluginFixtures offline = new() { RejectAll = true };
-            DesktopSessionHost restored = Create(profile.Path, offline);
+            await using DesktopSessionHost restored = Create(profile.Path, offline);
             try
             {
                 PluginProfileSnapshot installed = await StartAndInspectPayloadAsync(restored, offline, kohlchanEnabled: true);
@@ -235,7 +279,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         using TempDirectory profile = new();
         using DesktopPluginFixtures fixture = new();
         Configure(profile.Path);
-        DesktopSessionHost host = Create(profile.Path, fixture);
+        await using DesktopSessionHost host = Create(profile.Path, fixture);
         try
         {
             PluginProfileSnapshot installed = await StartAndInspectPayloadAsync(host, fixture);
@@ -265,7 +309,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         using TempDirectory profile = new();
         using DesktopPluginFixtures fixture = new() { HoldMetadata = true };
         Configure(profile.Path);
-        DesktopSessionHost host = Create(profile.Path, fixture);
+        await using DesktopSessionHost host = Create(profile.Path, fixture);
         try
         {
             await StartAndInspectPayloadAsync(host, fixture);
@@ -301,7 +345,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         PluginProfileSnapshot baseline;
         using (DesktopPluginFixtures fixture = new() { RejectAll = true })
         {
-            DesktopSessionHost host = Create(profile.Path, fixture);
+            await using DesktopSessionHost host = Create(profile.Path, fixture);
             try
             {
                 await host.StartAsync().WaitAsync(Deadline);
@@ -319,7 +363,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             {
                 // Independent DesktopSessionHost lifetimes in one test process, not OS-process restarts.
                 using DesktopPluginFixtures offline = new();
-                DesktopSessionHost updated = Create(profile.Path, offline);
+                await using DesktopSessionHost updated = Create(profile.Path, offline);
                 try
                 {
                     await updated.StartAsync().WaitAsync(Deadline);
@@ -486,13 +530,13 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.True(File.Exists(Path.Combine(app, "plugin-worker", "MeowChan.PluginWorker" + suffix)));
         Assert.True(File.Exists(Path.Combine(app, "plugin-compiler", "MeowChan.PluginCompiler" + suffix)));
         string[] manifests = Directory.GetFiles(Path.Combine(app, "plugins"), "*.plugin.json");
-        // All seven named experimental adapters ship. AnonImageboards and GuroCx are documented technical blocks that register no source route.
-        // Danbooru ships as the official post-search source (B8 packaging); it is not a chan board adapter.
+        // Danbooru, the e621/e926 family, Gelbooru 0.2, Moebooru and Philomena are official post-search bundles.
         // The vichan and jschan family bundles replace the six single-site bundles of 1.0.x.
-        Assert.Equal(20, manifests.Length);
-        foreach (string name in new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan", "Zzzchan" })
+        Assert.Equal(22, manifests.Length);
+        foreach (string name in new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan", "Dobrochan", "Zzzchan", "AnonImageboards", "GuroCx" })
             Assert.DoesNotContain(manifests, path => Path.GetFileName(path) == "MeowChan.Plugin." + name + ".plugin.json");
-        foreach (string name in new[] { "SevenChan", "BbwChan", "AnonImageboards", "EightchanMoe", "GuroCx", "Fchan", "CapybaraChan", "Danbooru", "VichanFamily", "JschanFamily" })
+        foreach (string name in new[] { "SevenChan", "BbwChan", "EightchanMoe", "Fchan", "CapybaraChan", "Danbooru", "E621",
+            "Gelbooru02", "Moebooru", "Philomena", "VichanFamily", "JschanFamily" })
             Assert.Contains(manifests, path => Path.GetFileName(path) == "MeowChan.Plugin." + name + ".plugin.json");
         string cache = Path.Combine(host.ProfileDirectory, "plugin-cache", "artifacts");
         int priorArtifacts = Directory.Exists(cache) ? Directory.GetDirectories(cache).Length : 0;
@@ -508,13 +552,29 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.NotNull(host.Plugins);
         Assert.Empty(host.Plugins.Warnings);
         // A booru post-search source is served by the booru host services, never as a chan board adapter.
-        Assert.Equal("2ch,4chan,8kun,bbwchan,capybarachan,eightchanmoe,endchan,fchan,kohlchan,lainchan,leftypol,sevenchan,sushichan,uboachan,wizchan,zzzchan", string.Join(",", host.Plugins.Sources.Select(source => source.Name).Order()));
+        Assert.Equal("2ch,4chan,8kun,bbwchan,capybarachan,dobrochan,eightchanmoe,endchan,fchan,kohlchan,lainchan,leftypol,magrathea,sevenchan,sushichan,uboachan,wizchan,zzzchan", string.Join(",", host.Plugins.Sources.Select(source => source.Name).Order()));
         AssertNewSourceRouting(host);
         Assert.Empty(fixture.Requests);
         Assert.Equal(0, fixture.Unexpected);
         PluginProfileSnapshot profile = await host.Plugins.ProfileStore.ReadAsync();
-        // 19 delivered chan/filter plugins (two of them engine families) plus the official Danbooru post-search plugin.
-        Assert.Equal(20, profile.Plugins.Count);
+        Assert.Equal(manifests.Length, profile.Plugins.Count);
+        Assert.Equal(new[] { "aibooru", "danbooru", "derpibooru", "e621", "e926", "gelbooru", "konachan", "safebooruorg", "yandere" },
+            host.Plugins.BooruSources.Keys.Order(StringComparer.Ordinal));
+        var sameIdRoutes = new (string SourceId, string Url)[]
+        {
+            ("danbooru", "https://danbooru.donmai.us/posts/42"),
+            ("aibooru", "https://aibooru.online/posts/42"),
+            ("gelbooru", "https://gelbooru.com/index.php?page=post&s=view&id=42"),
+            ("safebooruorg", "https://safebooru.org/index.php?page=post&s=view&id=42"),
+            ("derpibooru", "https://derpibooru.org/images/42")
+        };
+        var mediaKeys = sameIdRoutes.Select(route =>
+        {
+            var address = Assert.IsType<BooruSourceAddress>(host.Plugins.TryParseInstalledBooruAddress(route.Url));
+            Assert.Equal((route.SourceId, "42", route.Url), (address.SourceId, address.PostId, address.CanonicalText));
+            return BooruMediaKey.Original(BooruPostKey.FromLegacy(address.SourceId, address.PostId!)).StorageId;
+        });
+        Assert.Equal(sameIdRoutes.Length, mediaKeys.Distinct(StringComparer.Ordinal).Count());
         foreach (PluginActivationSnapshot plugin in profile.Plugins)
         {
             bool expectedEnabled = ExperimentalSourceActivationPolicy.InitiallyEnabled(plugin.PluginId)
@@ -537,10 +597,10 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             {
                 "4chan" => "meowchan.official.4chan",
                 "8kun" => "meowchan.official.8kun",
-                "lainchan" or "wizchan" or "leftypol" or "uboachan" or "sushichan" => ChanSourceFamilies.Vichan,
+                "lainchan" or "wizchan" or "leftypol" or "uboachan" or "sushichan" or "dobrochan" => ChanSourceFamilies.Vichan,
                 "zzzchan" => ChanSourceFamilies.Jschan,
                 "kohlchan" => "meowchan.source.kohlchan",
-                "endchan" => "meowchan.source.endchan",
+                "endchan" or "magrathea" => "meowchan.source.endchan",
                 "2ch" => "meowchan.source.2ch",
                 "sevenchan" => "meowchan.source.sevenchan",
                 "bbwchan" => "meowchan.source.bbwchan",
@@ -569,7 +629,11 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             (Source: "wizchan", Input: "https://wizchan.org/demo/res/123.html#p124", Kind: SourceResourceKind.Thread, Canonical: "https://wizchan.org/demo/res/123.html"),
             (Source: "endchan", Input: "https://endchan.net/demo/", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
             (Source: "endchan", Input: "https://endchan.org/demo/", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
-            (Source: "endchan", Input: "https://endchan.org/demo/res/123.html#124", Kind: SourceResourceKind.Thread, Canonical: "https://endchan.net/demo/res/123.html")
+            (Source: "endchan", Input: "https://endchan.org/demo/res/123.html#124", Kind: SourceResourceKind.Thread, Canonical: "https://endchan.net/demo/res/123.html"),
+            (Source: "magrathea", Input: "https://magrathea.endchan.net/demo/", Kind: SourceResourceKind.Board, Canonical: "https://magrathea.endchan.net/demo/"),
+            (Source: "magrathea", Input: "https://magrathea.endchan.net/demo", Kind: SourceResourceKind.Board, Canonical: "https://magrathea.endchan.net/demo/"),
+            (Source: "magrathea", Input: "https://magrathea.endchan.net/demo/catalog.html", Kind: SourceResourceKind.Board, Canonical: "https://magrathea.endchan.net/demo/"),
+            (Source: "magrathea", Input: "https://magrathea.endchan.net/demo/thread/123.html#124", Kind: SourceResourceKind.Thread, Canonical: "https://magrathea.endchan.net/demo/thread/123.html")
         })
         {
             var source = host.Plugins!.Sources.Single(source => source.Name == route.Source);
@@ -602,6 +666,20 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.False(endchan.Router.TryResolve(new Uri("https://endchan.net/demo+other/res/123.html"), out _, out _, out _, out _));
         foreach (string hostName in new[] { "endchan.gg", "endchan.eu" })
             Assert.False(endchan.Router.TryResolve(new Uri("https://" + hostName + "/demo/res/123.html"), out _, out _, out _, out _));
+        var magrathea = host.Plugins.Sources.Single(source => source.Name == "magrathea");
+        Assert.False(endchan.CanHandle(new Uri("https://magrathea.endchan.net/demo/thread/123.html")));
+        Assert.False(magrathea.CanHandle(new Uri("https://endchan.net/demo/res/123.html")));
+        foreach (string input in new[]
+        {
+            "https://magrathea.endchan.net/demo/res/123.html",
+            "https://magrathea.endchan.net/demo/thread/123.html/",
+            "https://magrathea.endchan.net/demo/thread/not-decimal.html",
+            "https://magrathea.endchan.net/demo/catalog.html/",
+            "https://magrathea.endchan.net/demo/page/2",
+            "https://magrathea.endchan.net:8443/demo/thread/123.html",
+            "https://magrathea.endchan.net/demo+other/thread/123.html"
+        })
+            Assert.False(magrathea.Router.TryResolve(new Uri(input), out _, out _, out _, out _), input);
         Assert.Empty(host.Plugins.Runtime.GetSnapshots());
     }
 

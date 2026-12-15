@@ -291,6 +291,18 @@ public sealed class BooruMediaProjectionTests
         Assert.Equal(0, opens);
         Assert.Equal((await BuildAsync(temp.Path, store)).Entries, third.Entries);
 
+        List<MediaLibraryEntry> emitted = new();
+        List<MediaLibraryManifestState> emittedManifests = new();
+        var projected = await BooruMediaProjection.EntriesAsync(store.Read(), Counting(), second,
+            emitEntry: emitted.Add, emitManifest: emittedManifests.Add, batchSize: 0,
+            beforePage: _ => throw new InvalidOperationException("Paging is disabled."));
+        Assert.Empty(projected.Entries);
+        Assert.Empty(projected.Manifests);
+        Assert.Equal(0, projected.Unreadable);
+        Assert.Equal(third.Entries, emitted);
+        Assert.Equal(third.ProviderManifests, emittedManifests);
+        Assert.Equal(0, opens);
+
         // A replaced original changes the manifest file: read again.
         await SaveAsync(temp.Path, store, "123", OtherPng);
         opens = 0;

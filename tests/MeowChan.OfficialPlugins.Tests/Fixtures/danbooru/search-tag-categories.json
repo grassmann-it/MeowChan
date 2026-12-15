@@ -1,0 +1,31 @@
+[
+  {
+    "id": 9003,
+    "rating": "g",
+    "tag_count": 7,
+    "tag_count_artist": 1,
+    "tag_count_copyright": 1,
+    "tag_count_character": 1,
+    "tag_count_general": 1,
+    "tag_count_meta": 1,
+    "tag_string_artist": "artist_one",
+    "tag_string_copyright": "series_x",
+    "tag_string_character": "char_a",
+    "tag_string_general": "1girl",
+    "tag_string_meta": "highres",
+    "tag_string_custom": "custom_only_tag",
+    "tag_string": "artist_one series_x char_a 1girl highres flat_only_tag custom_only_tag"
+  },
+  {
+    "id": 9002,
+    "rating": "g",
+    "tag_string": "artist_flat general_flat artist_flat"
+  },
+  {
+    "id": 9001,
+    "rating": "g",
+    "tag_string_artist": null,
+    "tag_string_general": null,
+    "tag_string": null
+  }
+]

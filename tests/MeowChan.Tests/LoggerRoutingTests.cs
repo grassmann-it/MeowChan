@@ -25,7 +25,7 @@ public sealed class LoggerRoutingTests
     [Fact]
     public async Task DefaultLibraryOperationsLeaveTheProcessLoggerUntouchedAndSilent()
     {
-        RecordingSink globalSink = new RecordingSink();
+        using RecordingSink globalSink = new RecordingSink();
         using Logger processLogger = CreateLogger(globalSink);
         ILogger previous = Log.Logger;
         Log.Logger = processLogger;
@@ -34,7 +34,7 @@ public sealed class LoggerRoutingTests
             using TempDirectory directory = new TempDirectory();
             using StubImageBoard provider = new StubImageBoard();
             ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/123"));
-            DownloadQueue queue = new DownloadQueue(1, long.MaxValue);
+            await using DownloadQueue queue = new DownloadQueue(1, long.MaxValue);
             queue.UpdateMaxBandwidth(long.MaxValue - 1);
             Assert.True(queue.TryEnqueue(CreateItem(provider, thread, directory.Path, "silent")));
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
@@ -64,18 +64,19 @@ public sealed class LoggerRoutingTests
     [Fact]
     public async Task QueueWorkersAndLimiterRouteToTheirOwnCallerLogger()
     {
-        RecordingSink firstSink = new RecordingSink();
-        RecordingSink secondSink = new RecordingSink();
+        using RecordingSink firstSink = new RecordingSink();
+        using RecordingSink secondSink = new RecordingSink();
         using Logger firstLogger = CreateLogger(firstSink);
         using Logger secondLogger = CreateLogger(secondSink);
         using TempDirectory directory = new TempDirectory();
-        using StubImageBoard firstProvider = new StubImageBoard();
-        using StubImageBoard secondProvider = new StubImageBoard(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound))));
+        using StubImageBoard firstProvider = StubImageBoardFactory.Create((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ChanImageFixture.Jpeg) }));
+        using StubImageBoard secondProvider = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
         ProbeThread firstThread = new ProbeThread(firstProvider.Board, new Uri("https://stub.test/g/thread/123"));
         ProbeThread secondThread = new ProbeThread(secondProvider.Board, new Uri("https://stub.test/g/thread/456"));
-        DownloadQueue firstQueue = new DownloadQueue(1, long.MaxValue, logger: firstLogger);
-        DownloadQueue secondQueue = new DownloadQueue(1, long.MaxValue, logger: secondLogger);
+        await using DownloadQueue firstQueue = new DownloadQueue(1, long.MaxValue, logger: firstLogger);
+        await using DownloadQueue secondQueue = new DownloadQueue(1, long.MaxValue, logger: secondLogger);
         firstQueue.UpdateMaxBandwidth(long.MaxValue - 1);
         Assert.True(firstQueue.TryEnqueue(CreateItem(firstProvider, firstThread, directory.Path, "first")));
         Assert.True(secondQueue.TryEnqueue(CreateItem(secondProvider, secondThread, directory.Path, "second")));
@@ -85,7 +86,10 @@ public sealed class LoggerRoutingTests
         Assert.Contains(firstSink.Events, entry => entry.MessageTemplate.Text.StartsWith("Saved verified media", StringComparison.Ordinal));
         Assert.Contains(firstSink.Events, entry => entry.MessageTemplate.Text.StartsWith("Updated bandwidth", StringComparison.Ordinal));
         Assert.DoesNotContain(firstSink.Events, entry => entry.Level >= LogEventLevel.Error);
-        Assert.Contains(secondSink.Events, entry => entry.MessageTemplate.Text == "Error downloading {DownloadUri}");
+        LogEvent warning = Assert.Single(secondSink.Events, entry => entry.MessageTemplate.Text.StartsWith("Media download failed for", StringComparison.Ordinal));
+        Assert.Equal(LogEventLevel.Warning, warning.Level);
+        Assert.Null(warning.Exception);
+        Assert.Equal(404, Assert.IsType<ScalarValue>(warning.Properties["HttpStatus"]).Value);
         Assert.DoesNotContain(secondSink.Events, entry => entry.MessageTemplate.Text.StartsWith("Saved verified media", StringComparison.Ordinal));
         Assert.Equal(0, firstSink.DisposeCount);
         Assert.Equal(0, secondSink.DisposeCount);
@@ -98,7 +102,7 @@ public sealed class LoggerRoutingTests
     [InlineData(true)]
     public async Task ProviderMetadataFailuresUseTheProviderLogger(bool eightKun)
     {
-        RecordingSink sink = new RecordingSink();
+        using RecordingSink sink = new RecordingSink();
         using Logger logger = CreateLogger(sink);
         using HttpClient client = CreateMetadataClient();
         IImageBoard provider = eightKun
@@ -118,7 +122,7 @@ public sealed class LoggerRoutingTests
     [Fact]
     public async Task PolicyObserverFailuresUseTheAssignedLoggerAndDoNotDisposeBorrowedObjects()
     {
-        RecordingSink sink = new RecordingSink();
+        using RecordingSink sink = new RecordingSink();
         using Logger logger = CreateLogger(sink);
         using HttpClient transport = CreateSuccessClient();
         using (HttpClient policyClient = ProviderHttpClientFactory.CreatePolicyClient(transport, "logger-test", new RequestPolicyState(), logger))
@@ -137,8 +141,10 @@ public sealed class LoggerRoutingTests
     [Fact]
     public void DefaultClientCachesDoNotRouteOneHostsDiagnosticsIntoAnotherHostsLogger()
     {
-        using Logger first = CreateLogger(new RecordingSink());
-        using Logger second = CreateLogger(new RecordingSink());
+        using RecordingSink firstSink = new RecordingSink();
+        using RecordingSink secondSink = new RecordingSink();
+        using Logger first = CreateLogger(firstSink);
+        using Logger second = CreateLogger(secondSink);
         HttpClient firstClient = ProviderHttpClientFactory.GetDefaultClient("4chan", first);
 
         Assert.Same(firstClient, ProviderHttpClientFactory.GetDefaultClient("4chan", first));
@@ -152,9 +158,10 @@ public sealed class LoggerRoutingTests
     {
         using TempDirectory directory = new TempDirectory();
         TaskCompletionSource<HttpResponseMessage> download = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using StubImageBoard provider = new StubImageBoard(new DelegateHandler((_, _) => download.Task));
+        using HttpResponseMessage body = new(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) => download.Task);
         ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/123"));
-        DownloadQueue queue = new DownloadQueue(1, long.MaxValue);
+        await using DownloadQueue queue = new DownloadQueue(1, long.MaxValue);
         using ManualResetEventSlim release = new ManualResetEventSlim(false);
         TaskCompletionSource blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource returned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -172,7 +179,7 @@ public sealed class LoggerRoutingTests
         {
             Assert.True(queue.TryEnqueue(CreateItem(provider, thread, directory.Path, "event")));
             await Task.WhenAll(blocked.Task, healthy.Task).WaitAsync(TestWait.Timeout);
-            download.SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
+            download.SetResult(body);
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
             await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
             Assert.False(returned.Task.IsCompleted);
@@ -182,7 +189,8 @@ public sealed class LoggerRoutingTests
         {
             queue.StateChanged -= blockingObserver;
             queue.StateChanged -= healthyObserver;
-            download.TrySetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
+            if (!download.Task.IsCompleted)
+                download.SetResult(body);
             release.Set();
             if (blocked.Task.IsCompleted) await returned.Task.WaitAsync(TestWait.Timeout);
             await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
@@ -193,15 +201,15 @@ public sealed class LoggerRoutingTests
         .MinimumLevel.Verbose().WriteTo.Sink(sink).CreateLogger();
 
     private static DownloadItem CreateItem(IImageBoard provider, IThread thread, string root, string id) => new DownloadItem(
-        new Uri($"https://logger.test/{id}.jpg"), Path.Combine(root, id, id + ".jpg"), provider, thread, id, expectedSize: 3);
+        new Uri($"https://logger.test/{id}.jpg"), Path.Combine(root, id, id + ".jpg"), provider, thread, id, expectedSize: ChanImageFixture.Jpeg.Length);
 
-    private static HttpClient CreateSuccessClient() => new HttpClient(new DelegateHandler((_, _) =>
-        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) })));
+    private static HttpClient CreateSuccessClient() => StubImageBoard.CreateClient((_, _) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ChanImageFixture.Jpeg) }));
 
-    private static HttpClient CreateMetadataClient() => new HttpClient(new DelegateHandler((request, _) =>
+    private static HttpClient CreateMetadataClient() => StubImageBoard.CreateClient((request, _) =>
         Task.FromResult(request.RequestUri!.AbsolutePath == "/boards.json"
             ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") })));
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") }));
 
     private static HttpRequestMessage CreateObservedRequest()
     {

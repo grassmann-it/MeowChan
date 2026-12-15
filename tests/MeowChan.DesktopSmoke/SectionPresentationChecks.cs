@@ -75,9 +75,12 @@ internal static partial class SectionComparisonChecks
     private static async Task PluginsPresentation(Scenario scenario, PluginsPage page, string profileRoot, string beforeFiles, Func<int> workerCalls)
     {
         scenario.Expect("Production B at actual minimum; source-b despite duplicate names, retained invalid draft through information/menu roundtrip, actual action-menu focus and exact local error focus; no metadata writes/worker calls.");
-        await scenario.PresentationObservation("initial-plugins", new { title = page.FindControl<TextBlock>("PluginsTitle")!.Text });
-        Require(page.FindControl<TextBlock>("PluginsTitle")!.Text == Texts.T("nav.sources")
-            && scenario.PresentationVisible(page.FindControl<TextBlock>("PluginsTitle")!), "Plugins title is not actually localized/rendered.");
+        TextBlock heading = page.FindControl<TextBlock>("PluginsAccessibleHeading")!;
+        Button pageMenu = page.FindControl<Button>("PluginsMoreButton")!;
+        await scenario.PresentationObservation("initial-plugins", new { pageName = AutomationProperties.GetName(heading) });
+        Require(AutomationProperties.GetName(heading) == Texts.T("nav.sources")
+            && AutomationProperties.GetHeadingLevel(heading) == 1 && heading.Bounds.Height == 0
+            && scenario.PresentationVisible(pageMenu), "Plugins lacks its localized semantic heading or its visible page menu.");
         await scenario.OpenContents();
         await scenario.PresentationObservation("minimum-contents", new { geometry = "actual plugin detail menu at the window minimum" });
         await scenario.Capture("minimum-contents");

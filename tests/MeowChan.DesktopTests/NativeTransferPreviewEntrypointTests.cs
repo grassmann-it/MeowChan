@@ -139,7 +139,7 @@ public sealed class NativeTransferPreviewEntrypointTests
             element.Name.LocalName == "Button" &&
             (string?)element.Attribute(x + "Name") == "ArchiveTransferPreview"));
         Assert.Contains(button.Ancestors(), element =>
-            (string?)element.Attribute(x + "Name") == "ArchivePageHeader");
+            (string?)element.Attribute(x + "Name") == "ReaderToolbar");
         string handlerName = Assert.IsType<string>((string?)button.Attribute("Click"));
         Assert.Equal("OnTransferPreviewClick", handlerName);
         Assert.Null(button.Attribute("Command"));
@@ -152,7 +152,7 @@ public sealed class NativeTransferPreviewEntrypointTests
         CommandDefinition command = CommandCatalog.Get("archive.transfer-preview");
         Assert.Equal("transfer.preview.open", command.LabelKey);
         Assert.Equal(CommandScope.Archive, command.Scope);
-        Assert.Equal("archive", command.Icon);
+        Assert.Equal("package", command.Icon);
         Assert.Equal(new[] { "archive-header" }, command.Contexts);
         Assert.Null(command.Shortcut);
         Assert.True(command.IsImplemented);

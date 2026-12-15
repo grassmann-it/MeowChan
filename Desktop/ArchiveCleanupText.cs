@@ -20,15 +20,21 @@ internal static class ArchiveCleanupText
     {
         ArchiveCleanupReason.ThreadFavorite => Texts.T("archive.cleanup.reason.threadFavorite"),
         ArchiveCleanupReason.MediaFavorite => Texts.T("archive.cleanup.reason.mediaFavorite"),
+        ArchiveCleanupReason.MediaLabel => Texts.T("archive.cleanup.reason.mediaLabel"),
+        ArchiveCleanupReason.OpenTagQueue => Texts.T("archive.cleanup.reason.openTagQueue"),
         ArchiveCleanupReason.MediaRating => Texts.T("archive.cleanup.reason.mediaRating"),
         ArchiveCleanupReason.PostBookmark => Texts.T("archive.cleanup.reason.postBookmark"),
         ArchiveCleanupReason.ReaderGroup => Texts.T("archive.cleanup.reason.readerGroup"),
+        ArchiveCleanupReason.GalleryMetadata => Texts.T("archive.cleanup.reason.galleryMetadata"),
+        ArchiveCleanupReason.MediaAlbum => Texts.T("archive.cleanup.reason.mediaAlbum"),
+        ArchiveCleanupReason.MediaPerson => Texts.T("archive.cleanup.reason.mediaPerson"),
         ArchiveCleanupReason.PrivateTag => Texts.T("archive.cleanup.reason.privateTag"),
         ArchiveCleanupReason.ReadingPosition => Texts.T("archive.cleanup.reason.readingPosition"),
         ArchiveCleanupReason.OpenView => Texts.T("archive.cleanup.reason.openView"),
         ArchiveCleanupReason.ActiveWatch => Texts.T("archive.cleanup.reason.activeWatch"),
         ArchiveCleanupReason.PendingWork => Texts.T("archive.cleanup.reason.pendingWork"),
         ArchiveCleanupReason.SharedDirectory => Texts.T("archive.cleanup.reason.sharedDirectory"),
+        ArchiveCleanupReason.RecycleReservation => Texts.T("archive.delete.recycleReservation"),
         ArchiveCleanupReason.MediaUnknown => Texts.T("archive.cleanup.reason.mediaUnknown"),
         ArchiveCleanupReason.ProtectionUnknown => Texts.T("archive.cleanup.reason.protectionUnknown"),
         ArchiveCleanupReason.WorkUnknown => Texts.T("archive.cleanup.reason.workUnknown"),
@@ -36,7 +42,7 @@ internal static class ArchiveCleanupText
         _ => Texts.T("archive.cleanup.reason.changed")
     };
     internal static string Media(ArchiveCleanupPreviewRow row) => row.Media.SavedAssetCount is int count
-        ? Texts.T("archive.cleanup.media.versions", count, row.Media.VerifiedBytes, row.PostCount)
+        ? Texts.T("archive.cleanup.media.versionsWithSize", count, SizeText.Format(row.Media.VerifiedBytes), row.PostCount)
         : Texts.T("archive.cleanup.media.unknown", row.PostCount);
     internal static string Reasons(ArchiveCleanupPreviewRow row) => string.Join(" · ", row.Reasons.Select(Reason));
     internal static string Stale => Texts.T("archive.cleanup.stale");

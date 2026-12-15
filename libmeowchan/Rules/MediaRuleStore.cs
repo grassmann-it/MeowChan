@@ -90,7 +90,8 @@ public sealed class MediaRuleStore
         bool preserveBackup = primary.Status == ReadStatus.Valid && TryRead(_filePath + ".bak").Status == ReadStatus.Invalid;
         BeforeAdmittedSaveMutationForTests?.Invoke(admission);
         if (preserveBackup) AtomicJsonFile.PreserveFile(_filePath + ".bak");
-        AtomicJsonFile.WriteAllText(_filePath, json, primary.Status == ReadStatus.Valid, cancellationToken);
+        AtomicJsonFile.WriteAllText(_filePath, json, primary.Status == ReadStatus.Valid, cancellationToken,
+            allowEquivalentWindowsAcl: true);
         // Never observe cancellation after a successful replacement: the new rules are now durable.
         Volatile.Write(ref _active, next);
         return captured;
@@ -122,7 +123,7 @@ public sealed class MediaRuleStore
     private static ReadResult TryRead(string path)
     {
         string json;
-        try { json = File.ReadAllText(path); }
+        try { json = MeowChan.Gallery.GalleryDiskReadStream.ReadAllText(path); }
         catch (FileNotFoundException) { return new ReadResult(ReadStatus.Missing); }
         catch (DirectoryNotFoundException) { return new ReadResult(ReadStatus.Missing); }
         try

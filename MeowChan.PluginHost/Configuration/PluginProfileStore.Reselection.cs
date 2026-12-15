@@ -46,16 +46,18 @@ public sealed partial class PluginProfileStore
                 target.CandidateId == selected && target.Artifact!.ExecutionRevision != pin.ExecutionRevision &&
                 string.Equals(target.CandidatePath, prior.Provenance?.CandidatePath, StringComparison.Ordinal) &&
                 SamePinnedBundleDescription(basis.Description, target.Description!);
+            var legacyConfiguration = LegacySplitConfiguration(document, plugin, missing, target, proof, prior);
             // Existing local selections and proven delivered repair history keep their own paths.
             // The exception above is the one explicit current-build recovery offered for a
             // pinned bundled executable whose trust-relevant declaration and manifest path remain the same.
-            if ((!pinnedSameBundleRebuild && missing is { IsPresent: true }) ||
-                (!pinnedSameBundleRebuild && (document.Provenance.Any(p => p.CandidateId == selected) ||
-                    document.Bindings.Any(b => b.PluginId == plugin.PluginId)))) continue;
+            if (!pinnedSameBundleRebuild && legacyConfiguration is null && (missing is { IsPresent: true } ||
+                document.Provenance.Any(p => p.CandidateId == selected) ||
+                document.Bindings.Any(b => b.PluginId == plugin.PluginId))) continue;
             bool rights = !pinnedSameBundleRebuild &&
                 (document.Profile.Grants.Any(g => g.PluginId == plugin.PluginId && g.Access != FilterDataAccess.None)
                 || (basis?.Description.Sources.Concat(target?.Description?.Sources ?? []).Any(s =>
                     document.RestrictedSourceIds.Contains(s.SourceId, StringComparer.Ordinal)) ?? false));
+            PluginConfiguration? configuration = legacyConfiguration ?? basis?.Configuration;
             string? reason = plugin.Pinned is not null && !pinnedSameBundleRebuild ? "pinned" :
                 prior.Missing || basis is null || basis.CandidateId != selected ? "unproven-configuration" :
                 plugin.Pending is { } pending && (pending.CandidateId != basis.CandidateId || pending.ExecutionRevision != basis.ExecutionRevision)
@@ -63,15 +65,40 @@ public sealed partial class PluginProfileStore
                 present.Length > 1 || targets.Length > 1 ? "ambiguous" :
                 target is null ? "no-proven-target" :
                 rights ? "inherited-grants" :
-                !basis.Description.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal).SequenceEqual(
+                legacyConfiguration is null && !basis.Description.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal).SequenceEqual(
                     target.Description!.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal)) ? "source-identity-changed" :
                 BundledCandidateMigration.HasOwnerConflict(document.Profile, plugin.PluginId, target.Description!) ? "source-owner-conflict" :
-                SdkValidation.ValidateConfiguration(target.Description!, basis.Configuration).Count != 0 ? "configuration-incompatible" : null;
+                configuration is null || SdkValidation.ValidateConfiguration(target.Description!, configuration).Count != 0 ? "configuration-incompatible" : null;
             rows.Add(new(plugin.PluginId, selected, target?.CandidateId, proof?.SlotId,
                 missing?.CandidatePath, target?.CandidatePath, basis?.ExecutionRevision, target?.Artifact?.ExecutionRevision,
-                basis is null ? null : Encoding.UTF8.GetString(SdkJson.Serialize(basis.Configuration)), reason));
+                configuration is null ? null : Encoding.UTF8.GetString(SdkJson.Serialize(configuration)), reason));
         }
         return new(document.Profile.Revision, rows);
+    }
+
+    // Before delivery proofs were stored, Endchan already shipped with a single source. Offer a NEW
+    // selection of the verified split for an established legacy build. The saved filename only narrows
+    // eligibility; the ordinary reselection checks still forbid transferring ownership, pins or rights.
+    private static PluginConfiguration? LegacySplitConfiguration(BundledProfileDocument document, PluginActivationSnapshot plugin,
+        PluginCandidateSnapshot? selected, PluginCandidateSnapshot? target, DeliveredCandidateProvenance? proof, PreReplacementBasis prior)
+    {
+        if (proof is null || prior.Provenance is not null || prior.Release is not { } basis || plugin.Pinned is not null ||
+            selected is null || plugin.LastGood?.CandidateId != selected.CandidateId || target?.Description is not { } description ||
+            selected.IsPresent && selected.CandidateId != target.CandidateId ||
+            !string.Equals(Path.GetFileName(selected.CandidatePath), Path.GetFileName(proof.CandidatePath), StringComparison.OrdinalIgnoreCase) ||
+            document.Bindings.Any(b => b.PluginId == plugin.PluginId) ||
+            document.Provenance.Any(p => p.CandidateId == selected.CandidateId && p != proof) ||
+            BundledFamilyExpansion.AddedSource(proof.SlotId, basis.Description, description) is not { } added ||
+            BundledFamilyExpansion.RequiredSiteOptIn(plugin.PluginId, added) is not null ||
+            BundledFamilyExpansion.HasPriorAuthority(document, added)) return null;
+
+        // Only the known added source needs an empty settings snapshot. The serialized preview must
+        // remain identical when confirmation rederives it after checking the new manifest and cache.
+        var sourceSettings = new Dictionary<string, SettingsSnapshot>(basis.Configuration.SourceSettings, StringComparer.Ordinal)
+        {
+            [added] = new(description.Sources.Single(source => source.SourceId == added).Settings.Version, [])
+        };
+        return basis.Configuration with { SourceSettings = sourceSettings };
     }
 
     // One operational-metadata rule for the explicit recovery here and the automatic pinned-release update (#130).
@@ -126,8 +153,23 @@ public sealed partial class PluginProfileStore
 
     private async Task PreserveReselectionBackupAsync(byte[] original, string expectedHash, CancellationToken token)
     {
+        if (await VerifyRetainedReselectionBackupAsync(original, expectedHash, token).ConfigureAwait(false)) return;
         string file = PreReselectionBackupPath, digestFile = file + ".sha256";
-        if (File.Exists(file) && File.Exists(digestFile))
+        await PreserveExactFileAsync(file, original, MaximumStoreBytes, token).ConfigureAwait(false);
+        await PreserveExactFileAsync(digestFile, ReselectionBackupDigest(original), 65, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The read-only half of <see cref="PreserveReselectionBackupAsync"/>: true when a complete backup bound to
+    /// <paramref name="expectedHash"/> is retained, false when the original may still be written (nothing, or only an
+    /// exact copy left by an interrupted earlier preservation, exists). Conflicting evidence throws
+    /// <see cref="IOException"/> and is never replaced or completed.
+    /// </summary>
+    private async Task<bool> VerifyRetainedReselectionBackupAsync(byte[] original, string expectedHash, CancellationToken token)
+    {
+        string file = PreReselectionBackupPath, digestFile = file + ".sha256";
+        bool hasFile = File.Exists(file), hasDigest = File.Exists(digestFile);
+        if (hasFile && hasDigest)
         {
             RejectLinkedBackup(file); RejectLinkedBackup(digestFile);
             byte[] saved = await ReadBoundedStateBytesAsync(file, token).ConfigureAwait(false);
@@ -135,14 +177,49 @@ public sealed partial class PluginProfileStore
             if (!StringComparer.Ordinal.Equals(Convert.ToHexStringLower(SHA256.HashData(saved)), expectedHash))
                 throw new IOException("The original new-selection backup does not match this profile's retained binding.");
             byte[] digest = await ReadBoundedStateBytesAsync(digestFile, token, 65).ConfigureAwait(false);
-            if (!digest.AsSpan().SequenceEqual(Encoding.ASCII.GetBytes(Convert.ToHexString(SHA256.HashData(saved)) + "\n")))
+            if (!digest.AsSpan().SequenceEqual(ReselectionBackupDigest(saved)))
                 throw new IOException("Original new-selection backup digest differs; state was not published.");
-            return;
+            return true;
         }
         if (!StringComparer.Ordinal.Equals(Convert.ToHexStringLower(SHA256.HashData(original)), expectedHash))
             throw new IOException("The bound original new-selection backup is missing or incomplete; retain current state.");
-        await PreserveExactFileAsync(file, original, MaximumStoreBytes, token).ConfigureAwait(false);
-        await PreserveExactFileAsync(digestFile, Encoding.ASCII.GetBytes(Convert.ToHexString(SHA256.HashData(original)) + "\n"), 65, token).ConfigureAwait(false);
+        if (hasFile) await RequireExactReselectionBackupAsync(file, original, MaximumStoreBytes, token).ConfigureAwait(false);
+        if (hasDigest) await RequireExactReselectionBackupAsync(digestFile, ReselectionBackupDigest(original), 65, token).ConfigureAwait(false);
+        return false;
+    }
+
+    private static async Task RequireExactReselectionBackupAsync(string file, byte[] expected, int limit, CancellationToken token)
+    {
+        RejectLinkedBackup(file);
+        byte[] saved = await ReadBoundedStateBytesAsync(file, token, limit).ConfigureAwait(false);
+        if (!saved.AsSpan().SequenceEqual(expected))
+            throw new IOException("Original new-selection backup differs from the original state. Preserve both files; the change was not published.");
+    }
+
+    private static byte[] ReselectionBackupDigest(byte[] bytes) =>
+        Encoding.ASCII.GetBytes(Convert.ToHexString(SHA256.HashData(bytes)) + "\n");
+
+    /// <summary>
+    /// Checked before an automatic bundled family update decides to bind the retained backup (it is the only startup
+    /// writer that preserves it). Read-only: a damaged backup stays exactly as found, only that update is refused,
+    /// and the rest of the profile still starts. Null when the writer would accept the backup.
+    /// </summary>
+    private async Task<string?> AutomaticUpdateReselectionBackupProblemAsync(byte[]? original, string? boundHash, CancellationToken token)
+    {
+        // A new profile has no replaced state to preserve; the writer skips the backup as well.
+        if (original is null) return null;
+        try
+        {
+            await VerifyRetainedReselectionBackupAsync(original,
+                boundHash ?? Convert.ToHexStringLower(SHA256.HashData(original)), token).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Logger?.Warning(error, "The retained original new-selection backup {BackupPath} could not be verified; the automatic bundled family update was blocked and the backup was kept unchanged.",
+                PreReselectionBackupPath);
+            return PluginActivationProblems.ReselectionBackupUnverified;
+        }
     }
 
     private static void ValidateReselectionBackup(byte[] bytes)
@@ -152,10 +229,10 @@ public sealed partial class PluginProfileStore
             Envelope envelope = JsonSerializer.Deserialize<Envelope>(bytes, SdkJson.CreateOptions()) ?? throw new JsonException("Null envelope.");
             if (envelope.Payload is null || envelope.Sha256 != Convert.ToHexString(SHA256.HashData(envelope.Payload)))
                 throw new JsonException("Backup integrity differs.");
-            if (envelope.Version == FormatVersion) ValidateState(SdkJson.Deserialize<PluginProfileSnapshot>(envelope.Payload));
+            if (envelope.Version == FormatVersion) ValidateState(ReadPayload<PluginProfileSnapshot>(envelope.Payload));
             else if (envelope.Version == DeliveredFormatVersion)
             {
-                BundledProfileDocument document = SdkJson.Deserialize<BundledProfileDocument>(envelope.Payload);
+                BundledProfileDocument document = ReadPayload<BundledProfileDocument>(envelope.Payload);
                 ValidateState(document.Profile); BundledCandidateMigration.Validate(document);
             }
             else throw new JsonException("Unsupported backup envelope.");

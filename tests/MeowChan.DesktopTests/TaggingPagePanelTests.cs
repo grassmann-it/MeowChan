@@ -10,14 +10,19 @@ using Avalonia.Input.Raw;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
 using SkiaSharp;
@@ -29,13 +34,11 @@ public sealed class TaggingPagePanelTests
 {
     private const string PanelId = "TaggingPanel";
     private const string PictureId = "ReaderMediaSidebarPicture";
-    private const string EditId = "ReaderMediaSidebarEditTags";
     private const string CloseId = "ReaderMediaSidebarClose";
     private const string ToggleId = "TaggingPanelToggle";
     private const string HandleId = "TaggingPanelHandle";
-    private const string MetaId = "ReaderMediaSidebarMeta";
     private const string FavoriteId = "ReaderMediaSidebarFavorite";
-    private const string ThirdStarId = "ReaderMediaSidebarDecisionRating3";
+    private const string ThirdStarId = "TaggingStageBarRating3";
     private static readonly ResourceId ThreadId = new("4chan", "g", "123");
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(5);
 
@@ -54,6 +57,157 @@ public sealed class TaggingPagePanelTests
         await fixture.ShowsAsync(next);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ActivePrivacyProtectsTheSameBooruPreviewAcrossTheTaggingViews(bool grid) => WithPage(grid, async fixture =>
+    {
+        await fixture.ShowsAsync(1);
+        await WaitForPreviewAsync(1, BooruPreviewTreatment.Show, "initial preview");
+        string previewKey = Assert.IsType<string>(fixture.Panel.Load.ShownKey);
+        fixture.ClickEntry(1);
+        TagQueueKey selected = fixture.Items[0].Key;
+        fixture.Session.LocalMediaContent.SetPreviewPrivacy(true);
+        await WaitForPreviewAsync(1, BooruPreviewTreatment.Blur, "live privacy change", previewKey);
+        AssertProtectedThumbnail();
+        fixture.Page.SetViewMode(grid ? TaggingViewMode.List : TaggingViewMode.Grid, save: false);
+        await WaitForPreviewAsync(1, BooruPreviewTreatment.Blur, "view change with privacy active", previewKey);
+        AssertProtectedThumbnail();
+        Assert.Equal("42", fixture.Session.GetTagQueue()!.Items[0].BooruPost);
+
+        var protectedSource = fixture.Picture.Source;
+        BooruPreviewPresentation presentation = Assert.IsType<BooruPreviewPresentation>(Presentation());
+        bool exposedWhileBound = false;
+        presentation.PictureExposureChanged += () => exposedWhileBound |= presentation.IsPictureExposed
+            && ReferenceEquals(protectedSource, fixture.Picture.Source);
+        fixture.ClickEntry(2);
+        await WaitForPreviewAsync(2, BooruPreviewTreatment.Show, "sidebar recycled for the unrelated image");
+        Assert.NotSame(protectedSource, fixture.Picture.Source);
+        Assert.False(exposedWhileBound);
+
+        BooruPreviewPresentation? Presentation() => fixture.Picture.FindAncestorOfType<BooruPreviewPresentation>();
+
+        async Task WaitForPreviewAsync(int number, BooruPreviewTreatment expected, string phase, string? protectedKey = null)
+        {
+            if (expected == BooruPreviewTreatment.Show) await fixture.ShowsAsync(number);
+            try
+            {
+                await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap && fixture.Picture.IsEffectivelyVisible
+                    && (Presentation()?.Treatment ?? BooruPreviewTreatment.Show) == expected
+                    && (Presentation()?.IsPictureExposed ?? true) == (expected == BooruPreviewTreatment.Show), phase);
+            }
+            catch (TimeoutException error)
+            {
+                throw new TimeoutException($"{phase} for {fixture.Items[number - 1].Key}. Expected {expected}, "
+                    + $"treatment {Presentation()?.Treatment}, shown {fixture.Panel.Load.ShownKey}, "
+                    + $"bitmap {fixture.Picture.Source is Bitmap}, visible {fixture.Picture.IsEffectivelyVisible}.", error);
+            }
+            if (expected == BooruPreviewTreatment.Blur)
+            {
+                Assert.Equal(protectedKey, fixture.Panel.Load.ShownKey);
+                Assert.Null(fixture.Panel.Title.Text);
+            }
+        }
+
+        void AssertProtectedThumbnail()
+        {
+            TaggingThumbnail thumbnail = Assert.Single(fixture.Entry(1).GetVisualDescendants().OfType<TaggingThumbnail>());
+            BooruPreviewPresentation mask = Assert.Single(thumbnail.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+            Assert.Equal(BooruPreviewTreatment.Blur, mask.Treatment);
+            Assert.False(mask.IsPictureExposed);
+            Assert.Equal(selected, Assert.IsType<TaggingQueueRow>(Assert.Single(fixture.List.Selection.SelectedItems)).Key);
+        }
+    }, booruFirst: true);
+
+    [Fact]
+    public void ADecodeStartedUnderAnOlderBoundaryCannotRestoreADeniedBooruPreview()
+    {
+        TaskCompletionSource decoding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource returned = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WithPage(false, async fixture =>
+        {
+            try
+            {
+                await decoding.Task.WaitAsync(Deadline);
+                PublishContentCeiling(fixture.Session, BooruPostClaimRating.General);
+                await cancelled.Task.WaitAsync(Deadline);
+                await fixture.WaitAsync(() => fixture.Page.Rows.Count == 0, "the revoked Booru row leaves the queue projection");
+                bool published = false;
+                fixture.Picture.PropertyChanged += (_, e) => published |= e.Property == Image.SourceProperty && e.NewValue is Bitmap;
+                release.TrySetResult();
+                await returned.Task.WaitAsync(Deadline);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                fixture.Pump();
+                Assert.False(published);
+                Assert.Null(fixture.Picture.Source);
+                Assert.Null(fixture.Panel.Load.ShownKey);
+                Assert.False(fixture.Page.PanelVideo?.IsOffered == true);
+                Assert.Equal("42", fixture.Session.GetTagQueue()!.Items[0].BooruPost);
+            }
+            finally { release.TrySetResult(); }
+        }, booruFirst: true, entryCount: 1, decode: async (entry, request, token) =>
+        {
+            Assert.Equal(BooruMediaIdentity.Thread("42"), entry.Key.Thread);
+            var image = await GalleryImageCache.DecodeAsync(entry, request, token);
+            using CancellationTokenRegistration cancellation = token.Register(() => cancelled.TrySetResult());
+            decoding.TrySetResult();
+            await release.Task;
+            returned.TrySetResult();
+            return image;
+        });
+    }
+
+    [Fact]
+    public void SwitchingToPrivacyCancelsAnInFlightBooruAutoplayAndProtectsItsPoster()
+    {
+        ManualClock clock = new();
+        int playingRequests = 0;
+        TaskCompletionSource cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource returned = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WithPage(false, async fixture =>
+        {
+            try
+            {
+                await fixture.ShowsAsync(1);
+                ReaderInlineVideoSlot video = Assert.IsType<ReaderInlineVideoSlot>(fixture.Page.PanelVideo);
+                await fixture.WaitAsync(() => video.IsOffered && fixture.Picture.Source is Bitmap,
+                    "the video and its unprotected poster");
+                clock.Advance(ReaderInlineVideoRules.AutoplayDelayMs);
+                await fixture.WaitAsync(() => Volatile.Read(ref playingRequests) == 1, "the initial video requested playback");
+
+                fixture.Session.LocalMediaContent.SetPreviewPrivacy(true);
+                await cancelled.Task.WaitAsync(Deadline);
+                await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap
+                    && fixture.Picture.FindAncestorOfType<BooruPreviewPresentation>()?.Treatment == BooruPreviewTreatment.Blur,
+                    "the video poster remains masked");
+                release.TrySetResult();
+                await returned.Task.WaitAsync(Deadline);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.False(video.IsOffered);
+                Assert.Empty(fixture.Panel.GetVisualDescendants().OfType<GalleryVideoPlayer>().Where(player => player.IsEffectivelyVisible));
+                clock.Advance(10 * ReaderInlineVideoRules.AutoplayDelayMs);
+                fixture.Pump();
+                Assert.Equal(1, Volatile.Read(ref playingRequests));
+            }
+            finally { release.TrySetResult(); }
+        }, booruFirst: true, clock: clock, video: 1, openVideoManifest: OpenLateAsync,
+            configure: config => config.ReaderSidebarVideoAutoplay = true);
+
+        async Task<MediaAssetSnapshot> OpenLateAsync(string directory, CancellationToken token)
+        {
+            using CancellationTokenRegistration registration = token.Register(() => cancelled.TrySetResult());
+            Interlocked.Increment(ref playingRequests);
+            // Return the original even after cancellation to exercise the playback publication guard.
+            await release.Task.WaitAsync(Deadline, CancellationToken.None);
+            MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, CancellationToken.None);
+            returned.TrySetResult();
+            return manifest;
+        }
+    }
+
     [Fact]
     public void TheSidebarStartsAtTheNextOpenEntryWithoutASelection() => WithPage(false, async fixture =>
     {
@@ -69,6 +223,15 @@ public sealed class TaggingPagePanelTests
         Assert.Equal(12, fixture.FocusedNumber());
         await fixture.ShowsAsync(12);
         Assert.DoesNotContain("No.", fixture.PanelText("ReaderMediaSidebarHeading"));
+    });
+
+    [Fact]
+    public void AThreadAttachmentShowsItsFilenameAsTheHeadingEvenWhenItHasAPostId() => WithPage(false, async fixture =>
+    {
+        TagQueueItem attachment = fixture.Items[0];
+        Assert.NotNull(attachment.PostId);
+        await fixture.ShowsAsync(1);
+        Assert.Equal(attachment.Name, fixture.PanelText("ReaderMediaSidebarHeading"));
     });
 
     [Theory]
@@ -113,7 +276,7 @@ public sealed class TaggingPagePanelTests
                 await fixture.Session.SetTagQueueStatesAsync([KeyValuePair.Create(fixture.Items[final - 1].Key, TagQueueState.Skipped)]);
                 fixture.Find<ComboBox>(fixture.Window, "tagging.filter").SelectedIndex = (int)TaggingQueueFilter.Open;
                 await fixture.Page.ActivateAsync();
-                await fixture.WaitAsync(() => !fixture.PanelText(MetaId).Contains($"file-{final}.png", StringComparison.Ordinal)
+                await fixture.WaitAsync(() => !fixture.Panel.HeaderLine.Contains($"file-{final}.png", StringComparison.Ordinal)
                     && !ReferenceEquals(fixture.Picture.Source, shown), "filtered medium released");
                 await fixture.Session.ClearTagQueueAsync();
                 await fixture.Page.ActivateAsync();
@@ -142,18 +305,132 @@ public sealed class TaggingPagePanelTests
         fixture.ClickEntry(1);
         fixture.Key(PhysicalKey.ArrowDown);
         await fixture.ShowsAsync(2);
-        await fixture.WaitForEditorAsync();
+        await fixture.WaitForTagTargetAsync();
         fixture.Key(PhysicalKey.ArrowDown);
         Assert.Equal(3, fixture.FocusedNumber());
-        fixture.Click(fixture.Find<Button>(fixture.Panel, EditId));
+        // The previous medium remains the popover target while a cursor update is pending.
+        Task edit = fixture.Panel.EditTagsFromShortcutAsync();
         Control popup = await fixture.WaitForPopoverAsync();
         fixture.Clock!.Advance(120);
         fixture.Pump();
-        Assert.Contains("file-2.png", fixture.PanelText(MetaId));
+        Assert.Contains("file-2.png", fixture.Panel.HeaderLine);
         fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
+        await edit;
         await fixture.ShowsAsync(3);
         Assert.Empty(fixture.Session.GetPublishedPrivateTagSnapshot().Snapshot!.Tags);
     }, clock: new ManualClock());
+
+    [Fact]
+    public void DockingKeepsTheOpenTagEditorAndItsDraft() => WithPage(false, async fixture =>
+    {
+        await fixture.ShowsAsync(1);
+        fixture.Window.PlatformImpl!.Activated?.Invoke();
+        fixture.Page.ApplyPanelPlacement(MediaSidebarPlacement.Bottom, save: false);
+        fixture.Pump();
+        Assert.True(fixture.Page.IsPanelAtBottom);
+        ReaderMediaSidebar sidebar = fixture.Panel;
+        Control grip = Assert.IsAssignableFrom<Control>(sidebar.DockDragHeader);
+        Grid host = Assert.IsType<Grid>(sidebar.GetVisualParent());
+        QuickTagSurface kept = await fixture.OpenInlineEditorAsync();
+        kept.Input.Text = "draft in inline editor";
+
+        Point titleHit = Assert.IsType<Point>(sidebar.Title.TranslatePoint(new Rect(sidebar.Title.Bounds.Size).Center, grip));
+        AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Left, localStart: titleHit);
+        Assert.False(fixture.Page.IsPanelAtBottom);
+        Assert.Same(kept, fixture.InlineEditor);
+        Assert.Equal("draft in inline editor", kept.Input.Text);
+        Assert.True(kept.Input.IsKeyboardFocusWithin);
+        AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Bottom);
+        Assert.True(fixture.Page.IsPanelAtBottom);
+        Assert.Same(kept, fixture.InlineEditor);
+        Assert.Equal("draft in inline editor", kept.Input.Text);
+        Assert.True(kept.Input.IsKeyboardFocusWithin);
+        Assert.Empty(fixture.StoredTags(1));
+    }, configure: ConfigureInlineTagDock);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectSelectionStampUndoKeepsTheNewSelectionAndFocus(bool grid) => WithPage(grid, async fixture =>
+    {
+        const string name = "cursor tag";
+        TagId tag = (await fixture.Session.DefinePrivateTagAsync(name)).Tag;
+        MediaTagSubject.Local first = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(fixture.Items[0].ToLibraryEntry()));
+        await fixture.Session.SetMediaSubjectTagAsync(tag, first, true);
+        AssertSelection();
+        fixture.ClickEntry(1);
+        AssertSelection(1);
+        fixture.ClickEntry(2, RawInputModifiers.Control);
+        AssertSelection(1, 2);
+
+        Button undo = fixture.Find<Button>(fixture.Window, "TaggingStampUndo");
+        Assert.False(undo.IsEffectivelyVisible);
+        ApplyStamp();
+        await fixture.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEffectivelyEnabled, "undo for the direct selection stamp");
+        Assert.Equal(new[] { name }, fixture.StoredTags(1));
+        Assert.Equal(new[] { name }, fixture.StoredTags(2));
+        Assert.Empty(fixture.StoredTags(3));
+
+        Panel feedback = fixture.Page.GetVisualDescendants().OfType<Panel>().Single(control => control.Name == "TaggingFeedback");
+        TextBlock status = fixture.Page.StatusText;
+        Assert.True(status.IsEffectivelyVisible);
+        Rect wideStatus = BoundsIn(status, feedback), wideUndo = BoundsIn(undo, feedback);
+        Assert.True(wideStatus.Width > 0 && wideUndo.Width > 0 && wideStatus.Right <= wideUndo.Left
+            && wideStatus.Bottom > wideUndo.Top && wideUndo.Bottom > wideStatus.Top,
+            $"Expected status then undo on one line: {wideStatus}, {wideUndo}.");
+        // Let either control fit on its own, but not both on the same line.
+        double originalMaxWidth = feedback.MaxWidth;
+        feedback.MaxWidth = Math.Ceiling(Math.Max(wideStatus.Width, wideUndo.Width));
+        fixture.Pump();
+        Rect narrowStatus = BoundsIn(status, feedback), narrowUndo = BoundsIn(undo, feedback);
+        Rect area = new Rect(feedback.Bounds.Size).Inflate(.5);
+        Assert.True(status.IsEffectivelyVisible && undo.IsEffectivelyVisible && undo.IsEffectivelyEnabled);
+        Assert.True(narrowStatus.Height > 0 && narrowUndo.Height > 0 && narrowStatus.Bottom <= narrowUndo.Top
+            && area.Contains(narrowStatus) && area.Contains(narrowUndo),
+            $"Expected status above undo inside the narrow feedback area {area}: {narrowStatus}, {narrowUndo}.");
+        feedback.MaxWidth = originalMaxWidth;
+        fixture.Pump();
+
+        long stampedRevision = fixture.Session.GetPublishedPrivateTagSnapshot().Snapshot!.Revision;
+        ApplyStamp();
+        await fixture.WaitAsync(() => fixture.Page.StatusText.Text?.Contains(
+            Texts.T("tags.quick.stamp.complete"), StringComparison.Ordinal) == true, "the repeated stamp to report no change");
+        Assert.Equal(stampedRevision, fixture.Session.GetPublishedPrivateTagSnapshot().Snapshot!.Revision);
+
+        fixture.ClickEntry(3);
+        AssertThirdEntrySelectedAndFocused();
+        fixture.Click(undo);
+        await fixture.WaitAsync(() => !undo.IsEffectivelyVisible, "the original stamp to be undone");
+        Assert.Equal(new[] { name }, fixture.StoredTags(1));
+        Assert.Empty(fixture.StoredTags(2));
+        Assert.Empty(fixture.StoredTags(3));
+        AssertThirdEntrySelectedAndFocused();
+
+        void ApplyStamp()
+        {
+            fixture.Click(fixture.Page.SelectionMoreButton);
+            ContextMenu menu = Assert.IsType<ContextMenu>(fixture.Page.OpenSelectionMenu);
+            MenuItem apply = fixture.Find<MenuItem>(menu, TaggingCommands.ApplyStamp);
+            Assert.True(apply.IsEffectivelyEnabled);
+            fixture.Click(apply);
+        }
+
+        void AssertSelection(params int[] numbers)
+        {
+            TagQueueKey[] expected = numbers.Select(number => fixture.Items[number - 1].Key).ToArray();
+            TagQueueKey[] actual = fixture.List.SelectedItems!.Cast<TaggingQueueRow>().Select(row => row.Key).ToArray();
+            Assert.Equal(expected, actual);
+            Assert.Equal(expected.Length, fixture.List.Selection.SelectedIndexes.Count);
+            Assert.Equal(expected.Length, fixture.Page.SelectedCount);
+        }
+
+        void AssertThirdEntrySelectedAndFocused()
+        {
+            TaggingQueueRow selected = Assert.Single(fixture.List.SelectedItems!.Cast<TaggingQueueRow>());
+            Assert.Equal(fixture.Items[2].Key, selected.Key);
+            Assert.Equal(3, fixture.FocusedNumber());
+        }
+    }, macOS: false);
 
     [Theory]
     [InlineData(false, false)]
@@ -165,7 +442,7 @@ public sealed class TaggingPagePanelTests
         // The stamp gives existing tags only.
         await fixture.Session.DefinePrivateTagAsync("cursor tag");
         fixture.ClickEntry(1);
-        await fixture.WaitForEditorAsync();
+        await fixture.WaitForTagTargetAsync();
         RawInputModifiers primary = macOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
         fixture.ClickEntry(2, primary);
         fixture.ClickEntry(3, primary);
@@ -173,7 +450,7 @@ public sealed class TaggingPagePanelTests
         fixture.Key(grid ? PhysicalKey.ArrowRight : PhysicalKey.ArrowDown, primary);
         Assert.Equal(4, fixture.FocusedNumber());
         await fixture.ShowsAsync(4);
-        await fixture.WaitForEditorAsync();
+        await fixture.WaitForTagTargetAsync();
         fixture.Key(PhysicalKey.F);
         fixture.Key(PhysicalKey.Digit3);
         Assert.Empty(fixture.Session.GetMediaRatings());
@@ -182,12 +459,13 @@ public sealed class TaggingPagePanelTests
         Assert.Contains("R", fixture.Find<TextBlock>(fixture.Window, "TaggingStatus").Text);
 
         ToggleButton star = fixture.Star();
-        Assert.False(star.Focusable);
+        Assert.True(star.Focusable && star.IsTabStop && star.IsEffectivelyVisible && star.IsEffectivelyEnabled);
         fixture.Click(star);
         FavoriteAssetKey key = AssetKey(fixture.Items[3]);
         await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == 3, "the cursor rating");
         Assert.Equal(key, Assert.Single(fixture.Session.GetMediaRatings()).Key);
         await fixture.WaitAsync(() => fixture.Star().IsChecked == true, "the selected third star");
+        Assert.True(fixture.Star().IsTabStop);
         Assert.Equal(4, fixture.FocusedNumber());
         if (fixture.FindOrDefault<Control>(fixture.Panel, "ReaderMediaSidebarInfoBar") != null)
         {
@@ -197,16 +475,15 @@ public sealed class TaggingPagePanelTests
             await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == 3, "restore the third star");
         }
 
-        Button chip = fixture.FindOrDefault<Button>(fixture.Panel, "ReaderMediaSidebarTagsEmpty") ?? fixture.Find<Button>(fixture.Panel, EditId);
-        fixture.Click(chip);
-        Control popup = await fixture.WaitForPopoverAsync();
-        Assert.Contains("file-4.png", fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
-        Button stamp = fixture.Find<Button>(popup, "TaggingTagPopoverStamp");
+        QuickTagSurface editor = await fixture.OpenInlineEditorAsync();
+        await fixture.ShowsAsync(4);
+        Button stamp = editor.StampButton;
         Assert.True(stamp.IsEffectivelyEnabled);
         fixture.Click(stamp);
         await fixture.WaitAsync(() => fixture.StoredTags(4).Contains("cursor tag"), "stamped cursor tag");
-        fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
-        await fixture.WaitAsync(() => fixture.FindOrDefault<Control>(fixture.Window, "TaggingTagPopoverFrame") == null, "closed popover");
+        editor.FocusField();
+        fixture.Key(PhysicalKey.Escape);
+        await fixture.WaitAsync(() => fixture.InlineEditor == null, "closed inline tag editor");
 
         for (int number = 1; number <= 4; number++)
             Assert.Equal(number == 4 ? new[] { "cursor tag" } : Array.Empty<string>(), fixture.StoredTags(number));
@@ -215,22 +492,23 @@ public sealed class TaggingPagePanelTests
         Assert.All(queue.Items, item => Assert.Equal(TagQueueState.Open, item.State));
         fixture.Page.SetViewMode(TaggingViewMode.List, save: false);
         await fixture.WaitAsync(() => fixture.FindOrDefault<TextBlock>(fixture.Entry(4), "TaggingQueueRowTags")?.Text == "1", "updated cursor tag count");
-        if (fixture.FindOrDefault<Control>(fixture.Panel, "ReaderMediaSidebarInfoBar") != null)
-            Assert.Equal(Texts.T("tags.media.buttonCount", 1),
-                AutomationProperties.GetName(fixture.Find<Control>(fixture.Panel, "ReaderMediaSidebarTagsToggle")));
         Assert.Equal("3", fixture.Find<TextBlock>(fixture.Entry(4), "TaggingQueueRowRating").Text);
 
         fixture.ClickEntry(4);
         fixture.Key(PhysicalKey.F);
         await fixture.WaitAsync(() => fixture.Session.GetFavorites().Any(entry => entry.Key == key), "favorite from F");
         await fixture.WaitAsync(() => fixture.Find<ToggleButton>(fixture.Panel, FavoriteId).IsChecked == true, "sidebar favorite");
+        await fixture.WaitAsync(() => fixture.FindOrDefault<ListBoxItem>(fixture.List, "TaggingListEntry4") is { IsKeyboardFocusWithin: true } entry
+            && fixture.FindOrDefault<Control>(entry, "TaggingQueueRowFavorite") is { IsEffectivelyVisible: true }, "favorite on the focused row");
         fixture.Key(PhysicalKey.Digit0, RawInputModifiers.Shift);
         await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == null, "clear rating by Shift+0");
+        await WaitForRatingRowAsync(null, "cleared list rating after Shift+0");
         fixture.Key(PhysicalKey.Digit3);
         await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == 3, "rating by 3");
+        await WaitForRatingRowAsync("3", "updated list rating after 3");
         fixture.Key(PhysicalKey.Digit0);
         await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == null, "clear rating by 0");
-        await fixture.WaitAsync(() => fixture.Find<TextBlock>(fixture.Entry(4), "TaggingQueueRowRating").Text == null, "cleared list rating");
+        await WaitForRatingRowAsync(null, "cleared list rating after 0");
 
         // Switch views after the store publishes the rating but before the page rebinds the rows.
         var execute = fixture.Page.ExecutePanelDecisionAsync!;
@@ -259,7 +537,75 @@ public sealed class TaggingPagePanelTests
 
         MediaBadgeView? CursorBadges() => fixture.FindOrDefault<ListBoxItem>(fixture.List, "TaggingGridEntry4") is { } entry
             ? fixture.FindOrDefault<MediaBadgeView>(entry, "TaggingTileBadges") : null;
-    }, macOS: macOS);
+
+        // Ratings can be read from storage before the page finishes rebinding the focused row.
+        Task WaitForRatingRowAsync(string? rating, string expected) => fixture.WaitAsync(() =>
+            fixture.FindOrDefault<ListBoxItem>(fixture.List, "TaggingListEntry4") is { IsKeyboardFocusWithin: true } entry
+            && fixture.FindOrDefault<TextBlock>(entry, "TaggingQueueRowRating") is { } label && label.Text == rating,
+            expected + " on the focused row");
+    }, macOS: macOS, configure: ConfigureInlineTagDock);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RatingAloneFromTheTaggingRateAndTagPopoverRefreshesTheQueueRow(bool closeDuringWrite) => WithPage(false, async fixture =>
+    {
+        fixture.Page.TogglePanel();
+        fixture.Pump();
+        Assert.False(fixture.Page.IsPanelShown);
+        Control entry = fixture.Entry(1);
+        fixture.Click(entry);
+        FavoriteAssetKey key = AssetKey(fixture.Items[0]);
+        bool changed = false;
+        TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Page.DecisionForEntries = (entries, initialFocus, _) =>
+        {
+            Assert.Equal(QuickTagInitialFocus.TagInput, initialFocus);
+            Assert.Equal(key, MediaLibraryFilterEngine.AssetKey(Assert.Single(entries)));
+            return new QuickTagPopoverDecision
+            {
+                InitialFocus = initialFocus,
+                View = () => new GalleryDecisionView(1, GalleryDecisionCoverage.None, fixture.Session.GetMediaRating(key), false, true),
+                SetRating = async rating =>
+                {
+                    writing.TrySetResult();
+                    if (closeDuringWrite) await finish.Task;
+                    await fixture.Session.SetMediaRatingAsync(key, rating);
+                    changed = true;
+                },
+                HasChanged = () => changed
+            };
+        };
+
+        Task open = fixture.Page.RateAndTagByKeyAsync(entry);
+        Control popup = await fixture.WaitForPopoverAsync();
+        fixture.Click(fixture.Find<ToggleButton>(popup, "TaggingTagPopoverDecisionRating3"));
+        try
+        {
+            await fixture.WaitAsync(() => writing.Task.IsCompleted, "the star write started");
+            if (!closeDuringWrite) await fixture.WaitAsync(() => changed, "the star-only write");
+            fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
+            if (closeDuringWrite)
+            {
+                await fixture.WaitAsync(() => QuickTagPopover.Current == null, "the popover closed before the write");
+                fixture.Click(fixture.Entry(2));
+                Assert.Equal(2, fixture.FocusedNumber());
+                Assert.Null(fixture.Session.GetMediaRating(key));
+            }
+        }
+        finally { finish.TrySetResult(); }
+        await open;
+
+        await fixture.WaitAsync(() => fixture.Find<TextBlock>(fixture.Entry(1), "TaggingQueueRowRating").Text == "3",
+            "the refreshed rating on the same queue row");
+        Assert.Empty(fixture.StoredTags(1));
+        if (closeDuringWrite)
+        {
+            Assert.Null(fixture.Session.GetMediaRating(AssetKey(fixture.Items[1])));
+            Assert.Equal(2, fixture.FocusedNumber());
+        }
+    });
 
     [Fact]
     public void TheEditorIsDisabledUntilTheSavedFileIsConfirmed()
@@ -270,8 +616,8 @@ public sealed class TaggingPagePanelTests
             try
             {
                 await fixture.ShowsAsync(1);
-                Button? editor = fixture.FindOrDefault<Button>(fixture.Panel, EditId);
-                Assert.False(editor is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
+                Assert.False(fixture.Panel.CanExposeStageSections);
+                Assert.Null(fixture.InlineEditor);
                 Assert.False(fixture.Find<ToggleButton>(fixture.Panel, FavoriteId).IsEffectivelyEnabled);
                 Assert.False(fixture.Find<ToggleButton>(fixture.Panel, ThirdStarId).IsEffectivelyEnabled);
                 fixture.ClickEntry(1);
@@ -280,12 +626,10 @@ public sealed class TaggingPagePanelTests
                 Assert.Empty(fixture.Session.GetFavorites());
                 Assert.Null(fixture.Session.GetMediaRating(AssetKey(fixture.Items[0])));
                 available.TrySetResult();
-                await fixture.WaitForEditorAsync();
-                fixture.Click(fixture.Find<Button>(fixture.Panel, EditId));
-                await fixture.WaitForPopoverAsync();
+                await fixture.OpenInlineEditorAsync();
             }
             finally { available.TrySetResult(); }
-        }, openManifest: async (directory, token) =>
+        }, configure: ConfigureInlineTagDock, openManifest: async (directory, token) =>
         {
             await available.Task.WaitAsync(token);
             return await MediaAssetReader.OpenAsync(directory, token);
@@ -299,7 +643,10 @@ public sealed class TaggingPagePanelTests
         ReaderMediaSidebar panel = fixture.Find<ReaderMediaSidebar>(fixture.Window, PanelId);
         await fixture.WaitAsync(() => !panel.Load.Awaiting, "failed verification for the first image");
         Assert.Null(fixture.Picture.Source);
-        Assert.False(fixture.FindOrDefault<Button>(panel, EditId) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
+        Assert.False(panel.CanExposeStageSections);
+        await panel.EditTagsFromShortcutAsync();
+        Assert.Null(fixture.InlineEditor);
+        Assert.Null(QuickTagPopover.Current);
         Assert.False(fixture.Find<ToggleButton>(panel, FavoriteId).IsEffectivelyEnabled);
         Assert.False(fixture.Find<ToggleButton>(panel, ThirdStarId).IsEffectivelyEnabled);
         fixture.ClickEntry(1);
@@ -312,22 +659,28 @@ public sealed class TaggingPagePanelTests
     [Fact]
     public void AnUnavailableFileLosesTheEditorAndTheNextValidFileCanBeEdited() => WithPage(false, async fixture =>
     {
-        await fixture.WaitForEditorAsync();
-        fixture.Click(fixture.Find<Button>(fixture.Panel, EditId));
-        Control popup = await fixture.WaitForPopoverAsync();
-        fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
+        await fixture.OpenInlineEditorAsync();
+        fixture.Key(PhysicalKey.Escape);
         fixture.ClickEntry(2);
         await fixture.ShowsAsync(2);
-        Assert.False(fixture.FindOrDefault<Button>(fixture.Panel, EditId)?.IsEffectivelyEnabled == true
-            && fixture.FindOrDefault<Button>(fixture.Panel, EditId)?.IsEffectivelyVisible == true);
+        await fixture.WaitAsync(() => !fixture.Panel.Load.Awaiting, "missing file verification");
+        Assert.False(fixture.Panel.CanExposeStageSections);
+        await fixture.Panel.EditTagsFromShortcutAsync();
+        Assert.Null(fixture.InlineEditor);
+        Assert.Null(QuickTagPopover.Current);
         fixture.ClickEntry(3);
         await fixture.ShowsAsync(3);
-        await fixture.WaitForEditorAsync();
-        fixture.Click(fixture.Find<Button>(fixture.Panel, EditId));
-        popup = await fixture.WaitForPopoverAsync();
-        Assert.Contains("file-3.png", fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
-        fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
-    }, missing: 2);
+        QuickTagSurface editor = await fixture.OpenInlineEditorAsync();
+        const string tag = "available file tag";
+        string quoted = $"\"{tag}\"";
+        fixture.Window.KeyTextInput(quoted);
+        Assert.Equal(quoted, editor.Input.DraftText);
+        Assert.True(await editor.CommitTypedAsync());
+        await fixture.WaitAsync(() => fixture.StoredTags(3).Contains(tag), "the tag on the next available asset");
+        for (int number = 1; number <= fixture.Items.Length; number++)
+            Assert.Equal(number == 3 ? new[] { tag } : Array.Empty<string>(), fixture.StoredTags(number));
+        fixture.Key(PhysicalKey.Escape);
+    }, missing: 2, configure: ConfigureInlineTagDock);
 
     [Theory]
     [InlineData(1000, 360, false, false, false)]
@@ -346,9 +699,18 @@ public sealed class TaggingPagePanelTests
         BooruReviewTestPlatform.Resize(fixture.Window, width);
         Control listArea = fixture.Find<Control>(fixture.Window, "TaggingListArea");
         Rect list = BoundsIn(listArea, fixture.Window), panel = BoundsIn(fixture.Panel, fixture.Window);
-        Assert.InRange(panel.Width, Math.Min(panelWidth, width - 646) - .5, Math.Min(panelWidth, width - 646) + .5);
-        Assert.InRange(panel.Top - list.Top, -.5, .5);
-        Assert.InRange(panel.Bottom - fixture.Page.Bounds.Height, -.5, .5);
+        const double pageInset = 12;
+        double expectedWidth = Math.Min(panelWidth, fixture.Page.Bounds.Width - 640 - MediaPage.HandleWidth) - pageInset;
+        Assert.InRange(panel.Width, expectedWidth - .5, expectedWidth + .5);
+        Assert.InRange(panel.Top, pageInset - .5, pageInset + .5);
+        Assert.True(panel.Top < list.Top);
+        Control handleTop = fixture.Find<Control>(fixture.Window, HandleId);
+        Assert.InRange(panel.Top - BoundsIn(handleTop, fixture.Window).Top, pageInset - .5, pageInset + .5);
+        // r93: the shared stage header starts at the pane's top (no inset), as on the Media page.
+        Rect sidebarHeading = BoundsIn(fixture.Panel.HeaderRow, fixture.Window);
+        Assert.InRange(sidebarHeading.Top - panel.Top, -.5, .5);
+        Assert.Equal(DockStageMetrics.HeaderHeight, sidebarHeading.Height, 0);
+        Assert.InRange(fixture.Page.Bounds.Height - panel.Bottom, pageInset - .5, pageInset + .5);
         Assert.True(left ? panel.Right < list.Left : panel.Left > list.Right);
         Control state = fixture.Find<Control>(fixture.Entry(1), "TaggingQueueRowState");
         Control columns = fixture.Find<Control>(fixture.Window, "TaggingColumns");
@@ -372,9 +734,15 @@ public sealed class TaggingPagePanelTests
         await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap, "the starting decode before dragging");
         // The first decode goes back to the cache once the larger one is shown; keep its size, not the bitmap.
         int before = ((Bitmap)fixture.Picture.Source!).PixelSize.Width;
-        GridSplitter handle = fixture.Find<GridSplitter>(fixture.Window, HandleId);
+        PanelResizeGrip handle = fixture.Find<PanelResizeGrip>(fixture.Window, HandleId);
         Assert.True(handle.Focus());
-        Point center = BoundsIn(handle, fixture.Window).Center;
+        Point center = default;
+        await fixture.WaitAsync(() =>
+        {
+            ContextGestures.CommitRender(fixture.Window);
+            center = BoundsIn(handle, fixture.Window).Center;
+            return fixture.Window.InputHitTest(center) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(handle);
+        }, "the resize grip to receive pointer input after resizing");
         const int drag = 96;
         Point end = new(center.X + (left ? drag : -drag), center.Y);
         fixture.Window.MouseDown(center, MouseButton.Left);
@@ -425,27 +793,59 @@ public sealed class TaggingPagePanelTests
     }
 
     [Fact]
-    public void ToggleAndCloseUsePointerInputAndNarrowingKeepsTheChoice() => WithPage(false, async fixture =>
+    public void ToggleAndCloseSupportKeyboardInputAndNarrowingKeepsTheChoice() => WithPage(false, async fixture =>
     {
-        Rect header = fixture.Find<Control>(fixture.Window, "TaggingHeader").Bounds;
-        BooruReviewTestPlatform.Resize(fixture.Window, 900);
+        Control header = fixture.Find<Control>(fixture.Window, "TaggingHeader");
         ToggleButton toggle = fixture.Find<ToggleButton>(fixture.Window, ToggleId);
-        Assert.False(fixture.Panel.IsEffectivelyVisible);
-        Assert.False(fixture.Find<Control>(fixture.Window, HandleId).IsEffectivelyVisible);
+        // Narrowing at full height docks the sidebar at the bottom with a horizontal grip instead of hiding it.
+        BooruReviewTestPlatform.Resize(fixture.Window, 900);
+        Assert.True(fixture.Panel.IsEffectivelyVisible);
+        Assert.True(fixture.Page.IsPanelAtBottom);
+        Assert.True(fixture.Find<Control>(fixture.Window, HandleId).IsEffectivelyVisible);
         Assert.True(toggle.IsEffectivelyEnabled);
         Assert.True(toggle.IsChecked);
+
+        // Shortening a narrow window collapses the bottom dock and keeps the toggle enabled with a height hint.
+        fixture.Window.PlatformImpl!.Resize(new Size(900, 420), WindowResizeReason.User);
+        fixture.Window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        fixture.Window.UpdateLayout();
+        Assert.False(fixture.Panel.IsEffectivelyVisible);
+        Assert.False(fixture.Find<Control>(fixture.Window, HandleId).IsEffectivelyVisible);
+        Assert.True(fixture.Page.IsPanelCollapsedByHeight);
+        Assert.True(toggle.IsEffectivelyEnabled);
+        Assert.True(toggle.IsChecked);
+        Assert.Contains(Texts.T("media.layout.panel.collapsedHeight",
+                Math.Ceiling(AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: false))),
+            Assert.IsType<string>(ToolTip.GetTip(toggle)));
+
+        // Explicit Right placement at narrow width reports the configured side-width threshold.
+        fixture.Window.PlatformImpl!.Resize(new Size(900, 900), WindowResizeReason.User);
+        fixture.Page.ApplyPanelPlacement(MediaSidebarPlacement.Right, save: false);
+        fixture.Window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        fixture.Window.UpdateLayout();
+        Assert.False(fixture.Panel.IsEffectivelyVisible);
+        Assert.False(fixture.Find<Control>(fixture.Window, HandleId).IsEffectivelyVisible);
         Assert.Contains(Texts.T("media.layout.panel.collapsed", fixture.Session.Config.MediaPanelMinimumPageWidth),
             Assert.IsType<string>(ToolTip.GetTip(toggle)));
+        fixture.Page.ApplyPanelPlacement(MediaSidebarPlacement.Auto, save: false);
+
         BooruReviewTestPlatform.Resize(fixture.Window, 1400);
-        await fixture.WaitAsync(() => fixture.Panel.IsEffectivelyVisible, "sidebar after widening");
-        Assert.All(fixture.Panel.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible),
-            button => Assert.False(button.Focusable, AutomationProperties.GetAutomationId(button)));
-        fixture.Click(toggle);
+        await fixture.WaitAsync(() => fixture.Panel.IsEffectivelyVisible && !fixture.Page.IsPanelAtBottom, "sidebar after widening");
+        double openWidth = header.Bounds.Width;
+        Assert.True(toggle.IsTabStop && toggle.Focus(NavigationMethod.Tab));
+        fixture.Key(PhysicalKey.Space);
         Assert.False(fixture.Panel.IsEffectivelyVisible);
-        Assert.Equal(header, fixture.Find<Control>(fixture.Window, "TaggingHeader").Bounds);
+        fixture.Window.UpdateLayout();
+        Assert.True(header.Bounds.Width > openWidth + MediaPage.HandleWidth);
+        Assert.True(toggle.IsFocused);
         fixture.Click(toggle);
         await fixture.ShowsAsync(1);
-        fixture.Click(fixture.Find<Button>(fixture.Panel, CloseId));
+        Button close = fixture.Find<Button>(fixture.Panel, CloseId);
+        Assert.True(close.IsTabStop);
+        Assert.True(close.Focus(NavigationMethod.Tab));
+        fixture.Key(PhysicalKey.Space);
         Assert.False(fixture.Panel.IsEffectivelyVisible);
         Assert.True(fixture.List.IsKeyboardFocusWithin);
         await fixture.WaitAsync(() => !fixture.Session.Config.TaggingPagePanel, "saved off preference");
@@ -668,6 +1068,46 @@ public sealed class TaggingPagePanelTests
     }
 
     [Fact]
+    public void LoweringSidebarPreviewMaximumPixelsReplacesAnOverLimitTaggingPanelPicture()
+    {
+        WithPage(false, async fixture =>
+        {
+            await fixture.ShowsAsync(1);
+            ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(fixture.Page.PanelForTests);
+            await fixture.WaitAsync(() => panel.Shown != null, "initial large image decoded");
+            Assert.Equal(new PixelSize(2000, 1500), panel.Load.ShownSource);
+
+            // The host publishes the new config before the shell notifies the page for the first time.
+            fixture.Session.Config.SidebarPreviewMaximumPixels = 2_000_000;
+            fixture.Page.ConfigurePanelFit(ReaderSettingsPreferences.Gallery(fixture.Session.Config));
+            await fixture.WaitAsync(() => panel.Shown == null && panel.StatusText == Texts.T("archive.tooLarge"),
+                "over-limit picture replaced by too-large placeholder");
+
+            fixture.Session.Config.SidebarPreviewMaximumPixels = 4_000_000;
+            fixture.Page.ConfigurePanelFit(ReaderSettingsPreferences.Gallery(fixture.Session.Config));
+            await fixture.WaitAsync(() => panel.Shown != null, "picture restored after raising pixel limit");
+        }, decode: async (entry, request, token) =>
+        {
+            var image = await GalleryImageCache.DecodeAsync(entry, request, token);
+            return (image.Bitmap, image.Info with { Width = 2000, Height = 1500 });
+        });
+    }
+
+    [Fact]
+    public void GalleryScrubPreviewHostWiresTaggingPageAndLiveFitUpdates()
+    {
+        string scrub = File.ReadAllText(ThemePaletteTests.Root("Desktop/Shell/MainWindow.GalleryScrub.cs")).Replace("\r\n", "\n");
+        Assert.Contains("_taggingPage == null", scrub);
+        Assert.Contains("_taggingPage?.ConfigureScrubPreviewCache(host.Cache);", scrub);
+
+        string media = File.ReadAllText(ThemePaletteTests.Root("Desktop/Shell/MainWindow.Media.cs")).Replace("\r\n", "\n");
+        Assert.Contains("_taggingPage?.ConfigurePanelFit(fit);", media);
+
+        string tagging = File.ReadAllText(ThemePaletteTests.Root("Desktop/Shell/MainWindow.TaggingPage.cs")).Replace("\r\n", "\n");
+        Assert.Contains("ConfigureGalleryScrubPreview();", tagging);
+    }
+
+    [Fact]
     public void ClickingTheReadyPosterStartsTheTaggingVideoWithAutoplayOff()
     {
         VideoOpens opens = new();
@@ -683,6 +1123,86 @@ public sealed class TaggingPagePanelTests
             Assert.Equal(1, opens.ForPlaying);
         }, video: 2, openVideoManifest: opens.OpenAsync);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    // r93: the Tagging sidebar is the shared stage: a click is one step larger (the gallery), as on every stage; Enter on the
+    // focused stage does the same, Space plays a video on the stage.
+    public void SingleClickOnTaggingPanelImageOpensTheGalleryLikeEveryStage(bool grid) => WithPage(grid, async fixture =>
+    {
+        List<TagQueueKey> opened = [];
+        fixture.Page.OpenGallery = (items, index) => { opened.Add(items[index].Key); return Task.CompletedTask; };
+        await fixture.ShowsAsync(1);
+        await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap && fixture.Panel.Open.IsEffectivelyEnabled,
+            "the first tagging image in the panel");
+
+        Assert.True(fixture.Panel.SingleClickActs);
+        Assert.True(fixture.Panel.UseGalleryCursor);
+        Assert.True(fixture.Panel.FrameClickable);
+        Assert.Same(PointerCursors.Hand, fixture.Panel.Frame.Cursor);
+
+        fixture.ClickEntry(1);
+        Assert.Equal(1, fixture.FocusedNumber());
+
+        ContextGestures.Click(fixture.Picture);
+        await fixture.WaitAsync(() => opened.Count > 0, "a click on the tagging stage to open the gallery");
+        Assert.Equal(fixture.Items[0].Key, Assert.Single(opened));
+        opened.Clear();
+
+        fixture.Panel.Frame.Focusable = true;
+        fixture.Panel.Frame.Focus();
+        fixture.Key(PhysicalKey.Enter);
+        Assert.Equal(fixture.Items[0].Key, Assert.Single(opened));
+    }, wideImage: 1);
+
+    [Fact]
+    public void TheTaggingStagePlaysItsVideoFromThePlayButtonAndOpensTheGalleryOnAClick()
+    {
+        VideoOpens opens = new();
+        WithPage(false, async fixture =>
+        {
+            List<TagQueueKey> opened = [];
+            fixture.Page.OpenGallery = (items, index) => { opened.Add(items[index].Key); return Task.CompletedTask; };
+            await fixture.ShowsAsync(1);
+            Assert.True(fixture.Panel.SingleClickActs);
+
+            await ShowVideoAsync(fixture);
+            await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap poster && poster.PixelSize == new PixelSize(160, 90)
+                && fixture.Panel.Open.IsEffectivelyEnabled, "the saved video's poster");
+            ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(fixture.Page.PanelVideo);
+            Assert.True(slot.IsOffered);
+            Assert.Same(PointerCursors.Hand, fixture.Panel.Frame.Cursor);
+
+            ContextGestures.Click(slot.Activator);
+            await fixture.WaitAsync(() => opens.ForPlaying == 1, "the play button plays the video on the tagging stage");
+            Assert.Empty(opened);
+        }, video: 2, openVideoManifest: opens.OpenAsync);
+    }
+
+    [Fact]
+    public void MiddleClickOnTaggingPanelPictureOpensExternallyWithoutOpeningGallery() => WithPage(false, async fixture =>
+    {
+        List<TagQueueKey> opened = [];
+        List<TagQueueKey> external = [];
+        fixture.Page.OpenGallery = (items, index) => { opened.Add(items[index].Key); return Task.CompletedTask; };
+        fixture.Page.OpenExternal = item => { external.Add(item.Key); return Task.CompletedTask; };
+        await fixture.ShowsAsync(1);
+        await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap && fixture.Panel.Open.IsEffectivelyEnabled,
+            "the first tagging image in the panel");
+
+        ContextGestures.MiddleClick(fixture.Picture);
+        await fixture.WaitAsync(() => external.Count > 0, "middle-click on the tagging panel picture to open externally");
+        Assert.Equal(fixture.Items[0].Key, Assert.Single(external));
+        Assert.Empty(opened);
+        external.Clear();
+
+        ContextGestures.Press(fixture.Picture, MouseButton.Middle);
+        ContextGestures.Release(fixture.Panel.HeaderRow, MouseButton.Middle);
+        fixture.Pump();
+        Assert.Empty(external);
+        Assert.Empty(opened);
+    }, wideImage: 1);
 
     [Fact]
     public void TheSidebarVideoFollowsTheSharedLoopMuteAndVolumeSettings() => WithPage(false, async fixture =>
@@ -737,6 +1257,9 @@ public sealed class TaggingPagePanelTests
 
     private static FavoriteAssetKey AssetKey(TagQueueItem item) => MediaLibraryFilterEngine.AssetKey(item.ToLibraryEntry())!;
 
+    private static void ConfigureInlineTagDock(Config config) =>
+        config.TaggingSections = config.TaggingSections with { InfoVisible = true, TagDockExpanded = true };
+
     private static void WriteProfile(string profile, Action<Config>? configure = null)
     {
         Config config = new()
@@ -755,11 +1278,21 @@ public sealed class TaggingPagePanelTests
     private static DesktopSessionHost NewSession(string profile) => new(profile, [],
         updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
 
+    private static void PublishContentCeiling(DesktopSessionHost session, BooruPostClaimRating ceiling)
+    {
+        BooruContentProfileStore store = new(session.ProfileLeaseForTests);
+        BooruContentProfileSnapshot saved;
+        using (ProfileAdmissionToken admission = session.ProfileLeaseForTests.Admission.EnterOrdinaryWriter())
+            saved = store.SaveAdmitted(new(ceiling, string.Empty, []), store.Load().Revision, admission);
+        session.LocalMediaContent.Publish(saved);
+    }
+
     private static void WithPage(bool grid, Func<Fixture, Task> test, ManualClock? clock = null, int missing = 0, int video = 0, int wideImage = 0, bool skipFirst = false,
         Func<GalleryEntry, GalleryDecodeRequest, CancellationToken, Task<(Bitmap, GalleryImageInfo)>>? decode = null,
         Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openManifest = null, int replaced = 0, bool windowsFileSharing = false,
         Action<Config>? configure = null,
-        Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openVideoManifest = null, bool? macOS = null) =>
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openVideoManifest = null, bool? macOS = null,
+        bool booruFirst = false, int entryCount = 12) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: macOS);
@@ -777,9 +1310,11 @@ public sealed class TaggingPagePanelTests
                 WriteProfile(profile.Path, configure);
                 string downloads = Path.Combine(profile.Path, "downloads");
                 string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, ThreadId);
-                string[] names = Enumerable.Range(1, 12).Select(n => $"file-{n}.{(n == video ? "webm" : "png")}").ToArray();
+                BooruPostKey postKey = BooruPostKey.FromLegacy("danbooru", "42");
+                string[] names = Enumerable.Range(1, entryCount).Select(n => $"file-{n}.{(n == video ? "webm" : "png")}").ToArray();
                 var assets = names.Select((name, index) =>
-                    new ArchiveCleanupFixtures.Asset("media-" + (index + 1), "original", name, name,
+                    new ArchiveCleanupFixtures.Asset(booruFirst && index == 0 ? BooruMediaKey.Original(postKey).StorageId : "media-" + (index + 1),
+                        "original", name, name,
                         index + 1 == wideImage ? WideImageBytes() : ImageBytes(index + 1))).ToArray();
                 if (video > 0)
                 {
@@ -800,8 +1335,9 @@ public sealed class TaggingPagePanelTests
                 {
                     int number = index + 1;
                     MediaAssetReference asset = savedAssets.Single(candidate => candidate.RequestedFileName == name);
-                    return new TagQueueItem(ThreadId, directory, asset.AssetId, asset.Sha256!, asset.Length,
-                        asset.MediaIdentifier, asset.Variant, number == 12 ? null : number.ToString(), null, null, null,
+                    bool providerEntry = booruFirst && number == 1;
+                    return new TagQueueItem(providerEntry ? BooruMediaIdentity.Thread("42") : ThreadId, directory, asset.AssetId, asset.Sha256!, asset.Length,
+                        asset.MediaIdentifier, asset.Variant, providerEntry || number == 12 ? null : number.ToString(), null, null, providerEntry ? postKey.PostId : null,
                         false, name, name, number == video ? SavedMediaKind.Video : SavedMediaKind.Image,
                         TagQueueState.Open, DateTimeOffset.UnixEpoch.AddSeconds(number));
                 }).ToArray();
@@ -809,6 +1345,17 @@ public sealed class TaggingPagePanelTests
                 if (replaced > 0) await File.WriteAllBytesAsync(Path.Combine(directory, names[replaced - 1]), ImageBytes(replaced + 1));
                 await using DesktopSessionHost session = NewSession(profile.Path);
                 await session.StartAsync();
+                if (booruFirst)
+                {
+                    PublishContentCeiling(session, BooruPostClaimRating.Explicit);
+                    BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(session.LocalMediaCatalog);
+                    catalog.UpsertPost(new(postKey.SourceId, postKey.PostId, BooruPostClaimPresence.Rating,
+                        Rating: BooruPostClaimRating.Explicit, RawRating: "e"), DateTimeOffset.UnixEpoch);
+                    MediaAssetReference original = savedAssets.Single(asset => asset.RequestedFileName == names[0]);
+                    BooruPostRecord linked = catalog.LinkLocalAsset(postKey.SourceId, postKey.PostId, original.AssetId, original.Path);
+                    Assert.Equal(BooruOriginalIntent.Linked, linked.OriginalIntent);
+                    Assert.True(session.ReadLocalMediaBoundary().Allows(items[0].ToLibraryEntry()));
+                }
                 await session.EnqueueTagQueueAsync(items);
                 if (skipFirst)
                     await session.SetTagQueueStatesAsync([KeyValuePair.Create(items[0].Key, TagQueueState.Skipped)]);
@@ -840,6 +1387,7 @@ public sealed class TaggingPagePanelTests
                 page.SavePanelWidth = value => fixture.Layout = fixture.Layout with { PanelWidth = value };
                 page.SavePanelEnabled = enabled => _ = session.SaveViewPreferencesAsync(config => config.TaggingPagePanel = enabled);
                 window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
                 try
                 {
                     await page.ActivateAsync();
@@ -900,7 +1448,7 @@ public sealed class TaggingPagePanelTests
         internal TagQueueItem[] Items { get; } = items;
         internal ManualClock? Clock { get; } = clock;
         internal MediaPageLayout Layout { get; set; } = MediaPageLayout.Parse(session.Config.MediaLayout, session.Config.MediaBooruMode);
-        internal Control Panel => Find<Control>(Window, PanelId);
+        internal ReaderMediaSidebar Panel => Find<ReaderMediaSidebar>(Window, PanelId);
         internal Image Picture => Find<Image>(Panel, PictureId);
         private string EntryIdPrefix => Page.ViewMode == TaggingViewMode.List ? "TaggingListEntry" : "TaggingGridEntry";
         internal ListBox List => Find<ListBox>(Window, Page.ViewMode == TaggingViewMode.List ? "tagging.list" : "TaggingGrid");
@@ -910,14 +1458,31 @@ public sealed class TaggingPagePanelTests
             ? text.Text ?? string.Empty : string.Empty;
         internal ToggleButton Star() => FindOrDefault<ToggleButton>(Panel, ThirdStarId) is { IsEffectivelyVisible: true } star
             ? star : Find<ToggleButton>(Panel, "ReaderMediaSidebarOverlayRatingRating3");
-        internal void ClickEntry(int number, RawInputModifiers modifiers = RawInputModifiers.None) => Click(Entry(number), modifiers);
-
-        internal void Click(Control target, RawInputModifiers modifiers = RawInputModifiers.None)
+        internal void ClickEntry(int number, RawInputModifiers modifiers = RawInputModifiers.None)
         {
+            TagQueueKey key = Items[number - 1].Key;
+            Pump();
+            Click(() =>
+            {
+                ListBox list = List;
+                TaggingQueueRow row = Assert.Single(list.Items.OfType<TaggingQueueRow>(), candidate => candidate.Key == key);
+                ListBoxItem item = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromItem(row));
+                Assert.Equal(key, Assert.IsType<TaggingQueueRow>(item.DataContext).Key);
+                return item;
+            }, modifiers);
+        }
+
+        internal void Click(Control target, RawInputModifiers modifiers = RawInputModifiers.None) => Click(() => target, modifiers);
+
+        private void Click(Func<Control> targetAtCurrentLayout, RawInputModifiers modifiers)
+        {
+            Control target = targetAtCurrentLayout();
             TopLevel root = TopLevel.GetTopLevel(target)!;
             Point center = BoundsIn(target, root).Center;
             root.MouseMove(center);
             Pump();
+            // A queued refresh can recycle the container during the move. Resolve the row again before pressing.
+            target = targetAtCurrentLayout();
             center = BoundsIn(target, root).Center;
             Assert.Contains(target, Assert.IsAssignableFrom<Visual>(root.InputHitTest(center)).GetSelfAndVisualAncestors());
             root.MouseDown(center, MouseButton.Left, modifiers);
@@ -957,21 +1522,39 @@ public sealed class TaggingPagePanelTests
 
         internal Task ShowsAsync(int number) => WaitAsync(() =>
         {
-            string meta = PanelText(MetaId), position = $"{number} / {Items.Length}";
+            string meta = Panel.HeaderLine, position = $"{number} / {Items.Length}";
             Control? pill = FindOrDefault<Control>(Panel, "ReaderMediaSidebarThreadPosition");
-            bool positionShown = PanelText("ReaderMediaSidebarPosition") == position
+            // r93: the position stands in the shared stage bar under the picture.
+            bool positionShown = PanelText("TaggingStageBarPosition") == position
+                || PanelText("ReaderMediaSidebarPosition") == position
                 || meta.Contains(position, StringComparison.Ordinal)
                 || pill is { IsEffectivelyVisible: true, Bounds.Width: > 0 }
                 && (AutomationProperties.GetName(pill)?.Contains(position, StringComparison.Ordinal) == true
                     || AutomationProperties.GetName(pill) == Texts.T("tagging.position", number, Items.Length));
             string heading = PanelText("ReaderMediaSidebarHeading");
             TagQueueItem item = Items[number - 1];
-            return positionShown && (item.PostId == null
-                ? heading == item.Name
-                : heading == Texts.T("reader.postNumber", item.PostId) && meta.Contains(item.Name, StringComparison.Ordinal));
+            return positionShown && heading == item.Name;
         }, $"visible header for {Items[number - 1].Name}");
 
-        internal Task WaitForEditorAsync() => WaitAsync(() => FindOrDefault<Button>(Panel, EditId) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "tag editor");
+        internal QuickTagSurface? InlineEditor => Panel.GetVisualDescendants().OfType<QuickTagSurface>()
+            .SingleOrDefault(surface => surface.IsEffectivelyVisible);
+
+        internal Task WaitForTagTargetAsync() => WaitAsync(() => Panel.CanExposeStageSections && Panel.OpenTagsAsync != null,
+            "the verified tag target on the Tagging stage");
+
+        internal async Task<QuickTagSurface> OpenInlineEditorAsync()
+        {
+            await WaitForTagTargetAsync();
+            await WaitAsync(() => InlineEditor != null || Panel.GetVisualDescendants().OfType<MediaStageLayout>()
+                .Any(layout => layout.CanOpenTagDock), "the available inline editor or room to open the tag dock");
+            Task request = Panel.EditTagsFromShortcutAsync();
+            await WaitAsync(() => InlineEditor is { Session.Ready: true, Input.IsKeyboardFocusWithin: true },
+                "the focused inline tag editor for the verified file");
+            await request;
+            QuickTagSurface editor = Assert.IsType<QuickTagSurface>(InlineEditor);
+            Assert.Equal(1, editor.Session.Target.Coverage().Total);
+            return editor;
+        }
 
         internal async Task<Control> WaitForPopoverAsync()
         {

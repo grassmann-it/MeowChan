@@ -56,20 +56,34 @@ public sealed class WorkViewRulesSourcesPluginsTests
         foreach (string id in new[] { "rules.templates", "plugins.header.refresh", "plugins.header.folder", "sources.detail.plugin",
                      "plugins.detail.watches", "sources.detail.rules", "sources.detail.diagnostics", "plugins.detail.developer" })
             Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve(id, WorkView.Barebones));
+        string[] actionsInEveryMenu =
+        [
+            "plugins.header.refresh", "plugins.header.folder", "sources.detail.website", "sources.detail.add-downloads",
+            "sources.detail.rules", "sources.detail.diagnostics", "sources.detail.plugin"
+        ];
         foreach (WorkView view in WorkViewSetting.All)
         {
             Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("plugins.header.add", view));
-            Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("plugins.header.refresh", view));
-            Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("plugins.header.folder", view));
+            Assert.All(actionsInEveryMenu, id => Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve(id, view)));
         }
-        // Nothing is hidden outright (the owner default: hidden tools live under More), and Advanced shows the page as before.
+        // Advanced keeps the other rows on the page. Every row has a route in every view.
         foreach (WorkViewEntry entry in WorkViewPolicy.Entries.Where(entry => Pages.Contains(entry.Page)))
         {
             foreach (WorkView view in WorkViewSetting.All)
                 Assert.NotEqual(Presence.Hidden, entry.For(view));
-            if (entry.Id is not ("plugins.header.refresh" or "plugins.header.folder"))
-                Assert.NotEqual(Presence.Overflow, entry.For(WorkView.Advanced));
+            Assert.Equal(actionsInEveryMenu.Contains(entry.Id), entry.For(WorkView.Advanced) == Presence.Overflow);
         }
+    }
+
+    [Theory]
+    [InlineData("plugins.list.selection")]
+    [InlineData("plugins.list.filter")]
+    public void CompactListToolsMoveUnderMoreInBarebonesAndStayDirectInOtherViews(string id)
+    {
+        Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve(id, WorkView.Barebones));
+        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve(id, WorkView.Simple));
+        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve(id, WorkView.Advanced));
+        Assert.True(WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, WorkView.Barebones, nonDefaultState: true)));
     }
 
     [Fact]
@@ -142,14 +156,27 @@ public sealed class WorkViewRulesSourcesPluginsTests
             Assert.Equal(["Refresh", "Folder"], barebones.Select(entry => entry.Label()));
             Assert.Equal(["Refresh", "Folder"], WorkViewMoreSurface.ForButtons(buttons, WorkView.Advanced).Select(entry => entry.Label()));
             Button more = new();
-            WorkViewMoreSurface.Configure(more, barebones.Length);
+            WorkViewMoreSurface.Configure(more, barebones);
             Assert.True(more.IsVisible);
-            Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(more)));
+            Assert.Equal(Texts.Count("workview.moreCount", barebones.Length), AutomationProperties.GetName(more));
             // K01: the one drawn icon in the icon-only square button, with the localized tooltip.
             Assert.Equal(MeowChan.Desktop.Controls.WorkspaceIcons.More, MeowChan.Desktop.Controls.WorkspaceIcons.KeyOf(more.Content));
             Assert.Contains(MeowChan.Desktop.Controls.WorkspaceIcons.SquareClass, more.Classes);
             Assert.Equal(Texts.T("workview.more"), ToolTip.GetTip(more));
-            WorkViewMoreSurface.Configure(more, 0);
+            bool available = false;
+            int invoked = 0;
+            WorkViewMoreSurface.Entry single = new(0, null, () => "Retry", () => invoked++, () => available, "rotate-ccw");
+            WorkViewMoreSurface.Configure(more, [single]);
+            Assert.True(more.IsVisible);
+            Assert.False(more.IsEnabled);
+            Assert.Equal("Retry", AutomationProperties.GetName(more));
+            Assert.DoesNotContain(MeowChan.Desktop.Controls.WorkspaceIcons.SquareClass, more.Classes);
+            WorkViewMoreSurface.Open(more, [single]);
+            Assert.Equal(0, invoked);
+            available = true;
+            WorkViewMoreSurface.Open(more, [single]);
+            Assert.Equal(1, invoked);
+            WorkViewMoreSurface.Configure(more, []);
             Assert.False(more.IsVisible);
         }
         finally
@@ -166,7 +193,7 @@ public sealed class WorkViewRulesSourcesPluginsTests
         Assert.Contains("MakeSquare(more, WorkspaceIcons.More", ReadSource("Desktop/WorkViews/WorkViewMoreSurface.cs"), StringComparison.Ordinal);
         Assert.DoesNotContain("CommandBindings.Icon(\"plugins.actions\")", ReadSource("Desktop/WorkViews/WorkViewMoreSurface.cs"), StringComparison.Ordinal);
         Assert.Contains("WorkViewMoreSurface.Apply(", ReadSource("Desktop/Views/Media/MediaPage.WorkView.cs"), StringComparison.Ordinal);
-        Assert.Contains("WorkViewMoreSurface.Apply(", ReadSource("Desktop/Views/Diagnostics/DiagnosticsPage.WorkView.cs"), StringComparison.Ordinal);
+        Assert.Contains("WorkViewMoreSurface.Configure(MoreButton, MoreEntries())", ReadSource("Desktop/Views/Diagnostics/DiagnosticsPage.WorkView.cs"), StringComparison.Ordinal);
         Assert.DoesNotContain("WorkspaceIcons.MakeSquare(", ReadSource("Desktop/Views/Media/MediaPage.WorkView.cs"), StringComparison.Ordinal);
         Assert.DoesNotContain("WorkspaceIcons.MakeSquare(", ReadSource("Desktop/Views/Diagnostics/DiagnosticsPage.WorkView.cs"), StringComparison.Ordinal);
         // A24: the application menu's automation name is the app-menu command's label, not "Settings".

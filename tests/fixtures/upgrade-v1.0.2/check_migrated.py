@@ -143,6 +143,8 @@ def check_effective_settings(released_bytes, released_sha256, cycles):
             # (Config.cs). It is an upgrade outcome, unlike new Config().WorkViewNoticePending.
             if key == 'WorkViewNoticePending' and key not in released:
                 expected = True
+            if key == 'WhatsNewSeenVersion' and key not in released:
+                expected = ''
             require(not isinstance(actual, (dict, list)) and not isinstance(expected, (dict, list)),
                     f'{name}: non-scalar setting in AllSettings: {key}')
             require(isinstance(actual, bool) == isinstance(expected, bool) and actual == expected,

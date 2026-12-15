@@ -1,7 +1,9 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Avalonia;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -235,7 +237,7 @@ public sealed class GalleryFilmstripFlagsTests : IDisposable
         Assert.Contains("if (_flags.Configure(settings)) UpdateTileNames();", strip);
         Assert.Contains("if (_flags.SetTaggingViewOpen(open)) UpdateTileNames();", strip);
         Assert.Contains("if (!_retired && _flags.Shown != FilmstripFlagKinds.None) UpdateTileNames();", strip);
-        Assert.Contains("_flags.StateFor(entry, BadgeStateOf(name,", strip);   // the facts are read while a tile is bound, from the entry already loaded
+        Assert.Contains("_flags.StateFor(entry, BadgeStateOf(entry,", strip);   // the facts are read while a tile is bound, from the entry already loaded
         Assert.DoesNotContain("DispatcherTimer", strip);
     }
 
@@ -358,21 +360,44 @@ public sealed class GalleryFilmstripFlagsTests : IDisposable
         Assert.Equal("ComboBox", untagged.Name.LocalName);
         Assert.Equal("{Binding SelectedGalleryFilmstripFlagUntagged, Mode=TwoWay}", (string?)untagged.Attribute("SelectedItem"));
         Assert.Equal("{Binding GalleryFilmstripFlagUntaggedChoices}", (string?)untagged.Attribute("ItemsSource"));
-        foreach (XElement input in new[] { favorite, rating, untagged })
+        string aliases = Source("Desktop/Views/Settings/SettingsSearchAliases.cs");
+        (XElement Input, string Property)[] flags =
+        [
+            (favorite, nameof(Config.GalleryFilmstripFlagFavorite)),
+            (rating, nameof(Config.GalleryFilmstripFlagRating)),
+            (untagged, nameof(Config.GalleryFilmstripFlagUntagged)),
+        ];
+        foreach ((XElement input, string property) in flags)
         {
             Assert.Contains(input.Ancestors(), ancestor => ReferenceEquals(ancestor, group));
-            XElement row = Assert.Single(input.Ancestors().Where(ancestor => ancestor.Name.LocalName == "Grid" && ((string?)ancestor.Attribute("Classes"))?.Contains("settings-row") == true).Take(1));
-            Assert.Equal("*,280", (string?)row.Attribute("ColumnDefinitions"));
+            XElement? row = input.Parent;
+            Assert.NotNull(row);
+            Assert.Equal("Grid", row.Name.LocalName);
+            Assert.Equal("settings-row", (string?)row.Attribute("Classes"));
+            Assert.Equal("*," + SettingsRowFactory.ControlColumnWidth, (string?)row.Attribute("ColumnDefinitions"));
             Assert.Equal("settings-divider", (string?)row.Parent!.Attribute("Classes"));
-            Assert.Contains("Hint", input.Attributes().Single(a => a.Name.LocalName == "AutomationProperties.HelpText").Value);
+            Assert.Equal("1", (string?)input.Attribute("Grid.Column"));
+
+            XElement labelCell = Assert.Single(row.Elements(), cell => !ReferenceEquals(cell, input));
+            Assert.Equal("settings-label", (string?)labelCell.Attribute("Classes"));
+            string labelName = property + "FieldLabel";
+            string labelBinding = "{Binding " + property + "Label}";
+            string hintBinding = "{Binding " + property + "Hint}";
+            XElement label = Named(markup, labelName);
+            Assert.Same(labelCell, label.Parent);
+            Assert.Equal(labelBinding, (string?)label.Attribute("Text"));
+            Assert.Contains(labelCell.Elements(), element => (string?)element.Attribute("Text") == hintBinding);
+            Assert.Equal("{Binding ElementName=" + labelName + "}", (string?)input.Attribute("AutomationProperties.LabeledBy"));
+            Assert.Equal(labelBinding, (string?)input.Attribute("AutomationProperties.Name"));
+            Assert.Equal(hintBinding, (string?)input.Attribute("AutomationProperties.HelpText"));
+            Assert.Contains("[\"" + property + "\"] =", aliases);
         }
         string rowMenu = Source("Desktop/Views/Settings/SettingsEditor.RowMenu.cs");
         Assert.Contains("Flag(GalleryFilmstripFlagFavoriteInput, () => GalleryFilmstripFlagFavorite, value => GalleryFilmstripFlagFavorite = value, config => config.GalleryFilmstripFlagFavorite),", rowMenu);
         Assert.Contains("Flag(GalleryFilmstripFlagRatingInput, () => GalleryFilmstripFlagRating, value => GalleryFilmstripFlagRating = value, config => config.GalleryFilmstripFlagRating),", rowMenu);
-        Assert.Contains("Choice(GalleryFilmstripFlagUntaggedInput, () => SelectedGalleryFilmstripFlagUntagged?.Value,", rowMenu);
-        string aliases = Source("Desktop/Views/Settings/SettingsSearchAliases.cs");
-        foreach (string key in new[] { "GalleryFilmstripFlagFavorite", "GalleryFilmstripFlagRating", "GalleryFilmstripFlagUntagged" })
-            Assert.Contains("[\"" + key + "\"] =", aliases);
+        Assert.Contains("Choice(GalleryFilmstripFlagUntaggedInput, () => SelectedGalleryFilmstripFlagUntagged?.Value, " +
+            "value => SelectedGalleryFilmstripFlagUntagged = GalleryFilmstripFlagUntaggedChoices.FirstOrDefault(item => item.Value == value) ?? SelectedGalleryFilmstripFlagUntagged, " +
+            "config => config.GalleryFilmstripFlagUntagged),", rowMenu);
         string viewer = Source("Desktop/Views/Settings/SettingsEditor.Viewer.cs");
         Assert.Contains("GalleryFilmstripFlagFavorite = config.GalleryFilmstripFlagFavorite;", viewer);   // start, discard, reset, after a save
         Assert.Contains("GalleryFilmstripFlagRating = config.GalleryFilmstripFlagRating;", viewer);
@@ -380,8 +405,61 @@ public sealed class GalleryFilmstripFlagsTests : IDisposable
         Assert.Contains("candidate.GalleryFilmstripFlagFavorite = GalleryFilmstripFlagFavorite;", viewer);
         Assert.Contains("candidate.GalleryFilmstripFlagRating = GalleryFilmstripFlagRating;", viewer);
         Assert.Contains("candidate.GalleryFilmstripFlagUntagged = SelectedGalleryFilmstripFlagUntagged?.Value ?? _config.GalleryFilmstripFlagUntagged;", viewer);
-        Assert.Contains("nameof(SelectedGalleryFilmstripFlagUntagged)", Source("Desktop/Views/Settings/SettingsEditor.axaml.cs")); // a language refresh keeps the choice
+        Assert.Contains("public SettingsChoice? SelectedGalleryFilmstripFlagUntagged", viewer, StringComparison.Ordinal);
+        Assert.Contains("RefreshGalleryFilmstripFlagUntaggedChoices(SelectedGalleryFilmstripFlagUntagged?.Value ?? _config.GalleryFilmstripFlagUntagged);", viewer, StringComparison.Ordinal);
+        string editor = Source("Desktop/Views/Settings/SettingsEditor.axaml.cs");
+        Assert.Contains("bool rebindingChoice = _refreshingLanguageLabels &&", editor, StringComparison.Ordinal);
+        Assert.Contains("(typeof(T) == typeof(SettingsChoice) || typeof(T) == typeof(LanguageInfo));", editor, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void LanguageSwitchKeepsUntaggedChoiceAndCleanDraftState() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Config config = new() { GalleryFilmstripFlagUntagged = Config.GalleryFilmstripUntaggedAlways };
+        using SettingsEditor editor = new(config);
+        Dispatcher.UIThread.RunJobs();
+        FieldInfo draftRevisionField = typeof(SettingsEditor).GetField("_draftRevision", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        long initialRevision = (long)draftRevisionField.GetValue(editor)!;
+
+        string englishAlwaysLabel = Texts.T("settings.galleryFilmstripFlagUntagged.always");
+        string englishOffLabel = Texts.T("settings.galleryFilmstripFlagUntagged.off");
+        Assert.False(editor.HasUnsavedChanges);
+        Assert.Null(editor.BusyStatusMessage);
+        Assert.Equal(Config.GalleryFilmstripUntaggedAlways, editor.SelectedGalleryFilmstripFlagUntagged?.Value);
+        Assert.Equal(englishAlwaysLabel, editor.SelectedGalleryFilmstripFlagUntagged?.Label);
+
+        Texts.SetLanguage("de");
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.NotEqual(englishAlwaysLabel, Texts.T("settings.galleryFilmstripFlagUntagged.always"));
+        Assert.Equal(Config.GalleryFilmstripUntaggedAlways, editor.SelectedGalleryFilmstripFlagUntagged?.Value);
+        Assert.Equal(Texts.T("settings.galleryFilmstripFlagUntagged.always"), editor.SelectedGalleryFilmstripFlagUntagged?.Label);
+        Assert.Equal(initialRevision, (long)draftRevisionField.GetValue(editor)!);
+        Assert.False(editor.HasUnsavedChanges);
+        Assert.Null(editor.BusyStatusMessage);
+        Assert.Equal(0, Assert.Single(editor.GroupStates(), group => group.Id == "settings.group.reading-media").Changed);
+
+        // A genuine edit after the language switch marks the draft dirty and survives another language change.
+        editor.SelectedGalleryFilmstripFlagUntagged = editor.GalleryFilmstripFlagUntaggedChoices
+            .Single(item => item.Value == Config.GalleryFilmstripUntaggedOff);
+        Dispatcher.UIThread.RunJobs();
+        long editedRevision = (long)draftRevisionField.GetValue(editor)!;
+        Assert.True(editedRevision > initialRevision);
+        Assert.True(editor.HasUnsavedChanges);
+        Assert.Equal(Texts.T("settings.unsaved"), editor.BusyStatusMessage);
+        Assert.Equal(1, Assert.Single(editor.GroupStates(), group => group.Id == "settings.group.reading-media").Changed);
+
+        Texts.SetLanguage("en");
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(Config.GalleryFilmstripUntaggedOff, editor.SelectedGalleryFilmstripFlagUntagged?.Value);
+        Assert.Equal(englishOffLabel, editor.SelectedGalleryFilmstripFlagUntagged?.Label);
+        Assert.Equal(editedRevision, (long)draftRevisionField.GetValue(editor)!);
+        Assert.True(editor.HasUnsavedChanges);
+        Assert.Equal(Texts.T("settings.unsaved"), editor.BusyStatusMessage);
+        Assert.Equal(1, Assert.Single(editor.GroupStates(), group => group.Id == "settings.group.reading-media").Changed);
+    });
 
     [Fact]
     public void EveryTextOfTheThreeSettingsExistsInEnglishAndGermanAndTheChoicesDiffer()

@@ -1,44 +1,97 @@
-# Storage relocation status
+# Change the download folder or move managed media
 
-MeowChan currently has two separate storage actions. This page explains what works now and what the accepted future relocation design does **not** yet provide.
+In **Settings → Downloads**, choose an existing download folder. **Save only new
+downloads here** is the default: accepted transfers and their retries keep their
+recorded destination, and existing files do not move. **Manage download
+storage** also opens from the Downloads menu.
 
-## Changing the download location for future captures
+To transfer existing media, select active/watched threads or the whole managed
+inventory (with optional saved Booru originals). Check the preview: it shows
+the selection, source folders, file counts, required space, and excluded or
+protected sources. MeowChan copies managed files, verifies their length and
+SHA-256, then switches the selected references. Outstanding transfers can
+finish before their files follow. Unmanaged files and read-only folder sources
+are not removed. You can pause, resume, or stop the remaining transfer.
 
-You can change the download folder in **Settings → Downloads → Download path**.
+## What can be freed?
 
-The path preview is lexical: MeowChan expands the text to an absolute path, but does not access the folder or resolve links while you type. When you click **Check folder**, or save after changing the folder/free-space reserve, MeowChan checks that the selected folder already exists, is a directory, accepts a write, and currently has enough space for the configured reserve. The check creates one uniquely named `.meowchan-writecheck-*` file and deletes only that file. MeowChan does not create the folder. A successful check is only a momentary write/capacity observation, not reserved space or a guarantee for later downloads.
+- **Existing downloads, historical paths and shared copies:** **Copy and keep
+  old files** still switches the selected references to the new copies. It
+  does not free space at the source. MeowChan cannot infer exclusive use from
+  a manifest or from the absence of another reference in the current profile.
+  An older or offline profile can still point to those files.
+- **Exclusive copies created by a transfer:** Check **Reserve the new copies
+  for this profile only** when copying to the new folder. This creates a new,
+  privately assigned copy; it does not claim ownership of the source. On a
+  later move to a different folder, the preview can offer **Move and free
+  verified old files** for that copy. Or copy first and ask to free eligible
+  source files from the recorded transfer. In a mixed selection, only
+  qualifying sources can be freed.
+- **Backups and sharing:** Do not share privately assigned folders or make
+  manual profile-only clones that still use their media. MeowChan's profile
+  snapshot and upgrade-copy paths revoke the existing exclusive assignments
+  before copying references, so those copies stay protected even if the
+  snapshot moves or is offline. If you have shared a private folder, have an
+  unregistered profile-only clone, or are unsure, choose **Copy and keep old
+  files**, not release. MeowChan cannot discover raw filesystem clones made
+  outside the app.
 
-After saving:
+For example, the first transfer from A to B can make private copies in B but
+will not free unassigned files in A. A later transfer from B to C can free the
+eligible copies in B without touching A. Choose the exclusive-copy option
+again if the copies in C should also qualify on a future move.
 
-- A newly admitted independent thread or board uses the new folder.
-- Existing jobs, watches, retries, and threads discovered under an existing board keep their previously recorded destinations.
-- No existing file is copied, moved, renamed, or deleted.
-- Your profile, session, archive catalog, work state, favorites, and ratings stay in their existing locations.
+The status separates copied, switched, released and protected bytes. An
+interrupted release is counted when the stage is fully released; use **Resume
+transfer** to retry a still-eligible stage. These are logical file sizes,
+not a measurement of free space on the volume. Shared files, pending work,
+changed/unavailable disks, failed checksums and unresolved references can
+prevent release.
 
-Keep the old storage available while existing watches or the local archive still use it. If you want a clean split, choose an existing folder outside your current MeowChan media root. The Settings check does not prove that two spellings are different disks or safely related locations.
+## Recovering after an interruption or upgrade
 
-## Moving an existing library
+If an older storage transfer was interrupted while switching references, its
+journal might not have a durable profile volume ID. On Linux, a remount can
+change the device number; reconnecting the drive at the same path is not enough
+if the journal can no longer verify the original directory. Keep the journal
+and both sets of media files. Retry startup on the original mount only if its
+recorded identity is still available. Otherwise, recover from a verified
+pre-transfer backup in a separate location, or seek assistance before editing
+the journal or deleting any files.
 
-There is not yet a supported user command for moving an existing media library to another disk or folder.
+Even if you never moved your download folder, a pending download from an older
+profile may restart from the beginning after an upgrade. If the saved resume
+receipt cannot prove that the profile owns the `.part` file, MeowChan will not
+reuse or delete it. Restarting can use extra bandwidth and disk space. Do not
+remove leftover partial files unless you have independently confirmed their
+ownership and that no profile is still using them.
 
-The accepted product direction is a media-root-first relocation: copy the selected media root, verify the copy, stop/drain the relevant writers, switch revision-bound references, and resume. The old copy remains as a recovery copy and is not deleted. This is not a full profile restore, selected-thread migration, or automatic cleanup.
+If an old download journal needs confirmation for more than eight historical
+destination folders, use **Retry missing media** again to reach the next group
+of folders, even if earlier folders are unavailable or you decline them.
 
-That complete flow requires MeowChan to inventory historical media roots, manifests, archive/work/session references, shared files, physical aliases/mounts, capacity, and all writers, then journal the switch and recover from crashes. Until the supported flow ships, changing **Download path** only changes where new independent captures go.
+## Ownership and restart contract
 
-Do not turn a manual copy into an unsupported migration:
+Relocation keeps its existing journal and switch replay. The private option
+adds a receipt only in an output directory created by this transfer; it
+binds the profile's physical identity and current random epoch to the
+physical directory, its published path, and the exact verified file
+inventory. It cannot grant deletion rights to an existing path, a modified
+inventory, a different profile, or a relocated/copied directory. Fresh
+ordinary downloads are not automatically assigned. The receipt and
+profile epoch are not substitutes for the folder-sharing agreement above.
 
-- Do not edit SQLite databases, JSON stores, manifests, or lock files to rewrite paths.
-- Do not copy the media directory and assume that changing Download path reconnects it.
-- Do not replace the old path with a link/junction and expect relocation safety.
-- Do not delete the old copy after copying files.
-- Do not run MeowChan against a copied profile/database while the original profile is still in use.
+The metadata-only snapshot writers rotate the epoch under the same profile
+lock before capture and omit ownership metadata. Revocation is deliberately
+conservative: removing a backup, or failing to finish one, does not re-enable
+the old epoch. Subsequent transfers can create newly assigned private copies.
+The additional fields are optional in the journal and old release markers
+alone never authorize deletion.
 
-A normal backup of your profile and media files is still useful, but it is a backup, not a relocation switch. For now, keep using the old root when you need the existing library and use the download-path setting only for genuinely new independent captures.
-
-## Internal engineering preflight
-
-Current development includes an internal, passive `StorageRelocationPreflight` component. It is not a Settings control or a user-facing move command.
-
-The preflight only reads metadata for the proposed source/destination root and their ancestors. It can report invalid or overly long paths, the same root, one root nested inside the other, missing roots/parents, a file where a directory is required, or a symbolic-link/junction/reparse-point component. It does not read media contents, create directories, write probe files, copy data, change references, stop writers, or acquire ownership.
-
-Every preflight result remains blocked: it has no all-writer proof and no permission to copy, verify, switch, or recover. Even its best path observation means only “no lexical or link hazard was observed.” It does not establish physical disk/mount identity, capacity, a complete reference inventory, or a safe time to switch. It is groundwork for the future relocation feature, not a status indicator that a manual move is safe.
+Release rechecks target identity and contents, reserves the source against
+transfers, checks remaining references and the current ownership receipt
+under the profile write lock, and verifies the source files. A separate
+journal checkpoint precedes the first removal. Replay rechecks those same
+conditions; it can accept an already removed file only after an authorized
+release checkpoint. Only named, verified inventory members are removed.
+The directory, receipt and unrelated files are not recursively removed.

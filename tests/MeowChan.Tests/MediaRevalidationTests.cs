@@ -17,7 +17,7 @@ namespace MeowChan.Tests;
 /// </summary>
 public sealed class MediaRevalidationTests
 {
-    private static readonly byte[] InitialPayload = [1, 2, 3, 5, 8, 13, 21, 34];
+    private static readonly byte[] InitialPayload = ChanImageFixture.Jpeg;
 
     [Theory]
     [InlineData(false)]
@@ -42,10 +42,11 @@ public sealed class MediaRevalidationTests
     public async Task SameSizeTamperingIsRepairedAndTheChangedFileIsPreserved(bool eightKun)
     {
         await using RevalidationScenario scenario = await RevalidationScenario.StartAsync(eightKun);
-        byte[] changed = InitialPayload.Reverse().ToArray();
+        byte[] changed = ChanImageFixture.AlternateJpeg();
+        Assert.Equal(InitialPayload.Length, changed.Length);
         await File.WriteAllBytesAsync(scenario.CanonicalPath, changed);
 
-        await scenario.NextCheckAsync();
+        await scenario.NextCheckAsync(expectedMediaRequests: 2);
 
         Assert.Equal(2, scenario.Handler.MediaRequests);
         MediaCommitResult restored = await scenario.AssertVerifiedCompletionAsync(InitialPayload);
@@ -64,7 +65,7 @@ public sealed class MediaRevalidationTests
         await using RevalidationScenario scenario = await RevalidationScenario.StartAsync(eightKun);
         byte[] replacement = changeSize
             ? InitialPayload.Concat(new byte[] { 55, 89 }).ToArray()
-            : InitialPayload.Reverse().ToArray();
+            : ChanImageFixture.AlternateJpeg();
         scenario.Handler.SetPayload(replacement);
 
         await scenario.NextCheckAsync();
@@ -82,7 +83,7 @@ public sealed class MediaRevalidationTests
     public async Task FailedRepairClearsThePreviousCompletionAndExplicitRetryCanRecover(bool eightKun)
     {
         await using RevalidationScenario scenario = await RevalidationScenario.StartAsync(eightKun);
-        byte[] changed = InitialPayload.Reverse().ToArray();
+        byte[] changed = ChanImageFixture.AlternateJpeg();
         await File.WriteAllBytesAsync(scenario.CanonicalPath, changed);
         scenario.Handler.FailMedia = true;
 
@@ -201,12 +202,16 @@ public sealed class MediaRevalidationTests
             await _queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
         }
 
-        public async Task NextCheckAsync()
+        public async Task NextCheckAsync(int? expectedMediaRequests = null)
         {
             int expectedWaits = _clock.Waits + 1;
             _clock.Advance();
             await TestWait.UntilAsync(() => _clock.Waits == expectedWaits,
                 "The next real provider check did not complete.");
+            // Same-size changes are queued for background verification after the provider check.
+            if (expectedMediaRequests is int requests)
+                await TestWait.UntilAsync(() => Handler.MediaRequests >= requests,
+                    "The scheduled media verification did not start its repair download.");
             await _queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
         }
 
@@ -232,8 +237,12 @@ public sealed class MediaRevalidationTests
             }
             finally
             {
-                _client.Dispose();
-                _directory.Dispose();
+                try { await _queue.DisposeAsync().AsTask().WaitAsync(TestWait.Timeout); }
+                finally
+                {
+                    _client.Dispose();
+                    _directory.Dispose();
+                }
             }
         }
     }

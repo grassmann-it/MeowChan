@@ -121,9 +121,7 @@ public sealed class LocalSearchPackTranslationContractTests : IDisposable
 
     private static Dictionary<string, string> ReadLocalSearchPack(string code)
     {
-        string resource = "MeowChan.Desktop.Localization.Packs." + code + ".json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException("Required embedded pack missing: " + resource);
+        using Stream stream = Texts.OpenBundledPack(code);
         using JsonDocument document = JsonDocument.Parse(stream);
         Assert.Equal(code, document.RootElement.GetProperty("code").GetString());
         Assert.EndsWith(" (Untested)", document.RootElement.GetProperty("nativeName").GetString()!);

@@ -156,14 +156,24 @@ public sealed class NavigationMediaShortcutTests : IDisposable
                     string tip = Assert.IsType<string>(ToolTip.GetTip(footer));
                     string[] lines = tip.Split('\n');
                     Assert.Equal(2, lines.Length);
-                    Assert.Equal(CommandCatalog.Label(page) + " · " + ShortcutService.Current.Display(page), lines[0]);
+                    string? shortcut = CommandCatalog.ShortcutTooltipDisplay(page);
+                    Assert.Equal(shortcut is null ? CommandCatalog.Label(page) : CommandCatalog.Label(page) + " · " + shortcut, lines[0]);
                     string key = "command." + page + ".tip";
-                    Assert.Equal(Texts.T(key), lines[1]);
-                    Assert.NotEqual(key, lines[1]);
-                    Assert.InRange(lines[1].Length, 1, 60);
-                    Assert.True(descriptions.Add(lines[1]), "Duplicate footer description in " + language + ": " + lines[1]);
+                    string description = Texts.T(key);
+                    string? detailsKey = page switch
+                    {
+                        "navigation.archive" => "archive.description",
+                        "navigation.media" => "nav.media.hint",
+                        "navigation.sources" => "nav.sources.hint",
+                        "navigation.status" => "nav.status.hint",
+                        _ => null
+                    };
+                    Assert.Equal(detailsKey is null ? description : description + " · " + Texts.T(detailsKey), lines[1]);
+                    Assert.NotEqual(key, description);
+                    Assert.InRange(description.Length, 1, 60);
+                    Assert.True(descriptions.Add(description), "Duplicate footer description in " + language + ": " + description);
                     Assert.DoesNotContain(Texts.T("command.scope.navigation.generic"), tip, StringComparison.Ordinal);
-                    if (language != "en") Assert.NotEqual(BuiltInCatalog.English[key], lines[1]);
+                    if (language != "en") Assert.NotEqual(BuiltInCatalog.English[key], description);
                 }
             }
         });

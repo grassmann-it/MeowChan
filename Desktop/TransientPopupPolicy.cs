@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Avalonia;
@@ -20,15 +21,42 @@ internal static class TransientPopupPolicy
     private static readonly ConditionalWeakTable<Control, TransientHover> Tips = new();
     private static readonly ConditionalWeakTable<ListBoxItem, TransientHover> Tiles = new();
     private static readonly ConditionalWeakTable<Popup, PopupLease> Popups = new();
+    private static readonly HashSet<Control> ReflowingAnchors = new();
+
+    internal static void PreserveDuringLayout(Control anchor)
+    {
+        if (ReflowingAnchors.Add(anchor))
+            Dispatcher.UIThread.Post(() => ReflowingAnchors.Remove(anchor), DispatcherPriority.Background);
+    }
 
     internal static void Install()
     {
         if (_installed) return;
         _installed = true;
+        ToolTip.ToolTipOpeningEvent.AddClassHandler<Control>((anchor, _) =>
+        {
+            // A native popup's overlay is limited to that popup's client area.
+            anchor.SetCurrentValue(ToolTip.ShouldUseOverlayLayerProperty, TopLevel.GetTopLevel(anchor) is not PopupRoot);
+        });
+        Popup.ChildProperty.Changed.AddClassHandler<Popup>((popup, change) =>
+        {
+            // Set this before Avalonia creates and shows the popup host.
+            if (change.GetNewValue<Control?>() is ToolTip) popup.IsHitTestVisible = false;
+        });
         ToolTip.IsOpenProperty.Changed.AddClassHandler<Control>((anchor, change) =>
         {
             if (Tips.TryGetValue(anchor, out var previous)) { Tips.Remove(anchor); previous.Dispose(); }
             if (!change.GetNewValue<bool>() || !ToolTip.GetIsOpen(anchor)) return;
+            // Some buttons also use popup-open for an active filter with its flyout closed.
+            if (anchor.Classes.Contains("popup-open") && TopLevel.GetTopLevel(anchor)?.OpenedPopups.Any(popup =>
+                    popup.IsOpen && popup.Child is not ToolTip && ReferenceEquals(popup.PlacementTarget, anchor)) == true)
+            {
+                ToolTip.SetIsOpen(anchor, false);
+                return;
+            }
+            // These anchors can use Avalonia's tooltip service, but cannot take a TransientHover lease.
+            if (!anchor.IsEffectivelyEnabled || TopLevel.GetTopLevel(anchor) is PopupRoot
+                || anchor.FindAncestorOfType<OverlayPopupHost>() != null) return;
             var lease = new TransientHover(anchor, over => { if (!over) ToolTip.SetIsOpen(anchor, false); });
             Tips.Add(anchor, lease);
             lease.Reconcile(moved: true);
@@ -43,7 +71,6 @@ internal static class TransientPopupPolicy
         {
             if (Popups.TryGetValue(popup, out var previous)) { Popups.Remove(popup); previous.Dispose(); }
             if (!change.GetNewValue<bool>()) return;
-            if ((popup.ShouldUseOverlayLayer || popup.IsUsingOverlayLayer) && popup.Child is ToolTip) popup.IsHitTestVisible = false;
             if (popup.PlacementTarget is Control anchor) Popups.Add(popup, new PopupLease(popup, anchor));
         });
     }
@@ -118,6 +145,7 @@ internal static class TransientPopupPolicy
     {
         private readonly Popup _popup;
         private readonly Control _anchor;
+        private readonly Visual[] _visibilityPath;
         private readonly Window? _window;
         internal PopupLease(Popup popup, Control anchor)
         {
@@ -125,7 +153,10 @@ internal static class TransientPopupPolicy
             _window = TopLevel.GetTopLevel(anchor) as Window;
             anchor.DetachedFromVisualTree += Detached;
             anchor.DataContextChanged += Retired;
-            anchor.PropertyChanged += AnchorChanged;
+            // A page switch hides an ancestor; the anchor's own IsVisible never changes.
+            // Close the popup before its light-dismiss layer can intercept the new page.
+            _visibilityPath = anchor.GetSelfAndVisualAncestors().ToArray();
+            foreach (Visual visual in _visibilityPath) visual.PropertyChanged += VisibilityChanged;
             if (_window == null) return;
             _window.Deactivated += Retired;
             _window.PropertyChanged += WindowChanged;
@@ -135,15 +166,16 @@ internal static class TransientPopupPolicy
         private void Detached(object? s, VisualTreeAttachmentEventArgs e) => _popup.Close();
         private void Scrolled(object? s, ScrollChangedEventArgs e)
         {
+            if (ReflowingAnchors.Contains(_anchor)) return;
             // Reflow can adjust the offset along the resized axis in the same layout pass.
             bool scrolledHorizontally = e.OffsetDelta.X != 0 && e.ExtentDelta.X == 0 && e.ViewportDelta.X == 0;
             bool scrolledVertically = e.OffsetDelta.Y != 0 && e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0;
             if ((scrolledHorizontally || scrolledVertically) && e.Source is Visual source
                 && (ReferenceEquals(source, _anchor) || source.IsVisualAncestorOf(_anchor))) _popup.Close();
         }
-        private void AnchorChanged(object? s, AvaloniaPropertyChangedEventArgs e)
+        private void VisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property == Visual.IsVisibleProperty && !_anchor.IsEffectivelyVisible) _popup.Close();
+            if (e.Property == Visual.IsVisibleProperty && sender is Visual { IsVisible: false }) _popup.Close();
         }
         private void WindowChanged(object? s, AvaloniaPropertyChangedEventArgs e)
         {
@@ -153,7 +185,7 @@ internal static class TransientPopupPolicy
         {
             _anchor.DetachedFromVisualTree -= Detached;
             _anchor.DataContextChanged -= Retired;
-            _anchor.PropertyChanged -= AnchorChanged;
+            foreach (Visual visual in _visibilityPath) visual.PropertyChanged -= VisibilityChanged;
             if (_window == null) return;
             _window.Deactivated -= Retired;
             _window.PropertyChanged -= WindowChanged;

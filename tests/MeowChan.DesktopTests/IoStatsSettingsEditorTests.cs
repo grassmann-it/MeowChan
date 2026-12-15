@@ -7,7 +7,7 @@ using MeowChan.Interfaces;
 namespace MeowChan.DesktopTests;
 
 /// <summary>
-/// The nine statistics settings in the settings editor (block "Statistics" on the Behavior page): every row is in the markup
+/// The ten statistics settings in the settings editor (block "Statistics" on the Behavior page): every row is in the markup
 /// with its label, hint and range, the texts exist in the five built-in languages and state the range, the dependent rows
 /// are bound to their switch, and a saved change reaches the running hub. The window itself is covered by the smoke scenario
 /// "settings-statistics".
@@ -35,6 +35,7 @@ public sealed class IoStatsSettingsEditorTests : IDisposable
         (nameof(Config.StatsRetentionDays), "retentionDays", nameof(Config.StatsPersist)),
         (nameof(Config.StatsPersistIntervalMinutes), "persistInterval", nameof(Config.StatsPersist)),
         (nameof(Config.StatsMaxSources), "maxSources", null),
+        (nameof(Config.StatsErrorHistoryEntries), "errorHistory", null),
     };
 
     private static readonly (string Property, string Key)[] Switches =
@@ -159,7 +160,7 @@ public sealed class IoStatsSettingsEditorTests : IDisposable
             foreach (string language in Languages)
             {
                 Texts.SetLanguage(language);
-                foreach (string key in new[] { "title", "intro", "unitMs", "unitDays", "unitReadings", "unitSources" })
+                foreach (string key in new[] { "title", "intro", "unitMs", "unitDays", "unitReadings", "unitSources", "unitErrors" })
                     Assert.NotEqual("stats.settings." + key, Texts.T("stats.settings." + key));
                 foreach ((string property, string key, _) in Numbers)
                 {

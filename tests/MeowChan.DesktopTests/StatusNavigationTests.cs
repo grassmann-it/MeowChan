@@ -1,9 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Xml.Linq;
+using Avalonia.Controls;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Updates;
 
 namespace MeowChan.DesktopTests;
 
@@ -21,6 +24,39 @@ public sealed class StatusNavigationTests : IDisposable
 
     public StatusNavigationTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
+
+    [Fact]
+    public void FirstStatusVisitAndReturnUseTheKeyboardRoutes() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "downloads"),
+            StatusPageSegment = Config.StatusPageSegmentDiagnostics,
+            AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using MainWindow window = new(session);
+        window.Show();
+        await window.StartupTimingRestoreTask;
+        window.UpdateLayout();
+        Assert.True(window.FindControl<Button>("DownloadsNavigationButton")!.Focus());
+
+        WorkspacePopupToggleTests.PressCommand(window, "navigation.status");
+        Assert.True(window.DiagnosticsSegmentShown);
+        DiagnosticsPage diagnostics = Assert.IsType<DiagnosticsPage>(window.DiagnosticsPageHost.Content);
+        Assert.True(diagnostics.IsEffectivelyVisible);
+
+        WorkspacePopupToggleTests.PressCommand(window, "navigation.downloads");
+        Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+        Assert.False(diagnostics.IsEffectivelyVisible);
+
+        WorkspacePopupToggleTests.PressCommand(window, "navigation.status");
+        Assert.Same(diagnostics, window.DiagnosticsPageHost.Content);
+        Assert.True(diagnostics.IsEffectivelyVisible);
+    });
 
     [Fact]
     public void StatusIsTheLastMainPageAndTheEarlierPagesFollowTheFooterGroups()
@@ -185,9 +221,9 @@ public sealed class StatusNavigationTests : IDisposable
         string? Name(XElement e) => (string?)e.Attribute(X + "Name");
         XElement bar = Assert.Single(markup.Descendants(), e => Name(e) == "StatusSegments");
         Assert.Equal("TabControl", bar.Name.LocalName);
-        Assert.Equal(["StatisticsSegmentTab", "DiagnosticsSegmentTab"], bar.Elements().Where(e => e.Name.LocalName == "TabItem").Select(Name).ToArray());
-        Assert.Equal(new[] { 0, 1 }, new[] { StatusSegment.Statistics, StatusSegment.Diagnostics }.Select(segment => (int)segment));
-        foreach (string host in new[] { "StatisticsPageHost", "DiagnosticsPageHost" })
+        Assert.Equal(["StatisticsSegmentTab", "DiagnosticsSegmentTab", "PerformanceSegmentTab"], bar.Elements().Where(e => e.Name.LocalName == "TabItem").Select(Name).ToArray());
+        Assert.Equal(new[] { 0, 1, 2 }, new[] { StatusSegment.Statistics, StatusSegment.Diagnostics, StatusSegment.Performance }.Select(segment => (int)segment));
+        foreach (string host in new[] { "StatisticsPageHost", "DiagnosticsPageHost", "PerformancePageHost" })
         {
             XElement element = Assert.Single(markup.Descendants(), e => Name(e) == host);
             Assert.Equal("ContentControl", element.Name.LocalName);
@@ -196,7 +232,10 @@ public sealed class StatusNavigationTests : IDisposable
         }
         XElement diagnosticsHost = Assert.Single(markup.Descendants(), e => Name(e) == "DiagnosticsPageHost");
         Assert.Equal("True", (string?)diagnosticsHost.Attribute("ClipToBounds"));
-        Assert.Contains(markup.Descendants(), e => Name(e) == "StatusStrip");
+        XElement performanceHost = Assert.Single(markup.Descendants(), e => Name(e) == "PerformancePageHost");
+        Assert.Equal("True", (string?)performanceHost.Attribute("ClipToBounds"));
+        Assert.Contains(markup.Descendants(), e => Name(e) == "StatusMoreButton");
+        Assert.DoesNotContain(markup.Descendants(), e => Name(e) == "StatusStrip");
     }
 
     [Fact]
@@ -274,6 +313,10 @@ public sealed class StatusNavigationTests : IDisposable
         Assert.Contains("StatusPageSegment", json);
         Config read = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
         Assert.Equal(Config.StatusPageSegmentDiagnostics, read.StatusPageSegment);
+        config.StatusPageSegment = Config.StatusPageSegmentPerformance;
+        Assert.Equal(Config.StatusPageSegmentPerformance, config.Clone().StatusPageSegment);
+        Config readPerf = JsonSerializer.Deserialize(JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config), ConfigJsonContext.Default.Config)!;
+        Assert.Equal(Config.StatusPageSegmentPerformance, readPerf.StatusPageSegment);
     }
 
     private static string Source(string path, [CallerFilePath] string sourcePath = "") =>

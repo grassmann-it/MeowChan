@@ -7,6 +7,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Persistence;
 using MeowChan.Desktop.Localization;
 
@@ -15,6 +17,7 @@ namespace MeowChan;
 public partial class ArchivePage
 {
     private ResourceId[]? _exportMembers;
+    private string? _exportThreadTitle;
     private Action? _exportClosed;
     internal CollectionExportHistoryStore? CollectionExportHistory { get; set; }
     internal ArchiveCollectionHtmlExportResult? LastCollectionExport { get; private set; }
@@ -26,7 +29,7 @@ public partial class ArchivePage
     private bool HasSelectedExportInspection => IsCollectionExport ? SelectedCollectionExport?.Inspection != null : SelectedExport?.Inspection != null;
     private sealed record PreviousCollectionExport(string Destination, DateTimeOffset Date, ArchiveCollectionExportInspection? Inspection)
     {
-        public override string ToString() => Date.ToLocalTime().ToString("g", Texts.Culture) + " · " + Destination +
+        public override string ToString() => TimestampText.Detail(Date) + " · " + Destination +
             (Inspection == null ? " · " + Texts.T("export.missing") : string.Empty);
     }
 
@@ -51,8 +54,13 @@ public partial class ArchivePage
     {
         TextBlock compact = Control<TextBlock>("ArchiveExportScopeCompact");
         compact.IsVisible = !_exportAllResults || _exportThread == null || (_exportMembers?.Length ?? 1) == 1;
+        string SingleThreadLabel(ResourceId id)
+        {
+            string identity = ExportMemberLabel(id);
+            return _exportThreadTitle is { Length: > 0 } title ? identity + " · " + title : identity;
+        }
         compact.Text = _exportThread == null ? (_exportResolving ? Texts.T("export.resultsResolving") : string.Empty)
-            : IsCollectionExport ? Texts.Count("export.collectionSelection", _exportMembers!.Length) : ExportMemberLabel(_exportThread);
+            : IsCollectionExport ? Texts.Count("export.collectionSelection", _exportMembers!.Length) : SingleThreadLabel(_exportThread);
         Control<Expander>("ArchiveExportScopeDetails").IsVisible = (_exportMembers?.Length ?? 1) > 1;
         TextBlock fixedScope = Control<TextBlock>("ArchiveExportFixedScope");
         fixedScope.IsVisible = _exportAllResults && _exportThread != null;
@@ -66,12 +74,12 @@ public partial class ArchivePage
         {
             ResourceId[] members = _exportMembers ?? new[] { _exportThread };
             Control<TextBlock>("ArchiveExportSummary").Text = Texts.Count("export.resultsFrozen", members.Length) + "\n" +
-                string.Join("\n", members.Select(ExportMemberLabel));
+                (members.Length == 1 ? SingleThreadLabel(members[0]) : string.Join("\n", members.Select(ExportMemberLabel)));
             return;
         }
         Control<TextBlock>("ArchiveExportSummary").Text = IsCollectionExport
             ? Texts.Count("export.collectionSelection", _exportMembers!.Length) + "\n" + string.Join("\n", _exportMembers.Select(ExportMemberLabel))
-            : ExportMemberLabel(_exportThread);
+            : SingleThreadLabel(_exportThread);
     }
     private static string ExportMemberLabel(ResourceId id) => id.Source + " /" + id.Board + "/ " + id.Thread;
     private string FreshSelectedExportDestination(string parent, ResourceId id) => IsCollectionExport
@@ -129,15 +137,14 @@ public partial class ArchivePage
         _exportRunning = true; LastCollectionExport = null; LastExport = null;
         using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _exportCancellation = cancellation; ExportError(string.Empty); UpdateExportActions(); UpdateActions(); ExportStatus(ArchiveExportStatusText.Localized("archive.exportWorking"));
-        bool Current() => ExportRequestIsCurrent(request) && ReferenceEquals(_exportCancellation, cancellation)
-            && !cancellation.IsCancellationRequested;
+        bool Current() => ExportRequestIsCurrent(request) && ReferenceEquals(_exportCancellation, cancellation);
         try
         {
             await using ArchiveReader reader = await Task.Run(() => _openReader!(cancellation.Token));
-            if (!Current()) return;
+            if (!Current() || cancellation.IsCancellationRequested) return;
             Progress<ArchiveCollectionHtmlExportProgress> progress = new(value =>
             {
-                if (Current())
+                if (Current() && !cancellation.IsCancellationRequested && !_exportFinalizing)
                     ExportStatus(ArchiveExportStatusText.Localized("export.collectionProgress", value.ThreadsCompleted, value.ThreadCount, value.PostsWritten, value.FilesCopied));
             });
             ArchiveCollectionHtmlExportResult result = await Task.Run(() => updating
@@ -146,8 +153,9 @@ public partial class ArchivePage
                 : ArchiveCollectionHtmlExporter.ExportAsync(reader, members, destination, options, progress, cancellation.Token));
             if (!Current()) return;
             LastCollectionExport = result;
+            _exportFinalizing = true;
             ExportStatus(ArchiveExportStatusText.CollectionResult(result));
-            MarkExportSucceeded();
+            UpdateExportActions();
             if (CollectionExportHistory != null)
             {
                 try
@@ -155,9 +163,18 @@ public partial class ArchivePage
                     ArchiveCollectionExportOperationResult recorded = await Task.Run(() => CollectionExportHistory.RecordPublishedAsync(result));
                     if (!Current()) return;
                     if (!recorded.HistoryRecorded) ExportError(HistoryError(recorded.HistoryError, writing: true));
-                    else await ReloadCollectionExportHistoryAsync(request, cancellation);
+                    else await ReloadCollectionExportHistoryAsync(request);
                 }
                 catch (Exception exception) { if (Current()) ExportError(HistoryError(exception.Message, writing: true)); }
+            }
+            if (Current())
+            {
+                MarkExportSucceeded();
+                BackgroundNotification?.Invoke(new SystemNotificationRequest(
+                    SystemNotificationKind.Export,
+                    Texts.T("systemNotify.export.title"),
+                    Texts.T("systemNotify.export.collectionBody", result.ThreadCount, result.FileCount),
+                    Tag: "export:collection"));
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -185,7 +202,7 @@ public partial class ArchivePage
         {
             if (ReferenceEquals(_exportCancellation, cancellation))
             {
-                _exportCancellation = null; _exportRunning = false;
+                _exportCancellation = null; _exportRunning = false; _exportFinalizing = false;
                 if (!_ended) { UpdateExportActions(); UpdateActions(); }
             }
         }
@@ -200,22 +217,11 @@ public partial class ArchivePage
         PreviousCollectionExport previous = SelectedCollectionExport;
         ArchiveCollectionExportInspection expected = previous.Inspection!;
         ResourceId[] members = _exportMembers;
-        int request = _exportRequest;
-        _exportPicking = true; UpdateExportActions();
-        try
+        await InspectAndOpenExportAsync(async token =>
         {
-            ArchiveCollectionExportInspection current = await Task.Run(() => ArchiveCollectionHtmlExporter.InspectAsync(previous.Destination, members, _lifetime.Token));
-            if (!ExportRequestIsCurrent(request)) return;
-            if (current.Metadata.ExportId != expected.Metadata.ExportId || current.Metadata.Generation != expected.Metadata.Generation ||
-                current.ObservedFingerprint != expected.ObservedFingerprint)
-            {
-                ExportError(ArchiveExportStatusText.Localized("export.openFailed",
-                    ArchiveExportStatusText.Localized("export.changed")));
-                return;
-            }
-            await TryOpenExportFolderAsync(current.Directory);
-        }
-        catch (Exception exception) { if (ExportRequestIsCurrent(request)) ExportError(ArchiveExportStatusText.Localized("export.openFailed", exception.Message)); }
-        finally { if (request == _exportRequest) { _exportPicking = false; if (!_ended) UpdateExportActions(); } }
+            ArchiveCollectionExportInspection current = await ArchiveCollectionHtmlExporter.InspectAsync(previous.Destination, members, token);
+            return current.Metadata.ExportId == expected.Metadata.ExportId && current.Metadata.Generation == expected.Metadata.Generation &&
+                current.ObservedFingerprint == expected.ObservedFingerprint ? current.Directory : null;
+        });
     }
 }

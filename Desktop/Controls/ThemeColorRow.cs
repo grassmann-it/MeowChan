@@ -23,8 +23,14 @@ internal sealed class ThemeColorRow : Border
     private readonly ThemeUserColor _role;
     private readonly Button _swatch;
     private readonly Border _swatchFill = new();
-    private readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock _state = new();
+    private readonly TextBlock _name = new()
+    {
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        TextWrapping = TextWrapping.NoWrap,
+        MaxLines = 1,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly TextBlock _state = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _contrast = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _extra = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly TextBlock _hexError = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -45,41 +51,50 @@ internal sealed class ThemeColorRow : Border
     {
         _role = role ?? throw new ArgumentNullException(nameof(role));
         Name = "ThemeColorRow_" + role.Id;
-        Padding = new Thickness(0, 8);
+        Padding = new Thickness(0, WorkspaceMetrics.Space8);
         BorderThickness = new Thickness(0, 0, 0, 1);
-        this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Border");
-        _swatch = new Button { Name = "ThemeColorSwatch_" + role.Id, Padding = new Thickness(0), Width = ThemeColorsMetrics.Swatch, Height = ThemeColorsMetrics.Swatch,
+        this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Divider");
+        var chevron = WorkspaceIcons.CreateChevron(compact: true);
+        Grid.SetColumn(chevron, 1);
+        var swatchContent = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _swatchFill, chevron } };
+        _swatch = new Button { Name = "ThemeColorSwatch_" + role.Id, Padding = new Thickness(0, 0, WorkspaceMetrics.Space4, 0),
+            Width = ThemeColorsMetrics.Swatch + WorkspaceMetrics.ChevronCompact + WorkspaceMetrics.Space4, Height = ThemeColorsMetrics.Swatch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Top, Content = _swatchFill };
-        _swatchFill.Margin = new Thickness(4);
+            VerticalAlignment = VerticalAlignment.Center, Content = swatchContent };
+        _swatchFill.Margin = new Thickness(WorkspaceMetrics.Space4);
         _swatchFill.BorderThickness = new Thickness(1);
-        _swatchFill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Badge");
+        _swatchFill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
         _swatchFill[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
-        _hex = new TextBox { Name = "ThemeColorHex_" + role.Id, Width = ThemeColorsMetrics.HexField, MaxLength = 7, VerticalAlignment = VerticalAlignment.Top };
-        _reset = new Button { Name = "ThemeColorReset_" + role.Id, VerticalAlignment = VerticalAlignment.Top };
+        _hex = new TextBox { Name = "ThemeColorHex_" + role.Id, Width = ThemeColorsMetrics.HexField, MaxLength = 7, VerticalAlignment = VerticalAlignment.Center };
+        _reset = new Button { Name = "ThemeColorReset_" + role.Id, VerticalAlignment = VerticalAlignment.Center };
         _name.Classes.Add("workspace-field-label");
+        _hex.Classes.Add("mono");
         _state.Classes.Add("muted");
+        _contrast.Classes.Add("tnum");
         _extra.Classes.Add("muted");
         _hexError.Classes.Add("workspace-error");
         AutomationProperties.SetLiveSetting(_hexError, AutomationLiveSetting.Assertive);
         AutomationProperties.SetLiveSetting(_contrast, AutomationLiveSetting.Polite);
 
-        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 8 };
-        StackPanel texts = new() { Spacing = 2, VerticalAlignment = VerticalAlignment.Top,
-            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _name, _state } }, _contrast, _extra, _hexError } };
+        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        StackPanel texts = new() { Spacing = WorkspaceMetrics.Space2, VerticalAlignment = VerticalAlignment.Center,
+            Children = { _name, _contrast, _extra, _hexError } };
         layout.Children.Add(_swatch);
         Grid.SetColumn(texts, 1); layout.Children.Add(texts);
-        Grid.SetColumn(_hex, 2); layout.Children.Add(_hex);
-        Grid.SetColumn(_reset, 3); layout.Children.Add(_reset);
+        Grid.SetColumn(_state, 2); layout.Children.Add(_state);
+        Grid.SetColumn(_hex, 3); layout.Children.Add(_hex);
+        Grid.SetColumn(_reset, 4); layout.Children.Add(_reset);
         Child = layout;
 
         _picker.ColorChanged += (_, _) => ColorChosen?.Invoke(this, _picker.Color);
+        _picker.ResetRequested += (_, _) => ResetRequested?.Invoke(this);
         _picker.DoneRequested += (_, _) => _flyout.Hide();
-        _flyout.Content = new Border { Padding = new Thickness(4), Child = _picker };
-        _flyout.Opened += (_, _) => _picker.HueSlider.Focus();
+        _flyout.FlyoutPresenterClasses.Add("theme-color-picker");
+        _flyout.Content = _picker;
+        _flyout.Opened += (_, _) => _picker.FocusInitialControl();
         _flyout.Closed += (_, _) => { if (_swatch.IsEffectivelyVisible) _swatch.Focus(); };
         _swatch.Flyout = _flyout;
-        _flyout.Opening += (_, _) => { if (_view != null) _picker.Color = _view.Color; };
+        _flyout.Opening += (_, _) => { if (_view != null) SyncPicker(_view); };
         _hex.TextChanged += (_, _) => OnHexTyped();
         _hex.LostFocus += (_, _) => RestoreHex();
         _hex.KeyDown += OnHexKeyDown;
@@ -93,6 +108,7 @@ internal sealed class ThemeColorRow : Border
     internal Button ResetButton => _reset;
     internal Flyout PickerFlyout => _flyout;
     internal ThemeColorPicker Picker => _picker;
+    internal TextBlock NameText => _name;
     internal TextBlock ContrastText => _contrast;
     internal TextBlock StateText => _state;
     internal TextBlock HexError => _hexError;
@@ -111,6 +127,7 @@ internal sealed class ThemeColorRow : Border
         _view = view;
         string name = ThemeColorsText.RoleName(_role.Id);
         _name.Text = name;
+        ToolTip.SetTip(_name, name);
         _state.Text = ThemeColorsText.State(view);
         _swatchFill.Background = new SolidColorBrush(view.Color);
         // Typing keeps its own text while the field has the focus and holds the colour that is shown.
@@ -120,7 +137,7 @@ internal sealed class ThemeColorRow : Border
             try { _hex.Text = view.Hex; }
             finally { _syncing = false; }
         }
-        if (_picker.Color != view.Color && !_flyout.IsOpen) _picker.Color = view.Color;
+        SyncPicker(view);
         _contrast.Text = ThemeColorsText.Contrast(view);
         // Weak pairs read as an error line; a good one stays muted. The text says it either way.
         SetClass(_contrast, "workspace-error", !view.PairPasses);
@@ -141,6 +158,14 @@ internal sealed class ThemeColorRow : Border
         AutomationProperties.SetName(_picker, Texts.T("theme.colors.picker.name", name));
         _picker.ApplyTexts();
         if (HasPendingInvalidText) _hexError.Text = Texts.T("theme.colors.hexInvalid", view.Hex);
+    }
+
+    private void SyncPicker(ThemeRoleView view)
+    {
+        _picker.SetPalette(view.Theme);
+        if (_picker.Color != view.Color) _picker.Color = view.Color;
+        _picker.CanReset = view.IsCustom;
+        _picker.SetContrast(view);
     }
 
     private static void SetClass(Control control, string name, bool on)

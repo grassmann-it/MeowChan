@@ -1,0 +1,21 @@
+{
+  "Version": 1,
+  "Enabled": {
+    "aibooru": false,
+    "danbooru": true,
+    "dobrochan": true,
+    "e621": true,
+    "e926": true,
+    "gelbooru": false,
+    "konachan": true,
+    "lainchan": false,
+    "safebooruorg": true,
+    "sushichan": true,
+    "uboachan": false,
+    "wizchan": false,
+    "yandere": false,
+    "zzzchan": true
+  },
+  "Migrated": [],
+  "BundledDefaults": false
+}

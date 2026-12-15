@@ -26,6 +26,10 @@ public class FourChanImageBoard : BaseImageBoard, IProviderDescriptorSource
     public override string NiceName => "4chan";
     public override Uri BaseUri => CanonicalBaseUri;
 
+    internal override bool AllowsLocalOriginal(Uri uri) => IsOriginalMediaUri(uri)
+        && string.Equals(uri.IdnHost, "i.4cdn.org", StringComparison.OrdinalIgnoreCase);
+
+
     public ProviderCapabilities Capabilities => ProviderCapabilities.ThreadWatch | ProviderCapabilities.BoardCatalog
         | ProviderCapabilities.PostCapture | ProviderCapabilities.OriginalMedia;
     public IReadOnlyList<string> SupportedHosts { get; } = Array.AsReadOnly(new[] { "boards.4chan.org", "boards.4channel.org" });

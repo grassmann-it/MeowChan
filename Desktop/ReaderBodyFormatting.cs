@@ -39,6 +39,7 @@ internal sealed record ReaderBodyDocument(string Text, IReadOnlyList<ReaderBodyS
 
 internal static class ReaderBodyFormatting
 {
+    internal const int DisplayTextLimit = 65536;
     // Shared with the HTML export: ">>123" and ">>>/board/" start a reference, not greentext.
     internal static bool IsGreentextLine(ReadOnlySpan<char> line) => MeowChan.Archive.ArchiveText.IsGreentextLine(line);
 
@@ -47,9 +48,16 @@ internal static class ReaderBodyFormatting
     {
         ArgumentNullException.ThrowIfNull(text);
         // Longest label first, so ">>1234" is never linked as ">>123" followed by "4".
-        (string Label, ArchiveQuoteRow Row)[] labels = quotes.Where(row => row.Quote.Label.StartsWith(">>", StringComparison.Ordinal))
-            .GroupBy(row => row.Quote.Label, StringComparer.Ordinal).Select(group => (group.Key, group.First()))
-            .OrderByDescending(pair => pair.Key.Length).ToArray();
+        var rowsByLabel = quotes.Where(row => row.Quote.Label.StartsWith(">>", StringComparison.Ordinal))
+            .GroupBy(row => row.Quote.Label, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        Dictionary<string, ArchiveQuoteRow> matchLabels = new(rowsByLabel, StringComparer.Ordinal);
+        // A provider can append a marker to its anchor label. An unmarked occurrence still uses that reference.
+        foreach ((string label, ArchiveQuoteRow row) in rowsByLabel)
+        {
+            int length = ArchiveQuoteParser.NumericReferenceLength(label);
+            if (length > 0 && length < label.Length) matchLabels.TryAdd(label[..length], row);
+        }
+        var labels = matchLabels.OrderByDescending(pair => pair.Key.Length).ToArray();
         HashSet<string> placed = new(StringComparer.Ordinal);
         List<(int Start, int End, ArchiveQuoteRow Row)> references = new();
         for (int index = 0; index + 1 < text.Length && labels.Length > 0; index++)
@@ -61,7 +69,7 @@ internal static class ReaderBodyFormatting
                 int after = index + label.Length;
                 if (after < text.Length && char.IsLetterOrDigit(text[after])) continue;
                 references.Add((index, after, row));
-                placed.Add(label);
+                placed.Add(row.Quote.Label);
                 index = after - 1;
                 break;
             }
@@ -116,7 +124,17 @@ internal static class ReaderBodyFormatting
                 merged[^1] = previous with { Length = previous.Length + segment.Length };
             else merged.Add(segment);
         }
-        return new ReaderBodyDocument(shown.ToString(), merged.AsReadOnly(), labels.Any(pair => !placed.Contains(pair.Label)));
+        return new ReaderBodyDocument(shown.ToString(), merged.AsReadOnly(), rowsByLabel.Keys.Any(label => !placed.Contains(label)));
+    }
+
+    internal static IEnumerable<Uri> VisibleLinks(string text, IReadOnlyList<ArchiveTextMark> marks, bool spoilersShown, bool textClipped)
+    {
+        // Use the reader's accepted ranges, including the whole-link check for partially concealed URLs.
+        return ResolveLinks(text, marks, ArchiveBodyRuns.Split(text, marks))
+            .Where(link => (!link.SpansSpoiler || spoilersShown)
+                && !(textClipped && link.End == text.Length))
+            .Select(link => link.Uri)
+            .DistinctBy(uri => uri.AbsoluteUri, StringComparer.Ordinal);
     }
 
     private readonly record struct ResolvedLink(int Start, int End, Uri Uri, bool SpansSpoiler);

@@ -12,6 +12,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
 using MeowChan.Downloader;
 using MeowChan.Http;
 using MeowChan.Interfaces;
@@ -54,13 +55,13 @@ public sealed class SourcesItemEnterTests
     [Fact]
     public void EnterOnTheFocusedSourceCardOpensItsDetails() => Run(fixture =>
     {
-        SelectionList cards = fixture.Page.FindControl<SelectionList>("SourceCards")!;
-        Assert.Equal(2, cards.Items.Count);
+        PluginSelectionList cards = fixture.Page.FindControl<PluginSelectionList>("SourceCards")!;
+        Assert.Equal(2, cards.Matches.Count);
         FieldInfo showDetails = typeof(SourcesPage).GetField("_showDetails", InstanceNonPublic)!;
-        cards.SelectedIndex = 0;
+        cards.SelectId(cards.Matches[0].Id);
         showDetails.SetValue(fixture.Page, false);
 
-        fixture.Press(Assert.IsAssignableFrom<Control>(cards.Items[0]), Key.Enter);
+        fixture.Press(Assert.IsType<ListBoxItem>(cards.ContainerFromIndex(cards.SelectedIndex)), Key.Enter);
 
         Assert.True((bool)showDetails.GetValue(fixture.Page)!, "Enter on the focused source card must open the details of the source.");
     });
@@ -71,10 +72,10 @@ public sealed class SourcesItemEnterTests
     [Fact]
     public void TheContextOpenKeyOnTheSelectedSourceCardComposesItsMenuBeforeOpening() => Run(fixture =>
     {
-        SelectionList cards = fixture.Page.FindControl<SelectionList>("SourceCards")!;
-        cards.SelectedIndex = 0;
-        SelectionListItem card = Assert.IsAssignableFrom<SelectionListItem>(cards.Items[0]);
-        Assert.Equal(0, card.ContextMenu!.ItemCount);
+        PluginSelectionList cards = fixture.Page.FindControl<PluginSelectionList>("SourceCards")!;
+        cards.SelectId(cards.Matches[0].Id);
+        ListBoxItem card = Assert.IsType<ListBoxItem>(cards.ContainerFromIndex(cards.SelectedIndex));
+        Assert.Null(card.ContextMenu);
 
         fixture.Press(card, Key.Apps);
 
@@ -86,9 +87,9 @@ public sealed class SourcesItemEnterTests
     [Fact]
     public void SelectSourceInACardMenuSelectsThatCardAndShowsItsDetails() => Run(fixture =>
     {
-        SelectionList cards = fixture.Page.FindControl<SelectionList>("SourceCards")!;
-        cards.SelectedIndex = 0;
-        SelectionListItem other = Assert.IsAssignableFrom<SelectionListItem>(cards.Items[1]);
+        PluginSelectionList cards = fixture.Page.FindControl<PluginSelectionList>("SourceCards")!;
+        cards.SelectId(cards.Matches[0].Id);
+        ListBoxItem other = Assert.IsType<ListBoxItem>(cards.ContainerFromIndex(cards.ItemCount - 1));
         FieldInfo showDetails = typeof(SourcesPage).GetField("_showDetails", InstanceNonPublic)!;
         showDetails.SetValue(fixture.Page, false);
 
@@ -96,22 +97,51 @@ public sealed class SourcesItemEnterTests
         Assert.True(select.IsEnabled);
         select.Command!.Execute(null);
 
-        Assert.Same(other, cards.SelectedItem);
+        Assert.Equal((other.DataContext as PluginListRow)?.Id, cards.Current?.Id);
         Assert.True((bool)showDetails.GetValue(fixture.Page)!);
     });
 
     [Fact]
     public void OpenSourceAndSelectStayAvailableWhenNoSessionIsConnectedWhileRulesAndDiagnosticsAreNot() => Run(fixture =>
     {
-        fixture.Refresh(available: false);
-        SelectionList cards = fixture.Page.FindControl<SelectionList>("SourceCards")!;
-        SelectionListItem card = Assert.IsAssignableFrom<SelectionListItem>(cards.Items[0]);
+        PluginSelectionList cards = fixture.Page.FindControl<PluginSelectionList>("SourceCards")!;
+        cards.SelectId(cards.Matches[0].Id);
+        ListBoxItem card = Assert.IsType<ListBoxItem>(cards.ContainerFromIndex(cards.SelectedIndex));
+        MenuItem previousRules = fixture.CardMenuItem(card, "rules.edit-scope");
+        Assert.True(previousRules.IsEnabled);
 
+        fixture.Refresh(available: false);
+        card = Assert.IsType<ListBoxItem>(cards.ContainerFromIndex(cards.SelectedIndex));
         Assert.True(fixture.CardMenuItem(card, "location.open-source").IsEnabled);
         Assert.True(fixture.CardMenuItem(card, "sources.select").IsEnabled);
         Assert.False(fixture.CardMenuItem(card, "rules.edit-scope").IsEnabled);
         Assert.False(fixture.CardMenuItem(card, "navigation.diagnostics").IsEnabled);
+        Assert.False(fixture.Page.FindControl<Button>("SourceRulesButton")!.IsEnabled);
+        var previousCommand = previousRules.Command!;
+        Assert.False(previousCommand.CanExecute(previousRules.CommandParameter));
+        previousCommand.Execute(previousRules.CommandParameter);
+        Assert.Empty(fixture.OpenedRuleScopes);
+
+        fixture.Refresh(available: true);
+        card = Assert.IsType<ListBoxItem>(cards.ContainerFromIndex(cards.SelectedIndex));
+        MenuItem rules = fixture.CardMenuItem(card, "rules.edit-scope");
+        Assert.True(rules.IsEnabled);
+        rules.Command!.Execute(rules.CommandParameter);
+        Assert.Equal(Assert.IsType<PluginListRow>(card.DataContext).Id, Assert.Single(fixture.OpenedRuleScopes));
     });
+
+    [Fact]
+    public void ReadableStartupRulesAllowSourceDraftsBeforeTheSessionIsReady() => Run(fixture =>
+    {
+        fixture.Page.SetEarlySourcesState(rulesReadable: true, pluginsReady: false, sessionReady: false, chanSourcesUnreadable: false);
+        PluginSelectionList cards = fixture.Page.FindControl<PluginSelectionList>("SourceCards")!;
+        ListBoxItem card = Assert.IsType<ListBoxItem>(cards.ContainerFromIndex(cards.SelectedIndex));
+        MenuItem rules = fixture.CardMenuItem(card, "rules.edit-scope");
+        Assert.True(rules.IsEnabled);
+        rules.Command!.Execute(rules.CommandParameter);
+        Assert.Equal("4chan", Assert.Single(fixture.OpenedRuleScopes));
+        Assert.False(fixture.CardMenuItem(card, "navigation.diagnostics").IsEnabled);
+    }, available: false);
 
     [Fact]
     public void TheContextOpenKeyOnTheFocusedWatchRowComposesAndOpensItsMenu() => Run(fixture =>
@@ -148,15 +178,31 @@ public sealed class SourcesItemEnterTests
         finally { MeowChan.Desktop.Commands.ShortcutService.Publish(new MeowChan.Desktop.Commands.ShortcutBindingsSection()); }
     });
 
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void ASiteSwitchThatCannotBeSavedShowsTheSaveFailureInsteadOfCrashing(Type failure) => Run(fixture =>
+    {
+        fixture.Page.SetSourceSiteEnabled = (_, _) => throw (Exception)Activator.CreateInstance(failure)!;
+        Type toggle = typeof(SourcesPage).GetNestedType("SiteToggle", InstanceNonPublic)!;
+        Button button = new() { Tag = Activator.CreateInstance(toggle, "4chan", true) };
+
+        typeof(SourcesPage).GetMethod("OnSourcePluginEnabledClick", InstanceNonPublic)!.Invoke(fixture.Page, [button, new RoutedEventArgs()]);
+        for (int attempt = 0; attempt < 50; attempt++) Dispatcher.UIThread.RunJobs();
+
+        Assert.False(fixture.Page.IsBusy);
+        Assert.Equal(Texts.T("sources.site.saveFailed"), fixture.Page.FindControl<TextBlock>("SourcesActionError")!.Text);
+    });
+
     private static Control Container(SelectingItemsControl list, int index) => list.ContainerFromIndex(index)
         ?? throw new InvalidOperationException("The row " + index + " has no container.");
 
-    private static void Run(Action<Fixture> test) => BooruComponentDispatcher.Run(() =>
+    private static void Run(Action<Fixture> test, bool available = true) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable scope = AvaloniaLocator.EnterScope();
         AvaloniaLocator.CurrentMutable.Bind<Avalonia.Platform.ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
         TokenApplication.Bind();
-        using Fixture fixture = new();
+        using Fixture fixture = new(available);
         test(fixture);
     });
 
@@ -167,11 +213,12 @@ public sealed class SourcesItemEnterTests
 
         internal SourcesPage Page { get; }
         internal List<DiagnosticTarget> OpenedWatches { get; } = new();
+        internal List<string> OpenedRuleScopes { get; } = new();
 
-        internal Fixture()
+        internal Fixture(bool available)
         {
             Texts.Initialize(); Texts.SetLanguage("en");
-            Page = new SourcesPage(target => { OpenedWatches.Add(target); return true; }, _ => { }, _ => { }, () => { }, () => { });
+            Page = new SourcesPage(target => { OpenedWatches.Add(target); return true; }, OpenedRuleScopes.Add, _ => { }, () => { }, () => { });
             // No theme and no layout pass: the two lists get the bare presenter of the product's theme, and their containers are the sources of the key.
             foreach (string name in new[] { "SourceWatchesList", "SourceCards" })
             {
@@ -190,7 +237,8 @@ public sealed class SourcesItemEnterTests
                 new RequestPolicyProgress(RequestPolicyPhase.Sending, TimeSpan.Zero, 0), 3, 0,
                 new Dictionary<string, FailureInfo>(), null, new DownloadCounts(0, 0)), "4chan", "g");
             _view = new([thread], [], [], DesktopSessionState.Ready, null);
-            Refresh(available: true);
+            Refresh(available);
+            Page.SelectSource("4chan");
             foreach (SelectingItemsControl list in new[] { Page.FindControl<SelectingItemsControl>("SourceWatchesList")!, Page.FindControl<SelectingItemsControl>("SourceCards")! })
             {
                 list.ApplyTemplate();
@@ -201,17 +249,12 @@ public sealed class SourcesItemEnterTests
         internal void Refresh(bool available) => Page.Refresh([Provider("4chan"), Provider("8kun")], _view, available);
 
         /// <summary>Composes the menu of <paramref name="card"/> the way its Opening does and returns the entry for <paramref name="commandId"/>.</summary>
-        internal MenuItem CardMenuItem(SelectionListItem card, string commandId)
+        internal MenuItem CardMenuItem(ListBoxItem card, string commandId)
         {
-            Dictionary<string, SelectionListItem> byId = new();
-            foreach (object pair in (System.Collections.IEnumerable)typeof(SourcesPage).GetField("_sourceCards", InstanceNonPublic)!.GetValue(Page)!)
-            {
-                object value = pair.GetType().GetProperty("Value")!.GetValue(pair)!;
-                byId[(string)pair.GetType().GetProperty("Key")!.GetValue(pair)!] = (SelectionListItem)value.GetType().GetProperty("Control")!.GetValue(value)!;
-            }
-            string id = byId.Single(pair => ReferenceEquals(pair.Value, card)).Key;
-            Assert.True((bool)typeof(SourcesPage).GetMethod("BuildSourceContextMenu", InstanceNonPublic)!.Invoke(Page, [card, id])!);
-            return card.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, commandId));
+            var row = Assert.IsType<PluginListRow>(card.DataContext);
+            card.ContextMenu = MeowChan.Desktop.Controls.ContextMenuBuilder.Empty();
+            Assert.True((bool)typeof(SourcesPage).GetMethod("BuildSourceContextMenu", InstanceNonPublic)!.Invoke(Page, [card, row.Id])!);
+            return card.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, commandId));
         }
 
         internal void Press(Control source, Key key)

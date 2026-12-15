@@ -18,7 +18,7 @@ public sealed class ProfileProducerOwnerCancellationTests
         WorkStateStore work = new(directory.Path, lease);
         WorkResource resource = Resource(directory.Path);
         work.CommitIntent(resource);
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
             persistSession: false, workStore: work);
         List<Task> started = [];
@@ -63,7 +63,7 @@ public sealed class ProfileProducerOwnerCancellationTests
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
         WorkStateStore work = new(directory.Path, lease);
         work.CommitIntent(Resource(directory.Path));
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
             persistSession: false, workStore: work);
         List<Task> started = [];
@@ -109,7 +109,7 @@ public sealed class ProfileProducerOwnerCancellationTests
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
         WorkStateStore work = new(directory.Path, lease);
         work.CommitIntent(Resource(directory.Path));
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
             persistSession: false, workStore: work);
         List<Task> started = [];

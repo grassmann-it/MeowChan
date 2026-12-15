@@ -58,7 +58,8 @@ public partial class DiagnosticsPage
     private void OnDiagnosticContextPointer(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not DataGrid grid || !ContextClick.IsPress(e, grid)) return;
-        DataGridRow? row = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<DataGridRow>().FirstOrDefault();
+        var ancestors = (e.Source as Visual)?.GetSelfAndVisualAncestors();
+        DataGridRow? row = ancestors?.OfType<DataGridRow>().FirstOrDefault();
         _diagnosticPointerContextHandled = true;
         if (row?.DataContext is DiagnosticEntry entry)
         {
@@ -68,7 +69,18 @@ public partial class DiagnosticsPage
             _diagnosticContextPrepared = true;
             if (grid.ContextMenu?.ItemCount > 0) grid.ContextMenu.Open(grid);
         }
-        else { MeowChan.Desktop.Controls.DataGridSelection.Clear(grid); grid.ContextMenu?.Close(); _diagnosticContextPrepared = false; }
+        else if (ancestors?.OfType<DataGridRowGroupHeader>().Any() != true)
+        {
+            if (grid == DiagnosticGrid)
+            {
+                _diagnosticLead = null;
+                _diagnosticSelection = [];
+            }
+            DataGridSelection.Clear(grid);
+            grid.ContextMenu?.Close();
+            _diagnosticContextPrepared = false;
+            RefreshSelection();
+        }
         e.Handled = true;
     }
 
@@ -91,9 +103,9 @@ public partial class DiagnosticsPage
         if (frozen == null || _ended) { ContextMenuBuilder.Clear(menu); menu.Close(); return; }
         string unavailable = Texts.T("menu.unavailable.target");
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("nav.diagnostics"));
-        void Add(string id, Action execute, bool available)
+        void Add(string id, Action execute, bool available, bool requireSessionAvailable = true)
         {
-            bool CanExecute() => !_ended && _available && available;
+            bool CanExecute() => !_ended && (!requireSessionAvailable || _available) && available;
             builder.Command(id, execute, CanExecute(), CanExecute() ? null : unavailable,
                 availableWhen: CanExecute, reasonWhen: () => CanExecute() ? null : unavailable);
         }
@@ -104,14 +116,14 @@ public partial class DiagnosticsPage
             bool CanExecute() => CanRetryScope(scope);
             string? Reason() => CanExecute() ? null : Texts.T("diagnostics.retryScope");
             builder.Command(id, () => _ = RetryFrozenScopeAsync(scope), CanExecute(), Reason(),
-                CommandCatalog.Label(id) + " (" + scope.Length + ")", availableWhen: CanExecute, reasonWhen: Reason);
+                CommandCatalog.Label(id) + " (" + RetryableTargetCount(scope) + ")", availableWhen: CanExecute, reasonWhen: Reason);
         }
         if (frozen.Kind != DiagnosticKind.Information)
         {
             AddBatch("diagnostics.retry-selection", selection);
             AddBatch("diagnostics.retry-filtered", filtered);
         }
-        Add("diagnostics.copy", () => _ = CopyFrozenDiagnosticAsync(frozen), _copy != null);
+        Add("diagnostics.copy", () => _ = CopyFrozenDiagnosticAsync(frozen), _copy != null, requireSessionAvailable: false);
         if (frozen.Target is DiagnosticTarget target && frozen.Kind != DiagnosticKind.Storage)
         {
             Add("watch.check", () => _ = RetryFrozenDiagnosticAsync(frozen),
@@ -123,19 +135,25 @@ public partial class DiagnosticsPage
 
     private async Task CopyFrozenDiagnosticAsync(DiagnosticEntry frozen)
     {
-        if (_ended || !_available || _copy == null) return;
+        if (_ended || _copy == null) return;
         int generation = BeginDiagnosticAction();
-        try { await _copy(frozen.Details); }
+        ActionContext context = new(ActionContextKind.Diagnostic, frozen.Key);
+        try
+        {
+            await _copy(frozen.Details);
+            ShowDiagnosticActionFeedback(generation, context, Texts.T("startup.messageCopied"),
+                failed: false, messageKey: "startup.messageCopied");
+        }
         catch (Exception)
         {
             if (_ended) return;
-            string message = Texts.T("clipboard.writeFailed");
-            ShowDiagnosticActionFeedback(generation, new(ActionContextKind.Diagnostic, frozen.Key), message);
+            string message = Texts.T("ctxmenu.copyFailed");
+            ShowDiagnosticActionFeedback(generation, context, message, messageKey: "ctxmenu.copyFailed");
             _feedback?.Record(Desktop.Feedback.FeedbackCategory.Error, "diagnostics.copy", frozen.Key, message);
         }
     }
 
-    private bool IsCurrentDiagnostic(DiagnosticEntry frozen) => _entries.Any(entry =>
+    private bool IsCurrentDiagnostic(DiagnosticEntry frozen) => FilterableEntries.Any(entry =>
         entry.Key == frozen.Key && entry.Target == frozen.Target && entry.ResourceId == frozen.ResourceId);
 
     private void OpenFrozenDiagnostic(DiagnosticEntry frozen)

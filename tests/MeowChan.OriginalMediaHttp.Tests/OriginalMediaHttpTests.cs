@@ -17,16 +17,17 @@ public sealed class OriginalMediaHttpTests
     [InlineData(301)] [InlineData(302)] [InlineData(303)] [InlineData(307)] [InlineData(308)]
     public async Task DeclaredCrossHostOriginalRedirectPreservesBytesAndDisposesReplacedResponse(int status)
     {
-        TrackingContent redirectContent = new([99]), finalContent = new([1, 2, 3, 4]);
+        using TrackingContent redirectContent = new([99]);
+        using TrackingContent finalContent = new([1, 2, 3, 4]);
         List<Uri> sent = [];
-        using HttpClient transport = new(new Handler((request, _) =>
+        using HttpClient transport = CreateTransport((request, _) =>
         {
             sent.Add(request.RequestUri!);
             Assert.Null(request.Headers.Authorization); Assert.False(request.Headers.Contains("Cookie"));
             Assert.Equal("MeowChan", request.Headers.UserAgent.ToString());
             return Task.FromResult(sent.Count == 1 ? Redirect(request, status, "https://2ch.su/demo/src/123/file.png", redirectContent)
                 : Response(request, 200, finalContent));
-        }));
+        });
         using HttpClient client = Client(transport);
         using HttpResponseMessage response = await client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(new[] { Initial, new Uri("https://2ch.su/demo/src/123/file.png") }, sent);
@@ -41,11 +42,11 @@ public sealed class OriginalMediaHttpTests
     public async Task RelativeRedirectsResolveBeforePurposeValidation(string location, string expected)
     {
         List<Uri> sent = [];
-        using HttpClient transport = new(new Handler((request, _) =>
+        using HttpClient transport = CreateTransport((request, _) =>
         {
             sent.Add(request.RequestUri!);
             return Task.FromResult(sent.Count == 1 ? Redirect(request, 302, location) : Response(request));
-        }));
+        });
         using HttpClient client = Client(transport);
         using HttpResponseMessage response = await client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(expected, sent[1].AbsoluteUri);
@@ -64,9 +65,10 @@ public sealed class OriginalMediaHttpTests
     [InlineData("ftp://2ch.su/file")]
     public async Task ForbiddenRedirectNeverReachesTransport(string location)
     {
-        int sent = 0; TrackingContent content = new([1]);
-        using HttpClient transport = new(new Handler((request, _) =>
-        { sent++; return Task.FromResult(Redirect(request, 302, location, content)); }));
+        int sent = 0;
+        using TrackingContent content = new([1]);
+        using HttpClient transport = CreateTransport((request, _) =>
+        { sent++; return Task.FromResult(Redirect(request, 302, location, content)); });
         using HttpClient client = Client(transport);
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead));
         Assert.Equal(1, sent); Assert.True(content.Disposed);
@@ -79,7 +81,7 @@ public sealed class OriginalMediaHttpTests
     public async Task InitialDestinationAlsoRequiresAnOriginalHost(string uri)
     {
         int sent = 0;
-        using HttpClient transport = new(new Handler((request, _) => { sent++; return Task.FromResult(Response(request)); }));
+        using HttpClient transport = CreateTransport((request, _) => { sent++; return Task.FromResult(Response(request)); });
         using HttpClient client = Client(transport);
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead));
         Assert.Equal(0, sent);
@@ -89,51 +91,125 @@ public sealed class OriginalMediaHttpTests
     public async Task LoopsAreBoundedAndAllUnreturnedResponsesDisposed()
     {
         List<TrackingContent> contents = [];
-        using HttpClient transport = new(new Handler((request, _) =>
-        { TrackingContent content = new([1]); contents.Add(content); return Task.FromResult(Redirect(request, 301, Initial.AbsoluteUri, content)); }));
+        using HttpClient transport = CreateTransport((request, _) =>
+        { TrackingContent content = new([1]); contents.Add(content); return Task.FromResult(Redirect(request, 301, Initial.AbsoluteUri, content)); });
         using HttpClient client = Client(transport);
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead));
         Assert.Equal(PluginOriginalMediaHttp.MaximumRedirects + 1, contents.Count);
         Assert.All(contents, content => Assert.True(content.Disposed));
     }
 
-    [Fact]
-    public async Task NonIdentityResponseEncodingIsRejectedWithoutReturningTheBody()
+    [Theory]
+    [InlineData(200)]
+    [InlineData(206)]
+    public async Task NonIdentityResponseEncodingIsRejectedWithoutReturningTheBody(int status)
     {
-        TrackingContent content = new([1, 2, 3]);
-        using HttpClient transport = new(new Handler((request, _) =>
+        using TrackingContent content = new([1, 2, 3]);
+        using HttpClient transport = CreateTransport((request, _) =>
         {
-            HttpResponseMessage response = Response(request, 200, content);
+            HttpResponseMessage response = Response(request, status, content);
             response.Content.Headers.ContentEncoding.Add("gzip");
             return Task.FromResult(response);
-        }));
+        });
         using HttpClient client = Client(transport);
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead));
         Assert.True(content.Disposed);
     }
 
-    [Fact]
-    public async Task MissingLocationAndHiddenTransportRedirectFailWithoutReturningBodies()
+    [Theory]
+    [InlineData(200)]
+    [InlineData(302)]
+    [InlineData(503)]
+    public async Task BrowserChallengeIsDisposedWithoutRedirectRetryOrBodyValidation(int status)
     {
-        foreach (bool hidden in new[] { false, true })
+        using TrackingContent content = new([1, 2, 3]);
+        int sent = 0;
+        using HttpClient transport = CreateTransport((request, _) =>
         {
-            TrackingContent content = new([1]); int sent = 0;
-            using HttpClient transport = new(new Handler((request, _) =>
-            { sent++; return Task.FromResult(Response(hidden ? new HttpRequestMessage(HttpMethod.Get, "https://foreign.invalid/file") : request, hidden ? 200 : 302, content)); }));
-            using HttpClient client = Client(transport);
-            await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead));
-            Assert.True(content.Disposed); Assert.Equal(1, sent);
+            sent++;
+            HttpResponseMessage response = Response(request, status, content);
+            try
+            {
+                response.Headers.TryAddWithoutValidation("cf-mitigated", "challenge");
+                response.Headers.Location = new Uri("https://2ch.su/demo/src/123/file.png");
+                response.Content.Headers.ContentEncoding.Add("gzip");
+                return Task.FromResult(response);
+            }
+            catch { response.Dispose(); throw; }
+        });
+        using HttpClient client = Client(transport);
+        BrowserChallengeException failure = await Assert.ThrowsAsync<BrowserChallengeException>(() =>
+            client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead).WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(status, (int)failure.ObservedStatus);
+        Assert.True(content.Disposed);
+        Assert.Equal(1, sent);
+    }
+
+    [Theory]
+    [InlineData(404)]
+    [InlineData(416)]
+    [InlineData(429)]
+    public async Task EncodedErrorAfterRedirectPreservesStatusHostAndRetryAfter(int status)
+    {
+        const string cdn = "https://2ch.su/demo/src/123/file.png";
+        ManualTime clock = new();
+        int sent = 0;
+        using HttpClient transport = CreateTransport((request, _) =>
+        {
+            if (++sent == 1) return Task.FromResult(Redirect(request, 302, cdn));
+            HttpResponseMessage response = Response(request, status);
+            response.Content.Headers.ContentEncoding.Add("gzip");
+            if (status == 429) response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(2));
+            return Task.FromResult(response);
+        });
+        using HttpClient client = PluginOriginalMediaHttp.CreateClient(transport, Source, new RequestPolicyState(clock, () => 0));
+        Task<HttpResponseMessage> pending = client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead);
+        if (status == 429)
+        {
+            for (int attempt = 1; attempt < RequestPolicyHandler.MaximumAttempts; attempt++)
+            {
+                await clock.WaitForDelayAsync(TimeSpan.FromSeconds(2));
+                clock.Advance(TimeSpan.FromSeconds(2));
+            }
         }
+
+        using HttpResponseMessage result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(status, (int)result.StatusCode);
+        Assert.Equal(cdn, result.RequestMessage?.RequestUri?.AbsoluteUri);
+        Assert.Equal(status == 429 ? TimeSpan.FromSeconds(2) : (TimeSpan?)null, result.Headers.RetryAfter?.Delta);
+        Assert.Equal(status == 429 ? 1 + RequestPolicyHandler.MaximumAttempts : 2, sent);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingLocationAndHiddenTransportRedirectFailWithoutReturningBodies(bool hidden)
+    {
+        using TrackingContent content = new([1]);
+        using HttpRequestMessage redirectedRequest = new(HttpMethod.Get, "https://foreign.invalid/file");
+        int sent = 0;
+        using HttpClient transport = CreateTransport((request, _) =>
+        {
+            sent++;
+            return Task.FromResult(Response(hidden ? redirectedRequest : request, hidden ? 200 : 302, content));
+        });
+        using HttpClient client = Client(transport);
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead));
+        Assert.True(content.Disposed);
+        Assert.Equal(1, sent);
     }
 
     [Theory]
     [InlineData("Authorization")] [InlineData("Proxy-Authorization")] [InlineData("Cookie")] [InlineData("Host")] [InlineData("Referer")]
     public async Task SensitiveOrUnsupportedHeadersCannotReachEitherHop(string header)
     {
-        foreach (bool onTransport in new[] { false, true })
+        await CheckAsync(onTransport: false);
+        await CheckAsync(onTransport: true);
+
+        async Task CheckAsync(bool onTransport)
         {
             int sent = 0;
-            using HttpClient transport = new(new Handler((request, _) => { sent++; return Task.FromResult(Response(request)); }));
+            using HttpClient transport = CreateTransport((request, _) => { sent++; return Task.FromResult(Response(request)); });
             using HttpClient client = Client(transport);
             (onTransport ? transport.DefaultRequestHeaders : client.DefaultRequestHeaders).TryAddWithoutValidation(header, "secret");
             await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead));
@@ -145,14 +221,14 @@ public sealed class OriginalMediaHttpTests
     public async Task HeaderAndRequestPolicyOptionsRemainAvailableForEachHop()
     {
         int sent = 0;
-        using HttpClient transport = new(new Handler((request, _) =>
+        using HttpClient transport = CreateTransport((request, _) =>
         {
             sent++; Assert.Equal("image/*", request.Headers.Accept.ToString());
             Assert.Single(request.Headers.AcceptEncoding);
             Assert.Equal("identity", request.Headers.AcceptEncoding.Single().Value);
             Assert.True(request.Options.TryGetValue(new HttpRequestOptionsKey<string>("fixture"), out string? value)); Assert.Equal("retained", value);
             return Task.FromResult(sent == 1 ? Redirect(request, 307, "/next") : Response(request));
-        }));
+        });
         using HttpClient client = Client(transport);
         client.DefaultRequestHeaders.AcceptEncoding.Add(new("gzip"));
         using HttpRequestMessage initial = new(HttpMethod.Head, Initial);
@@ -166,13 +242,14 @@ public sealed class OriginalMediaHttpTests
     public async Task CancellationBeforeSendAndAfterLateResponseCannotReturnABody()
     {
         using CancellationTokenSource before = new(); before.Cancel(); int sent = 0;
-        using HttpClient untouched = new(new Handler((request, _) => { sent++; return Task.FromResult(Response(request)); }));
+        using HttpClient untouched = CreateTransport((request, _) => { sent++; return Task.FromResult(Response(request)); });
         using (HttpClient client = Client(untouched))
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead, before.Token));
         Assert.Equal(0, sent);
-        using CancellationTokenSource late = new(); TrackingContent content = new([1]);
-        using HttpClient transport = new(new Handler((request, _) =>
-        { late.Cancel(); return Task.FromResult(Response(request, 200, content)); }));
+        using CancellationTokenSource late = new();
+        using TrackingContent content = new([1]);
+        using HttpClient transport = CreateTransport((request, _) =>
+        { late.Cancel(); return Task.FromResult(Response(request, 200, content)); });
         using HttpClient lateClient = Client(transport);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lateClient.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead, late.Token));
         Assert.True(content.Disposed);
@@ -183,8 +260,8 @@ public sealed class OriginalMediaHttpTests
     {
         ManualTime clock = new();
         int sent = 0;
-        using HttpClient transport = new(new Handler((request, _) =>
-        { Interlocked.Increment(ref sent); return Task.FromResult(Response(request)); }));
+        using HttpClient transport = CreateTransport((request, _) =>
+        { Interlocked.Increment(ref sent); return Task.FromResult(Response(request)); });
         SourceDescription source = Source with
         {
             HttpHosts = [new("a.4cdn.org", HttpHostPurpose.OriginalMedia)]
@@ -211,13 +288,13 @@ public sealed class OriginalMediaHttpTests
         ManualTime clock = new();
         RequestPolicyState policy = new(clock, () => 0);
         int sent = 0;
-        using HttpClient transport = new(new Handler((request, _) =>
+        using HttpClient transport = CreateTransport((request, _) =>
         {
             sent++;
             HttpResponseMessage response = Response(request, 429);
             response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromHours(2));
             return Task.FromResult(response);
-        }));
+        });
         using (HttpClient prime = ProviderHttpClientFactory.CreatePolicyClient(transport, Source.SourceId, policy))
         using (HttpRequestMessage request = new(HttpMethod.Get, Initial))
         {
@@ -236,7 +313,7 @@ public sealed class OriginalMediaHttpTests
         else
         {
             clock.Advance(TimeSpan.FromSeconds(60));
-            await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TimeSpan.FromSeconds(5));
         }
         Assert.Equal(1, sent);
     }
@@ -247,12 +324,12 @@ public sealed class OriginalMediaHttpTests
         ManualTime clock = new();
         var starts = System.Threading.Channels.Channel.CreateUnbounded<bool>();
         var cooldowns = System.Threading.Channels.Channel.CreateUnbounded<bool>();
-        using HttpClient transport = new(new Handler(async (_, token) =>
+        using HttpClient transport = CreateTransport(async (_, token) =>
         {
             starts.Writer.TryWrite(true);
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             throw new InvalidOperationException("A cancelled hang cannot produce headers.");
-        }));
+        });
         using HttpClient client = PluginOriginalMediaHttp.CreateClient(transport, Source, new RequestPolicyState(clock, () => 0));
         using HttpRequestMessage request = new(HttpMethod.Get, Initial);
         request.Options.Set(RequestPolicyHandler.ObserverKey, progress =>
@@ -271,7 +348,7 @@ public sealed class OriginalMediaHttpTests
                 clock.Advance(TimeSpan.FromSeconds(2));
             }
         }
-        TimeoutException failure = await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        TimeoutException failure = await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Contains("attempt deadline", failure.Message);
     }
 
@@ -279,7 +356,7 @@ public sealed class OriginalMediaHttpTests
     public async Task AllHopsAndPolicyRetriesShareOneOverallHeaderDeadline()
     {
         ManualTime clock = new(); List<TrackingContent> contents = []; int sent = 0;
-        using HttpClient transport = new(new Handler((request, _) =>
+        using HttpClient transport = CreateTransport((request, _) =>
         {
             sent++;
             TrackingContent content = new([1]); contents.Add(content);
@@ -291,21 +368,40 @@ public sealed class OriginalMediaHttpTests
             HttpResponseMessage unavailable = Response(request, 503, content);
             unavailable.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(50));
             return Task.FromResult(unavailable);
-        }));
+        });
         using HttpClient client = PluginOriginalMediaHttp.CreateClient(transport, Source, new RequestPolicyState(clock, () => 0));
         Task<HttpResponseMessage> pending = client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(1, sent); Assert.False(pending.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(50));
-        await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(3, sent); Assert.All(contents, content => Assert.True(content.Disposed));
+    }
+
+    [Fact]
+    public async Task ConfiguredOverallDeadlineSpansRedirectHops()
+    {
+        ManualTime clock = new();
+        int sent = 0;
+        using HttpClient transport = CreateTransport((request, _) =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(8));
+            return Task.FromResult(++sent == 1
+                ? Redirect(request, 302, "https://2ch.su/demo/src/123/file.png")
+                : Response(request, 200));
+        });
+        RequestPolicyState policy = new(clock) { OverallDeadline = TimeSpan.FromSeconds(12) };
+        using HttpClient client = PluginOriginalMediaHttp.CreateClient(transport, Source, policy);
+        await Assert.ThrowsAsync<TimeoutException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead))
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, sent);
     }
 
     [Fact]
     public async Task DisposingWrapperDoesNotDisposeBorrowedTransportAndFinalFailuresRemainCallerOwned()
     {
-        TrackingContent content = new([1]);
+        using TrackingContent content = new([1]);
         int sent = 0;
-        using HttpClient transport = new(new Handler((request, _) => Task.FromResult(Response(request, 404, ++sent == 1 ? content : new ByteArrayContent([])))));
+        using HttpClient transport = CreateTransport((request, _) => Task.FromResult(Response(request, 404, ++sent == 1 ? content : new ByteArrayContent([]))));
         using (HttpClient client = Client(transport))
         {
             using HttpResponseMessage response = await client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead);
@@ -314,6 +410,21 @@ public sealed class OriginalMediaHttpTests
         Assert.True(content.Disposed);
         using HttpResponseMessage direct = await transport.GetAsync("https://foreign.invalid/direct", HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(HttpStatusCode.NotFound, direct.StatusCode);
+    }
+
+    private static HttpClient CreateTransport(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
+    {
+        Handler? handler = new(send);
+        try
+        {
+            HttpClient transport = new(handler, disposeHandler: true);
+            handler = null;
+            return transport;
+        }
+        finally
+        {
+            handler?.Dispose();
+        }
     }
 
     private static HttpClient Client(HttpClient transport) => PluginOriginalMediaHttp.CreateClient(transport, Source, new RequestPolicyState());

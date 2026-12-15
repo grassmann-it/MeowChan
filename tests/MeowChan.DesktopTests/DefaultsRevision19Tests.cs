@@ -19,10 +19,10 @@ public sealed class DefaultsRevision19Tests : IDisposable
     /// have bound to that key before revision 19 (it keeps the key; the new default is left unbound).</summary>
     public static readonly (string Id, string Gesture, string Display, string Mac, string Owner)[] NewDefaults =
     {
-        ("tagging.mark-done", "D", "D", "D", "tagging.mark-open"),
+        ("tagging.mark-done", "D", "D", "D", "tagging.clear"),
         ("tagging.mark-skipped", "S", "S", "S", "tagging.clear-done"),
         ("tagging.show-in-media", "Alt+M", "Alt+M", "⌥M", "tagging.add"),
-        ("thread.show-in-media", "Alt+M", "Alt+M", "⌥M", "archive.refresh"),
+        ("thread.show-in-media", "Alt+M", "Alt+M", "⌥M", "archive.open-results-in-media"),
         ("post.hide", "H", "H", "H", "post.copy-text"),
         ("post.copy-link", "Primary+Shift+C", "Ctrl+Shift+C", "⇧⌘C", "post.copy-number"),
         ("media.copy-path", "Primary+Shift+C", "Ctrl+Shift+C", "⇧⌘C", "media.folders"),
@@ -55,16 +55,26 @@ public sealed class DefaultsRevision19Tests : IDisposable
     {
         var (_, gesture, _, _, owner) = Entry(id);
         Assert.True(EffectiveShortcutBindings.ContextsOverlap(id, owner), id + " / " + owner);
-        Assert.Empty(EffectiveShortcutBindings.Defaults(CommandCatalog.Get(owner), platform));
-        ShortcutBindingsSection section = new ShortcutBindingsSection().Set(owner, [ShortcutGesture.Parse(gesture)]);
+        ShortcutGesture saved = ShortcutGesture.Parse(gesture);
+        Assert.DoesNotContain(EffectiveShortcutBindings.Defaults(CommandCatalog.Get(owner), platform),
+            binding => EffectiveShortcutBindings.Equivalent(saved, binding, platform));
+        KeyEventArgs key = Press(saved, platform);
+        ShortcutBindingsSection section = new ShortcutBindingsSection().Set(owner, [saved]);
         string before = section.Raw.GetRawText();
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(section, platform);
         // A default of one context is left unbound; one that also runs elsewhere (a path copied in the gallery and the tagging list too) gives way in the
         // owner's contexts only and keeps the key in the others (Opus review 15.11.).
-        foreach (ShortcutGesture kept in bindings.For(id))
-            Assert.All(EffectiveShortcutBindings.ExecutionContexts(owner).Where(EffectiveShortcutBindings.ConflictContexts(id).Contains),
-                context => Assert.Contains(context, bindings.YieldedContexts(id, kept)));
-        Assert.Equal(new[] { ShortcutGesture.Parse(gesture).Key }, bindings.For(owner).Select(g => g.Key));
+        EffectiveShortcutBindings defaults = EffectiveShortcutBindings.Build(platform: platform);
+        IReadOnlyList<string> ownerContexts = EffectiveShortcutBindings.ExecutionContexts(owner);
+        IReadOnlyList<string> defaultContexts = EffectiveShortcutBindings.ConflictContexts(id);
+        foreach (string context in defaultContexts)
+        {
+            Assert.True(defaults.Matches(key, id, context), $"Default {id} in {context}");
+            Assert.Equal(!ownerContexts.Contains(context), bindings.Matches(key, id, context));
+        }
+        foreach (string context in ownerContexts)
+            Assert.True(bindings.Matches(key, owner, context), $"Saved {owner} in {context}");
+        Assert.True(EffectiveShortcutBindings.Equivalent(saved, Assert.Single(bindings.For(owner)), platform));
         Assert.DoesNotContain(bindings.Issues, issue => issue.BlocksSave);
         Assert.Contains(bindings.Issues, issue => issue.CommandId == id && issue.OtherCommandId == owner && !issue.BlocksSave);
         // The saved profile itself is never rewritten.
@@ -92,7 +102,7 @@ public sealed class DefaultsRevision19Tests : IDisposable
             ("tagging.stamp", "tagging.show-in-media", "F9", "tagging", null),
             ("plugins.watches", "plugins.folder", "Primary+J", "plugins", null),
             ("gallery.layout.info", "gallery.layout-menu", "Shift+Z", "gallery", null),
-            ("media.sidebar.autohide", "gallery.layout-menu", "Shift+A", "gallery", "reader"),
+            ("gallery.post-overlay-toggle", "gallery.layout-menu", "Shift+A", "gallery", null),
             ("media.sidebar.info", "gallery.layout.info", "Shift+I", "gallery", "media"),
         ];
         foreach (ShortcutPlatform platform in Enum.GetValues<ShortcutPlatform>())
@@ -195,8 +205,9 @@ public sealed class DefaultsRevision19Tests : IDisposable
         string gallery = Source("Desktop/GalleryViewer.cs");
         Assert.Contains("CommandBindings.Matches(e, \"media.copy-path\")", gallery, StringComparison.Ordinal);
         Assert.Contains("CommandBindings.Matches(e, \"media.open-external\")", gallery, StringComparison.Ordinal);
-        // The embedded reader's "Read" button carries reader.expand; the window routes a visible command button's key (RouteVisibleActions).
-        Assert.Contains("CommandBindings.Apply(ArchiveReadPosts, \"reader.expand\"", Source("Desktop/Views/Archive/ArchivePage.axaml.cs"), StringComparison.Ordinal);
+        // The reader button retains its catalog command in every list state.
+        string archiveActions = Source("Desktop/Views/Archive/ArchivePage.EmptyState.cs");
+        Assert.Contains("CommandBindings.ApplyLabeled(ArchiveReadPosts, \"reader.expand\"", archiveActions, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -78,7 +78,7 @@ public sealed class MediaChipContextMenuTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Rating", true), InlineData("Favorite", true), InlineData("Missing", true), InlineData("Untagged", true), InlineData("Sound", true),
+    [InlineData("Rating", true), InlineData("Label", true), InlineData("Favorite", true), InlineData("Missing", true), InlineData("Untagged", true), InlineData("Sound", true),
         InlineData("Thread", false), InlineData("Name", false)]
     public void AChipOfAFieldThatCannotExcludeHasNoSwitchAndNoShowOnlyAndEditOnlyWhereThePickerHasTheField(string fieldName, bool edit)
     {
@@ -86,6 +86,7 @@ public sealed class MediaChipContextMenuTests : IDisposable
         MediaFilterTerm term = field switch
         {
             MediaFilterField.Rating => MediaFilterTerm.Rating(3),
+            MediaFilterField.Label => MediaFilterTerm.Label("red"),
             MediaFilterField.Sound => MediaFilterTerm.Sound(MeowChan.Gallery.MediaLibrarySoundFilter.WithSound),
             MediaFilterField.Name => MediaFilterTerm.Name("r-6"),
             MediaFilterField.Thread => new MediaFilterTerm(MediaFilterField.Thread, "123"),

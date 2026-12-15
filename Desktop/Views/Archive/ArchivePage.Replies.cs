@@ -18,6 +18,7 @@ public partial class ArchivePage
     private CancellationTokenSource? _inlineRepliesCancellation;
     private bool _loadingReplyCounts;
     private ReaderPreviewReservation.PostWindow _inlineReplyWindow;
+    private ReaderPreviewReservation.PostWindow _visibleInlineReplyWindow;
     private ArchivedThreadView? _replyCountSnapshot;
     private IReadOnlyDictionary<string, int>? _legacyReplyCounts;
     internal Task InlineReplyCountsTask { get; private set; } = Task.CompletedTask;
@@ -43,11 +44,16 @@ public partial class ArchivePage
         _inlineRepliesCancellation = null;
         _loadingReplyCounts = false;
         _inlineReplyWindow = default;
+        _visibleInlineReplyWindow = default;
+        _replyAutoExpand.CloseAutomatic();
     }
 
-    private void RequestInlineReplyCounts(ReaderPostRows source, ReaderPreviewReservation.PostWindow window)
+    private void RequestInlineReplyCounts(ReaderPostRows source, ReaderPreviewReservation.PostWindow window,
+        ReaderPreviewReservation.PostWindow visibleWindow)
     {
         _inlineReplyWindow = window;
+        _visibleInlineReplyWindow = visibleWindow;
+        UpdateVisibleReplyExpansions(source, visibleWindow);
         if (_loadingReplyCounts || _inlineRepliesCancellation is not { } loading || _thread is not { } snapshot) return;
         List<ArchivePostRow> pending = new();
         // GetBacklinkCountsAsync accepts at most 500 IDs per read. A larger viewport is picked up in the next pass.
@@ -90,8 +96,9 @@ public partial class ArchivePage
             foreach (ArchivePostRow row in applicable)
                 if (row.BacklinkCount == null) row.SetBacklinkCount(counts.GetValueOrDefault(row.Id));
             UpdateFocusedReplies();
+            UpdateVisibleReplyExpansions(source, _visibleInlineReplyWindow);
             foreach (ArchivePostRow row in applicable)
-                if (row.RepliesExpanded && ArchivePosts.ContainerFromItem(row) != null) LoadExpandedReplies(row);
+                if (ArchivePosts.ContainerFromItem(row) != null) LoadExpandedReplies(row);
             if (restoreLayout != null) await restoreLayout();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -123,7 +130,11 @@ public partial class ArchivePage
     internal async Task SetRepliesExpandedAsync(ArchivePostRow row, bool open)
     {
         if (_ended || ArchivePosts.ItemsSource is not ReaderPostRows rows || rows.IndexOf(row) < 0) return;
+        // A neighboring card's expansion must preserve the reading anchor, which can differ from selection.
+        Func<Task>? restore = !ReaderJumpOwnsScroll
+            ? CaptureReaderCountLayoutCorrection(firstVisible: !ReferenceEquals(ArchivePosts.SelectedItem, row)) : null;
         _replyAutoExpand.RememberChoice(row, open);
+        if (restore != null) await restore();
         if (open && !row.RepliesLoaded) await LoadInlineRepliesAsync(row);
     }
     private async void OnMoreRepliesClick(object? sender, RoutedEventArgs e)
@@ -146,7 +157,6 @@ public partial class ArchivePage
         CancellationToken token = _inlineRepliesCancellation?.Token ?? _lifetime.Token;
         bool Current() => InlineReplyRowsCurrent(rows, token) && rows.IndexOf(row) >= 0;
         int loadedBefore = row.Replies.Count;
-        bool countUnknown = row.BacklinkCount == null;
         row.SetRepliesLoading(true);
         row.SetRepliesError(null);
         Func<Task>? restore = null;
@@ -157,24 +167,31 @@ public partial class ArchivePage
                 loadedBefore, InlineReplyPageSize, token);
             // A history restore may have put loaded pages on the row while this one was on its way; its offset is then stale.
             if (!Current() || row.Replies.Count != loadedBefore) return;
-            if (row.RepliesExpanded && ReferenceEquals(ArchivePosts.SelectedItem, row) && !ReaderJumpOwnsScroll)
-                restore = CaptureReaderCountLayoutCorrection();
+            bool selected = ReferenceEquals(ArchivePosts.SelectedItem, row);
+            if (!ReaderJumpOwnsScroll && (row.RepliesExpanded || selected && _replyAutoExpand.Enabled))
+                restore = CaptureReaderCountLayoutCorrection(firstVisible: !selected || _readerReplyExpansion == Config.ReaderRepliesAlways);
             row.SetReplies(Array.AsReadOnly(row.Replies.Concat(page.Items.Select(quote => ReplyCard(quote, thread))).ToArray()),
                 page.TotalCount, page.Offset);
+            if (selected) UpdateFocusedReplies();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception)
         {
             if (Current())
             {
-                if (row.RepliesExpanded && ReferenceEquals(ArchivePosts.SelectedItem, row) && !ReaderJumpOwnsScroll)
-                    restore = CaptureReaderCountLayoutCorrection();
+                if (!ReaderJumpOwnsScroll && row.RepliesExpanded)
+                    restore = CaptureReaderCountLayoutCorrection(firstVisible: !ReferenceEquals(ArchivePosts.SelectedItem, row)
+                        || _readerReplyExpansion == Config.ReaderRepliesAlways);
                 row.SetRepliesError(exception.Message);
             }
         }
-        finally { if (Current()) row.SetRepliesLoading(false); }
-        if (countUnknown && Current() && ReferenceEquals(ArchivePosts.SelectedItem, row))
-            UpdateFocusedReplies(keepPosition: true);
+        finally
+        {
+            if (Current())
+            {
+                row.SetRepliesLoading(false);
+            }
+        }
         if (restore != null) await restore();
     }
 
@@ -185,7 +202,7 @@ public partial class ArchivePage
         ArchiveQuoteRow row = new(quote, true, thread);
         if (PreviewPost(row) is not { } post) return row;
         (string header, string excerpt) = ArchivePresentation.PostExcerpt(post, ReplyCardMaxLines, ReplyCardMaxCharacters,
-            ReaderDateStyle, ExcerptOpeningPostAt(row), DateTimeOffset.Now);
+            ReaderDateStyle, ExcerptOpeningPostAt(row), DateTimeOffset.Now, includeNumber: false);
         return row with { ReplyHeader = header, ReplyExcerpt = PostFilterReplyExcerpt(post, excerpt) };
     }
 }

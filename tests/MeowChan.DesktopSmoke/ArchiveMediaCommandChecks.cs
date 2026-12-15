@@ -7,8 +7,10 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 
@@ -40,6 +42,12 @@ internal static class ArchiveMediaCommandChecks
             ArchiveAttachmentView current = posts.GetVisualDescendants().OfType<ArchiveAttachmentView>()
                 .First(view => view.DataContext is ArchiveAttachmentRow);
             Require(current.DataContext is ArchiveAttachmentRow, "Current inline media has no attachment context.");
+            ArchiveAttachmentRow attachment = (ArchiveAttachmentRow)current.DataContext!;
+            GalleryEntry? saved = attachment.ResolveEntry is { } resolve ? await resolve(CancellationToken.None) : null;
+            string? query = BooruMd5Lookup.Query(MediaSourceMenu.Md5(saved?.Asset, attachment.Attachment));
+            string[] md5Sources = query != null && MainWindow.Md5LookupFor(current) is { } lookup
+                ? lookup.Sources(query).Select(source => $"{MediaSourceMenu.Md5Id}.{source.Search.ProviderId}.{source.Search.InstanceId}").ToArray()
+                : [];
             Grid readerPane = page.FindControl<Grid>("ArchiveReaderPane")!;
             Require(current.GetVisualAncestors().Contains(readerPane), "Current inline media is not in the reader pane.");
             // Native context input originates on the attachment. The detached reader pane is
@@ -49,23 +57,41 @@ internal static class ArchiveMediaCommandChecks
             ContextMenu menu = page.ArchiveMediaMenu!;
             Require(menu.IsOpen, "Inline keyboard context request did not open a media menu.");
             MenuItem[] items = menu.Items.OfType<MenuItem>().ToArray();
+            static string? Id(MenuItem item) => item.Tag as string
+                ?? (AutomationProperties.GetAutomationId(item) is { Length: > 0 } id ? id : CommandBindings.ActionId(item));
             Console.WriteLine("SMOKE archive media menu: " + JsonSerializer.Serialize(items
-                .Select(item => new { item.Tag, header = item.Header?.ToString(), item.IsEnabled,
+                .Select(item => new { id = Id(item), header = item.Header?.ToString(), item.IsEnabled,
                     canExecute = item.Command?.CanExecute(item.CommandParameter) })));
-            // P2 verifies the shared actions and the final post bookmark on the captured attachment.
+            const string bookmarkId = "post-bookmarks.edit-post";
+            const string helpId = "media.menu.unavailable";
+            string[] playbackIds = current.InlineVideoForKeys() is { IsOffered: true, IsLive: var live, IsPlaying: var playing } slot
+                ? ReaderPlaybackMenu.Entries(live, playing, slot.Player?.Muted == true, slot.Player?.LoopEnabled == true)
+                    .Select(entry => entry.CommandId).ToArray()
+                : [];
+            // An offered video adds playback ahead of the common commands. The source and post actions follow the shared commands.
             string[] expectedCommands =
             [
+                .. playbackIds,
                 "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
-                "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details",
-                "gallery.show-in-thread"
+                "media.copy-file", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details",
+                "gallery.show-in-thread", "booru.media.openPost", "booru.media.copyPost", MediaSourceMenu.SearchId,
+                .. (md5Sources.Length > 0 ? new[] { MediaSourceMenu.Md5Id } : Array.Empty<string>()),
+                MediaSourceMenu.CopyId, PhotoSimilarityMenu.CommandId, bookmarkId, helpId
             ];
-            string[] actualCommands = items.SkipLast(1).Select(item => AutomationProperties.GetAutomationId(item) ?? "").ToArray();
+            string?[] actualCommands = items.Select(Id).ToArray();
             Require(actualCommands.SequenceEqual(expectedCommands),
-                "Inline media menu lacks the shared media actions or order: " + string.Join(", ", actualCommands));
-            MenuItem bookmark = items[^1];
+                "Unexpected inline media commands or order. Expected " + string.Join(", ", expectedCommands)
+                + ". Actual " + string.Join(", ", actualCommands));
+            if (md5Sources.Length > 0)
+            {
+                MenuItem md5 = items.Single(item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.Md5Id);
+                Require(md5.IsVisible && md5.IsEffectivelyEnabled && md5.Items.OfType<MenuItem>()
+                    .Select(item => AutomationProperties.GetAutomationId(item)).SequenceEqual(md5Sources),
+                    "Inline MD5 lookup did not offer the active sources that accept the original digest.");
+            }
+            MenuItem bookmark = items.Single(item => Id(item) == bookmarkId);
             var editBookmark = page.EditPostBookmark;
-            Require(editBookmark != null && bookmark.Tag == null
-                && Equals(bookmark.Header, CommandCatalog.Label("post-bookmarks.edit-post"))
+            Require(editBookmark != null && Equals(bookmark.Header, CommandCatalog.Label(bookmarkId))
                 && bookmark.IsEffectivelyEnabled && bookmark.Command?.CanExecute(bookmark.CommandParameter) == true,
                 "The captured inline post has no available trailing bookmark action.");
             MenuItem showInThread = items.Single(item => AutomationProperties.GetAutomationId(item) == "gallery.show-in-thread");
@@ -75,27 +101,32 @@ internal static class ArchiveMediaCommandChecks
             var expectedBookmark = new PostBookmarkKey(page.CurrentThread!.Summary.Id,
                 ((ArchivePostRow)current.FindAncestorOfType<ListBoxItem>()!.DataContext!).Id);
             PostBookmarkKey? invokedBookmark = null;
-            page.EditPostBookmark = (key, _) => { invokedBookmark = key; return Task.CompletedTask; };
+            page.EditPostBookmark = (key, _) => { invokedBookmark = key; return Task.FromResult(false); };
             try { bookmark.Command!.Execute(bookmark.CommandParameter); }
             finally { page.EditPostBookmark = editBookmark; }
             Require(invokedBookmark == expectedBookmark, "The inline bookmark did not target the clicked attachment's post.");
+            MenuItem help = items.Single(item => Id(item) == helpId);
+            string? explanation = AutomationProperties.GetHelpText(help);
+            Require(help.IsEffectivelyEnabled && !string.IsNullOrWhiteSpace(explanation), "Unavailable media actions must have a readable explanation.");
+            help.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Require(page.FindControl<TextBlock>("ArchiveMessage") is { IsEffectivelyVisible: true } message && message.Text == explanation,
+                "The unavailable actions help did not show its explanation in the reader.");
 
-            MenuItem[] commands = items.SkipLast(1).ToArray();
-            MenuItem rating = commands.Single(item => AutomationProperties.GetAutomationId(item) == "media.rating.edit");
+            MenuItem rating = items.Single(item => Id(item) == "media.rating.edit");
             Require(rating.IsEnabled && rating.Command?.CanExecute(rating.CommandParameter) == true,
                 "Saved inline media has no available shared rating action.");
             // Review 15.11.: "Rate and tag…" is one entry (no rating submenu, no second tag entry); it opens the quick tag popover with the stars on top.
             Require(rating.ItemsSource == null || !rating.ItemsSource.Cast<object>().Any(), "The inline media menu's rate-and-tag entry must not have a submenu.");
             Require(Equals(rating.Header, CommandCatalog.Label("media.rating.edit")) && page.TagPopoverAsync != null,
                 "The inline media menu's rate-and-tag entry is not the one popover action.");
-            commands.Single(item => AutomationProperties.GetAutomationId(item) == "gallery.open").Command!.Execute(null);
+            items.Single(item => Id(item) == "gallery.open").Command!.Execute(null);
             Require(opened?.PostId == page.CurrentThread!.GetPosts(0, 1).Single().PostId,
                 "Inline context gallery lost the clicked attachment's post association.");
             ArchiveAssetRow[] visible = page.FindControl<ListBox>("ArchiveMediaTiles")!.ItemsSource!.Cast<ArchiveAssetRow>().ToArray();
             Require(openedEntries?.Select(entry => (entry.Manifest.Directory, entry.Asset.AssetId))
                 .SequenceEqual(visible.Select(row => (row.Manifest.Directory, row.Asset.AssetId))) == true,
                 "Inline context gallery did not use the visible media sequence.");
-            commands.Single(item => AutomationProperties.GetAutomationId(item) == "favorites.toggle").Command!.Execute(null);
+            items.Single(item => Id(item) == "favorites.toggle").Command!.Execute(null);
             Require(!marked, "Inline context favorite did not use the same favorite action as its visible star.");
             menu.Close();
             // An already opened menu retains its visible scope even when the favorites
@@ -127,12 +158,22 @@ internal static class ArchiveMediaCommandChecks
             ContextMenu postMenu = page.BuildPostMenu(post, posts);
             MenuItem[] postItems = postMenu.Items.OfType<MenuItem>().ToArray();
             string link = PostMenuText.Link(page.CurrentThread!.Summary.Id, page.CurrentThread.Summary.Url, post.Id) ?? "";
-            string[] expectedHeaders = new[] { "post.copy-text", "post.copy-number" }.Concat(link.Length > 0 ? new[] { "post.copy-link" } : Array.Empty<string>())
-                .Append("post-bookmarks.edit-post").Append("post.hide").Select(CommandCatalog.Label)
-                .Append(Texts.T("postFilter.hideWithReplies")).ToArray();
-            int copyCount = expectedHeaders.Length - 3; // text, number and link come first; bookmark and the two hide entries follow
-            Require(postItems.Select(item => item.Header?.ToString()).SequenceEqual(expectedHeaders),
-                "The post menu items are wrong: " + string.Join(" | ", postItems.Select(item => item.Header)));
+            string[] copyIds = link.Length > 0
+                ? ["post.copy-text", "post.copy-number", "post.copy-link"]
+                : ["post.copy-text", "post.copy-number"];
+            (string Id, string Label)[] expectedItems =
+            [
+                .. copyIds.Select(id => (id, CommandCatalog.Label(id))),
+                ("post.pin-reference", Texts.T("reader.reference.pin")),
+                ("post.quote-in-draft", Texts.T("reader.replyDraft.quote")),
+                ("post.open-reply-draft", Texts.T("reader.replyDraft.open")),
+                ("post-bookmarks.edit-post", CommandCatalog.Label("post-bookmarks.edit-post")),
+                ("post.hide", CommandCatalog.Label("post.hide")),
+                ("post.hide-replies", Texts.T("postFilter.hideWithReplies"))
+            ];
+            int copyCount = copyIds.Length;
+            Require(postItems.Select(item => (item.Tag as string ?? string.Empty, item.Header as string ?? string.Empty)).SequenceEqual(expectedItems),
+                "The post menu items are wrong: " + string.Join(" | ", postItems.Select(item => $"{item.Tag}: {item.Header}")));
             foreach (MenuItem item in postItems.Take(copyCount))
                 Require(item.IsEnabled && item.Command!.CanExecute(null), "A post copy action is disabled: " + item.Header);
             foreach (MenuItem item in postItems.Take(copyCount)) item.Command!.Execute(null);

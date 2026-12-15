@@ -22,8 +22,7 @@ internal static class PluginMenuLanguageSwitchChecks
         string root = Path.Combine(Config.GetConfigDirectory(), "plugin-menu-language");
         PluginUxFixture fixture = await PluginUxFixture.CreateAsync(root);
         SourcesPage sources = MergedSourcesSmoke.Create(fixture.Services, out PluginsPage page);
-        ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")
-            ?? throw new InvalidOperationException("The plugin page host is missing.");
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? retained = host.Content;
         host.Content = sources;
 
@@ -174,13 +173,7 @@ internal static class PluginMenuLanguageSwitchChecks
             ?? throw new InvalidOperationException("The source limit TextBox is missing.");
     }
 
-    private static SelectionListItem SelectedRow(PluginsPage page)
-    {
-        SelectionList list = page.FindControl<SelectionList>("PluginCards")
-            ?? throw new InvalidOperationException("The plugin selection list is missing.");
-        return list.SelectedItem as SelectionListItem
-            ?? throw new InvalidOperationException("The selected plugin row is missing.");
-    }
+    private static ListBoxItem SelectedRow(PluginsPage page) => MergedSourcesSmoke.SelectedPluginRow(page);
 
     private static async Task<ContextMenu> OpenMenuAsync(PluginsPage page)
     {

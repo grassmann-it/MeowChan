@@ -29,7 +29,7 @@ public sealed partial class DownloadQueueTests
         lease.Admission.CompleteStartup(); // Queue producers require Ready/Ordinary admission.
         using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
-        DownloadQueue queue = new(1, UnthrottledBandwidth, maxPendingDownloads: 32);
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth, maxPendingDownloads: 32);
         queue.ConfigureWorkState(store);
         IThread blocker = Thread(board, 100), first = Thread(board, 101), second = Thread(board, 102), normal = Thread(board, 103);
         try
@@ -76,7 +76,7 @@ public sealed partial class DownloadQueueTests
         lease.Admission.CompleteStartup(); // Queue producers require Ready/Ordinary admission.
         using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
-        DownloadQueue queue = new(1, UnthrottledBandwidth, maxPendingDownloads: 4);
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth, maxPendingDownloads: 4);
         queue.ConfigureWorkState(store);
         IThread active = Thread(board, 110), waiting = Thread(board, 111);
         try
@@ -122,7 +122,7 @@ public sealed partial class DownloadQueueTests
         lease.Admission.CompleteStartup(); // Queue producers require Ready/Ordinary admission.
         using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
-        DownloadQueue queue = new(1, UnthrottledBandwidth, maxPendingDownloads: 1);
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth, maxPendingDownloads: 1);
         queue.ConfigureWorkState(store);
         IThread active = Thread(board, 120), high = Thread(board, 121), normal = Thread(board, 122);
         List<Task<bool>> admissions = new();

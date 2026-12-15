@@ -28,13 +28,18 @@ internal sealed partial class BooruGalleryPanel
         foreach (Visual ancestor in _visibilityAncestors) ancestor.PropertyChanged -= OnAncestorVisibilityChanged;
         _visibilityAncestors.Clear();
         _sample.Pause();
+        ResetOriginalRequest();
     }
 
     private void OnAncestorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
         if (change.Property != IsVisibleProperty) return;
         if (change.GetNewValue<bool>()) ResumeWhenVisible();
-        else _sample.Pause();
+        else
+        {
+            _sample.Pause();
+            ResetOriginalRequest();
+        }
     }
 
     private void ResumeWhenVisible()
@@ -45,6 +50,7 @@ internal sealed partial class BooruGalleryPanel
             if (!_disposed && CanShowSample && _rows.FirstOrDefault(row => row.Post.PostId == _currentId) is { } row)
             {
                 StartSampleIfVisible(row);
+                StartOriginalIfVisible(row);
                 Render(row);
             }
         }, DispatcherPriority.Loaded);

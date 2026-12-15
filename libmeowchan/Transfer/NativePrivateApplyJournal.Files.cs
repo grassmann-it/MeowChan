@@ -4,7 +4,9 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Transfer;
@@ -167,6 +169,7 @@ internal sealed partial class NativePrivateApplyJournal
         if (sampledLength <= 0 || sampledLength > maximum) throw Invalid();
         byte[] bytes = new byte[(int)sampledLength];
         input.ReadExactly(bytes);
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
         if (input.ReadByte() != -1 || input.Length != sampledLength) throw Invalid();
         return bytes;
     }

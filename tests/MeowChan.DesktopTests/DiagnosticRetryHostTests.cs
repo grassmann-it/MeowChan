@@ -206,6 +206,21 @@ public sealed class DiagnosticRetryHostTests
     }
 
     [Fact]
+    public async Task InspectorFileRetryRejectsASupersededFailureAndQueuesOnlyTheCurrentFile()
+    {
+        await using Fixture f = await Fixture.CreateAsync(paused: true, seedMedia: true);
+        DiagnosticTarget target = f.Target(FirstUrl);
+        MediaWork shown = f.Store.LoadMedia(FirstUrl, 1).Single(item => item.MediaIdentifier == "a");
+        MediaWork current = shown with { Attempts = shown.Attempts + 1, LastAttemptAt = DateTimeOffset.UtcNow };
+        Assert.True(f.Store.CommitMedia(current));
+
+        Assert.Equal(0, await f.Host.RetryMissingMediaAsync(target.WatchId, "a", selectedFile: shown).WaitAsync(Deadline));
+        Assert.Equal(1, await f.Host.RetryMissingMediaAsync(target.WatchId, "a", selectedFile: current).WaitAsync(Deadline));
+        Assert.Equal("a", Assert.Single(f.Store.LoadMedia(FirstUrl, 1), item => item.ManualAttempt).MediaIdentifier);
+        Assert.Empty(f.Calls);
+    }
+
+    [Fact]
     public async Task HeldMediaRetryForRemovedWatchCannotQueueReplacementOrAnotherWatchsMedia()
     {
         await using Fixture f = await Fixture.CreateAsync(paused: true, seedMedia: true);
@@ -301,21 +316,33 @@ public sealed class DiagnosticRetryHostTests
         internal DesktopSessionHost Host { get; }
         private Fixture(bool paused, bool seedMedia)
         {
-            _client = new(_transport); Provider = new(_client, Calls);
-            string output = Path.Combine(Directory.Path, "media");
-            new Config { DownloadPath = output, DownloadsPaused = paused, AutomaticUpdateChecks = false,
-                SaveUrlsOnExit = true, MinimumFreeSpaceGiB = 0 }.SaveConfig(Directory.Path);
-            foreach (string url in new[] { FirstUrl, SecondUrl })
+            _client = new(_transport, disposeHandler: false);
+            try
             {
-                Store.CommitIntent(new WorkResource { Url = url, OutputRoot = output, Generation = 1,
-                    Intent = WorkIntent.Watching, IsThread = true });
-                if (seedMedia) foreach (string id in new[] { "a", "b" })
-                    Assert.True(Store.CommitMedia(new MediaWork { ResourceUrl = url, Generation = 1, MediaIdentifier = id,
-                        DestinationPath = Path.Combine(output, url == FirstUrl ? "123" : "456", id + ".jpg"),
-                        DownloadUrl = "https://fixture.invalid/" + id + ".jpg", Status = MediaWorkStatus.NeedsIntervention,
-                        Attempts = 2, HttpStatus = 429, Failure = "controlled prior failure" }));
+                Provider = new(_client, Calls);
+                string output = Path.Combine(Directory.Path, "media");
+                new Config { DownloadPath = output, DownloadsPaused = paused, AutomaticUpdateChecks = false,
+                    SaveUrlsOnExit = true, MinimumFreeSpaceGiB = 0 }.SaveConfig(Directory.Path);
+                foreach (string url in new[] { FirstUrl, SecondUrl })
+                {
+                    Store.CommitIntent(new WorkResource { Url = url, OutputRoot = output, Generation = 1,
+                        Intent = WorkIntent.Watching, IsThread = true });
+                    if (seedMedia) foreach (string id in new[] { "a", "b" })
+                        Assert.True(Store.CommitMedia(new MediaWork { ResourceUrl = url, Generation = 1, MediaIdentifier = id,
+                            DestinationPath = Path.Combine(output, url == FirstUrl ? "123" : "456", id + ".jpg"),
+                            TargetVolume = DownloadVolumeIdentity.Read(Directory.Path),
+                            DownloadUrl = "https://fixture.invalid/" + id + ".jpg", Status = MediaWorkStatus.NeedsIntervention,
+                            Attempts = 2, HttpStatus = 429, Failure = "controlled prior failure" }));
+                }
+                Host = new(Directory.Path, new[] { Provider }, workStoreFactory: (_, _) => Store);
             }
-            Host = new(Directory.Path, new[] { Provider }, workStoreFactory: (_, _) => Store);
+            catch
+            {
+                _client.Dispose();
+                _transport.Dispose();
+                Directory.Dispose();
+                throw;
+            }
         }
         internal static async Task<Fixture> CreateAsync(bool paused, bool seedMedia = false)
         {
@@ -346,7 +373,12 @@ public sealed class DiagnosticRetryHostTests
         public async ValueTask DisposeAsync()
         {
             try { await Host.DisposeAsync().AsTask().WaitAsync(Deadline); }
-            finally { _client.Dispose(); Directory.Dispose(); }
+            finally
+            {
+                _client.Dispose();
+                _transport.Dispose();
+                Directory.Dispose();
+            }
         }
     }
 

@@ -196,14 +196,14 @@ public sealed class PluginFailureDiagnosticsTests
         using DenyHttp transport = new();
         using HttpClient http = new(transport);
         int calls = 0;
-        SourceAdapterTests.TestWorker worker = new((request, _, _) =>
+        await using SourceAdapterTests.TestWorker worker = new((request, _, _) =>
         {
             Interlocked.Increment(ref calls);
             return Task.FromResult<ThreadReadResult>(new ThreadNotFound(request.Thread, 404));
         });
         using PluginSourceImageBoard source = new(worker.Description, "4chan",
             _ => Task.FromResult<IPluginWorkerClient>(worker), http);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         IThread thread = source.GetThread(new Uri(ThreadUrl));
         TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
         void Changed(object? sender, PropertyChangedEventArgs args)
@@ -258,7 +258,7 @@ public sealed class PluginFailureDiagnosticsTests
         using DenyHttp transport = new();
         using HttpClient http = new(transport);
         int calls = 0;
-        SourceAdapterTests.TestWorker worker = new((request, _, _) =>
+        await using SourceAdapterTests.TestWorker worker = new((request, _, _) =>
         {
             Interlocked.Increment(ref calls);
             if (thrown != null) throw thrown;
@@ -271,7 +271,7 @@ public sealed class PluginFailureDiagnosticsTests
         });
         using PluginSourceImageBoard source = new(worker.Description, "4chan",
             _ => Task.FromResult<IPluginWorkerClient>(worker), http);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         IThread? thread = catalog ? null : source.GetThread(new Uri(ThreadUrl));
         IBoard? board = catalog ? source.GetBoard(new Uri(BoardUrl)) : null;
         INotifyPropertyChanged target = catalog ? board! : thread!;

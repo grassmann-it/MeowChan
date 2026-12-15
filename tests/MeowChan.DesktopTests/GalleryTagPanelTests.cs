@@ -229,7 +229,9 @@ public sealed class GalleryTagPanelTests : IDisposable
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(source, @"TagContextIndex\.For\(").Count);
         // The panel disposes the controller (and with it the warm-up) when the slot closes.
         string host = ReadSource("Desktop/GalleryViewer.TagPanel.cs");
-        Assert.Contains("controller?.Dispose();", host);
+        Assert.Contains("if (!keepUndo && controller != null)", host);
+        Assert.Contains("controller.Dispose();", host);
+        Assert.Contains("controller.RetirePanelWork();", host);
         Assert.Contains("Suggestions.Dispose();", ReadSource("Desktop/GalleryTagPanelModel.cs"));
     }
 
@@ -249,7 +251,8 @@ public sealed class GalleryTagPanelTests : IDisposable
             return target;
         }
         public MediaTagSubject? SubjectOf(GalleryEntry entry, out string? unavailableReason) => throw new NotSupportedException();
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason) => throw new NotSupportedException();
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) => throw new NotSupportedException();
         public IReadOnlyList<GalleryEntry> Entries => List;
         public GalleryTagPanelPosition? Position => Index >= 0 && Index < List.Count ? new GalleryTagPanelPosition(Index + 1, List.Count, More) : null;
         public GalleryTagPanelPosition? CounterPosition { get; set; }
@@ -257,7 +260,7 @@ public sealed class GalleryTagPanelTests : IDisposable
         public QuickTagOptions Options => QuickTagOptions.Default;
         public TagContextOptions ContextOptions => TagContextOptions.Default;
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) => throw new NotSupportedException();
         public void OpenAdvanced(GalleryEntry entry) => Advanced = entry;
     }
 
@@ -407,6 +410,46 @@ public sealed class GalleryTagPanelTests : IDisposable
         Assert.Equal("Rückgängig bei first.png: „cat“ wieder entfernt.", session.Status.Text);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UndoFromAnUnavailableMediumUsesTheOriginalWriteGuard(bool revoked)
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        PrivateMediaTagTarget original = Media("a", "1", Hex('a'));
+        MediaTagSession origin = new(new MediaTagSubject.Bound(original),
+            () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
+            (name, subject, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, [subject], null, token)),
+            (tag, subject, assigned, token) => revoked
+                ? throw new PrivateTagStoreException(PrivateTagStoreError.StaleTarget)
+                : Task.FromResult(store.SetMediaSubjects(tag, [subject], assigned, null, token)));
+        using QuickTagSession session = new(QuickTagTarget.For(origin)) { Label = "first.png" };
+        await session.AddAsync("cat");
+        IQuickTagTarget shown = new GalleryTagUnavailableTarget("no tag target");
+        session.Retarget(shown);
+
+        Assert.True(session.CanUndo);
+        await session.UndoAsync();
+
+        Assert.Same(shown, session.Target);
+        Assert.Null(session.Snapshot);
+        if (revoked)
+        {
+            Assert.Equal(QuickTagStatusKind.Error, session.Status.Kind);
+            Assert.Single(store.ReadSnapshot().TagsOf(original));
+            Assert.Single(session.UndoSteps);
+        }
+        else
+        {
+            Assert.Equal(QuickTagStatusKind.UndoneAdd, session.Status.Kind);
+            Assert.Equal("first.png", session.Status.Medium);
+            Assert.Empty(store.ReadSnapshot().TagsOf(original));
+            Assert.Empty(session.UndoSteps);
+        }
+    }
+
     [Fact]
     public async Task AnUndoOnTheSameMediumOrWithoutNamesStaysUnnamed()
     {
@@ -430,7 +473,7 @@ public sealed class GalleryTagPanelTests : IDisposable
         IReadOnlySet<string> awaiting = QuickTagCommands.AwaitingHandler;
         IEnumerable<string> wired = QuickTagCommands.All.Where(id => !awaiting.Contains(id));
         Assert.Equal(GalleryTagPanelCommands.Handled.OrderBy(x => x, StringComparer.Ordinal), wired.OrderBy(x => x, StringComparer.Ordinal));
-        Assert.Equal(17, GalleryTagPanelCommands.Handled.Count); // PT3 wired the stamp (stamp-apply) in the panel
+        Assert.Equal(19, GalleryTagPanelCommands.Handled.Count);
         Assert.DoesNotContain(QuickTagCommands.MarkNext, awaiting);
         Assert.DoesNotContain(QuickTagCommands.MarkPrevious, awaiting);
         foreach (string id in GalleryTagPanelCommands.Handled) Assert.NotNull(GalleryTagPanelCommands.RouteOf(id));
@@ -453,16 +496,19 @@ public sealed class GalleryTagPanelTests : IDisposable
         Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.Next), Route(Key.PageDown, KeyModifiers.None));
         Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.Previous), Route(Key.PageUp, KeyModifiers.None));
         Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.CommitNext), Route(Key.Enter, primary));
+        Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.CopyPrevious), Route(Key.V, primary | KeyModifiers.Shift));
         Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.ThreadSection), Route(Key.T, primary));
         Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.Undo), Route(Key.Z, primary));
-        // Option+digit belongs to text input on macOS while the tag field has focus.
+        // K1: Ctrl+digit on macOS (Alt+digit on Windows/Linux) toggles suggestions in both the strip and the field;
+        // Option+digit stays text input in the tag field on macOS.
         for (int number = 1; number <= 9; number++)
         {
             Key key = Key.D0 + number;
             QuickTagKeyRoute? suggestion = GalleryTagPanelCommands.RouteOf(QuickTagCommands.Suggestion(number));
             Assert.Equal(suggestion, Route(key, choose, QuickTagFocus.Suggestions));
-            Assert.Equal(platform == ShortcutPlatform.MacOS ? QuickTagKeyRoute.None : suggestion,
-                Route(key, choose, QuickTagFocus.Field));
+            Assert.Equal(suggestion, Route(key, choose, QuickTagFocus.Field));
+            if (platform == ShortcutPlatform.MacOS)
+                Assert.Equal(QuickTagKeyRoute.None, Route(key, KeyModifiers.Alt, QuickTagFocus.Field));
         }
         // Tag names stay typeable: a bare digit in the field is text, and Page Down in an open list belongs to the list.
         Assert.Equal(QuickTagKeyRoute.None, Route(Key.D3, KeyModifiers.None));
@@ -496,8 +542,12 @@ public sealed class GalleryTagPanelTests : IDisposable
         PrivateTagStore store = new(temp.Path, lease);
         ResourceId thread = Thread("t1");
         GalleryThreadTagModel model = new(thread, () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
-            (name, token) => Task.FromResult(store.Define(name, null, token)),
-            (tag, owner, assigned, token) => Task.FromResult(store.SetThread(tag, owner, assigned, null, token)));
+            (name, token) =>
+            {
+                using ProfileAdmissionToken writer = lease.Admission.EnterStoreWriter(token);
+                return Task.FromResult(store.DefineAndSetThreadAdmitted(name, thread, writer, token));
+            },
+            (tag, token) => Task.FromResult(store.SetThread(tag, thread, false, token: token)), CancellationToken.None);
         int updates = 0;
         model.Updated += () => updates++;
 
@@ -537,9 +587,13 @@ public sealed class GalleryTagPanelTests : IDisposable
         Assert.Contains("window.EditGalleryMediaTagsAsync(entry)", tags);
         // The dialog is still the one the gallery always used, and the panel reloads after it.
         Assert.Contains("_gallery?.ReloadTagPanel();", tags);
-        // The media change reaches the open panel through the one refresh every medium change already runs.
-        Assert.Contains("_gallery.RetargetTagPanel(current);", tags);
-        Assert.Contains("RefreshGalleryMediaTags();", ReadSource("Desktop/Shell/MainWindow.GalleryActions.cs"));
+        // Both navigation and a tag refresh publish the current read before they retarget the panel.
+        Assert.Contains("_gallery?.RefreshMediaDetails();", tags);
+        Assert.Contains("StartMediaDetails(entry, replaced: true);", ReadSource("Desktop/GalleryViewer.cs"));
+        string metadata = ReadSource("Desktop/GalleryViewer.Metadata.cs");
+        Assert.Contains("StartMediaDetails(_entry, replaced: false);", metadata);
+        string publish = metadata[metadata.IndexOf("void Present(GalleryMediaDetails?", StringComparison.Ordinal)..];
+        Assert.Contains("RetargetTagPanel(entry, refreshTarget: tagsChanged", publish);
     }
 
     [Fact]
@@ -577,7 +631,7 @@ public sealed class GalleryTagPanelTests : IDisposable
     public void EveryNewTextExistsInTheTwelveLanguages()
     {
         string[] keys = GalleryTagPanelCatalog.Entries.Select(entry => entry.Key).ToArray();
-        Assert.Equal(12, keys.Length);
+        Assert.Equal(29, keys.Length);
         foreach (string key in keys)
         {
             Assert.True(BuiltInCatalog.English.ContainsKey(key), key);
@@ -590,8 +644,11 @@ public sealed class GalleryTagPanelTests : IDisposable
         {
             using System.Text.Json.JsonDocument pack = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
             System.Text.Json.JsonElement strings = pack.RootElement.GetProperty("strings");
+            string language = pack.RootElement.GetProperty("code").GetString()!;
+            bool hasSingular = PluralRules.Category(language, 1) != PluralRules.Other;
             foreach (GalleryTagPanelCatalogEntry entry in keys.Select(key => new GalleryTagPanelCatalogEntry(key, BuiltInCatalog.English[key])))
             {
+                if (!hasSingular && entry.Key.EndsWith(".one", StringComparison.Ordinal)) continue;
                 Assert.True(strings.TryGetProperty(entry.Key, out System.Text.Json.JsonElement text), Path.GetFileName(file) + " lacks " + entry.Key);
                 string value = text.GetString()!;
                 Assert.False(string.IsNullOrWhiteSpace(value), entry.Key);
@@ -600,6 +657,18 @@ public sealed class GalleryTagPanelTests : IDisposable
                     Assert.Contains(placeholder.Value, value);
             }
         }
+    }
+
+    // r15-ui-h3 (Befund 10): the dock header and its empty hint must name the thread with the same term the rest of the panel uses.
+    [Fact]
+    public void TheRussianThreadDockNamesTheThreadWithTheThreadTerm()
+    {
+        Texts.SetLanguage("ru");
+        string name = Texts.T("tags.quick.dock.name"), hint = Texts.T("tags.quick.dock.threadEmpty");
+        Assert.Contains("тред", name, StringComparison.Ordinal);
+        Assert.Contains("тред", hint, StringComparison.Ordinal);
+        Assert.DoesNotContain("тем", name, StringComparison.Ordinal);
+        Assert.DoesNotContain("тем", hint, StringComparison.Ordinal);
     }
 
     private sealed record GalleryTagPanelCatalogEntry(string Key, string English);

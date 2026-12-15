@@ -127,7 +127,7 @@ public sealed class HeaderIoWordLocalizationTests : IDisposable
         Assert.Equal(expectedPacks, bundled.Where(code => expectedPacks.Contains(code, StringComparer.Ordinal)).ToArray());
         foreach (string code in expectedPacks)
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument document = JsonDocument.Parse(stream);
             JsonElement strings = document.RootElement.GetProperty("strings");
             for (int i = 0; i < Keys.Length; i++)

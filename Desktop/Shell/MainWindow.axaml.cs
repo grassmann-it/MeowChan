@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Theming;
 using Avalonia.Styling;
 using Avalonia.Media;
 using Serilog;
@@ -29,7 +30,6 @@ public partial class MainWindow : Window
     private readonly Config _config;
     private readonly DesktopSessionHost _session;
     private readonly CoalescedUiUpdate _sessionRefresh;
-    private readonly WindowNotificationManager _notificationManager;
 
     private readonly Dictionary<long, ThreadRow> _threadRows = new Dictionary<long, ThreadRow>();
     private readonly Dictionary<long, BoardRow> _boardRows = new Dictionary<long, BoardRow>();
@@ -39,11 +39,16 @@ public partial class MainWindow : Window
     private IDisposable? _trayLogo;
     private TrayIcons? _applicationTrayIcons;
     private NativeMenuItem? _clipboardMenuItem;
-    private DispatcherTimer? _trayHostMonitor;
+    // The last clean clipboard import from the tray, kept as raw counts so it re-renders in the current language.
+    private TrayMenuModel.TrayClipboardResult? _trayClipboardOutcome;
+    // P-083: one held session-bus connection with owner-change signals and a rare control probe while hidden.
+    private LinuxTrayHostMonitor? _trayHost;
     private CancellationTokenSource? _trayHostLifetime = new();
     private int _trayMinimizeRequest;
-    private bool _trayHostCheckRunning;
     private bool _hasOpened;
+    private bool _archiveIndexDeferredForTray;
+    internal static bool? TrayAvailableOverrideForTests { get; set; }
+    private ThemeOverridesApplyResult? _startupThemeColors;
     private bool _restoreCompleted;
     private bool _isClosing;
     private bool _shutdownRunning;
@@ -58,7 +63,6 @@ public partial class MainWindow : Window
     private string _trayUpdateKey = string.Empty;
     private bool? _trayPauseIconPaused;
     private IPlatformSettings? _trayPlatformSettings;
-    private readonly Dictionary<string, Bitmap> _trayMenuIcons = new Dictionary<string, Bitmap>();
     private readonly List<AdmissionFeedback> _admissionResults = new List<AdmissionFeedback>();
 
     private sealed record AdmissionFeedback(string Url, AdmissionStatus? Status, string? Error, bool Skipped = false, long? WatchId = null);
@@ -77,38 +81,58 @@ public partial class MainWindow : Window
         RecordStartupTiming(StartupTimingPoint.ConstructorBegin);
         // The quick tag popover swallows the repeats of the key that opened it (R held a little long), so it must know which keys are down.
         MeowChan.Desktop.Controls.QuickTagPopover.TrackHeldKeys();
-        try { using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.xaml")) InitializeComponent(); }
+        try
+        {
+            using (session?.Startup?.Measure("shell-xaml"))
+            using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.xaml")) InitializeComponent();
+            InitializeGlyphIcons();
+        }
         catch
         {
             // A supplied session is already owned by this window, including a failed view construction.
             session?.DisposeAsync().AsTask().GetAwaiter().GetResult();
             throw;
         }
-        InitializeGlyphIcons();
         _session = session ?? createSession();
         _config = _session.Config;
+        SetValue(Desktop.Controls.SlotImage.CropProperty, _config.MediaTileCrop);
+        _playbackGate = new PlaybackArbitrationGate { VideoDecoding = _session.VideoDecoding };
         try
         {
+            InitializeLocalMediaPreviewPrivacy();
             InitializeStartupWindowSize();
             AttachStartupTiming();
-            using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.texts-init")) Texts.Initialize(Path.Combine(_session.ProfileDirectory, "LanguagePacks"));
+            using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.texts-init"))
+                Texts.Initialize(Path.Combine(_session.ProfileDirectory, "LanguagePacks"), _config.LanguagePackEntries);
             Texts.SetLanguage(_config.Language);
             if (Application.Current != null)
             {
-                Application.Current.RequestedThemeVariant = ThemeForPreference(_config.Theme);
-                MeowChan.Desktop.Theming.ThemeRuntime.ApplyOverrides(_config.ThemeOverrides); // TH2: the user's colours
+                ApplySystemAppearance();
+                if (ThemeRuntime.TryApplyConfiguration(_config, out _startupThemeColors))
+                    Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
             }
             MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
+            SyncMediaAccentSettings();
+            MeowChan.Desktop.Motion.MotionPolicy.SetDisableEffectsOnBatteryOrRdp(_config.DisableEffectsOnBatteryOrRdp);
+            MeowChan.Desktop.Theming.DesignEffectsPolicy.SetSettings(_config.ElevationAndFocusGlow, _config.DisableEffectsOnBatteryOrRdp);
+            // Before the first logo is decoded, so the header, the window and the tray start with the stored mascot.
+            MascotStore.Bind(_session.ProfileDirectory, _config.MascotMode);
+            MeowChan.Desktop.Motion.MotionRuntime.SetCategories(_config.MotionCategories);
             // After the saved theme, so the first logo decoded is the one shown. The header has one
             // theme-appropriate cat; the About window owns the documentation/credits pair.
+            AttachThemeStudioLive();
             ThemeLogo.Follow(this);
-            ThemeLogo.Follow(WorkspaceLogo, variant => WorkspaceLogo.Source = ThemeLogo.BitmapFor(variant));
+            ThemeLogo.FollowHeader(WorkspaceLogo, this);
             // Progress-only changes are spaced (first comparison variant of PF-03: 100 ms, background priority);
             // lifecycle, pause, warnings, watch-set and failure changes use RequestImmediate.
             _sessionRefresh = new CoalescedUiUpdate(RefreshSession, SessionProgressIntervalForTests);
             _session.ProjectionPublished += OnSessionChanged;
+            _session.ThreadDownloadsCompleted += OnThreadDownloadsCompleted;
             _session.StartupPreviewChanged += OnStartupPreviewChanged;
             _session.CatalogReadableChanged += OnCatalogReadableChanged;
+            _session.PluginsReadyChanged += OnPluginsReadyChanged;
+            _session.RulesReadableChanged += OnRulesReadableChanged;
+            Closed += OnMainWindowPluginsReadyDetach;
             DataContext = this;
             Activated += OnGalleryActivationChanged;
             Deactivated += OnGalleryActivationChanged;
@@ -125,54 +149,67 @@ public partial class MainWindow : Window
                 OnBoardPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(KeyDownEvent, OnKeyDown, handledEventsToo: true);
 
-            _notificationManager = new WindowNotificationManager(this)
-            {
-                Position = NotificationPosition.TopRight,
-                Margin = new Thickness(0, WorkspaceMetrics.TitleBarHeight, 0, 0),
-                MaxItems = 3
-            };
+            WorkspaceToasts.Configure(_config);
+            InitializeToastPlacement();
+            InitializeSystemNotifications();
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.pages")) InitializeWorkspacePages();
             InitializeReaderGroups(); // URSA-12 shared initialization hunk.
+            InitializeDownloadsIntake();
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.workspace")) InitializeWorkspace();
             RegisterReadingResumeCommand();
             RegisterManualImportCommand();
+            RegisterWhatsNewCommand();
             InitializeProfileMenu();
             ArrangeHeaderMenu(); // every part has inserted its entry by now: group them (Reading, Collection, App)
             RegisterReaderGroupCommands();
             RegisterPostBookmarkCommands();
             RegisterTagQueueCommands();
-            // Section and rule-template registrations belong to pages built after the first frame
-            // (EnsureDeferredWorkspacePages installs them there).
             RegisterTagAndFilterCommands();
             RegisterMediaSidebarInfoCommands();
             WireWorkspaceCommands();
             InitializeSelectionCommands();
             InitializeStatusColumnRedundancy();
-            InitializeArchiveBridgeHint();
-            InitializeAdmissionProblemTools();
-            InitializeAdmissionFollowUp();
+            InitializeHeaderStatistics();
             Texts.Changed += OnLanguageChanged;
             RecordStartupTiming(StartupTimingPoint.TrayBegin);
-            try { using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.tray")) SetupTrayIcon(); }
+            try
+            {
+                using var tray = _session.Startup?.Measure("shell-tray");
+                using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.tray")) SetupTrayIcon();
+            }
             finally { RecordStartupTiming(StartupTimingPoint.TrayEnd); }
             InitializeClipboardMonitor();
             InitializeUrlDrop();
+            InitializeHiddenShell();
+            InitializeWindowMaterialActivity();
             Opened += OnMainWindowOpened;
+            ApplyInitialWorkspacePage();
             UpdateInteractionState();
-            // Pages no gate offers before the shell is interactive follow the first frame, one per pass.
-            Dispatcher.UIThread.Post(PumpDeferredWorkspacePages, DispatcherPriority.Background);
+            UpdateWindowMaterial();
             _restoreTask = RestoreSessionAsync();
+            WindowsShellBorderColor.Apply(this, _config);
             RecordStartupTiming(StartupTimingPoint.ConstructorEnd);
         }
         catch
         {
             try
             {
+                DisposeLocalMediaPreviewPrivacy();
                 DetachStartupTiming();
+                ReleaseWindowMaterial();
                 Texts.Changed -= OnLanguageChanged;
                 _session.ProjectionPublished -= OnSessionChanged;
+                _session.ThreadDownloadsCompleted -= OnThreadDownloadsCompleted;
+                _session.SetDownloadCompletionTracking(false);
+                DisposeHiddenShell();
+                ThemeRuntime.StopFollowingSystemAccent();
+                MeowChan.Desktop.Theming.SystemFontService.Shutdown();
+                DisposeSystemNotifications();
                 _session.StartupPreviewChanged -= OnStartupPreviewChanged;
                 _session.CatalogReadableChanged -= OnCatalogReadableChanged;
+                _session.PluginsReadyChanged -= OnPluginsReadyChanged;
+                _session.RulesReadableChanged -= OnRulesReadableChanged;
+                Closed -= OnMainWindowPluginsReadyDetach;
                 DisposeWorkspace();
                 DisposeWorkspacePages();
                 _sessionRefresh?.Dispose();
@@ -191,8 +228,14 @@ public partial class MainWindow : Window
     {
         await _mainWindowOpened.Task;
         if (_isClosing) return false;
+        EnsureVisibleForStartupDialog();
         InterruptedTransfersDialog dialog = new(operations);
         InterruptedTransfersDialogForTests = dialog;
+        dialog.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(InterruptedTransfersDialogForTests, dialog))
+                InterruptedTransfersDialogForTests = null;
+        };
         _ = dialog.ShowDialog(this);
         return await dialog.Decision;
     }
@@ -204,29 +247,102 @@ public partial class MainWindow : Window
         RecordStartupTiming(StartupTimingPoint.Opened);
         Opened -= OnMainWindowOpened;
         _hasOpened = true;
+        StartStartupUiGapSampling();
+        bool hiddenForTray = _startedInTrayPending || ShellHiddenNow || IsStartingInTrayNow();
+        if (hiddenForTray)
+            _archiveIndexDeferredForTray = true;
+        else
+        {
+            StartArchiveIndex();
+            ActivateDeferredInitialWorkspacePage();
+            if (IsVisible && WindowState != WindowState.Minimized)
+                RecordStartupPageShown(_selectedPage);
+        }
+        UpdateShellHidden();
+        UpdateSpeedSamplingState();
         _mainWindowOpened.TrySetResult();
         PlatformSummary.LogOnce(this);
         RefreshClipboardMonitor();
         TryOfferFirstRunSetup();
         RestoreWindowPreferences();
         BeginStartupWindowFit();
+        CompleteStartInTrayAfterOpen();
+        if (hiddenForTray)
+            Activated += ShowNumericRepairAfterActivation;
+        else
+            ShowNumericRepairNotice();
         // The localized sentence names file names only; the technical detail stays in the log (Config.LoadWarning).
         if (_config.LocalizedLoadWarning() is { } loadWarning)
         {
             ShowNotification(Texts.T("notification.settings"), loadWarning, NotificationType.Warning, operation: "config.load");
         }
+        if (_session.VideoDecoding.TakeRecoveryNotice())
+            ShowNotification(Texts.T("settings.videoDecoding.label"), Texts.T("video.decoding.recovered"),
+                NotificationType.Warning, operation: "video.decoding.recovery");
+        // The marker is consumed here, so the previous crash is reported exactly once.
+        if (StartupCrashMarker.TryConsume(DesktopLog.Directory))
+        {
+            string? logDir = DesktopLog.Directory;
+            FeedbackToastAction[] crashActions = string.IsNullOrWhiteSpace(logDir)
+                ? Array.Empty<FeedbackToastAction>()
+                : [new FeedbackToastAction(Texts.T("crashLog.action.openFolder"),
+                    () => OpenActions.RunAsync(() => OpenLogDirectoryForCrashNoticeAsync(logDir), "shell.crashNotice.openLogFolder"))];
+            ShowActionNotification(Texts.T("crashLog.notice.title"), Texts.T("crashLog.notice.message"),
+                NotificationType.Warning, crashActions, operation: "app.crashRecovery");
+        }
+        NotifyThemeContrastFallback(_startupThemeColors);
+        _startupThemeColors = null;
+
+        if (SessionHost.ProfileBackupDeferred)
+            ShowNotification(Texts.T("profile.backup.title"), Texts.T("profile.backup.startupFailed"),
+                NotificationType.Warning, operation: "profile.backup.startup");
+
+        if (SessionHost.OfferProfileReturnAtStartup && !SessionHost.LegacyProfileSourceChanged)
+            ShowNotification(ProfileUpgradeCatalog.MigratedTitle, ProfileUpgradeCatalog.MigratedMessage,
+                NotificationType.Warning, operation: "profile.upgrade.completed");
+
+        if (SessionHost.UpgradeMediaLinksSkipped > 0)
+            ShowNotification(ProfileUpgradeCatalog.UpgradeTitle, ProfileUpgradeCatalog.MediaLinksSkipped(SessionHost.UpgradeMediaLinksSkipped),
+                NotificationType.Warning, operation: "profile.upgrade.mediaLinks");
 
         if (EffectiveShortcutBindings.Build(_config.ShortcutBindings).Issues.Any(EffectiveShortcutBindings.NeedsStartupWarning))
-            ShowNotification(Texts.T("shortcuts.title"), Texts.T("shortcuts.warning"), NotificationType.Warning);
+            ShowNotification(Texts.T("shortcuts.title"), Texts.T("shortcuts.warning"), NotificationType.Warning, operation: "shortcuts.load");
 
         foreach (string warning in Texts.Warnings)
         {
             ShowNotification(Texts.T("notification.settings"), warning, NotificationType.Warning, operation: "localization.load");
         }
 
-        while (_startupNotifications.TryDequeue(out PendingFeedback? notification))
+        while (_startupNotifications.First is { } pending)
         {
-            RenderNotification(notification);
+            _startupNotifications.RemoveFirst();
+            RenderNotification(pending.Value);
+        }
+    }
+
+    private void ResumeDeferredTrayStartup()
+    {
+        if (_isClosing || _shutdownRunning) return;
+        if (_archiveIndexDeferredForTray)
+        {
+            _archiveIndexDeferredForTray = false;
+            StartArchiveIndex();
+        }
+        bool hadDeferredPage = _deferredInitialPageActivation;
+        ActivateDeferredInitialWorkspacePage();
+        PromoteStartupPlaceholderIfNeeded();
+        if (hadDeferredPage && IsVisible && WindowState != WindowState.Minimized)
+            RecordStartupPageShown(_selectedPage);
+    }
+
+    private async Task OpenLogDirectoryForCrashNoticeAsync(string logDirectory)
+    {
+        try { await ExternalLauncher.OpenAsync(logDirectory); }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Log.Warning(error, "Could not open the log folder from the crash notice.");
+            ShowNotification(Texts.T("notification.error"), Texts.T("location.openFailed"), NotificationType.Error,
+                operation: "app.crashRecovery.openFolder");
         }
     }
 
@@ -237,68 +353,170 @@ public partial class MainWindow : Window
     {
         DesktopSessionProjection current = _session.Projection;
         DesktopSessionProjection? previous = System.Threading.Interlocked.Exchange(ref _lastNotifiedProjection, current);
+        WakeArchiveIndex(previous, current);
         if (previous == null || DesktopSessionProjection.RequiresPrompt(previous, current)) _sessionRefresh.RequestImmediate();
         else _sessionRefresh.Request();
     }
 
-    // Starting only: a failed or closing session keeps its existing, narrower navigation.
-    private bool EarlyPageChoice => !_restoreCompleted && !_isClosing && !_applyingPreferences && !WorkspaceCommandBusy
-        && _session.State == DesktopSessionState.Starting;
-    private static bool IsEarlyPage(WorkspacePage page) =>
-        page is WorkspacePage.Downloads or WorkspacePage.Archive or WorkspacePage.Settings;
+    private bool TrayIconAvailableForStartup => TrayAvailableOverrideForTests ?? (_trayIcon?.IsVisible == true);
+
+    private bool IsStartingInTrayNow() =>
+        _startedInTrayPending
+        || (!_startupDialogForcedVisible && StartInTrayPolicy.ShouldStartInTray(
+            _config.StartInTray,
+            ProfileStartup.StartMinimized,
+            TemporaryFolderSession,
+            HasBlockingStartupDialogBeforeOpen(),
+            TrayIconAvailableForStartup));
+
+    private void OnPluginsReadyChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_isClosing) return;
+        SyncBooruNavigation();
+        UpdateInteractionState();
+        RefreshStartupVerificationIndicator();
+    });
+
+    private void OnRulesReadableChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_isClosing) UpdateInteractionState();
+    });
+
+    private void OnMainWindowPluginsReadyDetach(object? sender, EventArgs args)
+    {
+        _session.PluginsReadyChanged -= OnPluginsReadyChanged;
+        _session.RulesReadableChanged -= OnRulesReadableChanged;
+    }
+
+    private bool HasBlockingProfileDecision =>
+        _profileDialog != null
+        || !_startupProfileDecision.IsCompleted
+        || InterruptedTransfersDialogForTests != null
+        || _folderDiscardPromptOpen;
+
+    private ShellNavigationContext CurrentShellNavigationContext => new(
+        IsClosing: _isClosing,
+        ApplyingPreferences: _applyingPreferences,
+        WorkspaceCommandBusy: WorkspaceCommandBusy,
+        HasBlockingProfileDecision: HasBlockingProfileDecision,
+        SessionState: _session.State,
+        RestoreCompleted: _restoreCompleted,
+        CanOpenBooru: CanOpenBooru,
+        LargeReaderOpen: _largeReaderOpen,
+        GalleryOpen: _gallery != null);
+
+    internal StartupCapabilities CurrentStartupCapabilities => new(
+        CatalogReadable: _session.CatalogReadable,
+        RulesReadable: _session.RulesReadable,
+        PluginsReady: _session.PluginsReady,
+        SessionReady: _restoreCompleted,
+        RecoveryFailed: _session.State == DesktopSessionState.RecoveryFailed
+            || _session.Projection.View.State == DesktopSessionState.RecoveryFailed,
+        ChanSourcesRead: _session.ChanSourcesEarlyReadable || _session.EarlyChanSourcesUnreadable,
+        RulesReadFailed: _session.RulesLoadFailed);
+
+    private bool CanSelectPage(WorkspacePage page) =>
+        StartupPageAdmission.CanSelectPage(page, CurrentShellNavigationContext);
+
+    private bool HasSelectableMoreMenuItem()
+    {
+        if (ToolsNavigationButton.Flyout is not MenuFlyout flyout) return false;
+        ShellNavigationContext context = CurrentShellNavigationContext;
+        List<WorkspacePage> visibleOverflow = new();
+        foreach (MenuItem item in flyout.Items.OfType<MenuItem>())
+        {
+            if (!item.IsVisible || item.Tag is not string tag) continue;
+            string? commandId = MainPageOrder.CommandIds.FirstOrDefault(id => MainPageOrder.Tag(id) == tag);
+            if (commandId != null) visibleOverflow.Add(PageFor(commandId));
+        }
+        return StartupPageAdmission.CanOpenToolsMenu(context, visibleOverflow);
+    }
+
+    private void ForwardStartupCapabilities()
+    {
+        StartupCapabilities capabilities = CurrentStartupCapabilities;
+        foreach (StartupPagePlaceholder placeholder in _startupPlaceholders.Values)
+            placeholder.UpdateStartupCapabilities(capabilities);
+        ForwardStartupCapabilitiesTo(_archivePage, capabilities);
+        ForwardStartupCapabilitiesTo(_mediaPage, capabilities);
+        ForwardStartupCapabilitiesTo(_taggingPage, capabilities);
+        ForwardStartupCapabilitiesTo(_booruPage, capabilities);
+        SyncEarlyRulesReadiness(capabilities);
+        SyncEarlySourcesReadiness(capabilities);
+        ForwardStartupCapabilitiesTo(_statusPage, capabilities);
+        ForwardStartupCapabilitiesTo(_diagnosticsPage, capabilities);
+        ForwardStartupCapabilitiesTo(_settingsEditor, capabilities);
+    }
+
+    private void ForwardStartupCapabilitiesTo(object? target) =>
+        ForwardStartupCapabilitiesTo(target, CurrentStartupCapabilities);
+
+    private static void ForwardStartupCapabilitiesTo(object? target, StartupCapabilities capabilities)
+    {
+        if (target is IStartupCapabilityObserver observer)
+            observer.UpdateStartupCapabilities(capabilities);
+    }
+
+    private bool WorkspaceEditorsAvailable => _restoreCompleted && !_isClosing && !_applyingPreferences;
 
     private void UpdateInteractionState()
     {
         RefreshStartupPreview();
         RefreshClipboardMonitor();
-        bool ready = _restoreCompleted && !_isClosing && !_applyingPreferences;
+        bool ready = WorkspaceEditorsAvailable;
         bool navigationReady = ready && !WorkspaceCommandBusy;
-        // Choosing a page is not engine readiness. While the session is still being prepared the pages that
-        // need neither plugins nor the registry can already be chosen; their own actions stay gated.
-        bool earlyPages = navigationReady || EarlyPageChoice;
+        ShellNavigationContext navContext = CurrentShellNavigationContext;
+        bool canDownloads = StartupPageAdmission.CanSelectPage(WorkspacePage.Downloads, navContext);
+        bool canArchive = StartupPageAdmission.CanSelectPage(WorkspacePage.Archive, navContext);
+        bool canMedia = StartupPageAdmission.CanSelectPage(WorkspacePage.Media, navContext);
+        bool canTagging = StartupPageAdmission.CanSelectPage(WorkspacePage.Tagging, navContext);
+        bool canTaggingSurface = StartupPageAdmission.CanSelectTaggingSurface(navContext);
+        bool canBooru = StartupPageAdmission.CanSelectPage(WorkspacePage.Booru, navContext);
+        bool canRules = StartupPageAdmission.CanSelectPage(WorkspacePage.Rules, navContext);
+        bool canSources = StartupPageAdmission.CanSelectPage(WorkspacePage.Sources, navContext);
+        bool canStatus = StartupPageAdmission.CanSelectPage(WorkspacePage.Status, navContext);
+        bool canSettings = StartupPageAdmission.CanSelectPage(WorkspacePage.Settings, navContext);
         UpdatePauseControls(ready && !WorkspaceEditorBusy);
         RefreshTray();
         if (_postBookmarksMenu != null) _postBookmarksMenu.IsEnabled = navigationReady;
 
-        if (_settingsEditor != null) _settingsEditor.IsAvailable = ready;
-        if (_rulesPage != null) _rulesPage.IsAvailable = ready;
+        SyncEarlySettingsReadiness();
         if (_archivePage != null)
         {
             _archivePage.IsAvailable = ready;
             _archivePage.IsReadable = !_isClosing && _session.CatalogReadable;
         }
         AddUrlButton.IsEnabled = ready && !_importing;
+        UrlInput.IsEnabled = ready || (!_restoreCompleted && canDownloads);
+        UpdateIntakeSettingsAvailability();
         ThreadsEmptyImportButton.IsEnabled = ready && !_importing;
         BoardsEmptyImportButton.IsEnabled = ready && !_importing;
-        UrlInput.IsEnabled = ready;
-        SettingsMenuItem.IsEnabled = earlyPages;
-        DownloadsNavigationButton.IsEnabled = earlyPages;
-        SettingsNavigationButton.IsEnabled = earlyPages;
-        ArchiveNavigationButton.IsEnabled = earlyPages;
-        // Media reads the catalog and media folders like Archive, but its index build waits for a ready session.
-        MediaNavigationButton.IsEnabled = navigationReady;
-        BooruNavigationButton.IsEnabled = navigationReady && CanOpenBooru;
-        // The tagging page needs a ready session like the queue it shows; ShowTaggingPage also refuses while a reader or gallery is open.
-        TaggingNavigationButton.IsEnabled = navigationReady && _session.State == DesktopSessionState.Ready;
+        SettingsMenuItem.IsEnabled = canSettings;
+        DownloadsNavigationButton.IsEnabled = canDownloads;
+        SettingsNavigationButton.IsEnabled = canSettings;
+        ArchiveNavigationButton.IsEnabled = canArchive;
+        MediaNavigationButton.IsEnabled = canMedia;
+        BooruNavigationButton.IsEnabled = canBooru;
+        TaggingNavigationButton.IsEnabled = canTagging;
         if (_mediaPage != null) _mediaPage.IsAvailable = ready;
-        RulesNavigationButton.IsEnabled = navigationReady;
-        SourcesNavigationButton.IsEnabled = navigationReady;
+        RulesNavigationButton.IsEnabled = canRules;
+        SourcesNavigationButton.IsEnabled = canSources;
         RefreshReadingResumeState();
         // The pages' entries of the footer's More menu (the ⋯ menu holds none): they follow their footer buttons.
-        SetMoreMenuItemEnabled("nav.sources", navigationReady);
-        SetMoreMenuItemEnabled("nav.archive", earlyPages);
-        SetMoreMenuItemEnabled("nav.media", navigationReady);
-        SetMoreMenuItemEnabled("nav.tagging", TaggingNavigationButton.IsEnabled && CanShowTaggingPage);
-        SetMoreMenuItemEnabled("nav.booru", BooruNavigationButton.IsEnabled);
+        SetMoreMenuItemEnabled("nav.sources", canSources);
+        SetMoreMenuItemEnabled("nav.archive", canArchive);
+        SetMoreMenuItemEnabled("nav.media", canMedia);
+        SetMoreMenuItemEnabled("nav.tagging", canTaggingSurface);
+        SetMoreMenuItemEnabled("nav.booru", canBooru);
         RefreshReaderGroupsEntry(); // URSA-12 shared session-readiness refresh.
-        SetMoreMenuItemEnabled("nav.rules", navigationReady);
-        bool diagnosticsReady = !WorkspaceCommandBusy
-            && (_restoreCompleted || _session.Projection.View.State == DesktopSessionState.RecoveryFailed);
-        // Status opens after a failed recovery too (its Diagnostics segment); its Statistics segment waits for the restore.
-        StatusNavigationButton.IsEnabled = diagnosticsReady;
-        ToolsNavigationButton.IsEnabled = diagnosticsReady;
-        SetMoreMenuItemEnabled("nav.status", diagnosticsReady);
-        _statusPage?.SetStatisticsAvailable(StatisticsSegmentAvailable);
+        SetMoreMenuItemEnabled("nav.rules", canRules);
+        StatusNavigationButton.IsEnabled = canStatus;
+        TitleBarProblems.IsEnabled = canStatus;
+        TransferSpeed.IsEnabled = canStatus;
+        TitleBarActiveDownloads.IsEnabled = TitleBarStorageProgress.IsEnabled = canDownloads;
+        SetMoreMenuItemEnabled("nav.status", canStatus);
+        ToolsNavigationButton.IsEnabled = HasSelectableMoreMenuItem();
+        SyncStatusSegmentAvailability();
         if (_clipboardMenuItem != null)
         {
             _clipboardMenuItem.IsEnabled = navigationReady && !_importing;
@@ -306,178 +524,11 @@ public partial class MainWindow : Window
         WorkspaceModeComboBox.IsEnabled = navigationReady;
         ThemeToggleButton.IsEnabled = navigationReady;
         RefreshWorkViewMenu();
+        ForwardStartupCapabilities();
+        PromoteStartupPlaceholderIfNeeded();
         RefreshDiagnosticPage();
         RefreshSourcesPage();
         RefreshWorkspace();
-    }
-
-    private bool _sessionRowsApplying;
-    private bool _rowSlicePosted;
-    private DesktopSessionProjection? _applyingSessionProjection;
-    private DesktopSessionProjection? _pendingSessionProjection;
-    private DesktopSessionProjection? _appliedSessionProjection;
-    private IncrementalRowReconciliation<long, DesktopThreadEntry, ThreadRow>? _threadReconciliation;
-    private IncrementalRowReconciliation<long, DesktopBoardEntry, BoardRow>? _boardReconciliation;
-    private TaskCompletionSource? _sessionRowsApplied;
-    private IReadOnlyList<LanguageInfo>? _appliedRowLanguages;
-    private IReadOnlyList<LanguageInfo>? _applyingRowLanguages;
-    internal bool SessionRowsApplying => _sessionRowsApplying;
-
-    private Task AwaitSessionRowsAsync() => _sessionRowsApplied?.Task ?? Task.CompletedTask;
-
-    private void RefreshSession()
-    {
-        if (_isClosing) return;
-        RefreshStartupPreview();
-        DesktopSessionProjection projection = _session.Projection;
-        if (MeowChan.Diagnostics.PerformanceDiagnostics.Enabled)
-            MeowChan.Diagnostics.PerformanceDiagnostics.Record("ui.session.age-us", "observed",
-                epoch: projection.Epoch, revision: projection.Version,
-                value: (long)System.Diagnostics.Stopwatch.GetElapsedTime(projection.CapturedAtTimestamp).TotalMicroseconds);
-        UpdatePauseControls(_restoreCompleted && !WorkspaceEditorBusy);
-        RefreshTray();
-        NotifyNewWarnings(projection.View);
-        RefreshWorkspaceStatusText();
-        if (_galleryCoversWorkspace)
-        {
-            _sessionDirtyWhileCovered = true;
-            _pendingSessionProjection = projection;
-            return;
-        }
-        if (_sessionRowsApplying)
-        {
-            if (_applyingSessionProjection!.Version != projection.Version || _applyingSessionProjection.Epoch != projection.Epoch
-                || _applyingDownloadSearchRevision != _downloadSearchQueryRevision || !ReferenceEquals(_applyingRowLanguages, Texts.Languages))
-                _pendingSessionProjection = projection;
-            PostSessionRowSlice();
-            return;
-        }
-        // Pure presentation invalidations (language, navigation and uncovering) still refresh a complete frame.
-        if (_appliedSessionProjection?.Epoch == projection.Epoch && _appliedSessionProjection.Version == projection.Version
-            && !DownloadSearchNeedsReconciliation && ReferenceEquals(_appliedRowLanguages, Texts.Languages))
-        {
-            RefreshWorkspace(); RefreshDiagnosticPage(projection.View); RefreshSourcesPage(projection.View);
-            return;
-        }
-        _pendingSessionProjection = null;
-        try { BeginSessionRows(projection); }
-        catch (Exception error)
-        {
-            AbandonSessionRows();
-            if (!UnhandledErrors.TryRecover(error, "session.rows")) throw;
-            return;
-        }
-        ContinueSessionRows();
-    }
-
-    private const int MaxAbandonedRowFrameRetries = 3;
-    private int _abandonedRowFramesInARow;
-
-    // A failing frame (a row that cannot be built or updated) must not keep _sessionRowsApplying set: every row command
-    // (RowCommandBusy) and every list click guarded by it would stay a silent no-op for the rest of the session. The frame is
-    // dropped and the next projection rebuilds the rows from scratch.
-    private void AbandonSessionRows()
-    {
-        _applyingSessionProjection = null;
-        _appliedSessionProjection = null;
-        _threadReconciliation = null; _boardReconciliation = null;
-        _sessionRowsApplying = false;
-        _sessionRowsApplied?.TrySetResult();
-        _sessionRowsApplied = null;
-        if (_isClosing) return;
-        // Nothing else asks for the next frame: an idle session would keep the half-applied lists until the next engine event.
-        // The newest projection is read again by that frame, so the pending one is consumed. A frame that keeps failing is retried a few
-        // times only (a deterministic failure must not spin the UI thread); the next engine event starts a fresh frame anyway.
-        _pendingSessionProjection = null;
-        if (++_abandonedRowFramesInARow <= MaxAbandonedRowFrameRetries) _sessionRefresh.RequestImmediate();
-        try { RefreshClipboardMonitor(); RefreshWorkspace(); }
-        catch (Exception error) { Log.Warning(error, "The download lists could not be refreshed after a failed row update."); }
-    }
-
-    private void BeginSessionRows(DesktopSessionProjection projection)
-    {
-        _sessionRowsApplying = true;
-        _sessionRowsApplied = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _applyingSessionProjection = projection;
-        _applyingRowLanguages = Texts.Languages;
-        CaptureDownloadSearchInput();
-        _threadReconciliation = new(projection.View.Threads, _threadRows, UrlList,
-            entry => entry.WatchId, row => row.WatchId,
-            entry => { ThreadRow row = new(entry); row.SetPaused(projection.IsPaused); row.StatusColumnVisible = _statusColumnVisible; return row; },
-            (row, entry) => { row.UpdateSnapshot(entry); row.SetPaused(projection.IsPaused); },
-            row => { _threadFilterExclusions.Remove(row.WatchId); row.Dispose(); },
-            projection.Epoch, projection.Version);
-        _boardReconciliation = new(projection.View.Boards, _boardRows, BoardsList,
-            entry => entry.WatchId, row => row.WatchId, entry => new BoardRow(entry),
-            (row, entry) => row.UpdateSnapshot(entry),
-            row => { _boardFilterExclusions.Remove(row.WatchId); row.Dispose(); }, projection.Epoch, projection.Version);
-        // Existing selection and focus stay owned by the grids; commands/filter/inspector cannot consume a partial frame.
-        RefreshMediaRetryControls();
-        RefreshClipboardMonitor();
-    }
-
-    private void PostSessionRowSlice()
-    {
-        if (_rowSlicePosted || _isClosing || _galleryCoversWorkspace) return;
-        _rowSlicePosted = true;
-        Dispatcher.UIThread.Post(() =>
-        {
-            _rowSlicePosted = false;
-            ContinueSessionRows();
-        }, DispatcherPriority.Background);
-    }
-
-    private void ContinueSessionRows()
-    {
-        if (_isClosing || !_sessionRowsApplying) return;
-        try { ContinueSessionRowsCore(); }
-        catch (Exception error)
-        {
-            AbandonSessionRows();
-            if (!UnhandledErrors.TryRecover(error, "session.rows")) throw;
-        }
-    }
-
-    private void ContinueSessionRowsCore()
-    {
-        if (_galleryCoversWorkspace) { _sessionDirtyWhileCovered = true; return; }
-        // Exactly one bounded plan step per callback, including filtering/reorder after both source plans.
-        if (!_threadReconciliation!.IsCompleted)
-        {
-            _threadReconciliation.Step(64, TimeSpan.FromMilliseconds(4)); PostSessionRowSlice(); return;
-        }
-        if (!_boardReconciliation!.IsCompleted)
-        {
-            _boardReconciliation.Step(64, TimeSpan.FromMilliseconds(4)); PostSessionRowSlice(); return;
-        }
-        if (!StepDownloadSearch(_applyingSessionProjection!)) { PostSessionRowSlice(); return; }
-
-        DesktopSessionProjection complete = _applyingSessionProjection!;
-        _appliedSessionProjection = complete;
-        _appliedRowLanguages = _applyingRowLanguages;
-        _applyingSessionProjection = null;
-        _threadReconciliation = null; _boardReconciliation = null;
-        _sessionRowsApplying = false;
-        _abandonedRowFramesInARow = 0;
-        // Re-enable an already offered batch when its row-command guard clears;
-        // waiting for another clipboard poll would leave a stale disabled action.
-        RefreshClipboardMonitor();
-        RefreshStartupPreview();
-        if (!SelectedThreads().Any(row => row.WatchId == _threadLeadId)) _threadLeadId = SelectedThreads().FirstOrDefault()?.WatchId;
-        if (!SelectedBoards().Any(row => row.WatchId == _boardLeadId)) _boardLeadId = SelectedBoards().FirstOrDefault()?.WatchId;
-        _sessionRowsApplied?.TrySetResult();
-        _sessionRowsApplied = null;
-        RefreshWorkspace();
-        TryRevealAdmittedWatch(); // DL-02: a watch that was added a moment ago may only now have its row
-        _archivePage?.NotifyArchiveMediaCountsChanged();
-        RefreshDiagnosticPage(complete.View); RefreshSourcesPage(complete.View);
-        // Keep only the newest pending frame. Yield at a completed frame before beginning it, so inputs can
-        // consume complete rows even when progress continues faster than a large reconciliation can finish.
-        if (_pendingSessionProjection != null || DownloadSearchNeedsReconciliation || !ReferenceEquals(_appliedRowLanguages, Texts.Languages))
-        {
-            _pendingSessionProjection = null;
-            _sessionRefresh.RequestImmediate();
-        }
     }
 
     private void NotifyNewWarnings(DesktopSessionView view)
@@ -490,49 +541,102 @@ public partial class MainWindow : Window
                 ShowNotification(Texts.T("notification.session"), warning, NotificationType.Warning, operation: "session.warning");
             }
         }
-        if (_session.Plugins?.DanbooruStartupRepairRequired == true &&
-            currentWarnings.Add(BooruStartupRepairOperation) && !_knownWarnings.Contains(BooruStartupRepairOperation))
+        if (_session.Plugins?.StartupRepairWarning is { } repairWarning &&
+            currentWarnings.Add(PluginStartupRepairOperation) && !_knownWarnings.Contains(PluginStartupRepairOperation))
         {
-            ShowActionNotification(Texts.T("notification.session"), Texts.T("booru.ui.repair.startup"),
-                NotificationType.Warning, [new(Texts.T("plugins.repair.review"), ReviewStartupBooruBuildAsync)],
-                operation: BooruStartupRepairOperation);
+            ShowNotificationCore(Texts.T("notification.session"), repairWarning.Message, NotificationType.Warning,
+                context: null, operation: PluginStartupRepairOperation, details: repairWarning.Details,
+                actions: [new(Texts.T("plugins.repair.action"), ReviewStartupPluginRepairsAsync)]);
         }
 
         _knownWarnings.Clear();
         _knownWarnings.UnionWith(currentWarnings);
     }
 
+    private void ShowNumericRepairAfterActivation(object? sender, EventArgs e)
+    {
+        Activated -= ShowNumericRepairAfterActivation;
+        ShowNumericRepairNotice();
+    }
+
+    private void ShowNumericRepairNotice()
+    {
+        if (_config.TakeNumericRepairNotice() is not { } message) return;
+        ShowNotification(Texts.T("settings.load.numericRepairTitle"), message, NotificationType.Warning,
+            operation: "config.numeric-repair");
+    }
+
     private async Task RestoreSessionAsync()
     {
+        if (_session.Startup is { } startup && (!await startup.Handoff || _isClosing)) return;
         _session.InterruptedTransferDecision = (operations, token) => Dispatcher.UIThread.InvokeAsync(
             () => DecideInterruptedTransfersAsync(operations)).WaitAsync(token);
         await _session.StartAsync();
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (_isClosing) return;
-            // Never let a restored session offer a page that has not been built yet.
-            EnsureDeferredWorkspacePages();
             RefreshSession();
             _restoreCompleted = _session.Projection.View.State == DesktopSessionState.Ready;
+            _session.SetDownloadCompletionTracking(_restoreCompleted && _config.SystemNotifyDownloads);
+            if (_restoreCompleted)
+            {
+                StartPluginRecoveryNotices();
+                StartMediaTrashRetention();
+            }
+            if (_selectedPage == WorkspacePage.Settings) _settingsEditor?.RefreshVisibleBooruAccounts();
             if (!_restoreCompleted)
             {
+                EnsureVisibleForStartupDialog();
                 ShowNotification(Texts.T("restore.title"),
                     Texts.T("restore.failure", _session.StartupError ?? string.Empty), NotificationType.Error, operation: "session.restore");
+            }
+            else if (WorkStatusFormatter.StorageConfirmationSummary(_session.GetThreadWorkSnapshots()) is { } locations)
+            {
+                ShowActionNotification(Texts.T("work.confirmLocation"), locations, NotificationType.Warning,
+                    [new(Texts.T("work.adoptStorage"), () => ConfirmStorageAsync(Array.Empty<string>()))], operation: "downloads.confirmLocation");
             }
             if (_session.BoardAdmissionRecovered)
                 ShowNotification(Texts.T("notification.session"), Texts.T("boardAdmission.recoveredBackup"),
                     NotificationType.Warning, operation: "session.warning");
+            SyncBooruNavigation();
             UpdateInteractionState();
             RefreshWorkViewNotice();
+            OpenActions.Start(OfferWhatsNewAfterUpgradeIfNeededAsync, "about.whatsNew.upgrade");
             NotifyFavoritesUnreadable();
             TryOfferFirstRunSetup();
         });
         // The restore body has returned from its existing UI continuation, independently of any
         // render observer. On an exception this remains unobserved, rather than inventing success.
+        FinishStartupUiGapSampling();
+        if (_restoreCompleted) RecordLivePromoted("downloads");
         RecordStartupTiming(StartupTimingPoint.ShellRestoreCompleted);
+        _session.Startup?.Mark(_restoreCompleted ? "shell-session-ready" : "shell-session-not-ready");
     }
 
     private bool _firstRunSetupScheduled;
+    private Task _startupProfileDecision = Task.CompletedTask;
+    internal Task StartupProfileDecision
+    {
+        get => _startupProfileDecision;
+        set
+        {
+            Task decision = value ?? Task.CompletedTask;
+            _startupProfileDecision = decision;
+            if (!_isClosing) UpdateInteractionState();
+            if (!decision.IsCompleted)
+            {
+                _ = decision.ContinueWith(
+                    _ => Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!_isClosing) UpdateInteractionState();
+                    }),
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default);
+            }
+        }
+    }
+
     private void TryOfferFirstRunSetup()
     {
         if (_firstRunSetupScheduled || !_hasOpened || !_restoreCompleted || _isClosing
@@ -541,13 +645,21 @@ public partial class MainWindow : Window
         // Setup is not part of the restore task that shutdown must drain.
         Dispatcher.UIThread.Post(async () =>
         {
-            if (_isClosing || !IsVisible) return;
             try
             {
+                await StartupProfileDecision;
+                if (!_isClosing && (_startedInTrayPending || !IsVisible || WindowState == WindowState.Minimized))
+                    EnsureVisibleForStartupDialog();
+                if (_isClosing || !IsVisible || HasVisibleShellDialog())
+                {
+                    _firstRunSetupScheduled = false;
+                    return;
+                }
                 FirstRunSetupRunResult result = await FirstRunSetupCoordinator.RunAsync(this, _session);
                 if (result.Outcome == FirstRunSetupOutcome.Completed && !_isClosing)
                 {
                     _settingsEditor?.RefreshConfirmedFirstRunSetup();
+                    RefreshSourcesPage();
                     // The window just closes: confirm where new downloads go.
                     ShowNotification(Texts.T("notification.settings"), Texts.T("setup.done", _config.DownloadPath),
                         NotificationType.Success, operation: "setup.done");
@@ -581,7 +693,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void OnAddUrl(object? sender, RoutedEventArgs e)
+    private void OnAddUrl(object? sender, RoutedEventArgs e) =>
+        OpenActions.Start(() => SubmitUrlFieldAsync(), "downloads.add-url");
+
+    private async Task SubmitUrlFieldAsync(string? pendingInput = null, InlineExperimentalAdmissions? inline = null)
     {
         if (!_restoreCompleted || _isClosing || _importing || _applyingPreferences) return;
         TextBox urlInput = UrlInput;
@@ -589,7 +704,7 @@ public partial class MainWindow : Window
         using var focusReturn = new ExperimentalAdmissionFocusReturn(this, urlInput,
             AddUrlButton);
         _experimentalAdmissionFocusReturn = focusReturn;
-        string enteredText = urlInput.Text ?? string.Empty;
+        string enteredText = pendingInput ?? urlInput.Text ?? string.Empty;
         bool accepted = false;
         // DL-02: the user is adding in a row; after a successful Add the field stays the place to type the next address.
         bool typingInField = urlInput.IsKeyboardFocusWithin || AddUrlButton.IsKeyboardFocusWithin;
@@ -597,20 +712,26 @@ public partial class MainWindow : Window
         try
         {
             UpdateInteractionState();
-            accepted = await SubmitInputAsync(enteredText);
-            if (!string.IsNullOrWhiteSpace(enteredText) && accepted && urlInput.Text == enteredText)
+            accepted = await SubmitInputAsync(enteredText, inline);
+            if (!_isClosing && !string.IsNullOrWhiteSpace(enteredText) && accepted && urlInput.Text == enteredText)
             {
-                urlInput.Text = string.Empty;
+                _clearingAcceptedInput = true;
+                try { urlInput.Text = string.Empty; }
+                finally { _clearingAcceptedInput = false; }
             }
         }
         finally
         {
             _importing = false;
-            UpdateInteractionState();
             try
             {
-                if (!accepted) focusReturn.Restore();
-                else if (typingInField) KeepFocusInUrlField(urlInput);
+                if (!_isClosing)
+                {
+                    UpdateInteractionState();
+                    RefreshDownloadsDisabledSourceBar();
+                    if (!accepted) focusReturn.Restore();
+                    else if (typingInField) KeepFocusInUrlField(urlInput);
+                }
             }
             finally
             {
@@ -629,24 +750,33 @@ public partial class MainWindow : Window
         if (focused == null || ReferenceEquals(focused, AddUrlButton)) urlInput.Focus();
     }
 
-    private async Task<bool> SubmitInputAsync(string? input)
+    private async Task<bool> SubmitInputAsync(string? input, InlineExperimentalAdmissions? inline = null)
     {
         if (!_restoreCompleted || _isClosing) return false;
         NoteAdmissionStart();
         _admissionResults.Clear();
         _admissionProblemsOnly = false;
-        _admissionRepairDismissed = false;
+        _admissionFailure = false;
+        _admissionPending = true;
+        StopAdmissionStatusTimeout();
+        _admissionFlyout.Hide();
+        _showAdmissionStatus = true;
+        RefreshAdmissionStatus(announce: true);
         _admissionReveal.Cancel();
         _admissionSubmittedInput = input;
         bool allAccepted = true;
         try
         {
-            allAccepted = await SubmitAdmissionBatchAsync(input);
-            if (_admissionResults.Count == 0 && !_isClosing && !_admissionBatchCanceled && !_admissionBooruOpened && !_admissionArchiveOpened)
+            allAccepted = await SubmitAdmissionBatchAsync(input, inline);
+            bool fromClipboard = string.IsNullOrWhiteSpace(input);
+            bool noUrls = _admissionResults.Count == 0
+                || fromClipboard && _admissionResults.All(result => result.Status == AdmissionStatus.Invalid);
+            if (noUrls && !_isClosing && !_admissionBatchCanceled && !_admissionBooruOpened && !_admissionArchiveOpened && !_admissionDisabledSourceOffered)
             {
-                bool fromClipboard = string.IsNullOrWhiteSpace(input);
+                _admissionFailure = fromClipboard;
                 ShowNotification(Texts.T(fromClipboard ? "clipboard.title" : "admission.results"),
-                    Texts.T(fromClipboard ? "clipboard.empty" : "admission.empty"), NotificationType.Information, operation: "admission.empty");
+                    Texts.T(fromClipboard ? "clipboard.empty" : "admission.empty"),
+                    fromClipboard ? NotificationType.Error : NotificationType.Information, operation: "admission.empty");
             }
             return allAccepted && (_admissionResults.Count != 0 || _admissionBooruOpened || _admissionArchiveOpened);
         }
@@ -656,14 +786,17 @@ public partial class MainWindow : Window
         }
         catch (DesktopSessionBusyException exception)
         {
+            _admissionFailure = true;
             Log.Warning(exception, "The session was busy while adding URLs.");
             ShowNotification(Texts.T("notification.error"), Texts.T("admission.sessionBusy"), NotificationType.Error,
-                context: MeowChan.Booru.DanbooruAddress.RedactForLog(input), operation: "admission.busy");
+                context: DesktopLog.RedactText(MeowChan.Booru.DanbooruAddress.RedactForLog(input)), operation: "admission.busy");
             return false;
         }
         catch (Exception exception)
         {
             Log.Error(exception, "Failed to read URLs from the clipboard.");
+            if (_isClosing) return false;
+            _admissionFailure = true;
             ShowNotification(Texts.T("notification.error"), Texts.T("clipboard.readFailed"), NotificationType.Error, operation: "clipboard.read");
             return false;
         }
@@ -676,60 +809,6 @@ public partial class MainWindow : Window
             }
         }
     }
-
-    private void RefreshAdmissionResults()
-    {
-        string? repairSources = RefreshAdmissionRepair();
-        Border panel = AdmissionResultsPanel;
-        StackPanel rows = AdmissionResultRows;
-        panel.IsVisible = _admissionResults.Count > 0;
-        rows.Children.Clear();
-        int added = _admissionResults.Count(item => item.Status == AdmissionStatus.Added);
-        int duplicate = _admissionResults.Count(item => item.Status == AdmissionStatus.AlreadyPresent);
-        int rejected = _admissionResults.Count - added - duplicate;
-        AdmissionResultsTitle.Text = Texts.T("admission.summary", added, duplicate, rejected);
-        RefreshAdmissionProblemTools(rejected, _admissionResults.Count);
-        bool problemsOnly = _admissionProblemsOnly && rejected > 0 && rejected < _admissionResults.Count;
-        OfferArchiveBridgeHint(added);
-        // A URL that is already watched says where: one link per duplicate (the first few) selects its row. The links sit below the
-        // result line, so they work with the report collapsed.
-        RefreshAdmissionDuplicateLinks(problemsOnly);
-        if (_admissionResults.Count == 0) return;
-        // One selectable, scrollable report keeps large imports from creating a control per URL.
-        TextBox report = new TextBox
-        {
-            Name = "AdmissionReport", IsReadOnly = true, AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap, MaxHeight = 150,
-            Text = string.Join(Environment.NewLine, _admissionResults.Where(item => !problemsOnly || IsRejectedAdmission(item)).Select(item =>
-            {
-                string key = item.Skipped ? "activation.skippedLabel" : item.Status switch
-                {
-                    AdmissionStatus.Added => "admission.added",
-                    AdmissionStatus.AlreadyPresent => "admission.alreadyPresent",
-                    AdmissionStatus.Invalid => "admission.invalid",
-                    AdmissionStatus.Unsupported => "admission.unsupported",
-                    _ => "admission.failed"
-                };
-                return DesktopLog.RedactText(Texts.T(key) + " · " + item.Url + (item.Error == null ? string.Empty : " · " + item.Error));
-            }))
-        };
-        // The read-only report is a bare TextBox: without a name a screen reader announces only "edit, read only".
-        // Register directly as well as on the results surface: TextBox key handling can stop the
-        // bubbling route before the surrounding Expander sees an already-handled Escape.
-        report.AddHandler(InputElement.KeyDownEvent, OnAdmissionResultsKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
-        Avalonia.Automation.AutomationProperties.SetName(report, Texts.T("admission.results"));
-        rows.Children.Add(report);
-        if (repairSources != null)
-        {
-            rows.Children.Add(new SelectableTextBlock
-            {
-                Name = "AdmissionSourcesHelp", Text = repairSources,
-                TextWrapping = TextWrapping.Wrap
-            }.MetaText());
-        }
-    }
-
-    private const int MaxDuplicateLinks = 5;
 
     private Button CreateShowInListLink(AdmissionFeedback duplicate)
     {
@@ -744,7 +823,7 @@ public partial class MainWindow : Window
         Avalonia.Automation.AutomationProperties.SetName(link, DesktopLog.RedactText(label + ": " + duplicate.Url));
         ToolTip.SetTip(link, DesktopLog.RedactText(duplicate.Url));
         long watchId = duplicate.WatchId!.Value;
-        link.Click += (_, _) => ShowAdmissionDuplicate(watchId);
+        link.Click += (_, _) => { _admissionFlyout.Hide(); ShowAdmissionDuplicate(watchId); };
         return link;
     }
 
@@ -776,46 +855,54 @@ public partial class MainWindow : Window
         return await Clipboard.TryGetTextAsync();
     }
 
-    private void OnUrlInputKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
-        {
-            e.Handled = true;
-            OnAddUrl(sender, new RoutedEventArgs());
-        }
-    }
-
     private async void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_archivePage?.IsInlineMediaTagSource(e.Source) == true) return;
         if (RouteWorkspaceShortcut(e)) return;
-        if (e.Handled || HasBlockingPageDecision() || IsNativeShortcutSource(e.Source) || !IsEnabled || _largeReaderOpen || (_gallery != null && !_gallerySuspended)) return;
-        TextBox urlInput = UrlInput;
-        KeyModifiers pasteModifier = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (CommandBindings.Matches(e, "input.focus-url"))
+        if (e.Handled || HasBlockingPageDecision() || !IsEnabled || (_gallery != null && !_gallerySuspended)) return;
+        if (_largeReaderOpen)
         {
-            e.Handled = true;
-            if (NavigateWorkspace(WorkspacePage.Downloads)) urlInput.Focus();
+            RoutePaneCycle(e);
             return;
         }
-        if (CommandBindings.Matches(e, "watch.import-clipboard") && _selectedPage == WorkspacePage.Downloads
-            && CanExecuteShellPowerCommand(e.Source, e.Key))
+        if (!IsNativeShortcutSource(e.Source))
         {
-            e.Handled = true;
-            await ImportClipboardAsync();
+            if (CommandBindings.Matches(e, "input.focus-url"))
+            {
+                e.Handled = true;
+                if (NavigateWorkspace(WorkspacePage.Downloads)) UrlInput.Focus();
+                return;
+            }
+            if (CommandBindings.Matches(e, "watch.import-clipboard") && _restoreCompleted && _selectedPage == WorkspacePage.Downloads
+                && CanExecuteShellPowerCommand(e.Source, e.Key))
+            {
+                e.Handled = true;
+                await ImportClipboardAsync();
+                return;
+            }
         }
+        RoutePaneCycle(e);
     }
 
     // The Downloads empty state offers the same clipboard import as the tray item and the paste shortcut.
     private async void OnEmptyStateImportClick(object? sender, RoutedEventArgs e) => await ImportClipboardAsync();
 
-    private async Task ImportClipboardAsync()
+    private Task ImportClipboardAsync() => ImportClipboardCoreAsync(fromTray: false);
+
+    private Task ImportClipboardFromTrayAsync() => ImportClipboardCoreAsync(fromTray: true);
+
+    private async Task ImportClipboardCoreAsync(bool fromTray)
     {
         if (!_restoreCompleted || _importing || WorkspaceCommandBusy)
         {
             return;
         }
 
-        NavigateWorkspace(WorkspacePage.Downloads);
+        // A tray import into a hidden or minimized window must not silently resize the page: keep the window quiet on a clean
+        // match and only reveal it when the result (empty, rejected, failed, disabled source, opened page) needs to be seen.
+        bool hiddenBefore = fromTray && !TrayWindowShown;
+        if (_trayClipboardOutcome != null) _trayClipboardOutcome = null;
+        if (!hiddenBefore) NavigateWorkspace(WorkspacePage.Downloads);
         _importing = true;
         try
         {
@@ -826,6 +913,76 @@ public partial class MainWindow : Window
         {
             _importing = false;
             UpdateInteractionState();
+            RefreshDownloadsDisabledSourceBar();
+        }
+        if (hiddenBefore && !_isClosing) ApplyTrayClipboardOutcome();
+    }
+
+    // Maps the finished import to the tray so a hidden window shows its result in the tooltip and the clipboard entry, or
+    // restores so the user can read a rejection, empty clipboard or error (and does not leave a freshly opened page).
+    private void ApplyTrayClipboardOutcome()
+    {
+        TrayMenuModel.TrayClipboardResult result = new(_admissionAdded, _admissionDuplicate, _admissionRejected,
+            _admissionFailure, _admissionDisabledSourceOffered, _admissionBooruOpened || _admissionArchiveOpened,
+            _admissionBatchCanceled);
+        switch (TrayMenuModel.DecideHiddenAction(result))
+        {
+            case TrayMenuModel.TrayClipboardAction.RestoreToDownloads:
+                _trayClipboardOutcome = null;
+                NavigateWorkspace(WorkspacePage.Downloads);
+                RestoreWindow();
+                break;
+            case TrayMenuModel.TrayClipboardAction.RestoreCurrentPage:
+                _trayClipboardOutcome = null;
+                RestoreWindow();
+                break;
+            default:
+                // A window restored during the import already shows the result itself: keep the tray quiet then.
+                _trayClipboardOutcome = !TrayWindowShown && result.HasCleanMatches ? result : null;
+                RefreshTray();
+                break;
+        }
+    }
+
+    // The localized "2 added" for the tray, or null when the last tray import did not cleanly match anything.
+    private string? TrayClipboardTooltipStatus()
+    {
+        string? outcome = TrayMenuModel.FormatClipboardOutcome(_trayClipboardOutcome);
+        return outcome == null ? null : Texts.T("tray.clipboardResult", outcome);
+    }
+
+    // P-065: a hidden or minimized window lets PixelBufferRelease drop unleased decoded previews after the configured delay.
+    private void OnPixelBufferVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsVisibleProperty && e.Property != WindowStateProperty) return;
+        bool hidden = !IsVisible || WindowState == WindowState.Minimized;
+        PixelBufferRelease.Shared.SetWindowHidden(hidden, hidden ? _session.GetDownloadMemoryTrimProgress : null);
+        WorkspaceToasts.SetPresentationHidden(hidden);
+        if (hidden)
+        {
+            if (_workspaceInitialized) ReleaseLargeInspectorProjection();
+            _mediaPage?.ReleaseHiddenState(deferAudioProbe: _config.BackgroundProfileEnabled);
+            _archivePage?.ReleaseHiddenState();
+            _taggingPage?.ReleaseHiddenState();
+            _booruPage?.ReleaseHiddenBitmaps();
+            _booruPage?.ReleaseHiddenState();
+            if (!_downloadsWatcherDetailsOpen) _downloadsWatcherDetails = null;
+        }
+        else
+        {
+            if (_mediaWorkspaceSelected && _mediaPage is { } page)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_isClosing || ShellHiddenNow || !_mediaWorkspaceSelected) return;
+                    page.ResumeVisiblePanel();
+                    RememberMediaProjection();
+                    OpenActions.Start(() => page.ActivateAsync(rebuild: TakePendingLegacyMediaRebuild()), "media.restore");
+                }, DispatcherPriority.Background);
+            }
+            if (_selectedPage == WorkspacePage.Archive || _largeReaderOpen) _archivePage?.ResumeAfterHidden();
+            if (_selectedPage == WorkspacePage.Tagging) _taggingPage?.ResumeVisiblePanel();
+            if (_selectedPage == WorkspacePage.Booru) _booruPage?.RestoreVisibleBitmaps();
         }
     }
 
@@ -859,6 +1016,9 @@ public partial class MainWindow : Window
         }
     }
 
+    // The tray is registered while the splash still owns the desktop lifetime's main window.
+    private bool CanRunTrayWindowAction => _hasOpened && !_isClosing;
+
     private void ConfigureTrayIcon(TrayIcon trayIcon)
     {
         _trayPlatformSettings = Application.Current?.PlatformSettings;
@@ -869,7 +1029,7 @@ public partial class MainWindow : Window
         _trayOpenItem = openItem;
         openItem.Click += (sender, e) =>
         {
-            RestoreWindow();
+            if (CanRunTrayWindowAction) RestoreWindow();
         };
         menu.Items.Add(openItem);
         AddTrayStatsItems(menu);
@@ -878,7 +1038,10 @@ public partial class MainWindow : Window
         folderItem.Click += (sender, e) => OpenDirectory(_config.DownloadPath);
         menu.Items.Add(folderItem);
         _clipboardMenuItem = CreateTrayCommandItem("watch.import-clipboard");
-        _clipboardMenuItem.Click += async (sender, e) => await ImportClipboardAsync();
+        _clipboardMenuItem.Click += async (sender, e) =>
+        {
+            if (CanRunTrayWindowAction) await ImportClipboardFromTrayAsync();
+        };
         menu.Items.Add(_clipboardMenuItem);
         // Pause stays reachable while the window lives in the tray; the entry names the action it will perform.
         _trayPauseItem = new NativeMenuItem();
@@ -894,12 +1057,16 @@ public partial class MainWindow : Window
         AddTrayNavigationItems(menu); // statistics and settings, then a separator
         NativeMenuItem exitItem = CreateTrayCommandItem("app.quit");
         _trayExitItem = exitItem;
-        exitItem.Click += async (sender, e) => await CloseApplicationAsync();
+        exitItem.Click += async (sender, e) =>
+        {
+            if (CanRunTrayWindowAction) await CloseApplicationAsync();
+        };
         menu.Items.Add(exitItem);
         trayIcon.Menu = menu;
         RefreshTray();
         trayIcon.Clicked += (sender, e) =>
         {
+            if (!CanRunTrayWindowAction) return;
             if (IsVisible && WindowState != WindowState.Minimized)
                 MinimizeWindow(toTray: true);
             else
@@ -914,8 +1081,15 @@ public partial class MainWindow : Window
     {
         // The window hides when the shutdown starts; the tray must not bring back a window whose controls have stopped answering.
         if (_shutdownRunning) return;
+        // A restored window no longer needs the last tray import result in tooltip and menu.
+        if (_trayClipboardOutcome != null)
+        {
+            _trayClipboardOutcome = null;
+            RefreshTray();
+        }
+        _startedInTrayPending = false;
         _trayMinimizeRequest++;
-        _trayHostMonitor?.Stop();
+        _trayHost?.StopWatching();
         ShowInTaskbar = true;
         Show();
         if (WindowState == WindowState.Minimized)
@@ -923,11 +1097,14 @@ public partial class MainWindow : Window
             WindowState = _minimizeRestore.RestoreTarget;
         }
 
+        RestoreMacOwnedWindows();
         Activate();
+        ResumeDeferredTrayStartup();
     }
 
     private async void MinimizeWindow(bool toTray = true)
     {
+        if (!IsVisible) return; // A redundant request must not replace the watch of an already hidden window.
         int request = ++_trayMinimizeRequest;
         // Keep a taskbar route while the asynchronous Linux host check runs.
         ShowInTaskbar = true;
@@ -938,7 +1115,10 @@ public partial class MainWindow : Window
             Log.Information("Tray minimization requested, but no native tray icon is available; keeping taskbar access.");
             return;
         }
-        bool available = !OperatingSystem.IsLinux() || await LinuxTrayHost.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true));
+        bool linux = OperatingSystem.IsLinux();
+        LinuxTrayHostMonitor? monitor = linux ? TrayHostMonitor() : null;
+        bool available = !linux || (monitor != null
+            && await monitor.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true)));
         if (request != _trayMinimizeRequest || _isClosing || _trayIcon?.IsVisible != true) return;
         if (!available)
         {
@@ -947,34 +1127,45 @@ public partial class MainWindow : Window
         }
         Hide();
         ShowInTaskbar = false;
-        if (OperatingSystem.IsLinux())
-        {
-            _trayHostMonitor ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background,
-                OnTrayHostMonitorTick);
-            _trayHostMonitor.Start();
-        }
+        // Reconfirm immediately after subscribing; a host lost during the transition may not have signalled us.
+        monitor?.StartWatching(LinuxTrayHostMonitor.ProbeInterval(_session.Config.TrayHostProbeMinutes), () => OnTrayHostLost(request));
     }
 
-    private async void OnTrayHostMonitorTick(object? sender, EventArgs e)
+    private LinuxTrayHostMonitor? TrayHostMonitor()
     {
-        if (_trayHostCheckRunning || IsVisible || _isClosing) return;
-        _trayHostCheckRunning = true;
-        try
-        {
-            bool available = await LinuxTrayHost.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true));
-            if (!available && !IsVisible && !_isClosing) RestoreWindow();
-        }
-        finally { _trayHostCheckRunning = false; }
+        if (_trayHostLifetime == null || _isClosing) return null;
+        return _trayHost ??= LinuxTrayHostMonitor.CreateForSessionBus();
     }
+
+    // Runs on a bus or timer thread: a vanished panel, a restarted bus without a host or a missing icon brings the window back.
+    private void OnTrayHostLost(int request) => Dispatcher.UIThread.Post(() =>
+    {
+        if (request != _trayMinimizeRequest || IsVisible || _isClosing || _trayHostLifetime == null) return;
+        Log.Information("The Linux StatusNotifier host or the registered application icon disappeared; showing the window again.");
+        RestoreWindow();
+    });
 
     private void OnTrayWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         // Hidden or minimized claims the statistics for the tooltip; shown releases it again (the window samples for itself).
         if ((e.Property == IsVisibleProperty || e.Property == WindowStateProperty) && _trayIcon != null) RefreshTray();
+        // Any way back to a visible window ends the tray watch: no timer, no subscriptions while shown.
+        if (e.Property == IsVisibleProperty && IsVisible) _trayHost?.StopWatching();
+        // Hidden forms (tray and minimize) publish their state through MainWindow.HiddenShell.UpdateShellHidden.
         // A user can restore from the taskbar while the host check is pending.
         if (e.Property == WindowStateProperty && !Equals(e.OldValue, e.NewValue)
             && WindowState != WindowState.Minimized && IsVisible)
             _trayMinimizeRequest++;
+        // Any way back to a shown window retires the last tray import result, exactly like the tray's own restore.
+        if ((e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
+            && TrayWindowShown && _trayClipboardOutcome != null)
+        {
+            _trayClipboardOutcome = null;
+            RefreshTray();
+        }
+        if ((e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
+            && TrayWindowShown && !_startedInTrayPending)
+            ResumeDeferredTrayStartup();
     }
 
     private void DisposeTrayIcon()
@@ -998,8 +1189,9 @@ public partial class MainWindow : Window
         _trayUpdateKey = string.Empty;
         _trayPauseIconPaused = null;
         _trayMinimizeRequest++;
-        _trayHostMonitor?.Stop();
-        _trayHostMonitor = null;
+        // Releases the timer, both signal subscriptions and the held bus connection.
+        _trayHost?.Dispose();
+        _trayHost = null;
         _trayHostLifetime?.Cancel();
         _trayHostLifetime?.Dispose();
         _trayHostLifetime = null;
@@ -1016,9 +1208,6 @@ public partial class MainWindow : Window
             Log.Warning(exception, "Could not dispose the tray icon.");
         }
         _applicationTrayIcons = null;
-        foreach (Bitmap icon in _trayMenuIcons.Values)
-            icon.Dispose();
-        _trayMenuIcons.Clear();
     }
 
     internal static string? TrayShortcut(string command) =>
@@ -1037,32 +1226,9 @@ public partial class MainWindow : Window
         // The header names a shortcut only when it works from the whole window (shell): "Open folder" of the tray opens the download
         // folder, while Ctrl/Cmd+O opens the selected thread's folder, and the clipboard import key acts in the Downloads list only.
         if (icon == null) CommandBindings.Apply(item, command, shortcut: () => TrayShortcut(command), applyIcon: false);
-        // Native menu exporters require actual tinted pixels, rather than an Avalonia mask.
-        // The icon cache may share one instance between several native menu items.
-        // CommandBindings updates labels/shortcuts only: this tray owns its icons,
-        // never the shared native-menu cache. Cached tray icons are released
-        // together with the tray in DisposeTrayIcon().
-        if (item.Icon is Bitmap previous && !_trayMenuIcons.Values.Any(cached => ReferenceEquals(cached, previous)))
-            previous.Dispose();
-        icon ??= CommandCatalog.Get(command).Icon;
-        bool dark = OperatingSystem.IsWindows() ? ActualThemeVariant == ThemeVariant.Dark
-            : _trayPlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark;
-        string cacheKey = icon + (dark ? ":light" : ":dark");
-        if (!_trayMenuIcons.TryGetValue(cacheKey, out Bitmap? bitmap))
-        {
-            using Stream source = AssetLoader.Open(new Uri(CommandBindings.IconUri(icon)));
-            using SkiaSharp.SKBitmap mask = SkiaSharp.SKBitmap.Decode(source);
-            byte tone = dark ? (byte)240 : (byte)30;
-            for (int y = 0; y < mask.Height; y++)
-                for (int x = 0; x < mask.Width; x++)
-                    mask.SetPixel(x, y, new SkiaSharp.SKColor(tone, tone, tone, mask.GetPixel(x, y).Alpha));
-            using SkiaSharp.SKImage image = SkiaSharp.SKImage.FromBitmap(mask);
-            using SkiaSharp.SKData png = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-            using Stream stream = png.AsStream();
-            bitmap = new Bitmap(stream);
-            _trayMenuIcons.Add(cacheKey, bitmap);
-        }
-        item.Icon = bitmap;
+        string role = icon ?? CommandCatalog.Get(command).Icon;
+        IconRuntime.FollowNative(item, role, () => OperatingSystem.IsWindows() ? ThemePreference.IsDark(ActualThemeVariant)
+            : _trayPlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark);
     }
 
     private void OnTrayColorValuesChanged(object? sender, PlatformColorValues values)
@@ -1074,6 +1240,7 @@ public partial class MainWindow : Window
     {
         if (_isClosing || _trayIcon == null) return;
         if (_trayOpenItem != null) ApplyTrayCommandItem(_trayOpenItem, "app.show");
+        RefreshTrayStatsIcons();
         if (_trayFolderItem != null) ApplyTrayCommandItem(_trayFolderItem, "location.open-folder");
         if (_clipboardMenuItem != null) ApplyTrayCommandItem(_clipboardMenuItem, "watch.import-clipboard");
         RefreshTrayNavigationIcons();
@@ -1092,7 +1259,8 @@ public partial class MainWindow : Window
         {
             string header = TrayMenuModel.PauseHeader(paused, CommandCatalog.ShortcutDisplay("session.pause"));
             if (!Equals(pause.Header, header)) pause.Header = header;
-            bool enabled = TrayMenuModel.PauseEnabled(_restoreCompleted, WorkspaceEditorBusy, _session.Projection.IsPauseTransitioning);
+            bool enabled = TrayMenuModel.PauseEnabled(_restoreCompleted, WorkspaceEditorBusy, _session.Projection.IsPauseTransitioning)
+                || (!WorkspaceEditorBusy && _session.CanPauseBeforeReady);
             if (pause.IsEnabled != enabled) pause.IsEnabled = enabled;
             if (_trayPauseIconPaused != paused)
             {
@@ -1104,6 +1272,8 @@ public partial class MainWindow : Window
         {
             bool clipboardEnabled = TrayMenuModel.ClipboardEnabled(_restoreCompleted, _importing, WorkspaceCommandBusy);
             if (clipboardItem.IsEnabled != clipboardEnabled) clipboardItem.IsEnabled = clipboardEnabled;
+            string header = TrayMenuModel.ClipboardHeader(TrayMenuModel.FormatClipboardOutcome(_trayClipboardOutcome));
+            if (!Equals(clipboardItem.Header, header)) clipboardItem.Header = header;
         }
         if (_trayUpdateItem is NativeMenuItem updateItem)
         {
@@ -1117,6 +1287,7 @@ public partial class MainWindow : Window
             }
             if (updateItem.IsVisible != available) updateItem.IsVisible = available;
         }
+        RefreshTrayNavigationAvailability();
         // Tooltip text (with the statistics when set), the statistics claim and the menu lines: MainWindow.TrayStats.cs.
         _trayStats?.Refresh();
     }
@@ -1142,12 +1313,16 @@ public partial class MainWindow : Window
         if (!_isClosing && !_sessionRowsApplying && SelectedBoard is BoardRow row) OpenTarget(row.Url);
     }
 
+    private void OnUserGuideClick(object? sender, RoutedEventArgs e) => OpenTarget(HelpGuide.Address);
+
+    internal Func<string, Task>? OpenLocationForTests { get; set; }
+
     private void OpenTarget(string target) => OpenTarget(target, null);
     private async void OpenTarget(string target, Action<string>? localError)
     {
         try
         {
-            await ExternalLauncher.OpenAsync(target);
+            await (OpenLocationForTests?.Invoke(target) ?? ExternalLauncher.OpenAsync(target));
         }
         catch (Exception exception)
         {
@@ -1159,7 +1334,7 @@ public partial class MainWindow : Window
     }
 
     private void OpenDirectory(string directory) => OpenDirectory(directory, null);
-    private async void OpenDirectory(string directory, Action<string>? localError)
+    private async void OpenDirectory(string directory, Action<string>? localError, Func<bool>? allowed = null)
     {
         // The folder may sit on a network share that does not answer: probe off the UI thread. If the probe times
         // out the folder is opened anyway, because the file manager runs out of process and reports its own failure.
@@ -1170,7 +1345,7 @@ public partial class MainWindow : Window
             Log.Warning(exception, "Could not check {Directory} before opening it", directory);
             probe = DirectoryProbeResult.Unknown;
         }
-        if (_isClosing) return;
+        if (_isClosing || allowed?.Invoke() == false) return;
         if (probe != DirectoryProbeResult.Missing) OpenTarget(directory, localError);
         else
         {
@@ -1181,19 +1356,62 @@ public partial class MainWindow : Window
 
     private void OnOpenThreadDirectoryClick(object? sender, RoutedEventArgs e)
     {
-        if (!_isClosing && !_sessionRowsApplying && SelectedThread is ThreadRow row) OpenDirectory(row.DownloadDirectory);
+        if (!_isClosing && !_sessionRowsApplying && SelectedThread is ThreadRow row)
+            OpenWatchFolders(row.Snapshot.Id, row.DownloadDirectory);
     }
 
     private void OnOpenBoardDirectoryClick(object? sender, RoutedEventArgs e)
     {
-        if (!_isClosing && !_sessionRowsApplying && SelectedBoard is BoardRow row) OpenDirectory(row.DownloadDirectory);
+        if (!_isClosing && !_sessionRowsApplying && SelectedBoard is BoardRow row)
+            OpenWatchFolders(row.Snapshot.Id, row.DownloadDirectory);
+    }
+
+    private void OpenWatchFolders(ResourceId id, string? fallback, Action<string>? localError = null) =>
+        OpenActions.Start(() => OpenWatchFoldersAsync(id, fallback, localError), "location.open-folder");
+
+    private async Task OpenWatchFoldersAsync(ResourceId id, string? fallback, Action<string>? localError)
+    {
+        IReadOnlyList<string> recorded = Array.Empty<string>();
+        try
+        {
+            await using var reader = await _session.OpenArchiveReaderAsync();
+            recorded = id.Thread == null
+                ? await reader.GetBoardMediaDirectoriesAsync(id)
+                : await reader.GetMediaDirectoriesAsync(id);
+        }
+        catch (Exception exception)
+        {
+            Log.Warning(exception, "Could not read the recorded media folders for {Resource}", id);
+        }
+        StringComparer comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var candidates = fallback == null ? recorded : recorded.Append(fallback);
+        bool opened = false;
+        foreach (string directory in candidates.Distinct(comparer))
+        {
+            DirectoryProbeResult probe = await DirectoryProbe.CheckAsync(directory);
+            if (_isClosing) return;
+            if (probe == DirectoryProbeResult.Missing) continue;
+            OpenTarget(directory, localError);
+            opened = true;
+        }
+        if (!opened && !_isClosing && (fallback ?? recorded.FirstOrDefault()) is string missing)
+            OpenDirectory(missing, localError);
     }
 
     private async void OnRemoveThreadMenuItemClick(object? sender, RoutedEventArgs e) => await RemoveDownloadSelectionAsync(false);
     private async void OnRemoveBoardMenuItemClick(object? sender, RoutedEventArgs e) => await RemoveDownloadSelectionAsync(true);
 
-    private void OnThreadPointerPressed(object? sender, PointerPressedEventArgs e) => SelectDownloadContextRow(sender, e);
-    private void OnBoardPointerPressed(object? sender, PointerPressedEventArgs e) => SelectDownloadContextRow(sender, e);
+    private void OnThreadPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_selectedPage == WorkspacePage.Downloads) RecordStartupInputAccepted(WorkspacePage.Downloads);
+        SelectDownloadContextRow(sender, e);
+    }
+
+    private void OnBoardPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_selectedPage == WorkspacePage.Downloads) RecordStartupInputAccepted(WorkspacePage.Downloads);
+        SelectDownloadContextRow(sender, e);
+    }
     private async void OnThreadDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (_sessionRowsApplying) return;
@@ -1211,8 +1429,6 @@ public partial class MainWindow : Window
         OpenWorkspaceDetails();
     }
 
-    private void OnSettingsMenuItemClick(object? sender, RoutedEventArgs e) => NavigateWorkspace(WorkspacePage.Settings);
-
     private async Task ApplySettingsAsync(Config candidate)
     {
         if (!_restoreCompleted || _isClosing || _applyingPreferences)
@@ -1224,12 +1440,24 @@ public partial class MainWindow : Window
             UpdateInteractionState();
             await FlushGalleryPreferencesAsync();
             int mediaTagListWidthBefore = ConfiguredMediaTagListWidth();
+            int mediaTagListHeightBefore = ConfiguredMediaTagListHeight();
+            int mediaTileGapBefore = ConfiguredMediaTileGap();
+            string readerColorSchemeBefore = _config.ReaderColorScheme;
+            double readerFontDipBefore = _config.EffectiveReaderFontDip;
             bool readingFilesCleanedUp = await _session.ApplySettingsAsync(candidate);
-            _config.CopyFrom(_session.Config);
-            ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore);
+            LocalMediaPreviewPrivacy.Apply(_config);
+            WorkspaceToasts.Configure(_config);
+            _session.SetDownloadCompletionTracking(!_isClosing && _config.SystemNotifyDownloads);
+            if (_session.BackgroundWork.DeferBackgroundWork) _mediaPage?.DeferAudioProbe();
+            _booruPage?.View.RefreshTabTitles();
+            if (candidate.ImportedSettings is { } imported)
+                ApplyImportedViewPreferences(imported);
+            ApplyMediaLayoutAfterSettings(mediaTagListWidthBefore, mediaTagListHeightBefore, mediaTileGapBefore);
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)
             InvalidateReadingResumeState();
             ApplyAppearance();
+            if (readerColorSchemeBefore != _config.ReaderColorScheme || readerFontDipBefore != _config.EffectiveReaderFontDip)
+                _archivePage?.RefreshReaderViewFlyout();
             RefreshStoreLimitWarning(force: true);
             if (!readingFilesCleanedUp)
                 ShowNotification(Texts.T("notification.error"), Texts.T("resume.optOutCleanupFailed"),
@@ -1251,24 +1479,53 @@ public partial class MainWindow : Window
     {
         if (_isClosing) return;
         // Motion is switched off only for a real theme change; saving other settings must not cut running transitions short.
-        if (Application.Current is { } app && ThemeChangeNeeded(app.RequestedThemeVariant, ThemeForPreference(_config.Theme)) is { } next)
-            MeowChan.Desktop.Motion.MotionPolicy.WhileThemeChanges(() => app.RequestedThemeVariant = next);
-        // TH2: changed colour overrides recolour live, like a theme change without transitions; an unchanged set is skipped.
-        if (MeowChan.Desktop.Theming.ThemeRuntime.NeedsApply(_config.ThemeOverrides))
-            MeowChan.Desktop.Motion.MotionPolicy.WhileThemeChanges(() => MeowChan.Desktop.Theming.ThemeRuntime.ApplyOverrides(_config.ThemeOverrides));
+        Application? app = Application.Current;
+        ThemeVariant? next = app == null ? null : ThemeChangeNeeded(app.RequestedThemeVariant, ThemePreference.Variant(_config));
+        ApplySystemAppearance();
+        bool recolor = ThemeRuntime.NeedsApply(_config);
+        ThemeOverridesApplyResult? applied = null;
+        if (next != null || recolor)
+            MeowChan.Desktop.Motion.MotionPolicy.WhileThemeChanges(() =>
+            {
+                if (recolor && !ThemeRuntime.TryApplyConfiguration(_config, out applied)) return;
+                if (app != null && next != null) app.RequestedThemeVariant = next;
+            });
         if (OperatingSystem.IsWindows()) RefreshTrayMenuIcons();
+        WindowsShellBorderColor.Apply(this, _config);
         MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
+        MeowChan.Desktop.Motion.MotionPolicy.SetDisableEffectsOnBatteryOrRdp(_config.DisableEffectsOnBatteryOrRdp);
+        MeowChan.Desktop.Theming.DesignEffectsPolicy.SetSettings(_config.ElevationAndFocusGlow, _config.DisableEffectsOnBatteryOrRdp);
+            MeowChan.Desktop.Motion.MotionRuntime.SetCategories(_config.MotionCategories);
         Texts.SetLanguage(_config.Language);
+        if (app != null) ReaderFonts.Apply(app, Texts.Language);
+        // TS-30: a mascot mode saved in the settings reaches the header, every open window and the tray without a restart.
+        MascotStore.SetMode(_config.MascotMode);
+        UpdateWindowMaterial();
+        NotifyThemeContrastFallback(applied);
         ApplyWorkspacePreferences();
         ApplyHeaderGraphMode();
         ApplyHeaderTaglineSetting();
         ApplyGalleryPreferences();
+        SyncMediaAccentSettings();
+    }
+
+    private void NotifyThemeContrastFallback(ThemeOverridesApplyResult? applied)
+    {
+        if (applied == null) return;
+        foreach (ThemeApplyOutcome outcome in new[] { applied.Dark, applied.Light })
+        {
+            if (outcome.Status != ThemeApplyStatus.Rejected) continue;
+            string theme = _config.ActiveUserTheme?.Name ?? Texts.T(outcome.Theme == ThemeTokenTheme.Dark ? "theme.dark" : "theme.light");
+            ShowNotification(Texts.T("notification.settings"), Texts.T("settings.themeColors.savedContrastFallback", theme),
+                NotificationType.Warning, operation: "theme.savedContrastFallback");
+        }
     }
 
     private void WireWorkspaceCommands()
     {
         WorkspaceModeComboBox.SelectionChanged += async (sender, e) =>
         {
+            RefreshWorkspaceModeTooltip(WorkspaceModeComboBox);
             if (_updatingWorkspacePreferences) return;
             if (!_restoreCompleted || WorkspaceCommandBusy)
             {
@@ -1287,7 +1544,7 @@ public partial class MainWindow : Window
             if (!_restoreCompleted || WorkspaceCommandBusy) return;
             Config candidate = _config.Clone();
             // Flips what is shown; from System it stores the explicit opposite ("Follow system" in its context menu restores System).
-            candidate.Theme = MeowChan.Desktop.Theming.ThemePreference.Toggled(_config.Theme, ActualThemeVariant == ThemeVariant.Dark);
+            candidate.Theme = MeowChan.Desktop.Theming.ThemePreference.Toggled(_config.Theme, MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant));
             await SaveAppearanceAsync(candidate);
         };
     }
@@ -1312,26 +1569,30 @@ public partial class MainWindow : Window
         {
             Log.Error(exception, "Could not save display preferences.");
             ApplyWorkspacePreferences();
-            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", exception.Message), NotificationType.Error, operation: "preferences.appearance");
+            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(exception)), NotificationType.Error, operation: "preferences.appearance");
         }
     }
 
     private Task CopyUrlsAsync(IEnumerable<string> urls) => CopyUrlsAsync(urls, null);
-    private async Task CopyUrlsAsync(IEnumerable<string> urls, Action<string>? localError)
+    private async Task<int> CopyUrlsAsync(IEnumerable<string> urls, Action<string>? localError)
     {
-        string text = string.Join(Environment.NewLine, urls.Distinct(StringComparer.Ordinal));
-        if (_isClosing || string.IsNullOrEmpty(text)) return;
+        string[] unique = urls.Distinct(StringComparer.Ordinal).ToArray();
+        string text = string.Join(Environment.NewLine, unique);
+        if (_isClosing || string.IsNullOrEmpty(text)) return 0;
         try
         {
-            if (Clipboard == null) throw new InvalidOperationException("Clipboard is unavailable.");
-            await Clipboard.SetTextAsync(text);
+            var clipboard = Clipboard ?? throw new InvalidOperationException("Clipboard is unavailable.");
+            await _clipboardUrlMonitor.WriteOwnTextAsync(text, clipboard.SetTextAsync);
+            if (!_isClosing) RefreshClipboardMonitor();
+            return unique.Length;
         }
         catch (Exception exception)
         {
             Log.Warning(exception, "Could not copy URLs.");
-            if (_allowClose) return;
+            if (_allowClose) return 0;
             localError?.Invoke(Texts.T("clipboard.writeFailed"));
             ShowNotification(Texts.T("notification.error"), Texts.T("clipboard.writeFailed"), NotificationType.Error, operation: "clipboard.write");
+            return 0;
         }
     }
 
@@ -1343,11 +1604,13 @@ public partial class MainWindow : Window
             return;
         }
         if (_isClosing) return;
+        UpdateWorkspaceWindowTitle();
         if (_gallery != null) { UpdateGalleryScope(); UpdateGalleryPosition(); }
         _sessionRefresh.Request();
-        RefreshAdmissionResults();
+        RefreshAdmissionStatus();
         RefreshClipboardMonitor();
         RefreshTrayMenuIcons();
+        RefreshDownloadTargetWaitBanner(_session.Projection.TargetWaitStates);
     }
 
     private bool? _lastPauseIcon;
@@ -1376,12 +1639,17 @@ public partial class MainWindow : Window
 
     private async void OnPauseClick(object? sender, RoutedEventArgs e)
     {
+        if (_session.State == DesktopSessionState.Starting)
+        {
+            await PauseDownloadsDuringStartupAsync();
+            return;
+        }
         if (!_restoreCompleted || WorkspaceEditorBusy || _session.Projection.IsPauseTransitioning) return;
         _applyingPreferences = true;
         try { UpdateInteractionState(); await _session.SetPausedAsync(!_session.Projection.IsPaused); }
         catch (Exception exception)
         {
-            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", exception.Message), NotificationType.Error, operation: "preferences.pause");
+            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(exception)), NotificationType.Error, operation: "preferences.pause");
         }
         finally
         {
@@ -1397,11 +1665,5 @@ public partial class MainWindow : Window
     }
 
     private async void OnAboutMenuItemClick(object? sender, RoutedEventArgs e)
-    {
-        if (!_isClosing)
-        {
-            AboutWindow aboutWindow = new AboutWindow(_session.Updates);
-            await aboutWindow.ShowDialog(this);
-        }
-    }
+        => await ShowUpdatesAsync(check: false);
 }

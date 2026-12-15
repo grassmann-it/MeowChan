@@ -16,7 +16,10 @@ public sealed record ContrastPalette(ContrastTheme Theme, IReadOnlyDictionary<st
 /// ARGB scrim composited over that opaque resource first. Other pairs require opaque RGB colours.
 /// Pins, mirror equality and UI structure remain the responsibility of the palette tests.
 /// </summary>
-public sealed record ContrastRule(string Foreground, string Background, double Minimum, string? Backdrop = null);
+public sealed record ContrastRule(string Foreground, string Background, double Minimum, string? Backdrop = null)
+{
+    internal bool Graphic { get; init; }
+}
 
 /// <summary>Invalid/missing input is a failure too: it must never look like a passing contrast check.</summary>
 public enum ContrastFailureKind { MissingColor, InvalidColor, InsufficientContrast }
@@ -33,6 +36,7 @@ public static class ContrastRules
 {
     private static readonly IReadOnlyList<ContrastRule> Dark = Build(ContrastTheme.Dark);
     private static readonly IReadOnlyList<ContrastRule> Light = Build(ContrastTheme.Light);
+    private static readonly IReadOnlyList<ContrastRule> SemanticRules = BuildSemantic();
 
     /// <summary>All dictionary-based contrast pairs for a base, including the reviewed state-specific minima.</summary>
     public static IReadOnlyList<ContrastRule> For(ContrastTheme theme) => theme switch
@@ -41,6 +45,21 @@ public static class ContrastRules
         ContrastTheme.Light => Light,
         _ => throw new ArgumentOutOfRangeException(nameof(theme))
     };
+
+    /// <summary>
+    /// WCAG AA contrast rules for the extended semantic brush layer (tag-category chips, status pills, accent buttons,
+    /// focus/selection, graph series, dividers, subtle text and loading states). Kept separate from <see cref="For"/> so
+    /// existing customization-gate invariants and external-theme fitting keep their calibrated rule sets.
+    /// </summary>
+    public static IReadOnlyList<ContrastRule> SemanticFor(ContrastTheme theme) => theme switch
+    {
+        ContrastTheme.Dark or ContrastTheme.Light => SemanticRules,
+        _ => throw new ArgumentOutOfRangeException(nameof(theme))
+    };
+
+    /// <summary>Checks the extended semantic brush layer against WCAG AA (text >= 4.5:1, boundaries/marks/graphs >= 3.0:1).</summary>
+    public static IReadOnlyList<ContrastFailure> CheckSemantic(ContrastPalette palette) =>
+        Check(palette, SemanticFor(palette.Theme));
 
     /// <summary>
     /// Check every registered pair, or an explicit subset. Missing keys and malformed/unsupported colours are
@@ -97,6 +116,16 @@ public static class ContrastRules
         return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     }
 
+    /// <summary>WCAG 2.2 relative luminance of an opaque RGB colour given by its channels.</summary>
+    public static double Luminance(int red, int green, int blue) =>
+        0.2126 * ChannelLuminance(red) + 0.7152 * ChannelLuminance(green) + 0.0722 * ChannelLuminance(blue);
+
+    private static double ChannelLuminance(double channel)
+    {
+        double value = channel / 255d;
+        return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+    }
+
     /// <summary>
     /// Composite in sRGB, rounding each channel to an integer with Math.Round's existing to-even semantics.
     /// Do not linearise first: palette review measured these compositor values, not a linear-light blend.
@@ -126,6 +155,111 @@ public static class ContrastRules
     /// </summary>
     public static double CompositeContrast(string foreground, string surface, double opacity, string under) =>
         Contrast(Blend(foreground, under, opacity), Blend(surface, under, opacity));
+
+    /// <summary>Text minimum of the material gate (WCAG AA body text).</summary>
+    public const double MaterialMinimum = 4.5;
+
+    /// <summary>The resource keys that carry text/marks over the material surface and must stay readable on every backdrop.</summary>
+    public static IReadOnlyList<string> MaterialForegrounds { get; } = Array.AsReadOnly(new[] { "Workspace.Text", "Workspace.Muted", "Workspace.Accent" });
+
+    /// <summary>Resource key of the surface the native backdrop shines through.</summary>
+    public const string MaterialBackground = "Workspace.Background";
+
+    /// <summary>The opacity of the grain layer drawn over the tinted surface.</summary>
+    public const double MaterialGrainOpacity = 0.02;
+
+    /// <summary>The luminance range a translucent tint can reach over any backdrop, grain included.</summary>
+    /// <param name="Min">The darkest luminance the tint can reach (it lies over a black backdrop).</param>
+    /// <param name="Max">The brightest luminance the tint can reach (it lies over a white backdrop).</param>
+    public readonly record struct MaterialInterval(double Min, double Max);
+
+    /// <summary>
+    /// The luminance interval a translucent tint reaches over every possible backdrop, including the grain layer and the
+    /// compositor rounding margin. A channel can round once during each of the two compositor blends, so the interval is
+    /// one step wider on each side. The window material paints exactly this interval, and the gate reads it.
+    /// </summary>
+    public static MaterialInterval MaterialIntervalOf(string background, double opacity, bool grain = false)
+    {
+        ArgumentNullException.ThrowIfNull(background);
+        RequireColor(background, false);
+        if (!double.IsFinite(opacity) || opacity < 0 || opacity > 1) throw new ArgumentOutOfRangeException(nameof(opacity));
+        return MaterialIntervalOf(Channel(background, 0), Channel(background, 1), Channel(background, 2), opacity, grain);
+    }
+
+    /// <summary>The same interval for a tint given by its channels.</summary>
+    public static MaterialInterval MaterialIntervalOf(int red, int green, int blue, double opacity, bool grain = false)
+    {
+        if (!double.IsFinite(opacity) || opacity < 0 || opacity > 1) throw new ArgumentOutOfRangeException(nameof(opacity));
+        double noise = grain ? MaterialGrainOpacity : 0;
+        double Bound(int channel, int under) => (channel * opacity + under * (1 - opacity)) * (1 - noise) + under * noise;
+        int Dark(int channel) => Math.Max(0, (int)Math.Floor(Bound(channel, 0)) - 1);
+        int Light(int channel) => Math.Min(255, (int)Math.Ceiling(Bound(channel, 255)) + 1);
+        return new(Luminance(Dark(red), Dark(green), Dark(blue)),
+            Luminance(Light(red), Light(green), Light(blue)));
+    }
+
+    /// <summary>
+    /// The worst contrast an opaque foreground reaches over every backdrop of the interval. A foreground that lies inside
+    /// the interval meets a backdrop of its own colour and reaches 1:1, so the ratio is 1 there.
+    /// </summary>
+    public static double WorstCaseRatio(double foregroundLuminance, MaterialInterval interval)
+    {
+        if (foregroundLuminance <= interval.Min) return (interval.Min + 0.05) / (foregroundLuminance + 0.05);
+        if (foregroundLuminance >= interval.Max) return (foregroundLuminance + 0.05) / (interval.Max + 0.05);
+        return 1;
+    }
+
+    /// <summary>
+    /// The worst contrast of an opaque foreground over the whole backdrop range of a translucent tint. At an opacity of 0
+    /// the tint is invisible and the backdrop shows through unchanged, so a mid grey meets a mid grey backdrop at 1:1.
+    /// </summary>
+    public static double WorstCaseComposite(string foreground, string background, double opacity, bool grain = false)
+    {
+        RequireColor(foreground, false);
+        MaterialInterval interval = MaterialIntervalOf(background, opacity, grain);
+        return WorstCaseRatio(Luminance(foreground), interval);
+    }
+
+    /// <summary>
+    /// The material gate for one palette at a tint opacity (0..1): every <see cref="MaterialForegrounds"/> entry must reach
+    /// <see cref="MaterialMinimum"/> over <see cref="MaterialBackground"/> in the worst case. Missing/invalid colours fail like in <see cref="Check"/>.
+    /// An empty result means the opacity is allowed. Slider and theme hint go through this same gate.
+    /// </summary>
+    public static IReadOnlyList<ContrastFailure> CheckMaterial(IReadOnlyDictionary<string, string> values, double opacity, bool grain = false)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        if (!double.IsFinite(opacity) || opacity < 0 || opacity > 1) throw new ArgumentOutOfRangeException(nameof(opacity));
+        var failures = new List<ContrastFailure>();
+        foreach (string foreground in MaterialForegrounds)
+        {
+            var rule = new ContrastRule(foreground, MaterialBackground, MaterialMinimum);
+            bool valid = true;
+            foreach (string key in new[] { foreground, MaterialBackground })
+            {
+                if (!values.TryGetValue(key, out string? color)) { failures.Add(new(rule, ContrastFailureKind.MissingColor, key, null)); valid = false; }
+                else if (!IsColor(color, false)) { failures.Add(new(rule, ContrastFailureKind.InvalidColor, key, null)); valid = false; }
+            }
+            if (!valid) continue;
+            double ratio = WorstCaseComposite(values[foreground], values[MaterialBackground], opacity, grain);
+            if (ratio < MaterialMinimum) failures.Add(new(rule, ContrastFailureKind.InsufficientContrast, null, ratio));
+        }
+        return failures.AsReadOnly();
+    }
+
+    /// <summary>
+    /// The lowest whole percent (1..100) from which <see cref="CheckMaterial"/> passes at every higher percent too, so a caller never
+    /// lands in a gap. 100 when the palette is unusable: an opaque surface is the substitute.
+    /// </summary>
+    public static int MinimumMaterialPercent(IReadOnlyDictionary<string, string> values, bool grain = false)
+    {
+        int lowest = 100;
+        for (int percent = 99; percent >= 1; percent--)
+        {
+            if (CheckMaterial(values, percent / 100d, grain).Count != 0) break;
+            lowest = percent;
+        }
+        return lowest;
+    }
 
     /// <summary>CIELAB dE76 used by the status-colour separation pins (not a WCAG contrast ratio).</summary>
     public static double DeltaE(string first, string second)
@@ -304,6 +438,9 @@ public static class ContrastRules
             Add("Workspace." + tone, "Workspace.Panel", 3.0);
         }
         rules.Add(new("Workspace.Panel", "Workspace.Scrim", theme == ContrastTheme.Dark ? 1.1 : 3.0, "Workspace.Background"));
+        foreach (string key in new[] { "TextBlockDisabledForeground", "ButtonDefaultDisabledForeground", "ButtonSolidDisabledForeground" })
+            foreach (string surface in new[] { "Workspace.Panel", "Workspace.Background", "Workspace.Card", "Workspace.Raised", "ButtonSolidDisabledBackground" })
+                Add(key, surface, 4.5);
 
         if (theme == ContrastTheme.Dark)
         {
@@ -315,7 +452,7 @@ public static class ContrastRules
         {
             Add("Workspace.Progress", "Workspace.ProgressTrack", 3.4);
             foreach (string surface in new[] { "Workspace.Panel", "Workspace.Raised", "Workspace.Hover", "Workspace.AccentSurface", "Workspace.Card", "Workspace.Background" })
-                Add("Workspace.Progress", surface, 8.4);
+                rules.Add(new("Workspace.Progress", surface, 8.4) { Graphic = true });
             Add("Workspace.Text", "Workspace.Hover", 10.7);
             Add("Workspace.Muted", "Workspace.Hover", 4.8);
             foreach (var (surface, minimum) in new[] { ("Workspace.Background", 3.0), ("Workspace.Panel", 3.0), ("Workspace.Card", 3.0), ("Workspace.Overlay", 3.0),
@@ -348,6 +485,88 @@ public static class ContrastRules
             }
         }
         // Identical pairs tested by multiple UI contracts need one check, but different minima must not collapse.
+        return Array.AsReadOnly(rules.Distinct().ToArray());
+    }
+
+    private static IReadOnlyList<ContrastRule> BuildSemantic()
+    {
+        var rules = new List<ContrastRule>();
+        void Add(string foreground, string background, double minimum, bool graphic = false) =>
+            rules.Add(new(foreground, background, minimum) { Graphic = graphic });
+
+        string[] mainSurfaces = ["Workspace.Background", "Workspace.Panel", "Workspace.Raised", "Workspace.Card", "Workspace.Overlay"];
+
+        // General chips: text >= 4.5:1 on every chip fill; muted >= 4.5:1 on resting/hover fills; chip border >= 3.0:1.
+        foreach (string fill in new[] { "Workspace.ChipFill", "Workspace.ChipHoverFill", "Workspace.ChipSelectedFill" })
+            Add("Workspace.ChipForeground", fill, 4.5);
+        Add("Workspace.ChipMutedForeground", "Workspace.ChipFill", 4.5);
+        Add("Workspace.ChipMutedForeground", "Workspace.ChipHoverFill", 4.5);
+        Add("Workspace.ChipBorder", "Workspace.ChipFill", 3.0, graphic: true);
+        Add("Workspace.ChipSelectedBorder", "Workspace.ChipSelectedFill", 3.0, graphic: true);
+
+        // Per-category tag chips: readable category text (>= 4.5:1), primary text (>= 4.5:1) and border (>= 3.0:1).
+        foreach (string category in new[] { "Artist", "Copyright", "Character", "Meta", "General" })
+        {
+            string bg = $"Workspace.TagCategory.{category}.ChipBackground";
+            string fg = $"Workspace.TagCategory.{category}.ChipForeground";
+            string border = $"Workspace.TagCategory.{category}.ChipBorder";
+            Add(fg, bg, 4.5);
+            Add("Workspace.Text", bg, 4.5);
+            Add(border, bg, 3.0, graphic: true);
+            Add($"Workspace.TagCategory.{category}", "Workspace.ChipFill", 3.0, graphic: true);
+            foreach (string surface in mainSurfaces)
+                Add(border, surface, 3.0, graphic: true);
+        }
+
+        // Accent buttons: OnAccent foreground >= 4.5:1 on default, hover and pressed states.
+        Add("Workspace.AccentButtonForeground", "Workspace.AccentButtonBackground", 4.5);
+        Add("Workspace.AccentButtonForeground", "Workspace.AccentButtonHoverBackground", 4.5);
+        Add("Workspace.AccentButtonForeground", "Workspace.AccentButtonPressedBackground", 4.5);
+        foreach (string surface in mainSurfaces)
+            Add("Workspace.AccentButtonBorder", surface, 3.0, graphic: true);
+
+        // Toolbar toggle & caption close states.
+        Add("Workspace.ToolbarToggleForeground", "Workspace.ToolbarToggleSurface", 4.5);
+        Add("Workspace.OnCaptionClose", "Workspace.CaptionCloseBackground", 4.5);
+
+        // Dividers, subtle text, focus ring and selection.
+        foreach (string surface in mainSurfaces)
+        {
+            Add("Workspace.DividerStrong", surface, 3.0, graphic: true);
+            Add("Workspace.SubtleText", surface, 4.5);
+            Add("Workspace.FocusRing", surface, 3.0, graphic: true);
+            Add("Workspace.SelectionBorder", surface, 3.0, graphic: true);
+            Add("Workspace.EmptyStateIcon", surface, 3.0, graphic: true);
+            Add("Workspace.EmptyStateText", surface, 4.5);
+        }
+        Add("Workspace.SelectionForeground", "Workspace.SelectionSurface", 4.5);
+        Add("Workspace.SelectionBorder", "Workspace.SelectionSurface", 3.0, graphic: true);
+        Add("Workspace.TextSelectionForeground", "Workspace.TextSelectionBackground", 4.5);
+
+        // Status pills (Watching / Paused / Error-404 / Success / Neutral).
+        foreach (string status in new[] { "Watching", "Paused", "Error", "Success", "Neutral" })
+        {
+            string bg = $"Workspace.Status.{status}.Background";
+            string fg = $"Workspace.Status.{status}.Foreground";
+            string border = $"Workspace.Status.{status}.Border";
+            Add(fg, bg, 4.5);
+            Add("Workspace.Text", bg, 4.5);
+            Add(border, bg, 3.0, graphic: true);
+            foreach (string surface in mainSurfaces)
+                Add(border, surface, 3.0, graphic: true);
+        }
+
+        // Graph & diagram series (>= 3.0:1 against workspace surfaces and their own fill surfaces).
+        foreach (string series in new[] { "Network", "Disk", "Read", "Warning", "Error", "Success", "Baseline" })
+            foreach (string surface in new[] { "Workspace.Background", "Workspace.Panel", "Workspace.Card" })
+                Add("Workspace.Stats." + series, surface, 3.0, graphic: true);
+        Add("Workspace.Stats.Network", "Workspace.Stats.NetworkSurface", 3.0, graphic: true);
+        Add("Workspace.Stats.Disk", "Workspace.Stats.DiskSurface", 3.0, graphic: true);
+        Add("Workspace.Stats.Read", "Workspace.Stats.ReadSurface", 3.0, graphic: true);
+
+        // Loading placeholder keeps text/icons readable if overlaid.
+        Add("Workspace.Text", "Workspace.LoadingPlaceholder", 4.5);
+
         return Array.AsReadOnly(rules.Distinct().ToArray());
     }
 }

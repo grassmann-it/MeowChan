@@ -1,4 +1,7 @@
+using System.Buffers;
+using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using MeowChan.PluginSdk;
 using MeowChan.Plugins.Examples.JschanFamily;
 using MeowChan.Plugins.Examples.Kohlchan;
@@ -8,24 +11,24 @@ namespace MeowChan.ExamplePlugins.Tests;
 
 /// <summary>
 /// One engine-family plugin serves several sites. Source IDs are persistent identities (watches, archives,
-/// rules and per-source permissions use them), so every site keeps exactly the declaration it had as a
-/// single-site plugin; only the owning plugin identity changes.
+/// rules and per-source permissions use them), so the former single-site plugins keep their exact declarations.
 /// </summary>
 public sealed class EngineFamilyPluginTests
 {
-    public static TheoryData<string> VichanSites => new() { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan" };
-    public static TheoryData<string> AllSites => new() { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "zzzchan" };
+    public static TheoryData<string> LegacyVichanSites => new() { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan" };
+    public static TheoryData<string> FormerSingleSiteSources => new() { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "zzzchan" };
+    public static TheoryData<string> AllSites => new() { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "zzzchan", "dobrochan" };
 
     [Fact]
-    public void FamiliesDeclareExactlyTheFormerSingleSiteSourceIdentities()
+    public void FamiliesDeclareExactlyTheRegisteredSiteIdentities()
     {
         PluginDescription vichan = new VichanFamilyPlugin().Describe();
         PluginDescription jschan = new JschanFamilyPlugin().Describe();
         Assert.Equal("meowchan.source.vichan", vichan.PluginId);
         Assert.Equal("meowchan.source.jschan", jschan.PluginId);
-        Assert.Equal(new[] { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan" }, vichan.Sources.Select(source => source.SourceId));
+        Assert.Equal(new[] { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "dobrochan" }, vichan.Sources.Select(source => source.SourceId));
         Assert.Equal(new[] { "zzzchan" }, jschan.Sources.Select(source => source.SourceId));
-        Assert.Equal(new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan" }, vichan.Sources.Select(source => source.Name));
+        Assert.Equal(new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan", "Dobrochan Refuge" }, vichan.Sources.Select(source => source.Name));
         Assert.Equal("ZZZchan", Assert.Single(jschan.Sources).Name);
         // Both families together with an unrelated single-site plugin are free of identity and route conflicts.
         Assert.Empty(SdkValidation.ValidateDescriptions([vichan, jschan, new KohlchanPlugin().Describe()]));
@@ -48,7 +51,7 @@ public sealed class EngineFamilyPluginTests
     }
 
     [Theory]
-    [MemberData(nameof(AllSites))]
+    [MemberData(nameof(FormerSingleSiteSources))]
     public void EverySiteKeepsItsFormerSingleSiteDeclarationByteForByte(string sourceId)
     {
         // The literal declarations of the former single-site plugins (1.0.2/1.0.3), kept here as the
@@ -69,7 +72,9 @@ public sealed class EngineFamilyPluginTests
             "leftypol" => Legacy("leftypol", "Leftypol", "leftypol.org", [Board("leftypol.org"), Thread("leftypol.org")], SourceMaturity.Experimental),
             "sushichan" => Legacy("sushichan", "SushiChan", "sushigirl.cafe", [Board("sushigirl.cafe"), Thread("sushigirl.cafe")], SourceMaturity.Experimental),
             "uboachan" => Legacy("uboachan", "Uboachan", "uboachan.net", [Board("uboachan.net"), Thread("uboachan.net")], SourceMaturity.Experimental),
-            "wizchan" => Legacy("wizchan", "Wizchan", "wizchan.org", [Board("wizchan.org"), Index("wizchan.org"), Thread("wizchan.org")], SourceMaturity.Experimental),
+            "wizchan" => Legacy("wizchan", "Wizchan", "wizchan.org", [Board("wizchan.org"), Index("wizchan.org"), Thread("wizchan.org"),
+                new UrlRoute(SourceResourceKind.Thread, "wizchan.org", "/{board}/archive/res/{thread}.html", AllowTrailingSlash: false)
+                    { ThreadIdentifierKind = RouteIdentifierKind.Decimal }], SourceMaturity.Experimental),
             "zzzchan" => Legacy("zzzchan", "ZZZchan", "zzzchan.xyz", [Board("zzzchan.xyz"), Index("zzzchan.xyz"), Thread("zzzchan.xyz", "/{board}/thread/{thread}.html")], SourceMaturity.Experimental),
             _ => throw new ArgumentOutOfRangeException(nameof(sourceId))
         };
@@ -87,7 +92,7 @@ public sealed class EngineFamilyPluginTests
         Assert.Empty(SdkValidation.ValidateThreadResult(request, result, source));
         Assert.Equal(sourceId, result.Snapshot.Thread.SourceId);
         Assert.Equal("123", result.Snapshot.Posts[0].PostId);
-        Assert.StartsWith("https://" + source.BaseUri.Host + "/demo/", result.Snapshot.Url.AbsoluteUri);
+        Assert.StartsWith(source.BaseUri.AbsoluteUri + "demo/", result.Snapshot.Url.AbsoluteUri);
         Assert.All(result.Snapshot.Posts.SelectMany(post => post.Attachments ?? []).Where(file => file.Url is not null),
             file => Assert.Equal(source.BaseUri.Host, file.Url!.Host));
         HostHttpRequest sent = Assert.Single(http.Requests);
@@ -106,15 +111,84 @@ public sealed class EngineFamilyPluginTests
         Assert.Empty(SdkValidation.ValidateCatalogResult(request, result, source));
         Assert.NotEmpty(result.Snapshot.Threads);
         Assert.All(result.Snapshot.Threads, thread => Assert.Equal(sourceId, thread.Id.SourceId));
-        Assert.Equal("https://" + source.BaseUri.Host + "/demo/catalog.json", Assert.Single(http.Requests).Url.AbsoluteUri);
+        Assert.Equal(source.BaseUri.AbsoluteUri + "demo/catalog.json", Assert.Single(http.Requests).Url.AbsoluteUri);
+    }
+
+    [Fact]
+    public async Task DobrochanKeepsThePrefixAndTheDeletedSlotAcrossThreadAndCatalog()
+    {
+        const string prefix = "https://rf.dobrochan.net/vichan/demo/";
+        SourceThreadId id = new("dobrochan", "demo", "123");
+        (ISourcePlugin plugin, SourceDescription source) = Site(id.SourceId);
+        Assert.Equal(SourceMaturity.Experimental, source.Maturity);
+        Assert.Equal("https://rf.dobrochan.net/vichan/", source.BaseUri.AbsoluteUri);
+        Assert.Equal(new HttpHostDeclaration("rf.dobrochan.net", HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia),
+            Assert.Single(source.HttpHosts));
+
+        Http threadHttp = new(File.ReadAllBytes(Fixture(id.SourceId, "thread")));
+        ThreadSnapshot thread = Assert.IsType<ThreadSnapshot>(await plugin.ReadThreadAsync(new(id), Context(id.SourceId, threadHttp)));
+        Assert.Equal(prefix + "res/123.json", Assert.Single(threadHttp.Requests).Url.AbsoluteUri);
+        Assert.Equal(prefix + "res/123.html", thread.Snapshot.Url.AbsoluteUri);
+        Assert.Equal(new[] { "123", "124" }, thread.Snapshot.Posts.Select(post => post.PostId));
+        Assert.Null(thread.Snapshot.Posts[1].Attachments);
+        Assert.Collection(thread.Snapshot.Posts[0].Attachments!,
+            first => Assert.Equal((0, "123-0", prefix + "src/1700000000000-0.png", 125L, "AAAAAAAAAAAAAAAAAAAAAA=="),
+                (first.Position, first.MediaId, first.Url?.AbsoluteUri, first.ExpectedSize.GetValueOrDefault(), first.ExpectedMd5)),
+            deleted => Assert.Equal(new SourceAttachment(1, null, IsDeleted: true), deleted),
+            last => Assert.Equal((2, "123-2", prefix + "src/1700000000000-2.png"),
+                (last.Position, last.MediaId, last.Url?.AbsoluteUri)));
+
+        Http catalogHttp = new(File.ReadAllBytes(Fixture(id.SourceId, "catalog")));
+        CatalogSnapshot catalog = Assert.IsType<CatalogSnapshot>(
+            await plugin.ReadCatalogAsync(new(new SourceBoardId(id.SourceId, id.BoardId)), Context(id.SourceId, catalogHttp)));
+        Assert.Equal(prefix + "catalog.json", Assert.Single(catalogHttp.Requests).Url.AbsoluteUri);
+        Assert.Equal(new[] { prefix + "res/123.html", prefix + "res/120.html" }, catalog.Snapshot.Threads.Select(row => row.Url.AbsoluteUri));
+        Assert.False(catalog.Snapshot.IsComplete);
+    }
+
+    [Fact]
+    public async Task DobrochanAdapterRequiresCanonicalRequestAndPayloadIdentities()
+    {
+        const string sourceId = "dobrochan";
+        (ISourcePlugin plugin, _) = Site(sourceId);
+        Http unused = new([]);
+        ThreadFailure invalidRequest = Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(
+            new(new SourceThreadId(sourceId, "demo", "000123")), Context(sourceId, unused)));
+        Assert.Equal("invalid_resource", invalidRequest.Failure.Code);
+        Assert.Empty(unused.Requests);
+
+        Http paddedPayload = new("""{"posts":[{"no":"000123","resto":0}]}"""u8.ToArray());
+        ThreadFailure invalidPayload = Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(
+            new(new SourceThreadId(sourceId, "demo", "123")), Context(sourceId, paddedPayload)));
+        Assert.Equal("invalid_payload", invalidPayload.Failure.Code);
+        Assert.Equal("https://rf.dobrochan.net/vichan/demo/res/123.json", Assert.Single(paddedPayload.Requests).Url.AbsoluteUri);
+    }
+
+    [Fact]
+    public async Task DobrochanOnlyAcceptsNotFoundAndValidatorsFromThePrefixedEndpoint()
+    {
+        SourceThreadId id = new("dobrochan", "demo", "123");
+        (ISourcePlugin plugin, _) = Site(id.SourceId);
+        SourceValidators validators = new(EntityTag: "\"fixture\"");
+        ThreadReadRequest accepted = new(id, validators, HasSnapshot: true);
+        Http conditional = new([], statusCode: 304);
+        Assert.Equal(validators, Assert.IsType<ThreadUnchanged>(
+            await plugin.ReadThreadAsync(accepted, Context(id.SourceId, conditional))).Validators);
+        Assert.Equal(validators, Assert.Single(conditional.Requests).Validators);
+
+        ThreadReadRequest firstRead = new(id);
+        Http missing = new([], statusCode: 404);
+        Assert.IsType<ThreadNotFound>(await plugin.ReadThreadAsync(firstRead, Context(id.SourceId, missing)));
+        Http wrongPath = new([], statusCode: 404, finalUri: new Uri("https://rf.dobrochan.net/demo/res/123.json"));
+        Assert.Equal("unexpected_endpoint", Assert.IsType<ThreadFailure>(
+            await plugin.ReadThreadAsync(firstRead, Context(id.SourceId, wrongPath))).Failure.Code);
     }
 
     [Theory]
-    [MemberData(nameof(VichanSites))]
-    public async Task ASiteQuirkStaysWithItsSite(string sourceId)
+    [MemberData(nameof(LegacyVichanSites))]
+    public async Task FormerVichanSitesKeepTheirHandlingOfTheUboachanFixture(string sourceId)
     {
-        // The Uboachan thread fixture uses the MD5-or-SHA-1 digest field and ext:"deleted" slots. Only Uboachan reads
-        // them that way; on any other site the 20-byte digest stays an opaque provider MD5 and the slot is a file.
+        // Of the original five sites, Uboachan interprets both the MD5-or-SHA-1 digest and the ext:"deleted" slot.
         (ISourcePlugin plugin, _) = Site(sourceId);
         ThreadReadRequest request = new(new SourceThreadId(sourceId, "demo", "123"));
         ThreadReadResult result = await plugin.ReadThreadAsync(request, Context(sourceId, new Http(File.ReadAllBytes(Fixture("uboachan", "thread")))));
@@ -126,7 +200,7 @@ public sealed class EngineFamilyPluginTests
         }
         if (sourceId != "uboachan")
         {
-            // "tim":"" in the deleted slot is not a valid provider token outside Uboachan's marker rule.
+            // These sites require a valid provider token in the slot.
             Assert.Equal("invalid_payload", Assert.IsType<ThreadFailure>(result).Failure.Code);
             return;
         }
@@ -135,6 +209,16 @@ public sealed class EngineFamilyPluginTests
         Assert.Equal("AAAAAAAAAAAAAAAAAAAAAAAAAAA=", files[1].ExpectedSha1);
         Assert.Null(files[1].ExpectedMd5);
         Assert.True(files[2].IsDeleted);
+    }
+
+    [Fact]
+    public void VichanStopsBetweenExtraFilesWhenCancelledDuringTheFirstFile()
+    {
+        SourceThreadId thread = new("uboachan", "demo", "123");
+        AssertCancellationInsideParser(typeof(VichanFamilyPlugin), thread.SourceId, "ClassicAttachments",
+            """{"extra_files":[{"tim":"../","ext":".png"},{"tim":"../","ext":".png"}]}"""u8,
+            """{"extra_files":[{"tim":"123","ext":".png"},{"tim":"../","ext":".png"}]}"""u8,
+            (root, token) => [thread, root, thread.ThreadId, token]);
     }
 
     [Theory]
@@ -168,6 +252,56 @@ public sealed class EngineFamilyPluginTests
 
     private static string Fixture(string sourceId, string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", sourceId + "-" + name + ".json");
 
+    internal static void AssertCancellationInsideParser(Type pluginType, string sourceId, string methodName,
+        ReadOnlySpan<byte> invalidFirstItem, ReadOnlySpan<byte> invalidSecondItem,
+        Func<JsonElement, CancellationToken, object?[]> arguments)
+    {
+        const BindingFlags privateStatic = BindingFlags.NonPublic | BindingFlags.Static;
+        Array sites = (Array)pluginType.GetField("Sites", privateStatic)!.GetValue(null)!;
+        object site = sites.Cast<object>().Single(candidate =>
+            (string)candidate.GetType().GetProperty("SourceId")!.GetValue(candidate)! == sourceId);
+        MethodInfo method = pluginType.GetMethod(methodName, privateStatic)!;
+        void Parse(JsonElement root, CancellationToken token) =>
+            method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [site, .. arguments(root, token)], null);
+
+        using ObservedJsonMemory control = new(invalidFirstItem.ToArray());
+        using JsonDocument controlDocument = JsonDocument.Parse(control.Memory);
+        int readsBeforeParsing = control.Reads;
+        Assert.Throws<JsonException>(() => Parse(controlDocument.RootElement, CancellationToken.None));
+        int readsUntilCancellation = control.Reads - readsBeforeParsing;
+        Assert.True(readsUntilCancellation > 0);
+
+        // The control fails while reading the first item. The second input repairs just that
+        // value, so the same read cancels during the first item, before the invalid second item.
+        using CancellationTokenSource cancellation = new();
+        using ObservedJsonMemory observed = new(invalidSecondItem.ToArray());
+        using JsonDocument document = JsonDocument.Parse(observed.Memory);
+        observed.OnRead = () =>
+        {
+            if (--readsUntilCancellation == 0) cancellation.Cancel();
+        };
+        OperationCanceledException error = Assert.Throws<OperationCanceledException>(
+            () => Parse(document.RootElement, cancellation.Token));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+    }
+
+    private sealed class ObservedJsonMemory(byte[] bytes) : MemoryManager<byte>
+    {
+        internal int Reads { get; private set; }
+        internal Action? OnRead { get; set; }
+
+        public override Span<byte> GetSpan()
+        {
+            Reads++;
+            OnRead?.Invoke();
+            return bytes;
+        }
+
+        public override MemoryHandle Pin(int elementIndex = 0) => throw new NotSupportedException();
+        public override void Unpin() => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { }
+    }
+
     private static PluginCallContext Context(string sourceId, IHostHttp http)
     {
         SettingsSnapshot empty = new("1", Array.Empty<SettingValue>());
@@ -175,14 +309,14 @@ public sealed class EngineFamilyPluginTests
         return new(new PluginConfiguration("fixture", empty, new Dictionary<string, SettingsSnapshot> { [sourceId] = empty }), http, none, none, none);
     }
 
-    private sealed class Http(byte[] body) : IHostHttp
+    private sealed class Http(byte[] body, int statusCode = 200, Uri? finalUri = null) : IHostHttp
     {
         internal List<HostHttpRequest> Requests { get; } = new();
         public Task<HostHttpResult> SendAsync(HostHttpRequest request, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Requests.Add(request);
-            return Task.FromResult<HostHttpResult>(new HostHttpResponse(200, request.Url, new Dictionary<string, string>(), body,
+            return Task.FromResult<HostHttpResult>(new HostHttpResponse(statusCode, finalUri ?? request.Url, new Dictionary<string, string>(), body,
                 new SourceValidators(EntityTag: "\"fixture\"")));
         }
     }

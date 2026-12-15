@@ -30,12 +30,70 @@ public sealed class RequestPolicyDeferredException(DateTimeOffset retryAt, strin
 public sealed class RequestPolicyState
 {
     private static readonly TimeSpan AdmissionInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan DeferredTicketRetention = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan ThreadInterval = TimeSpan.FromSeconds(10);
     private static readonly Regex ThreadEndpoint = new Regex(@"^/(?<board>[^/]+)/thread/(?<id>[0-9]+)\.json$", RegexOptions.CultureInvariant);
     private readonly object _stateLock = new object();
     private readonly Dictionary<Scope, HostState> _hosts = new Dictionary<Scope, HostState>();
     private readonly Func<double> _jitter;
     private readonly long _origin;
+    /// <summary>Error-free time after which a host leaves its reduced recovery pace even under a full queue (P-075).</summary>
+    internal const int RecoveryQuietSecondsDefault = 60, RecoveryQuietSecondsMinimum = 5, RecoveryQuietSecondsMaximum = 900;
+    private static long _defaultRecoveryQuietTicks = TimeSpan.FromSeconds(RecoveryQuietSecondsDefault).Ticks;
+    private long _recoveryQuietTicks = -1;
+    private long _headerDeadlineTicks;
+    private long _overallDeadlineTicks;
+
+    /// <summary>Time allowed for each response-header attempt, excluding admission. Defaults to 10 seconds outside the desktop profile.</summary>
+    public TimeSpan HeaderDeadline
+    {
+        get => ReadDeadline(ref _headerDeadlineTicks, HttpDeadlineSettings.Current.Header);
+        set => WriteDeadline(ref _headerDeadlineTicks, value);
+    }
+
+    /// <summary>Shared network and cooldown budget, starting at dispatch or server cooldown, not healthy initial admission. Defaults to 60 seconds outside the desktop profile.</summary>
+    public TimeSpan OverallDeadline
+    {
+        get => ReadDeadline(ref _overallDeadlineTicks, HttpDeadlineSettings.Current.Overall);
+        set => WriteDeadline(ref _overallDeadlineTicks, value);
+    }
+
+    private static TimeSpan ReadDeadline(ref long ticks, TimeSpan fallback)
+    {
+        long own = Volatile.Read(ref ticks);
+        return own > 0 ? TimeSpan.FromTicks(own) : fallback;
+    }
+
+    private static void WriteDeadline(ref long ticks, TimeSpan value)
+    {
+        if (value < TimeSpan.FromMilliseconds(1) || value.TotalMilliseconds > uint.MaxValue - 1)
+            throw new ArgumentOutOfRangeException(nameof(value));
+        Volatile.Write(ref ticks, value.Ticks);
+    }
+
+    /// <summary>Process-wide quiet period for every policy without its own value (a setting of the active profile).</summary>
+    internal static TimeSpan DefaultRecoveryQuietPeriod
+    {
+        get => TimeSpan.FromTicks(Volatile.Read(ref _defaultRecoveryQuietTicks));
+        set => Volatile.Write(ref _defaultRecoveryQuietTicks, ClampQuietPeriod(value).Ticks);
+    }
+
+    /// <summary>
+    /// The quiet period of this policy: a host stays at the one-request-per-second recovery pace until this long after its
+    /// last failure, and never before the provider's own cooldown (Retry-After) ends. A new failure restarts it.
+    /// </summary>
+    internal TimeSpan RecoveryQuietPeriod
+    {
+        get
+        {
+            long own = Volatile.Read(ref _recoveryQuietTicks);
+            return own >= 0 ? TimeSpan.FromTicks(own) : DefaultRecoveryQuietPeriod;
+        }
+        set => Volatile.Write(ref _recoveryQuietTicks, ClampQuietPeriod(value).Ticks);
+    }
+
+    private static TimeSpan ClampQuietPeriod(TimeSpan value) => TimeSpan.FromTicks(Math.Clamp(value.Ticks,
+        TimeSpan.FromSeconds(RecoveryQuietSecondsMinimum).Ticks, TimeSpan.FromSeconds(RecoveryQuietSecondsMaximum).Ticks));
 
     public TimeProvider TimeProvider { get; }
 
@@ -72,22 +130,22 @@ public sealed class RequestPolicyState
 
     internal async Task<Task<HttpResponseMessage>> DispatchAsync(HostState host, string? threadEndpoint,
         Func<Task<HttpResponseMessage>> send, Action startBudget,
-        Action<RequestPolicyPhase, TimeSpan> waiting, CancellationToken cancellationToken, bool deferWhenWaiting = false)
+        Action<RequestPolicyPhase, TimeSpan> waiting, CancellationToken cancellationToken,
+        DeferredRequest? deferredRequest)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (deferredRequest is { } ticket)
+        {
+            lock (host.DispatchLock)
+            {
+                return DispatchDeferredLocked(host, ticket, threadEndpoint, send, startBudget, cancellationToken);
+            }
+        }
+
         Waiter waiter = new Waiter();
         LinkedListNode<Waiter> node;
         lock (host.DispatchLock)
         {
-            if (deferWhenWaiting)
-            {
-                long now = NowTicks;
-                long due = Math.Max(host.NextAdmission, host.CooldownUntil);
-                if (threadEndpoint != null && host.NextThreadAdmission.TryGetValue(threadEndpoint, out long threadDue))
-                    due = Math.Max(due, threadDue);
-                if (due > now || host.Pending.Count > 0)
-                    throw Deferred(host, Math.Max(1, due - now), now);
-            }
             node = host.Pending.AddLast(waiter);
             if (ReferenceEquals(host.Pending.First, node)) waiter.Turn.TrySetResult();
         }
@@ -114,22 +172,13 @@ public sealed class RequestPolicyState
                     {
                         startBudget();
                         cancellationToken.ThrowIfCancellationRequested();
-                        // RecordFailure takes the same host-local lock. Deadline
-                        // recheck and synchronous dispatch form one admission;
-                        // no response await or observer runs under this lock.
-                        try { return send(); }
+                        try { return SendLocked(host, threadEndpoint, send); }
                         finally
                         {
-                            long started = NowTicks;
-                            long spacing = host.IsApi || host.Recovering ? AdmissionInterval.Ticks : 0;
-                            host.NextAdmission = AddTicks(started, spacing);
-                            if (threadEndpoint != null)
-                                host.NextThreadAdmission[threadEndpoint] = AddTicks(started, ThreadInterval.Ticks);
                             RemoveWaiterLocked(host, node);
                             if (host.Pending.Count == 0) host.Recovering = false;
                         }
                     }
-                    if (deferWhenWaiting) throw Deferred(host, remaining, now);
                     changed = host.Changed.Task;
                 }
 
@@ -145,6 +194,87 @@ public sealed class RequestPolicyState
         finally
         {
             lock (host.DispatchLock) { RemoveWaiterLocked(host, node); }
+        }
+    }
+
+    private Task<HttpResponseMessage> DispatchDeferredLocked(HostState host, DeferredRequest request,
+        string? threadEndpoint, Func<Task<HttpResponseMessage>> send, Action startBudget,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        long now = NowTicks;
+        long due = Math.Max(host.NextAdmission, host.CooldownUntil);
+        if (threadEndpoint != null && host.NextThreadAdmission.TryGetValue(threadEndpoint, out long threadDue))
+        {
+            // An endpoint-specific wait must not reserve the intervening host slots.
+            if (threadDue > Math.Max(Math.Max(due, now), host.NextDeferredAdmission))
+                throw Deferred(host, threadDue - now, now);
+            due = Math.Max(due, threadDue);
+        }
+
+        long spacing = AdmissionInterval.Ticks;
+        if (now >= host.NextTicketCleanup)
+        {
+            foreach (var ticket in host.DeferredAdmissions)
+            {
+                if (AddTicks(ticket.Value, DeferredTicketRetention.Ticks) > now) continue;
+                host.DeferredAdmissions.Remove(ticket.Key);
+                host.Recovering = true;
+                host.RecoveredAt = Math.Max(host.RecoveredAt, AddTicks(now, RecoveryQuietPeriod.Ticks));
+            }
+            host.NextTicketCleanup = AddTicks(now, spacing);
+        }
+
+        // A ready recheck can redeem its ticket even when IPC arrives late.
+        // A wait that spills into the next slot needs a new, distinct ticket.
+        bool reserved = host.DeferredAdmissions.TryGetValue(request, out long slot)
+            && (due <= now || AddTicks(slot, spacing) > due);
+        if (reserved)
+            due = Math.Max(due, slot);
+        else if (host.NextDeferredAdmission > now)
+            due = Math.Max(due, host.NextDeferredAdmission);
+
+        if (due > now || host.Pending.Count > 0)
+        {
+            if (!reserved || host.Pending.Count > 0)
+            {
+                due = Math.Max(Math.Max(due, host.NextDeferredAdmission), AddTicks(now, 1));
+                host.DeferredAdmissions[request] = due;
+                host.NextDeferredAdmission = AddTicks(due, spacing);
+            }
+            throw Deferred(host, due - now, now);
+        }
+
+        RemoveExpiredThreadAdmissions(host, now);
+        startBudget();
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return SendLocked(host, threadEndpoint, send); }
+        finally
+        {
+            host.DeferredAdmissions.Remove(request);
+            host.Recovering = false;
+        }
+    }
+
+    private Task<HttpResponseMessage> SendLocked(HostState host, string? threadEndpoint,
+        Func<Task<HttpResponseMessage>> send)
+    {
+        // RecordFailure takes the same lock as deadline recheck and synchronous dispatch.
+        try { return send(); }
+        finally
+        {
+            long started = NowTicks;
+            if (host.Recovering && started >= host.RecoveredAt)
+            {
+                // Error-free for the quiet period and past the provider cooldown: normal pace even with a full queue.
+                host.Recovering = false;
+                MeowChan.Diagnostics.PerformanceDiagnostics.Record("http.host", "recovered", value: host.Pending.Count);
+            }
+            long spacing = host.IsApi || host.Recovering || host.DeferredAdmissions.Count > 0 || host.NextDeferredAdmission > started
+                ? AdmissionInterval.Ticks : 0;
+            host.NextAdmission = AddTicks(started, spacing);
+            if (threadEndpoint != null)
+                host.NextThreadAdmission[threadEndpoint] = AddTicks(started, ThreadInterval.Ticks);
         }
     }
 
@@ -179,8 +309,11 @@ public sealed class RequestPolicyState
         TaskCompletionSource changed;
         lock (host.DispatchLock)
         {
-            host.CooldownUntil = Math.Max(host.CooldownUntil, AddTicks(NowTicks, delay.Ticks));
+            long now = NowTicks;
+            host.CooldownUntil = Math.Max(host.CooldownUntil, AddTicks(now, delay.Ticks));
             host.Recovering = true;
+            // A new failure restarts the quiet period; recovery never comes before the provider's cooldown.
+            host.RecoveredAt = Math.Max(host.CooldownUntil, AddTicks(now, RecoveryQuietPeriod.Ticks));
             changed = host.Changed;
             host.Changed = CreateSignal();
         }
@@ -215,6 +348,8 @@ public sealed class RequestPolicyState
 
     private readonly record struct Scope(string Source, string Host);
 
+    internal readonly record struct DeferredRequest(HttpMethod Method, Uri Uri, (string Resource, long Generation)? Watch);
+
     internal sealed class HostState
     {
         public object DispatchLock { get; } = new object();
@@ -223,8 +358,13 @@ public sealed class RequestPolicyState
         public TaskCompletionSource Changed { get; set; } = CreateSignal();
         public bool IsApi { get; }
         public long NextAdmission { get; set; }
+        public Dictionary<DeferredRequest, long> DeferredAdmissions { get; } = new();
+        public long NextDeferredAdmission { get; set; }
+        public long NextTicketCleanup { get; set; }
         public long CooldownUntil { get; set; }
         public bool Recovering { get; set; }
+        /// <summary>Earliest elapsed time at which a send ends <see cref="Recovering"/> although waiters remain.</summary>
+        public long RecoveredAt { get; set; }
 
         public HostState(bool isApi) => IsApi = isApi;
     }
@@ -245,15 +385,18 @@ public sealed class RequestPolicyState
 /// </summary>
 public sealed class RequestPolicyHandler : HttpMessageHandler
 {
-    public static readonly TimeSpan HeaderTimeout = TimeSpan.FromSeconds(10);
-    public static readonly TimeSpan OverallTimeout = TimeSpan.FromSeconds(60);
+    /// <summary>Built-in default; the effective deadline is on <see cref="RequestPolicyState.HeaderDeadline"/>.</summary>
+    public static readonly TimeSpan HeaderTimeout = TimeSpan.FromSeconds(HttpDeadlineSettings.HeaderDefaultSeconds);
+    /// <summary>Built-in default; the effective deadline is on <see cref="RequestPolicyState.OverallDeadline"/>.</summary>
+    public static readonly TimeSpan OverallTimeout = TimeSpan.FromSeconds(HttpDeadlineSettings.OverallDefaultSeconds);
     public const int MaximumAttempts = 3;
     /// <summary>Opt in to returning a deadline instead of retaining admission during provider waits.</summary>
     public static readonly HttpRequestOptionsKey<bool> DeferWhenWaitingKey = new("MeowChan.RequestPolicyDeferWhenWaiting");
+    internal static readonly HttpRequestOptionsKey<(string Resource, long Generation)> DeferredWatchKey = new("MeowChan.RequestPolicyDeferredWatch");
     public static readonly HttpRequestOptionsKey<Action<RequestPolicyProgress>> ObserverKey = new HttpRequestOptionsKey<Action<RequestPolicyProgress>>("MeowChan.RequestPolicyObserver");
 
     /// <summary>Trusted, short nonblocking wrapper hook under host dispatch lock: called once at network/cooldown budget start, never for healthy initial admission.</summary>
-    internal static readonly HttpRequestOptionsKey<Action> BudgetStartedKey = new("MeowChan.RequestPolicyBudgetStarted");
+    internal static readonly HttpRequestOptionsKey<Action<TimeSpan>> BudgetStartedKey = new("MeowChan.RequestPolicyBudgetStarted");
 
     private readonly HttpClient _transport;
     private readonly string _source;
@@ -289,8 +432,9 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
         {
             if (budgetStarted) return;
             budgetStarted = true;
-            budget.Start();
-            if (request.Options.TryGetValue(BudgetStartedKey, out Action? started)) started();
+            TimeSpan overallDeadline = _policy.OverallDeadline;
+            budget.Start(overallDeadline);
+            if (request.Options.TryGetValue(BudgetStartedKey, out Action<TimeSpan>? started)) started(overallDeadline);
         }
         try
         {
@@ -306,7 +450,18 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
                 catch (HttpRequestException exception) { failure = exception; }
                 catch (TimeoutException exception) { failure = exception; }
 
-                if (response != null && !IsTransient(response.StatusCode)) return response;
+                if (response != null)
+                {
+                    if (BrowserChallengeException.IsChallenge(response))
+                    {
+                        // Honor a provider's explicit cooldown without retrying the challenge itself.
+                        if (response.StatusCode == HttpStatusCode.TooManyRequests
+                            && response.Headers.RetryAfter is { } retryAfter)
+                            _policy.RecordFailure(host, retryAfter, attempt);
+                        return response;
+                    }
+                    if (!IsTransient(response.StatusCode)) return response;
+                }
 
                 _policy.RecordFailure(host, response?.Headers.RetryAfter, attempt);
                 if (attempt == attempts)
@@ -324,7 +479,7 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
         }
         catch (OperationCanceledException exception) when (budget.Expired)
         {
-            throw new TimeoutException("The HTTP request exceeded its 60-second network and cooldown budget.", exception);
+            throw new TimeoutException("The HTTP request exceeded its network and cooldown budget.", exception);
         }
     }
 
@@ -342,15 +497,21 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
             Notify(observer, new RequestPolicyProgress(RequestPolicyPhase.WaitingForAdmission, null, attemptNumber));
             try
             {
+                RequestPolicyState.DeferredRequest? ticket = null;
+                if (original.Options.TryGetValue(DeferWhenWaitingKey, out bool defer) && defer)
+                {
+                    ticket = new RequestPolicyState.DeferredRequest(original.Method, original.RequestUri!,
+                        original.Options.TryGetValue(DeferredWatchKey, out var watch) ? watch : null);
+                }
                 Task<HttpResponseMessage> sending = await _policy.DispatchAsync(host,
                     RequestPolicyState.GetThreadEndpoint(original.RequestUri!), () =>
                     {
-                        headers = new CancellationTokenSource(HeaderTimeout, _policy.TimeProvider);
+                        headers = new CancellationTokenSource(_policy.HeaderDeadline, _policy.TimeProvider);
                         attempt = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, headers.Token);
                         return _transport.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
                     }, startBudget,
                     (phase, delay) => Notify(observer, new RequestPolicyProgress(phase, delay, attemptNumber)),
-                    budget.Token, original.Options.TryGetValue(DeferWhenWaitingKey, out bool defer) && defer).ConfigureAwait(false);
+                    budget.Token, ticket).ConfigureAwait(false);
                 Notify(observer, new RequestPolicyProgress(RequestPolicyPhase.Sending, null, attemptNumber));
                 HttpResponseMessage response = await sending.ConfigureAwait(false);
                 if (budget.Token.IsCancellationRequested || headers!.IsCancellationRequested)
@@ -402,7 +563,7 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
             _operation = CancellationTokenSource.CreateLinkedTokenSource(caller, _timeout.Token);
         }
 
-        public void Start()
+        public void Start(TimeSpan overallDeadline)
         {
             if (_timer != null) return;
             // Create the timer only now: CancelAfter on a plain CTS would silently
@@ -413,7 +574,7 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
                 try { budget._timeout.Cancel(); }
                 catch (ObjectDisposedException) { }
                 catch (Exception exception) { budget._logger.Warning(exception, "HTTP deadline cancellation observer failed"); }
-            }, this, OverallTimeout, Timeout.InfiniteTimeSpan);
+            }, this, overallDeadline, Timeout.InfiniteTimeSpan);
         }
 
         public void Dispose()

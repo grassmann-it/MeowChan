@@ -34,7 +34,7 @@ public sealed class PublicStartupConsumerContractTests
             IsThread = true, Intent = WorkIntent.Watching
         });
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         queue.SetPaused(true); // Synthetic watches never poll or download.
         await using Registry registry = new([provider], queue, profile.Path, TimeSpan.FromHours(1), 3600,
             sessionStore: sessions, workStore: work, contentRuntime: content, persistSession: persist);
@@ -74,7 +74,7 @@ public sealed class PublicStartupConsumerContractTests
         SessionStore sessions = new(profile.Path, lease);
         WorkStateStore work = new(profile.Path, lease);
         using StubImageBoard provider = new();
-        DownloadQueue firstQueue = new(1, 1024 * 1024);
+        await using DownloadQueue firstQueue = new(1, 1024 * 1024);
         firstQueue.SetPaused(true);
         await using (Registry first = new([provider], firstQueue, profile.Path, TimeSpan.FromHours(1), 3600,
             sessionStore: sessions, workStore: work))
@@ -83,7 +83,7 @@ public sealed class PublicStartupConsumerContractTests
             Assert.Equal(AdmissionStatus.Added, (await first.AddAsync(RestoredUrl).WaitAsync(Deadline)).Status);
             await first.StopAsync().WaitAsync(Deadline);
         }
-        DownloadQueue nextQueue = new(1, 1024 * 1024);
+        await using DownloadQueue nextQueue = new(1, 1024 * 1024);
         nextQueue.SetPaused(true);
         await using Registry next = new([provider], nextQueue, profile.Path, TimeSpan.FromHours(1), 3600,
             sessionStore: sessions, workStore: work);
@@ -98,7 +98,7 @@ public sealed class PublicStartupConsumerContractTests
     {
         using TempDirectory output = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, output.Path, TimeSpan.FromHours(1), 3600,
             persistSession: false);

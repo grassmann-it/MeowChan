@@ -43,7 +43,9 @@ public sealed class PluralCountTextTests : IDisposable
         "booru.ui.post.favorites", "queue.ask", "tagging.page.progress.results",
         "downloads.searchShowBoards", "downloads.searchShowThreads", "media.count.media", "media.count.threads",
         "archive.delete.threads", "archive.delete.files",
-        "archive.delete.bytes", "import.done.tags", "export.collectionSelection", "media.filter.count", "media.untagged.hint"
+        "archive.delete.bytes", "import.done.tags", "export.collectionSelection", "media.filter.count", "media.untagged.hint",
+        "diagnostics.groupEntries", "diagnostics.retryableTargets", "booru.accounts.cleanupPending",
+        "media.managed.imported", "media.managed.importFailures", "media.managed.purged", "media.managed.purgeFailures"
     };
 
     // Catalog texts of the shape "{n} noun" with no singular form. Every one is either count-neutral for the number in the
@@ -54,10 +56,12 @@ public sealed class PluralCountTextTests : IDisposable
         ["boardAdmission.startupSizeLimit"] = "the placeholders name two files and a settings key",
         ["booru.crossLinks.navigationFailed"] = "the number is a post id (\"post #{0}\"), not a count",
         ["booru.media.tags.search.tooMany"] = "the Danbooru tag-search limit is a fixed provider constant above 1 and the marked count exceeds it",
-        ["booru.media.tile.inMixed"] = "label form (\"in threads: {0} and Danbooru posts: {1}\"); the pair is shown only for equal bytes in both places",
+        ["booru.media.tile.inMixed"] = "label form (\"in threads: {0} and Booru posts: {1}\"); the pair is shown only for equal bytes in both places",
         ["booru.media.tile.inPosts"] = "shown only for two or more provider posts (guarded by ProviderPostCount > 1)",
         ["booru.ui.result.showInMediaFor"] = "the number is a post id (\"#{0}\") and \"Media\" is the name of a page",
         ["booru.ui.tags.searchFull"] = "the Danbooru tag-search limit is a fixed provider constant above 1",
+        ["downloadStorage.verificationHoursHint"] = "range text of a bounded setting (hours; fixed default 72, range 1–720)",
+        ["downloadStorage.verificationsPerMinuteHint"] = "range text of a bounded setting (files/min; fixed default 60, range 1–600)",
         ["feedback.repeated"] = "shown only when the same notice repeated (Count > 1)",
         ["limit.favoriteEntries"] = "reached through Texts.Count (StoreLimitText); a store limit has a minimum far above 1",
         ["limit.hiddenPosts"] = "reached through Texts.Count (StoreLimitText); a store limit has a minimum far above 1",
@@ -65,6 +69,9 @@ public sealed class PluralCountTextTests : IDisposable
         ["limit.postFilterRules"] = "reached through Texts.Count (StoreLimitText); a store limit has a minimum far above 1",
         ["limit.readerGroups"] = "reached through Texts.Count (StoreLimitText); a store limit has a minimum far above 1",
         ["limit.warn.favoriteEntries"] = "reached through Texts.Count with the store limit as the count (minimum far above 1)",
+        ["legacyTrash.restore.selected"] = "LegacyTrashWindow uses the single restore action unless restorableCount > 1",
+        ["media.link.board"] = "the argument is a board name and Media is the destination page",
+        ["mediaTrash.usage"] = "the trash status is hidden at zero and renders mediaTrash.usageOne for one file",
         ["media.tile.duplicatesHint"] = "shown only for a file found in two or more places",
         ["media.tile.inThreads"] = "shown only for two or more threads (guarded by ThreadCount > 1)",
         ["media.untagged.count"] = "\"media tags\" is not the counted noun of the number",
@@ -78,6 +85,10 @@ public sealed class PluralCountTextTests : IDisposable
         ["stats.settings.retentionDaysHint"] = "range text of a bounded setting (days)",
         ["tagging.help.note"] = "\"{2}\" is the name of a key, not a count",
         ["tags.dialog.row.some"] = "\"{1} of {2} ticked\" form; the total is at least 2 whenever only some carry the tag",
+        ["tags.manage.confirmDeleteMany"] = "shown only for two or more selected tags (single tag uses tags.manage.confirmDelete)",
+        ["tags.manage.confirmMany"] = "shown only for two or more selected tags (single tag uses tags.manage.confirm)",
+        ["tags.manage.deleteMany"] = "shown only for two or more selected tags (single tag uses tags.manage.delete)",
+        ["tags.manage.deletedMany"] = "shown only when two or more tags are deleted in one batch (single tag uses tags.manage.deleted)",
         ["tags.quick.chip.all"] = "the chip row exists only for a multi-selection, so the total is always at least 2",
         ["tags.quick.chip.some"] = "only shown for a multi-selection (total at least 2)",
     };
@@ -126,6 +137,8 @@ public sealed class PluralCountTextTests : IDisposable
         Dictionary<string, string[]> carriers = new(StringComparer.Ordinal)
         {
             // The key travels as data (a message key, a status key, a required-key list) and is rendered by a counted call elsewhere in the file.
+            ["Desktop/Controls/MediaTrashPrompt.cs"] = ["mediaTrash.protectedFavorite", "mediaTrash.protectedRated",
+                "mediaTrash.protectedTagged", "mediaTrash.protectedAlbum"],
             ["Desktop/Views/Media/ManualImportSession.cs"] = ["import.limit.files", "import.tags.tooMany"],
             ["Desktop/Views/Archive/ArchivePage.ThreadFind.cs"] = ["readerFind.count"],
             ["Desktop/WorkStatusFormatter.cs"] = ["work.interventionCount"],
@@ -149,6 +162,10 @@ public sealed class PluralCountTextTests : IDisposable
                     // A multi-line call (the key on one line, the count on the next) is read as one statement.
                     string statement = line + (i + 1 < lines.Length ? lines[i + 1] : string.Empty);
                     if (countPath.IsMatch(statement)) continue;
+                    // The inspector's tile helper formats its fourth argument with Texts.Count.
+                    if (relative == "Desktop/Shell/MainWindow.InspectorThreadInfo.cs"
+                        && Regex.IsMatch(statement, @"^\s*SetInspectorInfoCount\([^,]+,[^,]+,[^,]+,\s*""" + Regex.Escape(key) + @""","))
+                        continue;
                     if (carriers.TryGetValue(relative, out string[]? allowed) && allowed.Contains(key)) continue;
                     offenders.Add(relative + ":" + (i + 1) + ": " + key);
                 }
@@ -169,7 +186,7 @@ public sealed class PluralCountTextTests : IDisposable
     // Values whose number is a range or constant, a measured unit abbreviation, a "{0} of {1}" form or not followed by a noun at all.
     private static readonly HashSet<string> SlavicNumberBeforeNounAllowed = new(StringComparer.Ordinal)
     {
-        "booru.media.tags.search.tooMany", "feedback.repeated", "limit.warn.favoriteEntries",
+        "booru.media.tags.search.tooMany", "downloadStorage.verificationsPerMinuteHint", "feedback.repeated", "limit.warn.favoriteEntries",
         "media.tile.duplicatesHint", "progress.mediaOf", "reader.date.unit.d", "stats.settings.maxSourcesHint",
         "stats.settings.persistIntervalHint", "stats.settings.retentionDaysHint", "store.backupBlocked.newer", "tags.filter.error.tooMany",
         "transfer.import.resultSet"
@@ -190,18 +207,57 @@ public sealed class PluralCountTextTests : IDisposable
     }
 
     [Theory]
-    [InlineData("en", 1, 1, "Page 1 of 1 · Results per page: 1", "Search limits (pages: 1, results per page: 1).")]
-    [InlineData("en", 1, 2, "Page 1 of 1 · Results per page: 2", "Search limits (pages: 1, results per page: 2).")]
-    [InlineData("en", 2, 1, "Page 1 of 2 · Results per page: 1", "Search limits (pages: 2, results per page: 1).")]
-    [InlineData("de", 1, 1, "Seite 1 von 1 · Treffer pro Seite: 1", "Suchlimits (Seiten: 1, Treffer pro Seite: 1).")]
-    [InlineData("de", 1, 2, "Seite 1 von 1 · Treffer pro Seite: 2", "Suchlimits (Seiten: 1, Treffer pro Seite: 2).")]
-    [InlineData("de", 2, 1, "Seite 1 von 2 · Treffer pro Seite: 1", "Suchlimits (Seiten: 2, Treffer pro Seite: 1).")]
-    public void BooruPagerAndLimitMessageHandleSinglePagesAndResults(string code, int pages, int results,
-        string pager, string limit)
+    [InlineData("en", 1, 1, "Booru posts per page", "Search limits (pages: 1, results per page: 1).")]
+    [InlineData("en", 1, 2, "Booru posts per page", "Search limits (pages: 1, results per page: 2).")]
+    [InlineData("en", 2, 1, "Booru posts per page", "Search limits (pages: 2, results per page: 1).")]
+    [InlineData("de", 1, 1, "Booru-Posts je Seite", "Suchlimits (Seiten: 1, Treffer pro Seite: 1).")]
+    [InlineData("de", 1, 2, "Booru-Posts je Seite", "Suchlimits (Seiten: 1, Treffer pro Seite: 2).")]
+    [InlineData("de", 2, 1, "Booru-Posts je Seite", "Suchlimits (Seiten: 2, Treffer pro Seite: 1).")]
+    public void BooruPageSizeLabelAndLimitMessageHandleSinglePagesAndResults(string code, int pages, int results,
+        string pageSizeLabel, string limit)
     {
         Texts.SetLanguage(code);
-        Assert.Equal(pager, Texts.T("booru.ui.page.info", 1, pages, results));
+        Assert.Equal(pageSizeLabel, Texts.T("settings.booru.searchPostsPerPage"));
         Assert.StartsWith(limit, Texts.T("booru.ui.page.limit", pages, results), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("en", 1, "Keyring deletion is pending for 1 account entry. Unlock the system keyring and retry.")]
+    [InlineData("en", 2, "Keyring deletion is pending for 2 account entries. Unlock the system keyring and retry.")]
+    [InlineData("de", 1, "Für 1 Kontoeintrag steht eine Löschung im Schlüsselbund aus. Entsperre den Systemschlüsselbund und versuche es erneut.")]
+    [InlineData("fr", 1, "1 compte est en attente de suppression du trousseau. Déverrouillez le trousseau système, puis réessayez.")]
+    [InlineData("fr", 2, "2 comptes sont en attente de suppression du trousseau. Déverrouillez le trousseau système, puis réessayez.")]
+    [InlineData("es", 1, "Hay 1 cuenta pendiente de eliminar del llavero. Desbloquea el llavero del sistema y vuelve a intentarlo.")]
+    [InlineData("pt-BR", 1, "Há 1 conta com exclusão pendente no chaveiro. Desbloqueie o chaveiro do sistema e tente novamente.")]
+    public void BooruKeyringCleanupFormatsThePendingCountAndKeepsTheRetryInstruction(string code, int pending, string expected)
+    {
+        Texts.SetLanguage(code);
+        Assert.Equal(expected, Texts.Count("booru.accounts.cleanupPending", pending));
+    }
+
+    [Theory]
+    [InlineData("en", 0, "Imported 0 images.", "0 imports failed.", "Permanently deleted 0 images.", "0 images could not be deleted.",
+        "Permanently delete all images currently in the trash (0)?")]
+    [InlineData("en", 1, "Imported 1 image.", "1 import failed.", "Permanently deleted 1 image.", "1 image could not be deleted.",
+        "Permanently delete all images currently in the trash (1)?")]
+    [InlineData("en", 3, "Imported 3 images.", "3 imports failed.", "Permanently deleted 3 images.", "3 images could not be deleted.",
+        "Permanently delete all images currently in the trash (3)?")]
+    [InlineData("de", 0, "0 Bilder importiert.", "0 Importe sind fehlgeschlagen.", "0 Bilder endgültig gelöscht.", "0 Bilder konnten nicht gelöscht werden.",
+        "Alle Bilder im Papierkorb endgültig löschen (Anzahl: 0)?")]
+    [InlineData("de", 1, "1 Bild importiert.", "1 Import ist fehlgeschlagen.", "1 Bild endgültig gelöscht.", "1 Bild konnte nicht gelöscht werden.",
+        "Alle Bilder im Papierkorb endgültig löschen (Anzahl: 1)?")]
+    [InlineData("de", 3, "3 Bilder importiert.", "3 Importe sind fehlgeschlagen.", "3 Bilder endgültig gelöscht.", "3 Bilder konnten nicht gelöscht werden.",
+        "Alle Bilder im Papierkorb endgültig löschen (Anzahl: 3)?")]
+    public void ManagedMediaCountTextsKeepTheExactNumberAndFailureDetail(string code, int count,
+        string imported, string importFailures, string purged, string purgeFailures, string purgeAllAsk)
+    {
+        const string detail = "Example error detail.";
+        Texts.SetLanguage(code);
+        Assert.Equal(imported, Texts.Count("media.managed.imported", count));
+        Assert.Equal(importFailures + " " + detail, Texts.Count("media.managed.importFailures", count, count, detail));
+        Assert.Equal(purged, Texts.Count("media.managed.purged", count));
+        Assert.Equal(purgeFailures + " " + detail, Texts.Count("media.managed.purgeFailures", count, count, detail));
+        Assert.Equal(purgeAllAsk, Texts.T("media.managed.purgeAllAsk", count));
     }
 
     [Fact]
@@ -289,6 +345,12 @@ public sealed class PluralCountTextTests : IDisposable
     [InlineData("pl", "tags.dialog.usesName", 2, "użyto 2 razy")]
     [InlineData("pl", "tags.dialog.usesName", 5, "użyto 5 razy")]
     [InlineData("zh-Hans", "sources.count", 1, "1 个已注册的来源")]
+    [InlineData("fr", "media.managed.imported", 0, "0 image importée.")]
+    [InlineData("pt-BR", "media.managed.imported", 0, "0 imagem importada.")]
+    [InlineData("cs", "media.managed.purged", 2, "Trvale odstraněny 2 obrázky.")]
+    [InlineData("pl", "media.managed.purged", 22, "Trwale usunięto 22 obrazy.")]
+    [InlineData("ru", "media.managed.purged", 11, "Безвозвратно удалено 11 изображений.")]
+    [InlineData("ru", "media.managed.purged", 21, "Безвозвратно удалено 21 изображение.")]
     public void SingularAndPluralFormsAgreeWithTheNumber(string code, string key, int count, string expected)
     {
         Texts.SetLanguage(code);
@@ -331,7 +393,7 @@ public sealed class PluralCountTextTests : IDisposable
 
     private static Dictionary<string, string> Pack(string code)
     {
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(code);
         using JsonDocument document = JsonDocument.Parse(stream);
         return document.RootElement.GetProperty("strings").EnumerateObject()
             .ToDictionary(property => property.Name, property => property.Value.GetString()!, StringComparer.Ordinal);

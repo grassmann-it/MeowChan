@@ -29,11 +29,10 @@ SOURCE_PLUGIN_IDS = {
     'PngMetadataFilter.cs': 'meowchan.filter.png-metadata',
     'SevenChan.cs': 'meowchan.source.sevenchan',
     'BbwChan.cs': 'meowchan.source.bbwchan',
-    'AnonImageboards.cs': 'meowchan.source.anonimageboards',
     'CapybaraChan.cs': 'meowchan.source.capybarachan',
     'EightchanMoe.cs': 'meowchan.source.eightchanmoe',
     'Fchan.cs': 'meowchan.source.fchan',
-    'GuroCx.cs': 'meowchan.source.gurocx',
+    'Szurubooru.cs': 'meowchan.official.szurubooru',
 }
 
 
@@ -66,6 +65,10 @@ def main():
     manifest = json.loads((bundle / 'plugin-compiler/toolchain.json').read_text())
     toolchain = hash_parts(*(manifest[key] for key in (
         'TargetFramework', 'Options', 'CompilerFingerprint', 'SdkFingerprint', 'ReferenceFingerprint')))
+    compiler = ('plugin-compiler/MeowChan.PluginCompiler',) if (bundle / 'plugin-compiler/MeowChan.PluginCompiler').is_file() else (
+        'MeowChan', '--meowchan-plugin-compiler')
+    worker_command = ('plugin-worker/MeowChan.PluginWorker',) if (bundle / 'plugin-worker/MeowChan.PluginWorker').is_file() else (
+        'MeowChan', '--meowchan-plugin-worker')
     results = []
     for name, expected_id in SOURCE_PLUGIN_IDS.items():
         work = output / name.removesuffix('.cs')
@@ -75,7 +78,7 @@ def main():
         fingerprint = hash_parts(source_hash, toolchain)
         request = dict(Source=base64.b64encode(source).decode(), OriginalPath='/application/plugins/sources/' + name,
                        CompilationFingerprint=fingerprint, ToolchainFingerprint=toolchain, OutputPath='/work/compiled.dll')
-        completed = subprocess.run(isolated(bundle, work, 'plugin-compiler/MeowChan.PluginCompiler',
+        completed = subprocess.run(isolated(bundle, work, *compiler,
                                             '--compile', '/application/plugin-compiler'),
                                    input=json.dumps(request).encode(), capture_output=True, timeout=30)
         (work / 'compiler-stderr.txt').write_bytes(completed.stderr)
@@ -85,7 +88,7 @@ def main():
         compiled = work / 'compiled.dll'
         assert compiled.is_file() and compiled.stat().st_size > 0
         with (work / 'worker-stderr.txt').open('wb') as stderr:
-            worker = subprocess.Popen(isolated(bundle, work, 'plugin-worker/MeowChan.PluginWorker'),
+            worker = subprocess.Popen(isolated(bundle, work, *worker_command),
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, start_new_session=True)
             try:
                 hello = send(worker, envelope('hello', 'hello', {'requiredOperations': ['describe']}))
@@ -95,6 +98,9 @@ def main():
                     'configuration': {'revision': 'delivery-config', 'pluginSettings': {'schemaVersion': '1', 'values': []},
                                       'sourceSettings': {}}, 'validateConfiguration': False}))
                 assert description['pluginId'] == expected_id, description
+                if name == 'Szurubooru.cs':
+                    assert not description['sources'] and not description['filters'], description
+                    assert any(item['key'] == 'block' for item in description['information']), description
                 worker.stdin.close()
                 assert worker.wait(timeout=5) == 0
                 results.append(dict(source=name, sourceSha256=source_hash, compilationFingerprint=fingerprint,

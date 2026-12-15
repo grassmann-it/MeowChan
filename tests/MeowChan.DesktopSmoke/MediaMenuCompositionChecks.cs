@@ -135,6 +135,27 @@ internal static class MediaMenuCompositionChecks
             stale.Command!.Execute(null);
             Require(calls.Count == 1, "A filter/rebuild revived a frozen menu callback.");
 
+            // A standalone MediaPage can still open the captured window through its direct callback.
+            await page.PresentTask.WaitAsync(Deadline);
+            page.ExecuteMediaMenuActionAsync = null;
+            IReadOnlyList<MediaLibraryEntry>? opened = null;
+            int openedStart = -1;
+            page.OpenGallery = (entries, start) =>
+            {
+                opened = entries;
+                openedStart = start;
+                return Task.CompletedTask;
+            };
+            page.Grid.Selection.Clear();
+            int firstSaved = page.PresentPositions[0];
+            page.Grid.Selection.Select(firstSaved);
+            MediaLibraryEntry chosen = page.ShownEntries[firstSaved];
+            page.Grid.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+            Execute(page.MediaMenu!, "gallery.open");
+            Require(opened is { Count: > 0 } && openedStart == 0 && opened[openedStart] == chosen,
+                "The unwired menu host did not pass the window and selected entry to the direct fallback.");
+            page.MediaMenu!.Close();
+
             MediaLibraryEntry indexed = page.Snapshot!.Entries.First(entry => entry.Presence == MediaLibraryPresence.Present);
             GalleryEntry resolved = await MediaMenuIdentity.ResolveAsync(indexed, host.OpenArchiveReaderAsync,
                 MediaAssetReader.OpenAsync, () => true, default)

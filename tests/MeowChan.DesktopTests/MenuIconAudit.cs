@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform;
@@ -23,7 +24,7 @@ internal static class MenuIconAudit
             .Select(row => new Entry(row.Id, null, row.Item.Icon != null)), allowlist);
     }
 
-    private sealed record Entry(string Id, Control? Icon, bool HasNativeIcon = false);
+    private sealed record Entry(string Id, Control? Icon, bool HasNativeIcon = false, MenuItem? Menu = null);
 
     private static IEnumerable<Entry> Entries(IEnumerable<Control> controls, string parent = "")
     {
@@ -34,9 +35,12 @@ internal static class MenuIconAudit
             switch (control)
             {
                 case MenuItem menu:
+                    string? automationId = AutomationProperties.GetAutomationId(menu);
                     string id = parent + (menu.Tag as string ?? CommandBindings.ActionId(menu) ?? menu.Name
+                        ?? (string.IsNullOrEmpty(automationId) ? null : automationId)
                         ?? (menu.ToggleType == MenuItemToggleType.Radio ? menu.GroupName + "." + index : "row." + index));
-                    yield return new(id, menu.Icon as Control);
+                    if (!menu.Classes.Contains("menu-group-label") && !Equals(menu.Tag, "media.menu.note"))
+                        yield return new(id, menu.Icon as Control, Menu: menu);
                     foreach (Entry entry in Entries(menu.Items.OfType<Control>(), id + "/")) yield return entry;
                     break;
                 case Button { Tag: GalleryViewer.OverflowItem row }:
@@ -76,6 +80,10 @@ internal static class MenuIconAudit
                     Assert.True(AssetLoader.Exists(new Uri(CommandBindings.IconUri(icon))), address + ": unknown mask " + icon);
                     if (row.Icon is Border border && border.IsAttachedToVisualTree())
                         Assert.NotNull((border.OpacityMask as ImageBrush)?.Source);
+                    if (row.Menu is { IsEffectivelyVisible: true } item && item.IsAttachedToVisualTree()
+                        && (item.ToggleType == MenuItemToggleType.None || item.Classes.Contains("menu-choice-icon") && !item.IsChecked)
+                        && item.GetVisualDescendants().OfType<MenuStateChip>().FirstOrDefault(chip => ReferenceEquals(chip.Content, row.Icon)) is { } lead)
+                        Assert.True(lead.ShowIcon && row.Icon!.IsEffectivelyVisible, address + ": action icon is hidden");
                 }
             }
             else

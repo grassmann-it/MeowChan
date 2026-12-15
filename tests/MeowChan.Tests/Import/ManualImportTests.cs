@@ -153,7 +153,7 @@ public sealed class ManualImportTests
         fixture.Store.PutBatchAdmitted(batch, 0, admission);
         fixture.Store.PutBatchAdmitted(batch with { TagsApplied = true }, 1, admission);
         fixture.Store.PutBatchAdmitted(batch, 2, admission);
-        string newer = "{\"Version\": 2, \"Anything\": true}";
+        string newer = "{\"Version\": 3, \"Anything\": true}";
         File.WriteAllText(fixture.Store.FilePath + ".bak", newer);
         Assert.Equal(ManualImportError.CatalogNewer, Assert.Throws<ManualImportException>(
             () => fixture.Store.PutBatchAdmitted(batch with { TagsApplied = true }, 3, admission)).Error);
@@ -194,7 +194,7 @@ public sealed class ManualImportTests
         File.WriteAllText(fixture.Store.FilePath, text.Replace(item.Sha256, item.Sha256.ToUpperInvariant()));
         Assert.Equal(ManualImportError.CatalogDamaged, Assert.Throws<ManualImportException>(() => fixture.Store.Read()).Error);
 
-        string newer = "{\"Version\": 2, \"Anything\": true}";
+        string newer = "{\"Version\": 3, \"Anything\": true}";
         File.WriteAllText(fixture.Store.FilePath, newer);
         Assert.Equal(ManualImportError.CatalogNewer, Assert.Throws<ManualImportException>(() => fixture.Store.Read()).Error);
         Assert.Throws<ManualImportException>(() => fixture.Store.PutBatchAdmitted(Batch(items: Item()), 0, admission));
@@ -630,6 +630,125 @@ public sealed class ManualImportTests
     }
 
     [Fact]
+    public async Task InterruptedImportWaitsForItsSavedVolumeWhileOtherImportsContinue()
+    {
+        using Fixture fixture = new();
+        fixture.Write("a.webm", Webm);
+        ManualImportPlan plan = await fixture.PlanAsync();
+        ManualImportExecutor crashing = fixture.Executor();
+        crashing.BeforeCatalogUpdateForTests = _ => throw new IOException("simulated stop after manifest publication");
+        ManualImportOptions bound = new("Video", [])
+        {
+            SourceUrl = new Uri("https://example.test/video"),
+            TargetVolume = new(ManualImportIdentity.ImportRoot(fixture.Downloads), _ => "volume-a")
+        };
+        using ProfileAdmissionToken admission = fixture.Lease.Admission.EnterStoreWriter();
+        await Assert.ThrowsAsync<IOException>(() => crashing.ExecuteAsync(plan, bound, fixture.Downloads, admission, null, default));
+
+        ManualImportCatalogStore reopened = new(fixture.Profile, fixture.Lease);
+        ManualImportBatch interrupted = Assert.Single(reopened.Read().Batches);
+        ManualImportItem planned = Assert.Single(interrupted.Items);
+        Assert.Equal("volume-a", interrupted.TargetVolume);
+        Assert.Equal(ManualImportBatchState.Copying, interrupted.State);
+        Assert.Equal(ManualImportItemState.Planned, planned.State);
+        Assert.Equal(new ProfilePartFormat(2, "1.2.0", "1.2.0"),
+            ProfileManifest.Inspect(fixture.Profile)[ManualImportCatalogStore.FileName]);
+        MediaAssetSnapshot original = await MediaAssetReader.OpenAsync(interrupted.Directory);
+        MediaAssetReference committed = Assert.Single(original.GetPage());
+
+        string offline = Path.Combine(fixture.Temp.Path, "unmounted");
+        Directory.Move(fixture.Downloads, offline);
+        string? visibleVolume = null;
+        ManualImportExecutor recovery = new(reopened, new MediaStore(), freeSpace: _ => null,
+            readRecoveryVolume: _ => visibleVolume);
+        Assert.Equal(0, await recovery.FinishInterruptedAsync(admission, default));
+        Assert.False(Directory.Exists(interrupted.Directory));
+        Assert.Equal(ManualImportBatchState.Copying, reopened.Read().Find(interrupted.Id)!.State);
+
+        // A replacement may expose the old directory but must not be used to cancel or clean the old receipt.
+        visibleVolume = "volume-b";
+        Directory.CreateDirectory(interrupted.Directory);
+        string foreignPart = Path.Combine(interrupted.Directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
+        File.WriteAllText(foreignPart, "foreign");
+        string secondRoot = Path.Combine(fixture.Temp.Path, "other-downloads");
+        ManualImportResult second = await recovery.ExecuteAsync(plan, new ManualImportOptions("Other", []),
+            secondRoot, admission, null, default);
+        Assert.Equal(1, second.Copied);
+        ManualImportCatalogSnapshot mixed = new ManualImportCatalogStore(fixture.Profile, fixture.Lease).Read();
+        Assert.Null(mixed.Find(second.Batch.Id)!.TargetVolume);
+        ManualImportBatch waiting = mixed.Find(interrupted.Id)!;
+        Assert.Equal(ManualImportBatchState.Copying, waiting.State);
+        Assert.Null(waiting.CompletedAtUtc);
+        Assert.Equal(planned, Assert.Single(waiting.Items));
+        Assert.Equal("foreign", File.ReadAllText(foreignPart));
+
+        Directory.Move(fixture.Downloads, Path.Combine(fixture.Temp.Path, "replacement"));
+        Directory.Move(offline, fixture.Downloads);
+        visibleVolume = "volume-a";
+        Assert.Equal(1, await recovery.FinishInterruptedAsync(admission, default));
+        ManualImportBatch restored = reopened.Read().Find(interrupted.Id)!;
+        Assert.Equal(ManualImportBatchState.Completed, restored.State);
+        ManualImportItem recovered = Assert.Single(restored.Items);
+        Assert.Equal(ManualImportItemState.Committed, recovered.State);
+        Assert.Equal(committed.AssetId, recovered.AssetId);
+        Assert.Equal(Webm, File.ReadAllBytes(committed.Path));
+        Assert.Equal(0, await recovery.FinishInterruptedAsync(admission, default));
+    }
+
+    [Fact]
+    public async Task ManifestFailureRollbackAndInterruptedRecoveryLeaveNoOrphanedMediaFiles()
+    {
+        using Fixture fixture = new();
+        fixture.Write("a.png", Png);
+        ManualImportPlan plan = await fixture.PlanAsync();
+        MediaStore failingStore = new((source, destination, overwrite) =>
+        {
+            if (Path.GetFileName(destination) == MediaStore.ManifestFileName)
+                throw new IOException("Synthetic manifest publication failure.");
+            File.Move(source, destination, overwrite);
+        });
+        using ProfileAdmissionToken admission = fixture.Lease.Admission.EnterStoreWriter();
+
+        ManualImportResult failed = await new ManualImportExecutor(fixture.Store, failingStore, freeSpace: _ => null)
+            .ExecuteAsync(plan, new ManualImportOptions("Failed", Array.Empty<string>()), fixture.Downloads, admission, null, default);
+        Assert.Equal(0, failed.Copied);
+        Assert.Equal(ManualImportFailure.Store, Assert.Single(failed.Batch.Items).Failure);
+        Assert.False(Directory.Exists(failed.Batch.Directory));
+        Assert.False(Directory.Exists(ManualImportIdentity.ImportRoot(fixture.Downloads)));
+
+        // Recovery after a hard stop between file move and manifest publication removes verified unpublished copies
+        // and store temporary parts while preserving committed assets and foreign files.
+        Guid batchId = Guid.NewGuid();
+        string batchDir = ManualImportIdentity.BatchDirectory(fixture.Downloads, batchId);
+        Directory.CreateDirectory(batchDir);
+        ManualImportItem committedItem = new(Guid.NewGuid(), ManualImportItemState.Planned, Sha(Png), Png.Length, "a.png", SavedMediaKind.Image, ".png");
+        ManualImportItem orphanedItem = new(Guid.NewGuid(), ManualImportItemState.Planned, Sha(Jpg), Jpg.Length, "b.jpg", SavedMediaKind.Image, ".jpg");
+        await using (MemoryStream pngStream = new(Png))
+            await new MediaStore().CommitLocalFileAsync(batchDir, committedItem.RequestedFileName, committedItem.MediaIdentifier,
+                committedItem.Name, pngStream, committedItem.Sha256, committedItem.Length, default);
+        string orphanedPath = Path.Combine(batchDir, orphanedItem.RequestedFileName);
+        string tempPartPath = Path.Combine(batchDir, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
+        string foreignPath = Path.Combine(batchDir, "foreign.txt");
+        File.WriteAllBytes(orphanedPath, Jpg);
+        File.WriteAllBytes(tempPartPath, Webm);
+        File.WriteAllText(foreignPath, "keep");
+
+        ManualImportBatch interrupted = new(batchId, "Crash", DateTimeOffset.UtcNow, null, ManualImportBatchState.Copying,
+            batchDir, "source", false, false, Array.Empty<string>(), true, new[] { committedItem, orphanedItem });
+        fixture.Store.PutBatchAdmitted(interrupted, fixture.Store.Read().Revision, admission);
+
+        Assert.Equal(1, await fixture.Executor().FinishInterruptedAsync(admission, default));
+        ManualImportBatch recovered = fixture.Store.Read().Find(interrupted.Id)!;
+        Assert.Equal(ManualImportBatchState.Completed, recovered.State);
+        Assert.Equal(ManualImportItemState.Committed, recovered.Find(committedItem.Id)!.State);
+        Assert.Equal(ManualImportFailure.Interrupted, recovered.Find(orphanedItem.Id)!.Failure);
+        Assert.True(File.Exists(Path.Combine(batchDir, committedItem.RequestedFileName)));
+        Assert.False(File.Exists(orphanedPath));
+        Assert.False(File.Exists(tempPartPath));
+        Assert.True(File.Exists(foreignPath));
+    }
+
+    [Fact]
     public async Task NotEnoughSpaceOrTotalLimitRefusesBeforeAnythingIsWritten()
     {
         using Fixture fixture = new();
@@ -749,6 +868,20 @@ public sealed class ManualImportTests
         Assert.All(warm.Entries.Zip(cold.Entries), pair => Assert.Same(pair.Second, pair.First));
         Assert.True(MediaLibrarySnapshot.SameContent(cold, warm));
 
+        List<MediaLibraryEntry> emitted = new();
+        List<MediaLibraryManifestState> emittedManifests = new();
+        int pages = 0;
+        var projected = await ManualImportMediaProjection.EntriesAsync(fixture.Store.Read(), manifests, warm,
+            emitEntry: emitted.Add, emitManifest: emittedManifests.Add, batchSize: 1,
+            beforePage: _ => { pages++; return Task.CompletedTask; });
+        Assert.Empty(projected.Entries);
+        Assert.Empty(projected.Manifests);
+        Assert.Equal(0, projected.Unreadable);
+        Assert.Equal(2, pages);
+        Assert.Equal(warm.Entries.OrderBy(entry => entry.Name), emitted.OrderBy(entry => entry.Name));
+        Assert.Equal(warm.ProviderManifests.OrderBy(state => state.Directory), emittedManifests.OrderBy(state => state.Directory));
+        Assert.Equal(2, opens);
+
         // The saved index carries the batch manifest identities, so a restart keeps them too.
         string cache = Path.Combine(fixture.Temp.Path, "media-index.json");
         MediaLibraryIndexCacheSync.Save(cache, warm);
@@ -774,6 +907,13 @@ public sealed class ManualImportTests
         manifests.Invalidate();
         MediaLibrarySnapshot renamed = await Build(after);
         Assert.Contains(renamed.Entries, entry => entry.ThreadTitle == "Renamed");
+
+        emitted.Clear();
+        var unbatched = await ManualImportMediaProjection.EntriesAsync(fixture.Store.Read(), manifests, after,
+            emitEntry: emitted.Add, batchSize: 0, beforePage: _ => throw new InvalidOperationException("Paging is disabled."));
+        Assert.Empty(unbatched.Entries);
+        Assert.Equal(0, unbatched.Unreadable);
+        Assert.Equal(renamed.Entries.OrderBy(entry => entry.Name), emitted.OrderBy(entry => entry.Name));
 
         // Pinning: the index build never keeps a batch manifest in the page's cache.
         Assert.Equal(0, KeptCount(manifests));

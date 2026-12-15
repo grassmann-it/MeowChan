@@ -1,7 +1,10 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using MeowChan.Admission;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -43,7 +46,7 @@ internal static partial class DialogFrameChecks
         PluginManagementServices services = new(store, original.Compiler, original.Inventory, original.PluginDirectory,
             original.DescribeTestAsync, original.StartTestWorkerAsync, original.ProbeAsync);
         SourcesPage sources = MergedSourcesSmoke.Create(services, out PluginsPage page);
-        ContentControl host = owner.FindControl<ContentControl>("SourcesPageHost")!;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(owner);
         object? previous = host.Content;
         host.Content = sources;
         try
@@ -140,7 +143,7 @@ internal static partial class DialogFrameChecks
             Enumerable.Range(1, 12).Select(i => new BoardCatalogThread(i.ToString(), url + "thread/" + i, "cat thread " + i, "Opening post " + i)).ToArray());
         foreach (bool failing in new[] { false, true })
         {
-            BoardAdmissionWindow modal = new([board], _ => policy, (url, _) => failing
+            using BoardAdmissionWindow modal = new([board], _ => policy, (url, _) => failing
                 ? Task.FromException<BoardAdmissionPreview>(new IOException("Controlled dialog frame catalog failure"))
                 : Task.FromResult(Preview(url)), showWizard: true);
             Task<BoardAdmissionSelection?> result = modal.ShowDialog<BoardAdmissionSelection?>(owner);
@@ -149,14 +152,60 @@ internal static partial class DialogFrameChecks
                 ? Find<Button>(modal, "BoardAdmissionRetry")?.IsVisible == true
                 : Find<Button>(modal, "BoardAdmissionApply")?.IsEnabled == true);
             await VerifyFrameAsync(modal, label, label);
+            VerifyBoardAdmissionLayout(modal, board, failing, minimum: false, label);
             modal.Width = modal.MinWidth; modal.Height = modal.MinHeight;
             await Program.WaitUntilAsync(() => Math.Abs(modal.ClientSize.Width - modal.MinWidth) <= 1
                 && Math.Abs(modal.ClientSize.Height - modal.MinHeight) <= 1);
             await VerifyFrameAsync(modal, label + "-minimum", label + "-minimum");
+            VerifyBoardAdmissionLayout(modal, board, failing, minimum: true, label + "-minimum");
             if (failing) Find<Button>(modal, "BoardAdmissionCancel")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             else modal.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             Require(await result == null, label + ": Cancel/Escape returned a selection.");
         }
+    }
+
+    private static void VerifyBoardAdmissionLayout(BoardAdmissionWindow modal, string board, bool failing, bool minimum, string label)
+    {
+        if (DialogGallery.Active)
+        {
+            try { VerifyBoardAdmissionLayoutCore(modal, board, failing, minimum, label); }
+            catch (InvalidOperationException violation) { DialogGallery.Finding(label, violation.Message); }
+            return;
+        }
+        VerifyBoardAdmissionLayoutCore(modal, board, failing, minimum, label);
+    }
+
+    private static void VerifyBoardAdmissionLayoutCore(BoardAdmissionWindow modal, string board, bool failing, bool minimum, string label)
+    {
+        ScrollViewer outerBody = Part<ScrollViewer>(modal, DialogFrame.BodyName, label);
+        Require(outerBody.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled
+            && outerBody.Extent.Height <= outerBody.Viewport.Height + 0.5, label + ": outer dialog body scrolls.");
+        HelpButton help = Part<HelpButton>(modal, "BoardAdmissionHelpButton", label);
+        Require(help.IsEffectivelyVisible, label + ": help button not visible.");
+        Require(!modal.GetVisualDescendants().OfType<SelectableTextBlock>()
+            .Any(block => block.IsEffectivelyVisible && block.Text == board), label + ": duplicate board URL line is shown below the tab.");
+        Require(!modal.GetVisualDescendants().OfType<TextBlock>()
+            .Any(block => block.IsEffectivelyVisible && (block.Text == Texts.T("wizard.intro")
+                || block.Text == Texts.T("wizard.clearTextRulesHint"))), label + ": permanent explanatory text remained inline.");
+        if (failing)
+        {
+            Rect retry = BoundsIn(Part<Button>(modal, "BoardAdmissionRetry", label), modal);
+            Rect status = BoundsIn(Part<TextBlock>(modal, "BoardAdmissionStatus", label), modal);
+            Require(retry.Width > 0 && Math.Abs(retry.Left - status.Left) <= 1 && Math.Abs(retry.Right - status.Right) <= 1,
+                label + ": Retry must fill the row below the status.");
+            return;
+        }
+        ListBox preview = Part<ListBox>(modal, "BoardAdmissionPreview", label);
+        Rect listBounds = BoundsIn(preview, modal);
+        int visibleRows = preview.GetVisualDescendants().OfType<CheckBox>()
+            .Where(box => box.Name == "BoardAdmissionInclude" && box.IsEffectivelyVisible)
+            .Select(box => box.FindAncestorOfType<ListBoxItem>() is Control item ? item : box)
+            .Distinct()
+            .Count(row => BoundsIn(row, modal) is Rect rowRect
+                && rowRect.Top >= listBounds.Top - 1 && rowRect.Bottom <= listBounds.Bottom + 1);
+        int expectedRows = !minimum && modal.ClientSize.Height >= WorkspaceMetrics.DialogPreferredSize(DialogSize.XL).Height - 1 ? 4 : 1;
+        Require(visibleRows >= expectedRows,
+            label + ": expected at least " + expectedRows + " visible preview rows, got " + visibleRows + ".");
     }
 
     /// <summary>Passive preview rows over the fixture store; no write API is reachable from Cancel/Escape.</summary>

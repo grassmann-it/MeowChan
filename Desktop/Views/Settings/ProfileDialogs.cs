@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
@@ -47,8 +48,11 @@ internal sealed class NewProfileDialog : Window, IDisposable
     private readonly Button _create = new() { Name = "NewProfileCreate" };
     private readonly StackPanel _downloadsRow = new() { Spacing = 4 };
     private readonly ProfileFolderKindProbe _kindProbe;
+    private readonly DispatcherTimer _suggestionTimer = new() { Interval = ProfileFolderKindProbe.DefaultDelay };
+    private Task _folderSuggestions = Task.CompletedTask;
+    private int _suggestionRevision;
     private string? _errorKey;
-    private bool _folderEdited, _downloadsEdited, _syncing, _busy, _closed, _folderIsProfile;
+    private bool _folderEdited, _downloadsEdited, _syncing, _busy, _picking, _closed, _folderIsProfile;
     private bool _disposed;
 
     internal ProfileActionResult? Result { get; private set; }
@@ -68,10 +72,12 @@ internal sealed class NewProfileDialog : Window, IDisposable
         _service = service; _language = language;
         Name = "NewProfileDialog";
         // Modals plan MD1/MD3: a modal form dialog on the factory; the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.L, modal: true);
+        // Three fields do not need the L step, and a form whose height follows its content has nothing to maximize.
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         // The folder kind is looked up off the UI thread after a pause in typing (never per keystroke on the UI thread).
         _kindProbe = new ProfileFolderKindProbe(ProfileOpenPolicy.Classify, ProfileFolderKindProbe.DefaultDelay,
             action => Dispatcher.UIThread.Post(action), OnFolderKind);
+        _suggestionTimer.Tick += (_, _) => StartFolderSuggestions();
         _intro.Classes.Add("workspace-help");
         foreach (TextBlock label in new[] { _nameLabel, _folderLabel, _downloadsLabel, _mediaLabel }) label.Classes.Add("workspace-field-label");
         _folderHint.Classes.Add("workspace-help"); _downloadsHint.Classes.Add("workspace-help"); _mediaHint.Classes.Add("workspace-help"); _existing.Classes.Add("workspace-meta");
@@ -89,14 +95,14 @@ internal sealed class NewProfileDialog : Window, IDisposable
             return row;
         }
         _downloadsRow.Children.Add(_downloadsLabel); _downloadsRow.Children.Add(FolderRow(_downloads, _chooseDownloads)); _downloadsRow.Children.Add(_downloadsHint);
-        StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
+        StackPanel body = new() { Spacing = 12, [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody") };
         StackPanel nameRow = new() { Spacing = 4, Children = { _nameLabel, _name } };
         StackPanel folderRow = new() { Spacing = 4, Children = { _folderLabel, FolderRow(_folder, _chooseFolder), _folderHint, _existing } };
         _mediaRow.Children.Add(_mediaLabel); _mediaRow.Children.Add(FolderRow(_media, _chooseMedia)); _mediaRow.Children.Add(_mediaHint);
         body.Children.Add(nameRow); body.Children.Add(folderRow); body.Children.Add(_downloadsRow);
         body.Children.Add(_mediaOption); body.Children.Add(_mediaRow);
         Border footer = DialogFooter.Build(_create, new Control[] { _cancel });
-        DialogWindow.Frame(this, DialogFrame.Build(_intro, body, footer, DialogFrame.ErrorStrip(_error, maxHeight: 96)), modal: true, captionName: "NewProfileChrome");
+        DialogWindow.Frame(this, DialogFrame.Build(DialogSections.Subtitle(_intro), body, footer, DialogFrame.ErrorStrip(_error, maxHeight: 96)), modal: true, captionName: "NewProfileChrome");
 
         // The Text property, not TextChanged: Avalonia posts TextChanged after the change, so the _syncing guard would already be
         // cleared and a suggested folder would count as the person's own edit (then it stops following the name).
@@ -112,6 +118,9 @@ internal sealed class NewProfileDialog : Window, IDisposable
         _chooseDownloads.Click += async (_, _) => await ChooseAsync(_downloads, "profile.new.chooseDownloads");
         _chooseMedia.Click += async (_, _) => await ChooseAsync(_media, "profile.new.chooseMedia");
         _media.TextChanged += (_, _) => ClearError();
+        MirrorPathTooltip(_folder);
+        MirrorPathTooltip(_downloads);
+        MirrorPathTooltip(_media);
         _mediaOption.IsCheckedChanged += (_, _) =>
         {
             _mediaRow.IsVisible = _mediaOption.IsChecked == true;
@@ -128,7 +137,7 @@ internal sealed class NewProfileDialog : Window, IDisposable
         Opened += (_, _) => _name.Focus();
         Texts.Changed += OnLanguageChanged;
         ApplyTexts();
-        SuggestFolders();
+        StartFolderSuggestions();
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(ApplyTexts);
@@ -157,16 +166,48 @@ internal sealed class NewProfileDialog : Window, IDisposable
     }
 
     /// <summary>Until the person edits a folder, both follow the name: <c>.MeowChan-profiles/&lt;name&gt;</c> and
-    /// <c>MeowChan-&lt;name&gt;</c> beside this window's download folder, each the first that does not exist yet.</summary>
+    /// <c>MeowChan-&lt;name&gt;</c> beside the download folder used for suggestions, each the first that does not exist yet.</summary>
     private void SuggestFolders()
     {
+        _suggestionRevision++;
+        _suggestionTimer.Stop();
+        if (!_folderEdited || !_downloadsEdited) _suggestionTimer.Start();
+    }
+
+    private void StartFolderSuggestions()
+    {
+        _suggestionTimer.Stop();
+        _folderSuggestions = ResolveFolderSuggestionsAsync(_folderSuggestions, _suggestionRevision);
+    }
+
+    private async Task ResolveFolderSuggestionsAsync(Task previous, int revision)
+    {
+        // A sleeping volume can hold up a probe. Keep only one filesystem read in flight and drop superseded requests.
+        await previous;
+        if (_disposed || revision != _suggestionRevision || _folderEdited && _downloadsEdited) return;
         string slug = ProfileOpenPolicy.Slug(_name.Text ?? string.Empty);
+        bool suggestFolder = !_folderEdited, suggestDownloads = !_downloadsEdited;
+        (string? Folder, string? Downloads) result;
+        try
+        {
+            result = await Task.Run(() =>
+            {
+                string? folder = suggestFolder && ProfileOpenPolicy.DefaultProfilesParent() is { } parent
+                    ? ProfileOpenPolicy.FreeFolder(parent, slug) : null;
+                return (folder, suggestDownloads ? _service.SuggestDownloadFolder(slug) : null);
+            });
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Log.Warning(error, "Could not suggest folders for the new profile.");
+            result = (null, null);
+        }
+        if (_disposed || revision != _suggestionRevision) return;
         _syncing = true;
         try
         {
-            if (!_folderEdited && ProfileOpenPolicy.DefaultProfilesParent() is { } parent)
-                _folder.Text = ProfileOpenPolicy.FreeFolder(parent, slug);
-            if (!_downloadsEdited) _downloads.Text = ProfileOpenPolicy.SuggestDownloadFolder(_service.CurrentDownloadPath, slug);
+            if (suggestFolder && !_folderEdited) _folder.Text = result.Folder;
+            if (suggestDownloads && !_downloadsEdited) _downloads.Text = result.Downloads;
         }
         finally { _syncing = false; }
     }
@@ -201,6 +242,19 @@ internal sealed class NewProfileDialog : Window, IDisposable
         AutomationProperties.SetName(_create, (string)_create.Content!);
     }
 
+    private static void MirrorPathTooltip(TextBox box)
+    {
+        ToolTip.SetShowOnDisabled(box, true);
+        UpdatePathTooltip(box);
+        box.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) UpdatePathTooltip(box); };
+    }
+
+    private static void UpdatePathTooltip(TextBox box)
+    {
+        string? path = box.Text?.Trim();
+        ToolTip.SetTip(box, string.IsNullOrEmpty(path) ? null : path);
+    }
+
     private void ClearError() { _errorKey = null; _error.Text = string.Empty; }
 
     private void ShowError(string key) { _errorKey = key; _error.Text = Texts.T(key); }
@@ -209,22 +263,49 @@ internal sealed class NewProfileDialog : Window, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _suggestionTimer.Stop();
         _kindProbe.Dispose();
     }
 
+    private void ClearPickerError()
+    {
+        if (_errorKey is "settings.pickerLocalOnly" or "setup.pickerFailed") ClearError();
+    }
+
+    private static LocalFolderPickResult PickResult(string? path) =>
+        string.IsNullOrWhiteSpace(path)
+            ? new(LocalFolderPickStatus.Cancelled)
+            : new(LocalFolderPickStatus.Selected, path);
+
     private async Task ChooseAsync(TextBox target, string titleKey)
     {
-        if (_busy) return;
-        string? chosen;
-        if (ChooseFolder != null) chosen = await ChooseFolder(titleKey);
-        else
+        if (_busy || _picking || _closed) return;
+        _picking = true;
+        ClearPickerError();
+        try
         {
-            LocalFolderPickResult result = await LocalFolderPicker.PickAsync(StorageProvider, Texts.T(titleKey));
-            chosen = result.Status == LocalFolderPickStatus.Selected ? result.Path : null;
+            LocalFolderPickResult result = ChooseFolder != null
+                ? PickResult(await ChooseFolder(titleKey))
+                : await LocalFolderPicker.PickAsync(StorageProvider, Texts.T(titleKey));
+            if (_closed || _busy) return;
+            switch (result.Status)
+            {
+                case LocalFolderPickStatus.Selected:
+                    if (result.Path is not { } chosen || string.IsNullOrWhiteSpace(chosen)) break;
+                    ClearError();
+                    target.Text = chosen;
+                    target.Focus();
+                    break;
+                case LocalFolderPickStatus.NonLocal:
+                    ShowError("settings.pickerLocalOnly");
+                    break;
+                case LocalFolderPickStatus.Unavailable:
+                case LocalFolderPickStatus.Failed:
+                    ShowError("setup.pickerFailed");
+                    break;
+            }
         }
-        if (_closed || string.IsNullOrWhiteSpace(chosen)) return;
-        target.Text = chosen;
-        target.Focus();
+        finally { _picking = false; }
     }
 
     private void OnKey(object? sender, KeyEventArgs e)
@@ -235,7 +316,6 @@ internal sealed class NewProfileDialog : Window, IDisposable
     internal async Task CreateAsync()
     {
         if (_busy || _closed) return;
-        string name = (_name.Text ?? string.Empty).Trim(), folder = (_folder.Text ?? string.Empty).Trim(), downloads = (_downloads.Text ?? string.Empty).Trim();
         // The option is on: the folder is checked like "Add folder…" does (it must exist, be readable and be no profile or download
         // folder) before anything is created or started, and it is never created here.
         string? media = _mediaOption.IsChecked == true ? (_media.Text ?? string.Empty).Trim() : null;
@@ -243,7 +323,16 @@ internal sealed class NewProfileDialog : Window, IDisposable
         SetBusy(true);
         ProfileActionResult result;
         // The checks (folder kind, media folder, profile list) and the creation both read the file system: all of it off the UI thread.
-        try { result = await Task.Run(() => _service.Create(new NewProfileRequest(name, folder, downloads, _language, media))); }
+        try
+        {
+            // Enter after typing uses the current name's suggestions, even before the debounce has elapsed.
+            if (_suggestionTimer.IsEnabled) StartFolderSuggestions();
+            if (!_folderEdited || !_downloadsEdited) await _folderSuggestions;
+            if (_closed) return;
+            string name = (_name.Text ?? string.Empty).Trim(), folder = (_folder.Text ?? string.Empty).Trim(),
+                downloads = (_downloads.Text ?? string.Empty).Trim();
+            result = await Task.Run(() => _service.Create(new NewProfileRequest(name, folder, downloads, _language, media)));
+        }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             // Never the exception's own text: it is English, and it may name a path. The log has it.
@@ -288,6 +377,7 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
         internal TextBlock? StatusText { get; set; }
         internal Button? Open { get; set; }
         internal Grid? Grid { get; set; }
+        internal StackPanel? Actions { get; set; }
     }
 
     private readonly ProfileSwitchService _service;
@@ -295,7 +385,8 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
     private readonly TextBlock _listLabel = new() { Name = "SwitchProfileListLabel" };
     private readonly TextBlock _listState = new() { Name = "SwitchProfileListState", TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly StackPanel _rows = new() { Name = "SwitchProfileRows", Spacing = 8 };
-    private readonly TextBlock _empty = new() { Name = "SwitchProfileEmpty", TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("SwitchProfileEmpty", string.Empty,
+        sentenceName: "SwitchProfileEmptyText");
     private readonly CheckBox _closeAfter = new() { Name = "SwitchProfileCloseAfter" };
     private readonly TextBlock _error = new() { Name = "SwitchProfileError", TextWrapping = TextWrapping.Wrap };
     private readonly Button _newProfile;
@@ -306,11 +397,12 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
     private int _loadVersion;
     private string? _errorKey;
     private bool _busy, _closed, _focusPending;
+    private bool _stackActions = true;
     private bool _disposed;
     internal StackPanel Rows => _rows;
     internal CheckBox CloseAfterBox => _closeAfter;
     internal TextBlock ErrorText => _error;
-    internal TextBlock EmptyText => _empty;
+    internal WorkspaceEmptyState EmptyText => _empty;
     /// <summary>Completes when the list was read and every folder has answered (or timed out). The rows exist before that.</summary>
     internal Task LoadTask { get; private set; } = Task.CompletedTask;
 
@@ -323,15 +415,19 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
         _intro.Classes.Add("workspace-help");
         _listLabel.Classes.Add("workspace-field-label");
         _listState.Classes.Add("workspace-meta");
-        _empty.Classes.Add("workspace-help");
         _newProfile = Commands.CommandBindings.CreateButton("profile.new",
             () => { if (!_busy) Close(new ProfileSwitchOutcome(null, false, NewProfileRequested: true)); }, () => !_busy);
         _newProfile.Name = "SwitchProfileNew";
-        _close.Classes.Add("subtle");
-        StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16), Children = { _listLabel, _listState, _rows, _empty, _closeAfter } };
-        Border footer = DialogFooter.Build(_close, new Control[] { _newProfile });
+        StackPanel body = new()
+        {
+            Spacing = 12,
+            [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody"),
+            Children = { _listLabel, _listState, _rows, _empty, _closeAfter }
+        };
+        Border footer = DialogFooter.Build(_close, leading: [_newProfile]);
         DialogWindow.Frame(this, DialogFrame.Build(_intro, body, footer, DialogFrame.ErrorStrip(_error, maxHeight: 96)), modal: true, captionName: "SwitchProfileChrome");
         _close.Click += (_, _) => { if (!_busy) Close(); };
+        _rows.SizeChanged += (_, args) => ArrangeActions(args.NewSize.Width);
         DialogEscape.Attach(this, isBusy: () => _busy);
         Closing += (_, e) => e.Cancel = _busy;
         Closed += (_, _) => { _closed = true; Dispose(); Texts.Changed -= OnLanguageChanged; };
@@ -348,9 +444,9 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
         Title = Texts.T("profile.switch.title");
         _intro.Text = Texts.T("profile.switch.intro");
         _listLabel.Text = Texts.T("profile.switch.list");
-        _empty.Text = Texts.T("profile.switch.empty");
+        _empty.Show(Texts.T("profile.switch.empty"));
         _closeAfter.Content = Texts.T("profile.switch.closeAfter");
-        _close.Content = Texts.T("profile.switch.close");
+        _close.Content = Texts.T("action.close");
         _error.Text = _errorKey == null ? string.Empty : Texts.T(_errorKey);
         // A language change redraws what is known; it never asks the folders again.
         if (_snapshot == null) LoadTask = RefreshAsync(); else Render();
@@ -390,11 +486,11 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
         }
         if (_closed || version != _loadVersion) return;
         _snapshot = snapshot;
-        ProfileRegistryEntry current = snapshot.Entries.FirstOrDefault(entry => ProfileRegistry.SamePath(entry.Path, _service.CurrentProfile))
-            ?? new ProfileRegistryEntry(ProfileRegistry.NormalizeName(null, _service.CurrentProfile), _service.CurrentProfile, null, null);
+        ProfileRegistryEntry current = snapshot.Entries.FirstOrDefault(entry => _service.IsCurrent(entry.Path))
+            ?? new ProfileRegistryEntry(ProfileRegistry.NormalizeName(null, _service.CurrentProfileAlias ?? _service.CurrentProfile), _service.CurrentProfile, null, null);
         _model.Clear();
         _model.Add(new RowState(current, isCurrent: true, canForget: false) { Status = ProfileRowStatus.Ready });
-        foreach (ProfileRegistryEntry entry in snapshot.Entries.Where(entry => !ProfileRegistry.SamePath(entry.Path, _service.CurrentProfile)))
+        foreach (ProfileRegistryEntry entry in snapshot.Entries.Where(entry => !_service.IsCurrent(entry.Path)))
             _model.Add(new RowState(entry, isCurrent: false, canForget: snapshot.State != ProfileRegistryState.Unsupported));
         Render();
 
@@ -452,23 +548,27 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
     {
         ProfileRegistryEntry entry = state.Entry;
         TextBlock name = new() { Text = entry.Name, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
-        TextBlock path = new() { Text = entry.Path, TextWrapping = TextWrapping.Wrap };
+        SelectableTextBlock path = new() { Text = entry.Path, TextWrapping = TextWrapping.Wrap, Focusable = true };
         path.Classes.Add("workspace-meta");
         TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
         state.StatusText = status;
         StackPanel text = new() { Spacing = 2, Children = { name, path, status } };
-        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
+        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 12, RowSpacing = 4 };
         state.Grid = row;
         row.Children.Add(text);
         state.Open = null;
+        state.Actions = null;
         if (!state.IsCurrent)
         {
             Button open = new() { Content = Texts.T("profile.switch.open"), Tag = entry.Path };
             open.Classes.Add("primary");
             AutomationProperties.SetName(open, Texts.T("profile.switch.openName", entry.Name));
+            ToolTip.SetShowOnDisabled(open, true);
             open.Click += async (_, _) => await OpenAsync(entry.Path);
             state.Open = open;
-            StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { open } };
+            StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8,
+                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
             if (state.CanForget)
             {
                 Button forget = new() { Content = Texts.T("profile.switch.forget") };
@@ -478,10 +578,28 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
                 forget.Click += async (_, _) => await ForgetAsync(entry.Path);
                 buttons.Children.Add(forget);
             }
-            row.Children.Add(buttons); Grid.SetColumn(buttons, 1);
+            buttons.Children.Add(open);
+            state.Actions = buttons;
+            row.Children.Add(buttons);
+            PlaceActions(buttons);
         }
         ApplyRow(state);
         return new Border { Child = row, Padding = new Thickness(12, 8), Classes = { "workspace-card" } };
+    }
+
+    private void ArrangeActions(double width)
+    {
+        bool stack = width < 560;
+        if (_stackActions == stack) return;
+        _stackActions = stack;
+        foreach (RowState state in _model)
+            if (state.Actions is { } actions) PlaceActions(actions);
+    }
+
+    private void PlaceActions(StackPanel actions)
+    {
+        Grid.SetColumn(actions, _stackActions ? 0 : 1);
+        Grid.SetRow(actions, _stackActions ? 1 : 0);
     }
 
     /// <summary>Writes a row's state text, its colour and whether it can be opened.</summary>
@@ -495,14 +613,20 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
             ProfileRowStatus.Missing => Texts.T("profile.state.missing"),
             ProfileRowStatus.InUse => Texts.T("profile.state.inUse"),
             ProfileRowStatus.Unknown => Texts.T("profile.state.unknown"),
-            _ => entry.LastOpenedUtc is { } opened ? Texts.T("profile.state.lastOpened", opened.ToLocalTime().ToString("g", Texts.Culture)) : Texts.T("profile.state.never")
+            _ => entry.LastOpenedUtc is { } opened ? Texts.T("profile.state.lastOpened", TimestampText.List(opened)) : Texts.T("profile.state.never")
         };
         bool problem = !state.IsCurrent && state.Status is ProfileRowStatus.Missing or ProfileRowStatus.Unknown;
         state.StatusText.Text = text;
         state.StatusText.Classes.Set("workspace-error", problem);
         state.StatusText.Classes.Set("workspace-meta", !problem);
         // Only a folder that answered "fine" can be opened; a row that is still being checked or did not answer cannot.
-        if (state.Open != null) state.Open.IsEnabled = state.Status == ProfileRowStatus.Ready;
+        if (state.Open != null)
+        {
+            bool canOpen = state.Status == ProfileRowStatus.Ready;
+            state.Open.IsEnabled = canOpen;
+            ToolTip.SetTip(state.Open, canOpen ? null : text);
+            AutomationProperties.SetHelpText(state.Open, canOpen ? string.Empty : text);
+        }
         if (state.Grid != null) AutomationProperties.SetName(state.Grid, entry.Name + ", " + text);
     }
 

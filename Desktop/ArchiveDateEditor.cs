@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Controls.Primitives;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Ursa.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -14,7 +15,10 @@ namespace MeowChan.Desktop;
 // must never widen an archive search. Calendar selection explicitly replaces raw.
 public sealed class ArchiveDateEditor : UserControl
 {
-    private readonly TextBox _raw = new() { PlaceholderText = Texts.T("archive.datePattern") };
+    // The ISO pattern is digits only: tabular figures keep them from wandering between the two fields while typing.
+    private readonly TextBox _raw = new() { PlaceholderText = Texts.T("archive.datePattern"), Classes = { "tnum" } };
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
+        Justification = "Template replacement disposes the calendar helper. The helper unsubscribes from shared language events whenever the picker detaches.")]
     private sealed class CalendarPicker : DateOnlyPicker
     {
         private CalendarDisplayCulture? _displayCulture;
@@ -37,16 +41,21 @@ public sealed class ArchiveDateEditor : UserControl
         protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
         {
             _displayCulture?.Dispose();
+            _displayCulture = null;
             base.OnApplyTemplate(e);
             if (e.NameScope.Find<DatePickerCalendarView>(DatePickerBase.PART_Calendar) is { } view
                 && e.NameScope.Find<Popup>(DatePickerBase.PART_Popup) is { } popup)
                 _displayCulture = new CalendarDisplayCulture(this, view, popup, day => FirstDayOfWeek = day, () => IsDropdownOpen = false);
-            // Picker.IsReadOnly also disables opening the calendar in Ursa 2.2.
-            // Restrict only its inner text input; manual raw text has its own field.
-            if (e.NameScope.Find<TextBox>("PART_TextBox") is { } text) text.IsReadOnly = true;
+            // The calendar is an icon beside the editable ISO date.
+            if (e.NameScope.Find<TextBox>("PART_TextBox") is { } text)
+            {
+                text.IsReadOnly = true;
+                text.MinWidth = 0;
+                text.Opacity = 0;
+            }
         }
     }
-    private readonly CalendarPicker _calendar = new() { DisplayFormat = "yyyy-MM-dd", NeedConfirmation = true, Width = 138 };
+    private readonly CalendarPicker _calendar = new() { DisplayFormat = "yyyy-MM-dd", NeedConfirmation = true, MinWidth = 0 };
     private bool _syncing;
     internal event Action? Edited;
     internal string RawText
@@ -60,12 +69,14 @@ public sealed class ArchiveDateEditor : UserControl
         string pattern = Texts.T("archive.datePattern");
         _raw.PlaceholderText = pattern;
         AutomationProperties.SetName(_raw, label + " (" + pattern + ")");
+        ToolTip.SetTip(_raw, label + " · " + pattern);
         AutomationProperties.SetName(_calendar, label);
         ToolTip.SetTip(_calendar, label);
     }
     public ArchiveDateEditor()
     {
-        Grid panel = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4 };
+        _calendar[!WidthProperty] = new DynamicResourceExtension("Workspace.Size.Input");
+        Grid panel = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4 };
         panel.Children.Add(_raw); panel.Children.Add(_calendar); Grid.SetColumn(_calendar, 1); Content = panel;
         _raw.PropertyChanged += (_, e) =>
         {

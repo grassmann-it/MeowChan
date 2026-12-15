@@ -41,8 +41,8 @@ public sealed class OfflineLegalCatalogTests
 
         Assert.Null(catalog.Error);
         Assert.DoesNotContain(catalog.Entries, e => e.Name.StartsWith("Actipro", StringComparison.Ordinal));
-        Assert.Contains(catalog.Entries, e => e.Name == "Irihi.Ursa" && e.Version == "2.2.0" && e.FullText.Contains("2025 .NET Foundation and Contributors"));
-        Assert.Contains(catalog.Entries, e => e.Name == "Avalonia" && e.Version == "12.1.4" && e.FullText.Contains("MIT License"));
+        Assert.Contains(catalog.Entries, e => e.Name == "Irihi.Ursa" && e.Version == "2.3.1" && e.FullText.Contains("2025 .NET Foundation and Contributors"));
+        Assert.Contains(catalog.Entries, e => e.Name == "Avalonia" && e.Version == "12.2.1" && e.FullText.Contains("MIT License"));
         Assert.Contains(catalog.Entries, e => e.Name == "Feather Icons" && e.Copyright.Contains("Cole Bemis") && e.FullText.Contains("THE SOFTWARE IS PROVIDED"));
         if (OperatingSystem.IsMacOS())
             Assert.Contains(catalog.Entries, e => e.Name == "VideoLAN.LibVLC.Mac" && e.License.Contains("GPL-2.0-or-later") && e.FullText.Contains("liblua_plugin.dylib"));
@@ -85,6 +85,95 @@ public sealed class OfflineLegalCatalogTests
             Assert.Null(bundled.Error);
             Assert.Contains(bundled.Search("Full local component notice"), e => e.Name == "libvlc5:amd64 (bundled Linux)" && e.Version == "3.0.20-1");
             Assert.Contains(bundled.Search("Full local common license text"), e => e.Name == "Linux license text: common-licenses/LGPL-2.1");
+        }
+        finally { Directory.Delete(fixture, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("| .NET runtime (self-contained Linux verification)")]
+    [InlineData("| .NET runtime (self-contained Linux verification) | 10.0.11 |")]
+    [InlineData("| .NET runtime (self-contained Linux verification) | 10.0.11 | MIT |")]
+    public void TruncatedRuntimeNoticeRowReturnsErrorInsteadOfThrowing(string truncatedRow)
+    {
+        string root = FindRepository();
+        string notices = File.ReadAllText(Path.Combine(root, "THIRD-PARTY-NOTICES.md")).ReplaceLineEndings("\n");
+        string runtimeRow = Assert.Single(notices.Split('\n'), line => line.StartsWith("| .NET runtime (", StringComparison.Ordinal));
+        string fixture = Path.Combine(Path.GetTempPath(), "meowchan-legal-truncated-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(fixture);
+        try
+        {
+            File.Copy(Path.Combine(root, "LICENSE"), Path.Combine(fixture, "LICENSE"));
+            File.WriteAllText(Path.Combine(fixture, "THIRD-PARTY-NOTICES.md"), notices.Replace(runtimeRow, truncatedRow));
+            OfflineLegalCatalog catalog = OfflineLegalCatalog.Load(fixture);
+            Assert.NotNull(catalog.Error);
+            Assert.Equal("about.licenseIncompleteRuntimeRow", catalog.Error.Key);
+            Assert.Null(catalog.Error.Detail);
+            Assert.Empty(catalog.Entries);
+        }
+        finally { Directory.Delete(fixture, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":\"3.0.20-1\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"source\":\"vlc\",\"source_version\":\"3.0.20-1\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source_version\":\"3.0.20-1\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":null,\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":\"3.0.20-1\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":null}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":\"   \"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":3020}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":\"3.0.20-1\"},{\"package\":\"libvlccore9:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[\"libvlc5:amd64\"]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":{}}")]
+    [InlineData("{\"vlc_version\":3020,\"packages\":[]}")]
+    [InlineData("[]")]
+    public void IncompleteBundledLinuxInventoryReturnsErrorInsteadOfThrowing(string inventoryJson)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string root = FindRepository();
+        string fixture = Path.Combine(Path.GetTempPath(), "meowchan-legal-linux-incomplete-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(fixture);
+        try
+        {
+            File.Copy(Path.Combine(root, "THIRD-PARTY-NOTICES.md"), Path.Combine(fixture, "THIRD-PARTY-NOTICES.md"));
+            File.Copy(Path.Combine(root, "LICENSE"), Path.Combine(fixture, "LICENSE"));
+            File.WriteAllText(Path.Combine(fixture, "linux-video-runtime.json"), "{\"Mode\":\"bundled\"}");
+            File.WriteAllText(Path.Combine(fixture, "linux-video-runtime-inventory.json"), inventoryJson);
+            Directory.CreateDirectory(Path.Combine(fixture, "linux-video-licenses"));
+
+            OfflineLegalCatalog catalog = OfflineLegalCatalog.Load(fixture);
+            Assert.NotNull(catalog.Error);
+            Assert.Equal("about.licenseIncompleteLinuxInventory", catalog.Error.Key);
+            Assert.Null(catalog.Error.Detail);
+            Assert.Empty(catalog.Entries);
+        }
+        finally { Directory.Delete(fixture, recursive: true); }
+    }
+
+    [Fact]
+    public void OversizedBundledLinuxLicenseFileReturnsErrorInsteadOfThrowing()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string root = FindRepository();
+        string fixture = Path.Combine(Path.GetTempPath(), "meowchan-legal-linux-oversized-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(fixture);
+        try
+        {
+            File.Copy(Path.Combine(root, "THIRD-PARTY-NOTICES.md"), Path.Combine(fixture, "THIRD-PARTY-NOTICES.md"));
+            File.Copy(Path.Combine(root, "LICENSE"), Path.Combine(fixture, "LICENSE"));
+            File.WriteAllText(Path.Combine(fixture, "linux-video-runtime.json"), "{\"Mode\":\"bundled\"}");
+            File.WriteAllText(Path.Combine(fixture, "linux-video-runtime-inventory.json"),
+                "{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":\"3.0.20-1\"}]}");
+            string licenses = Path.Combine(fixture, "linux-video-licenses");
+            Directory.CreateDirectory(licenses);
+            using (FileStream oversized = File.Create(Path.Combine(licenses, "oversized.txt")))
+                oversized.SetLength(2L * 1024 * 1024 + 1);
+
+            OfflineLegalCatalog catalog = OfflineLegalCatalog.Load(fixture);
+            Assert.NotNull(catalog.Error);
+            Assert.Null(catalog.Error.Key);
+            Assert.False(string.IsNullOrWhiteSpace(catalog.Error.Detail));
+            Assert.Empty(catalog.Entries);
         }
         finally { Directory.Delete(fixture, recursive: true); }
     }

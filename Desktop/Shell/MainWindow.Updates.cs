@@ -1,6 +1,6 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -19,22 +19,22 @@ public partial class MainWindow
     private Button? _updateNotice;
     private MenuItem? _checkUpdatesMenu;
     private readonly UpdateNotifier _updateNotifier = new();
+    private bool _whatsNewUpgradeHandled;
+
+    private void RegisterWhatsNewCommand() => _shortcutRouter?.RegisterOwned(
+        new MeowChan.Desktop.Commands.CommandRegistration("about.whats-new", this, () => true,
+            () => !_isClosing && IsVisible && !HasVisibleShellDialog(),
+            () => MeowChan.Desktop.OpenActions.Start(ShowWhatsNewAsync, "about.whats-new")));
 
     private void InitializeUpdates()
     {
-        // A compact, keyboard-accessible status action is present in every workspace mode.
-        // The status row (ShrinkRowPanel) shortens its widest item first: the notice stands second, after the state and before the
-        // limit warning and the counters. (The former grid gave the notice the warning's column, so the two overlapped.)
-        if (this.FindControl<TextBlock>("WorkspaceStatus")?.Parent is Panel status)
+        _updateNotice = new Button
         {
-            _updateNotice = new Button
-            {
-                Name = "UpdateNoticeButton", Padding = new Thickness(4, 0), MinHeight = 0,
-                IsVisible = false, Classes = { "subtle" }, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-            }.CaptionText();
-            _updateNotice.Click += OnUpdateNoticeClick;
-            status.Children.Insert(Math.Min(1, status.Children.Count), _updateNotice);
-        }
+            Name = "UpdateNoticeButton", IsVisible = false, Classes = { "subtle", "header-icon" },
+            Content = MeowChan.Desktop.Commands.CommandBindings.NamedIcon("download", (int)WorkspaceMetrics.IconCompact)
+        };
+        _updateNotice.Click += OnUpdateNoticeClick;
+        WorkspaceHeaderTools.Children.Insert(1, _updateNotice);
         if (this.FindControl<MenuItem>("WorkspaceMenuItem") is { } menu)
         {
             _checkUpdatesMenu = new MenuItem { Name = "CheckUpdatesMenuItem" };
@@ -54,18 +54,19 @@ public partial class MainWindow
     {
         UpdateView view = _session.Updates.View;
         RefreshTray();
-        // The footer notice and tray entry stay while an update is available; the toast is the one interruption.
+        // The title bar notice and tray entry stay while an update is available; the toast is the one interruption.
         if (_updateNotifier.Evaluate(view, _config.AutomaticUpdateChecks,
-                SessionFeedbackStore.AllowsPopup(_config, FeedbackCategory.Information)) is { } announced)
+                ToastPolicy.Allows(_config, "update.available", FeedbackCategory.Information, hasAction: true)) is { } announced)
             ShowUpdateAvailableToast(announced);
         if (_updateNotice != null)
         {
-            _updateNotice.IsVisible = view.Update != null && !view.EnvironmentDisabled;
-            UpdateFooterStatusStrip();
+            bool show = view.Update != null && !view.EnvironmentDisabled;
+            bool visibilityChanged = _updateNotice.IsVisible != show;
+            _updateNotice.IsVisible = show;
             string label = view.Update == null ? string.Empty : Texts.T("updates.available", view.Update.Version);
-            _updateNotice.Content = new TextBlock { Text = label, MaxWidth = 220, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
             AutomationProperties.SetName(_updateNotice, label);
             ToolTip.SetTip(_updateNotice, label);
+            if (visibilityChanged) ApplyHeaderMonitorVisibility();
         }
         if (_checkUpdatesMenu != null)
         {
@@ -101,6 +102,7 @@ public partial class MainWindow
 
     private async void OnTrayUpdateClick(object? sender, EventArgs e)
     {
+        if (!CanRunTrayWindowAction) return;
         RestoreWindow();
         await ShowUpdatesAsync(false);
     }
@@ -108,10 +110,42 @@ public partial class MainWindow
     private async void OnUpdateNoticeClick(object? sender, RoutedEventArgs e) => await ShowUpdatesAsync(false);
     private async void OnCheckUpdatesMenuClick(object? sender, RoutedEventArgs e) => await ShowUpdatesAsync(true);
 
+    internal static bool ShouldOfferWhatsNewAfterUpgrade(string? seenVersion, string currentVersion, bool hasBundledNotes) =>
+        hasBundledNotes && !string.IsNullOrWhiteSpace(currentVersion)
+        && !string.Equals(seenVersion, currentVersion, StringComparison.Ordinal);
+
+    private async Task OfferWhatsNewAfterUpgradeIfNeededAsync()
+    {
+        if (_whatsNewUpgradeHandled || _isClosing || !_restoreCompleted || !_config.AllowsOrdinaryWrites) return;
+        string currentVersion = Config.CurrentInstalledVersion();
+        if (!ShouldOfferWhatsNewAfterUpgrade(_config.WhatsNewSeenVersion, currentVersion, hasBundledNotes: true)) return;
+        bool hasBundledNotes = false;
+        try { hasBundledNotes = await Task.Run(() => AboutReleaseNotes.ReadBundled(currentVersion) != null); }
+        catch (IOException error) { Log.Warning(error, "Could not read the bundled changelog."); }
+        if (_whatsNewUpgradeHandled || _isClosing || !_config.AllowsOrdinaryWrites) return;
+        if (!ShouldOfferWhatsNewAfterUpgrade(_config.WhatsNewSeenVersion, currentVersion, hasBundledNotes)) return;
+        _whatsNewUpgradeHandled = true;
+        OpenActions.Start(() => _session.SaveViewPreferencesAsync(c => c.WhatsNewSeenVersion = currentVersion), "whatsNew.seen");
+        ShowActionNotification(Texts.T("about.whatsNew.toastTitle", currentVersion), Texts.T("about.whatsNew.toastMessage"),
+            NotificationType.Information, [new FeedbackToastAction(Texts.T("about.whatsNew.open"), ShowWhatsNewAsync)],
+            operation: "about.whatsNew");
+    }
+
+    internal async Task ShowWhatsNewAsync()
+    {
+        if (_isClosing || !IsVisible || HasVisibleShellDialog()) return;
+        AboutWindow about = new(_session.Updates);
+        about.SelectWhatsNewTab();
+        await about.ShowDialog(this);
+    }
+
     private async Task ShowUpdatesAsync(bool check)
     {
-        if (_isClosing) return;
+        if (_isClosing || !IsVisible || HasVisibleShellDialog()) return;
         AboutWindow about = new(_session.Updates);
+        WindowsShellBorderColor.Apply(about, _config);
+        about.ApplyWindowMaterial(SettingsPageHost.IsVisible && _settingsEditor != null
+            ? _settingsEditor.WindowMaterialDraft : WindowMaterialPreferences.FromConfig(_config));
         Task dialog = about.ShowDialog(this);
         if (check) await about.CheckUpdatesAsync();
         await dialog;

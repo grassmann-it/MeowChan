@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Favorites;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Ratings;
 
 namespace MeowChan.Desktop;
@@ -63,7 +65,16 @@ internal sealed partial class DesktopSessionHost
             lock (_ratingsSync)
             {
                 LoadMediaRatingsIfNeeded();
-                commit = _ratingsStore!.SetLabel(key, color, token);
+                // A colour label is a write on the medium and follows the same content boundary as ratings and tags.
+                commit = BooruMediaIdentity.IsBooruThread(key.Thread)
+                    ? _profileLease.RunExclusive(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (!AllowsLocalMediaThread(key.Thread))
+                            throw new InvalidOperationException("The medium is outside the current content boundary.");
+                        return _ratingsStore!.SetLabel(key, color, token);
+                    })
+                    : _ratingsStore!.SetLabel(key, color, token);
                 if (commit.Changed) PublishMediaLabels(_ratingsStore.ListLabels());
             }
             if (commit.Changed) SignalChanged();
@@ -81,7 +92,7 @@ internal sealed partial class DesktopSessionHost
     internal Task<MediaRatingCommit> SetMediaRatingAsync(FavoriteAssetKey key, int? value, CancellationToken token = default)
         => RunInteractiveAsync(nameof(SetMediaRatingAsync), key.ToString(), () => SetMediaRatingAdmittedCoreAsync(key, value, token));
 
-    private async Task<MediaRatingCommit> SetMediaRatingAdmittedCoreAsync(FavoriteAssetKey key, int? value, CancellationToken token = default)
+    private async Task<MediaRatingCommit> SetMediaRatingAdmittedCoreAsync(FavoriteAssetKey key, int? value, CancellationToken token)
     {
         await _commands.WaitAsync(token).ConfigureAwait(false);
         try
@@ -91,7 +102,16 @@ internal sealed partial class DesktopSessionHost
             lock (_ratingsSync)
             {
                 LoadMediaRatingsIfNeeded();
-                commit = _ratingsStore!.Set(key, value, token);
+                // Every rating write on a provider post follows the live content boundary under the same profile exclusion.
+                commit = BooruMediaIdentity.IsBooruThread(key.Thread)
+                    ? _profileLease.RunExclusive(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (!AllowsLocalMediaThread(key.Thread))
+                            throw new InvalidOperationException("The medium is outside the current content boundary.");
+                        return _ratingsStore!.Set(key, value, token);
+                    })
+                    : _ratingsStore!.Set(key, value, token);
                 if (commit.Changed)
                 {
                     var entries = _ratingEntries!.Where(entry => entry.Key != key);
@@ -104,38 +124,58 @@ internal sealed partial class DesktopSessionHost
         }
         finally { _commands.Release(); }
     }
-    private int ValidateMediaRatingsForDeletion(IReadOnlyCollection<ResourceId> ids)
+    private (int Ratings, int Labels) ReadMediaAnnotationsForDeletion(IReadOnlyCollection<ResourceId> ids)
     {
         lock (_ratingsSync)
         {
             LoadMediaRatingsIfNeeded();
             // Revalidate on disk before destructive work, even when the UI already has a cache.
-            return _ratingsStore!.List().Count(entry => ids.Contains(entry.Key.Thread));
+            return _ratingsStore!.CountForThreads(ids);
         }
     }
 
     // Called by the deletion owner while _commands is held, only for actually deleted IDs.
-    private void CleanupMediaRatings(IReadOnlyCollection<ResourceId> ids)
+    private void CleanupMediaRatings(IReadOnlyCollection<ResourceId> ids, CancellationToken token = default)
     {
         lock (_ratingsSync)
         {
             LoadMediaRatingsIfNeeded();
-            _ratingsStore!.RemoveThreads(ids);
+            _ratingsStore!.RemoveThreads(ids, token);
             PublishMediaRatings(_ratingEntries!.Where(entry => !ids.Contains(entry.Key.Thread)).ToArray());
             PublishMediaLabels(_ratingsStore.ListLabels());
         }
     }
     internal Task RetryMediaRatingCleanupAsync(IReadOnlyCollection<ResourceId> frozenIds, CancellationToken token = default)
     {
-        ResourceId[] frozen = frozenIds.ToArray();
-        return RunInteractiveAsync(nameof(RetryMediaRatingCleanupAsync), "profile", () => RetryMediaRatingCleanupAdmittedCoreAsync(frozen, token));
+        ResourceId[] frozen = (frozenIds ?? throw new ArgumentNullException(nameof(frozenIds))).Distinct().ToArray();
+        return RunInteractiveWithAdmissionAsync(nameof(RetryMediaRatingCleanupAsync), "profile",
+            admission => RetryMediaRatingCleanupAdmittedCoreAsync(frozen, admission, token));
     }
 
-    private async Task RetryMediaRatingCleanupAdmittedCoreAsync(IReadOnlyCollection<ResourceId> frozenIds, CancellationToken token = default)
+    private async Task RetryMediaRatingCleanupAdmittedCoreAsync(ResourceId[] ids,
+        ProfileAdmissionToken admission, CancellationToken token = default)
     {
-        ResourceId[] ids = frozenIds.ToArray();
         await _commands.WaitAsync(token).ConfigureAwait(false);
-        try { EnsureReady(); token.ThrowIfCancellationRequested(); CleanupMediaRatings(ids); SignalChanged(); }
+        try
+        {
+            EnsureReady();
+            token.ThrowIfCancellationRequested();
+            bool removed = await Task.Run(() =>
+            {
+                lock (_ratingsSync)
+                {
+                    return _profileLease.RunStoreWrite(admission, () =>
+                    {
+                        IReadOnlyList<ResourceId> absent = _content.Catalog.ReadAbsentThreads(ids, token);
+                        token.ThrowIfCancellationRequested();
+                        if (absent.Count == 0) return false;
+                        CleanupMediaRatings(absent, token);
+                        return true;
+                    });
+                }
+            }, token).ConfigureAwait(false);
+            if (removed) SignalChanged();
+        }
         finally { _commands.Release(); }
     }
     private void LoadMediaRatingsIfNeeded()
@@ -145,12 +185,18 @@ internal sealed partial class DesktopSessionHost
         try
         {
             _ratingsStore = new(_profileLease.ProfileDirectory, _profileLease);
-            PublishMediaRatings(_ratingsStore.List());
-            PublishMediaLabels(_ratingsStore.ListLabels());
+            PublishMediaRatingIndexes(_ratingsStore);
         }
         catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException or ArgumentException)
         { _ratingLoadError = error; throw; }
     }
+    private void PublishMediaRatingIndexes(MediaRatingStore store)
+    {
+        var (ratings, labels) = store.ReadIndexes();
+        PublishMediaLabels(labels);
+        PublishMediaRatings(ratings);
+    }
+
     private void PublishMediaRatings(IEnumerable<MediaRatingEntry> entries)
     {
         var snapshot = Array.AsReadOnly(entries.ToArray());

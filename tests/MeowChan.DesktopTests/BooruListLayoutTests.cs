@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -17,7 +18,9 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 using SkiaSharp;
@@ -29,8 +32,7 @@ public sealed class BooruListLayoutTests
 {
     private static readonly string[] ActionPrefixes =
     [
-        BooruWorkbenchView.LoadPrefix, BooruWorkbenchView.OpenPostPrefix, BooruWorkbenchView.CopyLinkPrefix,
-        "BooruView:"
+        BooruWorkbenchView.LoadPrefix, "BooruView:"
     ];
 
     public static TheoryData<string> Languages()
@@ -68,9 +70,13 @@ public sealed class BooruListLayoutTests
         Rect first = Bounds(fixture.Card("101"), fixture.Results);
         Rect fourth = Bounds(fixture.Card("104"), fixture.Results);
         Assert.InRange(fourth.Bottom - first.Top, 0, 700);
+        // booru-design-final 3: no footer under the results; without a notice the band takes no room.
         ScrollViewer scroll = FindById<ScrollViewer>(fixture.Window, "BooruResultScroll");
-        Control footer = FindById<Control>(fixture.Window, "BooruResultsFooter");
-        Near(8, Bounds(footer, fixture.Window).Top - Bounds(scroll, fixture.Window).Bottom);
+        Control band = FindById<Control>(fixture.Window, BooruWorkbenchView.NoticeBandName);
+        Assert.False(band.IsVisible);
+        Assert.DoesNotContain(fixture.Window.GetVisualDescendants().OfType<Control>(), control =>
+            AutomationProperties.GetAutomationId(control) is "BooruResultsFooter" or "BooruResultsLine");
+        Near(Bounds(scroll.Parent as Control ?? scroll, fixture.Window).Bottom, Bounds(scroll, fixture.Window).Bottom);
 
         fixture.ResizeViewport(1152);
         Border enlarged = fixture.Card("101");
@@ -106,17 +112,23 @@ public sealed class BooruListLayoutTests
     public void PreviewKeepsAspectAndNaturalSizeAndDecodesForTheMonitor() => Run(() =>
     {
         using Fixture fixture = new();
+        Image? VisiblePreview(string id) => fixture.Frame(id).GetVisualDescendants().OfType<Image>()
+            .SingleOrDefault(image => AutomationProperties.GetAutomationId(image) == "BooruPreview:" + id && image.IsEffectivelyVisible);
+
         foreach (int width in new[] { 800, 1152, 1840 })
         {
             fixture.ResizeViewport(width);
+            BooruComponentDispatcher.WaitUntil(() => new[] { "101", "102", "103" }
+                .All(id => VisiblePreview(id)?.Source is Bitmap), "all three decoded thumbnails");
+            fixture.Settle();
             Border landscape = fixture.Frame("101");
-            Image image = Assert.IsType<Image>(landscape.Child);
+            Image image = Assert.IsType<Image>(VisiblePreview("101"));
             Near(landscape.Bounds.Width, image.Bounds.Width);
             Near(landscape.Bounds.Width * 1291 / 2048, image.Bounds.Height);
-            Image portrait = Assert.IsType<Image>(fixture.Frame("102").Child);
+            Image portrait = Assert.IsType<Image>(VisiblePreview("102"));
             Near(fixture.Frame("102").Bounds.Height, portrait.Bounds.Height);
             Near(portrait.Bounds.Height * 600 / 950, portrait.Bounds.Width);
-            Image small = Assert.IsType<Image>(fixture.Frame("103").Child);
+            Image small = Assert.IsType<Image>(VisiblePreview("103"));
             Near(56, small.Bounds.Width);
             Near(36, small.Bounds.Height);
             Border placeholder = fixture.Frame("104");
@@ -128,7 +140,10 @@ public sealed class BooruListLayoutTests
         Assert.Equal(1.5, fixture.Window.RenderScaling);
         fixture.ResizeViewport(1840);
         AssertBands(fixture, 224, 150, 168, tagsBelow: false);
-        Image scaled = Assert.IsType<Image>(fixture.Frame("101").Child);
+        BooruComponentDispatcher.WaitUntil(() => VisiblePreview("101")?.Source is Bitmap bitmap && bitmap.PixelSize.Width == 336,
+            "the 336-pixel thumbnail for 224 DIPs at 1.5x");
+        fixture.Settle();
+        Image scaled = Assert.IsType<Image>(VisiblePreview("101"));
         Near(224, scaled.Bounds.Width);
         Assert.Equal(336, Assert.IsAssignableFrom<Bitmap>(scaled.Source).PixelSize.Width);
         Border gifBadge = Find<Border>(fixture.Card("102"), "BooruResultKind:102");
@@ -157,7 +172,7 @@ public sealed class BooruListLayoutTests
             if (tagLimit == 12) Assert.Equal(12, visible.Length);
             else Assert.InRange(visible.Length, 13, 199);
             Button longChip = visible[0];
-            Assert.Contains(new string('n', 300), AutomationProperties.GetName(longChip));
+            Assert.Contains(new string('n', 256), AutomationProperties.GetName(longChip));
             Assert.InRange(longChip.Bounds.Width, 1, 240);
             Assert.Contains(visible, chip => chip.Name!.EndsWith("meta_tag_199", StringComparison.Ordinal));
         }
@@ -226,6 +241,25 @@ public sealed class BooruListLayoutTests
         Assert.Equal(source, ToolTip.GetTip(copyright));
         Assert.Equal(29, ShownTags(card).Length);
         Assert.Contains(ShownTags(card), chip => Bounds(chip, card).Left > Bounds(tags, card).Center.X);
+    });
+
+    [Fact]
+    public void RemeasuringFoldedTagsDoesNotRetemplateTheLiveToggleForCandidateCounts() => Run(() =>
+    {
+        using Fixture fixture = new(tagCount: 200, singleCategory: true);
+        fixture.ResizeViewport(800);
+        Border card = fixture.Card("101");
+        Button toggle = Toggle(card, "101");
+        Assert.True(toggle.IsHitTestVisible);
+        int contentChanges = 0;
+        toggle.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ContentControl.ContentProperty) contentChanges++;
+        };
+        FindById<BooruListTagFlow>(card, "BooruListTags:101").InvalidateMeasure();
+        fixture.Settle();
+        Assert.Equal(0, contentChanges);
+        Assert.Equal(Texts.T("booru.ui.tags.more", 200 - ShownTags(card).Length), toggle.Content);
     });
 
     [Fact]
@@ -359,6 +393,205 @@ public sealed class BooruListLayoutTests
     });
 
     [Fact]
+    public void FiftySelectionChangesPreserveListCardsPreviewsFocusAndScroll() => Run(() =>
+    {
+        using Fixture fixture = new(tagCount: 0);
+        fixture.ResizeViewport(1152, 520);
+        ScrollViewer scroll = Find<ScrollViewer>(fixture.Window, "BooruResultScroll");
+        scroll.Offset = new Vector(0, 100);
+        fixture.Settle();
+        Border[] cards = fixture.Results.Children.Cast<Border>().ToArray();
+        Border card = fixture.Card("102");
+        CheckBox select = FindById<CheckBox>(card, "BooruSelect:102");
+        Border mark = Find<Border>(card, "BooruListSelectionBar:102");
+        BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => DecodedPreviews().Any(), "the displayed preview of post 102"));
+        Image preview = Assert.Single(DecodedPreviews());
+        var bitmap = preview.Source;
+        int previewRequests = fixture.Harness.Previews.Requests;
+        Button selection = Find<Button>(fixture.Window, "BooruSelectionBar");
+        string accessibleName = AutomationProperties.GetName(select)!;
+        Assert.Contains(Texts.T("booru.ui.post.title", "102"), accessibleName);
+        Assert.True(card.Focus());
+        fixture.Settle();
+        Vector offset = scroll.Offset;
+        Assert.True(offset.Y > 0);
+
+        IEnumerable<Image> DecodedPreviews() => fixture.Frame("102").GetVisualDescendants().OfType<Image>()
+            .Where(image => image.Source is Bitmap);
+
+        for (int step = 0; step < 50; step++)
+        {
+            bool selected = step % 2 == 0;
+            if (selected)
+            {
+                Assert.True(card.Focus());
+                Press(fixture.Window, PhysicalKey.Space);
+                Assert.Same(card, fixture.Window.FocusManager!.GetFocusedElement());
+            }
+            else
+            {
+                Assert.True(select.Focus());
+                Point point = Bounds(select, fixture.Window).Center;
+                fixture.Window.MouseDown(point, MouseButton.Left);
+                fixture.Window.MouseUp(point, MouseButton.Left);
+                Assert.Same(select, fixture.Window.FocusManager!.GetFocusedElement());
+            }
+            Assert.Equal(selected, select.IsChecked);
+            Assert.Equal(selected, mark.IsVisible);
+            Assert.Equal(selected, selection.IsVisible);
+            Assert.Equal(MediaLibraryCatalog.SelectionCount(selected ? 1 : 0), AutomationProperties.GetName(selection));
+            Assert.Equal(accessibleName, AutomationProperties.GetName(select));
+            fixture.Settle();
+            Assert.Equal(offset, scroll.Offset);
+            Assert.Equal(cards, fixture.Results.Children.Cast<Border>().ToArray());
+            Assert.Same(bitmap, preview.Source);
+            Assert.Equal(previewRequests, fixture.Harness.Previews.Requests);
+        }
+
+        Assert.True(card.Focus());
+        Press(fixture.Window, PhysicalKey.ArrowDown);
+        Border next = fixture.Card("103");
+        Assert.Same(next, fixture.Window.FocusManager!.GetFocusedElement());
+        Press(fixture.Window, PhysicalKey.Space);
+        Assert.True(FindById<CheckBox>(next, "BooruSelect:103").IsChecked);
+        Assert.False(select.IsChecked);
+        ContextGestures.Click(selection);
+        ContextMenu menu = Assert.IsType<ContextMenu>(selection.ContextMenu);
+        MenuItem download = Assert.Single(menu.Items.OfType<MenuItem>(),
+            item => AutomationProperties.GetAutomationId(item) == "booru.selection.download");
+        Assert.Equal(Texts.Count("booru.selection.download", 1), download.Header);
+        Assert.True(download.Command!.CanExecute(download.CommandParameter));
+        menu.Close();
+        Assert.Empty(fixture.Harness.Queue.Loads);
+    });
+
+    [Fact]
+    public void IdleSearchEmptyResultsAndEmptyWatchersUseTheSharedState() => Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Search.OnSearch = (query, number, _) => Task.FromResult(
+            BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, number, true, [])));
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1200, Height = 820 };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(page, "BooruEmptySearchResults");
+            WorkspaceEmptyState newTab = Find<WorkspaceEmptyState>(page, "BooruNewTabState");
+            Assert.True(newTab.IsEffectivelyVisible);
+            Assert.False(empty.IsEffectivelyVisible);
+            Assert.NotNull(newTab.Mascot);
+            Assert.Equal(Texts.T("booru.empty.newTab.title", page.Model.Search.View.ProviderName), newTab.Title);
+            Assert.Equal(Texts.T("booru.empty.newTab.example", "cat blue_eyes"), newTab.Sentence!.Text);
+            Assert.False(Find<Border>(page, BooruWorkbenchView.StatusName).IsEffectivelyVisible);
+
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(newTab.IsEffectivelyVisible);
+            Assert.True(empty.IsEffectivelyVisible);
+            Assert.NotNull(empty.Mascot);
+            Assert.Equal(Texts.T("emptyState.booru.emptyTitle"), empty.Title);
+            Assert.Equal(Texts.T("booru.ui.status.empty", "cat", 1), empty.Sentence!.Text);
+
+            page.View.ShowWatchers();
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            WorkspaceEmptyState watchers = Find<WorkspaceEmptyState>(page, "BooruWatchersEmptyState");
+            Assert.True(watchers.IsEffectivelyVisible);
+            Assert.NotNull(watchers.Mascot);
+            Assert.Equal(Texts.T("emptyState.watchers.title"), watchers.Title);
+            Assert.Equal(Texts.T("booru.ui.watchers.emptySearchHint", Texts.T("booru.toolbar.filter"),
+                Texts.T("booru.toolbar.watchSearch")), watchers.Sentence!.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData("en", "Results shown: {0} of {1} · “{2}” hides {3}.")]
+    [InlineData("fr", "Résultats affichés : {0} sur {1} · le filtre « {2} » en masque {3}.")]
+    [InlineData("cs", "Zobrazené výsledky: {0} z {1} · filtr „{2}“ skrývá {3}.")]
+    [InlineData("pl", "Widoczne wyniki: {0} z {1} · filtr „{2}” ukrywa {3}.")]
+    [InlineData("ru", "Показанные результаты: {0} из {1} · фильтр «{2}» скрывает {3}.")]
+    public void LoadFilterRendersTheShownAndHiddenCountsWithTheActiveFilter(string language, string countFormat) => Run(() =>
+    {
+        Texts.SetLanguage(language);
+        BooruUiHarness harness = new();
+        BooruPostView[] posts = new[] { "101", "102", "103" }.Select(id => BooruUiFixtures.Post(id, preview: false)).ToArray();
+        harness.Queue.States["101"] = BooruLocalState.Loaded;
+        harness.Search.OnSearch = (q, p, _) => Task.FromResult(
+            BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(q, p, true, q switch { "cat" => posts, "dog" => posts[1..], _ => posts[..1] })));
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1800, Height = 820 };
+        try
+        {
+            window.Show();
+            page.View.SetResultView(BooruResultView.List, save: false);
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
+            BooruComponentDispatcher.Wait(page.Model.Search.RefreshLocalStatesAsync());
+            Dispatcher.UIThread.RunJobs();
+            MenuItem[] options = SelectFilter(BooruLoadFilter.Saved, ["3", "2", "1"]);
+            AssertStatus(["101"], 3, "booru.ui.loadFilter.saved");
+            Assert.Equal(Texts.T("booru.ui.tile.local"), Find<TextBlock>(page, "BooruListStatus:101").Text);
+            SelectFilter(BooruLoadFilter.ToLoad);
+            AssertStatus(["102", "103"], 3, "booru.ui.loadFilter.toLoad");
+
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "dog"));
+            MenuItem[] updated = SelectFilter(BooruLoadFilter.Saved, ["2", "2", "0"]);
+            Assert.All(options.Zip(updated), pair => Assert.Same(pair.First, pair.Second));
+            AssertStatus([], 2, "booru.ui.loadFilter.saved");
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "bird"));
+            BooruComponentDispatcher.Wait(page.Model.Search.RefreshLocalStatesAsync());
+            SelectFilter(BooruLoadFilter.Saved);
+            AssertStatus(["101"], 1, "booru.ui.loadFilter.saved");
+        }
+        finally { window.Close(); }
+
+        MenuItem[] SelectFilter(BooruLoadFilter selection, string[]? counts = null)
+        {
+            Button anchor = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(anchor.Flyout);
+            menu.ShowAt(anchor);
+            ContextGestures.Settle(window);
+            MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(),
+                item => AutomationProperties.GetAutomationId(item) == "BooruLoadFilter:" + selection);
+            MenuItem[] options = menu.Items.OfType<MenuItem>()
+                .Where(item => AutomationProperties.GetAutomationId(item)?.StartsWith("BooruLoadFilter:", StringComparison.Ordinal) == true)
+                .ToArray();
+            if (counts is not null) Assert.Equal(counts, options.Select(option => option.GetValue(CascadingMenu.CurrentValueProperty)));
+            ContextGestures.Click(entry);
+            Assert.False(menu.IsOpen);
+            return options;
+        }
+
+        void AssertStatus(string[] visibleIds, int total, string filterKey)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(visibleIds, page.Model.Search.View.VisibleRows.Select(row => row.Post.PostId));
+            // The summary is available on the page number and the filter. Empty results use the viewport's state.
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), control => control.Name == "BooruResultsLine");
+            WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(page, "BooruEmptySearchResults");
+            Assert.Equal(visibleIds.Length == 0, empty.IsEffectivelyVisible);
+            string expected = string.Format(Texts.Culture, countFormat, visibleIds.Length, total, Texts.T(filterKey), total - visibleIds.Length);
+            Button filter = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+            Assert.Contains(expected, AutomationProperties.GetHelpText(filter));
+            if (visibleIds.Length == 0)
+            {
+                TextBlock status = Assert.IsType<TextBlock>(empty.Sentence);
+                Assert.Equal(expected, status.Text!.Split(Environment.NewLine)[^1]);
+                if (language == "fr")
+                    Assert.Contains($"Aucun résultat sur cette page ne correspond au filtre « {Texts.T(filterKey)} ».", status.Text);
+                Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(status));
+                return;
+            }
+            TextBox number = Find<TextBox>(page, "BooruPageNumber");
+            Assert.Contains(expected, AutomationProperties.GetHelpText(number));
+            Assert.Contains(expected, Assert.IsType<string>(ToolTip.GetTip(number)));
+        }
+    });
+
+    [Fact]
     public void LocalRetryAndWarningFitTheirZonesAndTheGridRoutesTheSamePost() => Run(() =>
     {
         using Fixture fixture = new(states: true);
@@ -371,11 +604,14 @@ public sealed class BooruListLayoutTests
         Assert.DoesNotContain(Texts.T("booru.ui.post.field.score"), AutomationProperties.GetName(details));
         CheckAction(local, BooruWorkbenchView.ShowInMediaPrefix + "101", "101");
         CheckAction(retry, BooruWorkbenchView.RetryLoadPrefix + "102", "102");
-        // Astra W112-69 B §5: the disabled original action keeps its regular label and explains the local state.
-        Button localLoad = FindById<Button>(local, BooruWorkbenchView.LoadPrefix + "101");
-        Assert.Equal(Texts.T("booru.ui.result.short.load"), localLoad.Content);
-        Assert.False(localLoad.IsEffectivelyEnabled);
-        Assert.Equal(BooruText.Load(fixture.Model.Search.View.Rows[0]), AutomationProperties.GetHelpText(localLoad));
+        Assert.DoesNotContain(local.GetVisualDescendants().OfType<Button>(),
+            button => AutomationProperties.GetAutomationId(button) == BooruWorkbenchView.LoadPrefix + "101");
+        ContextMenu localMenu = BooruResultActionsTests.OpenContext(fixture.Window, local);
+        Assert.DoesNotContain(MediaMenuBuilder.MenuItems(localMenu), item => Equals(item.Tag, BooruWorkbenchView.MenuLoad));
+        MenuItem localCopy = BooruResultActionsTests.Item(localMenu, BooruWorkbenchView.MenuShowInMedia);
+        Assert.True(localCopy.Command!.CanExecute(localCopy.CommandParameter));
+        localMenu.Close();
+        fixture.Settle();
         Button showInMedia = FindById<Button>(local, BooruWorkbenchView.ShowInMediaPrefix + "101");
         Assert.Equal(Texts.T("booru.ui.result.short.media"), showInMedia.Content);
         Assert.True(showInMedia.IsEffectivelyEnabled);
@@ -394,17 +630,28 @@ public sealed class BooruListLayoutTests
         Near(8, withdrawn.Bounds.Height - withdrawn.BorderThickness.Bottom - notice.Bottom);
         Assert.True(local.Focus());
         Press(fixture.Window, PhysicalKey.Enter);
-        Assert.Equal("101", Assert.Single(fixture.ShownLocally));
+        fixture.Settle();
+        Assert.Equal(BooruResultView.Gallery, fixture.View.ResultView);
+        Assert.Equal("101", fixture.View.Gallery.CurrentPostId);
+        Assert.Empty(fixture.ShownLocally);
+        Press(fixture.Window, PhysicalKey.Escape);
+        fixture.Settle();
+        Assert.Equal(BooruResultView.List, fixture.View.ResultView);
+        Assert.Same(fixture.Card("101"), fixture.Window.FocusManager!.GetFocusedElement());
+        showInMedia = FindById<Button>(fixture.Card("101"), BooruWorkbenchView.ShowInMediaPrefix + "101");
         BooruResultActionsTests.Click(showInMedia);
-        Assert.Equal(new[] { "101", "101" }, fixture.ShownLocally);
+        Assert.Equal("101", Assert.Single(fixture.ShownLocally));
 
         foreach (MediaTileSize size in Enum.GetValues<MediaTileSize>())
         {
             fixture.View.RestoreResultView(BooruResultView.Grid, size);
             fixture.Settle();
-            Rect tile = fixture.Frame("102").Bounds;
-            Near(BooruTileMetrics.PictureSize(size), tile.Width);
-            Near(tile.Width, tile.Height);
+            Border tile = fixture.Card("102");
+            Rect frame = Bounds(fixture.Frame("102"), tile);
+            Near(BooruTileMetrics.CellWidth(size), fixture.View.TilePanel!.MinimumColumnWidth);
+            Near(tile.BorderThickness.Left, frame.Left);
+            Near(tile.Bounds.Width - tile.BorderThickness.Right, frame.Right);
+            Near(frame.Width, frame.Height);
         }
         Border tileWithMenu = fixture.Card("102");
         ContextMenu menu = BooruResultActionsTests.OpenContext(fixture.Window, tileWithMenu);
@@ -420,6 +667,14 @@ public sealed class BooruListLayoutTests
         Assert.Equal(BooruResultView.Gallery, fixture.View.ResultView);
         Assert.Equal("103", fixture.View.Gallery.CurrentPostId);
         Assert.True(fixture.View.Gallery.Stage.Bounds.Height >= 320);
+
+        fixture.View.SetResultView(BooruResultView.List, save: false);
+        fixture.Settle();
+        Button currentRetry = FindById<Button>(fixture.Card("102"), BooruWorkbenchView.RetryLoadPrefix + "102");
+        Assert.True(currentRetry.IsEffectivelyVisible && currentRetry.IsEffectivelyEnabled);
+        ContextGestures.Click(currentRetry);
+        BooruComponentDispatcher.WaitUntil(() => fixture.Harness.Queue.Retries.Count == 1, "the retry reaching Post 102");
+        Assert.Equal("102", Assert.Single(fixture.Harness.Queue.Retries));
         Assert.Empty(fixture.Harness.Queue.Loads);
     });
 
@@ -431,8 +686,8 @@ public sealed class BooruListLayoutTests
         Border idle = fixture.Card("101");
         Border refusal = fixture.Card("102");
         Assert.Equal(BooruRowLoad.RefusalPending, fixture.Model.Search.View.Rows[1].Load);
-        Button idleOpen = FindById<Button>(idle, BooruWorkbenchView.OpenPostPrefix + "101");
-        Button refusalOpen = FindById<Button>(refusal, BooruWorkbenchView.OpenPostPrefix + "102");
+        Button idleOpen = FindById<Button>(idle, "BooruView:101");
+        Button refusalOpen = FindById<Button>(refusal, "BooruView:102");
 
         int narrow = 460, wide = 800;
         fixture.ResizeViewport(narrow);
@@ -521,6 +776,9 @@ public sealed class BooruListLayoutTests
         editor.IsAvailable = true;
         try
         {
+            editor.SelectCategory("settings.worker-budgets");
+            editor.FindControl<Expander>("SettingsLimitsGroup")!.IsExpanded = true;
+            editor.FindControl<Expander>("BooruListAdvanced")!.IsExpanded = true;
             NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                 control => control.Name == "BooruListPreviewWidthInput");
             Assert.Equal(256, input.Value);
@@ -608,6 +866,8 @@ public sealed class BooruListLayoutTests
             Assert.True(first.Bounds.Height - first.BorderThickness.Bottom - tags.Bottom >= 7);
         }
         foreach (string prefix in ActionPrefixes) CheckAction(first, prefix + "101", "101");
+        foreach (string prefix in new[] { BooruWorkbenchView.OpenPostPrefix, BooruWorkbenchView.CopyLinkPrefix })
+            Assert.True(WorkViewGate.HiddenByView(FindById<Button>(first, prefix + "101")));
         Assert.All(ShownTags(first), chip =>
         {
             ChipOutline outline = Assert.IsType<ChipOutline>(chip.Content);
@@ -635,6 +895,9 @@ public sealed class BooruListLayoutTests
         Assert.NotEmpty(AutomationProperties.GetName(button)!);
         if (name.StartsWith(BooruWorkbenchView.LoadPrefix, StringComparison.Ordinal))
         {
+            Assert.Equal(Texts.T("booru.ui.load"), label.Text);
+            Assert.Contains("panel-action", button.Classes);
+            Assert.DoesNotContain("primary", button.Classes);
             Assert.Equal("download-cloud", IconButtons.KeyOf(button));
             Border icon = Assert.Single(button.GetVisualDescendants().OfType<Border>(), child =>
                 child.OpacityMask is ImageBrush brush && ReferenceEquals(brush.Source, CommandBindings.IconMask("download-cloud")));
@@ -696,39 +959,48 @@ public sealed class BooruListLayoutTests
             if (states)
             {
                 Harness.Queue.States["101"] = BooruLocalState.Loaded;
+                Harness.Queue.SavedLengths["101"] = 472064;
                 Harness.Queue.States["102"] = BooruLocalState.DownloadFailed;
             }
             if (refusalPending) Harness.Queue.States["102"] = BooruLocalState.RefusalPending;
-            if (separate)
+            try
             {
-                BooruWorkbenchWindow workbench = new(Harness.Services);
-                workbench.ApplyListProfile(config);
-                Window = workbench;
-                Model = workbench.Model;
-                Window.Classes.Add(MotionPolicy.OffClass);
-                Window.RequestedThemeVariant = ThemeVariant.Dark;
-                Window.Show();
-                View = Assert.Single(Window.GetVisualDescendants().OfType<BooruWorkbenchView>());
-            }
-            else
-            {
-                _page = new(Harness.Services);
-                View = _page.View;
-                Model = _page.Model;
-                View.ApplyListProfile(config);
-                Window = new Window { Content = _page, Classes = { MotionPolicy.OffClass }, RequestedThemeVariant = ThemeVariant.Dark };
-                Window.Show();
-            }
+                if (separate)
+                {
+                    BooruWorkbenchWindow workbench = new(Harness.Services);
+                    Window = workbench;
+                    workbench.ApplyListProfile(config);
+                    Model = workbench.Model;
+                    Window.Classes.Add(MotionPolicy.OffClass);
+                    Window.RequestedThemeVariant = ThemeVariant.Dark;
+                    Window.Show();
+                    View = Assert.Single(Window.GetVisualDescendants().OfType<BooruWorkbenchView>());
+                }
+                else
+                {
+                    _page = new(Harness.Services);
+                    View = _page.View;
+                    Model = _page.Model;
+                    View.ApplyListProfile(config);
+                    Window = new Window { Content = _page, Classes = { MotionPolicy.OffClass }, RequestedThemeVariant = ThemeVariant.Dark };
+                    Window.Show();
+                }
 
-            Window.Activate();
-            View.ShowInMedia = id => { ShownLocally.Add(id); return Task.FromResult(true); };
-            View.Gallery.SampleDelay = TimeSpan.Zero;
-            ResizeViewport(1152);
-            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(Model.Search, "1boy"));
-            BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => Model.Search.View.Rows.Length == 4
-                && Model.Search.View.Rows.All(row => row.Preview != BooruPreviewState.Loading)
-                && Results.Children.Count == 4, "four result cards and completed previews"));
-            Settle();
+                Window.Activate();
+                View.ShowInMedia = (identity, _) => { ShownLocally.Add(identity.PostId); return Task.FromResult(true); };
+                View.Gallery.SampleDelay = TimeSpan.Zero;
+                ResizeViewport(1152);
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(Model.Search, "1boy"));
+                BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => Model.Search.View.Rows.Length == 4
+                    && Model.Search.View.Rows.All(row => row.Preview != BooruPreviewState.Loading)
+                    && Results.Children.Count == 4, "four result cards and completed previews"));
+                Settle();
+            }
+            catch
+            {
+                Close();
+                throw;
+            }
         }
 
         internal Border Card(string id) => FindById<Border>(Results, "BooruResult:" + id);
@@ -760,9 +1032,14 @@ public sealed class BooruListLayoutTests
 
         public void Dispose()
         {
-            Window.Close();
-            _page?.Dispose();
+            Close();
             Settle();
+        }
+
+        private void Close()
+        {
+            try { Window?.Close(); }
+            finally { _page?.Dispose(); }
         }
 
         private static BooruPostView Post(int id, int tagCount, bool states, bool singleCategory)
@@ -773,7 +1050,7 @@ public sealed class BooruListLayoutTests
                 "1boy", "blue_hat", "english_text", "green_nails", "long_hair", "closed_eyes", "retro_coloring", "wide_shot"
             ];
             BooruTag[] tags = Enumerable.Range(0, tagCount).Select(index => new BooruTag(
-                tagCount == 200 && index == 0 ? new string('n', 300) : index < names.Length ? names[index] :
+                tagCount == 200 && index == 0 ? new string('n', 256) : index < names.Length ? names[index] :
                     (index >= tagCount - 2 && !singleCategory ? "meta_tag_" : "general_tag_") + index,
                 singleCategory ? BooruTagCategory.General : index switch
                 {
@@ -790,9 +1067,9 @@ public sealed class BooruListLayoutTests
                 Tags = tags,
                 Fields = states && id == 102 ? post.Fields & ~BooruFieldPresence.Score : post.Fields,
                 IsDeleted = states && id == 104,
-                Score = id - 101,
+                Score = states && id == 102 ? (int?)null : id - 101,
                 Media = [post.Media!.First(media => media.Role == BooruMediaRole.Preview),
-                    original with { Width = 2048, Height = 1291, ExpectedSize = 472064, Extension = id == 102 ? "gif" : "png" }]
+                    original with { Width = 2048, Height = 1291, ExpectedSize = 472064, Extension = id == 102 ? ".gif" : ".png" }]
             });
         }
 

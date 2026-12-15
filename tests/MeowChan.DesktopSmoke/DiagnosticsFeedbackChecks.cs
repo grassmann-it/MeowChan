@@ -20,7 +20,7 @@ internal static class DiagnosticsFeedbackChecks
         object? previous = host.Content;
         TaskCompletionSource? pendingCopy = null;
         SessionFeedbackStore feedback = new();
-        DiagnosticsPage page = new(_ => false, _ => pendingCopy?.Task ?? Task.FromException(new IOException("Copy fixture")));
+        using DiagnosticsPage page = new(_ => false, _ => pendingCopy?.Task ?? Task.FromException(new IOException("Copy fixture")));
         page.AttachFeedback(feedback);
         host.Content = page;
         DesktopThreadEntry first = SnapshotFixtures.Thread(9461, "123", "Feedback owner A");
@@ -43,9 +43,9 @@ internal static class DiagnosticsFeedbackChecks
             }
             await SelectAsync(entries[0]);
             Click(page, "CopyDiagnosticButton");
-            await Program.WaitUntilAsync(() => error.Text == Texts.T("clipboard.writeFailed"));
+            await Program.WaitUntilAsync(() => error.Text == Texts.T("ctxmenu.copyFailed"));
             page.Refresh(view, true);
-            Require(error.Text == Texts.T("clipboard.writeFailed"), "An unchanged diagnostic snapshot dismissed the unresolved copy failure.");
+            Require(error.Text == Texts.T("ctxmenu.copyFailed"), "An unchanged diagnostic snapshot dismissed the unresolved copy failure.");
             await SelectAsync(entries[1]);
             Require(string.IsNullOrEmpty(error.Text), "A diagnostic action error appeared on another selected context.");
 
@@ -118,7 +118,7 @@ internal static class DiagnosticsFeedbackChecks
         TaskCompletionSource<CheckRequestStatus>? pendingRetry = null;
         bool retryFinished = false;
         string? copied = null;
-        DiagnosticsPage page = new(_ => false,
+        using DiagnosticsPage page = new(_ => false,
             details => { copied = details; return pendingCopy?.Task ?? Task.FromException(new IOException("Menu copy fixture")); },
             async _ => { try { return await pendingRetry!.Task; } finally { retryFinished = true; } }, _ => true);
         page.AttachFeedback(feedback);
@@ -187,22 +187,22 @@ internal static class DiagnosticsFeedbackChecks
 
             await SelectFeedbackAsync(feedbackA.Id);
             Click(page, "CopySessionFeedbackButton");
-            await Program.WaitUntilAsync(() => error.Text == Texts.T("clipboard.writeFailed"));
+            await Program.WaitUntilAsync(() => error.Text == Texts.T("ctxmenu.copyFailed"));
             page.Refresh(view, true);
-            Require(error.Text == Texts.T("clipboard.writeFailed"), "A feedback copy failure was dismissed by an unchanged refresh.");
+            Require(error.Text == Texts.T("ctxmenu.copyFailed"), "A feedback copy failure was dismissed by an unchanged refresh.");
             await SelectFeedbackAsync(feedbackB.Id);
             Require(string.IsNullOrEmpty(error.Text), "A completed feedback copy failure appeared on another feedback entry.");
             await SelectFeedbackAsync(feedbackA.Id);
-            Require(error.Text == Texts.T("clipboard.writeFailed"), "The matching feedback selection lost its retained copy failure.");
+            Require(error.Text == Texts.T("ctxmenu.copyFailed"), "The matching feedback selection lost its retained copy failure.");
             Click(page, "ClearSessionFeedbackButton");
             Require(string.IsNullOrEmpty(error.Text), "Clearing session feedback left its removed entry's copy failure visible.");
 
             await SelectAsync(entries[0]);
             await InvokeMenuAsync("diagnostics.copy");
-            await Program.WaitUntilAsync(() => error.Text == Texts.T("clipboard.writeFailed"));
+            await Program.WaitUntilAsync(() => error.Text == Texts.T("ctxmenu.copyFailed"));
             Require(copied == entries[0].Details, "The actual menu copy callback lost its frozen details.");
             page.Refresh(view, true);
-            Require(error.Text == Texts.T("clipboard.writeFailed"), "Ordinary refresh dismissed a context-menu copy failure.");
+            Require(error.Text == Texts.T("ctxmenu.copyFailed"), "Ordinary refresh dismissed a context-menu copy failure.");
             await SelectAsync(entries[1]);
             Require(string.IsNullOrEmpty(error.Text), "A completed context-menu failure appeared on another diagnostic.");
             await SelectAsync(entries[0]);

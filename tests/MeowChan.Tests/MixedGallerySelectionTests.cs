@@ -137,6 +137,7 @@ public sealed class MixedGallerySelectionTests
 
     [Theory]
     [InlineData("/saved/PICTURE.JpEg", SavedMediaKind.Image)]
+    [InlineData("/saved/animation.APNG", SavedMediaKind.Image)]
     [InlineData("/saved/animation.gif", SavedMediaKind.Image)]
     [InlineData("/saved/clip.WEBM", SavedMediaKind.Video)]
     [InlineData("/saved/clip.mp4", SavedMediaKind.Video)]

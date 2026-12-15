@@ -69,7 +69,7 @@ internal static partial class MediaPageChecks
             foreach (string code in new[] { "de", "en" })
                 await LayoutAsync(window, page, theme, code); // MP5: the Layout menu, presets, side and width, tile size and caption (MediaPageChecks.Layout.cs)
             Console.WriteLine("SMOKE media booru mode: the toolbar switch shows the tag list (256 dip) left of the grid; counts made off the UI thread equal the shown tiles; click takes an included tag out, Alt+click excludes, Enter includes, Shift+Enter excludes, Delete takes out (selection kept across rebuilds); search narrows, nothing found says so; order by name; the list stays in the focus mode; a queued tile shows the queue mark, the status counts the queue and queue:yes shows it; DE/EN, Light/Dark passed.");
-            Console.WriteLine("SMOKE media layout: the Layout button (menu with the matching preset checked), the Booru view (tag list left, 256 dip, handle, no subtitle, small tiles with the tag count), right side and width within 180..480, the focus mode keeping the list and the tiles, grid only (no chips, status line, subtitle, captions), Reset; a layout never presents the grid again and starts no count while the list is off; DE/EN, Light/Dark passed.");
+            Console.WriteLine("SMOKE media layout: the Layout button (menu with the matching preset checked), the Booru view (tag list left, 256 dip, handle, small tiles with the tag count), right side and width within 180..480, the focus mode keeping the list and the tiles, grid only (no chips, status line, captions), Reset; a layout never presents the grid again and starts no count while the list is off; DE/EN, Light/Dark passed.");
             Console.WriteLine("SMOKE media focus mode: Shift+F / the ⤢ tool hides toolbar, chips, hint, status and filter section and shows one 32 dip row (live counter, filter count with its chips as tooltip, 'Exit focus ×' alone at the right); grid and selection bar stay usable; Escape ends the mode before the selection; the exit button, the shortcut and the search request end it; start and end are announced (polite live region); a narrow page moves the tool under More; DE/EN, Light/Dark passed.");
             Console.WriteLine("SMOKE media filter chips: every active filter is a removable chip in one row with the surface closed, Filters (n), Reset all, empty-state reset, error line style, + Filter excludes a type and a source (chips, combo summaries, grid) and a switched type chip shows the other part; DE/EN, Light/Dark passed.");
             Console.WriteLine("SMOKE media filter surface: the toggle (ToggleButton with count badge, input height like the sort combo) opens the fields inline under the status line and pushes the grid down (no overlay, no Close button; header, chips and status unmoved), live filtering from the section, focus in/out, Tab cycle, Escape order (dropdown first), programmatic open keeps focus, tiles fit their cells; DE/EN, Light/Dark, 1400/660 passed.");
@@ -177,7 +177,8 @@ internal static partial class MediaPageChecks
         Require(page.AddTagFilterByName("surface", include: true) == null, state + ": tag add.");
         C<CheckBox>(page, "MediaFavoritesOnly").IsChecked = true;
         C<ComboBox>(page, "MediaMinRating").SelectedIndex = 2;
-        C<ComboBox>(page, "MediaSourceFilter").SelectedIndex = 1;
+        ComboBox sourceFilter = C<ComboBox>(page, "MediaSourceFilter");
+        sourceFilter.SelectedItem = sourceFilter.Items.Cast<object>().Single(item => item.ToString() == "media-fixture");
         Require(page.ActiveFilterCount == 4 && Labels().Skip(1).SequenceEqual(new[] { Texts.T("archive.sourceChip", "media-fixture"),
             Texts.T("media.filter.ratingChip", 2), Texts.T("media.filter.favorites") }), state + ": source, rating and favourites chips: " + string.Join(" | ", Labels()));
         resetAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -344,9 +345,14 @@ internal static partial class MediaPageChecks
             state + ": applied chips or status moved or are hidden by the open section.");
         Require(page.GetVisualDescendants().OfType<Control>().All(control => control.Name != "MediaFilterClose") && surface.ZIndex == 0
             && !surface.Classes.Contains("workspace-overlay"), state + ": the media filter section must have no Close button and no overlay level.");
-        // M5: the fields stand in the column grid of this width, every combo under its label, nothing wider than the section, and the tab key
+        // M5: the fields use the grid's own width, every combo is under its label, nothing is wider than the section, and the tab key
         // walks down one column and on to the next.
-        await UntilAsync(() => { window.UpdateLayout(); return page.FilterGridColumns == MediaFilterGridLayout.Columns(page.Bounds.Width); });
+        await UntilAsync(() =>
+        {
+            window.UpdateLayout();
+            double filterGridWidth = page.FilterGrid.Bounds.Width;
+            return filterGridWidth > 0 && page.FilterGridColumns == MediaFilterGridLayout.Columns(filterGridWidth);
+        });
         Rect viewport = Bounds(scroll);
         Control[] cells = page.FilterGrid.GetVisualDescendants().OfType<Control>().Where(control => control is ComboBox or CheckBox && control.IsEffectivelyVisible).ToArray();
         Require(cells.Length >= 2 && cells.All(cell => Bounds(cell).Left >= viewport.Left - 1 && Bounds(cell).Right <= viewport.Right + 1),

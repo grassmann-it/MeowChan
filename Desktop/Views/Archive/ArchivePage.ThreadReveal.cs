@@ -27,7 +27,7 @@ public partial class ArchivePage
     internal sealed record ThreadRevealPlan(ThreadRevealKind Kind, ArchiveSearchRequest? Request = null, int Offset = 0);
 
     /// <summary>What a reveal did; <see cref="RestoreSearch"/> (only after <see cref="ThreadRevealKind.SearchReplaced"/>) puts the replaced search back.</summary>
-    internal sealed record ThreadReveal(ThreadRevealKind Kind, Func<Task<bool>>? RestoreSearch = null)
+    internal sealed record ThreadReveal(ThreadRevealKind Kind, Func<bool, Task<bool>>? RestoreSearch = null)
     {
         internal static readonly ThreadReveal None = new(ThreadRevealKind.None);
     }
@@ -63,9 +63,13 @@ public partial class ArchivePage
     /// Shows <paramref name="thread"/> selected in the list (see the steps above). None when the page cannot act now (busy, a dialog, no
     /// catalog), when the search changed meanwhile, or when the archive does not hold the thread.
     /// </summary>
-    internal async Task<ThreadReveal> RevealThreadInListAsync(ResourceId thread)
+    internal async Task<ThreadReveal> RevealThreadInListAsync(ResourceId thread, CancellationToken cancellationToken = default,
+        Func<bool>? stillCurrent = null, bool preserveReader = false)
     {
-        if (_ended || !CanRead || _busy || IsFilenameSearchOpen || IsReaderDialogOpen || _openReader is not { } open) return ThreadReveal.None;
+        if (_ended || LargeReaderListBlocked || !CanRead || _busy || IsFilenameSearchOpen || IsReaderDialogOpen || _openReader is not { } open)
+            return ThreadReveal.None;
+        using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
+        CancellationToken token = loading.Token;
         ArchiveSearchRequest? appliedBefore = _appliedSearch;
         ArchiveSearchSpec queryBefore = _query;
         int offsetBefore = _listOffset;
@@ -75,17 +79,18 @@ public partial class ArchivePage
         ThreadRevealPlan plan;
         try
         {
-            await using ArchiveReader reader = await open(_lifetime.Token);
-            plan = await PlanThreadRevealAsync(reader, thread, visible, applied, eligible, CreateSearchRequest, PageSize, _lifetime.Token);
+            await using ArchiveReader reader = await open(token);
+            plan = await PlanThreadRevealAsync(reader, thread, visible, applied, eligible, CreateSearchRequest, _archivePageSize, token);
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return ThreadReveal.None; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return ThreadReveal.None; }
         catch (Exception exception)
         {
             if (!_ended) Message(exception.Message, true);
             return ThreadReveal.None;
         }
         // Someone else searched meanwhile: their result stands.
-        if (_ended || _busy || !ReferenceEquals(appliedBefore, _appliedSearch) || !Equals(queryBefore, _query)) return ThreadReveal.None;
+        if (_ended || _busy || token.IsCancellationRequested || stillCurrent?.Invoke() == false
+            || !ReferenceEquals(appliedBefore, _appliedSearch) || !Equals(queryBefore, _query)) return ThreadReveal.None;
         if (plan.Kind == ThreadRevealKind.Selected) return SelectOnlyThread(thread) ? new(plan.Kind) : ThreadReveal.None;
         if (plan.Request is not { } request) return ThreadReveal.None;
         bool replaced = plan.Kind == ThreadRevealKind.SearchReplaced;
@@ -94,21 +99,37 @@ public partial class ArchivePage
         {
             if (replaced) WriteSearchDraft(request.Spec);
             SelectOnlyThread(thread);
-        }) with { ReloadShownThread = false });
+        }) with { ReloadShownThread = false }, token, preserveReader: preserveReader);
         if (!committed || !ArchiveVisibleRows.Any(row => row.Summary.Id == thread)) return ThreadReveal.None;
         if (!replaced) return new(plan.Kind);
         // The way back: the previous search and page, as long as the replaced search is still the applied one (a search of the user's own
-        // meanwhile stands). The reader keeps the thread it shows (re-read at its position, as after any list page); the list selects it
-        // again where the previous page holds it.
-        return new(plan.Kind, async () =>
+        // meanwhile stands). The toast can restore the search while the reader is still open.
+        // On return to Media or Tagging, clear that thread from the inline reader if it is outside the restored page.
+        return new(plan.Kind, async returningToOrigin =>
         {
-            if (_ended || _busy || !CanRead || !ReferenceEquals(_appliedSearch, request)) return false;
+            if (_ended || _busy || !CanRead) return false;
+            if (returningToOrigin && ReferenceEquals(_appliedSearch, applied))
+            {
+                ClearHiddenJumpThread();
+                return true;
+            }
+            if (!ReferenceEquals(_appliedSearch, request)) return false;
             return await LoadListAsync(NewListLoad(applied, offsetBefore, afterCommit: () =>
             {
                 WriteSearchDraft(applied.Spec);
                 SelectOnlyThread(thread);
-            }));
+                if (returningToOrigin) ClearHiddenJumpThread();
+            }) with { ReloadShownThread = !returningToOrigin });
         });
+
+        void ClearHiddenJumpThread()
+        {
+            if (_selectedThread == thread && !_largeReader && !ArchiveVisibleRows.Any(row => row.Summary.Id == thread))
+            {
+                ClearQuoteHistory();
+                ClearArchiveThreadPresentation();
+            }
+        }
     }
 
     /// <summary>
@@ -140,7 +161,7 @@ public partial class ArchivePage
         if (_ended || !_largeReader) return;
         Visual reader = _largeReaderFrame ?? (Visual)ArchiveReaderPane;
         if (TopLevel.GetTopLevel(reader)?.FocusManager?.GetFocusedElement() is Visual focused && focused.GetSelfAndVisualAncestors().Contains(reader)) return;
-        ArchiveCloseReader.Focus();
+        ReaderOriginButton.Focus();
     }
 
     private bool SelectOnlyThread(ResourceId thread)

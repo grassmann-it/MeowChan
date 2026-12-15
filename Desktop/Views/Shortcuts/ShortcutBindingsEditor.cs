@@ -10,12 +10,14 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using Ursa.Controls;
 
 namespace MeowChan.Desktop.Views.Shortcuts;
@@ -46,8 +48,6 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     internal const string HeaderName = "ShortcutsTableHeader";
     /// <summary>The columns of the header, the rows and the section rows: Action, Shortcut, Status.</summary>
     private const string TableColumns = "2*,1.4*,*";
-    /// <summary>Every table row (action or section) is at least this high, so single-line rows all look alike.</summary>
-    private const double TableRowHeight = 32;
 
     private readonly ShortcutDraftSession _session;
     private ShortcutHelpContext _context = ShortcutHelpContext.Settings;
@@ -56,25 +56,31 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
 
     private readonly Grid _root = new() { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto,Auto,Auto") };
     private readonly MeowChan.Desktop.Controls.SearchBox _search = new() { Name = SearchName, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox _area = new() { Name = "ShortcutsArea", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox _area = new() { Name = "ShortcutsArea", HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = WorkspaceMetrics.FormFieldMinWidth };
     private readonly CheckBox _assignedOnly = new() { Name = "ShortcutsAssignedOnly" };
     private readonly CheckBox _grouped = new() { Name = "ShortcutsGrouped", IsChecked = true };
     private readonly ToggleButton _conflicts = new() { Name = "ShortcutsConflicts" };
     // The conflict count as a status badge (the toggle around it only carries the "conflicts only" filter and its keyboard focus).
-    private readonly Border _conflictBadge = new() { Classes = { "workspace-status" } };
-    private readonly TextBlock _conflictText = new() { Classes = { "workspace-status" }, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap };
+    private readonly Border _conflictBadge = new() { Classes = { "status-pill" } };
+    private readonly TextBlock _conflictText = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap };
     // The context hints as one secondary-text strip: a plain line each, a leading key ("Esc  ...") as a keycap plus its text.
     private readonly StackPanel _notes = new() { Name = "ShortcutsNotes", Spacing = 4 };
     private readonly Border _notesHost = new() { Classes = { "workspace-section" }, Padding = new Thickness(12, 8), Margin = new Thickness(16, 0, 16, 12) };
     private IReadOnlyList<string> _noteLines = Array.Empty<string>();
     private readonly Grid _header = new() { ColumnDefinitions = new ColumnDefinitions(TableColumns), ColumnSpacing = 12 };
     private readonly ListBox _actions = new() { Name = ListName };
-    private readonly TextBlock _empty = new() { Name = "ShortcutsEmpty", TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly WorkspaceEmptyState _empty =
+        WorkspaceEmptyState.Create("ShortcutsEmptyState", string.Empty, sentenceName: "ShortcutsEmpty", iconRole: "search");
     private readonly StackPanel _detail = new() { Spacing = 8 };
     private readonly Border _detailFrame = new() { IsVisible = false };
-    private readonly TextBlock _noSelection = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _noSelection =
+        WorkspaceEmptyState.CreateInline("ShortcutsNoSelectionState", "ShortcutsNoSelection", "list");
     private readonly TextBlock _errors = new() { Name = ErrorsName, TextWrapping = TextWrapping.Wrap };
-    private readonly KeyGestureInput _capture = new() { MinHeight = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ShortcutKeyGestureInput _capture = new()
+    {
+        [!Layoutable.MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput),
+        HorizontalAlignment = HorizontalAlignment.Stretch
+    };
     private readonly CheckBox _explicit = new();
     private readonly TextBlock _pendingLabel = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _recording = new() { Name = "ShortcutsRecording", TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -84,7 +90,9 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private readonly List<Action> _frameTexts = new();
     private readonly List<Action> _rowTexts = new();
     private readonly List<Action> _detailTexts = new();
+    private static readonly ShortcutGesture SaveGesture = ShortcutGesture.Parse("Primary+S");
     private Button _reset = null!, _undo = null!, _discard = null!, _save = null!, _closeSave = null!;
+    private Button? _recordAdditional, _clearBinding, _applyRecording, _takeOver, _cancelRecording;
     private Func<string>? _pendingText;
     private Func<string>? _statusText;
     private IDisposable? _captureLease;
@@ -96,6 +104,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private Action? _cancelValidationViewportReveal;
     private bool _saving;
     private bool _syncingFilters;
+    private bool _focusMovingToCancel;
     private Action<bool>? _closeDecision;
 
     public ShortcutBindingsEditor() : this(new ShortcutDraftSession(new ShortcutBindingsSection())) { }
@@ -108,7 +117,8 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _errors.Classes.Add("workspace-error");
         _pendingLabel.Classes.Add("workspace-help");
         _empty.Classes.Add("workspace-help");
-        _noSelection.Classes.Add("workspace-help");
+        _empty.IsVisible = false;
+        _empty.Sentence![!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText");
         _status.Classes.Add("workspace-meta");
         _recording.Classes.Add("workspace-status-active");
         _detailFrame.Classes.Add("workspace-section");
@@ -143,9 +153,14 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Bubble);
         _capture.AcceptableKeys = Enum.GetValues<Key>().Where(k => k is not Key.Tab and not Key.Escape).ToList();
         _capture.AddHandler(KeyDownEvent, CaptureKey, RoutingStrategies.Tunnel);
-        _capture.PropertyChanged += (_, e) => { if (e.Property == KeyGestureInput.GestureProperty) ReadCapture(); };
-        _capture.LostFocus += (_, _) => StopCapture();
-        _explicit.IsCheckedChanged += (_, _) => ReadCapture();
+        _capture.PropertyChanged += (_, e) => { if (e.Property == KeyGestureInput.GestureProperty) OnCaptureGestureChanged(); };
+        _capture.LostFocus += (_, e) =>
+        {
+            _focusMovingToCancel = _cancelRecording != null && ReferenceEquals(e.NewFocusedElement, _cancelRecording);
+            try { StopCapture(); }
+            finally { _focusMovingToCancel = false; }
+        };
+        _explicit.IsCheckedChanged += (_, _) => { if (_capture.Gesture is { Key: not Key.None }) ReadCapture(); };
         _session.Changed += OnSessionChanged;
         _errors.LostFocus += (_, _) => CancelValidationViewportReveal();
         DetachedFromVisualTree += (_, _) => { _validationFocusRequest++; CancelValidationViewportReveal(); StopCapture(); };
@@ -234,8 +249,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _session.Changed -= OnSessionChanged;
     }
 
+    internal Func<VideoStepLimitOptions>? VideoSteps { get; init; }
+
+    private string ActionLabel(string id) => ShortcutHelp.ActionLabel(id, _context.Area, VideoSteps?.Invoke());
+
     private ShortcutTableModel BuildModel() => ShortcutTableModel.Build(_session.Draft, _session.Snapshot(), _context.Area,
-        _context.Preferred, _context.UnderMore);
+        _context.Preferred, _context.UnderMore, VideoSteps?.Invoke());
 
     private ShortcutTableQuery CurrentQuery() => new(
         _search.Text ?? string.Empty,
@@ -258,7 +277,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _search.PlaceholderText = Texts.T("settings.shortcutsEditor.search");
         AutomationProperties.SetName(_search, _search.PlaceholderText?.ToString());
         AutomationProperties.SetName(_actions, Texts.T("settings.shortcutsEditor.actions"));
-        AutomationProperties.SetHelpText(_actions, Texts.T("shortcuts.window.keysHelp"));
+        RefreshKeysHelp();
         AutomationProperties.SetName(_area, Texts.T("shortcuts.window.area"));
         foreach (var refresh in _frameTexts) refresh();
         foreach (var refresh in _rowTexts) refresh();
@@ -269,6 +288,10 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _pendingLabel.Text = _pendingText?.Invoke() ?? "";
         _status.Text = _statusText?.Invoke() ?? StatusSummary();
         _recording.Text = Texts.T("shortcuts.window.recording");
+        _capture.PlaceholderText = Texts.T("settings.shortcutsEditor.capturePlaceholder");
+        _capture.FocusedPlaceholderText = Texts.T("settings.shortcutsEditor.captureFocusedPlaceholder");
+        _capture.ClearButtonLabel = Texts.T("settings.shortcutsEditor.clearRecording");
+        _capture.RefreshKeys();
         AutomationProperties.SetHelpText(_capture, Texts.T("settings.shortcutsEditor.recordHelp"));
         // Keep the freshly localized issue help; generic recorder help must not overwrite it.
         ShowIssues(_session.Issues);
@@ -398,10 +421,10 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
 
     private void BuildFrame()
     {
-        // Toolbar (16 inset, 8 between its rows, 12 to what follows): search and area share the width half and half at the input
-        // height; below, the filters on the left and the conflict badge on the right.
+        // Toolbar (16 inset, 8 between its rows, 12 to what follows): search stretches to the column edge while area takes
+        // its needed width (Auto); below, the filters on the left and the conflict badge on the right.
         var toolbar = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 16, 12) };
-        var find = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
+        var find = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         _search.VerticalAlignment = VerticalAlignment.Center;
         _area.VerticalAlignment = VerticalAlignment.Center;
         find.Children.Add(_search);
@@ -414,7 +437,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         // The two filters wrap onto a second line when the window is narrow (the F1 window's minimum, a long language: "Только
         // назначенные" + "Группировать по области" + the badge are wider than 448 dip); the conflict badge keeps the right edge. Auto
         // columns let the row run past the window edge (narrow-window sweep, 16.11.2026).
-        var options = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 16, MinHeight = 32 };
+        var options = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 16,
+            [!Layoutable.MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeControl)
+        };
         var filters = new WrapPanel { Name = "ShortcutsFilters", ItemSpacing = 16, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Center };
         foreach (Control option in new Control[] { _assignedOnly, _grouped, _conflicts }) option.VerticalAlignment = VerticalAlignment.Center;
         Localized(_assignedOnly, () => Texts.T("shortcuts.window.assignedOnly"));
@@ -434,7 +462,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         // Column heads: a plain header row of the table (text, no buttons; the order is fixed). Its inset is that of a row's content
         // (a list row's border and padding are 12 wide on both sides), so the labels sit above their columns.
         _header.Name = HeaderName;
-        _header.MinHeight = 28;
+        _header[!Layoutable.MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.TableHeader");
         AutomationProperties.SetControlTypeOverride(_header, AutomationControlType.Header);
         foreach (var (index, label) in new (int, Func<string>)[]
         {
@@ -443,8 +471,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             (2, () => Texts.T("shortcuts.window.status")),
         })
         {
-            var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold,
-                TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
+            var text = new TrimTipTextBlock { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
             text.Classes.Add("workspace-meta");
             AutomationProperties.SetControlTypeOverride(text, AutomationControlType.HeaderItem);
             void Refresh()
@@ -459,7 +486,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         var headerRule = new Border { Margin = new Thickness(16, 0, 16, 4), Padding = new Thickness(12, 0), Child = _header,
             BorderThickness = new Thickness(0, 0, 0, 1) };
-        headerRule[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Border");
+        headerRule[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.DividerStrong");
         Grid.SetRow(headerRule, 2);
         _root.Children.Add(headerRule);
 
@@ -481,25 +508,26 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Grid.SetRow(editScroll, 4);
         _root.Children.Add(editScroll);
-        Localized(_noSelection, () => Texts.T("shortcuts.window.noSelection"));
-        Localized(_empty, () => Texts.T("shortcuts.window.empty"));
+        Localized(_noSelection.Sentence!, () => Texts.T("shortcuts.window.noSelection"));
+        Localized(_empty.Sentence!, () => Texts.T("shortcuts.window.empty"));
 
         // Close confirmation (unsaved changes), inline above the footer.
         var promptText = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         Localized(promptText, () => Texts.T("shortcuts.window.closePrompt.text"));
         var keep = Button(() => Texts.T("shortcuts.window.keepEditing"), () => ResolveClose(null), _frameTexts);
         var discardClose = Button(() => Texts.T("shortcuts.window.discard"), () => ResolveClose(false), _frameTexts);
+        discardClose.Classes.Add("danger");
         var saveClose = _closeSave = Button(() => Texts.T("shortcuts.window.save"), () => ResolveClose(true), _frameTexts);
         saveClose.Classes.Add("primary");
         var promptRow = new DockPanel { LastChildFill = true };
         var promptButtons = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
-        promptButtons.Children.Add(keep); promptButtons.Children.Add(discardClose); promptButtons.Children.Add(saveClose);
+        foreach (Control action in DialogFooter.Order(saveClose, [keep, discardClose])) promptButtons.Children.Add(action);
         DockPanel.SetDock(promptButtons, Dock.Right);
         promptRow.Children.Add(promptButtons);
         promptRow.Children.Add(promptText);
         _closePrompt.Child = promptRow;
         _closePrompt.Classes.Add("workspace-warning");
-        _closePrompt.Margin = new Thickness(16, 0, 16, 8);
+        _closePrompt[!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogError");
         Grid.SetRow(_closePrompt, 5);
         _root.Children.Add(_closePrompt);
 
@@ -509,7 +537,11 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _save = Button(() => Texts.T("shortcuts.window.save"), () => _ = SaveAsync(), _frameTexts);
         _save.Name = SaveName;
         _save.Classes.Add("primary");
-        Border footer = DialogFooter.Build(_save, new Control[] { _undo, _reset, _discard }, _status);
+        ToolTip.SetShowOnDisabled(_save, true);
+        _frameTexts.Add(RefreshSaveTooltip);
+        // Rule 2.1: Undo, Reset all and Discard manage the draft and stand at the left edge; only Save is on the right,
+        // which leaves the change count the room it needs.
+        Border footer = DialogFooter.Build(_save, null, _status, leading: new Control[] { _undo, _reset, _discard });
         Grid.SetRow(footer, 6);
         _root.Children.Add(footer);
     }
@@ -523,6 +555,9 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         return item;
     }
 
+    private void RefreshKeysHelp() => AutomationProperties.SetHelpText(_actions,
+        PlatformKeyNames.ShortcutsWindowKeysHelp(EffectiveShortcutBindings.CurrentPlatform, _session.Snapshot()));
+
     private void RefreshConflictChip()
     {
         int count = _model.BlockingCount;
@@ -530,18 +565,56 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         AutomationProperties.SetName(_conflicts, Texts.T("shortcuts.window.conflicts", count));
         AutomationProperties.SetHelpText(_conflicts, Texts.T("shortcuts.window.conflicts.help"));
         ToolTip.SetTip(_conflicts, Texts.T("shortcuts.window.conflicts.help"));
-        // Only a conflict colors the badge; with none it is the neutral status chip.
-        _conflictBadge.Classes.Set("workspace-status-error", count > 0);
+        // Only a conflict colors the badge; with none it is the neutral status pill.
+        _conflictBadge.Classes.Set("status-error", count > 0);
     }
+
+    private bool _taggingHelpExpanded;
 
     private void RefreshNotes()
     {
         List<string> notes = (_context.NoteKeys ?? Array.Empty<string>()).Select(ReaderShortcutHelp.Note).ToList();
+        if (_context.Area is null or "booru")
+        {
+            ShortcutPlatform platform = _session.Snapshot().Platform;
+            string DefaultKey(string id) => EffectiveShortcutBindings.Defaults(CommandCatalog.Get(id), platform)[0].Display(platform);
+            notes.Add(Texts.T("shortcuts.window.booruDefaults",
+                DefaultKey(CommandCatalog.BooruSelectResult), DefaultKey(CommandCatalog.BooruRevealPreview)));
+        }
         if (!ShortcutService.Current.SingleKeyShortcuts || !_session.Draft.SingleKeyShortcuts) notes.Add(Texts.T("help.singleKeysOff"));
         _noteLines = notes.Distinct().ToArray();
         _notes.Children.Clear();
         foreach (string line in _noteLines) _notes.Children.Add(NoteLine(line));
-        _notesHost.IsVisible = _noteLines.Count > 0;
+        if (_context.TaggingWalk is { } walk)
+        {
+            var (writing, picture, platformNote) = ShortcutHelp.TaggingLayers(_session.Snapshot(), walk);
+            Grid layers = new() { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 16 };
+            layers.Children.Add(TaggingColumn("tags.quick.layer.writing", writing));
+            Control pictureColumn = TaggingColumn("tags.quick.layer.picture", picture);
+            Grid.SetColumn(pictureColumn, 1);
+            layers.Children.Add(pictureColumn);
+            StackPanel content = new() { Spacing = WorkspaceMetrics.Space8, Children = { layers } };
+            if (platformNote != null) content.Children.Add(NoteLine(platformNote));
+            Expander tagging = new()
+            {
+                Header = Texts.T("tags.quick.help.heading"), IsExpanded = _taggingHelpExpanded,
+                HorizontalAlignment = HorizontalAlignment.Stretch, Content = new ScrollViewer { MaxHeight = 240, Content = content }
+            };
+            tagging.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == Expander.IsExpandedProperty) _taggingHelpExpanded = tagging.IsExpanded;
+            };
+            _notes.Children.Add(tagging);
+        }
+        _notesHost.IsVisible = _notes.Children.Count > 0;
+    }
+
+    private static Control TaggingColumn(string heading, IReadOnlyList<string> lines)
+    {
+        StackPanel column = new() { Spacing = 4,
+            Children = { new TextBlock { Text = Texts.T(heading), Classes = { "section-title" } } } };
+        foreach (string line in lines) column.Children.Add(NoteLine(line));
+        return column;
     }
 
     private static readonly System.Text.RegularExpressions.Regex KeyHint = new(@"^(?<key>\S{1,8})\s{2,}(?<text>\S.*)$",
@@ -590,6 +663,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _selected = selectedItem?.Tag as string;
         _actions.SelectedItem = selectedItem;
         _empty.IsVisible = groups.Count == 0;
+        RefreshKeysHelp();
         RefreshConflictChip();
         RefreshNotes();
         ShowIssues(_session.Issues);
@@ -599,18 +673,20 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
 
     private ListBoxItem GroupHeader(ShortcutTableGroup group, bool collapsed)
     {
-        var chevron = new Border { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center,
-            RenderTransform = collapsed ? null : new RotateTransform(90) };
+        var chevron = WorkspaceIcons.CreateChevron(collapsed ? WorkspaceIcons.ChevronRight : WorkspaceIcons.ChevronDown);
         // The group title ends in an ellipsis (full text as tooltip) instead of running past the list edge in a narrow window.
         var title = new TrimTipTextBlock { VerticalAlignment = VerticalAlignment.Center };
         title.Classes.Add("section-title");
-        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8, MinHeight = TableRowHeight };
+        var content = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.IconTextGap,
+            [!MinHeightProperty] = new DynamicResourceExtension(DesignTokenKeys.LayoutRowHeightActive)
+        };
         content.Children.Add(chevron);
         Grid.SetColumn(title, 1);
         content.Children.Add(title);
         var item = new ListBoxItem { Tag = new GroupTag(group.Key), Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         item.Classes.Add("shortcuts-group");
-        item.AttachedToVisualTree += (_, _) => { if (chevron.Child == null) chevron.Child = CommandBindings.NamedIcon("chevron-right", 16); };
         void Refresh()
         {
             string label = ShortcutGroups.Label(group.Key);
@@ -642,7 +718,11 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private ListBoxItem Row(ShortcutTableRow row)
     {
         ShortcutPlatform platform = _model.Platform;
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(TableColumns), ColumnSpacing = 12, MinHeight = TableRowHeight };
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions(TableColumns), ColumnSpacing = 12,
+            [!MinHeightProperty] = new DynamicResourceExtension(DesignTokenKeys.LayoutRowHeightActive)
+        };
         var labelColumn = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         var label = new TextBlock { Text = row.Label, TextWrapping = TextWrapping.Wrap };
         labelColumn.Children.Add(label);
@@ -653,7 +733,16 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
 
         var gestures = new WrapPanel { ItemSpacing = 8, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Center };
         var caps = row.Gestures.Select(g => new KeyCapText(g, platform)).ToArray();
-        foreach (KeyCapText cap in caps) gestures.Children.Add(cap);
+        for (int i = 0; i < caps.Length; i++)
+        {
+            if (i == 0) gestures.Children.Add(caps[i]);
+            else gestures.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children = { KeyCapText.Separator("/"), caps[i] }
+            });
+        }
         var unbound = new TextBlock { VerticalAlignment = VerticalAlignment.Center, IsVisible = !row.IsBound };
         unbound.Classes.Add("workspace-meta");
         gestures.Children.Add(unbound);
@@ -678,7 +767,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             ShortcutRowStatus.Custom => Texts.T("settings.shortcutsEditor.custom"),
             _ => Texts.T("settings.shortcutsEditor.default")
         };
-        string Binding() => row.IsBound ? string.Join(" / ", row.GestureTexts) : Texts.T("settings.shortcutsEditor.unbound");
+        string Binding() => row.IsBound ? string.Join(" / ", row.Gestures.Select(g => SafeDisplay(g, platform))) : Texts.T("settings.shortcutsEditor.unbound");
         string Conflict() => row.Conflicts.Count > 0
             ? Texts.T("shortcuts.window.conflictWith", string.Join(", ", row.Conflicts.Select(c => CommandCatalog.Label(c.OtherCommandId)).Distinct()))
             : string.Join(" ", row.Problems.Select(ShortcutIssueCatalog.Render));
@@ -687,14 +776,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             List<string> parts = new();
             if (!CommandCatalog.HasGenericScope(row.CommandId) && CommandCatalog.ScopeHint(row.CommandId, _context.ScopeContext) is { } hint) parts.Add(hint);
             if (row.UnderMore) parts.Add(Texts.T("workview.underMore"));
+            if (ShortcutHelp.TaggingAvailability(row.CommandId) is { } tagging) parts.Add(tagging);
             return string.Join(" · ", parts);
         }
         void Refresh()
         {
-            if (ShortcutHelp.ContextualActionLabel(row.CommandId, _context.Area) is { } contextualLabel)
-                label.Text = contextualLabel;
-            else
-                label.Text = CommandCatalog.Label(row.CommandId);
+            label.Text = ActionLabel(row.CommandId);
             meta.Text = Meta();
             meta.IsVisible = meta.Text.Length > 0;
             foreach (KeyCapText cap in caps) cap.Refresh();
@@ -704,7 +791,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             string accessible = string.Join(", ", new[] { label.Text, Binding(), state.Text, ShortcutGroups.Label(row.Group) });
             AutomationProperties.SetName(item, accessible);
             AutomationProperties.SetHelpText(item, string.Join(" · ", new[] { conflict.Text, meta.Text }.Where(t => t.Length > 0)));
-            if (row.HasBlockingConflict || row.Conflicts.Count > 0) ToolTip.SetTip(item, conflict.Text);
+            ToolTip.SetTip(item, row.HasBlockingConflict || row.Conflicts.Count > 0 ? conflict.Text : null);
         }
         _rowTexts.Add(Refresh);
         Refresh();
@@ -715,11 +802,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     {
         _detailTexts.Clear();
         _detail.Children.Clear();
+        _recordAdditional = _clearBinding = _applyRecording = _takeOver = _cancelRecording = null;
         _detailFrame.IsVisible = _selected != null;
         _noSelection.IsVisible = _selected == null;
         if (_selected == null || !CommandCatalog.TryGet(_selected, out var command) || command is null) return;
         _detail.IsEnabled = _session.IsEditable && (command.IsImplemented || command.IsAwaitingHandler) && !_saving;
-        var title = LocalizedText(() => command.Label, _detailTexts);
+        var title = LocalizedText(() => ActionLabel(command.Id), _detailTexts);
         title.Classes.Add("section-title");
         _detail.Children.Add(title);
         var context = LocalizedText(() => Texts.T("shortcuts.window.selected",
@@ -742,9 +830,11 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
         actions.Children.Add(Button(() => Texts.T("shortcuts.window.recordReplace"), () => StartRecording(replace: true), _detailTexts));
-        actions.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.recordAdditional"), () => StartRecording(replace: false), _detailTexts));
-        actions.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.clearBinding"), () => _session.Clear(_selected!), _detailTexts));
+        actions.Children.Add(_recordAdditional = Button(() => Texts.T("settings.shortcutsEditor.recordAdditional"), () => StartRecording(replace: false), _detailTexts));
+        actions.Children.Add(_clearBinding = Button(() => Texts.T("settings.shortcutsEditor.clearBinding"), () => _session.Clear(_selected!), _detailTexts));
         actions.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.restoreDefault"), () => _session.RestoreDefault(_selected!), _detailTexts));
+        ToolTip.SetShowOnDisabled(_recordAdditional, true);
+        ToolTip.SetShowOnDisabled(_clearBinding, true);
         _detail.Children.Add(actions);
         _capture.IsEnabled = false;
         AutomationProperties.SetName(_capture, Texts.T("settings.shortcutsEditor.record"));
@@ -753,10 +843,17 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _explicit.Content = Texts.T("settings.shortcutsEditor.keepExplicit");
         _detail.Children.Add(_explicit); _detail.Children.Add(_pendingLabel);
         var commit = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
-        commit.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.applyRecording"), () => ApplyCapture(false), _detailTexts));
-        commit.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.takeOver"), () => ApplyCapture(true), _detailTexts));
-        commit.Children.Add(Button(() => Texts.T("settings.shortcutsEditor.cancelRecording"), CancelCapture, _detailTexts));
+        commit.Children.Add(_applyRecording = Button(() => Texts.T("settings.shortcutsEditor.applyRecording"), () => ApplyCapture(false), _detailTexts));
+        commit.Children.Add(_takeOver = Button(() => Texts.T("settings.shortcutsEditor.takeOver"), () => ApplyCapture(true), _detailTexts));
+        commit.Children.Add(_cancelRecording = Button(() => Texts.T("settings.shortcutsEditor.cancelRecording"), CancelCapture, _detailTexts));
+        _applyRecording.Classes.Add("primary");
+        ToolTip.SetShowOnDisabled(_applyRecording, true);
+        ToolTip.SetShowOnDisabled(_takeOver, true);
+        ToolTip.SetShowOnDisabled(_cancelRecording, true);
+        _cancelRecording.LostFocus += (_, _) => RefreshDetailButtonStates();
         _detail.Children.Add(commit);
+        _detailTexts.Add(RefreshDetailButtonStates);
+        RefreshDetailButtonStates();
     }
 
     private static string SafeDisplay(ShortcutGesture gesture, ShortcutPlatform platform)
@@ -774,13 +871,14 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _captureLease = ShortcutService.BeginCapture();
         _capture.IsEnabled = true;
         _recording.IsVisible = true;
+        RefreshDetailButtonStates();
         _capture.Focus();
     }
 
     private void OnListKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing || e.KeyModifiers != KeyModifiers.None) return;
-        if (e.Key is not (Key.Enter or Key.Return or Key.Space or Key.Delete)) return;
+        if (e.Key is not (Key.Enter or Key.Return or Key.Space or Key.Delete or Key.Back)) return;
         // The row that has the focus (a focus-only move with Ctrl+arrow leaves another row selected); the list itself focused: the selected row.
         ListBoxItem? row = MeowChan.Desktop.Controls.ItemActivation.ContainerAt(e.Source, _actions) as ListBoxItem
             ?? (ReferenceEquals(e.Source, _actions) ? _actions.SelectedItem as ListBoxItem : null);
@@ -793,14 +891,37 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         if (_selected == null || !_detail.IsEnabled) return;
         if (e.Key is Key.Enter or Key.Return) { e.Handled = true; StartRecording(replace: true); }
-        else if (e.Key == Key.Delete) { e.Handled = true; _session.Clear(_selected); }
+        else if (e.Key is Key.Delete or Key.Back) { e.Handled = true; _session.Clear(_selected); }
     }
 
-    private void OnEditorKeyDown(object? sender, KeyEventArgs e)
+    private void OnEditorKeyDown(object? sender, KeyEventArgs e) => TryHandleKey(e);
+
+    internal bool TryHandleKey(KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || e.Source is TextBox) return;
+        if (e.Handled || ShortcutService.IsCapturing) return false;
         KeyModifiers primary = EffectiveShortcutBindings.CurrentPlatform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (e.Key == Key.Z && e.KeyModifiers == primary && _session.CanUndo && !_saving) { e.Handled = true; _session.Undo(); }
+        if (e.KeyModifiers != primary) return false;
+        if (e.Key == Key.F)
+        {
+            _search.Focus();
+            _search.SelectAll();
+            e.Handled = true;
+            return true;
+        }
+        if (e.Key == Key.S)
+        {
+            if (!_save.IsEnabled) return false;
+            e.Handled = true;
+            OpenActions.Start(SaveAsync, "shortcuts.window.save");
+            return true;
+        }
+        if (e.Key == Key.Z && e.Source is not TextBox && _session.CanUndo && !_saving)
+        {
+            e.Handled = true;
+            _session.Undo();
+            return true;
+        }
+        return false;
     }
 
     private void CaptureKey(object? sender, KeyEventArgs e)
@@ -815,6 +936,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             // must not read the rejected AltGr gesture back into _pending.
             _capture.Gesture = null;
             SetPendingText(() => Texts.T("settings.shortcutsEditor.altGrText"));
+            RefreshDetailButtonStates();
         }
     }
 
@@ -856,9 +978,23 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             _search.Focus(NavigationMethod.Directional);
     }
 
+    private void OnCaptureGestureChanged()
+    {
+        // Ursa 2.3.1 previews held modifiers with Key.None (clearing on release) and provides a Clear button.
+        // Keep live modifier keycaps visible without publishing an invalid pending gesture, and clear pending state when emptied.
+        if (_capture.Gesture is not { Key: not Key.None })
+        {
+            _pending = null;
+            SetPendingText(null);
+            RefreshDetailButtonStates();
+            return;
+        }
+        ReadCapture();
+    }
+
     private void ReadCapture()
     {
-        if (_capture.Gesture is not { } g) return;
+        if (_capture.Gesture is not { Key: not Key.None } g) return;
         var modifiers = new List<string>();
         var primary = EffectiveShortcutBindings.CurrentPlatform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
         foreach (var m in new[] { KeyModifiers.Control, KeyModifiers.Meta, KeyModifiers.Alt, KeyModifiers.Shift })
@@ -867,6 +1003,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _pending = pending;
         var reason = EffectiveShortcutBindings.InvalidIssueReason(pending, EffectiveShortcutBindings.CurrentPlatform);
         SetPendingText(() => reason != null ? ShortcutIssueCatalog.Render(reason) : pending.Display(EffectiveShortcutBindings.CurrentPlatform));
+        RefreshDetailButtonStates();
     }
 
     private void ApplyCapture(bool takeOver)
@@ -874,18 +1011,71 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         StopCapture();
         if (_selected == null || _pending == null) return;
         if (EffectiveShortcutBindings.InvalidIssueReason(_pending, EffectiveShortcutBindings.CurrentPlatform) is { } reason)
-        { SetPendingText(() => ShortcutIssueCatalog.Render(reason)); return; }
+        { SetPendingText(() => ShortcutIssueCatalog.Render(reason)); RefreshDetailButtonStates(); return; }
         if (!_replaceRecording && _session.Requested(_selected).Count >= ShortcutDraftSession.GestureLimit)
-        { SetPendingText(() => Texts.T("settings.shortcutsEditor.gestureLimit")); return; }
+        { SetPendingText(() => Texts.T("settings.shortcutsEditor.gestureLimit")); RefreshDetailButtonStates(); return; }
         ShortcutGesture pending = _pending;
         _pending = null;
         if (_session.TryAdd(_selected, pending, takeOver, _replaceRecording) == ShortcutAddResult.Limit)
         { _pending = pending; SetPendingText(() => Texts.T("settings.shortcutsEditor.gestureLimit")); }
+        else
+        {
+            // An unchanged assignment raises no Changed event, so nothing else would clear the recorded gesture.
+            _capture.Gesture = null;
+            SetPendingText(null);
+        }
+        RefreshDetailButtonStates();
     }
 
     private void StopCapture()
     {
         _captureLease?.Dispose(); _captureLease = null; _capture.IsEnabled = false; _recording.IsVisible = false;
+        RefreshDetailButtonStates();
+    }
+
+    private void RefreshDetailButtonStates()
+    {
+        if (_selected == null) return;
+        bool editable = _detail.IsEnabled;
+        int count = _session.Requested(_selected).Count;
+        bool canAdd = count < ShortcutDraftSession.GestureLimit;
+        if (_recordAdditional != null)
+        {
+            _recordAdditional.IsEnabled = canAdd;
+            ToolTip.SetTip(_recordAdditional, !editable && !_saving ? Texts.T("settings.shortcutsEditor.unavailable")
+                : canAdd ? null : Texts.T("settings.shortcutsEditor.gestureLimit"));
+        }
+        bool canClear = count > 0;
+        if (_clearBinding != null)
+        {
+            _clearBinding.IsEnabled = canClear;
+            ToolTip.SetTip(_clearBinding, !editable && !_saving ? Texts.T("settings.shortcutsEditor.unavailable")
+                : canClear ? null : Texts.T("settings.shortcutsEditor.unbound"));
+        }
+        ShortcutIssueReason? invalidReason = _pending == null
+            ? null
+            : EffectiveShortcutBindings.InvalidIssueReason(_pending, EffectiveShortcutBindings.CurrentPlatform);
+        string? invalidTip = invalidReason != null ? ShortcutIssueCatalog.Render(invalidReason) : null;
+        if (_applyRecording != null)
+        {
+            _applyRecording.IsEnabled = _pending != null && invalidReason == null;
+            ToolTip.SetTip(_applyRecording, invalidTip);
+        }
+        if (_takeOver != null)
+        {
+            _takeOver.IsEnabled = _pending != null && invalidReason == null;
+            ToolTip.SetTip(_takeOver, invalidTip);
+        }
+        if (_cancelRecording != null)
+        {
+            // A pointer press focuses Cancel before Click and ends capture via LostFocus (before GotFocus sets IsFocused).
+            // Staying enabled while focus is moving to or resting on the button lets Click run CancelCapture() and restore focus.
+            bool cancelFocused = _focusMovingToCancel
+                || _cancelRecording.IsFocused
+                || ReferenceEquals(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement(), _cancelRecording);
+            _cancelRecording.IsEnabled = IsRecording || _pending != null || _pendingText != null || cancelFocused;
+            ToolTip.SetTip(_cancelRecording, null);
+        }
     }
 
     /// <summary>
@@ -929,6 +1119,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _saving = true;
         RefreshFooter();
         _detail.IsEnabled = false;
+        RefreshDetailButtonStates();
         bool saved = false;
         try
         {
@@ -962,9 +1153,21 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _reset.IsEnabled = editable;
         _discard.IsEnabled = !_saving && _session.IsDirty;
         _save.IsEnabled = !_saving && SaveHandler != null && _session.IsDirty && IsSaveBlocked?.Invoke() != true;
-        if (_session.HasBlockingIssues) ToolTip.SetTip(_save, Texts.T("shortcuts.window.blocked", _session.BlockingIssues.Count));
-        else ToolTip.SetTip(_save, null);
+        RefreshSaveTooltip();
         if (_statusText == null) _status.Text = StatusSummary();
+    }
+
+    private void RefreshSaveTooltip()
+    {
+        if (_session.HasBlockingIssues)
+            ToolTip.SetTip(_save, Texts.T("shortcuts.window.blocked", _session.BlockingIssues.Count));
+        else if (_save.IsEnabled)
+            ToolTip.SetTip(_save, Texts.T("shortcuts.window.save") + " · "
+                + SaveGesture.Display(EffectiveShortcutBindings.CurrentPlatform));
+        else if (!_session.IsDirty)
+            ToolTip.SetTip(_save, Texts.T("shortcuts.window.noChanges"));
+        else
+            ToolTip.SetTip(_save, null);
     }
 
     private string StatusSummary()
@@ -1022,7 +1225,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         ShortcutHelpContext context = _context;
         string[] ids = context.Preferred.Distinct(StringComparer.Ordinal)
             .Where(id => CommandCatalog.TryGet(id, out _) && CommandCatalog.ShortcutDisplay(id) != null).ToArray();
-        string HelpLine(string id) => ShortcutHelp.ActionLabel(id, context.Area) + "   " + CommandCatalog.ShortcutDisplay(id)
+        string HelpLine(string id) => ActionLabel(id) + "   " + CommandCatalog.ShortcutDisplay(id)
             + (!CommandCatalog.HasGenericScope(id) && CommandCatalog.ScopeHint(id, context.ScopeContext) is string hint ? " · " + hint : string.Empty)
             + (context.UnderMore?.Invoke(id) == true ? " · " + Texts.T("workview.underMore") : string.Empty);
         List<string> sections = new();
@@ -1033,6 +1236,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         foreach (string key in context.NoteKeys ?? Array.Empty<string>())
             if (key != "help.scope.generalNote") sections.Insert(0, ReaderShortcutHelp.Note(key));
+        if (context.TaggingWalk is { } walk)
+        {
+            var (writing, picture, platformNote) = ShortcutHelp.TaggingLayers(_session.Snapshot(), walk);
+            sections.Add(string.Join(Environment.NewLine, new[] { Texts.T("tags.quick.help.heading"), Texts.T("tags.quick.layer.writing") }
+                .Concat(writing).Append(Texts.T("tags.quick.layer.picture")).Concat(picture).Concat(platformNote == null ? [] : new[] { platformNote })));
+        }
         // The "outside inputs and overlays" qualifier of the page shortcuts is stated once, not on every line (UX round 3).
         if (ids.Any(CommandCatalog.HasGenericScope)) sections.Add(Texts.T("help.scope.generalNote"));
         return string.Join(Environment.NewLine + Environment.NewLine, sections)

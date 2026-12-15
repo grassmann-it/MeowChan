@@ -11,7 +11,8 @@ internal static class StatusCatalog
     [
         ("nav.status", "Status", "Status"),
         ("command.navigation.status", "Status", "Status"),
-        ("status.hint", "Network, disk and current problems of MeowChan on this computer.", "Netzwerk, Datenträger und aktuelle Probleme von MeowChan auf diesem Rechner."),
+        ("nav.status.hint", "Network, disk and current problems of MeowChan on this computer.", "Netzwerk, Datenträger und aktuelle Probleme von MeowChan auf diesem Rechner."),
+        ("status.copySummary", "Copy status summary", "Statusübersicht kopieren"),
         ("status.segments", "Status sections", "Bereiche der Statusseite"),
         ("status.segment.diagnosticsCount", "Diagnostics ({0})", "Diagnose ({0})"),
         ("status.strip", "Active {0} · Waiting {1} · Problems {2}", "Aktiv {0} · Wartend {1} · Probleme {2}"),

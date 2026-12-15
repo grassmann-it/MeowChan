@@ -209,6 +209,21 @@ public sealed class MediaBadgeTests : IDisposable
 
     // ---- anchor: picture or slot ----
 
+    [Theory]
+    [InlineData(71)]
+    [InlineData(72)]
+    [InlineData(100)]
+    public void PortraitBadgesAnchorToTheTileSlotRegardlessOfPictureWidth(double width)
+    {
+        Size slot = new(180, 130);
+        Size picture = new(width, 130);
+        Rect frame = MediaBadgeLayout.TileFrame(slot, picture);
+        Assert.Equal(new Rect(slot), frame);
+        Assert.Equal(new Rect(picture), MediaBadgeLayout.TileFrame(default, picture));
+        var plan = MediaBadgeLayout.Plan(new MediaBadgeState(Favorite: true), picture, slot, MediaBadgeOptions.MediaPage);
+        Assert.InRange(Assert.Single(plan.Badges).Bounds.Left - frame.Left, 1, 8);
+    }
+
     private static readonly MediaBadgeOptions SlotOptions = MediaBadgeOptions.Everything with { Anchor = MediaBadgeAnchor.Slot };
 
     private static Rect[] Corners(MediaBadgePlan plan) =>
@@ -234,9 +249,12 @@ public sealed class MediaBadgeTests : IDisposable
         Assert.Equal(expected, Corners(MediaBadgeLayout.Plan(Full, landscape, slot, SlotOptions, Defaults)));
         // Every corner is the slot's corner (margin from the slot's edge), not the picture's: the badge of a landscape picture lies above it.
         PlacedBadge video = MediaBadgeLayout.Plan(Full, landscape, slot, SlotOptions, Defaults).Badges.Single(placed => placed.Badge.Id == MediaBadgeId.Video);
-        Assert.Equal(slot.Height - MediaBadgeLayout.Margin(20) - 20, video.Bounds.Y, 6);
+        Assert.Equal(slot.Height - 6 - 20, video.Bounds.Y, 6);
         PlacedBadge favorite = MediaBadgeLayout.Plan(Full, landscape, slot, SlotOptions, Defaults).Badges.Single(placed => placed.Badge.Id == MediaBadgeId.Favorite);
-        Assert.Equal(MediaBadgeLayout.Margin(20), favorite.Bounds.Y, 6);
+        Assert.Equal(6d, favorite.Bounds.Y, 6);
+        Assert.Equal(20d, favorite.Bounds.Height);
+        Assert.Equal(12d, MediaBadgeLayout.TileIconSize(favorite.Bounds.Height));
+        Assert.Equal(11d, MediaBadgeLayout.Plan(Full, landscape, slot, SlotOptions, Defaults).FontSize);
         Assert.True(favorite.Bounds.Y < (slot.Height - landscape.Height) / 2);   // outside the picture, over the slot
         // The picture anchor is the contrast: there the same badge hugs the letterboxed picture and its place depends on the picture.
         Assert.NotEqual(Corners(MediaBadgeLayout.Plan(Full, portrait, Everything, Defaults)), Corners(MediaBadgeLayout.Plan(Full, landscape, Everything, Defaults)));
@@ -510,6 +528,29 @@ public sealed class MediaBadgeTests : IDisposable
     }
 
     [Theory]
+    [InlineData(120, 88)]
+    [InlineData(200, 150)]
+    public void RatingTileDrawsTheWholeDigit(int width, int height) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaBadgeView view = new() { Options = MediaBadgeOptions.Everything with { Tile = true } };
+        Size picture = new(width, height);
+        view.Apply(new MediaBadgeState(Rating: 4), picture);
+        view.Measure(picture);
+        view.Arrange(new Rect(picture));
+
+        var badge = Assert.Single(view.Plan.Badges);
+        Assert.False(badge.Dot);
+        Assert.Equal("4", badge.Badge.Label);
+        var layouts = (Avalonia.Media.TextFormatting.TextLayout?[])typeof(MediaBadgeView)
+            .GetField("_texts", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(view)!;
+        var line = Assert.Single(Assert.Single(layouts)!.TextLines);
+        Assert.False(line.HasCollapsed);
+        Assert.Contains(line.TextRuns.OfType<Avalonia.Media.TextFormatting.ShapedTextRun>(), run => run.Text.ToString() == "4");
+    });
+
+    [Theory]
     [InlineData(0, "0:00")]
     [InlineData(0.9, "0:00")]
     [InlineData(5, "0:05")]
@@ -638,6 +679,28 @@ public sealed class MediaBadgeTests : IDisposable
     }
 
     [Fact]
+    public void TheLetterboxKeepsTheBadgePlanUntilItArrangesTheNewSlot() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaBadgeView view = new() { Options = MediaBadgeOptions.MediaPage };
+        LetterboxPanel panel = new() { Aspect = 1.5, Children = { view } };
+        Size first = new(174, 120), second = new(200, 120);
+        view.Apply(Full, first);
+        panel.Measure(first);
+        panel.Arrange(new Rect(first));
+        MediaBadgePlan initial = view.Plan;
+        Assert.NotEmpty(initial.Badges);
+        Assert.Equal(first, view.Slot);
+
+        panel.Measure(second);
+        Assert.Same(initial, view.Plan);
+        Assert.Equal(first, view.Slot);
+        panel.Arrange(new Rect(second));
+        Assert.NotSame(initial, view.Plan);
+        Assert.Equal(second, view.Slot);
+    });
+
+    [Fact]
     public void TheViewTakesTheNewLimitsOnItsNextApply()
     {
         MediaBadgeView view = new();
@@ -714,35 +777,41 @@ public sealed class MediaBadgeTests : IDisposable
     public void TheComponentUsesTheColoursOfThePlayMarkAndNoColourOfItsOwn() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        Application app = Application.Current!;
         MediaBadgeView view = new() { Options = Everything };
         Window window = new() { Content = view, Width = 160, Height = 120, Classes = { MotionPolicy.OffClass } };
         try
         {
             window.Show();
-            Color disc = VideoPlayMark.DiscColor, ring = VideoPlayMark.RingColor;
-            Assert.True(disc.R < 40 && disc.G < 40 && disc.B < 40 && disc.A >= 180);
-            Assert.True(ring.R == 255 && ring.G == 255 && ring.B == 255 && ring.A >= 150);
+            Color fallbackDisc = VideoPlayMark.DiscColor, fallbackRing = VideoPlayMark.RingColor;
+            Assert.True(fallbackDisc.R < 40 && fallbackDisc.G < 40 && fallbackDisc.B < 40 && fallbackDisc.A >= 180);
+            Assert.True(fallbackRing.R == 255 && fallbackRing.G == 255 && fallbackRing.B == 255 && fallbackRing.A >= 150);
             foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
             {
-                app.RequestedThemeVariant = theme;
+                window.RequestedThemeVariant = theme;
+                BooruComponentDispatcher.DrainJobs();
+                window.UpdateLayout();
+                Assert.Equal(theme, view.ActualThemeVariant);
+                Color disc = ResourceColor("Workspace.MediaOverlayScrim");
+                Color ring = ResourceColor("Workspace.MediaOverlayBorder");
+                Color glyph = ResourceColor("Workspace.OnMediaOverlayScrim");
                 foreach (string color in MeowChan.Ratings.MediaLabelColors.All)
                 {
-                    Assert.True(app.TryFindResource("Workspace.MediaLabel." + color, theme, out object? token));
+                    Assert.True(window.TryFindResource("Workspace.MediaLabel." + color, theme, out object? token), $"{theme}: {color}");
                     Color label = Assert.IsType<Color>(token);
                     Assert.Equal(byte.MaxValue, label.A);
-                    // The video and its label draw only geometry, so every fill can be inspected.
                     view.Apply(new MediaBadgeState(Kind: MediaBadgeKind.Video, Label: color), new Size(160, 120));
                     DrawingGroup drawing = new();
                     using (DrawingContext context = drawing.Open()) view.Render(context);
                     GeometryDrawing[] geometries = GeometryDrawings(drawing).ToArray();
                     Assert.Contains(geometries, shape => shape.Brush is ISolidColorBrush b && b.Color == disc
                         && shape.Pen?.Brush is ISolidColorBrush outline && outline.Color == ring);
-                    Assert.Contains(geometries, shape => shape.Brush is ISolidColorBrush b && b.Color == Brushes.White.Color);
+                    Assert.Contains(geometries, shape => shape.Brush is ISolidColorBrush b && b.Color == glyph);
                     Assert.Contains(geometries, shape => shape.Brush is ISolidColorBrush b && b.Color == label);
                     Assert.All(geometries.Select(shape => shape.Brush).OfType<ISolidColorBrush>(),
-                        brush => Assert.Contains(brush.Color, new[] { disc, Brushes.White.Color, label }));
+                        brush => Assert.Contains(brush.Color, new[] { disc, glyph, label }));
                 }
+
+                Color ResourceColor(string key) => Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(theme, key)).Color;
             }
         }
         finally { window.Close(); }

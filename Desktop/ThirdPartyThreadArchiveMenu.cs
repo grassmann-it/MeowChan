@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.Desktop;
 
@@ -44,9 +46,11 @@ internal static class ThirdPartyThreadArchiveMenu
         return target;
     }
 
-    internal static void Present(ContextMenu menu, Uri? target)
+    internal static void Present(ContextMenu menu, Uri? target) => Present(MediaMenuBuilder.MenuItems(menu), target);
+
+    internal static void Present(IEnumerable<MenuItem> items, Uri? target)
     {
-        if (target == null || menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, Id)) is not { } action)
+        if (target == null || items.FirstOrDefault(item => Equals(item.Tag, Id)) is not { } action)
             return;
 
         void Update()

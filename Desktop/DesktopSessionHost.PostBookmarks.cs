@@ -46,6 +46,20 @@ internal sealed partial class DesktopSessionHost
         }, token);
     }
 
+    internal Task SavePostBookmarkTextAsync(PostBookmarkKey key, PostBookmarkTextAnchor anchor, CancellationToken token)
+        => RunInteractiveWithAdmissionAsync(nameof(SavePostBookmarkTextAsync), key.ToString(), admission => Task.Run(async () =>
+        {
+            await _commands.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                EnsureReady();
+                PostBookmarkSnapshot result = GetPostBookmarksForWrite(admission).SaveTextAnchorAdmitted(key, anchor, admission, token);
+                SignalChanged();
+                return result;
+            }
+            finally { _commands.Release(); }
+        }, token));
+
     internal Task<PostBookmarkSnapshot> RemovePostBookmarkAsync(PostBookmarkKey key,
         long expectedRevision, CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(RemovePostBookmarkAsync), key.ToString(), admission => RemovePostBookmarkAdmittedCoreAsync(key, expectedRevision, admission, token));

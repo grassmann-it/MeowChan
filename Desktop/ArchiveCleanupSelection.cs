@@ -10,6 +10,7 @@ internal sealed class ArchiveCleanupSelection
     private readonly HashSet<ResourceId> _selected = new();
     private readonly Dictionary<ResourceId, ArchiveCleanupPreviewRow> _rows = new();
     private bool _unique;
+    internal Func<ArchiveCleanupPreviewRow, bool>? CanMoveFiles { get; set; }
     public ArchiveCleanupPreview? Preview { get; private set; }
     public bool Invalidated { get; private set; }
     public bool CanChoose => Preview is { Complete: true, IsStale: false, PolicyVersion: 1 } && !Invalidated
@@ -35,9 +36,9 @@ internal sealed class ArchiveCleanupSelection
 
     public bool CanSelect(ArchiveCleanupPreviewRow row) => CanChoose
         && _rows.TryGetValue(row.Id, out var stored) && ReferenceEquals(stored, row)
-        && row.Eligibility == ArchiveCleanupEligibility.Candidate
-        && row.Reasons.Count == 0 && row.Media.SavedAssetCount is >= 0 and <= ArchiveCleanupPreview.MaximumSavedAssets
-        && row.Media.Error == null;
+        && (CanMoveFiles?.Invoke(row) ?? (row.Eligibility == ArchiveCleanupEligibility.Candidate
+            && row.Reasons.Count == 0 && row.Media.SavedAssetCount is >= 0 and <= ArchiveCleanupPreview.MaximumSavedAssets
+            && row.Media.Error == null));
 
     public bool IsSelected(ResourceId id) => _selected.Contains(id);
 

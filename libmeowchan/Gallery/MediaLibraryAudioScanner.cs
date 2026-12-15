@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using MeowChan.Storage;
 
 namespace MeowChan.Gallery;
@@ -58,12 +59,28 @@ internal static class MediaLibraryAudioScanner
     /// and returns the map with the new answers. <paramref name="open"/> gives a stream for an occurrence or null
     /// when its file is unavailable; the next occurrence of the same bytes is then tried. Progress and the growing
     /// map are reported at most every <see cref="ReportInterval"/>; the map is saved to <paramref name="cachePath"/>
-    /// now and then and at the end, also when cancelled (then <see cref="OperationCanceledException"/> follows), within
+    /// now and then and at the end unless cancelled, within
     /// <paramref name="cacheLimits"/> (default: the default limits).
     /// </summary>
     internal static MediaAudioMap Scan(MediaLibrarySnapshot snapshot, MediaAudioMap known, Func<MediaLibraryEntry, Stream?> open,
         Action<MediaAudioMap, MediaAudioScanProgress>? report = null, string? cachePath = null, CancellationToken cancellationToken = default,
         MediaAudioCacheLimits? cacheLimits = null)
+    {
+        ArgumentNullException.ThrowIfNull(open);
+        // A synchronous opener completes every step synchronously: this never blocks on a pending task.
+        return ScanAsync(snapshot, known, (entry, _) => Task.FromResult(open(entry)), report, cachePath, cancellationToken, cacheLimits)
+            .GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// <see cref="Scan"/> with an asynchronous opener (the media page reads manifests asynchronously), so no thread waits
+    /// while a manifest or file is opened. An optional publisher guards the atomic replacement against superseding scans.
+    /// Reconciling a complete snapshot publishes its retained results before any video probes begin.
+    /// </summary>
+    internal static async Task<MediaAudioMap> ScanAsync(MediaLibrarySnapshot snapshot, MediaAudioMap known,
+        Func<MediaLibraryEntry, CancellationToken, Task<Stream?>> open, Action<MediaAudioMap, MediaAudioScanProgress>? report = null,
+        string? cachePath = null, CancellationToken cancellationToken = default, MediaAudioCacheLimits? cacheLimits = null,
+        Func<Action, bool>? publishCache = null, bool reconcileCache = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(known);
@@ -76,14 +93,17 @@ internal static class MediaLibraryAudioScanner
         List<KeyValuePair<string, MediaAudio>> fresh = new();
         DateTime lastReport = DateTime.UtcNow, lastSave = lastReport;
         int done = 0;
-        bool changed = !ReferenceEquals(map, known) && map.Count != known.Count;
+        bool changed = map.Count != known.Count;
         try
         {
+            if (reconcileCache && snapshot.Complete && cachePath != null)
+                changed = !TrySave(cachePath, map, cacheLimits, cancellationToken, publishCache);
             if (pending.Count > 0) report?.Invoke(map, new(0, pending.Count));
             foreach (IReadOnlyList<MediaLibraryEntry> group in pending)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (ProbeGroup(group, open) is { } result) { fresh.Add(new(MediaAudioMap.KeyOf(group[0])!, result)); changed = true; }
+                if (await ProbeGroupAsync(group, open, cancellationToken).ConfigureAwait(false) is { } result)
+                { fresh.Add(new(MediaAudioMap.KeyOf(group[0])!, result)); changed = true; }
                 done++;
                 DateTime now = DateTime.UtcNow;
                 if (now - lastReport >= ReportInterval)
@@ -95,32 +115,52 @@ internal static class MediaLibraryAudioScanner
                 if (changed && cachePath != null && now - lastSave >= SaveInterval)
                 {
                     map = Merge(map, fresh);
-                    TrySave(cachePath, map, cacheLimits);
+                    _ = TrySave(cachePath, map, cacheLimits, cancellationToken, publishCache);
                     lastSave = now;
                     changed = false;
                 }
             }
             map = Merge(map, fresh);
             if (pending.Count > 0) report?.Invoke(map, new(pending.Count, pending.Count));
+            cancellationToken.ThrowIfCancellationRequested();
             return map;
         }
         finally
         {
-            // Also on cancellation: what was learned so far is kept.
-            if (changed && cachePath != null) TrySave(cachePath, Merge(map, fresh), cacheLimits);
+            if (changed && cachePath != null && !cancellationToken.IsCancellationRequested)
+                _ = TrySave(cachePath, Merge(map, fresh), cacheLimits, cancellationToken, publishCache);
         }
     }
 
     // The first occurrence whose file can be opened decides for the hash; null when no file is available.
-    private static MediaAudio? ProbeGroup(IReadOnlyList<MediaLibraryEntry> group, Func<MediaLibraryEntry, Stream?> open)
+    private static async Task<MediaAudio?> ProbeGroupAsync(IReadOnlyList<MediaLibraryEntry> group,
+        Func<MediaLibraryEntry, CancellationToken, Task<Stream?>> open, CancellationToken cancellationToken)
     {
         foreach (MediaLibraryEntry entry in group)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                using Stream? stream = open(entry);
-                if (stream == null) continue;
-                return MediaAudioProbe.Probe(stream);
+                MediaAudio result;
+                int bytesRead = 0;
+                bool canceled = false;
+                try
+                {
+                    using Stream? stream = await open(entry, cancellationToken).ConfigureAwait(false);
+                    if (stream == null) continue;
+                    result = MediaAudioProbe.Probe(stream, out bytesRead);
+                }
+                catch (OperationCanceledException) { canceled = true; throw; }
+                finally
+                {
+                    if (bytesRead > 0)
+                    {
+                        IntegrityReadMeter.Add(bytesRead);
+                        if (!canceled && !cancellationToken.IsCancellationRequested && IntegrityReadMeter.ReadLimit is { } readLimit)
+                            await readLimit.ThrottleAsync(bytesRead, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+                return result;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
         }
@@ -135,9 +175,10 @@ internal static class MediaLibraryAudioScanner
         return merged;
     }
 
-    private static void TrySave(string path, MediaAudioMap map, MediaAudioCacheLimits? limits)
+    private static bool TrySave(string path, MediaAudioMap map, MediaAudioCacheLimits? limits,
+        CancellationToken cancellationToken, Func<Action, bool>? publishCache)
     {
-        try { MediaAudioCache.Save(path, map, limits); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // A cache is optional.
+        try { return MediaAudioCache.Save(path, map, limits, cancellationToken, publishCache); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; } // A cache is optional.
     }
 }

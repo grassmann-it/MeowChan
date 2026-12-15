@@ -18,7 +18,9 @@ class ReleasedCycleEnvironmentContracts(unittest.TestCase):
 
     def test_no_real_home_fallback_or_profile_mutation(self):
         helper = (TESTS / 'Released102CycleEnvironment.cs').read_text()
-        self.assertIn('Path.GetFullPath(result) + ".environment"', helper)
+        self.assertIn('string fullResult = Path.GetFullPath(result);', helper)
+        self.assertIn('string root = fullResult + ".environment";', helper)
+        self.assertIn('string home = Path.Combine(resultsDirectory, "replay-home");', helper)
         self.assertIn('Directory.CreateDirectory(directory)', helper)
         for key in ('HOME', 'DOTNET_CLI_HOME', 'TMPDIR', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME'):
             self.assertIn('["' + key + '"]', helper)

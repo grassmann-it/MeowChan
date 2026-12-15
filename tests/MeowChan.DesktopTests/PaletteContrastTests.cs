@@ -13,6 +13,26 @@ public sealed class PaletteContrastTests
     private static readonly XNamespace A = "https://github.com/avaloniaui";
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
 
+    [Theory]
+    [InlineData("#000000")]
+    [InlineData("#FFFFFF")]
+    public void PressedGalleryFavoriteBadgeKeepsWhiteAndRedReadable(string image)
+    {
+        XElement styles = Styles();
+        XElement pressed = Assert.Single(styles.Elements(A + "Style"), element =>
+            ((string?)element.Attribute("Selector"))?.StartsWith("ToggleButton.gallery-favorite-badge:pressed ", StringComparison.Ordinal) == true);
+        Assert.Contains("gallery-favorite-badge:checked:pressed", (string?)pressed.Attribute("Selector"));
+        XElement setter = Assert.Single(pressed.Elements(A + "Setter"), element => (string?)element.Attribute("Property") == "Background");
+        string reference = (string)setter.Attribute("Value")!;
+        Assert.StartsWith("{DynamicResource ", reference);
+        string key = reference["{DynamicResource ".Length..^1];
+        string scrim = Assert.Single(styles.Descendants(A + "SolidColorBrush"), element => (string?)element.Attribute(X + "Key") == key).Value.Trim();
+        string background = ContrastRules.CompositeOver(scrim, image);
+        Assert.True(Contrast("#FFFFFF", background) >= 4.5);
+        var favorite = MeowChan.Desktop.VideoPlayMark.FavoriteColor;
+        Assert.True(Contrast($"#{favorite.R:X2}{favorite.G:X2}{favorite.B:X2}", background) >= 3);
+    }
+
     private static readonly string[] TextSurfaces =
     {
         "Workspace.Background", "Workspace.Panel", "Workspace.Raised", "Workspace.Card", "Workspace.Hover", "Workspace.Overlay",
@@ -112,8 +132,7 @@ public sealed class PaletteContrastTests
             AssertContrast(theme, "Workspace.Progress", surface, 3.0);
     }
 
-    // Owner decision: the Dark fill is the accent blue again (it was a light grey). UX review 2026-11-13: the track moved from #30363E
-    // (the Hover fill, 1.00:1, so the empty part vanished on a hovered row) to #424A54; the fill reads on it at 3.67:1.
+    // The track stays distinct from the hover fill so the empty part of the progress bar is visible on a hovered row.
     [Fact]
     public void DarkProgressFillIsTheAccentBlueAndReadsOnItsTrack()
     {
@@ -126,7 +145,7 @@ public sealed class PaletteContrastTests
     [InlineData("Workspace.Panel", 1.8), InlineData("Workspace.Raised", 1.6), InlineData("Workspace.Hover", 1.3), InlineData("Workspace.AccentSurface", 1.35)]
     public void DarkProgressTrackIsNotTheHoverFillAndStaysVisibleOnTheRowStates(string surface, double minimum)
     {
-        Assert.Equal("#424A54", Color("Dark", "Workspace.ProgressTrack"));
+        Assert.Equal("#474754", Color("Dark", "Workspace.ProgressTrack"));
         Assert.NotEqual(Color("Dark", "Workspace.Hover"), Color("Dark", "Workspace.ProgressTrack"));
         AssertContrast("Dark", "Workspace.ProgressTrack", surface, minimum);
     }
@@ -146,15 +165,42 @@ public sealed class PaletteContrastTests
         AssertContrast("Light", "Workspace.Muted", "Workspace.Hover", 4.8);
     }
 
-    // The Downloads progress bar and the inspector bar are 4 dip high (3 dip left one clean pixel row after antialiasing) and the
-    // saved count is the SemiBold number over the bar end.
+    // The Downloads row reserves three DIP. High contrast raises the inspector progress bar to four.
     [Fact]
-    public void ProgressBarsAreFourDipHighAndTheSavedCountIsSemiBold()
+    public void DownloadsReservesAThreeDipTransferBandAndTheInspectorKeepsItsThemeHeights()
     {
-        string window = File.ReadAllText(Root("Desktop/Shell/MainWindow.axaml"));
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(window, "<ProgressBar [^>]*Height=\"4\" MinHeight=\"0\" MaxHeight=\"4\"").Count);
-        Assert.DoesNotContain("MaxHeight=\"3\"", window);
-        Assert.Contains("Text=\"{Binding CompletedMedia}\" Classes=\"mono\" FontSize=\"{StaticResource Workspace.Text.Meta}\" FontWeight=\"SemiBold\"", window);
+        XElement spacing = Assert.Single(Styles().Descendants(X + "Double"), item => (string?)item.Attribute(X + "Key") == "Workspace.Space.4");
+        Assert.Equal("4", spacing.Value.Trim());
+        XDocument window = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"));
+        XElement inspector = Assert.Single(window.Descendants(A + "ProgressBar"),
+            bar => (string?)bar.Attribute(X + "Name") == "InspectorProgressBar");
+        Assert.Equal("0", (string?)inspector.Attribute("MinHeight"));
+        XElement downloads = Assert.Single(window.Descendants(), element => element.Name.LocalName == "DownloadTransferBar");
+        Assert.Equal("3", (string?)downloads.Attribute("Grid.Row"));
+        Assert.Equal("6,Auto,2,3", (string?)downloads.Parent!.Attribute("RowDefinitions"));
+        Assert.Equal("{Binding CompletedMedia}", (string?)downloads.Attribute("Done"));
+        Assert.Equal("{Binding SelectedMedia}", (string?)downloads.Attribute("Total"));
+        Assert.Equal("{DynamicResource Workspace.Progress}", (string?)downloads.Attribute("Accent"));
+        Assert.Equal("{DynamicResource Workspace.ProgressTrack}", (string?)downloads.Attribute("Track"));
+        Assert.Equal("{DynamicResource Workspace.Muted}", (string?)downloads.Attribute("Muted"));
+        Assert.Null(inspector.Attribute("Height"));
+        Assert.Null(inspector.Attribute("MaxHeight"));
+        foreach (var (selector, height) in new[]
+        {
+            ("ProgressBar#InspectorProgressBar", "2"),
+            (":is(TopLevel).high-contrast ProgressBar#InspectorProgressBar", "4"),
+        })
+        {
+            XElement style = Assert.Single(window.Descendants(A + "Style"), element => (string?)element.Attribute("Selector") == selector);
+            foreach (string property in new[] { "Height", "MaxHeight" })
+            {
+                XElement setter = Assert.Single(style.Elements(A + "Setter"), element => (string?)element.Attribute("Property") == property);
+                Assert.Equal(height, (string?)setter.Attribute("Value"));
+            }
+        }
+        XElement saved = Assert.Single(window.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding CompletedMedia}");
+        Assert.Equal("tnum", (string?)saved.Attribute("Classes"));
+        Assert.Equal("{Binding SavedProgress}", (string?)saved.Parent!.Attribute("AutomationProperties.Name"));
     }
 
     // Owner decision: the empty track is clearly visible in Light, a warm mid-grey (#857D74). 3:1 against the surfaces of the lists and
@@ -188,12 +234,16 @@ public sealed class PaletteContrastTests
             string surface = tone == "Accent" ? "Workspace.AccentSurface" : "Workspace." + tone + "Surface";
             AssertContrast(theme, "Workspace." + tone, surface, theme == "Dark" ? 5.0 : 5.5);
         }
-        string styles = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
+        XElement styles = Styles();
         foreach ((string state, string tone) in new[] { ("active", "Accent"), ("warning", "Warning"), ("error", "Error"), ("success", "Success") })
         {
-            string line = styles.Split('\n').Single(l => l.Contains("Selector=\"Border.workspace-status-" + state + "\""));
-            Assert.Contains("Property=\"BorderBrush\" Value=\"{DynamicResource Workspace." + tone + "}\"", line);
-            Assert.Contains("Property=\"BorderThickness\" Value=\"1\"", line);
+            string selector = "Border.workspace-status-" + state;
+            XElement style = Assert.Single(styles.Elements(A + "Style"), element =>
+                ((string?)element.Attribute("Selector"))?.Split(',', StringSplitOptions.TrimEntries).Contains(selector, StringComparer.Ordinal) == true);
+            Assert.Contains(style.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "BorderBrush"
+                && (string?)setter.Attribute("Value") == "{DynamicResource Workspace." + tone + "}");
+            Assert.Contains(style.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "BorderThickness"
+                && (string?)setter.Attribute("Value") == "1");
         }
     }
 
@@ -226,6 +276,17 @@ public sealed class PaletteContrastTests
             Assert.Equal(Color("Light", "Workspace.Muted"), Color("Light", key));
             foreach (string surface in new[] { "Workspace.Panel", "Workspace.Background", "Workspace.Card", "Workspace.Raised" })
                 AssertContrast("Light", key, surface, 4.5);
+        }
+    }
+
+    [Theory, InlineData("Dark"), InlineData("Light")]
+    public void DisabledButtonsAndTextBlocksUseOpaqueMutedInBothThemes(string theme)
+    {
+        foreach (string key in new[] { "TextBlockDisabledForeground", "ButtonDefaultDisabledForeground", "ButtonSolidDisabledForeground" })
+        {
+            Assert.Equal(Color(theme, "Workspace.Muted"), Color(theme, key));
+            foreach (string surface in new[] { "Workspace.Panel", "Workspace.Background", "Workspace.Card", "Workspace.Raised", "ButtonSolidDisabledBackground" })
+                AssertContrast(theme, key, surface, 4.5);
         }
     }
 
@@ -274,10 +335,9 @@ public sealed class PaletteContrastTests
                 AssertContrast("Light", key, surface, 4.5);
     }
 
-    // The dimming rows of the review: disabled chips at 0.75 (label 6.17:1 on ChipSurface), the disabled settings field label in Muted
-    // (6.66:1 on Panel, was 60 % opacity at 4.32:1) and the archive quote bar at 0.8 (4.79:1 on Card, was 0.55 at 2.71:1).
+    // At 75% the chip label still reads. The disabled settings label uses the full muted color.
     [Fact]
-    public void DimmedRowsKeepTheirTextAndMarksReadable()
+    public void DimmedRowsKeepTheirTextReadable()
     {
         string styles = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
         Assert.Contains("<Style Selector=\"Button.chip:disabled\"><Setter Property=\"Opacity\" Value=\"0.75\" /></Style>", styles);
@@ -285,12 +345,48 @@ public sealed class PaletteContrastTests
         string settings = File.ReadAllText(Root("Desktop/Views/Settings/SettingsEditor.axaml"));
         Assert.Contains("Selector=\"TextBlock.workspace-field-label:disabled\"><Setter Property=\"Foreground\" Value=\"{DynamicResource Workspace.Muted}\" />", settings);
         Assert.DoesNotContain("workspace-field-label:disabled\"><Setter Property=\"Opacity\"", settings);
-        string archive = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml"));
-        Assert.Contains("Fill=\"{DynamicResource Workspace.Accent}\" Opacity=\"0.8\"", archive);
-        Assert.DoesNotContain("Opacity=\"0.55\"", archive);
-        // 0.75 x the chip label (Workspace.Text on ChipSurface composited over Panel) and the 0.8 quote bar over Card, in Light.
         Assert.True(Composite("#1A1A1A", "Workspace.ChipSurface", 0.75, "Workspace.Panel") >= 4.5);
-        Assert.True(CompositeOver("Workspace.Accent", "Workspace.Card", 0.8) >= 4.5);
+    }
+
+    [Fact]
+    public void ReplyCardRailUsesTheOpaqueLineRoleAndReplyControlsKeepReadableLinks()
+    {
+        XElement archive = XElement.Load(Root("Desktop/Views/Archive/ArchivePage.axaml"));
+        XElement template = Assert.Single(archive.Descendants(A + "DataTemplate"),
+            node => (string?)node.Attribute(X + "Key") == "ReaderReplyCards");
+        XElement rail = Assert.Single(template.Descendants(A + "Rectangle"));
+        Assert.Equal("{StaticResource Workspace.Space.2}", (string?)rail.Attribute("Width"));
+        Assert.Null(rail.Attribute("Opacity"));
+        XElement railStyle = Assert.Single(template.Descendants(A + "Style"),
+            style => (string?)style.Attribute("Selector") == "Rectangle.reader-reply-bar");
+        XElement fill = Assert.Single(railStyle.Elements(A + "Setter"));
+        Assert.Equal("Fill", (string?)fill.Attribute("Property"));
+        Assert.Equal("{DynamicResource Workspace.Line.Strong}", (string?)fill.Attribute("Value"));
+
+        const string key = "Reader.Link";
+        foreach (ReaderPalette scheme in ReaderPalette.Presets)
+            CheckRail(scheme.Colors(), scheme.Name);
+        foreach (ThemeTokenTheme theme in Enum.GetValues<ThemeTokenTheme>())
+        {
+            ThemePaletteBase basis = ThemePaletteTests.Base(theme);
+            IReadOnlyDictionary<string, string> app = ThemePalette.Build(basis).ToContrastPalette().Values;
+            CheckRail(app, theme.ToString());
+            if (theme == ThemeTokenTheme.Light)
+            {
+                CheckRail(WorkspaceThemePresets.BuildSepia(basis).ToContrastPalette().Values, "Sepia");
+                Assert.True(Contrast(app[key], app["Reader.Card"]) >= 4.5);
+            }
+        }
+
+        void CheckRail(IReadOnlyDictionary<string, string> colors, string scheme)
+        {
+            foreach (string surface in new[] { "Reader.Canvas", "Reader.Card", "Reader.Selected", "Reader.HoverCard" })
+            {
+                string backdrop = colors[surface];
+                double ratio = Contrast(colors[key], backdrop);
+                Assert.True(ratio >= 3, $"{scheme} reply control link on {surface}: {ratio:F2}:1");
+            }
+        }
     }
 
     private static double Composite(string foregroundHex, string surfaceKey, double opacity, string underKey)
@@ -298,10 +394,6 @@ public sealed class PaletteContrastTests
         return ContrastRules.CompositeContrast(foregroundHex, Color("Light", surfaceKey), opacity, Color("Light", underKey));
     }
 
-    private static double CompositeOver(string fillKey, string underKey, double opacity) =>
-        Contrast(Blend(Color("Light", fillKey), Color("Light", underKey), opacity), Color("Light", underKey));
-
-    private static string Blend(string top, string under, double alpha) => ContrastRules.Blend(top, under, alpha);
 
     [Fact]
     public void LightScrollbarThumbsReadOnTheSurfacesTheyScrollOver()

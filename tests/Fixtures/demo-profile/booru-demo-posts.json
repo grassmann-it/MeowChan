@@ -1,0 +1,212 @@
+{
+  "schemaVersion": 2,
+  "sourceId": "demo-booru",
+  "sourceDisplayName": "Demo Booru (SFW Offline Fixture)",
+  "origin": "https://demo-booru.invalid",
+  "contentRatingCeiling": "general",
+  "privacy": "100% synthetic SFW-only General-rated Booru demo posts and watchers; zero real site content; RFC 2606 .invalid URLs only.",
+  "posts": [
+    {
+      "postId": "800001",
+      "artworkId": "alpine-dawn",
+      "createdAtUtc": "2026-12-01T08:15:00.0000000+00:00",
+      "rating": "General",
+      "rawRating": "g",
+      "score": 84,
+      "favoriteCount": 31,
+      "sourceClaim": "https://demo-booru.invalid/collections/alpine-sketchbook",
+      "linkedLocal": true,
+      "watcherId": "demo-watcher-landscape",
+      "query": "landscape mountain_range",
+      "tags": [
+        { "name": "landscape", "category": "General" },
+        { "name": "mountain_range", "category": "General" },
+        { "name": "reflection", "category": "General" },
+        { "name": "sunrise", "category": "General" },
+        { "name": "demo_atelier", "category": "Artist" },
+        { "name": "highres", "category": "Meta" }
+      ]
+    },
+    {
+      "postId": "800002",
+      "artworkId": "coastal-lighthouse",
+      "createdAtUtc": "2026-12-01T08:30:00.0000000+00:00",
+      "rating": "General",
+      "rawRating": "g",
+      "score": 67,
+      "favoriteCount": 24,
+      "sourceClaim": "https://demo-booru.invalid/collections/coastal-studies",
+      "linkedLocal": true,
+      "watcherId": "demo-watcher-landscape",
+      "query": "landscape mountain_range",
+      "tags": [
+        { "name": "landscape", "category": "General" },
+        { "name": "lighthouse", "category": "General" },
+        { "name": "ocean", "category": "General" },
+        { "name": "sunset", "category": "General" },
+        { "name": "demo_atelier", "category": "Artist" },
+        { "name": "highres", "category": "Meta" }
+      ]
+    },
+    {
+      "postId": "800003",
+      "artworkId": "forest-canopy",
+      "createdAtUtc": "2026-12-01T08:45:00.0000000+00:00",
+      "rating": "General",
+      "rawRating": "g",
+      "score": 52,
+      "favoriteCount": 19,
+      "sourceClaim": "https://demo-booru.invalid/collections/botanical-notes",
+      "linkedLocal": true,
+      "watcherId": "demo-watcher-botanical",
+      "query": "botanical forest",
+      "tags": [
+        { "name": "botanical", "category": "General" },
+        { "name": "forest", "category": "General" },
+        { "name": "trees", "category": "General" },
+        { "name": "scenery", "category": "General" },
+        { "name": "field_sketcher", "category": "Artist" }
+      ]
+    },
+    {
+      "postId": "800004",
+      "artworkId": "architectural-grid",
+      "createdAtUtc": "2026-12-01T09:00:00.0000000+00:00",
+      "rating": "General",
+      "rawRating": "g",
+      "score": 91,
+      "favoriteCount": 42,
+      "sourceClaim": "https://demo-booru.invalid/collections/architecture",
+      "linkedLocal": true,
+      "watcherId": "demo-watcher-architecture",
+      "query": "architecture minimal",
+      "tags": [
+        { "name": "architecture", "category": "General" },
+        { "name": "minimal", "category": "General" },
+        { "name": "sunlight", "category": "General" },
+        { "name": "geometry", "category": "General" },
+        { "name": "studio_north", "category": "Artist" },
+        { "name": "highres", "category": "Meta" }
+      ]
+    },
+    {
+      "postId": "800005",
+      "artworkId": "starry-observatory",
+      "createdAtUtc": "2026-12-01T09:15:00.0000000+00:00",
+      "rating": "General",
+      "rawRating": "g",
+      "score": 118,
+      "favoriteCount": 56,
+      "sourceClaim": "https://demo-booru.invalid/collections/night-sky",
+      "linkedLocal": false,
+      "watcherId": "demo-watcher-architecture",
+      "query": "architecture minimal",
+      "tags": [
+        { "name": "architecture", "category": "General" },
+        { "name": "observatory", "category": "General" },
+        { "name": "night_sky", "category": "General" },
+        { "name": "stars", "category": "General" },
+        { "name": "studio_north", "category": "Artist" },
+        { "name": "highres", "category": "Meta" }
+      ]
+    },
+    {
+      "postId": "800006",
+      "artworkId": "botanical-study",
+      "createdAtUtc": "2026-12-01T09:30:00.0000000+00:00",
+      "rating": "General",
+      "rawRating": "g",
+      "score": 47,
+      "favoriteCount": 18,
+      "sourceClaim": "https://demo-booru.invalid/collections/botanical-notes",
+      "linkedLocal": false,
+      "watcherId": "demo-watcher-botanical",
+      "query": "botanical forest",
+      "tags": [
+        { "name": "botanical", "category": "General" },
+        { "name": "leaves", "category": "General" },
+        { "name": "notebook", "category": "General" },
+        { "name": "minimal", "category": "General" },
+        { "name": "field_sketcher", "category": "Artist" }
+      ]
+    },
+    {
+      "postId": "800007",
+      "artworkId": "harbor-twilight",
+      "createdAtUtc": "2026-12-01T09:45:00.0000000+00:00",
+      "rating": "General",
+      "rawRating": "g",
+      "score": 73,
+      "favoriteCount": 29,
+      "sourceClaim": "https://demo-booru.invalid/collections/coastal-studies",
+      "linkedLocal": true,
+      "watcherId": "demo-watcher-landscape",
+      "query": "landscape mountain_range",
+      "tags": [
+        { "name": "landscape", "category": "General" },
+        { "name": "harbor", "category": "General" },
+        { "name": "twilight", "category": "General" },
+        { "name": "reflection", "category": "General" },
+        { "name": "demo_atelier", "category": "Artist" }
+      ]
+    },
+    {
+      "postId": "800008",
+      "artworkId": "desert-horizon",
+      "createdAtUtc": "2026-12-01T09:55:00.0000000+00:00",
+      "rating": "General",
+      "rawRating": "g",
+      "score": 61,
+      "favoriteCount": 22,
+      "sourceClaim": "https://demo-booru.invalid/collections/horizon-studies",
+      "linkedLocal": false,
+      "watcherId": "demo-watcher-landscape",
+      "query": "landscape mountain_range",
+      "tags": [
+        { "name": "landscape", "category": "General" },
+        { "name": "desert", "category": "General" },
+        { "name": "dunes", "category": "General" },
+        { "name": "sunset", "category": "General" },
+        { "name": "demo_atelier", "category": "Artist" }
+      ]
+    }
+  ],
+  "watchers": [
+    {
+      "watcherId": "demo-watcher-landscape",
+      "sourceId": "demo-booru",
+      "query": "landscape mountain_range",
+      "state": "Active",
+      "createdAtUtc": "2026-12-01T08:00:00.0000000+00:00",
+      "lastCheckedAtUtc": "2026-12-01T10:00:00.0000000+00:00",
+      "highWaterMark": "800008",
+      "nextPage": 0,
+      "baselineEstablished": true,
+      "knownPostIds": ["800001", "800002", "800007", "800008"]
+    },
+    {
+      "watcherId": "demo-watcher-architecture",
+      "sourceId": "demo-booru",
+      "query": "architecture minimal",
+      "state": "Active",
+      "createdAtUtc": "2026-12-01T08:10:00.0000000+00:00",
+      "lastCheckedAtUtc": "2026-12-01T09:50:00.0000000+00:00",
+      "highWaterMark": "800005",
+      "nextPage": 0,
+      "baselineEstablished": true,
+      "knownPostIds": ["800004", "800005"]
+    },
+    {
+      "watcherId": "demo-watcher-botanical",
+      "sourceId": "demo-booru",
+      "query": "botanical forest",
+      "state": "Paused",
+      "createdAtUtc": "2026-12-01T08:20:00.0000000+00:00",
+      "lastCheckedAtUtc": "2026-12-01T09:40:00.0000000+00:00",
+      "highWaterMark": "800006",
+      "nextPage": 0,
+      "baselineEstablished": true,
+      "knownPostIds": ["800003", "800006"]
+    }
+  ]
+}

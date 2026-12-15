@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -48,7 +49,7 @@ internal static class SourceIntegrityChecks
         Config initial = session.Config.Clone();
         ThemeVariant? originalTheme = Application.Current!.RequestedThemeVariant;
         double originalWidth = window.Width, originalHeight = window.Height;
-        ContentControl sourcesHost = C<ContentControl>(window, "SourcesPageHost");
+        ContentControl sourcesHost = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? retainedSources = sourcesHost.Content;
         SourceMediaIntegrityPolicyService first = session.GetOrCreateSourceMediaIntegrityPolicy(PluginUxFixture.SourcePluginId, PluginUxFixture.SourceId);
         SourceMediaIntegrityPolicyService second = session.GetOrCreateSourceMediaIntegrityPolicy(PluginUxFixture.SourcePluginId, OtherSource);
@@ -287,11 +288,11 @@ internal static class SourceIntegrityChecks
                 Observation(window, sources, "plugin-link-navigation", new { cell, source = navigatedSource, expectedScale,
                     placement = manage is MenuItem ? "overflow" : "direct" });
             }
-            await CheckPluginTimingAsync(sources, plugins, fixture);
+            await CheckPluginTimingAsync(window, sources, plugins, fixture);
             Require(fixture.ForbiddenCalls == 0, "The passive GUI fixture unexpectedly compiled, described, started or probed a plugin.");
             Require(!first.GetView().IsGranted && !second.GetView().IsGranted, "A passive presentation cell changed saved consent.");
             Console.WriteLine("SOURCE_INTEGRITY_GUI PASS: real pages and Host persistence; independent allow/revoke, failure rollback, frozen pending targets; twelve EN/DE Dark/Light B/S/A cells at actual scale " + expectedScaleText
-                + ". Routed keyboard events are synthetic; no OS keyboard, provider HTTP or media-commit proof is claimed.");
+                + ". Permission keyboard events are routed. XTest or native desktop input opens the candidate settings and edits the draft.");
         }
         finally
         {
@@ -307,7 +308,7 @@ internal static class SourceIntegrityChecks
     private static async Task CheckSourceResizeAsync(MainWindow window, SourcesPage page, CheckBox permission, double wideWidth)
     {
         Grid split = C<Grid>(page, "SourcesSplit");
-        Control list = C<StackPanel>(page, "SourcesListPane");
+        Control list = C<Grid>(page, "SourcesListPane");
         Control detail = C<Border>(page, "SourceDetailsPanel");
         double Gap() => detail.TranslatePoint(default, split)!.Value.X
             - list.TranslatePoint(default, split)!.Value.X - list.Bounds.Width;
@@ -339,7 +340,7 @@ internal static class SourceIntegrityChecks
         AssertTextFits(timing);
     }
 
-    private static async Task CheckPluginTimingAsync(SourcesPage sources, PluginsPage plugins, PluginUxFixture fixture)
+    private static async Task CheckPluginTimingAsync(MainWindow window, SourcesPage sources, PluginsPage plugins, PluginUxFixture fixture)
     {
         await sources.ShowPlugin(PluginUxFixture.SourceId);
         var before = await fixture.Store.ReadAsync();
@@ -369,12 +370,39 @@ internal static class SourceIntegrityChecks
             && scheduled.Pending?.CandidateId == PluginUxFixture.SecondSourceKey,
             "Scheduling a candidate changed the active build before restart.");
 
-        plugins.CurrentDraft!.Plugin.Set("label", "Unsaved label");
+        using MediaNativeInput input = new(window);
+        Expander settingsExpander = C<Expander>(plugins, "PluginSettingsExpander");
+        Require(plugins.CurrentDraft == null && !settingsExpander.IsExpanded, "The second candidate was not using lazy settings.");
+        await OpenSettingsAsync(settingsExpander);
+        Expander pluginScope = C<StackPanel>(plugins, "PluginSettings").Children.OfType<Expander>().First();
+        await OpenSettingsAsync(pluginScope);
+        var editor = (PluginSettingsEditor)pluginScope.Content!;
+        var label = (TextBox)editor.FindField("label")!;
+        Require(label.IsEffectivelyEnabled && label.Text?.Length > 1, "The second candidate's label is not ready to edit.");
+        await RevealAsync(window, label);
+        await input.ClickAsync(label);
+        await Program.WaitUntilAsync(() => label.IsFocused);
+        string rawLabel = label.Text!.Insert(1, " ");
+        await input.KeyAsync(MediaNativeInput.Home);
+        await input.KeyAsync(MediaNativeInput.Right);
+        await input.KeyAsync(MediaNativeInput.Space);
+        await Program.WaitUntilAsync(() => plugins.CurrentDraft?.Plugin.Text("label") == rawLabel);
         Require(C<TextBlock>(plugins, "PluginDraftStatus").Text == Texts.T("plugins.draft")
             && C<TextBlock>(plugins, "PluginDraftSummary").IsEffectivelyVisible
             && PluginAddChecks.NextLine(plugins) == Texts.T("plugins.step.next.restartSaved")
             && (await fixture.Store.ReadAsync()).Revision == scheduledProfile.Revision,
             "The unsaved plugin draft did not keep its own timing while leaving the scheduled build intact.");
+
+        async Task OpenSettingsAsync(Expander expander)
+        {
+            if (expander.IsExpanded) return;
+            expander.ApplyTemplate();
+            var header = expander.GetVisualDescendants().OfType<ToggleButton>()
+                .First(toggle => toggle.GetVisualAncestors().OfType<Expander>().FirstOrDefault() == expander);
+            await RevealAsync(window, header);
+            await input.ClickButtonAsync(header);
+            await Program.WaitUntilAsync(() => expander.IsExpanded);
+        }
     }
 
     private static async Task AssertLocalSaveFailureVisibleAsync(MainWindow window, SourcesPage page, bool expectedSaved)
@@ -411,7 +439,7 @@ internal static class SourceIntegrityChecks
             window.UpdateLayout();
             return InViewport(window, more);
         }, () => $"PluginMoreActions is not fully in the viewport in {cell} at {window.ClientSize}: {JsonSerializer.Serialize(State(window, more))}");
-        Require(!more.Focusable, "The More actions button took part in keyboard focus.");
+        Require(more.Focusable, "The More actions button lost keyboard focus reachability.");
         Console.WriteLine($"SMOKE PluginMoreActions {cell} client={window.ClientSize}: {JsonSerializer.Serialize(State(window, more))}");
         await input.ClickButtonAsync(more);
         if (plugins.PluginActionMenu is not { IsOpen: true } menu)
@@ -447,10 +475,11 @@ internal static class SourceIntegrityChecks
     // The list is sorted by maturity, so a card is found by its name, never by its position.
     private static async Task SelectSourceCardAsync(MainWindow window, SourcesPage page, string name)
     {
-        SelectionListItem card = C<SelectionList>(page, "SourceCards").Items.OfType<SelectionListItem>().Single(candidate =>
-            candidate.Content is StackPanel labels && labels.Children.OfType<TextBlock>().First().Text == name);
-        if (!card.IsEffectivelyVisible) await ActivateAsync(C<Button>(page, "SourceBackButton"));
-        await RevealAsync(window, card); MergedSourcesSmoke.OpenSourceRow(page, card); await Settle();
+        var list = MergedSourcesSmoke.SourceList(page);
+        string id = list.Matches.Single(row => row.Name == name).Id;
+        if (!list.IsEffectivelyVisible) await ActivateAsync(C<Button>(page, "SourceBackButton"));
+        MergedSourcesSmoke.OpenSourceRow(page, id);
+        await Settle();
     }
     private static async Task ActivatePermissionAsync(MainWindow window, SourcesPage page)
     {

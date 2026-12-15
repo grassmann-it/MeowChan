@@ -14,6 +14,24 @@ public sealed class ArchiveIntegrityPersistenceTests
     private static readonly string Md5 = Convert.ToBase64String(MD5.HashData([1, 2, 3]));
 
     [Fact]
+    public void StampingSharesCheckedAttachmentsAndFreezesTheCallerOwnedCollection()
+    {
+        using TempDirectory temp = new();
+        CapturedAttachment raw = new(0, "media", Url: "https://source.test/media");
+        var keyed = raw with { AttachmentRevisionKey = Key("post", raw) };
+        CapturedAttachment[] supplied = [keyed, raw with { Position = 1 }];
+        var post = new CapturedPost("post", 0, PostFieldPresence.Attachments, Html: "unobserved", Attachments: supplied);
+        var frozen = Assert.Single(ArchiveCatalog.StampObservedAttachments(Snapshot(temp.Path, post)).Posts);
+        supplied[0] = raw;
+        Assert.Null(frozen.Html);
+        Assert.Same(keyed, frozen.Attachments![0]);
+        Assert.Equal(Key("post", supplied[1]), frozen.Attachments[1].AttachmentRevisionKey);
+        Assert.Null(supplied[1].AttachmentRevisionKey);
+        supplied[0] = keyed with { Url = "https://source.test/changed" };
+        Assert.Throws<ArgumentException>(() => ArchiveCatalog.StampObservedAttachments(Snapshot(temp.Path, post)));
+    }
+
+    [Fact]
     public async Task NewCapturesRetainRawValuesAndExactKeysAcrossOverviewAndRestart()
     {
         using TempDirectory temp = new();

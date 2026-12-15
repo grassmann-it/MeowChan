@@ -39,7 +39,7 @@ public sealed class PublicStandaloneStartupTests
         if (composition == "both-session") await content!.InitializeAsync();
         using FakeWorker worker = new();
         using PluginSourceImageBoard source = Source(worker);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         queue.SetPaused(paused);
         await using Registry registry = new([source], queue, profile.Output, TimeSpan.FromHours(1), 3600,
             sessionStore: session, contentRuntime: content, workStore: work);
@@ -94,7 +94,8 @@ public sealed class PublicStandaloneStartupTests
         GatedSessionStore session = new(new SessionSnapshot { ThreadUrls = [Url("123")] });
         using FakeWorker worker = new();
         using PluginSourceImageBoard source = Source(worker);
-        await using Registry registry = new([source], new DownloadQueue(1, 1048576), profile.Output,
+        await using DownloadQueue queue = new(1, 1048576);
+        await using Registry registry = new([source], queue, profile.Output,
             TimeSpan.FromHours(1), 3600, sessionStore: session, workStore: work);
         BoardAdmissionStore admission = new(profile.Path, lease);
         registry.ConfigureBoardAdmission(admission);
@@ -122,7 +123,8 @@ public sealed class PublicStandaloneStartupTests
 
             // Dispose the rejected Registry before releasing the winner: its Stop
             // must not seal or otherwise steal this lease's startup ownership.
-            await using (Registry competitor = new([source], new DownloadQueue(1, 1048576), profile.Output,
+            await using (DownloadQueue competitorQueue = new(1, 1048576))
+            await using (Registry competitor = new([source], competitorQueue, profile.Output,
                 TimeSpan.FromHours(1), 3600, workStore: work))
             {
                 await Assert.ThrowsAsync<InvalidOperationException>(async () => await competitor.StartAsync(lease));
@@ -153,10 +155,12 @@ public sealed class PublicStandaloneStartupTests
         GatedSessionStore session = new(new SessionSnapshot());
         using FakeWorker worker = new();
         using PluginSourceImageBoard source = Source(worker);
-        await using Registry owner = new([source], new DownloadQueue(1, 1048576), profileA.Output,
+        await using DownloadQueue ownerQueue = new(1, 1048576);
+        await using Registry owner = new([source], ownerQueue, profileA.Output,
             TimeSpan.FromHours(1), 3600, sessionStore: session);
         // No bound stores or prior Restore: the competitor and its queue are fresh.
-        await using Registry competitor = new([source], new DownloadQueue(1, 1048576), profileB.Output,
+        await using DownloadQueue competitorQueue = new(1, 1048576);
+        await using Registry competitor = new([source], competitorQueue, profileB.Output,
             TimeSpan.FromHours(1), 3600);
         Task ownerStart = owner.StartAsync(leaseA);
         Task? independentStart = null;
@@ -220,7 +224,8 @@ public sealed class PublicStandaloneStartupTests
         // cases: checking only the first non-null built-in lease is insufficient.
         WorkStateStore? work = component == "work" ? staleWork
             : component == "admission" ? null : new(profile.Path, lease);
-        await using (Registry mismatched = new([source], new DownloadQueue(1, 1048576), profile.Output,
+        await using (DownloadQueue mismatchedQueue = new(1, 1048576))
+        await using (Registry mismatched = new([source], mismatchedQueue, profile.Output,
             TimeSpan.FromHours(1), 3600, sessionStore: component == "session" ? staleSession : null,
             contentRuntime: component == "runtime" ? staleRuntime : null, workStore: work))
         {
@@ -231,7 +236,8 @@ public sealed class PublicStandaloneStartupTests
             Assert.False(staleRuntime.IsInitialized);
             Assert.False(File.Exists(Path.Combine(profile.Path, "archive.db")));
         }
-        await using Registry valid = new([source], new DownloadQueue(1, 1048576), profile.Output,
+        await using DownloadQueue validQueue = new(1, 1048576);
+        await using Registry valid = new([source], validQueue, profile.Output,
             TimeSpan.FromHours(1), 3600, workStore: new WorkStateStore(profile.Path, lease));
         await valid.StartAsync(lease).WaitAsync(Deadline);
         Assert.Equal(AdmissionStatus.Added, (await valid.AddAsync(Url("124"))).Status);
@@ -246,14 +252,16 @@ public sealed class PublicStandaloneStartupTests
         WorkStateStore work = new(profile.Path, lease);
         using FakeWorker worker = new();
         using PluginSourceImageBoard source = Source(worker);
-        await using (Registry first = new([source], new DownloadQueue(1, 1048576), profile.Output,
+        await using (DownloadQueue firstQueue = new(1, 1048576))
+        await using (Registry first = new([source], firstQueue, profile.Output,
             TimeSpan.FromHours(1), 3600, workStore: work))
         {
             await first.StartAsync(lease).WaitAsync(Deadline);
             Assert.Equal(AdmissionStatus.Added, (await first.AddAsync(Url("123"))).Status);
             await first.StopAsync().WaitAsync(Deadline);
         }
-        await using Registry successor = new([source], new DownloadQueue(1, 1048576), profile.Output,
+        await using DownloadQueue successorQueue = new(1, 1048576);
+        await using Registry successor = new([source], successorQueue, profile.Output,
             TimeSpan.FromHours(1), 3600, workStore: work);
         await successor.RestoreAsync().WaitAsync(Deadline); // Ready lease, not another bootstrap.
         Assert.Equal(Url("123"), Assert.Single(successor.Threads).Url);
@@ -267,7 +275,7 @@ public sealed class PublicStandaloneStartupTests
         using TemporaryProfile profile = new();
         using FakeWorker worker = new();
         using PluginSourceImageBoard source = Source(worker);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         queue.SetPaused(true);
         await using Registry registry = new([source], queue, profile.Output, TimeSpan.FromHours(1), 3600);
         await registry.RestoreAsync();

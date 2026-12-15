@@ -49,7 +49,7 @@ public sealed class SettingsSearchSessionTests : IDisposable
     {
         Doc("download", "Download folder", "Where new files are saved.", "Downloads", "DownloadPath"),
         Doc("parallel", "Parallel downloads", "How many files load at once.", "Downloads", "ParallelDownloads"),
-        Doc("bandwidth", "Bandwidth limit (MiB/s)", "Zero does not mean unlimited.", "Downloads", "Bandwidth"),
+        Doc("bandwidth", "Bandwidth limit (MiB/s)", "Zero means unlimited.", "Downloads", "Bandwidth"),
         Doc("language", "Language", "The language of the interface.", "Interface", "Language"),
     });
 
@@ -282,5 +282,47 @@ public sealed class SettingsSearchSessionTests : IDisposable
         groups.NoteEdited([group]);
         Assert.Equal(0, groups.Release());
         Assert.True(group.IsExpanded);
+    }
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SearchAndModifiedFilterEachKeepThePathOpenUntilReleased(bool searchFirst)
+    {
+        Expander group = new();
+        SettingsSearchGroups groups = new();
+        HashSet<Expander> matches = [group];
+        if (searchFirst)
+        {
+            groups.Open([group]);
+            groups.SetFilter(matches);
+            groups.Release();
+            Assert.True(group.IsExpanded);
+            groups.SetFilter(new HashSet<Expander>());
+        }
+        else
+        {
+            groups.SetFilter(matches);
+            groups.Open([group]);
+            groups.SetFilter(new HashSet<Expander>());
+            Assert.True(group.IsExpanded);
+            groups.Release();
+        }
+        Assert.False(group.IsExpanded);
+        groups.Detach();
+    }
+
+    [Fact]
+    public void ClosingUnderModifiedFilterSurvivesItsNextRefresh()
+    {
+        Expander group = new();
+        SettingsSearchGroups groups = new();
+        HashSet<Expander> matches = [group];
+        groups.SetFilter(matches);
+        group.IsExpanded = false;
+        groups.SetFilter(matches);
+        Assert.False(group.IsExpanded);
+        groups.SetFilter(new HashSet<Expander>());
+        Assert.False(group.IsExpanded);
+        groups.Detach();
     }
 }

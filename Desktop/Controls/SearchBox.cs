@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -37,14 +38,15 @@ public class SearchBox : TextBox
     public static readonly StyledProperty<string?> ResultTextProperty = AvaloniaProperty.Register<SearchBox, string?>(nameof(ResultText));
 
     private readonly Path _icon = new() { Width = 16, Height = 16, Stretch = Stretch.None, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
-        IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
+        IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0) };
     private readonly Path _cross = new() { Width = 14, Height = 14, Stretch = Stretch.None, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round, IsHitTestVisible = false };
     private readonly Button _clear = new() { Name = "SearchBoxClear", Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
         Background = Brushes.Transparent, BorderThickness = new Thickness(0), Focusable = true, IsTabStop = false, VerticalAlignment = VerticalAlignment.Center,
         HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, IsVisible = false };
-    private readonly TextBlock _count = new TextBlock { Name = "SearchBoxCount", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0),
+    private readonly TextBlock _count = new TextBlock { Name = "SearchBoxCount", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0),
         TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false }.MetaText();
-    private readonly StackPanel _tail = new() { Orientation = Orientation.Horizontal, Spacing = 2 };
+    private readonly StackPanel _tail = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space2 };
+    private Button? _submitButton;
     private QueryDebounce? _debounce;
     private bool _silent;
     private string? _automatedName;
@@ -53,8 +55,18 @@ public class SearchBox : TextBox
     {
         _icon[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
         _cross[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
+        IconRole.SetGlyph(_icon, "search-field");
+        IconRole.SetGlyph(_cross, "search-clear");
         _count[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
+        _count.Classes.Add("tnum");
+        _count.FontFeatures = FontFeatureCollection.Parse("tnum");
+        _clear[!TemplatedControl.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
         _clear.Content = _cross;
+        _clear.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == IsPointerOverProperty || change.Property == Button.IsPressedProperty)
+                _cross[!Shape.StrokeProperty] = new DynamicResourceExtension(_clear.IsPointerOver || _clear.IsPressed ? "Workspace.Text" : "Workspace.Muted");
+        };
         _clear.Click += (_, _) => ClearAndFocus();
         AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);
         _tail.Children.Add(_count);
@@ -73,6 +85,9 @@ public class SearchBox : TextBox
     public bool ShowSearchIcon { get => _icon.IsVisible; set { _icon.IsVisible = value; ApplyLeadingContent(); } }
 
     private SearchScopeChip? _scopeChip;
+    /// <summary>An external scope button paired with this field when the chip sits outside the box (archive thread strip).</summary>
+    internal SearchScopeChip? ExternalScopeChip { get; set; }
+    private SearchScopeChip? ActiveScopeChip => _scopeChip ?? ExternalScopeChip;
     /// <summary>
     /// The scope chip shown inside the field in place of the magnifier (AP2/S5: one control, one height, one frame).
     /// A chip can sit in one field at a time: the owner moves it when it swaps fields. Alt+Down or F4 in the field
@@ -159,10 +174,10 @@ public class SearchBox : TextBox
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (!e.Handled && _scopeChip is { IsEffectivelyEnabled: true } chip && SearchScopeChip.IsMenuShortcut(e))
+        if (!e.Handled && ActiveScopeChip is { IsEffectivelyEnabled: true } chip && SearchScopeChip.IsMenuShortcut(e))
         {
             e.Handled = true;
-            chip.ShowMenu();
+            chip.ShowMenu(NavigationMethod.Tab);
             return;
         }
         if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !IsComposing)
@@ -185,14 +200,13 @@ public class SearchBox : TextBox
         }
         else if (change.Property == ResultTextProperty || change.Property == IsReadOnlyProperty || change.Property == IsEnabledProperty) UpdateTail();
         else if (change.Property == PlaceholderTextProperty) NameFromPlaceholder(change.GetOldValue<string?>(), change.GetNewValue<string?>());
+        else if (change.Property == IsKeyboardFocusWithinProperty || change.Property == IsEffectivelyEnabledProperty)
+            _icon[!Shape.StrokeProperty] = new DynamicResourceExtension(IsKeyboardFocusWithin && IsEffectivelyEnabled ? "Workspace.Text" : "Workspace.Muted");
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        // Geometry needs the render platform and belongs to the field's UI dispatcher.
-        _icon.Data ??= Geometry.Parse("M 11,6.5 A 4.5,4.5 0 1 1 2,6.5 A 4.5,4.5 0 1 1 11,6.5 Z M 10,10 L 14.5,14.5");
-        _cross.Data ??= Geometry.Parse("M 3,3 L 11,11 M 11,3 L 3,11");
         Texts.Changed += OnTextsChanged;
         ApplyTexts();
     }
@@ -239,6 +253,15 @@ public class SearchBox : TextBox
         QueryChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    internal void SetSubmitButton(Button? button)
+    {
+        if (ReferenceEquals(_submitButton, button)) return;
+        if (_submitButton != null) _tail.Children.Remove(_submitButton);
+        _submitButton = button;
+        if (button != null) _tail.Children.Add(button);
+        UpdateTail();
+    }
+
     private void UpdateTail()
     {
         _clear.IsVisible = HasText && IsEnabled && !IsReadOnly;
@@ -246,7 +269,7 @@ public class SearchBox : TextBox
         bool count = !string.IsNullOrEmpty(result) && !IsQueryPending;
         _count.Text = result;
         _count.IsVisible = count;
-        object? tail = _clear.IsVisible || count ? _tail : null;
+        object? tail = _clear.IsVisible || count || _submitButton != null ? _tail : null;
         if (!ReferenceEquals(InnerRightContent, tail)) InnerRightContent = tail;
     }
 }

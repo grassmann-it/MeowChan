@@ -60,7 +60,8 @@ class PluginPackagingTests(unittest.TestCase):
                        and any(isinstance(target, ast.Name) and target.id == 'SOURCE_PLUGIN_IDS' for target in node.targets)]
         self.assertEqual(1, len(compile_ids))
         self.assertEqual(set(PACKAGE.SOURCES), set(compile_ids[0]))
-        self.assertTrue(set(compile_ids[0].values()).issubset(set(expected_ids[0].values())))
+        self.assertEqual({'meowchan.official.szurubooru'},
+                         set(compile_ids[0].values()) - set(expected_ids[0].values()))
 
     def test_ci_keeps_plugin_delivery_verification_separate_from_passive_plugin_smoke(self):
         repository = SCRIPT.parents[1]
@@ -157,7 +158,7 @@ class PluginPackagingTests(unittest.TestCase):
     def json(self, relative, value):
         return self.put(relative, json.dumps(value).encode())
 
-    def fixture(self, runtime='linux-x64', self_contained=True):
+    def fixture(self, runtime='linux-x64', development=False):
         header = bytearray(256)
         if runtime.startswith('win-'):
             header[:2] = b'MZ'; struct.pack_into('<I', header, 0x3c, 128)
@@ -168,19 +169,20 @@ class PluginPackagingTests(unittest.TestCase):
         else:
             header[:4] = b'\xcf\xfa\xed\xfe'
             struct.pack_into('<I', header, 4, 0x01000007 if runtime.endswith('x64') else 0x0100000c)
-        for directory, name in (('plugin-worker', 'MeowChan.PluginWorker'), ('plugin-compiler', 'MeowChan.PluginCompiler')):
+        suffix = '.exe' if runtime.startswith('win-') else ''
+        path = self.put('MeowChan' + suffix, header)
+        path.chmod(0o755)
+        self.unix_helpers.add(path)
+        helpers = (('plugin-worker', 'MeowChan.PluginWorker'), ('plugin-compiler', 'MeowChan.PluginCompiler')) if development else ()
+        for directory, name in helpers:
             path = self.put(directory + '/' + name + ('.exe' if runtime.startswith('win-') else ''), header)
             path.chmod(0o755)
             if not runtime.startswith('win-'):
                 self.unix_helpers.add(path)
             self.put(directory + '/' + name + '.dll')
             self.json(directory + '/' + name + '.deps.json', {'libraries': {}})
-            config = {'includedFrameworks': [{'name': 'Microsoft.NETCore.App', 'version': '10.0.11'}]} if self_contained else {'framework': {'name': 'Microsoft.NETCore.App', 'version': '10.0.0'}}
+            config = {'framework': {'name': 'Microsoft.NETCore.App', 'version': '10.0.0'}}
             self.json(directory + '/' + name + '.runtimeconfig.json', {'runtimeOptions': config})
-            natives = ('coreclr.dll', 'hostpolicy.dll', 'hostfxr.dll') if runtime.startswith('win-') else (('libcoreclr.dylib', 'libhostpolicy.dylib', 'libhostfxr.dylib') if runtime.startswith('osx-') else ('libcoreclr.so', 'libhostpolicy.so', 'libhostfxr.so'))
-            if self_contained:
-                for native in natives:
-                    self.put(directory + '/' + native)
         rows = []
         for path, role in (('MeowChan.PluginCompiler.dll', 'compiler'), ('Microsoft.CodeAnalysis.dll', 'compiler'),
                            ('Microsoft.CodeAnalysis.CSharp.dll', 'compiler'), ('MeowChan.PluginSdk.dll', 'sdk'),
@@ -188,7 +190,8 @@ class PluginPackagingTests(unittest.TestCase):
             file = self.put('plugin-compiler/' + path, (path + role).encode())
             rows.append({'Path': path, 'Role': role, 'Sha256': PACKAGE.digest(file)})
         sdk = next(row['Sha256'] for row in rows if row['Role'] == 'sdk')
-        self.put('plugin-worker/MeowChan.PluginSdk.dll', (self.root / 'plugin-compiler/MeowChan.PluginSdk.dll').read_bytes())
+        if development:
+            self.put('plugin-worker/MeowChan.PluginSdk.dll', (self.root / 'plugin-compiler/MeowChan.PluginSdk.dll').read_bytes())
         compiler = PACKAGE.file_set_hash([row for row in rows if row['Role'] == 'compiler'])
         self.json('plugin-compiler/toolchain.json', {'SchemaVersion': 1, 'TargetFramework': 'net10.0', 'Options': PACKAGE.OPTIONS,
                   'Files': rows, 'SdkFingerprint': sdk, 'CompilerFingerprint': compiler,
@@ -209,14 +212,14 @@ class PluginPackagingTests(unittest.TestCase):
                 try:
                     self.fixture(runtime)
                     report = PACKAGE.verify(self.root, runtime)
-                    self.assertEqual(20, report['plugins'])
-                    self.assertEqual(17, report['editable_sources'])
+                    self.assertEqual(22, report['plugins'])
+                    self.assertEqual(16, report['editable_sources'])
                 finally:
                     self.root = outer
 
     def test_framework_dependent_helpers_are_only_allowed_for_developer_outputs(self):
-        self.fixture(self_contained=False)
-        with self.assertRaisesRegex(ValueError, 'external .NET runtime'):
+        self.fixture(development=True)
+        with self.assertRaisesRegex(ValueError, 'must omit plugin-worker'):
             PACKAGE.verify(self.root, 'linux-x64')
         self.assertTrue(PACKAGE.verify(self.root, 'linux-x64', development=True)['passed'])
 
@@ -224,22 +227,24 @@ class PluginPackagingTests(unittest.TestCase):
         self.assertEqual({'MeowChan.Plugin.FourChan', 'MeowChan.Plugin.EightKun', 'MeowChan.Plugin.Danbooru', 'MeowChan.Plugin.VichanFamily',
                           'MeowChan.Plugin.Kohlchan', 'MeowChan.ImageDimensionsFilter', 'MeowChan.Plugin.Endchan',
                           'MeowChan.FileRulesFilter', 'MeowChan.HashBlocklistFilter', 'MeowChan.AnimationFormatFilter', 'MeowChan.PngMetadataFilter', 'MeowChan.Plugin.Dvach', 'MeowChan.Plugin.JschanFamily',
-                          'MeowChan.Plugin.SevenChan', 'MeowChan.Plugin.BbwChan', 'MeowChan.Plugin.AnonImageboards',
-                          'MeowChan.Plugin.CapybaraChan', 'MeowChan.Plugin.EightchanMoe', 'MeowChan.Plugin.Fchan', 'MeowChan.Plugin.GuroCx'}, set(PACKAGE.PLUGINS))
+                          'MeowChan.Plugin.SevenChan', 'MeowChan.Plugin.BbwChan',
+                          'MeowChan.Plugin.CapybaraChan', 'MeowChan.Plugin.EightchanMoe', 'MeowChan.Plugin.Fchan',
+                          'MeowChan.Plugin.Gelbooru02', 'MeowChan.Plugin.Moebooru', 'MeowChan.Plugin.E621', 'MeowChan.Plugin.Philomena'}, set(PACKAGE.PLUGINS))
         self.assertEqual({'VichanFamily.cs', 'Kohlchan.cs', 'ImageDimensionsFilter.cs', 'Endchan.cs',
                           'FileRulesFilter.cs', 'HashBlocklistFilter.cs', 'AnimationFormatFilter.cs', 'PngMetadataFilter.cs', 'Dvach.cs', 'JschanFamily.cs',
-                          'SevenChan.cs', 'BbwChan.cs', 'AnonImageboards.cs', 'CapybaraChan.cs', 'EightchanMoe.cs',
-                          'Fchan.cs', 'GuroCx.cs'}, set(PACKAGE.SOURCES))
+                          'SevenChan.cs', 'BbwChan.cs', 'CapybaraChan.cs', 'EightchanMoe.cs',
+                          'Fchan.cs', 'Szurubooru.cs'}, set(PACKAGE.SOURCES))
         self.assertEqual(5, len(PACKAGE.RUNTIMES))
         self.assertNotIn('Danbooru.cs', PACKAGE.SOURCES)
-        self.assertIn('MeowChan.Plugin.Danbooru', PACKAGE.PLUGINS)
+        self.assertNotIn('E621.cs', PACKAGE.SOURCES)
+        self.assertNotIn('Philomena.cs', PACKAGE.SOURCES)
         self.fixture()
-        for assembly_name, source in ([('MeowChan.Plugin.VichanFamily', 'VichanFamily'), ('MeowChan.Plugin.Endchan', 'Endchan')] +
+        for assembly_name, source in ([('MeowChan.Plugin.Danbooru', 'Danbooru'), ('MeowChan.Plugin.E621', 'E621'), ('MeowChan.Plugin.Moebooru', 'Moebooru'), ('MeowChan.Plugin.Gelbooru02', 'Gelbooru02'),
+                                      ('MeowChan.Plugin.Philomena', 'Philomena'), ('MeowChan.Plugin.VichanFamily', 'VichanFamily'), ('MeowChan.Plugin.Endchan', 'Endchan')] +
                 [('MeowChan.FileRulesFilter', 'FileRulesFilter'), ('MeowChan.HashBlocklistFilter', 'HashBlocklistFilter'), ('MeowChan.AnimationFormatFilter', 'AnimationFormatFilter'), ('MeowChan.PngMetadataFilter', 'PngMetadataFilter'),
                  ('MeowChan.Plugin.Dvach', 'Dvach'), ('MeowChan.Plugin.JschanFamily', 'JschanFamily'),
-                 ('MeowChan.Plugin.SevenChan', 'SevenChan'), ('MeowChan.Plugin.BbwChan', 'BbwChan'), ('MeowChan.Plugin.AnonImageboards', 'AnonImageboards'),
-                 ('MeowChan.Plugin.CapybaraChan', 'CapybaraChan'), ('MeowChan.Plugin.EightchanMoe', 'EightchanMoe'), ('MeowChan.Plugin.Fchan', 'Fchan'),
-                 ('MeowChan.Plugin.GuroCx', 'GuroCx')]):
+                 ('MeowChan.Plugin.SevenChan', 'SevenChan'), ('MeowChan.Plugin.BbwChan', 'BbwChan'),
+                 ('MeowChan.Plugin.CapybaraChan', 'CapybaraChan'), ('MeowChan.Plugin.EightchanMoe', 'EightchanMoe'), ('MeowChan.Plugin.Fchan', 'Fchan')]):
             with self.subTest(source=source):
                 manifest = self.root / ('plugins/' + assembly_name + '.plugin.json')
                 original = manifest.read_bytes()
@@ -247,12 +252,13 @@ class PluginPackagingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'required plugin inventory'):
                     PACKAGE.verify(self.root, 'linux-x64')
                 manifest.write_bytes(original)
-                editable = self.root / ('plugins/sources/' + source + '.cs')
-                original = editable.read_bytes()
-                editable.unlink()
-                with self.assertRaisesRegex(ValueError, 'Missing'):
-                    PACKAGE.verify(self.root, 'linux-x64')
-                editable.write_bytes(original)
+                if source + '.cs' in PACKAGE.SOURCES:
+                    editable = self.root / ('plugins/sources/' + source + '.cs')
+                    original = editable.read_bytes()
+                    editable.unlink()
+                    with self.assertRaisesRegex(ValueError, 'Missing'):
+                        PACKAGE.verify(self.root, 'linux-x64')
+                    editable.write_bytes(original)
                 assembly = self.root / ('plugins/assemblies/' + assembly_name + '.dll')
                 original = assembly.read_bytes()
                 assembly.write_bytes(b'modified')
@@ -265,11 +271,14 @@ class PluginPackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'architecture'):
             PACKAGE.verify(self.root, 'linux-x64')
 
-    def test_missing_self_contained_host_resolver_is_rejected(self):
+    def test_extra_compiler_runtime_and_satellites_are_rejected(self):
         self.fixture()
-        (self.root / 'plugin-worker/libhostfxr.so').unlink()
-        with self.assertRaisesRegex(ValueError, 'Missing'):
-            PACKAGE.verify(self.root, 'linux-x64')
+        for relative in ('plugin-compiler/libhostfxr.so', 'plugin-compiler/de/Microsoft.CodeAnalysis.resources.dll'):
+            with self.subTest(relative=relative):
+                extra = self.put(relative)
+                with self.assertRaisesRegex(ValueError, 'unexpected files or directories'):
+                    PACKAGE.verify(self.root, 'linux-x64')
+                extra.unlink()
 
     def test_changed_plugin_bytes_are_rejected(self):
         self.fixture()
@@ -303,14 +312,14 @@ class PluginPackagingTests(unittest.TestCase):
                 finally:
                     self.root = outer
 
-    def test_missing_manifest_and_worker_sdk_drift_are_rejected(self):
+    def test_missing_manifest_and_multifile_application_sdk_drift_are_rejected(self):
         self.fixture()
         (self.root / 'plugins' / (PACKAGE.PLUGINS[0] + '.plugin.json')).unlink()
         with self.assertRaisesRegex(ValueError, 'manifests differ'):
             PACKAGE.verify(self.root, 'linux-x64')
         self.fixture()
-        self.put('plugin-worker/MeowChan.PluginSdk.dll', b'drifted sdk')
-        with self.assertRaisesRegex(ValueError, 'Worker SDK'):
+        self.put('MeowChan.PluginSdk.dll', b'drifted sdk')
+        with self.assertRaisesRegex(ValueError, 'Application SDK'):
             PACKAGE.verify(self.root, 'linux-x64')
 
     def test_changed_compiler_references_are_rejected(self):
@@ -419,9 +428,9 @@ class PluginPackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'main process'):
             PACKAGE.verify(self.root, 'linux-x64')
 
-    def test_non_executable_unix_helper_is_rejected(self):
+    def test_non_executable_unix_apphost_is_rejected(self):
         self.fixture()
-        helper = self.root / 'plugin-worker/MeowChan.PluginWorker'
+        helper = self.root / 'MeowChan'
         helper.chmod(0o644)
         self.unix_helpers.discard(helper)
         with self.assertRaisesRegex(ValueError, 'not executable'):

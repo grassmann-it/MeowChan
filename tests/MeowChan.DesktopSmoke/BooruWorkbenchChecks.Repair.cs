@@ -32,7 +32,7 @@ internal static partial class BooruWorkbenchChecks
 
     private static async Task CheckRepairRouteAsync(MainWindow owner, BooruPage page, BooruUiHarness h, string shots)
     {
-        _ = owner.SettingsEditor; // builds the deferred Sources/Plugins pages the route opens
+        _ = MergedSourcesSmoke.EnsureSourcesHost(owner);
         PluginsPage plugins = (PluginsPage)typeof(MainWindow).GetField("_pluginsPage", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
         FieldInfo servicesField = typeof(PluginsPage).GetField("_services", BindingFlags.Instance | BindingFlags.NonPublic)!;
         PluginManagementServices? originalServices = (PluginManagementServices?)servicesField.GetValue(plugins);
@@ -127,7 +127,8 @@ internal static partial class BooruWorkbenchChecks
             modal.Activate();
             Button confirm = modal.GetVisualDescendants().OfType<Button>()
                 .Single(b => AutomationProperties.GetName(b) == Texts.T("plugins.reselection.confirmNamed", RepairPluginId));
-            CheckBox ack = ((StackPanel)confirm.Parent!).Children.OfType<CheckBox>().Single();
+            CheckBox ack = ((StackPanel)confirm.Parent!).Children.OfType<CheckBox>().Single(box =>
+                AutomationProperties.GetAutomationId(box) == "BundledReselectionAcknowledge:" + RepairPluginId);
             using (MediaNativeInput input1 = new(modal))
             {
                 await Program.WaitUntilAsync(() => modal.IsActive, () => "the review dialog is not active");
@@ -159,7 +160,7 @@ internal static partial class BooruWorkbenchChecks
             await Program.WaitUntilAsync(() => owner.SelectedPage == MainWindow.WorkspacePage.Downloads, () => "Downloads navigation refused");
             ledger.Record(RepairPluginId, RepairOld);
             page.View.Repair = BooruBuildRepair.None;
-            Require(navigate.Invoke(owner, new object[] { MainWindow.WorkspacePage.Booru, true }) is true, "Booru navigation refused");
+            Require(navigate.Invoke(owner, [MainWindow.WorkspacePage.Booru, true, null]) is true, "Booru navigation refused");
             await Program.WaitUntilAsync(() => page.View.Repair.Stage == BooruRepairStage.ConfirmedPending && page.View.Repair.MismatchObserved
                 && (search.Text.Text ?? "").StartsWith("Repair confirmed.", StringComparison.Ordinal), () => "reopening lost the confirmed state");
             Console.WriteLine("SMOKE booru repair route: " + JsonSerializer.Serialize(new

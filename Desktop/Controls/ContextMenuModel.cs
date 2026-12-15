@@ -27,7 +27,7 @@ internal sealed record ContextMenuEntry(ContextMenuEntryKind Kind, string Id, st
     bool Checked, bool Available, string? Reason, Action? Invoke, bool ShowShortcut = true,
     Func<bool>? Availability = null, Func<string?>? ReasonFactory = null, Func<string>? LabelFactory = null,
     IReadOnlyList<IReadOnlyList<ContextMenuEntry>>? Children = null, string? Icon = null, bool Dangerous = false, string? KeyContext = null,
-    string? Tooltip = null);
+    string? Tooltip = null, string? ShortcutCommandId = null, bool ShowChoiceIcon = false, string? GestureText = null);
 
 /// <summary>
 /// A composed context menu: sections of entries (a separator sits between two sections). Pure data, so what a menu offers can be
@@ -35,7 +35,7 @@ internal sealed record ContextMenuEntry(ContextMenuEntryKind Kind, string Id, st
 /// </summary>
 internal sealed class ContextMenuModel
 {
-    /// <summary>The most entries one section should hold (a documented ceiling of the menu design, not a setting): longer groups become a submenu or a dialog.</summary>
+    /// <summary>The section budget in docs/design.md §5.</summary>
     internal const int MaxEntriesPerSection = 9;
 
     internal ContextMenuModel(IReadOnlyList<IReadOnlyList<ContextMenuEntry>> sections) => Sections = sections;

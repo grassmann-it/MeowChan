@@ -15,14 +15,13 @@ namespace MeowChan;
 
 public partial class ArchivePage
 {
-    // A2: "favorite" is appended as the last key so every saved width and order of older versions keeps its meaning; it is the first column by
-    // display (PinnedColumnKey), never part of a saved order and never resized.
-    // "foundIn" (Relevance) is appended after it for the same reason; it shows only for a ranked result (ArchivePage.Relevance).
-    private static readonly string[] ThreadColumnKeys = ["identity", "title", "posts", "media", "source", "work", "lastCapture", "tags", "favorite", "foundIn"];
+    // Append new columns so saved numeric widths and orders keep their meaning.
+    // The favorite column is pinned first by display, excluded from saved order and never resized.
+    private static readonly string[] ThreadColumnKeys = ["identity", "title", "posts", "media", "source", "work", "lastCapture", "tags", "favorite", "foundIn", "readingPlace"];
     internal const string PinnedColumnKey = "favorite";
     private static readonly string[] MediaColumnKeys = ["name", "size", "version", "rating"];
     // Fallback widths; the fit columns (posts, media, source, work, lastCapture) take ArchivePage.ColumnFit instead (A1).
-    private static readonly double[] ThreadDefaultWidths = [150, 0, 70, 120, 90, 110, 145, 170, 48, 140];
+    private static readonly double[] ThreadDefaultWidths = [150, 0, 70, 120, 90, 110, 145, 170, 48, 140, 140];
     private static readonly double[] MediaDefaultWidths = [0, 96, 192, 130];
     private Dictionary<string, double> _archiveColumnWidths = new(StringComparer.Ordinal);
     private Dictionary<string, bool> _archiveColumnVisibility = new(StringComparer.Ordinal);
@@ -90,7 +89,8 @@ public partial class ArchivePage
     internal static bool DefaultColumnVisible(string gridName, string mode, string key) =>
         WorkViewPolicy.DefaultColumnVisible(WorkViewPolicy.ArchiveColumnId(gridName, key), WorkViewSetting.Parse(mode, WorkView.Advanced, exact: true));
 
-    private bool ColumnVisible(DataGrid grid, string key) => ResolveColumnVisible(grid.Name!, _archiveColumnMode, _archiveColumnVisibility, key);
+    private bool ColumnVisible(DataGrid grid, string key) => (key != "readingPlace" || _readingPlaceEnabled)
+        && ResolveColumnVisible(grid.Name!, _archiveColumnMode, _archiveColumnVisibility, key);
 
     // A saved choice wins; a column the saved preferences never heard of follows the mode default.
     internal static bool ResolveColumnVisible(string gridName, string mode, IReadOnlyDictionary<string, bool> saved, string key)
@@ -156,8 +156,8 @@ public partial class ArchivePage
 
     private void LocalizeArchiveColumns()
     {
-        CommandBindings.ApplyLocallyRoutedButton(ArchiveThreadColumnsButton, "table.choose-columns");
-        CommandBindings.ApplyLocallyRoutedButton(ArchiveMediaColumnsButton, "table.choose-columns");
+        CommandBindings.ApplyLocallyRoutedButton(ArchiveThreadColumnsButton, "table.choose-columns", opensMenu: true);
+        CommandBindings.ApplyLocallyRoutedButton(ArchiveMediaColumnsButton, "table.choose-columns", opensMenu: true);
         DataGrid threads = ArchiveThreadTable;
         for (int i = 0; i < ThreadColumnKeys.Length; i++)
             SetThreadColumnHeader(threads.Columns[i], ThreadColumnKeys[i]);
@@ -202,7 +202,10 @@ public partial class ArchivePage
     /// The one column menu of the "Columns…" button and of a header's right-click: fit commands (A3), the visibility list, reset.
     /// <paramref name="target"/> is the column of the clicked header (null from the button).
     /// </summary>
-    private ContextMenu BuildArchiveColumnsMenu(DataGrid grid, string? target)
+    private ContextMenu BuildArchiveColumnsMenu(DataGrid grid, string? target) =>
+        new() { ItemsSource = BuildArchiveColumnItems(grid, target) };
+
+    private IReadOnlyList<Control> BuildArchiveColumnItems(DataGrid grid, string? target)
     {
         ContextMenuBuilder builder = new ContextMenuBuilder();
         string[] keys = ColumnKeys(grid);
@@ -214,6 +217,7 @@ public partial class ArchivePage
         builder.Section();
         foreach (string key in keys)
         {
+            if (key == "readingPlace" && !_readingPlaceEnabled) continue;
             bool visible = ColumnVisible(grid, key);
             bool available = !(key == "name" || (key is "identity" or "title"
                 && !ColumnVisible(grid, key == "identity" ? "title" : "identity")));
@@ -223,13 +227,13 @@ public partial class ArchivePage
         }
         builder.Section().Command("table.reset-layout", () => _ = ResetArchiveColumnsAsync(grid),
             label: Texts.T("archive.columnsReset"), entryId: "archive.columnsReset", showShortcut: false);
-        ContextMenu menu = builder.Build()!;
-        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "archive.columnsReset")) is { } reset)
+        IReadOnlyList<Control> items = builder.ComposeItems();
+        if (items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "archive.columnsReset")) is { } reset)
         {
             ToolTip.SetTip(reset, Texts.T("archive.columnsReset.hint"));
             Avalonia.Automation.AutomationProperties.SetHelpText(reset, Texts.T("archive.columnsReset.hint"));
         }
-        return menu;
+        return items;
     }
 
     private async Task ToggleArchiveColumnAsync(DataGrid grid, string key, bool visible)

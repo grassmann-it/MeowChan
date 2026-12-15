@@ -1,5 +1,6 @@
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -10,6 +11,7 @@ using MeowChan.Desktop;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Testing;
+using Texts = MeowChan.Desktop.Localization.Texts;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -56,8 +58,17 @@ internal static class ReaderReturnChecks
             await Program.WaitUntilAsync(() => opening.Replies.Count == ReaderDisplayLimits.ReplyStepDefault && !opening.RepliesLoading);
             while (opening.HasMoreReplies)
             {
+                Button? more = null;
+                // The page data can be ready before Avalonia has updated the inline reply template.
+                await Program.WaitUntilAsync(() =>
+                {
+                    more = list.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
+                        ReferenceEquals(button.DataContext, opening) && button.IsEffectivelyVisible
+                        && AutomationProperties.GetAutomationId(button) == "ReaderMoreReplies");
+                    return more?.IsEffectivelyEnabled == true;
+                }, () => $"Inline reply paging: loaded={opening.Replies.Count}, more={opening.HasMoreReplies}, expanded={opening.RepliesExpanded}");
                 int before = opening.Replies.Count;
-                Click(list.GetVisualDescendants().OfType<Button>().Single(button => ReferenceEquals(button.DataContext, opening) && Equals(button.Content, opening.MoreRepliesLabel) && button.IsEffectivelyVisible));
+                Click(more!);
                 await Program.WaitUntilAsync(() => opening.Replies.Count > before && !opening.RepliesLoading);
             }
             Require(opening.Replies.Count == 35, "The reply pages did not add up to 35.");
@@ -83,16 +94,38 @@ internal static class ReaderReturnChecks
 
             Action restoreGallery = page.CaptureGalleryOrigin();
             await page.LoadThreadAsync(b);
+            ArchivedThreadView shown = page.CurrentThread ?? throw new InvalidOperationException("Thread B did not load.");
+            long shownRevision = shown.Summary.Revision;
+            Require(shown.Summary.Id == b && shown.PostCount == 2,
+                $"Thread B must start from its two-post revision. Loaded {shown.Summary.Id}, revision={shownRevision}, posts={shown.PostCount}.");
             await catalog.CaptureAsync(Snapshot(b, 5));
+            long? savedRevision;
+            await using (ArchiveReader reader = await ArchiveReader.OpenAsync(profile))
+            {
+                savedRevision = await reader.ReadThreadRevisionAsync(b);
+            }
+            Require(savedRevision > shownRevision,
+                $"Thread B capture did not advance its revision. Shown={shownRevision}, saved={savedRevision}.");
+
             await page.CheckReaderUpdatesAsync();
             Button show = page.FindControl<Button>("ReaderShowNewPosts")!;
-            Require(show.IsVisible, "Gallery fixture did not create B's pending live update.");
+            TextBlock notice = page.FindControl<TextBlock>("ReaderNewPostsNotice")!;
+            string UpdateState() => $"thread={page.CurrentThread?.Summary.Id}, shownRevision={page.CurrentThread?.Summary.Revision}, savedBRevision={savedRevision}, "
+                + $"pending={page.HasPendingReaderUpdate}, notice='{notice.Text}', showVisible={show.IsEffectivelyVisible}, followLive={page.FollowLive}, "
+                + $"probes={page.ReaderRevisionProbes}, threadReads={page.ReaderThreadReads}, stale={page.ReaderSummaryStaleResults}.";
+            // The window's periodic check can already be in flight when the explicit poll starts.
+            await Program.WaitUntilAsync(() => page.HasPendingReaderUpdate && show.IsEffectivelyVisible,
+                () => "Gallery fixture did not show B's pending live update. " + UpdateState());
+            Require(notice.Text == Texts.Count("reader.newPostsCount", 3), "B's pending update did not report three added posts. " + UpdateState());
             await page.SetFollowLiveAsync(true);
+            Require(page.FollowLive, "Thread B did not enable follow-live before returning to A. " + UpdateState());
+            Console.WriteLine("SMOKE reader return F6 before restore: " + UpdateState());
             restoreGallery();
-            Require(page.CurrentThread?.Summary.Id == a && !show.IsVisible && !page.FollowLive,
-                "Gallery return retained another thread's pending update or live-follow state.");
+            Require(page.CurrentThread?.Summary.Id == a, "Gallery return did not restore thread A. " + UpdateState());
+            Require(!page.HasPendingReaderUpdate && !show.IsVisible, "Gallery return retained B's pending update. " + UpdateState());
+            Require(!page.FollowLive, "Gallery return retained B's live-follow state. " + UpdateState());
             await page.CheckReaderUpdatesAsync();
-            Require(!show.IsVisible, "Unchanged origin poll resurrected another thread's pending update.");
+            Require(!page.HasPendingReaderUpdate && !show.IsVisible, "Unchanged origin poll resurrected B's pending update. " + UpdateState());
             restored = Rows().Single(row => row.Id == "7100");
             Require(restored.RepliesExpanded && restored.Replies.Count == 35,
                 "Gallery return lost loaded reply pages.");
@@ -109,7 +142,7 @@ internal static class ReaderReturnChecks
 
     private static async Task CheckCloseFocusAsync(MainWindow window)
     {
-        double width = window.Width, height = window.Height;
+        Size originalClient = window.ClientSize;
         PixelPoint position = window.Position;
         Exception? failureBeforeCleanup = null;
         try { await CheckCloseFocusCoreAsync(window); }
@@ -120,9 +153,9 @@ internal static class ReaderReturnChecks
             {
                 // The wide focus fixture must not become the following gallery
                 // fullscreen check's normal origin on a smaller scaled desktop.
-                window.Width = width; window.Height = height;
+                window.Width = originalClient.Width; window.Height = originalClient.Height;
                 window.Position = position;
-                await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, width, height));
+                await Program.WaitUntilAsync(() => MatchesClient(window, originalClient));
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in ReaderReturnChecks: " + exception));
         }
@@ -132,8 +165,18 @@ internal static class ReaderReturnChecks
     {
         // Use the actual MainWindow detach/attach/close path. The embedded reader
         // already has a visible anchor before opening the large reader.
-        window.Width = 1915; window.Height = 1045;
+        Size preferred = new(1915, 1045);
+        WindowStartupFit target = ReaderUxChecks.SetFittedReaderWindow(window, preferred);
         window.Activate();
+        string Geometry() => $"preferred={preferred}, fitted={target.Client}, client={window.ClientSize}, frame={window.FrameSize}, "
+            + $"position={window.Position}, scale={window.RenderScaling}, workingArea={window.Screens.ScreenFromWindow(window)?.WorkingArea}.";
+        await Program.WaitUntilAsync(() => MatchesClient(window, target.Client), () => "Large reader fixture size: " + Geometry());
+        Size frame = window.FrameSize ?? window.ClientSize;
+        Require(window.Screens.ScreenFromWindow(window) is { } screen
+            && frame.Width * window.RenderScaling <= screen.WorkingArea.Width + 1
+            && frame.Height * window.RenderScaling <= screen.WorkingArea.Height + 1,
+            "Large reader fixture frame exceeds its working area: " + Geometry());
+        Console.WriteLine("SMOKE reader return F8 geometry: " + Geometry());
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Archive);
         ArchivePage page = window.ArchivePage;
         await Program.WaitUntilAsync(() => !page.IsBusy);
@@ -141,13 +184,27 @@ internal static class ReaderReturnChecks
         await page.FocusPostAsync("1000");
         await page.MediaLoadTask;
         await Flush(window);
+        await page.InlineReplyCountsTask;
+        await Flush(window);
         ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
-        ScrollViewer scroll = posts.GetVisualDescendants().OfType<ScrollViewer>().First();
-        scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + 42);
+        ScrollViewer scroll = (ScrollViewer)posts.Scroll!;
+        await Program.WaitUntilAsync(() => posts.IsEffectivelyVisible && scroll.Viewport.Height > 0
+            && scroll.Extent.Height > scroll.Viewport.Height && double.IsFinite(Top(posts, "1000")),
+            () => $"Opening post not ready: client={window.ClientSize}, scale={window.RenderScaling}, extent={scroll.Extent}, "
+                + $"viewport={scroll.Viewport}, offset={scroll.Offset}, anchor={page.CurrentReaderAnchor}.");
+        // Move the card's measured top to -42 DIP. Its initial inset depends on native layout.
+        const double partialTop = -42;
+        double initialTop = Top(posts, "1000");
+        double requestedOffset = scroll.Offset.Y + initialTop - partialTop;
+        scroll.Offset = new Vector(scroll.Offset.X, requestedOffset);
         await Flush(window);
         double expectedTop = Top(posts, "1000");
         string? expectedSelection = (posts.SelectedItem as ArchivePostRow)?.Id;
-        Require(expectedTop < -20, "Large reader focus fixture did not retain a nonzero partial origin anchor.");
+        Require(expectedTop < -20 && expectedSelection == "1000"
+            && page.CurrentReaderAnchor is { PostId: "1000", Top: < -20 },
+            $"Large reader focus fixture did not retain a nonzero partial origin anchor. Initial top={initialTop:F2}, "
+            + $"requested offset={requestedOffset:F2}, actual offset={scroll.Offset}, top={expectedTop:F2}, anchor={page.CurrentReaderAnchor}, "
+            + $"selected={expectedSelection}, client={window.ClientSize}, scale={window.RenderScaling}, extent={scroll.Extent}, viewport={scroll.Viewport}.");
         TextBox origin = page.FindControl<TextBox>("ArchiveSearchText")!;
         Require(origin.IsEffectivelyVisible && origin.IsEffectivelyEnabled && origin.Focus(),
             $"Large reader origin could not receive focus: visible={origin.IsEffectivelyVisible}, enabled={origin.IsEffectivelyEnabled}, page={page.Bounds}, active={window.IsActive}.");
@@ -193,6 +250,11 @@ internal static class ReaderReturnChecks
     private static double Top(ListBox list, string id) => list.GetVisualDescendants().OfType<ListBoxItem>()
         .Where(item => item.DataContext is ArchivePostRow row && row.Id == id)
         .Select(item => item.TranslatePoint(default, list)?.Y ?? double.NaN).DefaultIfEmpty(double.NaN).Single();
+    private static bool MatchesClient(Window window, Size size)
+    {
+        window.UpdateLayout();
+        return PresentationChecks.MatchesRequestedSize(window, size.Width, size.Height);
+    }
     private static async Task Flush(Window window)
     {
         await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Loaded);

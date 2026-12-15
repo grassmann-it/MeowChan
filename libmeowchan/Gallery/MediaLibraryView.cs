@@ -35,7 +35,9 @@ internal enum MediaLibrarySort
     /// <summary>Tags the occurrence is found by (own media tags and its thread's tags); a group counts its maximum. Default: most first.</summary>
     TagCount,
     /// <summary>Own rating; a group counts its maximum. Default: best first. Unrated or unknown: last.</summary>
-    Rating
+    Rating,
+    /// <summary>File name with numeric digit runs. Default: ascending. No name: last.</summary>
+    NaturalName
 }
 
 /// <summary>
@@ -47,13 +49,17 @@ internal enum MediaLibrarySortDirection { Default, Reversed }
 /// <summary>Pure ordering and visibility rules of the media page. No IO.</summary>
 internal static class MediaLibraryView
 {
+    /// <summary>Applies the local ceiling to the sequence shared by all gallery navigation modes.</summary>
+    internal static IReadOnlyList<GalleryEntry> VisibleGalleryEntries(IReadOnlyList<GalleryEntry> entries, MediaContentBoundary? boundary) =>
+        boundary == null ? entries : entries.Where(entry => boundary.Allows(entry.Key.Thread)).ToArray();
+
     /// <summary>
     /// Whether the default direction of <paramref name="sort"/> runs from large to small or new to old (descending); the arrow of a
     /// direction toggle follows this. Name runs ascending. <see cref="MediaLibrarySort.Random"/> has no direction and answers false.
     /// </summary>
     internal static bool IsDescendingByDefault(MediaLibrarySort sort) => sort switch
     {
-        MediaLibrarySort.Name or MediaLibrarySort.Random => false,
+        MediaLibrarySort.Name or MediaLibrarySort.NaturalName or MediaLibrarySort.Random => false,
         MediaLibrarySort.ByThread or MediaLibrarySort.Newest or MediaLibrarySort.Captured or MediaLibrarySort.Size
             or MediaLibrarySort.References or MediaLibrarySort.TagCount or MediaLibrarySort.Rating => true,
         _ => throw new ArgumentOutOfRangeException(nameof(sort))
@@ -120,6 +126,11 @@ internal static class MediaLibraryView
             case MediaLibrarySort.Name:
                 known = byThread.Where(entry => !string.IsNullOrEmpty(entry.Name))
                     .OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Name, StringComparer.Ordinal).ToArray();
+                unknown = byThread.Where(entry => string.IsNullOrEmpty(entry.Name)).ToArray();
+                break;
+            case MediaLibrarySort.NaturalName:
+                known = byThread.Where(entry => !string.IsNullOrEmpty(entry.Name))
+                    .OrderBy(entry => entry.Name, MediaNaturalNameComparer.Instance).ToArray();
                 unknown = byThread.Where(entry => string.IsNullOrEmpty(entry.Name)).ToArray();
                 break;
             case MediaLibrarySort.Size:
@@ -263,20 +274,28 @@ internal static class MediaLibraryGallery
             ArchivedThreadView? view = await reader!.ReadThreadAsync(thread, cancellationToken).ConfigureAwait(false);
             if (view == null) continue;
             List<MediaAssetSnapshot> manifests = new();
-            foreach (string directory in (await reader!.GetMediaDirectoriesAsync(thread, cancellationToken).ConfigureAwait(false)).Distinct(StringComparer.Ordinal))
+            foreach (string directory in view.MediaDirectories.Distinct(StringComparer.Ordinal))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 try { manifests.Add(await openManifest(directory, cancellationToken).ConfigureAwait(false)); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
             }
-            foreach (GalleryEntry entry in GallerySelection.Build(view, manifests, allSavedVersions: false, includeOtherMedia: true).Entries)
+            foreach (GalleryEntry entry in GallerySelection.BuildCancellable(view, manifests, allSavedVersions: false,
+                includeOtherMedia: true, cancellationToken, displaySavedVersions: true).Entries)
+            {
                 found.TryAdd((thread, entry.Manifest.Directory, entry.Asset.AssetId, entry.Post?.PostId, entry.Attachment?.Position), entry);
+                if (entry.AttachmentResolution?.SavedVersions is not { Count: > 1 } versions) continue;
+                foreach (ResolvedMediaAttachment version in versions)
+                    found.TryAdd((thread, version.Snapshot.Directory, version.Asset.AssetId, entry.Post?.PostId, entry.Attachment?.Position),
+                        entry.WithSavedVersion(version));
+            }
         }
         List<GalleryEntry> result = new();
         foreach (MediaLibraryEntry entry in entries)
         {
             if (entry.BooruPostId != null) { if (booru.TryGetValue(entry, out GalleryEntry? provider)) result.Add(provider); continue; }
-            if (entry.ImportItemId != null) { if (imported.TryGetValue(entry, out GalleryEntry? import)) result.Add(import); continue; }
-            if (entry.FolderItemId != null) { if (folders.TryGetValue(entry, out GalleryEntry? folder)) result.Add(folder); continue; }
+            if (entry.ImportItemId != null) { if (imported.TryGetValue(entry, out GalleryEntry? import)) result.Add(import with { SourceTitle = entry.ThreadTitle }); continue; }
+            if (entry.FolderItemId != null) { if (folders.TryGetValue(entry, out GalleryEntry? folder)) result.Add(folder with { SourceTitle = entry.ThreadTitle }); continue; }
             if (entry.Presence == MediaLibraryPresence.Present && entry.Directory != null && entry.AssetId != null
                 && found.TryGetValue((entry.Thread, entry.Directory, entry.AssetId, entry.PostId, entry.Position), out GalleryEntry? match))
                 result.Add(match);

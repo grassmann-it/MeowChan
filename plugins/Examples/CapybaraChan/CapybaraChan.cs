@@ -152,8 +152,10 @@ public sealed class CapybaraChanPlugin : ISourcePlugin
                 posts.Add(Post(thread, reply, id, isOpener: false));
             }
         }
+        bool archived = root.TryGetProperty("archived", out JsonElement archivedValue)
+            && archivedValue.ValueKind == JsonValueKind.True;
         return new ThreadSnapshot(new SourceThreadSnapshot(thread, ThreadUri(thread.BoardId, thread.ThreadId),
-            Text(root, "subject"), SourceThreadState.Active, posts.AsReadOnly(), validators));
+            Text(root, "subject"), archived ? SourceThreadState.Archived : SourceThreadState.Active, posts.AsReadOnly(), validators));
     }
 
     private static SourcePost Post(SourceThreadId thread, JsonElement entry, string postId, bool isOpener)

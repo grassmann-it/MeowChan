@@ -212,7 +212,7 @@ internal static class SettingsReaderDisplayChecks
             await page.WaitForReaderViewAsync();
             ListBox list = page.FindControl<ListBox>("ArchivePosts")!;
             TabControl tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
-            Button sentinel = page.FindControl<Button>("ArchiveOpenGallery")!;
+            Button sentinel = page.FindControl<Button>("ReaderThreadOpen")!;
             await SettingsSectionChecks.OpenAsync(editor, "settings.reading-media");
             SetNumber(editor, nameof(SettingsEditor.ReaderThumbnailWidth), 240);
             SetNumber(editor, nameof(SettingsEditor.ReaderThreadingDepth), 6);
@@ -226,7 +226,7 @@ internal static class SettingsReaderDisplayChecks
             {
                 var before = VisibleAnchor(list);
                 string? selection = (list.SelectedItem as ArchivePostRow)?.Id;
-                sentinel.Focus();
+                Require(sentinel.Focus() && sentinel.IsFocused, "The reader Thread button did not take focus before date-only apply.");
                 int renders = 0;
                 void Changed(object? sender, AvaloniaPropertyChangedEventArgs e)
                 {
@@ -259,9 +259,9 @@ internal static class SettingsReaderDisplayChecks
                         "Quote preview did not retain a full-date tooltip.");
                     page.CloseQuotePreview();
                     await page.SetRepliesExpandedAsync(row, true);
-                    Require(row.Replies.Count > 0 && row.Replies[0].ReplyCardHeader.EndsWith(
+                    Require(row.Replies.Count > 0 && row.Replies[0].ReplyHeader?.EndsWith(
                         ReaderDateText.Posted(page.CurrentThread.Posts.Single(post => post.PostId == row.Replies[0].Quote.Origin.PostId).PostedAt,
-                            selectedStyle, FixtureDate), StringComparison.Ordinal), "Reply excerpt ignored the date style / associated OP.");
+                            selectedStyle, FixtureDate), StringComparison.Ordinal) == true, "Reply excerpt ignored the date style / associated OP.");
                     await page.SetRepliesExpandedAsync(row, false);
                     await SmokeDispatcher.SettleAsync();
                 }
@@ -273,7 +273,7 @@ internal static class SettingsReaderDisplayChecks
             await page.FocusPostAsync("970132");
             await SmokeDispatcher.SettleAsync();
             var originalAnchor = VisibleAnchor(list);
-            sentinel.Focus();
+            Require(sentinel.Focus() && sentinel.IsFocused, "The reader Thread button did not take focus before the combined apply.");
             int combinedRenders = 0;
             void CombinedChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
             {
@@ -335,7 +335,7 @@ internal static class SettingsReaderDisplayChecks
             foreach (int tab in new[] { 1, 2 })
             {
                 tabs.SelectedIndex = tab;
-                sentinel.Focus();
+                Require(sentinel.Focus() && sentinel.IsFocused, "The reader Thread button did not take focus before applying from another tab.");
                 Select(editor.ReaderDateStyleChoices, tab == 1 ? "Long" : "SinceOp", item => editor.SelectedReaderDateStyle = item);
                 await SaveAsync(editor);
                 await page.WaitForReaderViewAsync();
@@ -409,7 +409,8 @@ internal static class SettingsReaderDisplayChecks
             Grid viewport = viewer.GetGalleryVisualDescendants().OfType<Grid>().Single(control => control.Name == "GalleryViewport");
             await Program.WaitUntilAsync(() =>
             {
-                double expected = GalleryGeometry.Fit(24, 24, viewport.Bounds.Width, viewport.Bounds.Height, window.RenderScaling,
+                Size pictureArea = GalleryViewer.InsetPictureSize(viewport.Bounds.Size, WorkspaceMetrics.Space16);
+                double expected = GalleryGeometry.Fit(24, 24, pictureArea.Width, pictureArea.Height, window.RenderScaling,
                     ReaderSettingsPreferences.Gallery(config).MaxUpscale(window.RenderScaling));
                 return expected > 0 && Math.Abs(viewer.CaptureState().PhysicalZoom - expected) < 0.01;
             });
@@ -517,7 +518,7 @@ internal static class SettingsReaderDisplayChecks
         }
         finally
         {
-            if (dialog.IsVisible) dialog.Close();
+            if (dialog.IsVisible) dialog.CloseWithoutAsking();
             await shown.WaitAsync(TimeSpan.FromSeconds(15));
         }
     }

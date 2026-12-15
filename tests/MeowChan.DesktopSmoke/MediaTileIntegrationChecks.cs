@@ -26,6 +26,7 @@ internal static class MediaTileIntegrationChecks
         string profile = Path.Combine(Path.GetTempPath(), "meowchan-tile-integration-" + Guid.NewGuid().ToString("N"));
         ResourceId id = new("offline", "media", "tiles");
         Directory.CreateDirectory(profile);
+        new Config().SaveConfig(profile);
         ArchivePage? page = null;
         Window? fixture = null;
         bool holdMediaScan = false;

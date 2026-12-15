@@ -1,6 +1,8 @@
 using Avalonia;
 using System.Text;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
@@ -11,6 +13,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 using MeowChan.Interfaces;
@@ -25,6 +28,8 @@ internal static class ReaderThreadFindChecks
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
     private const string Needle = "w17needle";
     private const string Body = "before w17needle between w17needle after";
+    private const string SpoilerNeedle = "w17spoiler";
+    private const string BeyondDisplay = "w17beyond-display";
     private const string Emoji = "\U0001F63A";
     private static readonly string MixedBoundary = new string('a', 510) + Emoji;
     private static readonly string EmojiBoundary = string.Concat(Enumerable.Repeat(Emoji, 256));
@@ -47,7 +52,9 @@ internal static class ReaderThreadFindChecks
             {
                 CapturedPost[] posts = Enumerable.Range(0, 651).Select(i => new CapturedPost(
                     (int.Parse(id.Thread!) + i).ToString(), i, PostFieldPresence.All,
-                    Html: i switch { 647 => LongNeedle + " " + LongNeedle, 648 => MixedBoundary, 649 => EmojiBoundary,
+                    Html: i switch { 644 => new string('x', ReaderBodyFormatting.DisplayTextLimit) + " " + BeyondDisplay,
+                        645 or 646 => "<s>" + SpoilerNeedle + "</s>",
+                        647 => LongNeedle + " " + LongNeedle, 648 => MixedBoundary, 649 => EmojiBoundary,
                         650 => Body, _ => "offline plain post " + i })).ToArray();
                 await catalog.CaptureAsync(new CapturedThreadSnapshot(id,
                     "https://boards.4chan.org/g/thread/" + id.Thread, "Offline find fixture",
@@ -98,7 +105,7 @@ internal static class ReaderThreadFindChecks
             TextBox query = C<TextBox>("ReaderFindQuery");
             Require(query.IsFocused && C<StackPanel>("ReaderFindBar").IsVisible, "Open did not focus own bar.");
             Task previous = page.ThreadFindTask;
-            query.Text = Needle; // actual TextChanged subscription, not private method invocation
+            query.Text = Needle; // actual editor property change, not private method invocation
             await UntilAsync(() => !ReferenceEquals(previous, page.ThreadFindTask));
             await page.ThreadFindTask.WaitAsync(Deadline);
             Require(query.IsFocused && Rows().SequenceEqual(initial), "Search finish stole focus or navigated.");
@@ -118,6 +125,16 @@ internal static class ReaderThreadFindChecks
             Click("ReaderFindPrevious");
             CheckHit(2, 26); // wrap, two occurrences in one post remain distinct
             Require(query.IsFocused && query.Text == Needle, "Hit navigation moved focus or changed the query.");
+            var hitList = C<ListBox>("ReaderFindResults");
+            var listToggle = C<Avalonia.Controls.Primitives.ToggleButton>("ReaderFindListToggle");
+            await SetHitListAsync(open: true, expectedHits: 2);
+            hitList.SelectedIndex = 0;
+            hitList.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            CheckHit(1, 8);
+            hitList.SelectedIndex = 1; // a click on a row jumps straight to its hit
+            CheckHit(2, 26);
+            await SetHitListAsync(open: false);
+            query.Focus();
             // Toggle audit, Reader Find: Escape collapses even with text. Only Clear discards the draft.
             Dispatch(Key.Escape);
             Require(query.Text == Needle && !C<StackPanel>("ReaderFindBar").IsVisible && posts.IsKeyboardFocusWithin,
@@ -146,6 +163,35 @@ internal static class ReaderThreadFindChecks
             Require(!C<Button>("ReaderFindPrevious").IsEnabled && !C<Button>("ReaderFindNext").IsEnabled
                 && !C<TextBlock>("ReaderFindStatus").IsEffectivelyVisible
                 && C<TextBlock>("ReaderFindExcerpt").Inlines!.Count == 0, "No-hit query retained hits.");
+            query.Text = SpoilerNeedle;
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 0);
+            ArchivePostRow spoiler = ((ReaderPostRows)posts.ItemsSource!)[646];
+            spoiler.SpoilersRevealed = true;
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 1);
+            Click("ReaderFindNext");
+            Require(posts.SelectedItem is ArchivePostRow { Id: "1646" }, "Find did not jump to the revealed spoiler.");
+            spoiler.SpoilersRevealed = false;
+            Require(C<TextBlock>("ReaderFindExcerpt").Inlines!.Count == 0,
+                "Concealing a spoiler left its search excerpt visible.");
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 0);
+            query.Text = BeyondDisplay;
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 1);
+            await SetHitListAsync(open: true, expectedHits: 1);
+            string limitation = Texts.T("readerFind.beyondDisplay");
+            await UntilAsync(() => hitList.GetVisualDescendants().OfType<Grid>()
+                .Any(row => AutomationProperties.GetName(row)?.Contains(limitation, StringComparison.Ordinal) == true
+                    && row.Children.OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.MaxLines == 0
+                        && text.Inlines?.OfType<Run>().Any(run => run.Text?.Contains(limitation, StringComparison.Ordinal) == true) == true)));
+            hitList.SelectedIndex = -1;
+            hitList.SelectedIndex = 0; // a click on the row jumps straight to the hit
+            Require(posts.SelectedItem is ArchivePostRow { Id: "1644" },
+                "The display-limited hit did not fall back to its exact post.");
+            await SetHitListAsync(open: false);
+            Console.WriteLine($"SMOKE reader-find hit list [{language}]: one activation opened two exact hits and one display-limited hit, moved focus to the list and cleared rows on close.");
             previous = page.ThreadFindTask;
             query.Text = Needle;
             await UntilAsync(() => !ReferenceEquals(previous, page.ThreadFindTask));
@@ -171,6 +217,43 @@ internal static class ReaderThreadFindChecks
             Closed();
             Console.WriteLine($"SMOKE reader-find lifetime [{language}]: close/switch/EndLifetime before UI continuation; no stale result publication checked. Managed dispatch only.");
 
+            async Task SetHitListAsync(bool open, int expectedHits = 0)
+            {
+                Require(listToggle.IsEffectivelyVisible && listToggle.IsEffectivelyEnabled && (listToggle.IsChecked == true) != open,
+                    $"Find list activation must start in the opposite state: open={open}, checked={listToggle.IsChecked}, "
+                    + $"visible={listToggle.IsEffectivelyVisible}, enabled={listToggle.IsEffectivelyEnabled}.");
+                using MediaNativeInput? input = OperatingSystem.IsLinux()
+                    && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1" ? new(window) : null;
+                if (input != null) await UntilAsync(() => window.IsActive);
+                Require(listToggle.Focus(NavigationMethod.Tab) && listToggle.IsFocused,
+                    "The Find list toggle could not take keyboard focus.");
+
+                int clicks = 0;
+                void CountClick(object? sender, RoutedEventArgs e) => clicks++;
+                listToggle.Click += CountClick;
+                try
+                {
+                    if (input != null) await input.KeyAsync(MediaNativeInput.Space);
+                    else
+                    {
+                        IToggleProvider toggle = ControlAutomationPeer.CreatePeerForElement(listToggle)?.GetProvider<IToggleProvider>()
+                            ?? throw new InvalidOperationException("The Find list button exposes no accessible Toggle action.");
+                        toggle.Toggle();
+                    }
+                    await SmokeDispatcher.SettleAsync();
+                }
+                finally { listToggle.Click -= CountClick; }
+
+                Require(clicks == 1 && listToggle.IsChecked == open && hitList.IsEffectivelyVisible == open
+                    && hitList.ItemCount == expectedHits
+                    && (open ? hitList.IsKeyboardFocusWithin : listToggle.IsFocused),
+                    $"Find list activation via {(input == null ? "accessible Toggle" : "XTest Space")}: expected open={open}, rows={expectedHits}, one Click. "
+                    + $"Actual clicks={clicks}; checked={listToggle.IsChecked}; listVisible={hitList.IsEffectivelyVisible}; rows={hitList.ItemCount}; "
+                    + $"listFocusable={hitList.Focusable}; "
+                    + $"listHasFocus={hitList.IsKeyboardFocusWithin}; toggleHasFocus={listToggle.IsFocused}; "
+                    + $"focusedControl={(window.FocusManager?.GetFocusedElement() as Control)?.Name}.");
+            }
+
             async Task CappedLayoutAsync()
             {
                 window.Width = 760;
@@ -194,7 +277,7 @@ internal static class ReaderThreadFindChecks
                 {
                     await obsoleteStarted.Task.WaitAsync(Deadline);
                     query.Text = LongNeedle;
-                    await UntilAsync(() => position.Text == Texts.T("reader.sidebar.position", 0, 1)
+                    await UntilAsync(() => position.Text == $"{0} / {1}"
                         && status.Text == Texts.T("readerFind.truncated"));
                     Require(!obsolete.IsCompleted, "The obsolete search must still be blocked when the capped result is accepted.");
                     Dispatch(Key.Enter);
@@ -220,8 +303,8 @@ internal static class ReaderThreadFindChecks
                     "The position is not between the arranged search arrows at 760 DIP.");
                 Require(AutomationProperties.GetName(back) == Texts.T("readerFind.previous")
                     && AutomationProperties.GetName(next) == Texts.T("readerFind.next")
-                    && Equals(ToolTip.GetTip(back), Texts.T("readerFind.previous"))
-                    && Equals(ToolTip.GetTip(next), Texts.T("readerFind.next")),
+                    && ToolTip.GetTip(back) is string backTip && backTip.StartsWith(Texts.T("readerFind.previous"), StringComparison.Ordinal)
+                    && ToolTip.GetTip(next) is string nextTip && nextTip.StartsWith(Texts.T("readerFind.next"), StringComparison.Ordinal),
                     "The arrow buttons lost their localized tooltips or accessible names.");
                 Require(status.Text == Texts.T("readerFind.truncated")
                     && statusBounds.Y >= nextBounds.Bottom - 1 && excerptBounds.Y >= statusBounds.Bottom - 1
@@ -361,7 +444,7 @@ internal static class ReaderThreadFindChecks
                     Run[] runs = C<TextBlock>("ReaderFindExcerpt").Inlines!.OfType<Run>().ToArray();
                     Require(posts.SelectedItem is ArchivePostRow row && row.Id == postId
                         && runs.Length == 4 && runs[0].Text == Texts.T("readerFind.location", postId,
-                            Texts.T("readerFind.body"), 1, 512) + "\n"
+                            Texts.T("readerFind.badgeBody"), 1, 1) + "\n"
                         && runs[1].Text == "" && runs[2].Text == expected
                         && runs[2].FontWeight == FontWeight.SemiBold && runs[3].Text == "",
                         "Boundary query was not searched/displayed as the exact complete saved-text hit.");
@@ -383,21 +466,26 @@ internal static class ReaderThreadFindChecks
                 query.RaiseEvent(e); // source belongs to this page's own bar only
                 Require(e.Handled, "Own-bar routed key was not handled: " + key);
             }
-            void Status(int selected, int total) => Require(C<TextBlock>("ReaderFindPosition").IsEffectivelyVisible
-                && C<TextBlock>("ReaderFindPosition").Text == Texts.T("reader.sidebar.position", selected, total),
-                "Actual localized position differs.");
+            void Status(int selected, int total)
+            {
+                TextBlock position = C<TextBlock>("ReaderFindPosition");
+                string expected = total == 0 ? Texts.T("readerFind.noHits")
+                    : selected.ToString(Texts.Culture) + " / " + total.ToString(Texts.Culture);
+                Require(position.IsEffectivelyVisible && position.Text == expected,
+                    $"Reader find position '{position.Text}' differs from '{expected}'.");
+            }
             void CheckHit(int selected, int position)
             {
                 Status(selected, 2);
                 Run[] runs = C<TextBlock>("ReaderFindExcerpt").Inlines!.OfType<Run>().ToArray();
                 Require(runs.Length == 4 && runs[0].Text == Texts.T("readerFind.location", "1650",
-                    Texts.T("readerFind.body"), position, Needle.Length) + "\n"
+                    Texts.T("readerFind.badgeBody"), selected, 2) + "\n"
                     && runs[2].Text == Needle && runs[2].FontWeight == FontWeight.SemiBold
                     && string.Concat(runs.Skip(1).Select(run => run.Text)) == Body,
                     "Exact inert excerpt/location does not identify the selected occurrence.");
             }
             void Closed() => Require(!C<StackPanel>("ReaderFindBar").IsVisible
-                && C<TextBlock>("ReaderFindStatus").Text == Texts.T("readerFind.ready")
+                && string.IsNullOrEmpty(C<TextBlock>("ReaderFindStatus").Text)
                 && C<TextBlock>("ReaderFindExcerpt").Inlines!.Count == 0
                 && !C<Button>("ReaderFindNext").IsEnabled && !C<Button>("ReaderFindPrevious").IsEnabled,
                 "Ended find published stale count/excerpt/actions.");
@@ -452,7 +540,7 @@ internal static class ReaderThreadFindChecks
             ListBox threads = C<ListBox>("ArchiveThreads");
             // Normal list presentation and selection establish the single selected
             // archive identity required by the actual Read posts entry button.
-            SmokeActionClick.Execute(C<Button>("ArchiveLayoutList"));
+            SmokeActionClick.SetArchiveView(page, "List");
             await UntilAsync(() => threads.ItemsSource is IEnumerable<ArchiveThreadRow> rows
                 && rows.Any(row => row.Summary.Id == id));
             threads.SelectedItem = threads.ItemsSource!.Cast<ArchiveThreadRow>().Single(row => row.Summary.Id == id);
@@ -461,6 +549,7 @@ internal static class ReaderThreadFindChecks
             Click("ArchiveReadPosts");
             await UntilAsync(() => reader.IsVisible && !page.IsBusy && page.CurrentThread?.Summary.Id == id);
             await page.MediaLoadTask.WaitAsync(Deadline);
+            await CheckMacFindLeavesReplyDraftAsync();
             await OpenFindAsync();
             int unexpectedClicks = 0;
             Button[] buttons = [C<Button>("ReaderFindPrevious"), C<Button>("ReaderFindNext")];
@@ -491,8 +580,11 @@ internal static class ReaderThreadFindChecks
                 }
                 Require(unexpectedClicks == 0 && routedAtShell == 19,
                     "Find Enter gestures clicked a button or did not traverse the real Window tunnel.");
-                // Toggle audit: the unfocusable opener and effective find shortcut both return to the working post.
-                Require(!toggle.Focusable, "The Find opener takes keyboard focus.");
+                // Find is a keyboard action both inline and under More. The shortcut still returns to the working post.
+                Require(toggle.Focusable && toggle.IsTabStop, "The Find opener is missing from keyboard navigation.");
+                if (toggle.IsEffectivelyVisible)
+                    Require(toggle.Focus(NavigationMethod.Tab) && ReferenceEquals(shell.FocusManager?.GetFocusedElement(), toggle),
+                        "The visible Find opener could not receive keyboard focus.");
                 KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
                 await SendAsync(C<TextBox>("ReaderFindQuery"), Key.F, primary);
                 Require(!C<StackPanel>("ReaderFindBar").IsVisible && C<Avalonia.Controls.Primitives.ToggleButton>("ReaderFindOpen").IsChecked != true
@@ -567,6 +659,37 @@ internal static class ReaderThreadFindChecks
                 Require(button.IsEffectivelyEnabled, "Disabled shell fixture action " + name);
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
+            async Task CheckMacFindLeavesReplyDraftAsync()
+            {
+                ListBox posts = C<ListBox>("ArchivePosts");
+                await UntilAsync(() => posts.IsKeyboardFocusWithin);
+                ArchivePostRow post = posts.ItemsSource!.Cast<ArchivePostRow>().First();
+                MenuItem openDraft = page.BuildPostMenu(post, posts).Items.OfType<MenuItem>()
+                    .Single(item => (string?)item.Tag == "post.open-reply-draft");
+                Require(openDraft.Command?.CanExecute(null) == true, "The reply draft command is not available.");
+                openDraft.Command!.Execute(null);
+                TextBox draft = C<TextBox>("ReaderReplyDraftText");
+                await UntilAsync(() => draft.IsEffectivelyVisible && draft.IsKeyboardFocusWithin);
+                const string reply = "Unsent reply draft";
+                draft.Text = reply;
+                draft.CaretIndex = 4;
+                StackPanel findBar = C<StackPanel>("ReaderFindBar");
+                Require(!findBar.IsVisible && ReferenceEquals(shell.FocusManager?.GetFocusedElement(), draft),
+                    "The Mac Find fixture did not start in the reply editor with Find closed.");
+
+                MacMenuNode find = MacMenuModel.Build().Single(menu => menu.Id == "edit").Items
+                    .Single(node => node.TitleKey == "macmenu.find").Items!.Single(node => node.TitleKey == "macmenu.find.entry");
+                shell.RunMacMenuNode(find);
+                Require(!findBar.IsVisible && draft.IsEffectivelyVisible
+                    && ReferenceEquals(shell.FocusManager?.GetFocusedElement(), draft)
+                    && draft.Text == reply && draft.CaretIndex == 4,
+                    "The Mac Find entry took focus from the reader's reply draft or changed it.");
+                Click("ReaderReplyDraftHide");
+                _ = FocusedPost();
+                shell.RunMacMenuNode(find);
+                Require(findBar.IsVisible && C<TextBox>("ReaderFindQuery").IsKeyboardFocusWithin,
+                    "The Mac Find entry did not open thread find after focus returned to the posts.");
+            }
             async Task OpenFindAsync()
             {
                 // F17: the button toggles, so it is only clicked while the bar is closed.
@@ -581,7 +704,7 @@ internal static class ReaderThreadFindChecks
                     await page.ThreadFindTask.WaitAsync(Deadline);
                 }
                 Require(C<StackPanel>("ReaderFindBar").IsVisible
-                    && C<TextBlock>("ReaderFindPosition").Text == Texts.T("reader.sidebar.position", 0, 3),
+                    && C<TextBlock>("ReaderFindPosition").Text == $"{0} / {3}",
                     "Shell fixture did not open a fresh three-hit search.");
             }
             void CountClick(object? sender, RoutedEventArgs e) => unexpectedClicks++;
@@ -609,9 +732,9 @@ internal static class ReaderThreadFindChecks
             {
                 Run[] runs = C<TextBlock>("ReaderFindExcerpt").Inlines!.OfType<Run>().ToArray();
                 Require(reader.IsVisible && C<StackPanel>("ReaderFindBar").IsVisible
-                    && C<TextBlock>("ReaderFindPosition").Text == Texts.T("reader.sidebar.position", selected, 3)
+                    && C<TextBlock>("ReaderFindPosition").Text == $"{selected} / {3}"
                     && runs.Length == 4 && runs[0].Text == Texts.T("readerFind.location", "3650",
-                        Texts.T("readerFind.body"), 1 + (selected - 1) * 12, Needle.Length) + "\n"
+                        Texts.T("readerFind.badgeBody"), selected, 3) + "\n"
                     && runs[2].Text == Needle && runs[2].FontWeight == FontWeight.SemiBold
                     && string.Concat(runs.Skip(1).Select(run => run.Text)) == triple
                     && C<ListBox>("ArchivePosts").SelectedItem is ArchivePostRow { Id: "3650" }

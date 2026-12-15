@@ -13,10 +13,11 @@ public sealed class FirstRunSettingsReopenBoundaryTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
 
     [Theory]
-    [InlineData(48, 12, 12, 36)]
-    [InlineData(7, 64, 7, 0)]
+    [InlineData(48, 12, 12, 36, 2_621_440L)]
+    [InlineData(7, 64, 7, 0, 2_621_440L)]
+    [InlineData(7, 64, 7, 0, 0L)]
     public async Task SavedFirstRunReloadsDurableValuesAndRestartsWithEffectiveCap(
-        int requested, int cap, int effective, int queuedByCap)
+        int requested, int cap, int effective, int queuedByCap, long bandwidth)
     {
         using TempDirectory directory = new();
         string chosen = Path.Combine(directory.Path, "actual media ä", "nested destination");
@@ -38,7 +39,7 @@ public sealed class FirstRunSettingsReopenBoundaryTests
             await host.StartAsync().WaitAsync(Timeout);
             Assert.Equal(DesktopSessionState.Ready, host.State);
             FirstRunSetupCommitResult commit = await host.CompleteFirstRunSetupAsync(
-                new(chosen, 2_621_440, requested)).WaitAsync(Timeout);
+                new(chosen, bandwidth, requested)).WaitAsync(Timeout);
             Assert.True(commit.Persisted);
             Assert.Null(commit.ActivationWarning);
         }
@@ -52,7 +53,7 @@ public sealed class FirstRunSettingsReopenBoundaryTests
         Assert.Equal(chosen, saved.DownloadPath);
         Assert.Equal(requested, saved.MaxParallelDownloads);
         Assert.Equal(cap, saved.ParallelDownloadsSafetyLimit);
-        Assert.Equal(2_621_440, saved.BandwidthLimiter);
+        Assert.Equal(bandwidth, saved.BandwidthLimiter);
 
         Assert.False(saved.AutomaticUpdateChecks);
         Assert.False(saved.SaveUrlsOnExit);
@@ -68,7 +69,7 @@ public sealed class FirstRunSettingsReopenBoundaryTests
         Assert.Equal(chosen, reopened.DownloadPath);
         Assert.Equal(requested, reopened.MaxParallelDownloads);
         Assert.Equal(cap, reopened.ParallelDownloadsSafetyLimit);
-        Assert.Equal(2_621_440, reopened.BandwidthLimiter);
+        Assert.Equal(bandwidth, reopened.BandwidthLimiter);
         Assert.Equal(committedBytes, File.ReadAllBytes(settingsFile));
 
         await using DesktopSessionHost restarted = OwnedUiDispatcher.CreateHost(() => new(profile, Array.Empty<IImageBoard>()));
@@ -76,7 +77,7 @@ public sealed class FirstRunSettingsReopenBoundaryTests
         await restarted.CaptureProjectionAsync().WaitAsync(Timeout);
         Assert.Equal(chosen, restarted.Config.DownloadPath);
         Assert.Equal(cap, restarted.Config.ParallelDownloadsSafetyLimit);
-        Assert.Equal(2_621_440, restarted.Config.BandwidthLimiter);
+        Assert.Equal(bandwidth, restarted.Config.BandwidthLimiter);
         Assert.False(restarted.Config.AutomaticUpdateChecks);
         Assert.False(restarted.Config.SaveUrlsOnExit);
         Assert.Equal(committedBytes, File.ReadAllBytes(settingsFile));

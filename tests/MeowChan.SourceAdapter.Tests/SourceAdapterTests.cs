@@ -48,7 +48,7 @@ public sealed class SourceAdapterTests
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken pendingToken = default;
-        TestWorker worker = new(async (request, operation, token) =>
+        await using TestWorker worker = new(async (request, operation, token) =>
         {
             pendingToken = token;
             entered.TrySetResult();
@@ -56,7 +56,7 @@ public sealed class SourceAdapterTests
             return Snapshot(request.Thread, "late");
         });
         using PluginSourceImageBoard source = new(worker.Description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker));
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, profile.Path + "/media", TimeSpan.FromHours(1), 3600,
             contentRuntime: content, workStore: new WorkStateStore(profile.Path, lease));
         await registry.StartAsync(lease);
@@ -80,11 +80,11 @@ public sealed class SourceAdapterTests
         using TemporaryProfile profile = new();
         DateTimeOffset retry = DateTimeOffset.UtcNow.AddMinutes(1);
         int calls = 0;
-        TestWorker worker = new((request, _, _) => { Interlocked.Increment(ref calls); return Task.FromResult<ThreadReadResult>(deferred
+        await using TestWorker worker = new((request, _, _) => { Interlocked.Increment(ref calls); return Task.FromResult<ThreadReadResult>(deferred
             ? new ThreadDeferred(request.Thread, retry, "cooldown", 429)
             : new ThreadFailure(request.Thread, new FailureDetail("bad_json", "Invalid source JSON"))); });
         using PluginSourceImageBoard source = new(worker.Description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker));
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, profile.Path, TimeSpan.FromHours(1), 3600);
         AdmissionResult admitted = await registry.AddAsync("https://boards.4chan.org/g/thread/123");
         IThread thread = Assert.IsAssignableFrom<IThread>(admitted.Thread);
@@ -144,10 +144,11 @@ public sealed class SourceAdapterTests
         work.CommitIntent(new WorkResource { Url = "https://boards.4chan.org/g/thread/90002", OutputRoot = profile.Path,
             Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
         System.Collections.Concurrent.ConcurrentDictionary<string, int> calls = new();
-        using HttpClient transport = new(new AdmissionTransport(() => { }));
+        using AdmissionTransport transportHandler = new(() => { });
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using MeowChan.PluginHost.Http.PluginHostHttp http = new(transport, new MeowChan.Http.RequestPolicyState(), new FourChanPlugin().Describe().Sources);
         await http.SendAsync(new("4chan", HostHttpMethod.Get, new Uri("https://a.4cdn.org/g/catalog.json")));
-        TestWorker worker = new(async (request, _, token) =>
+        await using TestWorker worker = new(async (request, _, token) =>
         {
             calls.AddOrUpdate(request.Thread.ThreadId, 1, (_, value) => value + 1);
             HostHttpResult result = await http.SendAsync(new("4chan", HostHttpMethod.Get, new Uri("https://a.4cdn.org/g/catalog.json")), token);
@@ -156,7 +157,7 @@ public sealed class SourceAdapterTests
                 : Snapshot(request.Thread, "resumed");
         });
         using PluginSourceImageBoard source = new(worker.Description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker));
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         queue.SetPaused(true);
         await using Registry registry = new(new[] { source }, queue, profile.Path, TimeSpan.FromSeconds(60), 3600, workStore: work);
         await registry.StartAsync(lease);
@@ -180,10 +181,11 @@ public sealed class SourceAdapterTests
         var description = new FourChanPlugin().Describe();
         List<TimeSpan> sent = new();
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
-        using HttpClient transport = new(new AdmissionTransport(() => { lock (sent) sent.Add(elapsed.Elapsed); }));
+        using AdmissionTransport transportHandler = new(() => { lock (sent) sent.Add(elapsed.Elapsed); });
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using MeowChan.PluginHost.Http.PluginHostHttp http = new(transport, new MeowChan.Http.RequestPolicyState(), description.Sources);
         int attempts = 0;
-        TestWorker worker = new(async (request, _, token) =>
+        await using TestWorker worker = new(async (request, _, token) =>
         {
             Interlocked.Increment(ref attempts);
             HostHttpResult result = await http.SendAsync(new("4chan", HostHttpMethod.Get,
@@ -196,7 +198,7 @@ public sealed class SourceAdapterTests
             };
         });
         using PluginSourceImageBoard source = new(worker.Description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker));
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, profile.Path, TimeSpan.FromSeconds(60), 3600);
         for (int index = 0; index < 25; index++)
             await registry.AddAsync($"https://boards.4chan.org/g/thread/{123 + index}");
@@ -226,10 +228,11 @@ public sealed class SourceAdapterTests
         description = description with { Sources = new[] { description.Sources[0] with {
             HttpHosts = new[] { new HttpHostDeclaration("metadata.example", HttpHostPurpose.Metadata) } } } };
         int sends = 0;
-        using HttpClient transport = new(new FailureTransport(() => Interlocked.Increment(ref sends), timeout));
+        using FailureTransport transportHandler = new(() => Interlocked.Increment(ref sends), timeout);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using MeowChan.PluginHost.Http.PluginHostHttp http = new(transport, new MeowChan.Http.RequestPolicyState(), description.Sources);
         int calls = 0;
-        TestWorker worker = new(async (request, _, token) =>
+        await using TestWorker worker = new(async (request, _, token) =>
         {
             Interlocked.Increment(ref calls);
             HostHttpResult result = await http.SendAsync(new("4chan", HostHttpMethod.Get, new Uri("https://metadata.example/thread.json")), token);
@@ -238,7 +241,7 @@ public sealed class SourceAdapterTests
                 : throw new InvalidOperationException("Expected retry cooldown deferral");
         }, description);
         using PluginSourceImageBoard source = new(description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker));
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, profile.Path, TimeSpan.FromMilliseconds(20), 3600);
         var admitted = await registry.AddAsync("https://boards.4chan.org/g/thread/123");
         await WaitUntilAsync(() => admitted.Thread!.LastCheckFailure != null);

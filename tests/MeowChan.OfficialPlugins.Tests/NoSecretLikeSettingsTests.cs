@@ -1,7 +1,11 @@
 using System.Text.RegularExpressions;
 using MeowChan.OfficialSources.Danbooru;
+using MeowChan.OfficialSources.E621;
 using MeowChan.OfficialSources.EightKun;
 using MeowChan.OfficialSources.FourChan;
+using MeowChan.OfficialSources.Gelbooru02;
+using MeowChan.OfficialSources.Moebooru;
+using MeowChan.OfficialSources.Philomena;
 using MeowChan.PluginSdk;
 
 namespace MeowChan.OfficialPlugins.Tests;
@@ -17,7 +21,8 @@ public sealed class NoSecretLikeSettingsTests
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     // One entry per project under plugins/Official; OfficialPluginListCoversEveryOfficialPluginProject guards drift.
-    private static IPlugin[] OfficialPlugins() => [new FourChanPlugin(), new EightKunPlugin(), new DanbooruPlugin()];
+    private static IPlugin[] OfficialPlugins() =>
+        [new FourChanPlugin(), new EightKunPlugin(), new DanbooruPlugin(), new E621Plugin(), new Gelbooru02Plugin(), new MoebooruPlugin(), new PhilomenaPlugin()];
 
     [Fact]
     public void OfficialPluginSettingsDeclareNoSecretLikeKeysOrLabels()

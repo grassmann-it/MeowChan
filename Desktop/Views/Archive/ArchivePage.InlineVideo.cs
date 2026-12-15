@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 
 namespace MeowChan;
@@ -23,9 +24,12 @@ public partial class ArchivePage
 {
     private readonly ReaderInlineVideoController _inlineVideo = new();
     private ReaderInlineVideoSlot? _sidebarVideo;
+    private string? _sidebarVideoUnavailablePoster;
     private DispatcherTimer? _sidebarVideoAutoplay;
     private string? _sidebarVideoAutoplayKey;
+    private bool _suppressSidebarTabAutoplay;
     private Window? _inlineVideoWindow;
+    private bool _inlineVideoStopping;
 
     /// <summary>The profile's timeline hover-preview cache (the gallery's own); the shell sets it. Videos started after it is set show the preview on their timeline.</summary>
     internal VideoScrubPreviewCache? ScrubPreviewCache { get => _inlineVideo.ScrubCache; set => _inlineVideo.ScrubCache = value; }
@@ -72,17 +76,39 @@ public partial class ArchivePage
         CloseQuotePreview(); // its own player and GIF go with it
         _sidebarVideoAutoplay?.Stop();
         _sidebarVideoAutoplayKey = null;
+        _sidebarPlayRequested = false;
         // The quote preview's player is disposed like the reader's own (shutdown and media deletion wait for its native cleanup too).
+        Task hover = _hoverEnlarge?.CloseAndJoinAsync() ?? Task.CompletedTask;
         Task preview = _quotePreviewMedia?.Videos.WhenReleasedAsync() ?? Task.CompletedTask;
-        return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), preview);
+        Task previewGif = _quotePreviewMedia?.WhenGifReleasedAsync() ?? Task.CompletedTask;
+        _sidebarVideo?.SuppressAutoplay();
+        Task sidebar = _sidebarVideo?.ReleaseAsync() ?? Task.CompletedTask;
+        return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), hover, preview, previewGif, sidebar);
     }
 
-    /// <summary>Every inline video pauses (gallery over the reader, window minimised); the players stay to continue later.</summary>
+    /// <summary>Application shutdown: seals the reader's inline video owners against late starts and joins all native cleanups.</summary>
+    internal Task ReleaseInlineVideosForShutdown()
+    {
+        _inlineVideoStopping = true;
+        Task reader = _inlineVideo.CloseForShutdownAsync();
+        CloseQuotePreview();
+        _sidebarVideoAutoplay?.Stop();
+        _sidebarVideoAutoplayKey = null;
+        Task hover = _hoverEnlarge?.CloseAndJoinAsync() ?? Task.CompletedTask;
+        Task preview = _quotePreviewMedia?.CloseForShutdownAsync() ?? Task.CompletedTask;
+        Task sidebar = _sidebarVideo?.CloseForShutdownAsync() ?? Task.CompletedTask;
+        return Task.WhenAll(reader, hover, preview, sidebar);
+    }
+
+    /// <summary>Every inline video pauses (gallery over the reader, window minimised); pending sidebar starts are cancelled.</summary>
     internal Task PauseInlineVideos()
     {
+        _hoverEnlarge?.Close();
         CloseQuotePreview(); // a preview never plays under the gallery or in a minimised window
         _sidebarVideoAutoplay?.Stop();
-        return _inlineVideo.PauseAllAsync();
+        return _sidebarVideo is { ActivationTask.IsCompleted: false } starting
+            ? Task.WhenAll(starting.ReleaseAsync(), _inlineVideo.PauseAllAsync())
+            : _inlineVideo.PauseAllAsync();
     }
 
     private void WatchInlineVideoWindow(Window? window)
@@ -112,12 +138,9 @@ public partial class ArchivePage
     /// The video the reader's video keys (mute, repeat, seek step, speed, next frame) act on for the selected post: the same medium Space and Enter act on (one resolver,
     /// <see cref="ReaderMediaActivation.Choose"/>), restricted to the videos that can play inline. Null when nothing can play inline, so the keys keep their old meaning.
     /// </summary>
-    private ReaderInlineVideoSlot? ReaderVideoTarget(ArchivePostRow post, Control? source = null)
+    private ReaderInlineVideoSlot? ReaderVideoTarget(PostMediaSnapshot snapshot, ReaderMediumChoice choice)
     {
         if (!_inlineVideo.Options.Enabled) return null;
-        PostMediaSnapshot? snapshot = SnapshotPostMedia(post, source, videosOnly: true);
-        if (snapshot == null || ReaderMediaActivation.Choose(snapshot.Media, snapshot.SidebarIndex, snapshot.SidebarLive, snapshot.SidebarPlaying, snapshot.FocusedIndex) is not { } choice)
-            return null;
         if (choice.Live == ReaderMediumPlace.Sidebar || choice.Live == ReaderMediumPlace.None && snapshot.SidebarIndex == choice.Index)
             return _sidebarVideo is { IsOffered: true } sidebar ? sidebar : null;
         return snapshot.Views[choice.Index]?.InlineVideoForKeys();
@@ -139,9 +162,14 @@ public partial class ArchivePage
         if (ReaderMediaActivation.IsMediaKey(e.Key, e.KeyModifiers, ShortcutService.Current.Matches(e, ActivateMediumCommandId), ClaimedByOtherReaderCommand(e))
             || action == ReaderVideoAction.PlayPause)
             return TryActivatePostMedium(e, post, source, largeReaderOnly);
-        if (action == ReaderVideoAction.None || ReaderVideoTarget(post, source) is not { } slot) return false;
+        if (action == ReaderVideoAction.None || !_inlineVideo.Options.Enabled) return false;
+        PostMediaSnapshot? snapshot = SnapshotPostMedia(post, source, videosOnly: true);
+        if (snapshot?.Choose() is not { } choice) return false;
+        bool sidebar = choice.Live == ReaderMediumPlace.Sidebar || choice.Live == ReaderMediumPlace.None && snapshot.SidebarIndex == choice.Index;
+        if (sidebar ? _sidebarVideo is not { IsOffered: true } : snapshot.Views[choice.Index] == null) return false;
         e.Handled = true;
-        _ = slot.ExecuteAsync(action);
+        if (_readerMediaActivationCancellation == null)
+            ReaderMediaActivationTask = StartReaderPostMediaAction(source, post, gallery: false, largeReaderOnly, action);
         return true;
     }
 
@@ -162,7 +190,20 @@ public partial class ArchivePage
     private void CreateSidebarVideo(ReaderMediaSidebar sidebar)
     {
         // In the sidebar the slot's activator covers the poster while idle: Space plays, while Enter opens the medium in the gallery.
-        ReaderInlineVideoSlot slot = _sidebarVideo = new ReaderInlineVideoSlot(sidebar.FrameArea, activatorWhenIdle: true) { PointerPlayFocus = FocusPostsAfterPointerPlay };
+        // r93: the same stage video as Downloads (contained frame, software video, transport over the picture, play button on the stage).
+        ReaderInlineVideoSlot slot = _sidebarVideo = new ReaderInlineVideoSlot(sidebar.FrameArea, activatorWhenIdle: true)
+        {
+            ContainVideoFrame = true, ForceSoftwareVideo = true, StageTransportOverlay = true,
+            PointerPlayFocus = FocusPostsAfterPointerPlay,
+            HostHidden = () =>
+            {
+                _sidebarVideoAutoplay?.Stop();
+                _sidebarVideoAutoplayKey = null;
+                _sidebarPlayRequested = false;
+            }
+        };
+        slot.Activator.Focusable = true;
+        slot.Activator.IsTabStop = true;
         sidebar.VideoRow.Children.Add(slot.Below);
     }
 
@@ -203,7 +244,7 @@ public partial class ArchivePage
     // Bubble, after the strip and the video had their keys: whatever of the reader's navigation is left reaches the reader from any focus in the sidebar.
     private void OnSidebarNavigationKey(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || !ReaderVideoKeys.IsNavigationKey(e.Key)) return;
+        if (e.Handled || IsInlineMediaTagSource(e.Source) || !ReaderVideoKeys.IsNavigationKey(e.Key)) return;
         TryNavigateFromViewer(e);
     }
 
@@ -221,42 +262,62 @@ public partial class ArchivePage
     /// <summary>The sidebar shows this attachment (or none): a video offers inline playback; any other medium gives a player back.</summary>
     private void OfferSidebarVideo(ArchivePostRow? post, ArchiveAttachmentRow? row)
     {
-        bool offered = _mediaSidebarShown && post != null && ReaderInlineVideoRules.CanOffer(_inlineVideo.Options, row);
+        bool offered = _mediaSidebarShown && post != null && row?.IsPreviewOnly != true
+            && ReaderInlineVideoRules.CanOffer(_inlineVideo.Options, row);
         string? key = offered ? SidebarMediumKey(post!, row!) : null;
-        OfferSidebarVideo(key, row?.ResolveEntry, row?.Attachment.OriginalFileName ?? row?.Attachment.MediaId ?? string.Empty, row?.OpenPreview);
+        OfferSidebarVideo(key, row?.ResolveEntry is null ? null : ResolveShownVideoAsync,
+            row?.Attachment.OriginalFileName ?? row?.Attachment.MediaId ?? string.Empty, row?.OpenPreview);
+
+        async Task<GalleryEntry?> ResolveShownVideoAsync(CancellationToken token)
+        {
+            if (row?.ResolveEntry is not { } read) return null;
+            GalleryEntry? shown = row.DisplayEntry;
+            GalleryEntry? entry = await read(token);
+            if (_mediaSidebar is { } sidebar && LocalPreviewPolicy.Get(sidebar) != null
+                && (!sidebar.IsLocalPictureExposed || shown is null
+                    || LocalPreviewIdentity.FromEntry(shown) != LocalPreviewIdentity.FromEntry(entry))) return null;
+            return entry;
+        }
     }
 
     private void OfferSidebarVideo(string? key, Func<CancellationToken, Task<GalleryEntry?>>? resolve, string name, Action? open)
     {
-        if (_sidebarVideo is not { } slot) return;
+        if (_inlineVideoStopping || _sidebarVideo is not { } slot) return;
         bool offered = key != null;
-        slot.Offer(offered ? _inlineVideo : null, key, resolve, name, open);
-        // MD-03: the hand over the picture only where a single click acts (OnMediaSidebarPictureActivated); a double click opens the gallery anyway.
-        if (_mediaSidebar is { } sidebar) sidebar.SingleClickActs = slot.IsOffered;
+        string? posterKey = _mediaSidebar?.DescribedMediumKey;
+        // The sidebar presents the offer at selection time and checks it again
+        // when the saved entry resolves. An unchanged absence is already published.
+        bool unchangedAbsence = !offered && posterKey != null && posterKey == _sidebarVideoUnavailablePoster;
+        _sidebarVideoUnavailablePoster = offered ? null : posterKey;
+        if (!unchangedAbsence) slot.Offer(offered ? _inlineVideo : null, key, resolve, name, open, posterKey: posterKey);
+        if (_suppressSidebarTabAutoplay)
+        {
+            _suppressSidebarTabAutoplay = false;
+            slot.SuppressAutoplay();
+        }
         if (!offered) { _sidebarVideoAutoplay?.Stop(); _sidebarVideoAutoplayKey = null; }
         // A click on a video tile of the post asked for it to play here (the sidebar presents it now).
         if (_sidebarPlayRequested) { _sidebarPlayRequested = false; if (offered) _ = slot.PlayAsync(); }
     }
 
-    /// <summary>A single click keeps the reader open; an offered inline video plays or pauses. Double-click or Open requests the gallery.</summary>
-    private void OnMediaSidebarPictureActivated()
-    {
-        if (_sidebarVideo is { IsOffered: true } slot) _ = slot.ToggleAsync();
-    }
+    /// <summary>r93: a click on the stage is one step larger (the gallery), as on every stage; Space and the play button play here.</summary>
+    private void OnMediaSidebarPictureActivated() => OpenMediaSidebarMedia();
 
     // The sidebar's own autoplay (default on; sound as its start-muted switch says) of the shown video, once the selection rested (holding ↑/↓ starts nothing).
     private void ScheduleSidebarVideoAutoplay()
     {
         _sidebarVideoAutoplay?.Stop();
-        if (_sidebarVideo is not { IsOffered: true, IsLive: false }
+        if (_inlineVideoStopping || _inlineVideoWindow?.WindowState == WindowState.Minimized
+            || _sidebarVideo is not { CanAutoplay: true, IsLive: false }
             || !ReaderInlineVideoRules.ShouldAutoplayViewer(_inlineVideo.Options, _mediaSidebarShown && !_obscuredByGallery)) return;
         _sidebarVideoAutoplayKey = SidebarVideoAutoplayTarget();
         DispatcherTimer timer = _sidebarVideoAutoplay ??= CreateSidebarTimer(() =>
         {
             string? key = SidebarVideoAutoplayTarget();
-            if (!_ended && _mediaSidebarShown && !_obscuredByGallery && key != null && key == _sidebarVideoAutoplayKey
-                && _sidebarVideo is { IsOffered: true, IsLive: false } video)
-                _ = video.PlayAsync(); // the sidebar's own autoplay is not muted by force: its "start muted" decides
+            if (!_ended && !_inlineVideoStopping && _inlineVideoWindow?.WindowState != WindowState.Minimized
+                && _mediaSidebarShown && !_obscuredByGallery && key != null && key == _sidebarVideoAutoplayKey
+                && _sidebarVideo is { CanAutoplay: true, IsLive: false } video)
+                _ = video.AutoplayAsync(); // the sidebar's own autoplay is not muted by force: its "start muted" decides
         });
         timer.Interval = TimeSpan.FromMilliseconds(ReaderInlineVideoRules.AutoplayDelayMs);
         timer.Start();

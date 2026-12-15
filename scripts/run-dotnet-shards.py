@@ -11,12 +11,16 @@ itself.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
+import re
 import signal
+import stat
 import subprocess
 import sys
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -24,13 +28,19 @@ from pathlib import Path
 from typing import Callable, Iterable, Mapping, Sequence
 
 
+SPEC = importlib.util.spec_from_file_location("offline_diagnostics", Path(__file__).with_name("run-macos-test-shards.py"))
+diagnostics = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(diagnostics)
+
+PLUGIN_RUNTIME_PROJECT = "tests/MeowChan.PluginRuntime.Tests/MeowChan.PluginRuntime.Tests.csproj"
+
 # Keep every solution test project in exactly one group.  The two largest
 # process-heavy assemblies remain alone; the smaller assemblies share workers
 # but are still executed sequentially within their shard.
 SHARDS: Mapping[str, tuple[str, ...]] = {
     "shard-01": ("tests/MeowChan.Tests/MeowChan.Tests.csproj",),
     "shard-02": ("tests/MeowChan.DesktopTests/MeowChan.DesktopTests.csproj",),
-    "shard-03": ("tests/MeowChan.PluginRuntime.Tests/MeowChan.PluginRuntime.Tests.csproj",),
+    "shard-03": (PLUGIN_RUNTIME_PROJECT,),
     "shard-04": ("tests/MeowChan.PluginFilters.Tests/MeowChan.PluginFilters.Tests.csproj",),
     "shard-05": ("tests/MeowChan.SourceAdapter.Tests/MeowChan.SourceAdapter.Tests.csproj",),
     "shard-06": (
@@ -61,11 +71,16 @@ LANE_SHARDS: Mapping[str, tuple[str, ...]] = {
     "lane-c": ("shard-03", "shard-07"),
     "lane-d": ("shard-04", "shard-05"),
 }
+MAX_DESKTOP_SHARDS = 12
 DEFAULT_SHARD_TIMEOUT_SECONDS = 1800.0
 DEFAULT_LIGHT_SHARD_TIMEOUT_SECONDS = 900.0
 DEFAULT_PROJECT_TIMEOUT_SECONDS = 1800.0
 DEFAULT_LIGHT_PROJECT_TIMEOUT_SECONDS = 900.0
 DEFAULT_CLEANUP_GRACE_SECONDS = 30.0
+MAX_DIAGNOSTIC_BYTES = 16 * 1024 * 1024
+MAX_FAILURE_NAMES = 10
+IDENTIFIER = r"[A-Za-z_][A-Za-z_0-9]*"
+QUALIFIED_METHOD = re.compile(rf"{IDENTIFIER}(?:[.+]{IDENTIFIER})*\.{IDENTIFIER}")
 
 
 @dataclass
@@ -258,8 +273,11 @@ def terminate_process_tree(
     _wait_for_exit(process, grace)
 
 
-def build_test_command(dotnet: str, project: str, results_directory: Path) -> list[str]:
-    project_name = Path(project).stem
+def build_test_command(
+    dotnet: str, project: str, results_directory: Path, *, trx_name: str | None = None
+) -> list[str]:
+    if trx_name is None:
+        trx_name = Path(project).stem + ".trx"
     return [
         dotnet,
         "test",
@@ -270,7 +288,7 @@ def build_test_command(dotnet: str, project: str, results_directory: Path) -> li
         "--no-restore",
         "-m:1",
         "--logger",
-        f"trx;LogFileName={project_name}.trx",
+        f"trx;LogFileName={trx_name}",
         "--logger",
         "console;verbosity=normal",
         "--blame-hang",
@@ -364,7 +382,11 @@ def run_project(
     results_directory = shard_directory / project_name
     results_directory.mkdir(parents=True, exist_ok=True)
     log_file = results_directory / "project.log"
-    command = command_override if command_override is not None else build_test_command(dotnet, project, results_directory)
+    command = command_override
+    if command is None:
+        # Regular projects reuse their directories; a timestamp cannot identify this launch's TRX.
+        command = build_test_command(dotnet, project, results_directory,
+                                     trx_name=f"{project_name}-{uuid.uuid4().hex}.trx")
     _append_log(log_file, f"BEGIN project={project} timeout_seconds={timeout_seconds}")
     started = time.monotonic()
     process = None
@@ -455,6 +477,38 @@ def _error_project(
     )
 
 
+def _run_prebuilt_project(project: str, *, repo_root: Path, **options) -> ProjectResult:
+    if project == PLUGIN_RUNTIME_PROJECT:
+        # Match the portable Release layout and worker/fixture SDK copies used by BuiltTestBinaries.
+        sdk_output = Path("bin/Release/net10.0/MeowChan.PluginSdk.dll")
+        test_sdk = repo_root / Path(project).parent / sdk_output
+        repair = f"Rebuild '{project}' and its dependencies together in portable Release."
+        sdk_paths = [test_sdk] + [repo_root / directory / sdk_output for directory in (
+            "MeowChan.PluginWorker",
+            "plugins/Official/Danbooru",
+            "plugins/Official/FourChan",
+            "tests/MeowChan.PluginRuntime.Fixture",
+            "tests/PluginReauthorizationProbe",
+            "tests/PluginReauthorizationFixture",
+        )]
+        expected = None
+        for sdk in sdk_paths:
+            try:
+                if not sdk.is_file():
+                    raise RuntimeError(f"Expected a portable Release SDK file at '{sdk}'. {repair}")
+                contents = sdk.read_bytes()
+            except OSError as exc:
+                raise RuntimeError(f"Cannot read required portable Release SDK: {exc}. {repair}") from exc
+            if expected is None:
+                expected = contents
+            elif contents != expected:
+                raise RuntimeError(
+                    f"Stale or mixed portable Release SDK: '{test_sdk}' differs from '{sdk}'. {repair}"
+                )
+
+    return run_project(project, repo_root=repo_root, **options)
+
+
 def run_shard(
     shard: str,
     projects: Iterable[str],
@@ -465,7 +519,7 @@ def run_shard(
     shard_timeout_seconds: float,
     project_timeout_seconds: float,
     cleanup_grace_seconds: float,
-    project_runner: Callable[..., ProjectResult] = run_project,
+    project_runner: Callable[..., ProjectResult] = _run_prebuilt_project,
     is_windows: bool | None = None,
 ) -> ShardResult:
     """Run projects sequentially, bounded by both project and shard deadlines."""
@@ -546,6 +600,128 @@ def _failed_shard_result(
     return result
 
 
+def _local_stat(path):
+    info = path.lstat()
+    if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("Unexpected reparse point")
+    return info
+
+
+def _current_diagnostic_file(path, started_ns, max_bytes):
+    try:
+        info = _local_stat(path)
+        return (stat.S_ISREG(info.st_mode) and info.st_mtime_ns >= started_ns
+                and 0 < info.st_size <= max_bytes)
+    except (OSError, ValueError):
+        return False
+
+
+def _diagnostic_xml(path, started_ns, *, max_bytes=None):
+    return diagnostics.diagnostic_xml(path, MAX_DIAGNOSTIC_BYTES if max_bytes is None else max_bytes, started_ns)
+
+
+def _trx_methods(root):
+    if root is None or root.tag.rsplit("}", 1)[-1] != "TestRun":
+        return {}
+    definitions = {}
+    for unit in root.iterfind("./{*}TestDefinitions/{*}UnitTest"):
+        identity = unit.get("id")
+        if not identity:
+            continue
+        methods = unit.findall("./{*}TestMethod")
+        name = None
+        if identity not in definitions and len(methods) == 1:
+            method = methods[0]
+            member = method.get("name", "").partition("(")[0]
+            candidate = method.get("className", "") + "." + member
+            if re.fullmatch(IDENTIFIER, member):
+                name = candidate
+        definitions[identity] = name
+    return definitions
+
+
+def _last_observed(directory, started_ns):
+    # VSTest places Sequence_*.xml in the results directory or one attachment directory below it.
+    directories = [directory]
+    sequence = None
+    remaining = 128
+    for parent in directories:
+        with os.scandir(parent) as entries:
+            for entry in entries:
+                remaining -= 1
+                if remaining < 0:
+                    return None
+                path = Path(entry.path)
+                if entry.name.startswith("Sequence_") and entry.name.endswith(".xml"):
+                    if not _current_diagnostic_file(path, started_ns, MAX_DIAGNOSTIC_BYTES):
+                        continue
+                    if sequence is not None:
+                        return None
+                    sequence = path
+                elif parent == directory and entry.is_dir(follow_symlinks=False) and stat.S_ISDIR(_local_stat(path).st_mode):
+                    directories.append(path)
+    if sequence is None:
+        return None
+    root = _diagnostic_xml(sequence, started_ns)
+    if root is not None and root.tag == "TestSequence" and len(root) and root[-1].tag == "Test":
+        name = root[-1].get("Name", "").partition("(")[0]
+        if len(name) <= 256 and QUALIFIED_METHOD.fullmatch(name):
+            return name
+    return None
+
+
+def _failure_detail(project, name, started_ns, repo_root):
+    directory = Path(project["results_directory"])
+    if not stat.S_ISDIR(_local_stat(directory).st_mode):
+        return "", None
+    prefix = "trx;LogFileName="
+    trx_names = [arg[len(prefix):] for arg in project.get("command", ()) if arg.startswith(prefix)]
+    details = None
+    if len(trx_names) == 1 and re.fullmatch(rf"{re.escape(name)}(?:-[0-9a-f]{{32}})?\.trx", trx_names[0]):
+        trx = _diagnostic_xml(directory / trx_names[0], started_ns, max_bytes=diagnostics.MAX_TRX_DIAGNOSTIC_BYTES)
+        details = diagnostics.trx_failure_details(trx, _trx_methods(trx), repo_root)
+    names = sorted(details["methods"]) if details else []
+    if names:
+        shown = names[:MAX_FAILURE_NAMES]
+        if len(names) > len(shown):
+            shown.append(f"... (omitted_methods={len(names) - len(shown)})")
+        return " failed tests: " + ", ".join(shown), details
+    last = _last_observed(directory, started_ns)
+    return (f" last observed: {last} (hang cause unknown)" if last else ""), details
+
+
+def _print_project_failures(shards, started_ns, repo_root=diagnostics.REPO_ROOT):
+    for shard in shards:
+        for project in shard["projects"]:
+            status = project["status"]
+            if status == "passed":
+                continue
+            name = Path(project["project"]).stem
+            context = f"{shard['shard']} {name}"
+            line = f"{context}: {status}"
+            if project.get("exit_code") is not None:
+                line += f" exit={project['exit_code']}"
+            phase = project.get("failed_phase")
+            if phase in ("setup", "discovery", "planning", "execution", "coverage"):
+                line += f" phase={phase}"
+            has_results = status in ("failed", "timed_out") and project.get("results_directory")
+            details = None
+            if has_results:
+                try:
+                    suffix, details = _failure_detail(project, name, started_ns, repo_root)
+                    line += suffix
+                except Exception:
+                    # Optional evidence must never supersede the process result.
+                    pass
+            print(line, flush=True)
+            if has_results:
+                try:
+                    print("\n".join(diagnostics.failure_log_lines(context, details, complete=True)),
+                          file=sys.stderr, flush=True)
+                except OSError:
+                    pass
+
+
 def run_all(
     *,
     results_root: Path,
@@ -562,12 +738,18 @@ def run_all(
     coverage_source: str | None = None,
     coverage_platform: str | None = None,
     is_windows: bool | None = None,
+    desktop_shard_count: int = len(LANE_SHARDS),
 ) -> int:
     """Launch the selected shards concurrently and aggregate every result."""
 
-    if lane is not None and lane not in LANE_SHARDS:
+    allowed_lanes = tuple(LANE_SHARDS)
+    if desktop_task:
+        if not len(LANE_SHARDS) <= desktop_shard_count <= MAX_DESKTOP_SHARDS:
+            raise ValueError("Invalid Desktop shard count")
+        allowed_lanes = tuple(f"lane-{chr(ord('a') + index)}" for index in range(desktop_shard_count))
+    if lane is not None and lane not in allowed_lanes:
         raise ValueError(f"unknown lane: {lane}")
-    selected_names = LANE_SHARDS[lane] if lane is not None else tuple(SHARDS)
+    selected_names = LANE_SHARDS.get(lane, ()) if lane is not None else tuple(SHARDS)
     selected_shards = {name: SHARDS[name] for name in selected_names}
 
     if desktop_task is not None:
@@ -578,6 +760,7 @@ def run_all(
 
     results_root.mkdir(parents=True, exist_ok=True)
     started_at = utc_now()
+    started_ns = time.time_ns()
     started = time.monotonic()
     shard_results: dict[str, ShardResult] = {}
     # A queued task must not acquire a fresh 30 minutes after another task's
@@ -627,7 +810,9 @@ def run_all(
         "lane": lane,
         "source": coverage_source,
         "coverage_platform": coverage_platform,
-        "coverage_scope": "desktop-four-lane-cell-not-full-proof" if desktop_task else "legacy-project-lane",
+        "coverage_scope": ("desktop-four-lane-cell-not-full-proof" if desktop_shard_count == len(LANE_SHARDS)
+                           else "desktop-sharded-cell") if desktop_task else "legacy-project-lane",
+        "desktop_shard_count": desktop_shard_count if desktop_task else None,
         "started_at": started_at,
         "completed_at": utc_now(),
         "duration_seconds": round(time.monotonic() - started, 3),
@@ -659,7 +844,14 @@ def run_all(
                 f"{item['shard']}\t{item['status']}\t{item['exit_code']}\t"
                 f"{item['duration_seconds']}\n"
             )
-    print(json.dumps(aggregate, indent=2, sort_keys=True))
+    if aggregate_status == "failed":
+        try:
+            _print_project_failures(ordered_results, started_ns, repo_root)
+            print(f"aggregate_status=failed exit_code={aggregate['exit_code']}")
+        except Exception:  # Even a diagnostic output failure must preserve the recorded exit.
+            pass
+    else:
+        print(json.dumps(aggregate, indent=2, sort_keys=True))
     return int(aggregate["exit_code"])
 
 
@@ -675,7 +867,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cleanup-grace", type=float, default=DEFAULT_CLEANUP_GRACE_SECONDS)
     parser.add_argument("--desktop-platform", choices=("ubuntu-24.04", "ubuntu-24.04-arm", "windows-2022"))
     parser.add_argument("--source", help="Full source SHA for Desktop coverage")
-    parser.add_argument("--lane", choices=tuple(LANE_SHARDS), help="Run one CI two-shard lane")
+    parser.add_argument("--lane", help="Run one CI lane")
+    parser.add_argument("--desktop-shard-count", type=int, default=len(LANE_SHARDS))
     return parser.parse_args(argv)
 
 
@@ -685,18 +878,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.desktop_platform:
         if not args.lane or not args.source:
             raise ValueError("Desktop cells require --lane and --source")
-        import importlib.util
         spec = importlib.util.spec_from_file_location("desktop_cells", Path(__file__).with_name("desktop-test-shards.py"))
         cells = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cells)
         desktop_task = lambda remaining: cells.run_cell(
             sys.modules[__name__], args.lane, args.desktop_platform, args.source,
             args.results_root / "desktop-cells", args.repo_root, args.dotnet,
-            min(args.project_timeout, args.shard_timeout, remaining), args.cleanup_grace)
+            min(args.project_timeout, args.shard_timeout, remaining), args.cleanup_grace, args.desktop_shard_count)
     return run_all(
         desktop_task=desktop_task,
         coverage_source=args.source,
         coverage_platform=args.desktop_platform,
+        desktop_shard_count=args.desktop_shard_count,
         results_root=args.results_root,
         repo_root=args.repo_root,
         dotnet=args.dotnet,

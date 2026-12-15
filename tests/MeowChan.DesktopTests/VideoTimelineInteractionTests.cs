@@ -82,6 +82,24 @@ public sealed class VideoTimelineInteractionTests
         Assert.Equal(0, timeline.DisplayPosition);
     }
 
+    [Fact]
+    public void SeekRequestsCountMovesOnlyAndIgnoreFocusLossGesturesAndReadbacks()
+    {
+        var timeline = Timeline();
+        long before = timeline.SeekRequests;
+        timeline.BeginGesture(pointer: true);
+        timeline.EndGesture(pointer: true);
+        timeline.Cancel(); // window deactivation or timeline focus loss
+        Assert.Null(timeline.Request(1, 500, 10000, seekable: false));
+        Assert.Equal(before, timeline.SeekRequests);
+
+        var seek = Assert.IsType<VideoSeekRequest>(timeline.RequestPosition(1, 5000, 10000, seekable: true));
+        Assert.Equal(before + 1, timeline.SeekRequests);
+        Assert.True(timeline.Complete(seek, 5000));
+        timeline.Cancel();
+        Assert.Equal(before + 1, timeline.SeekRequests);
+    }
+
     [Theory]
     [InlineData(0, true, 500)]
     [InlineData(-1, true, 500)]
@@ -105,6 +123,38 @@ public sealed class VideoTimelineInteractionTests
         var request = Assert.IsType<VideoSeekRequest>(timeline.Request(1, value, 10000, true));
         Assert.Equal(expected, request.Position);
         Assert.Equal(10000, request.Length); // retained if a terminal backend no longer exposes its input length
+    }
+
+    [Fact]
+    public void AbsoluteMarkSeekPreservesMillisecondsAndDiscardsOldGeneration()
+    {
+        const long mark = 84_001;
+        const long length = 27_184_233;
+        var timeline = Timeline();
+        var seek = Assert.IsType<VideoSeekRequest>(timeline.RequestPosition(1, mark, length, true));
+
+        Assert.Equal(mark, seek.Position);
+        Assert.Equal(mark, timeline.DisplayPosition);
+        Assert.Equal(length, seek.Length);
+
+        timeline.Reset(2);
+        Assert.False(timeline.Complete(seek, mark));
+        Assert.Null(timeline.RequestPosition(1, mark, length, true));
+        Assert.Equal(0, timeline.DisplayPosition);
+    }
+
+    [Theory]
+    [InlineData(-1, 1000, true)]
+    [InlineData(1001, 1000, true)]
+    [InlineData(0, 0, true)]
+    [InlineData(500, 1000, false)]
+    public void InvalidAbsoluteMarkSeekDoesNotReplaceThePendingSeek(long mark, long length, bool seekable)
+    {
+        var timeline = Timeline();
+        var pending = Assert.IsType<VideoSeekRequest>(timeline.RequestPosition(1, 200, 2000, true));
+
+        Assert.Null(timeline.RequestPosition(1, mark, length, seekable));
+        Assert.True(timeline.IsLatest(pending));
     }
 
     [Fact]

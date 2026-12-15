@@ -31,10 +31,12 @@ public partial class RulesPage
     internal void AttachPluginServices(PluginManagementServices services) => _pluginServices = services;
     internal async Task RefreshPluginFiltersAsync()
     {
-        if (_ended || _pluginServices == null) return;
+        if (_ended || _pluginServices == null || !_pluginsReady) return;
         try
         {
-            PluginProfileSnapshot profile = await _pluginServices.ProfileStore.ReadAsync(_filterLifetime.Token);
+            PluginProfileSnapshot profile = _pluginServices.ProfileStore is MeowChan.Desktop.PluginSession.FencedPluginProfileStore { CachedSnapshot: { } cached }
+                ? cached
+                : await _pluginServices.ProfileStore.ReadAsync(_filterLifetime.Token);
             if (_ended) return;
             if (_pluginProfile?.Revision != profile.Revision)
                 foreach (RuleDraft draft in _drafts.Values)
@@ -67,7 +69,7 @@ public partial class RulesPage
                     FilterChoice? first = FilterChoices().FirstOrDefault();
                     if (_draft.LastPluginFilter != null) _draft.ImageFilter = _draft.LastPluginFilter;
                     else if (first != null) _draft.ImageFilter = new(selected, first.PluginId, first.Filter.Key, first.Filter.Settings.Version);
-                    else { _operationErrorKey = "plugins.noFilters"; RaiseAll(); return; }
+                    else { _operationErrorKey = _pluginsReady ? "plugins.noFilters" : "rules.early.filtersLoading"; RaiseAll(); return; }
                 }
                 else
                 {
@@ -78,6 +80,11 @@ public partial class RulesPage
             };
             // Like the rows above the block: the mode in the 280 dip control column, its effect as the hint on the left.
             panel.Children.Add(RuleRow(mode, HintLabel(Texts.T("plugins.ruleEffect"))));
+            if (!_pluginsReady)
+            {
+                panel.Children.Add(HintLabel(RulesPluginsEarlyCatalog.T("rules.early.filtersLoading")));
+                return;
+            }
             if (_draft.ImageFilter.Mode != MediaImageFilterMode.Plugin) return;
             FilterChoice[] choices = FilterChoices();
             FilterChoice? selectedFilter = choices.FirstOrDefault(choice => choice.PluginId == _draft.ImageFilter.PluginId && choice.Filter.Key == _draft.ImageFilter.FilterKey);
@@ -172,6 +179,11 @@ public partial class RulesPage
     private async Task<bool> ValidateRuleFilterAsync(MediaRule rule)
     {
         if (!rule.Enabled || rule.ImageFilter.Mode != MediaImageFilterMode.Plugin) return true;
+        if (!_pluginsReady)
+        {
+            if (FindRule(_draft.Baseline, _draft.Scope) is { } unchanged && ImageFiltersEqual(unchanged.ImageFilter, rule.ImageFilter)) return true;
+            _operationErrorKey = "rules.early.filtersLoading"; FocusFilterSettingError(); return false;
+        }
         MeowChan.PluginHost.Activation.PluginReleaseSnapshot? release = _pluginProfile?.Plugins
             .FirstOrDefault(plugin => plugin.PluginId == rule.ImageFilter.PluginId)?.Active;
         FilterDescription? filter = release?.Description.Filters.FirstOrDefault(filter => filter.Key == rule.ImageFilter.FilterKey);
@@ -251,10 +263,11 @@ public partial class RulesPage
             {
                 string origin = PluginGrantPresentation.Describe(grant, _confirmed.Rules.Select(rule => rule.Scope).Append(ruleScope), effective: true);
                 origins.Children.Add(FilterLabel(origin));
-                Button revoke = new() { Content = Texts.T("plugins.revokeGrant"), Tag = grant.Scope };
+                Button revoke = new() { Content = Texts.T("plugins.revokeGrant"), Tag = grant.Scope, IsEnabled = CanPersistRules && _pluginsReady };
                 CommandBindings.ShowIconBeforeText(revoke, "x-circle");
                 revoke.Classes.Add("danger");
                 AutomationProperties.SetName(revoke, Texts.T("plugins.revokeGrant") + ": " + origin);
+                if (!revoke.IsEnabled) ToolTip.SetTip(revoke, RulesPluginsEarlyCatalog.T(_pluginsReady ? "rules.early.saveWhenReady" : "rules.early.filtersLoading"));
                 revoke.Click += async (_, _) => await ChangeRuleGrantAsync(filter, grant.Scope, FilterDataAccess.None);
                 origins.Children.Add(revoke);
             }
@@ -262,15 +275,16 @@ public partial class RulesPage
         source.TextChanged += (_, _) => { target.Source = source.Text ?? string.Empty; Status(); };
         board.TextChanged += (_, _) => { target.Board = board.Text ?? string.Empty; Status(); }; Status();
         WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 8 };
-        Button allow = new() { Content = Texts.T("plugins.grantRequired") };
+        Button allow = new() { Content = Texts.T("plugins.grantRequired"), IsEnabled = CanPersistRules && _pluginsReady };
         CommandBindings.ShowIconBeforeText(allow, "check");
+        if (!allow.IsEnabled) ToolTip.SetTip(allow, RulesPluginsEarlyCatalog.T(_pluginsReady ? "rules.early.saveWhenReady" : "rules.early.filtersLoading"));
         allow.Click += async (_, _) => await ChangeRuleGrantAsync(filter, Scope(), filter.Filter.RequiredAccess);
         actions.Children.Add(allow); panel.Children.Add(actions);
     }
     private static string FilterScopeIdentity(MediaRuleScope scope) => MeowChan.PluginHost.Filters.FilterRuleIdentity.ForScope(scope);
     private async Task ChangeRuleGrantAsync(FilterChoice filter, PluginGrantScope scope, FilterDataAccess access)
     {
-        if (_ended || _busy || _pluginServices == null || _pluginProfile == null) return;
+        if (_ended || _busy || !CanPersistRules || !_pluginsReady || _pluginServices == null || _pluginProfile == null) return;
         if (string.IsNullOrWhiteSpace(scope.SourceId)) { _operationErrorKey = "plugins.grantSourceRequired"; RaiseAll(); return; }
         SetBusy(true); ClearOperationError();
         try

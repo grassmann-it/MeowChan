@@ -1,0 +1,122 @@
+using System;
+using System.Threading;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Performance;
+
+namespace MeowChan;
+
+public partial class MainWindow
+{
+    private PerformancePage? _performancePage;
+    private PerformanceMonitorHub? _perfMonitor;
+    private PerformanceMonitorSubscription? _perfClaim;
+    private CoalescedUiUpdate? _perfUpdate;
+
+    /// <summary>The mode claim this window currently holds on the session performance monitor.</summary>
+    internal PerformanceMonitorMode PerformanceMonitorClaim => _perfClaim?.Mode ?? PerformanceMonitorMode.None;
+
+    private bool PerformancePageIsShown =>
+        SpeedSamplingWanted && PerformanceSegmentShown && !_galleryCoversWorkspace && !_largeReaderOpen;
+
+    private void UpdateMediaPerformancePhase()
+    {
+        _session.SetPerformancePhase(!IsVisible ? "tray" : WindowState == WindowState.Minimized ? "minimized"
+            : _galleryCoversWorkspace ? "gallery" : _largeReaderOpen ? "reader" : _selectedPage.ToString().ToLowerInvariant());
+        UpdatePerformanceSamplingState();
+    }
+
+    private void StartPerformanceSampling()
+    {
+        _perfMonitor = _session.PerformanceMonitor;
+        _perfClaim = _perfMonitor.Subscribe(PerformanceMonitorMode.None);
+        UpdatePerformanceSamplingState();
+    }
+
+    private void StopPerformanceSampling()
+    {
+        if (_perfMonitor != null) _perfMonitor.Sampled -= OnPerformanceSampled;
+        _perfClaim?.Dispose();
+        _perfClaim = null;
+        Interlocked.Exchange(ref _perfUpdate, null)?.Dispose();
+        _perfMonitor = null;
+    }
+
+    private void EnsurePerformancePage()
+    {
+        if (_performancePage != null) return;
+        _performancePage = new PerformancePage();
+        _performancePage.Attach(_session.PerformanceMonitor, () => PerformancePageIsShown);
+        _statusPage?.AttachPerformance(_performancePage);
+    }
+
+    /// <summary>Opens the Performance segment of the Status page. False while the window cannot navigate.</summary>
+    internal bool ShowPerformance()
+    {
+        if (_gallery != null) CloseGallery(restoreOrigin: false);
+        if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
+        return ShowStatus(StatusSegment.Performance);
+    }
+
+    private void ShowPerformancePage(bool focusContent = true)
+    {
+        if (!PerformancePageIsShown || _performancePage == null || _perfMonitor == null) return;
+        _performancePage.Apply(_performancePage.TakeSnapshot(_perfMonitor));
+        if (focusContent)
+            Dispatcher.UIThread.Post(() => { if (PerformancePageIsShown) _performancePage?.FocusContent(); }, DispatcherPriority.Input);
+    }
+
+    /// <summary>
+    /// Updates the window's claim. The session can keep recording without a visible Performance page.
+    /// </summary>
+    private void UpdatePerformanceSamplingState()
+    {
+        if (_perfClaim == null || _perfMonitor == null) return;
+        PerformanceMonitorMode want = PerformanceMonitorHub.ResolveMode(
+            closing: _isClosing,
+            segmentSelected: PerformanceSegmentShown,
+            windowShown: PerformancePageIsShown,
+            shellHidden: ShellHiddenNow);
+        PerformanceMonitorMode previous = _perfClaim.Mode;
+        if (previous == want) return;
+        if (previous == PerformanceMonitorMode.Visible)
+        {
+            _perfMonitor.Sampled -= OnPerformanceSampled;
+            Interlocked.Exchange(ref _perfUpdate, null)?.Dispose();
+            _performancePage?.ReleaseChartProjection();
+        }
+        if (want == PerformanceMonitorMode.Visible)
+        {
+            _perfUpdate = new CoalescedUiUpdate(ApplyPerformanceSnapshot);
+            _perfMonitor.Sampled += OnPerformanceSampled;
+        }
+        _perfClaim.Mode = want;
+        _trayStats?.Refresh();
+        if (want == PerformanceMonitorMode.Visible)
+        {
+            RefreshWindowMaterialPerformance();
+            _perfUpdate?.RequestImmediate();
+        }
+    }
+
+    private void RefreshWindowMaterialPerformance() =>
+        _perfMonitor?.SetWindowMaterialLevel(PerformanceMonitorClaim == PerformanceMonitorMode.Visible
+            ? _windowMaterial?.WindowLevel ?? WindowTransparencyLevel.None
+            : WindowTransparencyLevel.None);
+
+    private void OnPerformanceSampled() => Volatile.Read(ref _perfUpdate)?.Request();
+
+    private void ApplyPerformanceSnapshot()
+    {
+        PerformanceMonitorHub? monitor = _perfMonitor;
+        if (!PerformancePageIsShown || _performancePage == null || monitor == null
+            || PerformanceMonitorClaim != PerformanceMonitorMode.Visible) return;
+        _performancePage.Apply(_performancePage.TakeSnapshot(monitor));
+    }
+
+    private string? PerformanceCpuStatus() =>
+        _perfMonitor?.CurrentCpu is { } cpu
+            ? PerformanceCpu.Compact(cpu.OneCorePercent, Environment.ProcessorCount, cpu.SingleCore)
+            : null;
+}

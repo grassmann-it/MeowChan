@@ -76,7 +76,16 @@ public sealed partial class ArchiveCatalog
                     // into Full, not into active retained history via a conflict back door.
                     if (targetSlots.TryGetValue((post, raw.Position), out CapturedAttachment? old)
                         && old with { PlannedPath = null } != raw)
-                    { conflicts++; continue; }
+                    {
+                        MediaOccurrence activeOccurrence = new(thread.Id, post, old.Position, old.AttachmentRevisionKey);
+                        if (attachment is { Status: TransferContentStatus.Contained, OriginalByteVersion: { } candidate }
+                            && targetMembers.TryGetValue(activeOccurrence, out var member)
+                            && member.Originals.FirstOrDefault() is { } active)
+                            RecordVariantConflict(new(thread.Id, post, raw.Position, raw.AttachmentRevisionKey),
+                                active.Sha256, active.Length, candidate.Sha256, candidate.Length);
+                        conflicts++;
+                        continue;
+                    }
                     if (!SelectOccurrence(post, attachment)) continue;
                     acceptedOrReused = true;
                     if (old != null) continue;
@@ -299,7 +308,7 @@ public sealed partial class ArchiveCatalog
                 if (rows > cap || work > 201_000 || bytes > 32L * 1024 * 1024)
                     return (instance, generation, (ArchivedThreadView?)null, NativeMediaMergeError.TargetBudgetExceeded);
             }
-            ArchivedThreadView? target = ArchiveSql.ReadThread(connection, transaction, resource);
+            ArchivedThreadView? target = ArchiveSql.ReadThreadSnapshot(connection, transaction, resource, cancellationToken);
             transaction.Commit();
             return (instance, generation, target, target == null ? NativeMediaMergeError.MissingTarget : NativeMediaMergeError.None);
         }, cancellationToken);

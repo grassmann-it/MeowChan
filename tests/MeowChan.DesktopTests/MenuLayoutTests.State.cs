@@ -57,7 +57,7 @@ public sealed partial class MenuIconLayoutTests
     });
 
     [Fact]
-    public void IconlessSwitchesKeepAnOutlineWhileSelectionAndPressLeaveTheirStateAlone() => OnUi(() =>
+    public void SelectionAndPressLeaveMenuCheckmarksAlone() => OnUi(() =>
     {
         var menu = new ContextMenuBuilder()
             .Check("title", "Title", true, () => { })
@@ -77,11 +77,11 @@ public sealed partial class MenuIconLayoutTests
             Assert.Contains("Required", Assert.IsType<string>(ToolTip.GetTip(Item(menu, "status"))));
             AssertAt(48, LabelOf(Item(menu, "reset")), Item(menu, "reset"));
             MenuStateChip chip = IconSlot(off);
-            IBrush? outline = chip.BorderBrush;
             ((IPseudoClasses)off.Classes).Set(":selected", true);
             ((IPseudoClasses)off.Classes).Set(":pressed", true);
             Settle(off);
-            Assert.Same(outline, chip.BorderBrush);
+            Assert.Null(chip.BorderBrush);
+            Assert.False(chip.ShowCheck);
             Assert.Null(chip.Background);
             Assert.False(off.IsChecked);
             menu.Close();
@@ -89,7 +89,7 @@ public sealed partial class MenuIconLayoutTests
     });
 
     [Theory, MemberData(nameof(ThemeAccentPresetTests.PresetsAndThemes), MemberType = typeof(ThemeAccentPresetTests))]
-    public void ResolvedActiveChipAndMaskMeetContrastInEveryPreset(string presetId, string themeName) => OnUi(() =>
+    public void MenuCheckmarksAndShortcutsMeetContrastInEveryPreset(string presetId, string themeName) => OnUi(() =>
     {
         var theme = Enum.Parse<ThemeTokenTheme>(themeName);
         var app = Application.Current!;
@@ -122,7 +122,7 @@ public sealed partial class MenuIconLayoutTests
             Assert.Equal(ThemeRuntime.Variant(theme), item.ActualThemeVariant);
             Assert.Equal(CommandCatalog.ShortcutDisplay("video.loop"), Part<TextBlock>(item, "PART_InputGestureText").Text);
             Color menuSurface = BrushColor(menu.Background);
-            AssertContrast(IconSlot(item), menuSurface);
+            AssertCheckContrast(item, menuSurface);
             AssertSwitchContrast(Item(menu, "on"), Item(menu, "off"), menuSurface, locked: false);
             AssertSwitchContrast(Item(menu, "locked-on"), Item(menu, "locked-off"), menuSurface, locked: true);
             menu.Close();
@@ -131,7 +131,7 @@ public sealed partial class MenuIconLayoutTests
             Settle(button);
             Assert.Equal(ThemeRuntime.Variant(theme), button.ActualThemeVariant);
             Color flyoutSurface = BrushColor(button.FindAncestorOfType<FlyoutPresenter>()!.Background);
-            AssertContrast(flyoutChip, flyoutSurface);
+            AssertCheckContrast(button, flyoutSurface);
             Assert.Equal(ToggleState.On, ControlAutomationPeer.CreatePeerForElement(button)!.GetProvider<IToggleProvider>()!.ToggleState);
 
             var presenter = Assert.Single(button.GetVisualDescendants().OfType<ContentPresenter>(),
@@ -158,43 +158,21 @@ public sealed partial class MenuIconLayoutTests
             }
         });
 
-        void AssertContrast(MenuStateChip chip, Color surface)
+        void AssertCheckContrast(Control row, Color surface)
         {
-            var paintedChip = Assert.IsType<Border>(Assert.Single(chip.GetVisualChildren()));
-            var mask = Assert.IsType<Border>(chip.Content);
-            Assert.Contains(mask, paintedChip.GetVisualDescendants());
-            Assert.True(mask.IsEffectivelyVisible);
-            double frame = Ratio(BrushColor(paintedChip.BorderBrush), surface);
-            double icon = Ratio(BrushColor(mask.Background), BrushColor(paintedChip.Background));
-            Assert.True(frame >= 3, $"{presetId} {theme}: frame {frame:F2}:1");
-            Assert.True(icon >= 4.5, $"{presetId} {theme}: mask {icon:F2}:1");
+            var mark = Part<Border>(row, "PART_CheckBar");
+            Assert.True(mark.IsEffectivelyVisible);
+            var path = Assert.IsType<Avalonia.Controls.Shapes.Path>(mark.Child);
+            double marker = Ratio(BrushColor(path.Stroke), surface);
+            Assert.True(marker >= 3, $"{presetId} {theme}: checkmark {marker:F2}:1");
         }
 
         void AssertSwitchContrast(MenuItem on, MenuItem off, Color surface, bool locked)
         {
             Assert.Equal(!locked, on.IsEffectivelyEnabled);
             Assert.Equal(!locked, off.IsEffectivelyEnabled);
-            var bar = Part<Border>(on, "PART_CheckBar");
-            Assert.True(bar.IsEffectivelyVisible);
-            Assert.True(bar.Bounds.Width > bar.Bounds.Height && bar.Bounds.Height > 0);
+            AssertCheckContrast(on, surface);
             Assert.False(Part<Border>(off, "PART_CheckBar").IsEffectivelyVisible);
-            var onChip = Assert.IsType<Border>(Assert.Single(IconSlot(on).GetVisualChildren()));
-            var offChip = Assert.IsType<Border>(Assert.Single(IconSlot(off).GetVisualChildren()));
-            Color onInterior = Paint(onChip.Background, surface);
-            Color offInterior = Paint(offChip.Background, surface);
-            Color ink = Paint(bar.Background, onInterior, bar.Opacity);
-            double marker = Ratio(ink, offInterior);
-            double markerOnFill = Ratio(ink, onInterior);
-            Color onFrame = Paint(onChip.BorderBrush, surface);
-            Color offFrame = Paint(offChip.BorderBrush, surface);
-            double frames = Ratio(onFrame, offFrame);
-            Assert.True(marker >= 3, $"{presetId} {theme} locked={locked}: bar against empty chip {marker:F2}:1");
-            Assert.True(markerOnFill >= 3, $"{presetId} {theme} locked={locked}: bar against filled chip {markerOnFill:F2}:1");
-            Assert.True(Ratio(offFrame, surface) >= 3, $"{presetId} {theme} locked={locked}: empty frame against menu");
-            if (locked)
-                Assert.Equal(1, frames);
-            else
-                Assert.True(frames >= 3, $"{presetId} {theme}: checked against unchecked frame {frames:F2}:1");
         }
     });
 

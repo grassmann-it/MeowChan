@@ -20,7 +20,9 @@ internal enum BundledRepairStatus
     /// <summary>Capabilities or settings changed: the separate change review.</summary>
     NeedsChangeReview,
     /// <summary>Nothing can be confirmed here; the row's blocked reason says why.</summary>
-    Blocked
+    Blocked,
+    MissingCandidate,
+    NewSelection
 }
 
 /// <summary>
@@ -35,10 +37,16 @@ internal static class BundledRepairPresentation
         ArgumentNullException.ThrowIfNull(row);
         if (row.CanReviewChanges) return BundledRepairStatus.NeedsChangeReview;
         if (row.CanReauthorize) return BundledRepairStatus.NeedsRights;
-        if (!row.CanConfirm) return BundledRepairStatus.Blocked;
+        if (!row.CanConfirm) return row.BlockedReason == "no-proven-target" && row.NewCandidateId is null
+            ? BundledRepairStatus.MissingCandidate : BundledRepairStatus.Blocked;
         if (!row.BuildChanged) return BundledRepairStatus.Relocated;
         return MovedFolder(row) ? BundledRepairStatus.UpdatedElsewhere : BundledRepairStatus.Updated;
     }
+
+    internal static BundledRepairStatus Status(BundledCandidateReselection row) =>
+        row.CanConfirm ? BundledRepairStatus.NewSelection
+        : row.BlockedReason == "no-proven-target" && row.NewCandidateId is null ? BundledRepairStatus.MissingCandidate
+        : BundledRepairStatus.Blocked;
 
     internal static string StatusKey(BundledRepairStatus status) => status switch
     {
@@ -47,6 +55,8 @@ internal static class BundledRepairPresentation
         BundledRepairStatus.Updated => "plugins.repair.status.updated",
         BundledRepairStatus.NeedsRights => "plugins.repair.status.rights",
         BundledRepairStatus.NeedsChangeReview => "plugins.repair.status.changes",
+        BundledRepairStatus.MissingCandidate => "plugins.repair.status.missing",
+        BundledRepairStatus.NewSelection => "plugins.repair.status.reselection",
         _ => "plugins.repair.status.blocked"
     };
 

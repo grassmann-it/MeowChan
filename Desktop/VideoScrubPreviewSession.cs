@@ -50,6 +50,8 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
     private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _unavailable, _disposing;
     private int _decodes;
+    // P-086: engine and private file copy shared by this session's native decodes; released after the last one returned.
+    private readonly VideoDecodeContext? _decodeContext;
 
     private sealed class Work(int slot, CancellationTokenSource cancel)
     {
@@ -63,6 +65,7 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
     internal VideoScrubPreviewSession(VideoScrubPreviewCache cache, MediaAssetSnapshot manifest, MediaAssetReference asset, VerifiedFileMemo verifiedFiles)
     {
         _cache = cache; _manifest = manifest; Asset = asset; _verifiedFiles = verifiedFiles;
+        _decodeContext = cache.Decoder.CreateContext();
     }
 
     internal MediaAssetReference Asset { get; }
@@ -79,7 +82,8 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
         int slot = VideoScrubSlots.FromFraction(fraction);
         lock (_lock)
         {
-            byte[]? png = _disposing || _unavailable ? null : _frames[slot];
+            byte[]? png = _disposing || _unavailable || Asset.Length > Config.MediaDecoderOptions.Current.VideoBytes
+                ? null : _frames[slot];
             frame = png == null ? null : new VideoScrubFrame(slot, VideoScrubSlots.Fraction(slot), png);
             return frame != null;
         }
@@ -102,7 +106,7 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposing, this);
-            if (_unavailable) return null;
+            if (_unavailable || Asset.Length > Config.MediaDecoderOptions.Current.VideoBytes) return null;
             if (_frames[slot] is { } ready) return new VideoScrubFrame(slot, VideoScrubSlots.Fraction(slot), ready);
             if (_failed[slot] || duration <= TimeSpan.Zero) return null;
             work = _work[slot] ??= Start(slot, duration);
@@ -121,10 +125,18 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
 
     private Work Start(int slot, TimeSpan duration)
     {
-        Work work = new(slot, CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token));
-        _live.Add(work);
-        work.Task = Task.Run(() => LoadAsync(work, duration), CancellationToken.None);
-        return work;
+        CancellationTokenSource? cancel = null;
+        try
+        {
+            cancel = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            Work work = new(slot, cancel);
+            _live.Add(work);
+            try { work.Task = Task.Run(() => LoadAsync(work, duration), CancellationToken.None); }
+            catch { _live.Remove(work); throw; }
+            cancel = null;
+            return work;
+        }
+        finally { cancel?.Dispose(); }
     }
 
     private void Leave(Work work)
@@ -209,7 +221,8 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
                 try
                 {
                     decoding = _cache.Decoder.DecodeAsync(video, VideoScrubSlots.Start(work.Slot, duration),
-                        VideoScrubPreviewOptions.ThumbnailMaximumWidth, VideoScrubPreviewOptions.ThumbnailMaximumHeight, bounded.Token);
+                        VideoScrubPreviewOptions.ThumbnailMaximumWidth, VideoScrubPreviewOptions.ThumbnailMaximumHeight, bounded.Token,
+                        _decodeContext, Asset.Path);
                 }
                 catch
                 {
@@ -396,6 +409,12 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
         _verifyGate.Dispose();
         _commitGate.Dispose();
         _lifetime.Dispose();
+        // A native decode that outlived its timeout still holds the context; its resources go when it returns, not here.
+        if (_decodeContext != null)
+        {
+            Task cleanup = _decodeContext.DisposeAsync().AsTask();
+            OpenActions.Start(() => cleanup, "video.releaseScrubDecoder");
+        }
         _disposed.TrySetResult();
     }
 }

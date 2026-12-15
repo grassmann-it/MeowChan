@@ -46,7 +46,10 @@ internal static class ActionToolBarDynamicChecks
         var toolbar = new ActionToolBar { Width = 250, Items = { anchor, subject } };
         bool last = scenario.StartsWith("remove-last", StringComparison.Ordinal);
         bool explicitFocus = scenario == "remove-last-explicit-focus";
-        if (!last) toolbar.Items.Add(peer);
+        Button extra = new() { Content = "Other menu action", Width = 150 };
+        ToolBar.SetOverflowMode(extra, OverflowMode.Always);
+        toolbar.Items.Add(peer);
+        if (!last) toolbar.Items.Add(extra);
         var outside = new Button { Name = "ExplicitOutsideTarget", Content = "Outside toolbar" };
         Control content = explicitFocus ? new StackPanel { Children = { toolbar, outside } } : toolbar;
         var fixture = new Window { Width = 460, Height = 220, Content = content, Title = scenario };
@@ -68,7 +71,11 @@ internal static class ActionToolBarDynamicChecks
             await Program.WaitUntilAsync(() => ReferenceEquals(fixture.FocusManager?.GetFocusedElement(), subject));
             Trace("before-mutation");
             if (scenario == "disable-focused") { enabled = false; command.RaiseCanExecuteChanged(); }
-            else toolbar.Items.Remove(subject);
+            else
+            {
+                toolbar.Items.Remove(subject);
+                if (last) toolbar.Items.Remove(peer);
+            }
             if (explicitFocus)
             {
                 Require(outside.Focus(NavigationMethod.Tab), "Cannot set explicit outside focus before queued repair.");

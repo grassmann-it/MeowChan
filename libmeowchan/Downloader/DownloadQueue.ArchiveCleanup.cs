@@ -16,21 +16,28 @@ public partial class DownloadQueue
 
     internal IDisposable? TryReserveArchiveCleanup(IReadOnlyList<ArchiveCleanupResource> resources)
     {
-        CleanupTargetReservation candidate = new(this, resources);
-        lock (_stateLock)
+        CleanupTargetReservation? candidate = null;
+        try
         {
-            if (_stopping || _cleanupReservations.Any(existing => existing.Overlaps(candidate))) return null;
-            if (CleanupItemsLocked().Any(candidate.Matches)) return null;
-            _cleanupReservations.Add(candidate);
-            return candidate;
+            candidate = new(this, resources);
+            CleanupTargetReservation reservation = candidate;
+            lock (_stateLock)
+            {
+                if (_stopping || _cleanupReservations.Any(existing => existing.Overlaps(reservation))) return null;
+                if (CleanupItemsLocked().Any(reservation.Matches)) return null;
+                _cleanupReservations.Add(reservation);
+                candidate = null;
+                return reservation;
+            }
         }
+        finally { candidate?.Dispose(); }
     }
 
     private IEnumerable<DownloadItem> CleanupItemsLocked() => _jobs.Values.Select(job => job.Item)
         .Concat(_jobs.Values.Where(job => job.Replacement != null).Select(job => job.Replacement!))
         .Concat(_pendingDownloads.Select(job => job.Item))
         .Concat(_interruptedDownloads.Select(job => job.Item))
-        .Concat(_scheduled.Values.Select(scheduled => scheduled.Item))
+        .Concat(_scheduled.Values.Where(scheduled => !scheduled.VerifyCompleted).Select(scheduled => scheduled.Item))
         .Concat(_admissionWaiters.Select(waiter => waiter.Item)).Concat(_cleanupTransits).Concat(_transitionItems.Keys);
 
     internal IReadOnlyList<ResourceId> ReadArchiveCleanupActiveThreadIds()
@@ -53,8 +60,14 @@ public partial class DownloadQueue
             || historicalPaths != null && historicalPaths.Any(reservation.MatchesPath))?.Released.Task;
     }
 
+    // Called per candidate and slot: without reservations (the normal case) skip the closure and enumerator.
     private Task? CleanupWaitLocked(DownloadItem item)
-        => _cleanupReservations.FirstOrDefault(reservation => reservation.Matches(item))?.Released.Task;
+    {
+        if (_cleanupReservations.Count == 0) return null;
+        foreach (CleanupTargetReservation reservation in _cleanupReservations)
+            if (reservation.Matches(item)) return reservation.Released.Task;
+        return null;
+    }
 
     private sealed class CleanupTargetReservation : IDisposable
     {

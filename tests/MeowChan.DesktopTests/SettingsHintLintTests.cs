@@ -25,7 +25,6 @@ public sealed class SettingsHintLintTests
     private static readonly string[] MissingHelpBaseline =
     [
         "ComboBox|name=LanguageInput|SelectedItem=SelectedLanguage",
-        "ComboBox|name=ThemeInput|SelectedItem=SelectedTheme",
         "ToggleSwitch|name=CompactDensityInput|IsChecked=CompactDensity",
         "ComboBox|name=ReadingFontSizeInput|SelectedItem=SelectedReadingFontSize",
         "ToggleSwitch|name=GalleryMediaFocusInput|IsChecked=GalleryMediaFocus",

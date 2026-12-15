@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
+using Avalonia.Controls;
+using MeowChan;
 using MeowChan.Desktop;
 
 namespace MeowChan.DesktopTests.Hygiene;
@@ -17,6 +19,7 @@ namespace MeowChan.DesktopTests.Hygiene;
 //
 // Regenerate after burning entries down (writes hygiene-baseline.txt in the source tree):
 //   MEOWCHAN_HYGIENE_UPDATE=1 dotnet test tests/MeowChan.DesktopTests --filter FullyQualifiedName~FireAndForgetHygiene
+[Collection("Localization")]
 public sealed class FireAndForgetHygieneTests
 {
     private const string UpdateVariable = "MEOWCHAN_HYGIENE_UPDATE";
@@ -97,6 +100,75 @@ public sealed class FireAndForgetHygieneTests
         Assert.DoesNotContain("_ = ToggleAsync(", slot);
     }
 
+    [Fact]
+    public void TheNineObservedUiFilesHaveNoRemainingDiscardedTasks()
+    {
+        Dictionary<(string, string), int> now = Scan().ToDictionary(f => (f.Rule, f.Key), f => f.Count);
+        foreach (string file in new[]
+        {
+            "Desktop/ArchiveAttachmentView.cs",
+            "Desktop/Controls/PostBookmarkPopover.cs",
+            "Desktop/DesktopSessionHost.StartupPreview.cs",
+            "Desktop/GalleryViewer.Metadata.cs",
+            "Desktop/GalleryViewer.TagPanel.cs",
+            "Desktop/Shell/MainWindow.ArchiveIndex.cs",
+            "Desktop/Shell/MainWindow.Notifications.cs",
+            "Desktop/Views/Archive/ArchivePage.ArchiveIndex.cs",
+            "Desktop/Views/Rules/RulesPage.axaml.cs",
+        })
+            Assert.DoesNotContain((HygieneScanner.DiscardedTask, file), now.Keys);
+    }
+
+    [Fact]
+    public void OverflowToastActionFailureAndCancellationAreObservedAndDismissOnce() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        int closes = 0;
+        TaskCompletionSource<bool> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FeedbackToastContent failing = new("Title", "Message", null, _ => closes++, new[]
+        {
+            new FeedbackToastAction("First", () => Task.CompletedTask),
+            new FeedbackToastAction("Second", () => Task.CompletedTask),
+            new FeedbackToastAction("Overflow", async () => { await release.Task; throw new InvalidOperationException("overflow action failed"); })
+        });
+        Button overflow = Assert.IsType<Button>(failing.MoreActionsButton);
+        MenuItem item = Assert.IsType<MenuItem>(Assert.Single(Assert.IsType<MenuFlyout>(overflow.Flyout).Items));
+        item.Command!.Execute(null);
+        Assert.True(failing.ActionInProgress);
+        Assert.False(overflow.IsEnabled);
+        Assert.All(failing.ActionButtons, button => Assert.False(button.IsEnabled));
+        release.SetResult(true);
+        await failing.RunActionAsync(2);
+        Assert.False(failing.ActionInProgress);
+        Assert.Equal(1, closes);
+
+        int canceledCloses = 0;
+        FeedbackToastContent canceled = new("Title", "Message", null, _ => canceledCloses++, new[]
+        {
+            new FeedbackToastAction("Cancel", () => Task.FromCanceled(new CancellationToken(true)))
+        });
+        canceled.ActionButton!.Command!.Execute(null);
+        await canceled.RunActionAsync(0);
+        Assert.False(canceled.ActionInProgress);
+        Assert.Equal(1, canceledCloses);
+    });
+
+    [Fact]
+    public async Task ObservedActionReportsRealFailureOnceAndIgnoresExpectedCancellation()
+    {
+        List<(string Operation, Exception Error)> reported = new();
+        bool Recover(Exception error, string operation) { reported.Add((operation, error)); return true; }
+
+        await OpenActions.StartObserved(async () => { await Task.Yield(); throw new InvalidOperationException("ui action failed"); },
+            "rules.filters.refresh", Recover);
+        await OpenActions.StartObserved(() => Task.FromCanceled(new CancellationToken(true)),
+            "startup.warmstart-flush", Recover);
+
+        (string operation, Exception error) = Assert.Single(reported);
+        Assert.Equal("rules.filters.refresh", operation);
+        Assert.IsType<InvalidOperationException>(error);
+    }
+
     // ---- the scanner itself ----
 
     [Theory]
@@ -165,7 +237,7 @@ public sealed class FireAndForgetHygieneTests
     public void TheSettingsEditorFollowsItsWindowWhileAttached()
     {
         string search = Source("Desktop/Views/Settings/SettingsEditor.Search.cs");
-        Assert.Contains("AttachedToVisualTree += (_, _) => _searchEnterGuard.Follow(TopLevel.GetTopLevel(this) as Window);", search);
+        Assert.Matches(@"AttachedToVisualTree \+= \(_, _\) =>\s*\{\s*_searchEnterGuard\.Follow\(TopLevel\.GetTopLevel\(this\) as Window\);", search);
         Assert.Contains("DetachedFromVisualTree += (_, _) => { _searchEnterGuard.Follow(null); _searchEnterGuard.Reset(); };", search);
         string guard = Source("Desktop/SettingsSearchEnterGuard.cs");
         Assert.Contains("_window.Deactivated += OnWindowDeactivated;", guard);

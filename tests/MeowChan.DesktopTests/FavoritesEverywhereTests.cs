@@ -345,7 +345,11 @@ public sealed class FavoritesEverywhereTests : IDisposable
     {
         string archive = Source("Desktop/Views/Archive/ArchivePage.FavoriteKeys.cs");
         // The reader: the shared resolver (live player, else the sidebar's medium, else the focused tile, else the first).
-        Assert.Contains("ReaderMediaActivation.Choose(snapshot.Media, snapshot.SidebarIndex, snapshot.SidebarLive, snapshot.SidebarPlaying, snapshot.FocusedIndex)", archive);
+        Assert.Contains("snapshot?.Choose() is not { } choice", archive);
+        Assert.Contains("snapshot.Rows[choice.Index]", archive);
+        Assert.Contains("ReaderMediaActivation.Choose(Media, SidebarIndex, SidebarLive, SidebarPlaying, FocusedIndex)",
+            Source("Desktop/Views/Archive/ArchivePage.MediaActivation.cs"));
+        Assert.Contains("await ToggleArchiveMediaFavoriteAsync(target, selected);", archive);
         // The archive's media tiles and list: every selected file.
         Assert.Contains("SelectedMediaRows()", archive);
         // The sidebar: the medium it shows (or the strip's thumbnail).

@@ -7,6 +7,9 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -195,13 +198,13 @@ public sealed class TileSizeTests : IDisposable
     // ---- the archive tile at every size --------------------------------------------------------------------------------------
 
     [Fact]
-    public void TheMediumArchiveTileIsTheTileAsItAlwaysWas()
+    public void TheMediumArchiveTileFitsAThreeByTwoImageWithinItsGap()
     {
         ArchiveTileAppearance medium = ArchiveTileMetrics.For(MediaTileSize.Medium);
-        Assert.Equal(MediaTilePanel.CellWidth, medium.CellWidth);
-        Assert.Equal(MediaTilePanel.CellHeight, medium.CellHeight);
-        Assert.Equal(125, medium.PreviewHeight);
-        Assert.Equal(170, medium.PictureWidth);
+        Assert.Equal(MediaTileMetrics.MediumCellWidth, medium.CellWidth);
+        Assert.Equal(192, medium.PictureWidth);
+        Assert.Equal(128, medium.PreviewHeight);
+        Assert.Equal(ArchiveTileMetrics.BelowPreview, medium.CellHeight - medium.PreviewHeight);
         Assert.Equal(medium, ArchiveTileMetrics.Standard);
     }
 
@@ -217,10 +220,10 @@ public sealed class TileSizeTests : IDisposable
         Assert.Equal(MediaTileMetrics.For(MediaTileSize.Large, MediaTileCaption.All).CellWidth, large.CellWidth);
         foreach (ArchiveTileAppearance size in new[] { small, medium, large })
         {
-            // Margins (2 x 8 dip) and the picture slot fit the cell; the rows under the slot keep their room at every size.
-            Assert.True(size.PictureWidth + 16 <= size.CellWidth);
-            Assert.True(size.PreviewHeight + 16 < size.CellHeight);
-            Assert.Equal(ArchiveTileMetrics.BelowPreview, size.CellHeight - size.PreviewHeight);
+            Assert.Equal(size.CellWidth - 8, size.PictureWidth);
+            Assert.Equal(1.5, size.PictureWidth / size.PreviewHeight, 6);
+            Assert.True(size.PreviewHeight + 8 < size.CellHeight);
+            Assert.Equal(size.PreviewHeight + ArchiveTileMetrics.BelowPreview, size.CellHeight);
         }
     }
 
@@ -290,6 +293,188 @@ public sealed class TileSizeTests : IDisposable
                 Assert.Equal(bounds[column].Right * scale, bounds[column + 3].Right * scale, precision: 6);
             }
             Assert.All(bounds.Skip(3), tile => Assert.True(tile.Top > bounds[0].Top));
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void MediaArrowsFollowTheResultOrderAcrossRows(int columns) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The tile layout does not load an archive."));
+        ListBox list = new()
+        {
+            Padding = new Thickness(0), BorderThickness = new Thickness(0),
+            ItemsSource = Enumerable.Range(0, 5).ToArray(),
+            ItemsPanel = page.Grid.ItemsPanel
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Hidden);
+        Window window = new() { Width = 900, Height = 400, Content = list };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            MediaTilePanel panel = Assert.IsType<MediaTilePanel>(list.ItemsPanelRoot);
+            list.Width = columns * panel.ColumnWidth;
+            window.UpdateLayout();
+            Assert.Equal(columns, panel.Columns);
+            list.SelectedIndex = 0;
+            Assert.True(list.ContainerFromIndex(0)!.Focus());
+            Press(PhysicalKey.ArrowLeft, 0);
+            for (int i = 1; i < list.ItemCount; i++) Press(PhysicalKey.ArrowRight, i);
+            Press(PhysicalKey.ArrowRight, 4);
+            for (int i = 3; i >= 0; i--) Press(PhysicalKey.ArrowLeft, i);
+            Press(PhysicalKey.ArrowDown, columns);
+            Press(PhysicalKey.ArrowUp, 0);
+        }
+        finally { window.Close(); page.EndLifetime(); }
+
+        void Press(PhysicalKey key, int expected)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(expected, list.SelectedIndex);
+            Assert.Same(list.ContainerFromIndex(expected), window.FocusManager!.GetFocusedElement());
+        }
+    });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void MediaArrowsFollowVisualOrderAcrossRowsInRightToLeft(int columns) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The tile layout does not load an archive."));
+        ListBox list = new()
+        {
+            FlowDirection = FlowDirection.RightToLeft,
+            Padding = new Thickness(0), BorderThickness = new Thickness(0),
+            ItemsSource = Enumerable.Range(0, 5).ToArray(),
+            ItemsPanel = page.Grid.ItemsPanel
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Hidden);
+        Window window = new() { Width = 900, Height = 400, FlowDirection = FlowDirection.RightToLeft, Content = list };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            MediaTilePanel panel = Assert.IsType<MediaTilePanel>(list.ItemsPanelRoot);
+            list.Width = columns * panel.ColumnWidth;
+            window.UpdateLayout();
+            Assert.Equal(columns, panel.Columns);
+            Assert.Equal(FlowDirection.RightToLeft, panel.FlowDirection);
+            if (columns > 1)
+            {
+                Control first = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0));
+                Control second = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(1));
+                Assert.True(first.TranslatePoint(default, window)!.Value.X > second.TranslatePoint(default, window)!.Value.X,
+                    "In RTL layout, item 1 must sit visually to the left of item 0.");
+            }
+            list.SelectedIndex = 0;
+            Assert.True(list.ContainerFromIndex(0)!.Focus());
+            Press(PhysicalKey.ArrowRight, 0);
+            for (int i = 1; i < list.ItemCount; i++) Press(PhysicalKey.ArrowLeft, i);
+            Press(PhysicalKey.ArrowLeft, 4);
+            for (int i = 3; i >= 0; i--) Press(PhysicalKey.ArrowRight, i);
+            Press(PhysicalKey.ArrowDown, columns);
+            Press(PhysicalKey.ArrowUp, 0);
+        }
+        finally { window.Close(); page.EndLifetime(); }
+
+        void Press(PhysicalKey key, int expected)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(expected, list.SelectedIndex);
+            Assert.Same(list.ContainerFromIndex(expected), window.FocusManager!.GetFocusedElement());
+        }
+    });
+
+    [Fact]
+    public void InspectorSquareCellsGrowUntilAnotherColumnFits() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ListBox list = new()
+        {
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            ItemsSource = Enumerable.Range(0, 7).ToArray(),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel { ColumnWidth = 76, FitSquareCells = true })
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        Window window = new() { Width = 600, Height = 520, Content = list };
+        try
+        {
+            window.Show();
+            foreach ((int width, int columns) in new[] { (252, 3), (300, 3), (302, 3), (304, 4), (300, 3) })
+            {
+                list.Width = width;
+                window.UpdateLayout();
+                MediaTilePanel panel = Assert.IsType<MediaTilePanel>(list.ItemsPanelRoot);
+                Assert.Equal(columns, panel.Columns);
+                Assert.Equal(width / (double)columns, panel.ItemWidth, precision: 6);
+                Assert.Equal(panel.ItemWidth, panel.ItemHeight, precision: 6);
+                Assert.Equal(columns, panel.NavigationIndex(NavigationDirection.Down, 0));
+                Control last = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(6));
+                Control sameColumn = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(6 % columns));
+                Assert.Equal(sameColumn.TranslatePoint(default, panel)!.Value.X, last.TranslatePoint(default, panel)!.Value.X);
+                Assert.Equal(sameColumn.Bounds.Width, last.Bounds.Width);
+                Rect[] cells = Enumerable.Range(0, list.ItemCount).Select(index =>
+                {
+                    Control cell = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(index));
+                    return new Rect(cell.TranslatePoint(default, panel)!.Value, cell.Bounds.Size);
+                }).ToArray();
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    Assert.InRange(Math.Abs(cells[i].Width - cells[i].Height) * window.RenderScaling, 0, 1);
+                    if (i >= columns) Assert.Equal(cells[i - columns].Bottom, cells[i].Top, precision: 6);
+                }
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void InspectorResizeKeepsTheScrolledRowThroughGrowthAndReflow() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ListBox list = new()
+        {
+            Width = 252,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            ItemsSource = Enumerable.Range(0, 80).ToArray(),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel { ColumnWidth = 76, FitSquareCells = true })
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Hidden);
+        Window window = new() { Width = 600, Height = 400, Content = list };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            MediaTilePanel panel = Assert.IsType<MediaTilePanel>(list.ItemsPanelRoot);
+            panel.RestoreAnchor(12, -16);
+            foreach ((int width, int columns) in new[] { (252, 3), (300, 3), (304, 4), (300, 3) })
+            {
+                list.Width = width;
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.Equal(columns, panel.Columns);
+                (int index, double offset) = Assert.IsType<ValueTuple<int, double>>(panel.CaptureAnchor());
+                Assert.Equal(12, index);
+                Assert.InRange(offset, -17, -15);
+            }
         }
         finally { window.Close(); }
     });

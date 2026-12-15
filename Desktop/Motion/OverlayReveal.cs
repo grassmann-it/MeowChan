@@ -5,7 +5,7 @@ using Avalonia.Threading;
 namespace MeowChan.Desktop.Motion;
 
 /// <summary>
-/// D3/D1: gives an in-window overlay (filter surface) its 180 ms fade in. The overlay keeps its own visibility logic; this only
+/// Gives an in-window overlay (filter surface) the normal fade in. The overlay keeps its own visibility logic; this only
 /// mirrors it into the class <c>shown</c> that the <c>motion-overlay</c> style animates (Opacity 0 to 1). Entering fades in one
 /// rendered frame after it became visible; leaving is immediate (an overlay that closed is gone at once, and focus has already
 /// moved). Under motion-off the style does not exist, so the class is inert and the overlay is simply visible or not.
@@ -32,7 +32,7 @@ internal static class OverlayReveal
             overlay.Classes.Set(ShownClass, false);
             return;
         }
-        if (!animate || MotionPolicy.IsOff)
+        if (!animate || MotionRuntime.IsOff(MotionCategory.Surfaces))
         {
             overlay.Classes.Set(ShownClass, true);
             return;

@@ -75,7 +75,8 @@ internal static class GalleryToolbarContrastChecks
             layers = layers.Select(layer => new { layer.Element, color = layer.Brush.Color.ToString(), layer.Brush.Opacity,
                 effectiveColor = Solid(layer.Brush).ToString() }),
             backgrounds = backgrounds.Select(color => color.ToString()), textRatio, iconRatio,
-            label.IsEffectivelyVisible, label.Bounds
+            label.IsEffectivelyVisible,
+            bounds = new { label.Bounds.X, label.Bounds.Y, label.Bounds.Width, label.Bounds.Height }
         }));
         if (!label.IsEffectivelyVisible || label.Bounds.Width <= 0 || textRatio < 4.5 || iconRatio < 3)
             failures.Add($"toolbar/{theme}/{toggle.Name}/context={contextOpen}/favorite={marked}: text={textRatio:0.###}, icon={iconRatio:0.###}");

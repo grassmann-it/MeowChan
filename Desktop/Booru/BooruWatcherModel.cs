@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Booru;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -29,12 +30,11 @@ internal sealed record BooruWatcherListView(
     bool Resetting = false);
 
 /// <summary>Why a command is unavailable; the view shows it as the disabled button's explanation.</summary>
-internal enum BooruWatcherBlock { None, Busy, Removed, Paused, Checking, CoolingDown, NotPaused }
+internal enum BooruWatcherBlock { None, Busy, Removed, Paused, Checking, CoolingDown, NotPaused, SourceWithheld }
 
 /// <summary>
-/// Watcher list and its five row commands plus the explicit host cooldown reset. Nothing here polls or schedules: a paused, checking,
-/// cooling or removed watcher is refused locally and the port is not called, so the UI itself can never
-/// cause a hidden provider request. Removal is confirmed inline and never touches local media.
+/// Watcher list and commands, including the explicit host cooldown reset. Checks are refused locally during
+/// a check or provider cooldown. A paused watcher can run one explicit check. Opening the list reads locally.
 /// </summary>
 internal sealed class BooruWatcherListModel : IDisposable
 {
@@ -44,6 +44,8 @@ internal sealed class BooruWatcherListModel : IDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private long _refreshId;
     private BooruWatcherListView _view = new(BooruWatcherListStatus.Loading, ImmutableArray<BooruWatcherRowView>.Empty, false, null, null);
+    private bool _portRefreshPending;
+    private bool _portRefreshRunning;
     private bool _disposed;
 
     internal BooruWatcherListModel(IBooruWatcherPort port, TimeProvider clock)
@@ -51,31 +53,58 @@ internal sealed class BooruWatcherListModel : IDisposable
         _port = port;
         _clock = clock;
         _port.Changed += OnPortChanged;
+        _port.FindingsChanged += OnFindingsChanged;
     }
 
     internal event Action? Changed;
 
     internal BooruWatcherListView View { get { lock (_gate) return _view; } }
+    internal event Action<WatcherFindingInvalidation>? FindingInvalidated
+    {
+        add => _port.FindingInvalidated += value;
+        remove => _port.FindingInvalidated -= value;
+    }
+
+    internal event Action? FindingsInvalidated;
+
+    internal long FindingsRevision => _port.FindingsRevision;
 
     /// <summary>Watchers that still observe anything (everything but removed ones).</summary>
     internal int Count => View.Rows.Count(row => row.Watcher.Status != BooruWatcherStatus.Removed);
 
+    internal async Task<bool> CanOpenFindingAsync(string watcherId, BooruPostKey post)
+    {
+        CancellationToken token;
+        lock (_gate)
+        {
+            if (_disposed) return false;
+            token = _lifetime.Token;
+        }
+        try { return await _port.CanOpenFindingAsync(watcherId, post, token).ConfigureAwait(false) && !token.IsCancellationRequested; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
+    }
+
     /// <summary>Cooldown that is still in force at this moment, or null (a passed cooldown is simply over).</summary>
     internal DateTimeOffset? ActiveCooldown(BooruWatcherView watcher) =>
-        watcher.Status == BooruWatcherStatus.Cooldown && watcher.CooldownUntil is { } until && _clock.GetUtcNow() < until
+        watcher.CooldownUntil is { } until && _clock.GetUtcNow() < until
             ? until : null;
 
+    /// <summary>The source's plugin withholds automatic watchers; stored ones are kept but cannot be changed or run.</summary>
+    internal bool SourceWithheld => _port.IsWithheld;
+
     internal BooruWatcherBlock CheckBlock(BooruWatcherRowView row) => row.Busy ? BooruWatcherBlock.Busy
+        : SourceWithheld ? BooruWatcherBlock.SourceWithheld
         : row.Watcher.Status switch
         {
             BooruWatcherStatus.Removed => BooruWatcherBlock.Removed,
             // A paused watcher may be checked once on explicit request; it stays paused afterwards.
             BooruWatcherStatus.Checking => BooruWatcherBlock.Checking,
-            BooruWatcherStatus.Cooldown when ActiveCooldown(row.Watcher) is not null => BooruWatcherBlock.CoolingDown,
+            _ when ActiveCooldown(row.Watcher) is not null => BooruWatcherBlock.CoolingDown,
             _ => BooruWatcherBlock.None
         };
 
     internal BooruWatcherBlock PauseBlock(BooruWatcherRowView row) => row.Busy ? BooruWatcherBlock.Busy
+        : SourceWithheld ? BooruWatcherBlock.SourceWithheld
         : row.Watcher.Status switch
         {
             BooruWatcherStatus.Removed => BooruWatcherBlock.Removed,
@@ -84,6 +113,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         };
 
     internal BooruWatcherBlock ResumeBlock(BooruWatcherRowView row) => row.Busy ? BooruWatcherBlock.Busy
+        : SourceWithheld ? BooruWatcherBlock.SourceWithheld
         : row.Watcher.Status switch
         {
             BooruWatcherStatus.Paused => BooruWatcherBlock.None,
@@ -92,6 +122,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         };
 
     internal BooruWatcherBlock RemoveBlock(BooruWatcherRowView row) => row.Busy ? BooruWatcherBlock.Busy
+        : SourceWithheld ? BooruWatcherBlock.SourceWithheld
         : row.Watcher.Status == BooruWatcherStatus.Removed ? BooruWatcherBlock.Removed : BooruWatcherBlock.None;
 
     /// <summary>"Restart from now" is offered only while the remaining new posts cannot be reached.</summary>
@@ -99,6 +130,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         watcher.Status != BooruWatcherStatus.Removed && watcher.ErrorCode == BooruCodes.ContinuationBlocked;
 
     internal BooruWatcherBlock RestartBlock(BooruWatcherRowView row) => row.Busy ? BooruWatcherBlock.Busy
+        : SourceWithheld ? BooruWatcherBlock.SourceWithheld
         : row.Watcher.Status == BooruWatcherStatus.Removed ? BooruWatcherBlock.Removed : BooruWatcherBlock.None;
 
     // ---- list ----------------------------------------------------------------------------
@@ -106,13 +138,15 @@ internal sealed class BooruWatcherListModel : IDisposable
     internal async Task RefreshAsync()
     {
         long id;
+        CancellationToken token;
         lock (_gate)
         {
             if (_disposed) return;
             id = ++_refreshId;
+            token = _lifetime.Token;
         }
         IReadOnlyList<BooruWatcherView> list;
-        try { list = await _port.ListAsync(_lifetime.Token).ConfigureAwait(false); }
+        try { list = await _port.ListAsync(token).ConfigureAwait(false); }
         catch (OperationCanceledException) { return; }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -130,7 +164,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         }
         // The catalog size is a convenience next to the list: a failed read only hides the warning.
         BooruCatalogUsageView? storage;
-        try { storage = await _port.GetCatalogUsageAsync(_lifetime.Token).ConfigureAwait(false); }
+        try { storage = await _port.GetCatalogUsageAsync(token).ConfigureAwait(false); }
         catch (OperationCanceledException) { return; }
         catch (Exception exception) when (exception is not OutOfMemoryException) { storage = null; }
         lock (_gate)
@@ -152,7 +186,51 @@ internal sealed class BooruWatcherListModel : IDisposable
         RaiseChanged();
     }
 
-    private void OnPortChanged() => _ = RefreshAsync();
+    private void OnFindingsChanged()
+    {
+        OnPortChanged();
+        // A locked catalog can delay the read. Invalidate the identification shown by the preceding read now.
+        FindingsInvalidated?.Invoke();
+        RaiseChanged();
+    }
+
+    private void OnPortChanged()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _portRefreshPending = true;
+            if (_portRefreshRunning) return;
+            _portRefreshRunning = true;
+        }
+        _ = Task.Run(RefreshPortChangesAsync);
+    }
+
+    private async Task RefreshPortChangesAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                lock (_gate)
+                {
+                    if (_disposed || !_portRefreshPending) return;
+                    _portRefreshPending = false;
+                }
+                await RefreshAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            bool again;
+            lock (_gate)
+            {
+                _portRefreshRunning = false;
+                again = !_disposed && _portRefreshPending;
+            }
+            if (again) OnPortChanged();
+        }
+    }
 
     internal void Tick() => RaiseChanged();
 
@@ -175,14 +253,17 @@ internal sealed class BooruWatcherListModel : IDisposable
 
     internal async Task<BooruWatcherCommandResult> CreateAsync(string canonicalQuery)
     {
+        if (SourceWithheld) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Rejected, BooruCodes.SourceWithheld);
+        CancellationToken token;
         lock (_gate)
         {
             if (_disposed) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Failed, "closed");
             if (_view.Creating) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Rejected, "busy");
             _view = _view with { Creating = true };
+            token = _lifetime.Token;
         }
         RaiseChanged();
-        BooruWatcherCommandResult result = await RunAsync(() => _port.CreateAsync(canonicalQuery, _lifetime.Token)).ConfigureAwait(false);
+        BooruWatcherCommandResult result = await RunAsync(() => _port.CreateAsync(canonicalQuery, token)).ConfigureAwait(false);
         lock (_gate) _view = _view with { Creating = false };
         RaiseChanged();
         if (result.Status == BooruWatcherCommandStatus.Done) await RefreshAsync().ConfigureAwait(false);
@@ -201,6 +282,12 @@ internal sealed class BooruWatcherListModel : IDisposable
     internal Task<BooruWatcherCommandResult?> PauseAsync(string watcherId) => CommandAsync(watcherId, PauseBlock,
         (id, token) => _port.PauseAsync(id, token), _ => new BooruNotice(BooruNoticeKind.Info, "booru.ui.watcher.msg.paused"), refreshAfter: true);
 
+    internal Task<BooruWatcherCommandResult?> PauseForOneHourAsync(string watcherId) => CommandAsync(watcherId, PauseBlock,
+        _port.PauseForOneHourAsync, _ => null, refreshAfter: true);
+
+    internal Task<BooruWatcherCommandResult?> PauseUntilTomorrowAsync(string watcherId) => CommandAsync(watcherId, PauseBlock,
+        _port.PauseUntilTomorrowAsync, _ => null, refreshAfter: true);
+
     internal Task<BooruWatcherCommandResult?> ResumeAsync(string watcherId) => CommandAsync(watcherId, ResumeBlock,
         (id, token) => _port.ResumeAsync(id, token), _ => new BooruNotice(BooruNoticeKind.Info, "booru.ui.watcher.msg.resumed"), refreshAfter: true);
 
@@ -212,14 +299,16 @@ internal sealed class BooruWatcherListModel : IDisposable
     /// <summary>Clears only the Danbooru host/provider cooldown; it never starts a check or queues an original.</summary>
     internal async Task<BooruWatcherCommandResult> ResetProviderCooldownAsync()
     {
+        CancellationToken token;
         lock (_gate)
         {
             if (_disposed) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Failed, "closed");
             if (_view.Resetting) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Rejected, "busy");
             _view = _view with { Resetting = true, Notice = null };
+            token = _lifetime.Token;
         }
         RaiseChanged();
-        BooruWatcherCommandResult result = await RunAsync(() => _port.ResetProviderCooldownAsync(_lifetime.Token)).ConfigureAwait(false);
+        BooruWatcherCommandResult result = await RunAsync(() => _port.ResetProviderCooldownAsync(token)).ConfigureAwait(false);
         lock (_gate)
         {
             _view = _view with
@@ -227,7 +316,11 @@ internal sealed class BooruWatcherListModel : IDisposable
                 Resetting = false,
                 Notice = result.Status == BooruWatcherCommandStatus.Done
                     ? new BooruNotice(BooruNoticeKind.Success, "booru.ui.watcher.msg.cooldownReset")
-                    : FailureMessage(result)
+                    : result.Status == BooruWatcherCommandStatus.Cooldown && result.RetryAt is { } until
+                        && !string.IsNullOrEmpty(result.RemainingCooldownSource)
+                        ? new BooruNotice(BooruNoticeKind.Warning, "booru.ui.status.cooldown",
+                            new object?[] { until.ToLocalTime(), result.RemainingCooldownSource })
+                        : FailureMessage(result)
             };
         }
         RaiseChanged();
@@ -303,6 +396,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         Func<string, CancellationToken, Task<BooruWatcherCommandResult>> call,
         Func<BooruWatcherCommandResult, BooruNotice?> success, bool refreshAfter)
     {
+        CancellationToken token;
         lock (_gate)
         {
             int index = _view.Rows.IndexWhere(row => row.WatcherId == watcherId);
@@ -310,9 +404,10 @@ internal sealed class BooruWatcherListModel : IDisposable
             // checking or removed watcher never reaches the port.
             if (_disposed || index < 0 || block(_view.Rows[index]) != BooruWatcherBlock.None) return null;
             _view = _view with { Rows = _view.Rows.SetItem(index, _view.Rows[index] with { Busy = true, Message = null }) };
+            token = _lifetime.Token;
         }
         RaiseChanged();
-        BooruWatcherCommandResult result = await RunAsync(() => call(watcherId, _lifetime.Token)).ConfigureAwait(false);
+        BooruWatcherCommandResult result = await RunAsync(() => call(watcherId, token)).ConfigureAwait(false);
         lock (_gate)
         {
             int index = _view.Rows.IndexWhere(row => row.WatcherId == watcherId);
@@ -369,7 +464,9 @@ internal sealed class BooruWatcherListModel : IDisposable
             _refreshId++;
         }
         _port.Changed -= OnPortChanged;
+        _port.FindingsChanged -= OnFindingsChanged;
         _lifetime.Cancel();
+        _lifetime.Dispose();
         Changed = null;
     }
 }

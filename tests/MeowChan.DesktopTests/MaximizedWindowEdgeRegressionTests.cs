@@ -67,11 +67,17 @@ public sealed class MaximizedWindowEdgeRegressionTests
     [InlineData("WindowMinimizeButton", "MinimizeButton")]
     [InlineData("WindowMaximizeButton", "MaximizeButton")]
     [InlineData("WindowCloseButton", "CloseButton")]
-    public void MainCaptionKeepsNativeHitTestRolesAndOnlyABottomSeparator(string name, string role)
+    public void MainCaptionKeepsNativeHitTestRolesWithoutAFrame(string name, string role)
     {
         XElement window = XDocument.Load(Source("Desktop/Shell/MainWindow.axaml")).Root!;
         XElement frame = Named(window, "WorkspaceTitleBarFrame");
-        Assert.Equal("0,0,0,1", (string?)frame.Attribute("BorderThickness"));
+        Assert.Null(frame.Attribute("BorderThickness"));
+        Assert.Contains("shell-bar", ((string?)frame.Attribute("Classes") ?? "").Split(' '));
+        XNamespace markup = "https://github.com/avaloniaui";
+        XElement styles = XDocument.Load(Source("Desktop/WorkspaceStyles.axaml")).Root!;
+        XElement shell = Assert.Single(styles.Elements(markup + "Style"), style => (string?)style.Attribute("Selector") == "Border.shell-bar");
+        Assert.Contains(shell.Elements(markup + "Setter"), setter => (string?)setter.Attribute("Property") == "BorderThickness"
+            && (string?)setter.Attribute("Value") == "0");
         XElement header = Named(frame, "WorkspaceTitleBar");
         Assert.Equal("User", (string?)header.Attribute("WindowDecorationProperties.ElementRole"));
         XElement button = Named(header, name);
@@ -116,14 +122,17 @@ public sealed class MaximizedWindowEdgeRegressionTests
     {
         // Source guards, not a simulation of X11 ConfigureNotify or Windows messages.
         string chrome = File.ReadAllText(Source("Desktop/Shell/MainWindow.Chrome.cs"));
-        Assert.Contains("if (WindowState == WindowState.FullScreen) return;", chrome);
+        Assert.Contains("if (e.Handled || WindowState == WindowState.FullScreen || !WindowChrome.ShowsCaption(WindowChrome.Mode)", chrome);
+        Assert.Contains("if (WindowState != WindowState.FullScreen) ToggleWindowMaximized();", chrome);
+        Assert.Contains("else if (CanMaximize && CanChangeFullscreen) LeaveFullscreen(WindowState.Maximized);", chrome);
+        Assert.Contains("WindowState next = WindowChromePolicy.ToggleMaximize(current, CanMaximize, CanResize);", chrome);
+        Assert.Contains("if (next == current) return;", chrome);
         Assert.Contains("if (!_captionRestorePending || Bounds.Size != _captionRestoreFromSize)", chrome);
-        Assert.Contains("_captionRestoreSize = Bounds.Size;", chrome);
+        Assert.Contains("_captionRestoreSize = fitting ? normal : Bounds.Size;", chrome);
         Assert.Contains("_captionRestoreMode = _config.WorkspaceMode;", chrome);
         Assert.Contains("_captionRestorePending = _captionRestoreSize.HasValue;", chrome);
         Assert.Contains("_captionRestoreFromSize = Bounds.Size;", chrome);
-        Assert.Contains("WindowState = WindowState.Normal;", chrome);
-        Assert.Contains("WindowState = WindowState.Maximized;", chrome);
+        Assert.Contains("WindowState = next;", chrome);
         Assert.Contains("if (e.Property == WindowStateProperty && !Equals(e.OldValue, e.NewValue)) CompleteCaptionRestore();", chrome);
         Assert.Contains("ContinueCaptionRestore();", chrome);
     }

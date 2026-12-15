@@ -608,9 +608,12 @@ public sealed partial class ArchiveCatalog
         CancellationToken cancellationToken = default)
     {
         ArchiveSql.ValidateMediaMergeIdentity(operationId, requestSha256);
+        ProfileDatabaseGate gate = _lease.DatabaseGate;
+        long epoch = gate.Epoch;
         return Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
+            using IDisposable pin = gate.Pin(epoch);
             using SqliteConnection connection = ArchiveSql.OpenConnection(DatabasePath, SqliteOpenMode.ReadOnly);
             ArchiveSql.ValidateSchema(connection);
             return ArchiveSql.ReadMediaMergeReceipt(connection, null, operationId, requestSha256);

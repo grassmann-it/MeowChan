@@ -51,6 +51,16 @@ internal sealed partial class BooruWorkbenchView
                 new Setter(ChipOutline.IsDashedProperty, false)
             }
         });
+        tags.Styles.Add(new Style(selector => selector.OfType<Button>().Class(WorkspaceChips.SourceButton).Class(":focus-visible")
+            .Descendant().OfType<ChipOutline>())
+        {
+            Setters =
+            {
+                new Setter(ChipOutline.StrokeProperty, new DynamicResourceExtension("Workspace.FocusRing")),
+                new Setter(ChipOutline.StrokeThicknessProperty, 2d),
+                new Setter(ChipOutline.IsDashedProperty, false)
+            }
+        });
         return tags;
 
         void FocusCard()
@@ -84,9 +94,10 @@ internal sealed partial class BooruWorkbenchView
                 Texts.T("media.breakdown.summary", label, tag.Name) + Environment.NewLine + hint));
             chip.Click += (_, _) =>
             {
-                if (chip.Focusable && result.IsCurrent())
-                    EditTagDraft(tag.Name, chip.ExcludeOnClick ? BooruTagDraftAction.Exclude : BooruTagDraftAction.Include,
-                        CaptureResultLink(result.Target));
+                if (!chip.Focusable || !result.IsCurrent()) return;
+                if (chip.NewTabOnClick) SearchTagInNewTab(tag.Name, CaptureResultLink(result.Target));
+                else EditTagDraft(tag.Name, chip.ExcludeOnClick ? BooruTagDraftAction.Exclude : BooruTagDraftAction.Include,
+                    CaptureResultLink(result.Target));
             };
             _resultTagChips.Add((chip, outline, tag, label));
             ContextMenuHost menu = new(chip,
@@ -104,7 +115,7 @@ internal sealed partial class BooruWorkbenchView
             category[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.TagCategory." + color);
             ToolTip.SetTip(category, Texts.T("booru.ui.tags.label"));
             AutomationProperties.SetAccessibilityView(category, AccessibilityView.Raw);
-            Grid group = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 4 };
+            Grid group = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space4 };
             Grid.SetColumn(chip, 1);
             group.Children.AddRange([category, chip]);
             return (group, chip, menu);
@@ -128,9 +139,10 @@ internal sealed partial class BooruWorkbenchView
 /// <summary>Wraps category marks with their first chip and folds whole chips into the available rows.</summary>
 internal sealed class BooruListTagFlow : Panel
 {
-    private const double Gap = 4;
-    private const double CategoryGap = 12;
+    private const double Gap = WorkspaceMetrics.Space4;
+    private const double CategoryGap = WorkspaceMetrics.Space12;
     private const double ChipRowHeight = 20;
+    private const int ToggleIconSize = 12;
 
     private static readonly BooruTagCategory[] FoldOrder =
     [
@@ -232,7 +244,7 @@ internal sealed class BooruListTagFlow : Panel
 
     private string ToggleIcon => _expanded ? "chevron-up" : "chevron-down";
 
-    private void UpdateToggleIcon() => CommandBindings.ShowIconBeforeText(_toggle, ToggleIcon, 12);
+    private void UpdateToggleIcon() => CommandBindings.ShowIconBeforeText(_toggle, ToggleIcon, ToggleIconSize, wrapLabel: true);
 
     private void Toggle()
     {
@@ -269,7 +281,6 @@ internal sealed class BooruListTagFlow : Panel
         _showToggle = _expanded || hidden > 0;
         if (_showToggle)
         {
-            _toggle.Content = ToggleLabel(hidden);
             if (_hidden != hidden || _expanded)
                 UpdateToggleDescription(hidden);
         }
@@ -281,6 +292,7 @@ internal sealed class BooruListTagFlow : Panel
     {
         double x = 0, y = 0, height = 0;
         int row = 1;
+        bool rowHasItems = false;
         int rowStart = 0;
         List<int>? rowItems = output != null ? [] : null;
         bool constrained = !_expanded && output == null;
@@ -298,9 +310,21 @@ internal sealed class BooruListTagFlow : Panel
         }
         if (_expanded || hidden > 0)
         {
-            _toggle.Content = ToggleLabel(hidden);
-            _toggle.Measure(space);
-            if (!Place(_tags.Length, _toggle.DesiredSize, CategoryGap))
+            string label = ToggleLabel(hidden);
+            Size toggleSize;
+            if (output == null)
+            {
+                // Changing the live button's Content at each binary-search step rebuilds its
+                // icon-label template and invalidates the layout that is currently measuring it.
+                toggleSize = MeasureToggleLabel(label, space.Width);
+            }
+            else
+            {
+                if (!Equals(_toggle.Content, label)) _toggle.Content = label;
+                _toggle.Measure(space);
+                toggleSize = _toggle.DesiredSize;
+            }
+            if (!Place(_tags.Length, toggleSize, CategoryGap))
                 return double.PositiveInfinity;
         }
         CenterRow();
@@ -309,20 +333,22 @@ internal sealed class BooruListTagFlow : Panel
         bool Place(int index, Size size, double gap)
         {
             Size itemSize = size.WithWidth(Math.Min(size.Width, space.Width));
-            if (x > 0 && x + gap + itemSize.Width > space.Width)
+            if (rowHasItems && x + gap + itemSize.Width > space.Width)
             {
                 CenterRow();
                 y += height + Gap;
                 x = height = 0;
+                rowHasItems = false;
                 row++;
                 rowStart = rowItems?.Count ?? 0;
             }
             height = Math.Max(Math.Max(height, ChipRowHeight), itemSize.Height);
-            bool toggleAlone = index == _tags.Length && row == 1 && x == 0;
+            bool toggleAlone = index == _tags.Length && row == 1 && !rowHasItems;
             if (constrained && !toggleAlone && (_lineLimit > 0 && row > _lineLimit || y + height > _heightBudget))
                 return false;
 
-            if (x > 0) x += gap;
+            if (rowHasItems) x += gap;
+            rowHasItems = true;
             if (output != null)
             {
                 output.Add(index, new Rect(x, y, itemSize.Width, itemSize.Height));
@@ -342,6 +368,19 @@ internal sealed class BooruListTagFlow : Panel
                 output[index] = slot.Translate(new Vector(0, (height - slot.Height) / 2));
             }
         }
+    }
+
+    private Size MeasureToggleLabel(string label, double availableWidth)
+    {
+        FormattedText text = new(label, Texts.Culture, _toggle.FlowDirection,
+            new Typeface(_toggle.FontFamily, _toggle.FontStyle, _toggle.FontWeight, _toggle.FontStretch),
+            _toggle.FontSize, _toggle.Foreground);
+        Thickness padding = _toggle.Padding;
+        Thickness border = _toggle.BorderThickness;
+        double fixedWidth = ToggleIconSize + Gap + padding.Left + padding.Right + border.Left + border.Right;
+        if (double.IsFinite(availableWidth)) text.MaxTextWidth = Math.Max(1, availableWidth - fixedWidth);
+        return new Size(Math.Ceiling(text.Width) + fixedWidth,
+            Math.Max(Math.Ceiling(text.Height), ToggleIconSize) + padding.Top + padding.Bottom + border.Top + border.Bottom);
     }
 
     private Control Realize(int index)

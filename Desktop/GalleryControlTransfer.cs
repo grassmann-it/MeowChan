@@ -132,7 +132,23 @@ internal static class GalleryControlTransfer
             _target = null; _canAttach = null; _moved = null; _index = -1; _revision++;
             // Never restore terminal controls to an attached main window. Removing
             // them is safe during a drain and prevents a pending attach immediately.
-            if (_control.Parent is Panel parent) parent.Children.Remove(_control);
+            Detach();
+        }
+
+        private void Detach()
+        {
+            if (_control.Parent is not Panel parent) return;
+            // Avalonia removes the logical parent before the visual. If that
+            // re-enables inherited tooltips, hit testing can run midway through
+            // removal against the old presentation. Restore inheritance once
+            // the control and its descendants are off that visual tree.
+            if (!ToolTip.GetServiceEnabled(_control) && !_control.IsSet(ToolTip.ServiceEnabledProperty))
+            {
+                ToolTip.SetServiceEnabled(_control, false);
+                try { parent.Children.Remove(_control); }
+                finally { _control.ClearValue(ToolTip.ServiceEnabledProperty); }
+            }
+            else parent.Children.Remove(_control);
         }
 
         private void Queue()
@@ -161,11 +177,12 @@ internal static class GalleryControlTransfer
             try
             {
                 RememberCurrentRoot();
-                if (_control.Parent is Panel parent) parent.Children.Remove(_control);
+                Detach();
                 if (drain)
                 {
                     Layoutable[] roots = _roots.ToArray();
-                    foreach (Layoutable root in roots) root.UpdateLayout();
+                    foreach (Layoutable root in roots)
+                        if (root.IsAttachedToVisualTree()) root.UpdateLayout();
                     // Keep the debt if a real layout throws; never suppress a failure
                     // or claim a presentation has drained before it actually did.
                     _roots.ExceptWith(roots);

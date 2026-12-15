@@ -210,7 +210,12 @@ internal sealed class ProfileAdmission : IDisposable
                 throw new InvalidOperationException("Accepted profile admissions are still active.");
             _phase = ProfileAdmissionPhase.Stopped;
         }
+        // Outside the admission monitor: the owner closes its database connections once nothing can write anymore.
+        ShutdownCompleted?.Invoke();
     }
+
+    /// <summary>Set once by the owning lease; runs after the phase became Stopped.</summary>
+    internal Action? ShutdownCompleted { get; set; }
 
     /// <summary>Seal only; accepted tokens still own their release and must be drained.</summary>
     void IDisposable.Dispose() => Close();

@@ -1,0 +1,7 @@
+{
+  "@attributes": {"limit": 2, "offset": 1, "count": 2},
+  "post": [
+    {"id": 103, "rating": "general", "tags": "scenery mountain"},
+    {"id": "101", "rating": "g", "tags": "scenery river"}
+  ]
+}

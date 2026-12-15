@@ -6,22 +6,16 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Media.Transformation;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
-/// <summary>
-/// The drawn icons that are not command icons: marks a button or a menu row needs without a command of its own (close, more,
-/// the favourite heart, the rating star, a check, a chevron). They replace font glyphs ("×", "⋯", "♥", "★", "✓", "‹"), which draw differently with every
-/// font and are read aloud as their character names. Command icons stay with <c>CommandBindings.Icon</c> (the feather catalog);
-/// this table only holds what that catalog cannot give a fixed colour or fill state.
-/// <para>Rules: every icon sits on a 16 dip grid (the small cross on 10) and is drawn with the stroke weight of its class
-/// (<c>glyph-icon</c> 1.5, <c>glyph-thin</c> 1, <c>glyph-heavy</c> 2); no other weights. The geometry is built when the icon is
-/// first shown, never in a static initializer, because <see cref="Geometry.Parse(string)"/> needs the render platform and a type
-/// initializer that runs in a unit test without one would fail.</para>
-/// </summary>
+/// <summary>Creates workspace glyph controls with their existing layout, foreground and accessibility behavior.</summary>
 internal static class WorkspaceIcons
 {
     internal const string Close = "close";
@@ -37,8 +31,13 @@ internal static class WorkspaceIcons
     internal const string StarClear = "star-clear";
     internal const string Check = "check";
     internal const string ChevronLeft = "chevron-left";
+    internal const string ChevronRight = "chevron-right";
     internal const string ChevronUp = "chevron-up";
     internal const string ChevronDown = "chevron-down";
+    internal const string ChevronsLeft = "chevrons-left";
+    internal const string ChevronsRight = "chevrons-right";
+    internal const string ChevronsUp = "chevrons-up";
+    internal const string ChevronsDown = "chevrons-down";
     internal const string ArrowDown = "arrow-down";
     internal const string ArrowUp = "arrow-up";
     internal const string Refresh = "refresh";
@@ -61,65 +60,108 @@ internal static class WorkspaceIcons
     /// <summary>Stroke weights an icon may have; the style classes above are the only way to choose one.</summary>
     internal static readonly IReadOnlyList<double> StrokeWeights = [1.0, 1.5, 2.0];
 
-    private sealed record Definition(string Data, string? ExtraClass = null);
-
-    private static readonly Dictionary<string, Definition> Definitions = new()
-    {
-        [Close] = new("M4,4 L12,12 M12,4 L4,12"),
-        [CloseSmall] = new("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5", SmallClass),
-        // Three dots as very short round-capped strokes, so they scale with the stroke weight like every other icon.
-        [More] = new("M3.5,8 L3.6,8 M8,8 L8.1,8 M12.4,8 L12.5,8", HeavyClass),
-        [Star] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z"),
-        [StarFilled] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z"),
-        // Feather's heart scaled from its 24 grid to the 16 grid (two thirds), outline and filled share the path like the star pair.
-        [Heart] = new("M13.89,3.07 A3.67,3.67 0 0 0 8.7,3.07 L8,3.78 L7.29,3.07 A3.67,3.67 0 0 0 2.1,8.26 L2.81,8.97 L8,14.16 L13.19,8.97 L13.9,8.26 A3.67,3.67 0 0 0 13.89,3.07 Z"),
-        [HeartFilled] = new("M13.89,3.07 A3.67,3.67 0 0 0 8.7,3.07 L8,3.78 L7.29,3.07 A3.67,3.67 0 0 0 2.1,8.26 L2.81,8.97 L8,14.16 L13.19,8.97 L13.9,8.26 A3.67,3.67 0 0 0 13.89,3.07 Z"),
-        [StarClear] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z M2.5,2.5 L13.5,13.5"),
-        [Check] = new("M3,8.5 L6.5,12 L13,4.5"),
-        [ChevronLeft] = new("M10,3.5 L5.5,8 L10,12.5", HeavyClass),
-        [ChevronUp] = new("M3.5,10 L8,5.5 L12.5,10", HeavyClass),
-        [ChevronDown] = new("M3.5,6 L8,10.5 L12.5,6", HeavyClass),
-        [ArrowDown] = new("M8,3 L8,13 M3,8 L8,13 L13,8"),
-        [ArrowUp] = new("M8,13 L8,3 M3,8 L8,3 L13,8"),
-        [Refresh] = new("M13.5,8 A5.5,5.5 0 1 1 11.9,4.1 M11.9,1.5 L11.9,4.1 L9.3,4.1"),
-        // A question mark without a circle (the arc, the curl down to the stem, the dot). Curl circle and dot share the axis x = 8 (the
-        // middle of the 16 dip grid; it was 7.92); the glyph sits a quarter dip below the geometric middle, because the open curl carries
-        // its weight at the top and a geometrically centred "?" looks high in the round button. The dot is a 0.3 dip stroke, a little
-        // taller than the stroke weight, so it does not read thinner than the curl. Drawn about 1.2 times its first size (12 of 16 dip high) so the bare mark reads
-        // as large as the other icons now that no circle frames it.
-        [Help] = new("M4.6,4.66 A3.6,3.6 0 0 1 11.6,5.86 C11.6,8.26 8,9.46 8,9.46 M8,13.96 L8,14.26"),
-        // A frame split into a narrow left column with three list lines and a wide right part (the grid).
-        [TagList] = new("M2,2.5 L14,2.5 L14,13.5 L2,13.5 Z M7,2.5 L7,13.5 M3.8,5.5 L5.2,5.5 M3.8,8 L5.2,8 M3.8,10.5 L5.2,10.5"),
-        // Circle with a cross (error), triangle with a stroke and a dot (warning), circle with an "i" (information), circle with a tick (success).
-        [SeverityError] = new("M14.2,8 A6.2,6.2 0 1 1 1.8,8 A6.2,6.2 0 1 1 14.2,8 Z M5.9,5.9 L10.1,10.1 M10.1,5.9 L5.9,10.1"),
-        [SeverityWarning] = new("M8,2 L14.6,13.6 L1.4,13.6 Z M8,6.4 L8,9.4 M8,11.5 L8.1,11.5"),
-        [SeverityInfo] = new("M14.2,8 A6.2,6.2 0 1 1 1.8,8 A6.2,6.2 0 1 1 14.2,8 Z M8,7.3 L8,11.3 M8,4.9 L8.1,4.9"),
-        [SeveritySuccess] = new("M14.2,8 A6.2,6.2 0 1 1 1.8,8 A6.2,6.2 0 1 1 14.2,8 Z M5.1,8.2 L7.1,10.2 L10.9,6")
-    };
-
     private static readonly ConditionalWeakTable<Dispatcher, Dictionary<string, Geometry>> Built = new();
 
     /// <summary>The icon keys, for tests and the lint of the style file.</summary>
-    internal static IReadOnlyCollection<string> Keys => Definitions.Keys;
+    internal static IReadOnlyCollection<string> Keys => IconCatalog.GlyphRoles;
 
-    /// <summary>The path data of an icon as text (no platform needed).</summary>
-    internal static string DataOf(string key) =>
-        Definitions.TryGetValue(key, out Definition? definition) ? definition.Data : throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown icon.");
+    internal static string DataOf(string key) => IconCatalog.Glyph(SingleChevron(key)).Data;
+    internal static bool HasGlyph(string key) => IconCatalog.FindGlyph(SingleChevron(key)) != null;
 
-    /// <summary>The geometry of an icon, parsed once per UI dispatcher because the geometry belongs to its creating thread.</summary>
     internal static Geometry GeometryOf(string key)
     {
         Dictionary<string, Geometry> icons = Built.GetOrCreateValue(Dispatcher.CurrentDispatcher);
-        if (!icons.TryGetValue(key, out Geometry? geometry)) icons.Add(key, geometry = Geometry.Parse(DataOf(key)));
+        if (icons.TryGetValue(key, out Geometry? geometry)) return geometry;
+        string single = SingleChevron(key);
+        if (IconCatalog.FindGlyph(single) is not { } definition)
+        {
+            IconCatalog.WarnUnknownRole(key, "workspace vector");
+            return new StreamGeometry();
+        }
+        geometry = key == single ? Geometry.Parse(definition.Data) : RepeatChevron(GeometryOf(single), key);
+        icons.Add(key, geometry);
         return geometry;
     }
+
+    internal static Geometry SharedGeometry(string pathData)
+    {
+        Dictionary<string, Geometry> icons = Built.GetOrCreateValue(Dispatcher.CurrentDispatcher);
+        if (!icons.TryGetValue(pathData, out Geometry? geometry))
+            icons.Add(pathData, geometry = Geometry.Parse(pathData));
+        return geometry;
+    }
+
+    internal static bool IsChevron(string? key) => key is ChevronDown or ChevronUp or ChevronLeft or ChevronRight
+        or ChevronsDown or ChevronsUp or ChevronsLeft or ChevronsRight;
+
+    private static string SingleChevron(string key) => key switch
+    {
+        ChevronsLeft => ChevronLeft,
+        ChevronsRight => ChevronRight,
+        ChevronsUp => ChevronUp,
+        ChevronsDown => ChevronDown,
+        _ => key
+    };
+
+    private static GeometryGroup RepeatChevron(Geometry direction, string key)
+    {
+        // The two strokes of a fast-navigation glyph are spaced equally about the same raster centre.
+        bool horizontal = key is ChevronsLeft or ChevronsRight;
+        double x = horizontal ? 3 : 0;
+        double y = horizontal ? 0 : 3;
+        Geometry leading = direction.Clone(), trailing = direction.Clone();
+        leading.Transform = new TranslateTransform(-x, -y);
+        trailing.Transform = new TranslateTransform(x, y);
+        return new GeometryGroup { Children = { leading, trailing } };
+    }
+
+    internal static IconGlyph CreateChevron(string key = ChevronDown, bool compact = false) =>
+        new() { Role = key, SlotSize = compact ? WorkspaceMetrics.ChevronCompact : WorkspaceMetrics.ChevronNormal };
+
+    internal static IconGlyph CreateMenuChevron(TextBlock label)
+    {
+        IconGlyph chevron = CreateChevron(compact: !label.IsVisible);
+        label.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == Visual.IsVisibleProperty)
+                chevron.SlotSize = label.IsVisible ? WorkspaceMetrics.ChevronNormal : WorkspaceMetrics.ChevronCompact;
+        };
+        return chevron;
+    }
+
+    internal static StackPanel WithMenuChevron(Control leading) => new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = WorkspaceMetrics.Space4,
+        VerticalAlignment = VerticalAlignment.Center,
+        Children = { leading, CreateChevron(compact: true) }
+    };
+
+    internal static Control WithFlyoutChevron(Control face, bool compact = false)
+    {
+        IconGlyph chevron = CreateChevron(compact: compact);
+        Grid.SetColumn(chevron, 1);
+        return new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = compact ? WorkspaceMetrics.IconTextGapCompact : WorkspaceMetrics.IconTextGap,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { face, chevron }
+        };
+    }
+
+    internal static IconGlyph Create(string key) => IsChevron(key) ? CreateChevron(key) : new()
+    {
+        Role = key,
+        SlotSize = key == CloseSmall ? WorkspaceMetrics.IconSmall : WorkspaceMetrics.IconNormal
+    };
 
     /// <summary>
     /// A new icon. Its stroke follows the foreground of the control that holds it (also while that control is disabled), unless
     /// <paramref name="inheritForeground"/> is false and the caller sets Stroke itself. <see cref="Path.Tag"/> carries the key,
     /// so a test or a refresh can tell which icon a button shows without comparing geometry.
     /// </summary>
-    internal static Path Create(string key, bool inheritForeground = true)
+    internal static Path CreatePath(string key, bool inheritForeground = true)
     {
         Path path = new();
         Attach(path, key, inheritForeground);
@@ -129,24 +171,32 @@ internal static class WorkspaceIcons
     /// <summary>Turns an existing <see cref="Path"/> (declared in XAML or built by the caller) into the icon <paramref name="key"/>.</summary>
     internal static void Attach(Path path, string key, bool inheritForeground = true)
     {
-        Definition definition = Definitions.TryGetValue(key, out Definition? found) ? found : throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown icon.");
         path.Tag = key;
         path.IsHitTestVisible = false; // The style says so too; a control that holds the icon owns the input.
         if (!path.Classes.Contains(StyleClass)) path.Classes.Add(StyleClass);
-        if (definition.ExtraClass is { } extra && !path.Classes.Contains(extra)) path.Classes.Add(extra);
         AutomationProperties.SetAccessibilityView(path, AccessibilityView.Raw);
+        if (IconCatalog.FindGlyph(SingleChevron(key)) is not { } definition)
+        {
+            IconCatalog.WarnUnknownRole(key, "workspace vector");
+            return;
+        }
+        if (definition.ExtraClass is { } extra && !path.Classes.Contains(extra)) path.Classes.Add(extra);
         if (inheritForeground)
         {
             path.Bind(Shape.StrokeProperty, path.GetObservable(TextElement.ForegroundProperty));
             if (key is StarFilled or HeartFilled) path.Bind(Shape.FillProperty, path.GetObservable(TextElement.ForegroundProperty));
         }
         // Built once the icon is shown: the geometry needs the render platform, a constructor or static initializer must not.
-        path.AttachedToVisualTree += (_, _) => path.Data ??= GeometryOf(key);
-        if (path.IsAttachedToVisualTree()) path.Data ??= GeometryOf(key);
+        IconRole.Follow(path, key, () => GeometryOf(key));
     }
 
     /// <summary>The key of the icon a button or content shows, or null when it shows something else.</summary>
-    internal static string? KeyOf(object? content) => (content as Path)?.Tag as string;
+    internal static string? KeyOf(object? content) => content switch
+    {
+        IconGlyph icon => icon.Tag as string,
+        Path path => path.Tag as string,
+        _ => null
+    };
 
     internal static string? FeatherKeyOf(object? content) => KeyOf(content) switch
     {
@@ -163,7 +213,7 @@ internal static class WorkspaceIcons
         // Calling it again (a language change) renames the button and keeps its icon.
         if (KeyOf(button.Content) != key) button.Content = Create(key);
         if (!button.Classes.Contains(SquareClass)) button.Classes.Add(SquareClass);
-        if (subtle && !button.Classes.Contains("subtle")) button.Classes.Add("subtle");
+        if (subtle && !button.Classes.Contains("bar-flat") && !button.Classes.Contains("subtle")) button.Classes.Add("subtle");
         AutomationProperties.SetName(button, name);
         ToolTip.SetTip(button, tip ?? name);
     }

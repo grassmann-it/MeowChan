@@ -10,6 +10,8 @@ The example exposes thread reading, known-board catalogs, post capture and
 original-media metadata. Canonical URLs use `https://endchan.net/{board}/` and
 `https://endchan.net/{board}/res/{thread}.html`. Matching `.org` URLs are aliases
 that normalize to `.net`; metadata and media declarations admit only `.net`.
+The same plugin also provides a separate source, `magrathea`, with canonical
+URLs on `https://magrathea.endchan.net/`. See the details below.
 Board IDs preserve case and accept ASCII letters, digits and underscores;
 thread IDs are decimal strings without numeric conversion. Merged `+` boards,
 `.gg`, `eu.*`, `www`, preview loading and global board discovery are unsupported.
@@ -46,6 +48,28 @@ nonterminal flags and failure/validator boundaries. Their invented `size` fields
 are metadata parser inputs, not real image sizes or live media evidence. Runtime
 parser, SDK-free compilation and production download/archive acceptance are
 separate checks; bounded live metadata alone does not establish those outcomes.
+
+## magrathea.endchan.net
+
+Magrathea uses its own source ID, `magrathea`. Board and catalog links normalize
+to `https://magrathea.endchan.net/{board}/`. Thread links normalize to
+`https://magrathea.endchan.net/{board}/thread/{thread}.html`. Their watch, archive
+and attachment identities are scoped to this source even when the same numbers
+occur on Endchan.
+
+The lynxphp backend serves catalog pages and thread posts through
+`https://magrathea.endchan.net:8443/opt/{board}/catalog.json` and
+`https://magrathea.endchan.net:8443/opt/{board}/thread/{thread}.json`. Metadata
+uses the same host-managed HTTP and validator flow as Endchan. The thread
+endpoint also uses HTTP 200 with `meta.code = 404` for missing threads. The
+original path comes from `files[].path` and resolves against the same HTTPS
+backend at port 8443. The host allows this custom port for Magrathea originals
+only on the exact hostname and flat `/.media/` paths.
+
+The catalog and thread fixtures retain the relevant structure observed in the
+public API on 2026-12-04, with board, post, text and filenames anonymized.
+The original URL was verified with HEAD. Page links and global board discovery
+are outside this adapter.
 
 ## Experimental maturity and source permission
 

@@ -1,3 +1,4 @@
+using Avalonia.Controls.Primitives;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Styling;
@@ -92,10 +93,24 @@ internal static partial class ReaderPostFilterChecks
 
             // "Post filters…" is a plain action row of the settings popover (RL1; formerly an entry of the View menu).
             Require(page.ReaderViewOptionIds.Contains("reader.post-filters"), "Post filters… is not a view option.");
-            QuickSettingsSurface popover = await ReaderSettingsProbe.OpenAsync(page);
-            Require(ReaderSettingsProbe.Row(popover, "reader.post-filters") is Button { IsEffectivelyVisible: true, IsEnabled: true },
-                "Post filters… is not an enabled action row of the settings popover.");
-            await ReaderSettingsProbe.CloseAsync(page);
+            Button filterButton = page.FindControl<Button>("ReaderPostFiltersOpen")!;
+            Require(filterButton.IsEnabled, "Post filters are not reachable from the Reader toolbar.");
+            filterButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Program.WaitUntilAsync(() => page.PostFilterWindow is { IsVisible: true });
+            PostFilterDialog filterDialog = page.PostFilterWindow!;
+            var session = filterDialog.GetVisualDescendants().OfType<ToggleSwitch>().Where(toggle =>
+                Avalonia.Automation.AutomationProperties.GetAutomationId(toggle)?.StartsWith("reader.view.", StringComparison.Ordinal) == true).ToArray();
+            Require(session.Length == 3 && session.All(toggle => toggle.IsChecked == false && toggle.IsEnabled),
+                "Post filters do not show the three session options in their default state.");
+            session[0].IsChecked = true;
+            Require(page.ReaderView.MediaOnly, "The session switch did not apply to the Reader.");
+            Button resetSession = filterDialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PostFilterSessionReset");
+            Require(resetSession.IsEnabled, "An active session filter could not be reset.");
+            resetSession.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Require(page.ReaderView.IsDefault && session.All(toggle => toggle.IsChecked == false),
+                "Reset view did not clear the session filters.");
+            filterDialog.Close();
+            await page.PostFilterTask;
 
             async Task SettleAsync()
             {

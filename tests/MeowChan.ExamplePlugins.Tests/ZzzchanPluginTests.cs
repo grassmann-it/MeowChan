@@ -162,6 +162,16 @@ public sealed class ZzzchanPluginTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => h.Plugin.ReadCatalogAsync(h.CatalogRequest, h.Context, late.Token));
     }
 
+    [Fact]
+    public void StopsBetweenRepliesWhenCancelledDuringTheFirstReply()
+    {
+        SourceThreadId thread = new("zzzchan", "demo", "123");
+        EngineFamilyPluginTests.AssertCancellationInsideParser(typeof(JschanFamilyPlugin), thread.SourceId, "ParseThread",
+            """{"postId":123,"replies":[{"postId":"bad"},{"postId":"bad"}]}"""u8,
+            """{"postId":123,"replies":[{"postId":"124"},{"postId":"bad"}]}"""u8,
+            (root, token) => [thread, root, null, token]);
+    }
+
     [Theory]
     [InlineData("{bad")]
     [InlineData("[]")]

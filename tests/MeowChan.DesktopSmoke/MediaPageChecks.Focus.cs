@@ -15,7 +15,7 @@ namespace MeowChan.DesktopSmoke;
 // filter section are hidden; one 32 dip row shows the live counter and the filter count on the left and "Exit focus ×" alone at the right
 // end; the grid and the selection bar stay. Escape ends the mode first, the selection next. Starting and ending are announced through a
 // polite live region. A narrow page moves the toolbar button under More. Keyboard input is routed, not OS input.
-// Full screen: the page title and subtitle go with the toolbar (the counts stay in the focus row, whole as its tooltip) and the page tells the
+// Full screen: the page actions go with the toolbar (the counts stay in the focus row, whole as its tooltip) and the page tells the
 // shell (FocusModeChanged) so it can hide the footer and the app header (the shell half is pinned by MediaFocusFullscreenTests and looked at in the central capture of the real window).
 // The order box carries a visible muted "Sort" prefix inside it (UX review 17.11.2026), with the same accessible name.
 internal static partial class MediaPageChecks
@@ -28,20 +28,20 @@ internal static partial class MediaPageChecks
         window.Width = 1400; window.Height = 900;
         window.UpdateLayout();
         // The page localizes after the language change on the UI thread (Texts.Changed is posted), so wait for the new name too.
-        await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.Level.Wide && page.FocusButton.IsEffectivelyVisible && page.ActiveFilterCount == 1 && page.Tiles.Count == SurfaceTagged + 1
-            && Avalonia.Automation.AutomationProperties.GetName(page.FocusButton) == Texts.T("command.media.focus-mode"));
+        await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.Level.Wide && page.HeaderMoreIds.Contains("media.toolbar.focus") && page.ActiveFilterCount == 1 && page.Tiles.Count == SurfaceTagged + 1
+            && Avalonia.Automation.AutomationProperties.GetName(page.FocusButton) == Texts.T("media.toolbar.focusMode"));
         Button focus = page.FocusButton, exit = page.FocusExitButton, filtersButton = page.FocusFiltersButton;
         Control toolbar = C<Control>(page, "MediaToolbar"), chipRow = C<Control>(page, "MediaFilterChipRow"), status = C<Control>(page, "MediaStatus"),
             hint = C<Control>(page, "MediaQueryHint"), surface = C<Control>(page, "MediaFilterSurface"), selectionRow = C<Control>(page, "MediaSelectionRow");
         Require(!page.IsFocusMode && !page.FocusRow.IsVisible && toolbar.IsEffectivelyVisible && chipRow.IsEffectivelyVisible && status.IsEffectivelyVisible
-            && Avalonia.Automation.AutomationProperties.GetName(focus) == Texts.T("command.media.focus-mode") && focus.Classes.Contains("icon-square")
+            && Avalonia.Automation.AutomationProperties.GetName(focus) == Texts.T("media.toolbar.focusMode") && !focus.IsEffectivelyVisible
             // Nothing is announced yet, or only the end of the previous round (the live region keeps its last text).
-            && ToolTip.GetTip(focus)?.ToString() == CommandBindings.Tooltip("media.focus-mode") && page.FocusAnnouncement != Texts.T("media.focus.on"),
+            && ToolTip.GetTip(focus)?.ToString() == CommandBindings.Tooltip("media.focus-mode", visibleLabel: Texts.T("media.toolbar.focusMode"), keyContext: "media") && page.FocusAnnouncement != Texts.T("media.focus.on"),
             state + ": the page must start with its header and the ⤢ tool named like the command: focus mode " + page.IsFocusMode
                 + ", focus row " + page.FocusRow.IsVisible + ", toolbar " + toolbar.IsEffectivelyVisible + ", chips " + chipRow.IsEffectivelyVisible
                 + ", status " + status.IsEffectivelyVisible + ", name '" + Avalonia.Automation.AutomationProperties.GetName(focus) + "' vs '"
-                + Texts.T("command.media.focus-mode") + "', icon-square " + focus.Classes.Contains("icon-square") + ", tip '" + ToolTip.GetTip(focus)
-                + "' vs '" + CommandBindings.Tooltip("media.focus-mode") + "', announcement '" + page.FocusAnnouncement + "'");
+                + Texts.T("media.toolbar.focusMode") + "', icon-square " + focus.Classes.Contains("icon-square") + ", tip '" + ToolTip.GetTip(focus)
+                + "' vs '" + CommandBindings.Tooltip("media.focus-mode", visibleLabel: Texts.T("media.toolbar.focusMode"), keyContext: "media") + "', announcement '" + page.FocusAnnouncement + "'");
         Require(Avalonia.Automation.AutomationProperties.GetLiveSetting(C<TextBlock>(page, "MediaFocusAnnouncement")) == Avalonia.Automation.AutomationLiveSetting.Polite,
             state + ": the announcement must be a polite live region.");
         // The visible label of the order box is the muted "Sort" prefix inside its closed box, before the value on the same line; the box's
@@ -51,29 +51,32 @@ internal static partial class MediaPageChecks
         double LabelX(Control control) => control.TranslatePoint(default, page.ToolbarRow)!.Value.X;
         double LabelMid(Control control) => control.TranslatePoint(default, page.ToolbarRow)!.Value.Y + control.Bounds.Height / 2;
         Require(sortBox.ShowsPrefix && sortBox.PrefixDrawn && sortPrefix.Text == Texts.T("media.sort") && !string.IsNullOrWhiteSpace(sortPrefix.Text)
-            && sortPrefix.Bounds.Width > 0 && Avalonia.Automation.AutomationProperties.GetName(sortBox) == sortPrefix.Text
+            && sortPrefix.Bounds.Width > 0 && Avalonia.Automation.AutomationProperties.GetName(sortBox) == Texts.T("media.sort.by")
             && Avalonia.Automation.AutomationProperties.GetAccessibilityView(sortPrefix) == Avalonia.Automation.AccessibilityView.Raw
             && LabelX(sortBox) <= LabelX(sortPrefix) && LabelX(sortPrefix) + sortPrefix.Bounds.Width <= LabelX(sortValue) + 0.5
             && Math.Abs(LabelMid(sortPrefix) - LabelMid(sortValue)) < 3 && Math.Abs(sortBox.Bounds.Height - 32) < 0.6,
             state + ": the order box must show its muted Sort prefix inside, before the value: " + sortPrefix.Text + " / " + sortPrefix.Bounds + " / " + sortValue.Bounds + " / " + sortBox.Bounds);
-        Control pageTitle = page.FocusHiddenRows[2], pageSubtitle = page.FocusHiddenRows[3];
+        Control pageActions = page.FocusHiddenRows[2];
         List<bool> modeChanges = new();
         Action<bool> hook = modeChanges.Add;
         page.FocusModeChanged += hook;
-        Require(pageTitle.IsEffectivelyVisible && pageSubtitle.IsEffectivelyVisible, state + ": the page title and subtitle must show before the mode.");
+        Require(pageActions.IsEffectivelyVisible, state + ": the page actions must show before the mode.");
 
         // Start with something selected: the selection bar must stay usable.
         page.Grid.Selection.Clear();
         page.Grid.Selection.Select(0); page.Grid.Selection.Select(1);
         Require(page.SelectedTiles.Count == 2 && selectionRow.IsEffectivelyVisible, state + ": the setup selection.");
-        focus.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button pageMenu = C<Button>(page, "MediaMore");
+        MenuFlyout actions = (MenuFlyout)pageMenu.Flyout!;
+        actions.ShowAt(pageMenu);
+        SmokeActionClick.Execute(actions.Items.OfType<MenuItem>().Single(item => CommandBindings.ActionId(item) == "media.focus-mode"));
         window.UpdateLayout();
         await UntilAsync(() => page.IsFocusMode && page.FocusRow.IsEffectivelyVisible);
         Require(page.FocusHiddenRows.All(row => !row.IsVisible) && !toolbar.IsEffectivelyVisible && !chipRow.IsEffectivelyVisible && !status.IsEffectivelyVisible
             && !hint.IsEffectivelyVisible && !surface.IsEffectivelyVisible && !page.FilterAdd.IsEffectivelyVisible && !page.NameFilter.IsEffectivelyVisible,
             state + ": the toolbar, chips, hint, status and filter section must be hidden.");
-        Require(!pageTitle.IsEffectivelyVisible && !pageSubtitle.IsEffectivelyVisible && modeChanges.SequenceEqual([true]),
-            state + ": the page title and subtitle must be hidden and the shell told once: " + string.Join(",", modeChanges));
+        Require(!pageActions.IsEffectivelyVisible && modeChanges.SequenceEqual([true]),
+            state + ": the page actions must be hidden and the shell told once: " + string.Join(",", modeChanges));
         // The counts line is gone from the page; it lives on in the focus row, whole as its tooltip.
         Require(!status.IsEffectivelyVisible && ToolTip.GetTip(C<TextBlock>(page, "MediaFocusText"))?.ToString() == C<TextBlock>(page, "MediaStatus").Text,
             state + ": the counts must stay in the focus row's tooltip.");
@@ -110,7 +113,7 @@ internal static partial class MediaPageChecks
         // The two selected tiles keep the one context line: the selection actions are on it, the summary line is back with the second Escape.
         Require(!page.IsFocusMode && !page.FocusRow.IsVisible && toolbar.IsEffectivelyVisible && chipRow.IsEffectivelyVisible && !status.IsEffectivelyVisible && selectionRow.IsEffectivelyVisible
             && page.SelectedTiles.Count == 2 && page.FocusAnnouncement == Texts.T("media.focus.off")
-            && pageTitle.IsEffectivelyVisible && pageSubtitle.IsEffectivelyVisible && modeChanges.SequenceEqual([true, false]),
+            && pageActions.IsEffectivelyVisible && modeChanges.SequenceEqual([true, false]),
             state + ": the first Escape must end the focus mode, give the title back, tell the shell and keep the selection: " + page.SelectedTiles.Count);
         page.Grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         Require(page.SelectedTiles.Count == 0 && !page.IsFocusMode && status.IsEffectivelyVisible && !selectionRow.IsEffectivelyVisible, state + ": the second Escape must clear the selection and give the summary line back.");
@@ -134,9 +137,8 @@ internal static partial class MediaPageChecks
             window.UpdateLayout();
             await UntilAsync(() => page.ToolbarLevel != MediaToolbarLayout.Level.Wide);
             window.UpdateLayout();
-            Require(!focus.IsVisible && page.HeaderMoreIds.Contains("media.toolbar.focus")
-                && page.HeaderMoreIds.First(id => id != "media.toolbar.layout") == "media.toolbar.focus", // Layout is also under More in Compact.
-                state + ": a narrow page must move the tool under More, immediately after Layout: " + string.Join(", ", page.HeaderMoreIds));
+            Require(!focus.IsVisible && page.HeaderMoreIds.Last() == "media.toolbar.focus",
+                state + ": Focus mode belongs in the View section of the title menu: " + string.Join(", ", page.HeaderMoreIds));
             page.SetFocusMode(true);
             window.UpdateLayout();
             Require(page.FocusRow.IsEffectivelyVisible && exit.IsEffectivelyVisible && page.FocusRow.Bounds.Height < 33
@@ -145,9 +147,9 @@ internal static partial class MediaPageChecks
             page.SetFocusMode(false);
             window.Width = 1400; window.Height = 900;
             window.UpdateLayout();
-            await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.Level.Wide && focus.IsEffectivelyVisible);
+            await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.Level.Wide && page.HeaderMoreIds.Contains("media.toolbar.focus"));
         }
         page.FocusModeChanged -= hook;
-        Require(!page.IsFocusMode && pageTitle.IsEffectivelyVisible && pageSubtitle.IsEffectivelyVisible, state + ": the mode must be off at the end.");
+        Require(!page.IsFocusMode && pageActions.IsEffectivelyVisible, state + ": the mode must be off at the end.");
     }
 }

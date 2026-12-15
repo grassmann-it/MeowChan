@@ -18,6 +18,7 @@ using MeowChan.Desktop.Updates;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using MeowChan.Testing;
 using SkiaSharp;
 using Texts = MeowChan.Desktop.Localization.Texts;
 
@@ -30,9 +31,9 @@ public sealed class GalleryFilmstripContinuationTests
     public void EndButtonKeepsMediaPositionsAndRetriesTheSameThreadAfterFailure() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        DirectoryInfo profile = Directory.CreateTempSubdirectory("meowchan-filmstrip-");
-        try { BooruComponentDispatcher.Wait(ExerciseAsync(profile.FullName)); }
-        finally { profile.Delete(recursive: true); }
+        string profile = TemporaryWorkspacePaths.CreateDirectory("meowchan-filmstrip-");
+        try { BooruComponentDispatcher.Wait(ExerciseAsync(profile)); }
+        finally { Directory.Delete(profile, recursive: true); }
     });
 
     private static async Task ExerciseAsync(string profile)

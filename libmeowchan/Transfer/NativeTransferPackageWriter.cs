@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Transfer;
 
@@ -232,6 +233,7 @@ internal static class NativeTransferPackageWriter
     }
     private static async Task CopyPayloadAsync(Stream input, Stream target, TransferBlobDescriptor blob, CancellationToken ct)
     {
+        SourceCounters? counters = input is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[64 * 1024]; long count = 0;
         while (count < blob.Length)
@@ -239,6 +241,7 @@ internal static class NativeTransferPackageWriter
             ct.ThrowIfCancellationRequested();
             int read = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, blob.Length - count)), ct).ConfigureAwait(false);
             if (read == 0) throw new WriterException(TransferWriteError.SourceLengthMismatch);
+            if (counters != null) Interlocked.Add(ref counters.DiskRead, read);
             count += read; hash.AppendData(buffer, 0, read);
             await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
         }

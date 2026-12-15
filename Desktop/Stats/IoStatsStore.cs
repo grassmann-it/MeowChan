@@ -96,7 +96,8 @@ internal sealed class IoStatsStore
         {
             if (stream.Length > MaximumFileBytes) { error = "file larger than " + MaximumFileBytes / (1024 * 1024) + " MiB"; return false; }
             bytes = new byte[stream.Length];
-            stream.ReadExactly(bytes);
+            try { stream.ReadExactly(bytes); }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         }
         try
         {
@@ -198,7 +199,11 @@ internal sealed class IoStatsStore
         error = null;
         try
         {
-            _lease.RunExclusive(() => { AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true); return true; });
+            _lease.RunExclusive(() =>
+            {
+                AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, allowEquivalentWindowsAcl: true);
+                return true;
+            });
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or NotSupportedException)

@@ -1,11 +1,20 @@
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
@@ -117,10 +126,10 @@ public sealed class GallerySlideshowSplitTests : IDisposable
         Assert.Contains("Classes = { \"split-menu\" }", menu); // size, edge and corners come from the shared style, no literal width here
         Assert.DoesNotContain("Width = 24", menu);
         Assert.Contains("_slideshowSplit.Children.Add(_slideshowMenuButton);", menu);
-        Assert.Contains("_slideshowMenuButton.Flyout = _slideshowFlyout;", menu); // a click, Enter or Space opens it; HasGalleryPopup sees it
+        Assert.Contains("_galleryView.BindTrigger(_slideshowMenuButton);", menu); // a click, Enter or Space opens it; HasGalleryPopup sees it
         string overflow = ReadSource("Desktop/GalleryViewer.Overflow.cs");
         Assert.Contains("_slideshowSplit.Children.Insert(0, _slideshowToggle);", overflow);
-        Assert.Contains("_viewTools.Children.Insert(_viewTools.Children.IndexOf(_overflowButton), _slideshowSplit);", overflow);
+        Assert.Contains("_viewTools.Children.Insert(_viewTools.Children.IndexOf(_layoutButton), _slideshowSplit);", overflow);
         // The toggle leaves the bar: the menu button goes with it, the borrowed rows go back first.
         Assert.Contains("if (!inline) CloseSlideshowMenu();", overflow);
     }
@@ -136,12 +145,12 @@ public sealed class GallerySlideshowSplitTests : IDisposable
         string? Setting(string selector, string property) => (string?)styles.Single(style => (string?)style.Attribute("Selector") == selector).Elements(a + "Setter")
             .Single(setter => (string?)setter.Attribute("Property") == property).Attribute("Value");
         const string Shared = "Button.split-main, ToggleButton.split-main, Button.split-menu";
-        Assert.Equal("{StaticResource Workspace.Size.Control}", Setting(Shared, "Height"));
+        Assert.Equal("{DynamicResource Workspace.Size.Control}", Setting(Shared, "Height"));
         Assert.Equal("{DynamicResource Workspace.ControlBorder}", Setting(Shared, "BorderBrush"));
-        Assert.Equal("{StaticResource Workspace.Size.Control}", Setting("Button.split-menu", "Width"));
+        Assert.Equal("{DynamicResource Workspace.Size.SplitMenu}", Setting("Button.split-menu", "Width"));
         Assert.Equal("-1,0,0,0", Setting("Button.split-menu", "Margin"));
-        Assert.Equal("5,0,0,5", Setting("Button.split-main, ToggleButton.split-main", "CornerRadius"));
-        Assert.Equal("0,5,5,0", Setting("Button.split-menu", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.ControlStart}", Setting("Button.split-main, ToggleButton.split-main", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.ControlEnd}", Setting("Button.split-menu", "CornerRadius"));
         string overflow = ReadSource("Desktop/GalleryViewer.Overflow.cs");
         Assert.Contains("_slideshowToggle.Classes.Set(\"split-main\", true);", overflow);
         Assert.Contains("_slideshowToggle.Classes.Set(\"split-main\", false);", overflow);
@@ -152,31 +161,27 @@ public sealed class GallerySlideshowSplitTests : IDisposable
     {
         string menu = ReadSource("Desktop/GalleryViewer.SlideshowMenu.cs");
         Assert.Contains("_slideshowToggle.ContextRequested +=", menu);
-        Assert.Contains("if (!SlideshowToggleOnBar || e.Handled) return;", menu);
-        Assert.Contains("if (SetSlideshowMenuOpen(true)) e.Handled = true;", menu);
+        Assert.Contains("!SlideshowToggleOnBar || !_slideshowMenuButton.IsEffectivelyVisible", menu);
+        Assert.Contains("if (!e.Handled && SetSlideshowMenuOpen(true)) e.Handled = true;", menu);
     }
 
     [Fact]
     public void TheFlyoutHoldsTheSlideshowAndGivesFocusBackToItsOrigin()
     {
         string menu = ReadSource("Desktop/GalleryViewer.SlideshowMenu.cs");
-        Assert.Contains("HoldSlideshowAdvance();", menu);
-        Assert.Contains("_slideshowLoan.Lend();", menu);
-        Assert.Contains("ReturnSlideshowHome();", menu);
+        Assert.Contains("HoldSlideshowAdvance();", ReadSource("Desktop/GalleryViewer.LayoutMenu.cs"));
         Assert.Contains("RaiseExpandedChanged(true)", menu);
         Assert.Contains("RaiseExpandedChanged(false)", menu);
-        // Esc and the arrow keys are the overflow menu's own handler: one rule for both ways.
-        Assert.Contains("OnMenuKeyDown(e, _slideshowHome, _slideshowFlyout)", menu);
-        Assert.Contains("_slideshowMenuButton : _overflowButton", menu);
+        Assert.Contains("target.Focus(", ReadSource("Desktop/Controls/ViewFlyout.cs"));
     }
 
     [Fact]
-    public void TheShortcutsStayOnTheToggleCommandAndTheSettingsRowsStayUnderMore()
+    public void TheShortcutsStayOnTheToggleCommandAndTheSettingsUseView()
     {
         string playback = ReadSource("Desktop/GalleryViewer.Playback.cs");
         Assert.Contains("(_slideshowToggle, \"gallery.slideshow-toggle\")", playback);
         Assert.Contains("InitializeSlideshowMenu();", playback);
-        // Seconds and mode are under More in every view (the flyout lends the same rows); neither has a place on the bar.
+        // Work-view defaults keep the optional number and mode tools off the toolbar.
         foreach (WorkView view in Enum.GetValues<WorkView>())
             foreach (string id in new[] { "gallery.toolbar.slideshow-seconds", "gallery.toolbar.playback-mode" })
                 Assert.DoesNotContain(id, WorkViewPolicy.GalleryBarToolIds(view, slideshowActive: true));
@@ -185,14 +190,42 @@ public sealed class GallerySlideshowSplitTests : IDisposable
     }
 
     [Fact]
-    public void TheMenuButtonUsesTokensAndAnIconInsteadOfAGlyphCharacter()
+    public void TheMenuButtonUsesTokensAndAnIconInsteadOfAGlyphCharacter() =>
+        WithSlideshowGallery(GalleryPlaybackMode.Manual, (viewer, host, _) =>
     {
+        Button button = viewer.SlideshowMenuButton;
+        Assert.False(button.Content is string);
+        Assert.True(button.TryFindResource("Workspace.Size.SplitMenu", button.ActualThemeVariant, out object? menuWidth));
+        Assert.Equal(Assert.IsType<double>(menuWidth), button.Bounds.Width, 0.5);
+        AssertChevron(WorkspaceIcons.ChevronDown);
+
+        Assert.True(viewer.SetSlideshowMenuOpen(true));
+        host.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        AssertChevron(WorkspaceIcons.ChevronUp);
+        Assert.True(viewer.SetSlideshowMenuOpen(false));
+        Dispatcher.UIThread.RunJobs();
+        AssertChevron(WorkspaceIcons.ChevronDown);
+
         string menu = ReadSource("Desktop/GalleryViewer.SlideshowMenu.cs");
-        Assert.Contains("WorkspaceIcons.ChevronDown", menu);
         Assert.DoesNotContain("Brush.Parse", menu);
         Assert.DoesNotContain("Color.Parse", menu);
         Assert.DoesNotContain("Colors.", menu);
-    }
+
+        void AssertChevron(string role)
+        {
+            IconGlyph icon = Assert.Single(button.GetVisualDescendants().OfType<IconGlyph>(), glyph => glyph.IsEffectivelyVisible);
+            Assert.Equal(role, icon.Role);
+            Assert.Equal(WorkspaceMetrics.ChevronNormal, icon.SlotSize);
+            Assert.True(icon.Bounds.Width > 0 && icon.Bounds.Height > 0);
+            Assert.False(icon.IsHitTestVisible);
+            var path = Assert.IsType<Avalonia.Controls.Shapes.Path>(icon.Child);
+            if (IconRuntime.Replacement(role) is { } mask)
+                Assert.Same(mask, Assert.IsType<ImageBrush>(path.OpacityMask).Source);
+            else
+                Assert.Same(WorkspaceIcons.GeometryOf(role), path.Data);
+        }
+    });
 
     // ---- texts ----
 
@@ -219,6 +252,192 @@ public sealed class GallerySlideshowSplitTests : IDisposable
         Texts.SetLanguage("de");
         Assert.Equal("Diashow-Einstellungen", GalleryPlaybackCatalog.Get("viewer.playback.menu"));
     }
+
+    // ---- deferred open focus guard (r15-a-g2) ----
+
+    [Fact]
+    public void ClosingViewBeforeLoadedDoesNotMoveFocusIntoTheFlyout() =>
+        WithSlideshowGallery(GalleryPlaybackMode.Slideshow, (viewer, host, outside) =>
+        {
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            Assert.True(viewer.IsSlideshowMenuOpen);
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Assert.False(viewer.IsSlideshowMenuOpen);
+
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.Same(outside, host.FocusManager!.GetFocusedElement());
+
+            host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(viewer.IsSlideshowMenuOpen);
+            Assert.False(viewer.SlideshowSettingsPanel.IsKeyboardFocusWithin);
+            Assert.Same(outside, host.FocusManager.GetFocusedElement());
+
+            // Also when the returned panel immediately becomes visible inside the "⋯" overflow menu before Loaded runs,
+            // the stale slideshow open callback must not move focus into the returned settings panel.
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+
+            bool returnedSettingsFocused = false;
+            EventHandler<FocusChangedEventArgs> onGotFocus = (_, _) => returnedSettingsFocused = true;
+            viewer.SlideshowSettingsPanel.GotFocus += onGotFocus;
+            try
+            {
+                viewer.SetOverflowOpen(true);
+                host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.False(viewer.IsSlideshowMenuOpen);
+                Assert.False(returnedSettingsFocused);
+                Assert.False(viewer.SlideshowSettingsPanel.IsKeyboardFocusWithin);
+            }
+            finally
+            {
+                viewer.SlideshowSettingsPanel.GotFocus -= onGotFocus;
+                viewer.SetOverflowOpen(false);
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
+    public void ClosingAndReopeningTheSlideshowMenuBeforeLoadedInvalidatesTheStaleCallback() =>
+        WithSlideshowGallery(GalleryPlaybackMode.Slideshow, (viewer, host, outside) =>
+        {
+            // First open captures `outside` as focusAtOpen; closing and reopening under a new focus origin must
+            // invalidate the first callback by revision even when focus returns to `outside` before Loaded runs.
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.Same(outside, host.FocusManager!.GetFocusedElement());
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.Same(outside, host.FocusManager.GetFocusedElement());
+
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.IsSlideshowMenuOpen);
+            Assert.Same(outside, host.FocusManager.GetFocusedElement());
+            Assert.False(viewer.SlideshowSettingsPanel.IsKeyboardFocusWithin);
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Dispatcher.UIThread.RunJobs();
+
+            // When reopened without an intervening focus move, only the newest open callback runs and focuses seconds.
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var choice = Assert.IsType<ToggleButton>(viewer.GalleryView.EditorOf("gallery.view.mode.Slideshow"));
+            Assert.True(viewer.IsSlideshowMenuOpen);
+            Assert.True(choice.IsKeyboardFocusWithin);
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Dispatcher.UIThread.RunJobs();
+        });
+
+    [Fact]
+    public void FocusingAnotherControlBeforeLoadedPreventsTheSlideshowMenuFromStealingFocus() =>
+        WithSlideshowGallery(GalleryPlaybackMode.Slideshow, (viewer, host, outside) =>
+        {
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.Same(outside, host.FocusManager!.GetFocusedElement());
+
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.IsSlideshowMenuOpen);
+            Assert.Same(outside, host.FocusManager.GetFocusedElement());
+            Assert.False(viewer.SlideshowSettingsPanel.IsKeyboardFocusWithin);
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Dispatcher.UIThread.RunJobs();
+
+            // Another control inside the gallery toolbar keeps focus as well.
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+
+            Assert.True(viewer.OverflowButton.Focus(NavigationMethod.Tab));
+            Assert.Same(viewer.OverflowButton, host.FocusManager.GetFocusedElement());
+
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.IsSlideshowMenuOpen);
+            Assert.Same(viewer.OverflowButton, host.FocusManager.GetFocusedElement());
+            Assert.False(viewer.SlideshowSettingsPanel.IsKeyboardFocusWithin);
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Dispatcher.UIThread.RunJobs();
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SlideshowButtonOpensTheSharedViewOnTheSelectedPlaybackMode(bool slideshow)
+    {
+        GalleryPlaybackMode mode = slideshow ? GalleryPlaybackMode.Slideshow : GalleryPlaybackMode.Manual;
+        WithSlideshowGallery(mode, (viewer, host, _) =>
+        {
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            ViewFlyout view = viewer.GalleryView;
+            Assert.Same(viewer.LayoutFlyout, viewer.SlideshowFlyout);
+            Assert.Same(viewer.SlideshowMenuButton, view.Flyout.Target);
+            Assert.Equal(["view.show", "view.arrange", "view.playback"], view.Model.Groups.Select(group => group.TitleKey));
+            var selected = Assert.IsType<ToggleButton>(view.EditorOf("gallery.view.mode." + mode));
+            Assert.True(selected.IsChecked == true && selected.IsEffectivelyVisible && selected.IsKeyboardFocusWithin);
+            Assert.DoesNotContain(view.Surface.GetVisualDescendants(), control => control is NumericUpDown);
+            ContextGestures.KeyStroke(selected, Key.Escape, PhysicalKey.Escape);
+            Assert.False(viewer.IsSlideshowMenuOpen);
+            Assert.Same(viewer.SlideshowMenuButton, host.FocusManager!.GetFocusedElement());
+        });
+    }
+
+    private static void WithSlideshowGallery(GalleryPlaybackMode mode, Action<GalleryViewer, Window, Button> test) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruComponentDispatcher.Wait(ExerciseAsync());
+
+        async Task ExerciseAsync()
+        {
+            await using var viewer = new GalleryViewer();
+            viewer.ApplyWorkView(WorkView.Advanced);
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(Mode: mode, OverlayControls: false));
+            viewer.SetPosition("1 of 8", true, true);
+            Button outside = new() { Name = "OutsideFocusTarget", Content = "Outside" };
+            Grid content = new() { RowDefinitions = new RowDefinitions("Auto,*") };
+            content.Children.Add(outside);
+            content.Children.Add(viewer);
+            Grid.SetRow(viewer, 1);
+            Window host = new() { Width = 1440, Height = 900, Content = content, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                host.Show();
+                host.PlatformImpl!.Activated?.Invoke();
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                test(viewer, host, outside);
+            }
+            finally
+            {
+                host.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        }
+    });
 
     private static string ReadSource(string path)
     {

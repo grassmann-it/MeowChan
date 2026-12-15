@@ -6,20 +6,30 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 
 namespace MeowChan;
 
-public partial class DiagnosticsPage : UserControl
+public sealed partial class DiagnosticsPage : UserControl, IDisposable
 {
+    private readonly IDisposable _keyContext;
     private readonly Func<DiagnosticTarget, bool>? _openWatch;
     private readonly Func<string, Task>? _copy;
     private IReadOnlyList<DiagnosticEntry> _entries = Array.Empty<DiagnosticEntry>();
     private bool _available;
+    private DesktopSessionState _lastSessionState = DesktopSessionState.Starting;
+    private bool _startupCatalogReadable;
+    private bool _startupPluginsReady;
     private bool _refreshingDiagnostics;
     private bool _diagnosticSelectionRemoved;
     private bool _retryBusy;
@@ -38,13 +48,45 @@ public partial class DiagnosticsPage : UserControl
     private ActionFeedback? _actionFeedback;
     internal Func<IReadOnlyList<MeowChan.Downloader.DownloadTargetWaitState>>? GetTargetWaitStates { get; set; }
     internal Func<Task>? CheckTargetsAsync { get; set; }
+    private Func<string?> _logDirectoryProvider = () => DesktopLog.Directory;
+    private bool _openingLogFolder;
+    /// <summary>The active log folder; null when this session writes no log files. Replaceable for tests.</summary>
+    internal Func<string?> LogDirectoryProvider
+    {
+        get => _logDirectoryProvider;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _logDirectoryProvider = value;
+            if (!_ended) UpdateOpenLogFolderState();
+        }
+    }
+    /// <summary>Hands a folder to the desktop. Replaceable for tests.</summary>
+    internal Func<string, Task> OpenFolderAsync { get; set; } = ExternalLauncher.OpenAsync;
+
+    internal const double SideBySideThreshold = 1000;
+    internal const double SideBySideHysteresis = 32;
+    internal const double ListMinimumWidth = 480;
+    internal const double ListMinimumHeight = 160;
+    internal const double SplitGap = 12;
+    internal static readonly SplitSpec RightSplitSpec = new("diagnostics.split.right", Default: 360, Minimum: 240, Maximum: 900);
+    internal static readonly SplitSpec BottomSplitSpec = new("diagnostics.split.bottom", Default: 240, Minimum: 140, Maximum: 560);
+
+    private readonly SplitMemory _rightSplit = new(RightSplitSpec);
+    private readonly SplitMemory _bottomSplit = new(BottomSplitSpec);
+    private bool? _sideBySide;
+    private double _diagnosticScrollViewport;
+
+    internal void SetHosted(bool hosted) =>
+        DiagnosticsLayout[!MarginProperty] = new DynamicResourceExtension(hosted ? WorkspaceTokens.InsetHostedPage : WorkspaceTokens.InsetPage);
 
     public DiagnosticsPage()
     {
         // Every key of the Status page's diagnostics segment runs in the "diagnostics" context (S3 P2-4): a default that a saved binding took away only
         // elsewhere (a partial yield, Shift+F10 after a saved archive command) stays active here (EffectiveShortcutBindings.EnterKeyContext).
-        MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "diagnostics");
-        InitializeComponent(); InitializeContextMenu(); InitializeRowInteraction(); _diagnosticFiltersReady = true;
+        _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "diagnostics");
+        InitializeComponent(); InitializeNarrowFilters(); InitializeSplit(); InitializeContextMenu(); InitializeRowInteraction(); InitializeDiagnosticGroups(); _diagnosticFiltersReady = true;
+        WorkViewMoreSurface.PrepareKeyboardToggle(MoreButton);
         // A page that is shown before its first session refresh still carries its labels and headers.
         ApplyStaticLabels();
         RefreshSelection();
@@ -58,6 +100,63 @@ public partial class DiagnosticsPage : UserControl
         _canRetry = canRetry;
     }
 
+    /// <summary>Primary problem count including session startup errors (F4).</summary>
+    internal int PrimaryProblemCount { get; private set; }
+    internal event Action<int>? PrimaryProblemCountChanged;
+
+    internal static bool IsStartupErrorEntry(DiagnosticEntry entry) =>
+        string.Equals(entry.Key, "startup", StringComparison.Ordinal);
+
+    internal static bool IsSessionWarningEntry(DiagnosticEntry entry) =>
+        entry.Key.StartsWith("warning:", StringComparison.Ordinal);
+
+    internal static bool IsStartupPhaseEntry(DiagnosticEntry entry) =>
+        string.Equals(entry.Key, "startup:phase", StringComparison.Ordinal);
+
+    internal static bool IsPrimaryDiagnosticEntry(DiagnosticEntry entry) =>
+        entry.Kind != DiagnosticKind.Information
+        || IsStartupErrorEntry(entry)
+        || IsSessionWarningEntry(entry)
+        || IsStartupPhaseEntry(entry);
+
+    internal static bool IsPrimaryProblemEntry(DiagnosticEntry entry) =>
+        entry.IsProblem || IsStartupErrorEntry(entry);
+
+    internal static int CountPrimaryProblems(DiagnosticsSnapshot snapshot) =>
+        snapshot.Entries.Count(IsPrimaryProblemEntry);
+
+    private static DiagnosticEntry BuildStartupPhaseEntry(bool catalogReadable, bool pluginsReady)
+    {
+        string phaseKey = !catalogReadable ? "status.early.phase.catalog"
+            : !pluginsReady ? "status.early.phase.plugins"
+            : "status.early.phase.downloads";
+        string phase = SettingsStatusEarlyCatalog.T(phaseKey);
+        string summary = SettingsStatusEarlyCatalog.T("status.early.diagnosticsPhase", phase);
+        string details = SettingsStatusEarlyCatalog.T("status.early.diagnosticsPhaseDetails", phase);
+        return new DiagnosticEntry("startup:phase", Texts.T("diagnostics.session"), "MeowChan", summary, details, null)
+        {
+            Kind = DiagnosticKind.Information
+        };
+    }
+
+    internal void UpdateStartupPhase(DesktopSessionState state, bool catalogReadable, bool pluginsReady)
+    {
+        if (_ended) return;
+        bool changed = _lastSessionState != state || _startupCatalogReadable != catalogReadable || _startupPluginsReady != pluginsReady;
+        _lastSessionState = state;
+        _startupCatalogReadable = catalogReadable;
+        _startupPluginsReady = pluginsReady;
+        if (!changed && !(state == DesktopSessionState.Starting && !_entries.Any(IsStartupPhaseEntry)))
+            return;
+        DiagnosticEntry[] withoutPhase = _entries.Where(entry => !IsStartupPhaseEntry(entry)).ToArray();
+        _entries = state == DesktopSessionState.Starting
+            ? new[] { BuildStartupPhaseEntry(catalogReadable, pluginsReady) }.Concat(withoutPhase).ToArray()
+            : withoutPhase;
+        RefreshDiagnosticSources();
+        ApplyDiagnosticFilters();
+        RefreshSelection();
+    }
+
     /// <summary>
     /// Shows the current session. <paramref name="snapshot"/> is the snapshot the Status page already took for its status line
     /// (same view, same wait states); without one the page takes its own, so a page used on its own stays complete.
@@ -66,9 +165,20 @@ public partial class DiagnosticsPage : UserControl
     {
         if (_ended) return;
         _available = available;
+        _lastSessionState = view.State;
         _removedTargets.Clear();
         snapshot ??= DiagnosticsSnapshot.From(view, GetTargetWaitStates?.Invoke());
-        _entries = snapshot.Entries.Concat(PlatformDiagnostics.Entries()).ToArray(); // problems first, platform facts last
+        IEnumerable<DiagnosticEntry> sessionEntries = view.State == DesktopSessionState.Starting
+            ? new[] { BuildStartupPhaseEntry(_startupCatalogReadable, _startupPluginsReady) }.Concat(snapshot.Entries)
+            : snapshot.Entries;
+        _entries = sessionEntries.Concat(PlatformDiagnostics.Entries()).ToArray(); // problems first, platform facts last
+        int primaryProblems = CountPrimaryProblems(snapshot);
+        if (PrimaryProblemCount != primaryProblems)
+        {
+            PrimaryProblemCount = primaryProblems;
+            PrimaryProblemCountChanged?.Invoke(primaryProblems);
+        }
+        if (_statisticsFailures != null && _diagnosticGroupLanguage != Texts.Language) LocalizeStatisticsFailures();
         RefreshDiagnosticSources();
         ApplyDiagnosticFilters();
         ApplyStaticLabels();
@@ -87,35 +197,45 @@ public partial class DiagnosticsPage : UserControl
         }
         // The privacy note is help, not page text: it sits on the copy buttons (tooltip and accessible help) and nowhere else.
         Button copy = this.FindControl<Button>("CopyDiagnosticButton")!;
-        CommandBindings.ApplyLabeled(copy, "diagnostics.copy", Texts.T("diagnostics.copy"));
+        CommandBindings.ApplyLabeled(copy, "diagnostics.copy", Texts.T("diagnostics.copy"), _ => Texts.T("diagnostics.copyPrivacy"), keyContext: "diagnostics");
+        ToolTip.SetShowOnDisabled(copy, true);
         ToolTip.SetTip(copy, Texts.T("diagnostics.copyPrivacy"));
         AutomationProperties.SetHelpText(copy, Texts.T("diagnostics.copyPrivacy"));
         ApplyFeedbackButtonLabels();
-        CommandBindings.ApplyLabeled(this.FindControl<Button>("OpenDiagnosticWatchButton")!, "watch.show-in-downloads", Texts.T("diagnostics.openWatch"));
+        UpdateOpenLogFolderState();
         DataGrid grid = this.FindControl<DataGrid>("DiagnosticsGrid")!;
         grid.Columns[0].Header = Texts.T("diagnostics.category");
-        grid.Columns[1].Header = Texts.T("diagnostics.resource");
+        grid.Columns[1].Header = Texts.T(_statisticsEntries == null ? "diagnostics.resource" : "stats.col.source");
         grid.Columns[2].Header = Texts.T("diagnostics.message");
         this.FindControl<DataGrid>("PlatformGrid")!.Columns[0].Header = Texts.T("diagnostics.message");
         AutomationProperties.SetName(this.FindControl<DataGrid>("PlatformGrid")!, Texts.T("diagnostics.platform"));
         RefreshDiagnosticFilterLabels();
+        LocalizeSplitGrip();
     }
 
     // One selection across the two tables: the platform facts (own group) and the requests and problems never both hold a row.
-    private DiagnosticEntry? Selected => this.FindControl<DataGrid>("DiagnosticsGrid")!.SelectedItem as DiagnosticEntry
+    private DiagnosticEntry? Selected => CurrentDiagnosticLead
         ?? this.FindControl<DataGrid>("PlatformGrid")!.SelectedItem as DiagnosticEntry;
     private bool _syncingSelection;
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!_refreshingDiagnostics) _diagnosticSelectionRemoved = false;
-        if (!_syncingSelection && this.FindControl<DataGrid>("DiagnosticsGrid")!.SelectedItem != null)
+        if (_refreshingDiagnostics || _changingDiagnosticGrid) return;
+        _diagnosticSelectionRemoved = false;
+        DataGrid grid = DiagnosticGrid;
+        _diagnosticSelection = grid.SelectedItems.OfType<DiagnosticEntry>().ToArray();
+        _diagnosticLead = grid.SelectedItem as DiagnosticEntry;
+        if (!_syncingSelection && _diagnosticLead != null)
             ClearOtherSelection(this.FindControl<DataGrid>("PlatformGrid")!);
         RefreshSelection();
     }
     private void OnPlatformSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!_syncingSelection && this.FindControl<DataGrid>("PlatformGrid")!.SelectedItem != null)
-            ClearOtherSelection(this.FindControl<DataGrid>("DiagnosticsGrid")!);
+        {
+            _diagnosticSelection = [];
+            _diagnosticLead = null;
+            ClearOtherSelection(DiagnosticGrid);
+        }
         RefreshSelection();
     }
     private void ClearOtherSelection(DataGrid other)
@@ -125,35 +245,187 @@ public partial class DiagnosticsPage : UserControl
         finally { _syncingSelection = false; }
     }
 
+    internal static bool ResolveSideBySide(double width, bool? current)
+    {
+        if (!double.IsFinite(width) || width <= 0) return current ?? false;
+        return current switch
+        {
+            true => width >= SideBySideThreshold - SideBySideHysteresis,
+            false => width >= SideBySideThreshold + SideBySideHysteresis,
+            null => width >= SideBySideThreshold
+        };
+    }
+
+    internal void AttachSplitStore(Func<string, double?>? read, Func<string, double?, Task>? writeAsync)
+    {
+        _rightSplit.Attach(read, writeAsync);
+        _bottomSplit.Attach(read, writeAsync);
+        if (!_ended) ApplyDiagnosticSplitLayout();
+    }
+
+    private void ReloadSplitSizes()
+    {
+        _rightSplit.Reload();
+        _bottomSplit.Reload();
+        if (!_ended) ApplyDiagnosticSplitLayout();
+    }
+
+    private void InitializeSplit()
+    {
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+        SplitMemory.Bind(
+            grip,
+            active: () => _sideBySide == true ? _rightSplit : _bottomSplit,
+            canPersist: CanPersistDiagnosticSplit,
+            availableMaximum: () => _sideBySide == true ? RightSplitAvailableMax() : BottomSplitAvailableMax(),
+            invertDelta: () => _sideBySide == true ? FlowDirection != FlowDirection.RightToLeft : true,
+            apply: ApplyDiagnosticSplitLayout);
+        this.FindControl<Border>("DiagnosticDetailPane")!.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsVisibleProperty) ApplyDiagnosticSplitLayout();
+        };
+    }
+
+    private double? RightSplitAvailableMax()
+    {
+        Grid split = this.FindControl<Grid>("DiagnosticSplit")!;
+        double width = split.Bounds.Width > 0 ? split.Bounds.Width : Bounds.Width;
+        if (!double.IsFinite(width) || width <= 0) return null;
+        return Math.Max(RightSplitSpec.Minimum, width - SplitGap - ListMinimumWidth);
+    }
+
+    private double DiagnosticSplitAvailableHeight()
+    {
+        ScrollViewer scroll = this.FindControl<ScrollViewer>("DiagnosticsContentScroll")!;
+        double viewport = _diagnosticScrollViewport > 0 ? _diagnosticScrollViewport : scroll.Bounds.Height;
+        if (!double.IsFinite(viewport) || viewport <= 0) return 0;
+        Grid root = this.FindControl<Grid>("DiagnosticsContentRoot")!;
+        Grid split = this.FindControl<Grid>("DiagnosticSplit")!;
+        double chrome = 0;
+        int visibleSiblings = 0;
+        foreach (Control child in root.Children)
+        {
+            if (ReferenceEquals(child, split) || !child.IsVisible) continue;
+            double height = child.Bounds.Height > 0 ? child.Bounds.Height : child.DesiredSize.Height;
+            if (double.IsFinite(height) && height > 0) chrome += height;
+            visibleSiblings++;
+        }
+        return Math.Max(0, viewport - chrome - root.RowSpacing * visibleSiblings);
+    }
+
+    private double? BottomSplitAvailableMax()
+    {
+        double available = DiagnosticSplitAvailableHeight();
+        if (available <= 0) return null;
+        return available - SplitGap - ListMinimumHeight;
+    }
+
+    private bool CanPersistDiagnosticSplit()
+    {
+        if (_ended || _sideBySide is not bool wide) return false;
+        Border detail = this.FindControl<Border>("DiagnosticDetailPane")!;
+        if (!detail.IsVisible) return false;
+        return wide
+            ? RightSplitAvailableMax() is double maxWidth && maxWidth > RightSplitSpec.Minimum
+            : BottomSplitAvailableMax() is double maxHeight && maxHeight > BottomSplitSpec.Minimum;
+    }
+
+    private void LocalizeSplitGrip()
+    {
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+        bool wide = _sideBySide ?? false;
+        grip.SetText(
+            Texts.T(wide ? "diagnostics.split.resizeWidth" : "diagnostics.split.resizeHeight"),
+            Texts.T(wide ? "split.resizeHorizontalHint" : "split.resizeVerticalHint"));
+    }
+
     // The action row is a fixed sibling below the scroll viewer. Do not give the scroll content a minimum equal to
     // the entire viewport: that would reserve the viewport once for the content and again for the actions, pushing the
     // actions below the shell footer at the compact window sizes used by the smoke matrix.
     private void OnDiagnosticScrollSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        double viewport = e.NewSize.Height;
-        this.FindControl<DataGrid>("DiagnosticsGrid")!.MaxHeight = Math.Max(viewport, 480);
+        _diagnosticScrollViewport = e.NewSize.Height;
+        this.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!.Classes.Set("short-viewport", e.NewSize.Height < 300);
+        ApplyDiagnosticSplitLayout();
     }
 
     private void OnDiagnosticPageSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         // Both panes stay mounted: resizing never replaces a selected target,
         // changes its command context or hides the focused details editor.
-        bool wide = Bounds.Width >= 1000;
+        SyncNarrowFilters(e.NewSize.Width);
+        bool wide = ResolveSideBySide(e.NewSize.Width, _sideBySide);
+        bool orientationChanged = _sideBySide != wide;
+        if (orientationChanged)
+        {
+            _rightSplit.CancelDrag();
+            _bottomSplit.CancelDrag();
+        }
+        _sideBySide = wide;
+        ApplyDiagnosticSplitLayout();
+        if (orientationChanged) LocalizeSplitGrip();
+    }
+
+    private void ApplyDiagnosticSplitLayout()
+    {
+        if (_ended) return;
+        bool wide = _sideBySide ?? ResolveSideBySide(Bounds.Width, null);
         Grid split = this.FindControl<Grid>("DiagnosticSplit")!;
-        split.ColumnDefinitions[0].Width = new GridLength(wide ? 5 : 1, GridUnitType.Star);
-        split.ColumnDefinitions[1].Width = wide ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
-        split.ColumnSpacing = wide ? 12 : 0;
-        split.RowSpacing = wide ? 0 : 12;
-        Control detail = this.FindControl<Border>("DiagnosticDetailPane")!;
-        Grid.SetColumn(detail, wide ? 1 : 0);
-        Grid.SetRow(detail, wide ? 0 : 1);
+        Border detail = this.FindControl<Border>("DiagnosticDetailPane")!;
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+        DataGrid listGrid = this.FindControl<DataGrid>("DiagnosticsGrid")!;
+        double viewport = _diagnosticScrollViewport > 0
+            ? _diagnosticScrollViewport
+            : this.FindControl<ScrollViewer>("DiagnosticsContentScroll")!.Bounds.Height;
+
+        if (wide)
+        {
+            bool showDetail = detail.IsVisible;
+            double rightWidth = _rightSplit.Effective(RightSplitAvailableMax());
+            split.ColumnDefinitions[1].Width = showDetail ? new GridLength(rightWidth) : new GridLength(0);
+            split.RowDefinitions[1].Height = GridLength.Auto;
+            split.ColumnSpacing = showDetail ? SplitGap : 0;
+            split.RowSpacing = 0;
+            detail.Height = double.NaN;
+            Grid.SetColumn(detail, 1);
+            Grid.SetRow(detail, 0);
+            SplitMemory.PlaceInGap(grip, column: 1, row: 0, Orientation.Vertical, SplitGap);
+            listGrid.MaxHeight = Math.Max(viewport, 480);
+        }
+        else
+        {
+            bool showDetail = detail.IsVisible;
+            double bottomHeight = _bottomSplit.Effective(BottomSplitAvailableMax());
+            split.ColumnDefinitions[1].Width = new GridLength(0);
+            split.RowDefinitions[1].Height = showDetail ? new GridLength(bottomHeight) : GridLength.Auto;
+            split.ColumnSpacing = 0;
+            split.RowSpacing = showDetail ? SplitGap : 0;
+            detail.Height = showDetail ? bottomHeight : double.NaN;
+            Grid.SetColumn(detail, 0);
+            Grid.SetRow(detail, 1);
+            SplitMemory.PlaceInGap(grip, column: 0, row: 1, Orientation.Horizontal, SplitGap);
+            double availableSplit = DiagnosticSplitAvailableHeight();
+            listGrid.MaxHeight = showDetail && availableSplit > 0
+                ? Math.Max(ListMinimumHeight, availableSplit - bottomHeight - SplitGap)
+                : Math.Max(viewport, 480);
+        }
+
+        bool showGrip = detail.IsVisible && _sideBySide.HasValue;
+        if (!showGrip && grip.IsFocused)
+            listGrid.Focus();
+        grip.IsVisible = showGrip;
     }
     private void RefreshSelection()
     {
         DiagnosticEntry? selected = Selected;
+        Border detailPane = this.FindControl<Border>("DiagnosticDetailPane")!;
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("DiagnosticSplitGrip")!;
+        if (selected == null && (detailPane.IsKeyboardFocusWithin || grip.IsFocused))
+            DiagnosticGrid.Focus(WorkspaceFocusInput.Current);
         TextBlock hint = this.FindControl<TextBlock>("DiagnosticSelectionHint")!;
-        hint.Text = Texts.T(_diagnosticSelectionRemoved ? "diagnostics.selectionGone" : "diagnostics.choose");
-        hint.IsVisible = selected == null;
+        bool showSelectionGone = selected == null && _diagnosticSelectionRemoved;
+        hint.Text = showSelectionGone ? Texts.T("diagnostics.selectionGone") : string.Empty;
+        hint.IsVisible = showSelectionGone;
         TextBlock title = this.FindControl<TextBlock>("DiagnosticSelectionTitle")!;
         title.Text = selected?.Summary ?? string.Empty;
         title.IsVisible = selected != null;
@@ -161,26 +433,54 @@ public partial class DiagnosticsPage : UserControl
         context.Text = selected == null ? string.Empty : selected.Category + " · " + selected.Resource
             + (selected.ResourceId == null ? string.Empty : " · " + selected.ResourceId.Source + " /" + selected.ResourceId.Board + "/ " + selected.ResourceId.Thread);
         context.IsVisible = selected != null;
-        this.FindControl<TextBox>("DiagnosticDetails")!.Text = selected?.Details ?? string.Empty;
-        this.FindControl<TextBox>("DiagnosticDetails")!.IsVisible = selected != null;
-        AutomationProperties.SetName(this.FindControl<TextBox>("DiagnosticDetails")!,
-            selected == null ? Texts.T("diagnostics.choose") : selected.Summary);
-        this.FindControl<Button>("CopyDiagnosticButton")!.IsEnabled = _available && Selected != null;
+        TextBox details = this.FindControl<TextBox>("DiagnosticDetails")!;
+        details.Text = selected?.Details ?? string.Empty;
+        details.IsVisible = selected != null;
+        AutomationProperties.SetName(details, selected == null ? Texts.T("diagnostics.choose") : selected.Summary);
+        detailPane.IsVisible = selected != null;
+        Button copy = this.FindControl<Button>("CopyDiagnosticButton")!;
+        copy.IsEnabled = !_ended && _copy != null && selected != null;
+        ToolTip.SetShowOnDisabled(copy, true);
         // A removed watch keeps its rows until the next snapshot; its watch actions stay off and say why.
-        bool removed = IsRemoved(Selected?.Target);
-        string? removedReason = removed ? Texts.T("diagnostics.removed") : null;
+        bool removed = IsRemoved(selected?.Target);
         Button open = this.FindControl<Button>("OpenDiagnosticWatchButton")!;
-        open.IsEnabled = _available && Selected?.Target != null && !removed;
-        ToolTip.SetTip(open, removedReason);
+        string openLabel = Texts.T("diagnostics.openWatch");
+        open.IsEnabled = _available && selected?.Target != null && !removed;
+        string? openReason = open.IsEnabled ? null
+            : selected == null ? Texts.T("diagnostics.choose")
+            : removed ? Texts.T("diagnostics.removed")
+            : Texts.T("menu.unavailable.target");
+        CommandBindings.ApplyLabeled(open, "watch.show-in-downloads", openLabel,
+            _ => CommandBindings.Tooltip("watch.show-in-downloads", openReason, openLabel, "diagnostics"),
+            keyContext: "diagnostics");
         Button retry = this.FindControl<Button>("RetryDiagnosticButton")!;
-        CommandBindings.ApplyLabeled(retry, "watch.check",
-            Texts.T(Selected?.DownloadTargetPath != null ? "targets.check" : Selected?.Target?.Kind == DiagnosticTargetKind.Board ? "check.boardAction" : "check.action"));
+        string retryLabel = Texts.T(selected?.DownloadTargetPath != null ? "targets.check"
+            : selected?.Target?.Kind == DiagnosticTargetKind.Board ? "check.boardAction" : "check.action");
         retry.IsEnabled = _available && !_retryBusy
-            && (Selected?.DownloadTargetPath != null && CheckTargetsAsync != null
-                || Selected?.Target is DiagnosticTarget target && !removed && _retry != null && _canRetry?.Invoke(target) == true);
-        ToolTip.SetTip(retry, removedReason);
+            && (selected?.DownloadTargetPath != null && CheckTargetsAsync != null
+                || selected?.Target is DiagnosticTarget target && !removed && _retry != null && _canRetry?.Invoke(target) == true);
+        string? retryReason = retry.IsEnabled ? null
+            : selected == null ? Texts.T("diagnostics.choose")
+            : removed ? Texts.T("diagnostics.removed")
+            : _retryBusy ? Texts.T("menu.unavailable.busy")
+            : Texts.T("menu.unavailable.target");
+        CommandBindings.ApplyLabeled(retry, "watch.check", retryLabel,
+            _ => CommandBindings.Tooltip("watch.check", retryReason, retryLabel, "diagnostics"),
+            keyContext: "diagnostics");
         RefreshDiagnosticBatchControls();
+        SyncDiagnosticsSectionHosts();
         RenderDiagnosticActionFeedback();
+    }
+
+    private void SyncDiagnosticsSectionHosts()
+    {
+        this.FindControl<StackPanel>("DiagnosticStatusMessages")!.IsVisible =
+            this.FindControl<TextBlock>("DiagnosticFilterSummary")!.IsVisible
+            || this.FindControl<TextBlock>("DiagnosticSelectionHint")!.IsVisible;
+        this.FindControl<StackPanel>("DiagnosticLowerSections")!.IsVisible =
+            this.FindControl<Expander>("DiagnosticOverviewSection")!.IsVisible
+            || this.FindControl<Expander>("DiagnosticPlatformSection")!.IsVisible
+            || this.FindControl<Expander>("SessionFeedbackSection")!.IsVisible;
     }
     private int BeginDiagnosticAction()
     {
@@ -192,9 +492,13 @@ public partial class DiagnosticsPage : UserControl
         string? messageKey = null)
     {
         if (_ended || generation != _actionGeneration) return;
-        if (context.Kind == ActionContextKind.SessionFeedback)
-            AutomationProperties.SetLiveSetting(this.FindControl<TextBlock>("DiagnosticsActionError")!, AutomationLiveSetting.Assertive);
         _actionFeedback = new(context, message, failed, messageKey);
+        RenderDiagnosticActionFeedback();
+    }
+    private void ClearDiagnosticActionFeedback(int generation)
+    {
+        if (_ended || generation != _actionGeneration) return;
+        _actionFeedback = null;
         RenderDiagnosticActionFeedback();
     }
     private void RenderDiagnosticActionFeedback()
@@ -208,12 +512,51 @@ public partial class DiagnosticsPage : UserControl
             _ => false
         });
         TextBlock text = this.FindControl<TextBlock>("DiagnosticsActionError")!;
+        bool failed = current && _actionFeedback!.Failed;
+        text.Classes.Set("workspace-error", failed);
+        text.Classes.Set("workspace-meta", current && !failed);
+        AutomationProperties.SetLiveSetting(text, !current ? AutomationLiveSetting.Off
+            : failed ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
         text.Text = !current ? string.Empty
             : _actionFeedback!.MessageKey is { } key ? Texts.T(key) : _actionFeedback.Message;
     }
+    private void UpdateOpenLogFolderState()
+    {
+        Button button = this.FindControl<Button>("OpenLogFolderButton")!;
+        string label = Texts.T("diagnostics.openLogFolder");
+        bool available = !string.IsNullOrWhiteSpace(LogDirectoryProvider());
+        SetIconLabel(button, "folder", label);
+        button.IsEnabled = available;
+        ToolTip.SetTip(button, available ? null : Texts.T("diagnostics.openLogFolder.unavailable"));
+    }
+    private async void OnOpenLogFolderClick(object? sender, RoutedEventArgs e)
+    {
+        if (_ended || _openingLogFolder) return;
+        int generation = BeginDiagnosticAction();
+        _openingLogFolder = true;
+        try
+        {
+            if (LogDirectoryProvider() is not { } directory || string.IsNullOrWhiteSpace(directory))
+            {
+                ShowDiagnosticActionFeedback(generation, new(ActionContextKind.Global), string.Empty, messageKey: "diagnostics.openLogFolder.unavailable");
+                return;
+            }
+            await OpenFolderAsync(directory);
+            ClearDiagnosticActionFeedback(generation);
+        }
+        catch (Exception error)
+        {
+            Serilog.Log.Warning(error, "Could not open the log folder.");
+            ShowDiagnosticActionFeedback(generation, new(ActionContextKind.Global), string.Empty, messageKey: "location.openFailed");
+        }
+        finally
+        {
+            _openingLogFolder = false;
+        }
+    }
     private async void OnCopyClick(object? sender, RoutedEventArgs e)
     {
-        if (_ended || !_available || Selected is not DiagnosticEntry selected || _copy == null) return;
+        if (_ended || Selected is not DiagnosticEntry selected || _copy == null) return;
         await CopyFrozenDiagnosticAsync(selected);
     }
     private void OnOpenWatchClick(object? sender, RoutedEventArgs e)
@@ -237,5 +580,16 @@ public partial class DiagnosticsPage : UserControl
         }
         if (selected != null) await RetryFrozenDiagnosticAsync(selected);
     }
-    internal void EndLifetime() { _ended = true; _available = false; if (_feedback != null) _feedback.Changed -= RefreshFeedback; }
+    internal void EndLifetime()
+    {
+        if (_ended) return;
+        _ended = true;
+        _available = false;
+        _rightSplit.CancelDrag();
+        _bottomSplit.CancelDrag();
+        _keyContext.Dispose();
+        if (_feedback != null) _feedback.Changed -= RefreshFeedback;
+    }
+
+    public void Dispose() => EndLifetime();
 }

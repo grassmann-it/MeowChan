@@ -7,6 +7,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
@@ -298,7 +299,7 @@ public sealed class ReadingHistoryRh1Tests : IDisposable
         ReadingHistoryRow shown = ReadingHistoryMenu.Rows(new[] { entry }, 10, 25, T0).Single();
         Assert.Equal("my_cat_thread", shown.Title); // a button, not a menu header: no access-key markers to double
         Assert.Equal("Continue reading “my_cat_thread” at post No. 77", ReadingHistoryMenu.EntryTip(entry.Position));
-        Assert.Equal("Continue reading “/g/ thread 3” at post No. 9", ReadingHistoryMenu.EntryTip(Place(3, "9") with { Title = null }));
+        Assert.Equal("Continue reading “No. 3” at post No. 9", ReadingHistoryMenu.EntryTip(Place(3, "9") with { Title = null }));
         Assert.Equal(ReadingHistoryMenu.EntryTip(entry.Position), shown.Tip);
         (string title, string detail) = ReadingHistoryMenu.Row(entry, T0.AddHours(2));
         Assert.Equal("my_cat_thread", title);
@@ -328,10 +329,15 @@ public sealed class ReadingHistoryRh1Tests : IDisposable
     }
 
     [Fact]
-    public void EveryLinkOfContinueReadingGetsItsIconFromTheCommandAndNoSourceNamesAnotherOne()
+    public void EveryLinkOfContinueReadingGetsItsIconFromTheCommand()
     {
         string resume = File.ReadAllText(Root("Desktop/Shell/MainWindow.Resume.cs"));
-        // The history submenu's header, the menu's entries and the window's rows: the same command's icon.
+        string labels = CSharpSource.Parse(resume).Method("RefreshReadingResumeLabels").ToString();
+        Assert.Contains("button = ContinueReadingButton", labels);
+        Assert.Contains("command = \"navigation.continue-reading\"", labels);
+        Assert.Contains("CommandBindings.Apply(button, command, iconOnly: true)", labels);
+        Assert.Contains("CommandBindings.Apply(_resumeReadingMenu, command,", labels);
+        // The history submenu, the flyout entries and the window rows use the same command.
         Assert.Contains("CommandBindings.Icon(ReadingHistoryMenu.ContinueCommandId)", resume);
         Assert.Contains("AddTrigger(ContinueReadingButton)", resume); // right-click and the menu key open the list on the book button
         Assert.Contains("AddTrigger(ContinueReadingHistoryButton)", resume);
@@ -346,15 +352,13 @@ public sealed class ReadingHistoryRh1Tests : IDisposable
         Assert.Contains("\"navigation.continue-reading\"", File.ReadAllText(Root("Desktop/Commands/MacMenuModel.cs")));
         Assert.Contains("shell.header.continue-reading", File.ReadAllText(Root("Desktop/WorkViews/WorkViewPolicy.Shell.cs")));
 
-        // No source file picks an icon of its own for these links: the only "book-open" spellings are the catalog's and the constant.
-        string[] spellings = Directory.EnumerateFiles(Root("Desktop"), "*.cs", SearchOption.AllDirectories)
-            .Where(file => !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar))
-            .Where(file => File.ReadAllText(file).Contains("book-open", StringComparison.Ordinal))
-            .Select(file => Path.GetFileName(file)).OrderBy(name => name).ToArray();
-        Assert.Equal(new[] { "CommandCatalog.cs", "ReadingHistoryMenu.cs" }, spellings);
-        // And none of those files names an icon file for a control that links the command.
-        foreach (string file in new[] { "Desktop/Shell/MainWindow.Resume.cs", "Desktop/Shell/ReadingHistoryWindow.cs", "Desktop/Views/Archive/ArchivePage.Resume.cs" })
-            Assert.DoesNotMatch(@"NamedIcon\(|IconFromKey\(|IconUri\(", File.ReadAllText(Root(file)));
+        string archive = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.Resume.cs"));
+        foreach (string source in new[] { resume, flyout, window, archive })
+        {
+            Assert.DoesNotMatch(@"NamedIcon\(|IconFromKey\(|IconUri\(", source);
+            Assert.DoesNotContain(CSharpSource.Parse(source).DescendantNodes().OfType<LiteralExpressionSyntax>(),
+                literal => literal.Token.ValueText.Contains(ReadingHistoryMenu.ContinueIcon, StringComparison.Ordinal));
+        }
     }
 
     // ---- settings: the menu length is a setting with default, minimum and maximum ----

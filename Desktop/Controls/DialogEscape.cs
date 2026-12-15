@@ -41,6 +41,10 @@ internal static class DialogEscape
         ArgumentNullException.ThrowIfNull(window);
         window.KeyDown += (_, e) =>
         {
+            // A focused editor may not be the event source (especially with a native IME).
+            // Never turn the composition-ending Escape into a dialog cancellation or close.
+            if (TextComposition.IsComposing(e.Source)
+                || TextComposition.IsComposing(window.FocusManager?.GetFocusedElement())) return;
             DialogEscapeOutcome outcome = Decide(e.Key, e.KeyModifiers, e.Handled, tryCancelLocal, isBusy);
             if (outcome == DialogEscapeOutcome.Ignored) return;
             e.Handled = true;

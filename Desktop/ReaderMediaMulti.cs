@@ -12,8 +12,8 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class ReaderMediaMultiRules
 {
-    /// <summary>The gap between two tiles of the grid (layout constant, also the item spacing of the wrap panel).</summary>
-    internal const double GridSpacing = 8;
+    /// <summary>The gap between tiles in a grid row and between rows of attachments.</summary>
+    internal const double GridSpacing = WorkspaceMetrics.Space8;
     /// <summary>The grid has two columns; a third file starts the next row.</summary>
     internal const int GridColumns = 2;
 
@@ -56,7 +56,7 @@ internal static class ReaderMediaMultiRules
             if (i > lineStart && (!grid || x + tile.Width > availableWidth + 0.01))
             {
                 for (int k = lineStart; k < i; k++) places[k] = places[k].WithHeight(lineHeight);
-                y += lineHeight;
+                y += lineHeight + GridSpacing;
                 x = 0; lineHeight = 0; lineStart = i;
             }
             places[i] = new Rect(x, y, tile.Width, tile.Height);
@@ -113,12 +113,13 @@ internal static class ReaderMediaMultiRules
 
     /// <summary>
     /// The hint on the View menu's sidebar entry while the sidebar is off: only in the large reader, and only when the reader is wide
-    /// enough for it (an unknown width counts as wide enough). It names the shortcut the user currently has for it.
+    /// enough for it (an unknown width keeps the preceding width decision). It names the shortcut the user currently has for it.
     /// </summary>
-    internal static string? DiscoveryHint(ReaderMediaPreferences media, bool largeReader, double readerWidth, string? shortcut)
+    internal static string? DiscoveryHint(ReaderMediaPreferences media, bool largeReader, double readerWidth, string? shortcut,
+        bool? currentlyCollapsed = null)
     {
         if (media.Sidebar || !largeReader) return null;
-        if (ReaderMediaSidebarRules.IsCollapsedByWidth(media, readerWidth)) return null;
+        if (ReaderMediaSidebarRules.IsCollapsedByWidth(media, readerWidth, currentlyCollapsed)) return null;
         return string.IsNullOrWhiteSpace(shortcut) ? Texts.T("reader.sidebar.discoverNoKey") : Texts.T("reader.sidebar.discover", shortcut);
     }
 }

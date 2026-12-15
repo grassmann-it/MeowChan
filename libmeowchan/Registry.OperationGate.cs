@@ -14,6 +14,17 @@ public sealed partial class Registry
         private int _users;
         private bool _closing;
 
+        internal async Task<IDisposable> EnterAsync(CancellationToken token)
+        {
+            await WaitAsync(token).ConfigureAwait(false);
+            return new Permit(this);
+        }
+
+        private sealed class Permit(OperationGate gate) : IDisposable
+        {
+            public void Dispose() => gate.Release();
+        }
+
         internal Task WaitAsync(CancellationToken token = default)
         {
             lock (_sync)

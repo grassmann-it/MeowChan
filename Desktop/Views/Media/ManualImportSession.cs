@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -87,8 +86,9 @@ internal sealed class ManualImportSession
     internal bool CanImport => Stage == ManualImportStage.Ready && Plan is { Status: ManualImportPlanStatus.Ready }
         && NewCount + LinkedCount > 0 && BatchNameValid;
 
+    // The name is a label; import chronology uses the independently stored CreatedAtUtc.
     internal static string DefaultBatchName(DateTimeOffset now) =>
-        Texts.T("import.batch.default", now.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+        Texts.T("import.batch.default", TimestampText.Detail(now));
 
     /// <summary>Adds files or folders (each once) and checks the selection again.</summary>
     internal void AddRoots(IEnumerable<string> paths)
@@ -145,10 +145,12 @@ internal sealed class ManualImportSession
     /// <summary>Stops the running check or, during the copy, stops after the current file. Finished files stay.</summary>
     internal void Cancel() => _work?.Cancel();
 
-    private void Recheck()
+    internal void Recheck()
     {
-        _work?.Cancel();
+        CancellationTokenSource? previous = _work;
+        _work = null;
         int generation = ++_generation;
+        previous?.Cancel();
         Plan = null;
         CheckProgress = null;
         SetMessage(null);

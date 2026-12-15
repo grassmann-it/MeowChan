@@ -1,9 +1,9 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Layout;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -22,7 +22,7 @@ namespace MeowChan;
 // level (MediaFocusMode.Escape). The mode is a working state: it is not saved. Starting and ending it is announced through a polite live region.
 public sealed partial class MediaPage
 {
-    private readonly Button _focus = new() { Name = "MediaFocus", Classes = { WorkspaceIcons.SquareClass, "subtle" } };
+    private readonly Button _focus = new() { Name = "MediaFocus", Classes = { "subtle" } };
     private readonly Grid _focusRow = new() { Name = "MediaFocusRow", Height = MediaFocusMode.FocusRowHeight, IsVisible = false, ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*") };
     private readonly TextBlock _focusText = new() { Name = "MediaFocusText", VerticalAlignment = VerticalAlignment.Center, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
     private readonly TextBlock _focusSeparator = new() { Name = "MediaFocusSeparator", Text = "·", VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
@@ -44,6 +44,7 @@ public sealed partial class MediaPage
         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
     };
     private StackPanel? _topRows, _bottomRows;
+    private Action _refreshTopRowsVisibility = null!, _refreshBottomRowsVisibility = null!;
     private bool _focusMode;
 
     /// <summary>Whether the page is in focus mode (a working state, never saved).</summary>
@@ -59,28 +60,31 @@ public sealed partial class MediaPage
     internal Button FocusFiltersButton => _focusFilters;
     /// <summary>The text the screen reader got last for the mode ("Focus mode on" / "Focus mode off"; null: never changed), for tests and smokes.</summary>
     internal string? FocusAnnouncement => _focusAnnouncement.Text;
-    /// <summary>The rows above the grid that the mode hides: the toolbar with the chips, and the hint, status and filter section.</summary>
-    internal Control[] FocusHiddenRows => new Control[] { _topRows!, _bottomRows!, _title, _subtitle };
+    /// <summary>The rows above the grid that the mode hides: the chips, the hint with status and filter section, and the header row with its page actions.</summary>
+    internal Control[] FocusHiddenRows => new Control[] { _topRows!, _bottomRows!, _mediaTitleBar, _toolbar! };
     /// <summary>Raised after the mode started or ended; the shell hides or restores the chrome around the page (the footer, the header).</summary>
     internal event Action<bool>? FocusModeChanged;
     /// <summary>The mode can start while the header is shown (an empty library has no header to hide).</summary>
     internal bool CanToggleFocusMode => !_lifetime.IsCancellationRequested && (_focusMode || _headerBody.IsVisible);
 
-    // Called once by the constructor, after the header is composed: wraps the rows that the mode hides into two groups around the filter
-    // error (which stays: a refused filter explains an empty grid) and puts the focus row in their place. Spacing and order are those the
-    // rows had as direct children of the header body, so the header looks as before while the mode is off.
+    private Action _refreshSummaryVisibility = null!;
+
+    // Group the rows that Focus hides. Filter failures remain visible, and selection actions keep their own slot.
     private void InstallFocus(Panel body)
     {
-        Control[] top = { _toolbar!, _searchCarryOffer, (Control)_filterChips.Parent! };
-        Control[] bottom = { _queryHint, (Control)_status.Parent!, _filterSurface! };
+        Control[] top = { _searchCarryOffer, (Control)_filterChips.Parent! };
+        Control[] bottom = { _queryHint, _filterSurface! };
         int at = _headerBody.Children.IndexOf(top[0]);
         foreach (Control row in top) _headerBody.Children.Remove(row);
         foreach (Control row in bottom) _headerBody.Children.Remove(row);
         _topRows = new StackPanel { Name = "MediaHeaderTools", Spacing = _headerBody.Spacing };
-        _bottomRows = new StackPanel { Name = "MediaHeaderStatus", Spacing = _headerBody.Spacing };
+        _bottomRows = new StackPanel { Name = "MediaHeaderOptions", Spacing = _headerBody.Spacing };
         foreach (Control row in top) _topRows.Children.Add(row);
         foreach (Control row in bottom) _bottomRows.Children.Add(row);
-        _headerBody.Children.Insert(at, BuildFocusRow());
+        _refreshTopRowsVisibility = TrackHeaderGroupVisibility(_topRows, () => !_focusMode);
+        _refreshBottomRowsVisibility = TrackHeaderGroupVisibility(_bottomRows, () => !_focusMode);
+        _refreshSummaryVisibility = TrackHeaderGroupVisibility(_summaryGroup, () => !_focusMode);
+        _headerBody.Children.Insert(0, BuildFocusRow());
         _headerBody.Children.Insert(at + 1, _topRows);
         _headerBody.Children.Insert(_headerBody.Children.IndexOf(_filterError) + 1, _bottomRows);
         AutomationProperties.SetLiveSetting(_focusAnnouncement, AutomationLiveSetting.Polite);
@@ -89,8 +93,16 @@ public sealed partial class MediaPage
         _focusExit.Click += (_, _) => SetFocusMode(false);
         _focusFilters.Click += (_, _) => ToolTip.SetIsOpen(_focusFilters, !ToolTip.GetIsOpen(_focusFilters));
         _focusFilters.LostFocus += (_, _) => ToolTip.SetIsOpen(_focusFilters, false);
-        // Escape anywhere on the page ends the mode (the grid's own handler does it first when the grid has the focus, MediaPage.Selection.cs).
-        AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled) OnFocusEscape(e); }, RoutingStrategies.Bubble);
+    }
+
+    // A visible empty panel still takes an item gap in the surrounding header stack.
+    private static Action TrackHeaderGroupVisibility(StackPanel group, Func<bool>? allowed = null)
+    {
+        void Update() => group.IsVisible = (allowed?.Invoke() ?? true) && group.Children.Any(row => row.IsVisible);
+        foreach (Control row in group.Children)
+            row.PropertyChanged += (_, change) => { if (change.Property == IsVisibleProperty) Update(); };
+        Update();
+        return Update;
     }
 
     private Control BuildFocusRow()
@@ -109,10 +121,10 @@ public sealed partial class MediaPage
         // Tom's rule 14.11. evening: the way out stands at the far left, first in the row (and in its tab order), then a gap with a thin
         // separator, then the counter. Icon plus a short text; a narrow row keeps only the icon.
         _focusExit.HorizontalAlignment = HorizontalAlignment.Left;
-        _focusExit.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { WorkspaceIcons.Create(WorkspaceIcons.ChevronLeft), _focusExitLabel } };
+        _focusExit.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.IconTextGap, Children = { WorkspaceIcons.Create(WorkspaceIcons.ChevronLeft), _focusExitLabel } };
         Border separator = new() { Name = "MediaFocusExitSeparator", Width = FocusExitSeparatorThickness, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(0, 8), IsHitTestVisible = false };
-        separator.Bind(Border.BackgroundProperty, separator.GetResourceObservable("Workspace.Border"));
+        separator.Bind(Border.BackgroundProperty, separator.GetResourceObservable("Workspace.Divider"));
         Border gap = new() { Name = "MediaFocusExitGap", Width = FocusExitGap, Child = separator };
         _focusRow.Children.Add(_focusExit); Avalonia.Controls.Grid.SetColumn(_focusExit, 0);
         _focusRow.Children.Add(gap); Avalonia.Controls.Grid.SetColumn(gap, 1);
@@ -126,23 +138,37 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested || on == _focusMode || on && !CanToggleFocusMode) return;
         // The control that has the keyboard focus may be hidden by the change: the focus goes on where the user's attention is.
-        bool inHeader = FocusWithin(_topRows!) || FocusWithin(_bottomRows!), inRow = FocusWithin(_focusRow);
+        bool inHeader = FocusWithin(_toolbar!) || FocusWithin(_topRows!) || FocusWithin(_bottomRows!) || FocusWithin(_summaryGroup), inRow = FocusWithin(_focusRow);
+        bool fromPageMenu = on && _more.Flyout?.IsOpen == true;
         _focusMode = on;
+        if (on)
+        {
+            _more.Flyout?.Hide();
+            DismissStampAsk();
+        }
         _focusRow.IsVisible = on;
-        _topRows!.IsVisible = _bottomRows!.IsVisible = !on;
-        // The page title and the subtitle go too: the grid gets the whole page. The counter lives on in the focus row. MP5: the rows the layout left
+        _refreshTopRowsVisibility();
+        _refreshBottomRowsVisibility();
+        _refreshSummaryVisibility();
+        // The title bar and subtitle go too. The counter lives on in the focus row. The rows the layout left
         // out stay out when the mode ends (the layout plan owns the subtitle, the chips and the status line).
-        _title.IsVisible = !on;
+        _toolbar!.IsVisible = _mediaTitleBar.IsVisible = !on;
         ApplyLayoutPlan();
         if (!on) ToolTip.SetIsOpen(_focusFilters, false);
         RefreshFocusRow();
         if (announce) _focusAnnouncement.Text = MediaFocusMode.Announcement(on);
         FocusModeChanged?.Invoke(on);
-        if (on && inHeader) FocusGrid();
+        if (on && (inHeader || fromPageMenu))
+        {
+            // A filtered view can still enter focus with no tiles to take the keyboard focus.
+            if (_grid.ItemCount == 0) _focusExit.Focus(NavigationMethod.Tab); else FocusGrid(() => _focusMode);
+        }
         else if (!on && inRow)
         {
-            // Ended with the button: back on the tool that started it (it may sit under More on a narrow page).
-            if (_focus.IsEffectivelyVisible) _focus.Focus(NavigationMethod.Tab); else FocusGrid();
+            if (_focus.IsEffectivelyVisible && _focus.Focus(NavigationMethod.Tab)) return;
+            if (_more.IsEffectivelyVisible && _more.Focus(NavigationMethod.Tab)) return;
+            if (_grid.ItemCount > 0) FocusGrid(() => !_focusMode);
+            else EmptyPrimaryAction?.Focus(NavigationMethod.Tab);
         }
     }
 
@@ -169,6 +195,7 @@ public sealed partial class MediaPage
         _focusSeparator.IsVisible = _focusFilters.IsVisible = count > 0;
         if (count == 0) return;
         _focusFilters.Content = Texts.T("media.filters.count", count);
+        IconButtons.WithText(_focusFilters, "filter");
         string name = Texts.Count("media.filters.countName", count);
         AutomationProperties.SetName(_focusFilters, name);
         ToolTip.SetTip(_focusFilters, MediaFocusMode.FilterList(_renderedChips));
@@ -182,7 +209,7 @@ public sealed partial class MediaPage
 
     private void LocalizeFocus()
     {
-        CommandBindings.Apply(_focus, MediaFocusMode.CommandId, iconOnly: true);
+        CommandBindings.ApplyLabeled(_focus, MediaFocusMode.CommandId, Texts.T("media.toolbar.focusMode"), describe: null, keyContext: "media");
         _focusExitLabel.Text = Texts.T("media.focus.exit");
         string exit = Texts.T("media.focus.exit.tip");
         ToolTip.SetTip(_focusExit, exit);

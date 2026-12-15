@@ -30,27 +30,40 @@ internal sealed partial class GalleryVideoPlayer
     internal const int VolumePopupCloseDelayMs = 400;
     /// <summary>One mouse-wheel notch over the speaker changes the volume by this much (documented fixed step).</summary>
     internal const int VolumeWheelStep = 5;
+    private int _volumeWheelStep = VolumeWheelStep;
+
+    /// <summary>The volume change of one wheel notch actually used (the setting, clamped; the fixed <see cref="VolumeWheelStep"/> until configured).</summary>
+    internal int EffectiveVolumeWheelStep => _volumeWheelStep;
+
+    /// <summary>Sets the percent one mouse-wheel notch over the speaker changes the volume by (clamped to the setting's range).</summary>
+    internal void ConfigureVolumeWheelStep(int step)
+    {
+        step = Math.Clamp(step, Config.GalleryVideoVolumeWheelStepMinimum, Config.GalleryVideoVolumeWheelStepMaximum);
+        if (_volumeWheelStep == step) return;
+        _volumeWheelStep = step;
+        RefreshTransportPresentation();
+    }
     // Next frame: the backend reports no time change for a paused step, so the time is read back after it.
     private const int FrameReadbackDelayMs = 60;
-    private const string AbLoopLabel = "A·B";
-
     private readonly StackPanel _secondary = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-    private readonly ToggleButton _abLoopButton = new() { Name = "GalleryVideoAbLoop", Classes = { "media-control" }, MinWidth = 40, Height = 32,
-        Padding = new Thickness(8, 0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-    private readonly Button _frameStep = new() { Name = "GalleryVideoFrameStep", Classes = { "media-control" }, Width = 32, Height = 32, Padding = new Thickness(0),
-        HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly Button _fullscreen = new() { Name = "GalleryVideoFullscreen", Classes = { "media-control" }, Width = 32, Height = 32, Padding = new Thickness(0),
         HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-    private readonly Button _playerMenuButton = new() { Name = "GalleryVideoMenu", Classes = { "media-control" }, Width = 32, Height = 32, Padding = new Thickness(0),
+    private readonly Button _playerMenuButton = new() { Name = "GalleryVideoMenu", Classes = { "media-control" },
+        Width = 32, Height = 32, Padding = new Thickness(0),
         HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly MenuFlyout _playerMenu = new() { Placement = PlacementMode.TopEdgeAlignedRight };
     private readonly ContextMenu _speedMenu = new();
     private readonly List<(MenuItem Item, float Rate)> _speedMenuRates = new(), _playerMenuRates = new();
     private readonly MenuItem _playerMenuSpeed = new() { Name = "GalleryVideoMenuSpeed" };
     private readonly MenuItem _playerMenuAudio = new() { Name = "GalleryVideoMenuAudio" };
+    private readonly List<MenuItem> _playerMenuAudioChoices = [];
     private MenuItem _playerMenuSaveFrame = null!;
     private MenuItem _playerMenuRepeat = null!;
     private MenuItem _playerMenuRotate = null!;
+    private MenuItem _playerMenuFrameStep = null!;
+    private MenuItem _playerMenuAbLoop = null!;
+    private MenuItem _playerMenuFullscreen = null!;
+    private MenuItem _playerMenuOpen = null!;
     private string? _playerMenuLanguage;
 
     // The speaker and, above it, the volume as a vertical slider. The slider is drawn on a zero-size canvas so opening it
@@ -59,11 +72,10 @@ internal sealed partial class GalleryVideoPlayer
     private readonly Canvas _volumeCanvas = new();
     private readonly Border _volumePopup = new()
     {
-        Name = "GalleryVideoVolumePopup", IsVisible = false, Width = 32, BorderThickness = new Thickness(1),
+        // E4 overlay: Overlay surface, the overlay edge and radius from the workspace-overlay class, the overlay shadow.
+        Name = "GalleryVideoVolumePopup", Classes = { "workspace-overlay" }, IsVisible = false, Width = 32,
         [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.VolumePopup"),
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
-        [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder"),
-        [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+        [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
     };
     private readonly DispatcherTimer _volumeCloseTimer = new() { Interval = TimeSpan.FromMilliseconds(VolumePopupCloseDelayMs) };
     private bool _volumeAsPopup = true;
@@ -75,10 +87,14 @@ internal sealed partial class GalleryVideoPlayer
     private readonly Rectangle _markStart = LoopMark(), _markEnd = LoopMark();
     private readonly Rectangle _markRange = new()
     {
-        Height = 3, Opacity = 0.35, IsVisible = false, IsHitTestVisible = false,
+        Height = 3, Opacity = 0.78, IsVisible = false, IsHitTestVisible = false,
         [!Shape.FillProperty] = new DynamicResourceExtension("Workspace.Accent")
     };
     private Track? _seekTrack;
+
+    /// <summary>Opacity of the A–B loop range bar over the seek track: ≥ 3:1 contrast in Light and Dark, fully opaque in high-contrast mode.</summary>
+    internal static double LoopRangeOpacity(bool light, bool highContrast) =>
+        highContrast ? 1.0 : light ? 0.78 : 0.75;
 
     private readonly VideoAbLoop _abLoop = new();
     private string? _abLoopNotice;
@@ -111,10 +127,17 @@ internal sealed partial class GalleryVideoPlayer
         [!Shape.FillProperty] = new DynamicResourceExtension("Workspace.Accent")
     };
 
+    private void ApplyLoopRangeAppearance() =>
+        _markRange.Opacity = LoopRangeOpacity(!Theming.ThemePreference.IsDark(ActualThemeVariant), VideoPlayMark.IsHighContrast(this));
+
     private void InitializeTransportExtras()
     {
         _seekMarks.Children.Add(_markRange); _seekMarks.Children.Add(_markStart); _seekMarks.Children.Add(_markEnd);
         _seekMarks.SizeChanged += (_, _) => LayoutLoopMarks();
+        AttachedToVisualTree += (_, _) => ApplyLoopRangeAppearance();
+        ActualThemeVariantChanged += (_, _) => ApplyLoopRangeAppearance();
+        Theming.ThemeRuntime.FollowApplied(this, ApplyLoopRangeAppearance);
+        ApplyLoopRangeAppearance();
         _seek.TemplateApplied += (_, e) =>
         {
             _seekTrack = e.NameScope.Find<Track>("PART_Track");
@@ -125,12 +148,6 @@ internal sealed partial class GalleryVideoPlayer
             if (args.Property == IsEnabledProperty) UpdateTransportExtrasEnabled();
         };
 
-        _abLoopButton.Content = AbLoopLabel;
-        AutomationProperties.SetLiveSetting(_abLoopButton, AutomationLiveSetting.Polite); // "A–B loop 0:04–0:09" is announced.
-        ToolTip.SetShowOnDisabled(_abLoopButton, true);
-        _abLoopButton.Click += (_, _) => ToggleAbLoop();
-        _frameStep.Click += async (_, _) => await StepFrameAsync();
-        ToolTip.SetShowOnDisabled(_frameStep, true);
         _fullscreen.Click += (_, _) => FullscreenRequested?.Invoke();
         _loopJumpTimer.Tick += (_, _) => { _loopJumpTimer.Stop(); if (_loopJumpGeneration == _generation) JumpWhenLoopEndReached(); };
 
@@ -160,12 +177,7 @@ internal sealed partial class GalleryVideoPlayer
             if (!_volumeHost.IsKeyboardFocusWithin) _volumeKeyboardFocus = false;
             UpdateVolumePopup();
         }), RoutingStrategies.Bubble, handledEventsToo: true);
-        _volumeHost.AddHandler(PointerWheelChangedEvent, (_, e) =>
-        {
-            if (!CanAdjustVolume || e.Delta.Y == 0) return;
-            AdjustVolumeBy(Math.Sign(e.Delta.Y) * VolumeWheelStep);
-            e.Handled = true;
-        }, RoutingStrategies.Bubble);
+        _volumeHost.AddHandler(PointerWheelChangedEvent, OnVolumeWheel, RoutingStrategies.Bubble);
         _volume.AddHandler(PointerPressedEvent, (_, _) => _volumeDragging = true, RoutingStrategies.Tunnel, handledEventsToo: true);
         _volume.AddHandler(PointerReleasedEvent, (_, _) => { _volumeDragging = false; UpdateVolumePopup(); }, RoutingStrategies.Bubble, handledEventsToo: true);
         _volume.PointerCaptureLost += (_, _) => { _volumeDragging = false; UpdateVolumePopup(); };
@@ -183,8 +195,12 @@ internal sealed partial class GalleryVideoPlayer
 
     // ---- volume ----------------------------------------------------------------------------------------------------
 
-    // Below this width the row splits in two (timeline above, controls below); an inline volume slider needs 80 dip more.
-    private double CompactTransportWidth => _volumeAsPopup ? 560 : 660;
+    private void OnVolumeWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (!CanAdjustVolume || e.Delta.Y == 0) return;
+        AdjustVolumeBy(Math.Sign(e.Delta.Y) * _volumeWheelStep);
+        e.Handled = true;
+    }
 
     // The popup is intentionally drawn above the compact transport and therefore can sit
     // outside the host Grid's arranged bounds. Keep it alive from the actual popup/slider
@@ -215,6 +231,7 @@ internal sealed partial class GalleryVideoPlayer
         _volume.HorizontalAlignment = HorizontalAlignment.Center;
         // The vertical track is 4 dip wide: an even width sits exactly on the middle of the 12 dip thumb and the box (3 left half a dip off).
         _volume.Resources["SliderTrackWidth"] = popup ? 4d : 3d;
+        _transportBar.NativeVolumeWidth = popup ? 0 : _volume.Width + _secondary.Spacing;
         if (popup) _volumePopup.Child = _volume;
         else
         {
@@ -260,7 +277,7 @@ internal sealed partial class GalleryVideoPlayer
     internal void ToggleAbLoop()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (IsDisposed || !_abLoopButton.IsEnabled) { RefreshAbLoopPresentation(); return; }
+        if (IsDisposed || !CanUseAbLoop) { RefreshAbLoopPresentation(); return; }
         VideoAbLoopPress result = _abLoop.Press(_timeline.DisplayPosition, _length);
         _abLoopNotice = result == VideoAbLoopPress.TooShort ? Texts.T("viewer.video.abLoop.tooShort") : null;
         if (result != VideoAbLoopPress.Active) _loopJumpTimer.Stop();
@@ -281,7 +298,8 @@ internal sealed partial class GalleryVideoPlayer
     // return at the moment playback reaches it, so the loop does not overshoot by a whole time report.
     private void CheckAbLoop(long position)
     {
-        if (!_abLoop.IsActive || !_isPlaying || _timeline.HasGesture || _timeline.HasPendingSeek) return;
+        if (!_abLoop.IsActive || !_isPlaying || _intent.Current.Mode != VideoPlaybackMode.Playing
+            || _timeline.HasGesture || _timeline.HasPendingSeek) return;
         if (_abLoop.ShouldReturn(position)) { _loopJumpTimer.Stop(); JumpToLoopStart(); return; }
         if (_abLoop.JumpDelay(position, _rate) is not long delay) return;
         _loopJumpTimer.Stop();
@@ -297,13 +315,20 @@ internal sealed partial class GalleryVideoPlayer
         JumpToLoopStart();
     }
 
+    private void StopPlaybackTimers()
+    {
+        _loopJumpTimer.Stop();
+        _scrubWatchdog.Stop();
+    }
+
     // The same latest-seek path as the timeline and the seek keys: never a second native seek route.
     private bool JumpToLoopStart()
     {
-        if (!_abLoop.IsActive || !CanSeekNow) return false;
-        double value = Math.Clamp(_abLoop.Start * 1000d / _length, _seek.Minimum, _seek.Maximum);
-        if (Math.Abs(value - _seek.Value) < 1e-9) return false;
-        _seek.Value = value;
+        if (!_abLoop.IsActive || !CanSeekNow
+            || _timeline.RequestPosition(_generation, _abLoop.Start, _length, seekable: true) is not { } request)
+            return false;
+        // The timer can reach B before the next clock report moves the slider off A.
+        QueueUserSeek(request);
         return true;
     }
 
@@ -329,7 +354,7 @@ internal sealed partial class GalleryVideoPlayer
 
     private void RefreshAbLoopPresentation()
     {
-        _abLoopButton.IsChecked = _abLoop.IsSet;
+        _playerMenuAbLoop.IsChecked = _abLoop.IsSet;
         string state = _abLoop.State switch
         {
             VideoAbLoopState.StartSet => Texts.T("viewer.video.abLoop.aSet", FormatVideoTime(_abLoop.Start)),
@@ -345,9 +370,9 @@ internal sealed partial class GalleryVideoPlayer
         string? reason = _repeatOwnedBySlideshow ? _repeatOwnedReason : null;
         string name = _abLoopNotice ?? state;
         string tip = name + " · " + CommandBindings.Tooltip("video.ab-loop", reason, next);
-        AutomationProperties.SetName(_abLoopButton, name);
-        AutomationProperties.SetHelpText(_abLoopButton, tip);
-        ToolTip.SetTip(_abLoopButton, tip);
+        AutomationProperties.SetName(_playerMenuAbLoop, name);
+        AutomationProperties.SetHelpText(_playerMenuAbLoop, tip);
+        ToolTip.SetTip(_playerMenuAbLoop, tip);
     }
 
     // ---- next frame --------------------------------------------------------------------------------------------------
@@ -356,12 +381,17 @@ internal sealed partial class GalleryVideoPlayer
     internal async Task StepFrameAsync()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (IsDisposed || !_frameStep.IsEnabled) return;
+        if (IsDisposed || !CanStepFrame) return;
         long generation = _generation;
         _loopJumpTimer.Stop();
         if (VideoFrameStepPolicy.PausesFirst(_intent.Current.Mode)) await SetPlaybackModeAsync(VideoPlaybackMode.Paused);
         if (!IsCurrent(generation) || _intent.Current.Mode != VideoPlaybackMode.Paused) return;
-        await CommandAsync(playback => playback.Player.NextFrame());
+        await CommandAsync(playback =>
+        {
+            if (_intent.Current.Mode != VideoPlaybackMode.Paused) return;
+            playback.Surface?.RequestPausedRefresh();
+            playback.Player.NextFrame();
+        });
         await Task.Delay(FrameReadbackDelayMs);
         if (!IsCurrent(generation)) return;
         long revision = _timeline.Revision;
@@ -444,6 +474,10 @@ internal sealed partial class GalleryVideoPlayer
         foreach (var (item, _) in _speedMenuRates) _speedMenu.Items.Add(item);
         foreach (var (item, _) in _playerMenuRates) _playerMenuSpeed.Items.Add(item);
         _speedMenu.Opening += (_, _) => RefreshRateItems(_speedMenuRates);
+        _speedMenu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_playerMenuButton.ContextMenu, _speedMenu)) _playerMenuButton.ContextMenu = null;
+        };
         _speed.ContextMenu = _speedMenu;
     }
 
@@ -468,17 +502,30 @@ internal sealed partial class GalleryVideoPlayer
     internal void OpenSpeedMenu()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (IsDisposed || !_speed.IsEnabled || !_speed.IsEffectivelyVisible) return;
+        if (IsDisposed || !_speed.IsEnabled || !_playerMenuButton.IsEffectivelyVisible) return;
+        if (_playerMenu.IsOpen) { _playerMenu.Hide(); return; }
+        if (_speedMenu.IsOpen) { _speedMenu.Close(); return; }
         // ContextMenu.Open does not raise Opening: compose the checkmarks, labels and enabled state first.
         RefreshRateItems(_speedMenuRates);
-        _speedMenu.Open(_speed);
+        if (_speed.IsEffectivelyVisible) _speedMenu.Open(_speed);
+        else
+        {
+            _playerMenuButton.ContextMenu = _speedMenu;
+            _speedMenu.Open(_playerMenuButton);
+        }
     }
 
     private bool CanSaveFrame => !IsDisposed && !_lifetime.HasCleanupPending && _playPause.IsEnabled && SaveFrameRequested != null;
 
     private void BuildPlayerMenu()
     {
-        _playerMenuButton.Content = WorkspaceIcons.Create(WorkspaceIcons.More);
+        _playerMenuButton.Content = CommandBindings.NamedIcon("more-horizontal", 16);
+        _playerMenuFullscreen = CommandBindings.CreateMenuItem("window.fullscreen", () => FullscreenRequested?.Invoke(),
+            () => FullscreenRequested != null);
+        _playerMenuOpen = CommandBindings.CreateMenuItem("gallery.open", () =>
+        {
+            if (_minimalBar?.Open is Button button) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }, () => _minimalBar?.Open?.IsEnabled == true);
         _playerMenuSpeed.Icon = CommandBindings.Icon("video.speed-choose");
         _playerMenuAudio.Icon = CommandBindings.Icon("video.audio-track");
         _playerMenuSaveFrame = CommandBindings.CreateMenuItem("video.snapshot", () => SaveFrameRequested?.Invoke(), () => CanSaveFrame);
@@ -486,60 +533,122 @@ internal sealed partial class GalleryVideoPlayer
         _playerMenuRepeat = CommandBindings.CreateMenuItem("video.loop", ToggleLoop, () => _loop.IsEnabled,
             () => _repeatOwnedBySlideshow ? _repeatOwnedReason : null);
         _playerMenuRepeat.ToggleType = MenuItemToggleType.CheckBox;
+        _playerMenuFrameStep = CommandBindings.CreateMenuItem("video.frame-step", () => OpenActions.Start(StepFrameAsync, "video.frame-step"),
+            () => CanStepFrame);
+        _playerMenuAbLoop = CommandBindings.CreateMenuItem("video.ab-loop", ToggleAbLoop, () => CanUseAbLoop,
+            () => _repeatOwnedBySlideshow ? _repeatOwnedReason : null);
+        _playerMenuAbLoop.ToggleType = MenuItemToggleType.CheckBox;
+        AutomationProperties.SetLiveSetting(_playerMenuAbLoop, AutomationLiveSetting.Polite);
+        ToolTip.SetShowOnDisabled(_playerMenuAbLoop, true);
         _playerMenu.Items.Add(_playerMenuSpeed);
-        _playerMenu.Items.Add(_playerMenuAudio);
         _playerMenu.Items.Add(_playerMenuSaveFrame);
         _playerMenu.Items.Add(_playerMenuRotate);
         _playerMenu.Items.Add(_playerMenuRepeat);
-        _playerMenu.Opening += (_, _) => RefreshPlayerMenu();
+        _playerMenu.Opening += (_, _) =>
+        {
+            if (_speedMenu.IsOpen) _speedMenu.Close();
+            RefreshPlayerMenu();
+        };
         _playerMenuButton.Flyout = _playerMenu;
     }
 
     private void RefreshPlayerMenu()
     {
+        // Frame stepping and A–B are meaningful only on a seekable timeline.
+        SetTimelineMenuItem(_playerMenuFrameStep);
+        SetTimelineMenuItem(_playerMenuAbLoop);
         _playerMenuSpeed.IsEnabled = _speed.IsEnabled;
-        // The audio track entry exists only for a medium with more than one track.
+        SetOptionalMenuItem(_playerMenuFullscreen, FullscreenRequested != null && !_fullscreen.IsVisible);
+        SetOptionalMenuItem(_playerMenuOpen, _minimalBar?.Open is { IsVisible: false });
+        foreach (MenuItem item in _playerMenuAudioChoices) _playerMenu.Items.Remove(item);
+        _playerMenu.Items.Remove(_playerMenuAudio);
         _playerMenuAudio.Items.Clear();
-        foreach (VideoAudioTrackChoice track in _audioTrackChoices)
+        _playerMenuAudioChoices.Clear();
+        bool grouped = _audioTrackChoices.Count >= 3;
+        if (_audioTrackChoices.Count > 1)
         {
-            MenuItem item = new()
+            foreach (VideoAudioTrackChoice track in _audioTrackChoices)
             {
-                Tag = track, ToggleType = MenuItemToggleType.Radio, GroupName = "GalleryVideoAudioTracks",
-                IsChecked = track.Id == _audioTrackCurrent
-            };
-            item.Click += (_, _) => SelectAudioTrack(track.Id);
-            _playerMenuAudio.Items.Add(item);
+                MenuItem item = new()
+                {
+                    Tag = track, ToggleType = MenuItemToggleType.Radio, GroupName = "GalleryVideoAudioTracks",
+                    IsChecked = track.Id == _audioTrackCurrent, IsEnabled = _playPause.IsEnabled
+                };
+                AutomationProperties.SetAutomationId(item, "GalleryVideoAudioTrack:" + track.Id);
+                item.Click += (_, _) => SelectAudioTrack(track.Id);
+                _playerMenuAudioChoices.Add(item);
+            }
         }
-        _playerMenuAudio.IsVisible = _audioTrackChoices.Count > 1;
-        _playerMenuAudio.IsEnabled = _playPause.IsEnabled;
+        if (grouped)
+        {
+            foreach (MenuItem item in _playerMenuAudioChoices) _playerMenuAudio.Items.Add(item);
+            _playerMenuAudio.IsEnabled = _playPause.IsEnabled;
+            MenuLayout.SetIsSubmenuManaged(_playerMenuAudio, true);
+            _playerMenu.Items.Insert(1, _playerMenuAudio);
+        }
+        else
+            for (int index = 0; index < _playerMenuAudioChoices.Count; index++)
+            {
+                MenuItem item = _playerMenuAudioChoices[index];
+                item.Icon = CommandBindings.Icon("video.audio-track");
+                _playerMenu.Items.Insert(index + 1, item);
+            }
         RefreshPlayerMenuLabels();
+        RefreshAbLoopPresentation();
         _playerMenuRepeat.IsChecked = _intent.LoopEnabled;
+        _playerMenuAbLoop.IsChecked = _abLoop.IsSet;
+        _playerMenuVideoMarks.IsVisible = _videoMarkStore != null && _videoMarkEntry != null;
+        _playerMenuVideoMarks.IsEnabled = CanSeekNow && _playback?.Generation == _generation;
+
+        void SetTimelineMenuItem(MenuItem item) => SetOptionalMenuItem(item, CanSeekNow);
+
+        void SetOptionalMenuItem(MenuItem item, bool show)
+        {
+            if (!show) _playerMenu.Items.Remove(item);
+            else if (!_playerMenu.Items.Contains(item)) _playerMenu.Items.Add(item);
+        }
     }
 
     private void RefreshPlayerMenuLabels()
     {
         _playerMenuLanguage = Texts.Language;
         _playerMenuSpeed.Header = Texts.T("viewer.video.speedMenu");
-        _playerMenuAudio.Header = Texts.T("viewer.video.audioTrack");
+        string audioLabel = Texts.T("viewer.video.audioTrack");
+        _playerMenuAudio.Header = audioLabel;
+        AutomationProperties.SetName(_playerMenuAudio, audioLabel);
         RefreshRateItems(_playerMenuRates);
-        for (int index = 0; index < _playerMenuAudio.Items.Count; index++)
+        for (int index = 0; index < _playerMenuAudioChoices.Count; index++)
         {
-            var item = (MenuItem)_playerMenuAudio.Items[index]!;
-            item.Header = AudioTrackLabel((VideoAudioTrackChoice)item.Tag!, index);
+            MenuItem item = _playerMenuAudioChoices[index];
+            string track = AudioTrackLabel((VideoAudioTrackChoice)item.Tag!, index);
+            string label = _playerMenuAudioChoices.Count >= 3 ? track : Texts.T("menu.inlineChoice", audioLabel, track);
+            item.Header = CommandBindings.LiteralMenuHeader(label);
+            AutomationProperties.SetName(item, label);
         }
         CommandBindings.Refresh(_playerMenuSaveFrame);
         CommandBindings.Refresh(_playerMenuRotate);
         CommandBindings.Refresh(_playerMenuRepeat);
+        CommandBindings.Refresh(_playerMenuFrameStep);
+        CommandBindings.Refresh(_playerMenuAbLoop);
+        string marksLabel = Texts.T("gallery.video.timeMarks.open");
+        _playerMenuVideoMarks.Header = marksLabel;
+        AutomationProperties.SetName(_playerMenuVideoMarks, marksLabel);
     }
 
     // ---- presentation, enabled state, medium change ------------------------------------------------------------------
 
+    private bool CanUseAbLoop => CanSeekNow && !_repeatOwnedBySlideshow;
+    private bool CanStepFrame => VideoFrameStepPolicy.CanStep(CanSeekNow, _ended, _intent.Current.Mode);
+
     private void UpdateTransportExtrasEnabled()
     {
-        bool seekable = CanSeekNow;
-        _abLoopButton.IsEnabled = seekable && !_repeatOwnedBySlideshow;
-        _frameStep.IsEnabled = VideoFrameStepPolicy.CanStep(seekable, _ended, _intent.Current.Mode);
         _playerMenuButton.IsEnabled = _playPause.IsEnabled;
+        if (_playerMenu.IsOpen)
+        {
+            CommandBindings.Refresh(_playerMenuFrameStep);
+            CommandBindings.Refresh(_playerMenuAbLoop);
+            RefreshAbLoopPresentation();
+        }
     }
 
     private void RefreshTransportExtras()
@@ -547,11 +656,12 @@ internal sealed partial class GalleryVideoPlayer
         if (_playerMenu.IsOpen && _playerMenuLanguage != Texts.Language) RefreshPlayerMenuLabels();
         UpdateTransportExtrasEnabled();
         RefreshAbLoopPresentation();
-        _frameStep.Content = TransportIcon("video.frame-step", 18);
-        string frameTip = CommandBindings.Tooltip("video.frame-step", keyContext: ShortcutContext) + " · " + Texts.T("viewer.video.frameStepHelp");
-        AutomationProperties.SetName(_frameStep, CommandCatalog.Label("video.frame-step"));
-        AutomationProperties.SetHelpText(_frameStep, frameTip);
-        ToolTip.SetTip(_frameStep, frameTip);
+        bool canFullscreen = FullscreenRequested != null;
+        if (_transportBar.FullscreenAvailable != canFullscreen)
+        {
+            _transportBar.FullscreenAvailable = canFullscreen;
+            _transportBar.InvalidateMeasure();
+        }
         bool fullscreen = _ownerWindow?.WindowState == WindowState.FullScreen;
         _fullscreen.Content = TransportIcon("window.fullscreen", 16, fullscreen ? "fullscreen" : "windowed");
         string fullscreenTip = CommandBindings.Tooltip("window.fullscreen");
@@ -560,10 +670,11 @@ internal sealed partial class GalleryVideoPlayer
         ToolTip.SetTip(_fullscreen, fullscreenTip);
         string menu = Texts.T("viewer.video.menu");
         AutomationProperties.SetName(_playerMenuButton, menu);
+        AutomationProperties.SetHelpText(_playerMenuButton, menu);
         ToolTip.SetTip(_playerMenuButton, menu);
-        if (_volumeAsPopup && _minimalBar == null && ToolTip.GetTip(_mute) is string muteTip)
+        if (_volumeAsPopup && ToolTip.GetTip(_mute) is string muteTip)
         {
-            muteTip += " · " + Texts.T("viewer.video.volumeHelp");
+            muteTip += " · " + Texts.T("viewer.video.volumeHelp", _volumeWheelStep);
             AutomationProperties.SetHelpText(_mute, muteTip);
             ToolTip.SetTip(_mute, muteTip);
         }
@@ -571,6 +682,8 @@ internal sealed partial class GalleryVideoPlayer
 
     private void ResetTransportExtras()
     {
+        if (_playerMenu.IsOpen) _playerMenu.Hide();
+        if (_speedMenu.IsOpen) _speedMenu.Close();
         if (_playerMenu.IsOpen) _playerMenu.Hide();
         _abLoop.Clear(); _abLoopNotice = null;
         _loopJumpTimer.Stop();

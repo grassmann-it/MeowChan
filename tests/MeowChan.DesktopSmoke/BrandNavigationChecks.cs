@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -17,9 +18,7 @@ internal static class BrandNavigationChecks
         foreach (string name in names)
         {
             Button button = window.FindControl<Button>(name + "NavigationButton")!;
-            bool labeledIcon = button.Content is StackPanel { Children.Count: 2 } panel
-                && panel.Children[0] is Border { OpacityMask: not null }
-                && panel.Children[1] is TextBlock { Text.Length: > 0 };
+            bool labeledIcon = button.Content is IconLabel { Icon: Border { OpacityMask: not null }, Text.Length: > 0 };
             // QW-A: a narrow footer shows every page as its icon (tooltip and accessible name stay), not only Downloads, Settings and More.
             bool compactIcon = button.Content is Border { OpacityMask: not null };
             if ((!labeledIcon && !compactIcon) || string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)))

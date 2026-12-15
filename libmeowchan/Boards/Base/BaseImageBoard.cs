@@ -42,6 +42,17 @@ public abstract class BaseImageBoard : IImageBoard
     public abstract Uri BaseUri { get; }
     // Optional host adapters can carry opaque SDK identities without weakening the public layout contract.
     internal virtual bool UsesOpaqueStorageIdentifiers => false;
+
+    // Providers with a known original transport boundary can opt in to a local
+    // acquisition. Arbitrary transport handlers may impose additional restrictions.
+    internal virtual bool AllowsLocalOriginal(Uri uri) => false;
+
+    // Optional archive-thread URL alias (e.g. /{board}/arch/{date}/res/{id}.html) that
+    // identifies an already finished thread and should be captured once instead of watched.
+    internal virtual bool IsArchiveThreadUri(Uri uri) => false;
+
+    internal static bool IsOriginalMediaUri(Uri uri) => OriginalMediaUri.IsAllowed(uri);
+
     public abstract bool CanHandle(Uri uri);
     public abstract bool IsThreadUri(Uri uri);
     public abstract bool IsBoardUri(Uri uri);
@@ -83,6 +94,7 @@ public abstract class BaseImageBoard : IImageBoard
         request.Headers.IfModifiedSince = previous?.LastModified;
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        BrowserChallengeException.ThrowIfPresent(response);
         if (response.StatusCode == HttpStatusCode.NotModified)
             return previous ?? throw new InvalidDataException("Board metadata returned 304 before a successful snapshot was available.");
         response.EnsureSuccessStatusCode();

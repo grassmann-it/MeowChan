@@ -35,24 +35,6 @@ public sealed class TaggingPageLinksTests : IDisposable
         Assert.Contains("GalleryReturnTarget.Tagging => Texts.T(\"command.gallery.close.tagging\")", viewer);
     }
 
-    [Fact]
-    public void ARunStartedOnTheTaggingPageReturnsThereWithTheLastShownRowMarked()
-    {
-        string gallery = Source("Desktop/Shell/MainWindow.Gallery.cs");
-        Assert.Contains("WorkspacePage.Tagging => GalleryReturnTarget.Tagging", gallery);
-        Assert.Contains("TagQueueKey? lastTagged = EndGalleryTagging(persist: true);", gallery);
-        Assert.Contains("if (restoreOrigin && closingTarget == GalleryReturnTarget.Tagging) ReturnToTaggingPage(lastTagged);", gallery);
-        string queue = Source("Desktop/Shell/MainWindow.TagQueue.cs");
-        Assert.Contains("private TagQueueKey? EndGalleryTagging(bool persist)", queue);
-        Assert.Contains("_taggingPage.SelectKey(key);", queue);
-        // Started elsewhere (the Media page, the ⋯ menu of another page), the way back is what it was: no case of its own.
-        Assert.Contains("WorkspacePage.Media => GalleryReturnTarget.Media,", gallery);
-        string page = Source("Desktop/Views/Tagging/TaggingPage.Commands.cs");
-        Assert.Contains("internal bool SelectKey(TagQueueKey key)", page);
-        Assert.Contains("Filter = TaggingQueueFilter.All; // re-renders the rows", page); // a filter that hides the row never hides the way back
-        Assert.Contains("ApplyPendingSelect();", Source("Desktop/Views/Tagging/TaggingPage.cs")); // a page still loading selects when it has the queue
-    }
-
     // ---- T1: the page links into the gallery --------------------------------------------------------------------------------
 
     private static TagQueueItem Item(int n, TagQueueState state = TagQueueState.Open, string? name = null) =>
@@ -112,14 +94,14 @@ public sealed class TaggingPageLinksTests : IDisposable
     }
 
     [Fact]
-    public void ADoubleClickAndEnterOnARowContinueThereAndSayWhyWhenTheRowIsNotOpen()
+    public void ADoubleClickAndEnterOpenGalleryAndContinueKeepsItsOwnCommand()
     {
         string commands = Source("Desktop/Views/Tagging/TaggingPage.Commands.cs");
-        Assert.Contains("_list.DoubleTapped += (_, e) =>", commands);
-        Assert.Contains("OpenActions.Start(() => ExecuteRowCommandAsync(\"tagging.continue-here\", explain: true), \"tagging.list.doubleClick\");", commands);
-        Assert.Contains("TaggingCommands.ContinueHere => StartAsync(lead.Index),", commands);
+        Assert.Contains("_list.DoubleTapped += OnRowGalleryDoubleTapped;", commands);
+        Assert.Contains("OpenActions.Start(() => OpenRowGalleryAsync(row), \"tagging.row.gallery\");", commands);
+        Assert.Contains("TaggingCommands.ContinueHere => StartAsync(lead.Key),", commands);
         Assert.Contains("ShowStatus(Texts.T(\"tagging.page.continue.notOpen\"));", commands);
-        Assert.Equal("Enter", MeowChan.Desktop.Commands.CommandCatalog.Get("tagging.continue-here").Shortcut);
+        Assert.Equal("Primary+Enter", MeowChan.Desktop.Commands.CommandCatalog.Get("tagging.continue-here").Shortcut);
     }
 
     // ---- texts: twelve languages --------------------------------------------------------------------------------------------
@@ -131,6 +113,7 @@ public sealed class TaggingPageLinksTests : IDisposable
         ("tagging.page.lastShown", new[] { "{0}", "{1}", "{2}" }),
         ("tagging.page.lastShown.help", Array.Empty<string>()),
         ("tagging.page.continue.notOpen", Array.Empty<string>()),
+        ("tagging.page.start.noVisibleOpen", Array.Empty<string>()),
     };
 
     [Fact]

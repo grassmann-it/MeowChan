@@ -14,10 +14,18 @@ namespace MeowChan.DesktopSmoke;
 // The "Show new posts automatically" entry and its status-line text are covered by the reader live smoke.
 internal static class ReaderThreadMenuChecks
 {
+    private const string ReviewChanges = "reader.review-changes";
     private const string BookmarkManager = "post-bookmarks.open-manager";
     private const string OpenThirdPartyArchive = "location.open-third-party-archive";
 
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+
+    internal static List<string> ExpectedMenuIds()
+    {
+        List<string> ids = new(ArchivePage.ReaderThreadMenuIds);
+        ids.Insert(ids.IndexOf("thread.details") + 1, ReviewChanges);
+        return ids;
+    }
 
     internal static async Task RunAsync(MainWindow owner)
     {
@@ -40,6 +48,7 @@ internal static class ReaderThreadMenuChecks
             page = new ArchivePage(token => ArchiveReader.OpenAsync(profile, token), (target, enabled) => { calls.Add("capture:" + target.Thread + ":" + enabled); return Task.CompletedTask; }, _ => { })
             {
                 CanRemoveWatch = _ => watched,
+                ReaderRefreshAllowed = () => false,
                 CheckSelectedWatches = (ids, retry) => { calls.Add((retry ? "retry:" : "check:") + string.Join(",", ids.Select(item => item.Thread))); return Task.CompletedTask; },
                 CopySelectedUrls = urls => { calls.Add("copy:" + string.Join(",", urls)); return Task.CompletedTask; },
                 RemoveSelectedWatches = ids => { calls.Add("remove:" + string.Join(",", ids.Select(item => item.Thread))); return Task.CompletedTask; },
@@ -53,14 +62,14 @@ internal static class ReaderThreadMenuChecks
             window.Show(owner);
             page.IsAvailable = true;
             await page.LoadThreadAsync(id);
-            await Program.WaitUntilAsync(() => !page.IsBusy && page.CurrentThread != null);
+            await Program.WaitUntilAsync(() => !page.IsBusy && page.CurrentThread != null && page.VisibleThreadProjection != null);
 
             Button open = page.FindControl<Button>("ReaderThreadOpen")!;
             Button gear = page.FindControl<Button>("ReaderSettingsOpen")!;
             MenuItem[] Items() => page.BuildReaderThreadMenu().Items.OfType<MenuItem>().ToArray();
             MenuItem Item(string command) => Items().Single(item => AutomationProperties.GetAutomationId(item) == command);
             // Fable §1 Z2 places the action directly below the source for this /g/ thread.
-            List<string> expectedIds = new(ArchivePage.ReaderThreadMenuIds);
+            List<string> expectedIds = ExpectedMenuIds();
             expectedIds.Insert(expectedIds.IndexOf("location.open-source") + 1, OpenThirdPartyArchive);
             foreach (bool detached in new[] { false, true })
             {
@@ -76,9 +85,16 @@ internal static class ReaderThreadMenuChecks
                 if (detached) Program.CaptureWindow(window, "smoke-reader-thread-menu-bar.png");
 
                 watched = false;
-                Require(Items().Select(AutomationProperties.GetAutomationId).SequenceEqual(expectedIds),
-                    "The Thread menu lists other entries.");
-                Require(page.BuildReaderThreadMenu().Items.OfType<Separator>().Count() == 2, "The Thread menu must have two separators.");
+                string?[] actualIds = Items().Select(AutomationProperties.GetAutomationId).ToArray();
+                Require(!actualIds.Contains("archive.check-local-files"), "The Thread menu still offers the local file check.");
+                Require(actualIds.SequenceEqual(expectedIds),
+                    "The Thread menu lists other entries: " + string.Join(", ", actualIds));
+                var segmented = page.BuildReaderThreadMenu().Items;
+                string?[] sections = segmented.Cast<object>().Zip(segmented.Cast<object>().Skip(1))
+                    .Where(pair => pair.First is Separator && pair.Second is MenuItem)
+                    .Select(pair => AutomationProperties.GetAutomationId((MenuItem)pair.Second)).ToArray();
+                Require(sections.SequenceEqual(new[] { "archive.capture-toggle", "thread.details", "location.open-folder", "watch.remove" }),
+                    "Unexpected Thread menu section starts: " + string.Join(", ", sections));
                 MenuItem capture = Item("archive.capture-toggle");
                 Require(capture.ToggleType == MenuItemToggleType.CheckBox
                     && capture.IsChecked == page.CurrentThread!.Summary.CaptureEnabled, "The capture entry's check mark is not the capture state.");
@@ -89,36 +105,47 @@ internal static class ReaderThreadMenuChecks
                         && tip.Contains(Texts.T("archive.command.noWatch"), StringComparison.Ordinal),
                         command + " is enabled without a watch or does not name the reason.");
                 }
+                RequireReviewChangesUnavailable(Item(ReviewChanges));
                 foreach (string command in new[] { "archive.capture-toggle", "thread.details", "thread.show-in-media", "location.open-folder", "location.open-source", "selection.copy-links" })
                     Require(Item(command).IsEnabled, command + " is disabled although it needs no watch.");
 
-                if (detached) RequireBookmarkManagerUnavailable(Item(BookmarkManager));
-                else
-                {
-                    MenuItem manager = Item(BookmarkManager);
-                    Require(manager.IsEnabled, "The embedded bookmark manager is disabled without a watch.");
-                    calls.Clear();
-                    SmokeActionClick.Execute(manager);
-                    Require(calls.SequenceEqual(new[] { "bookmarks" }),
-                        "The embedded bookmark manager did not activate exactly once without a watch.");
-                }
+                Require(!Items().Any(item => Equals(AutomationProperties.GetAutomationId(item), BookmarkManager)),
+                    "Post bookmarks belong under the Reader toolbar's More.");
+                ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
+                Require(bar.IsInOverflow(page.PostBookmarksButton), "Post bookmarks must stay under More.");
+                bar.More!.IsChecked = true;
+                await SmokeDispatcher.SettleAsync();
+                Require(page.PostBookmarksButton.IsEffectivelyVisible, "More did not show Post bookmarks.");
+                calls.Clear();
+                SmokeActionClick.Execute(page.PostBookmarksButton);
+                bar.More.IsChecked = false;
+                Require(calls.SequenceEqual(new[] { "bookmarks" }),
+                    "Post bookmarks did not activate exactly once from More without a watch.");
 
                 watched = true;
-                Require(Items().All(item => item.IsEnabled == (!detached || AutomationProperties.GetAutomationId(item) != BookmarkManager)),
-                    "The Thread menu has unexpected availability for a watched, idle thread.");
-                if (detached) RequireBookmarkManagerUnavailable(Item(BookmarkManager));
+                Require(Items().All(item =>
+                {
+                    string? command = AutomationProperties.GetAutomationId(item);
+                    return item.IsEnabled == (command is not (ReviewChanges or "thread.favorite-toggle"));
+                }), "The Thread menu has unexpected availability for a watched, idle thread.");
+                RequireReviewChangesUnavailable(Item(ReviewChanges));
+                MenuItem favorite = Item("thread.favorite-toggle");
+                string favoriteReason = Texts.T("media.selection.reason.unavailable");
+                Require(favorite.Command?.CanExecute(favorite.CommandParameter) == false
+                    && ToolTip.GetTip(favorite) is string favoriteTip && favoriteTip.Contains(favoriteReason, StringComparison.Ordinal)
+                    && AutomationProperties.GetHelpText(favorite) == favoriteTip,
+                    "The favorite command did not explain the missing favorite store in this fixture.");
                 bool captureBefore = page.CurrentThread!.Summary.CaptureEnabled;
                 Dictionary<string, string> expected = new()
                 {
                     ["archive.capture-toggle"] = "capture:7300:" + !captureBefore, ["watch.check"] = "check:7300", ["watch.retry-media"] = "retry:7300",
-                    ["rules.edit-scope"] = "rules:7300", [BookmarkManager] = "bookmarks", ["thread.details"] = "details:7300",
+                    ["rules.edit-scope"] = "rules:7300", ["thread.details"] = "details:7300",
                     ["thread.show-in-media"] = "media:7300:" + title, ["location.open-folder"] = "folder:7300",
                     ["location.open-source"] = "browser:7300", [OpenThirdPartyArchive] = "https://desuarchive.org/g/thread/7300/",
                     ["selection.copy-links"] = "copy:" + url, ["watch.remove"] = "remove:7300"
                 };
-                foreach (string command in expectedIds)
+                foreach (string command in expectedIds.Where(expected.ContainsKey))
                 {
-                    if (detached && command == BookmarkManager) continue;
                     calls.Clear();
                     SmokeActionClick.Execute(Item(command));
                     await Program.WaitUntilAsync(() => calls.Count > 0, () => command + " did nothing.");
@@ -133,7 +160,7 @@ internal static class ReaderThreadMenuChecks
             {
                 await Program.WaitUntilAsync(() => open.Content as string == Texts.T("reader.thread.menu"));
                 Require(Item("watch.check").Header as string == Texts.T("command.watch.check"), "The Thread menu was not localized.");
-                RequireBookmarkManagerUnavailable(Item(BookmarkManager));
+                RequireReviewChangesUnavailable(Item(ReviewChanges));
             }
             finally { Texts.SetLanguage("en"); }
             Console.WriteLine("SMOKE reader thread menu: toolbar, entry order and German labels passed.");
@@ -145,13 +172,15 @@ internal static class ReaderThreadMenuChecks
         }
     }
 
-    private static void RequireBookmarkManagerUnavailable(MenuItem manager)
+    private static void RequireReviewChangesUnavailable(MenuItem item)
     {
-        string reason = Texts.T("reader.thread.bookmarksUnavailable");
-        Require(!manager.IsEnabled && manager.Command?.CanExecute(manager.CommandParameter) == false
-            && ToolTip.GetShowOnDisabled(manager) && ToolTip.GetTip(manager) is string tip
+        string reason = Texts.T("reader.changes.unavailable");
+        Require(!item.IsEnabled && item.Command?.CanExecute(item.CommandParameter) == false
+            && item.Header as string == Texts.T("reader.changes.title")
+            && ToolTip.GetShowOnDisabled(item) && ToolTip.GetTip(item) is string tip
             && tip.Contains(reason, StringComparison.Ordinal)
-            && AutomationProperties.GetHelpText(manager)?.Contains(reason, StringComparison.Ordinal) == true,
-            "The detached bookmark manager must be unavailable with a readable localized reason.");
+            && AutomationProperties.GetHelpText(item) == reason,
+            "Review changes must be unavailable with a readable localized reason.");
     }
+
 }

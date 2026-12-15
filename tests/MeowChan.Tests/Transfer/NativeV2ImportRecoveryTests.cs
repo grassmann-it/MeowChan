@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Security.Cryptography;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Persistence;
@@ -336,7 +335,7 @@ public sealed class NativeV2ImportRecoveryTests
 
     private static async Task AssertRecoveryAsync(ArchiveCatalog catalog, bool blocked)
     {
-        byte[] before = SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath));
+        byte[] before = SqliteFileDigest.Of(catalog.DatabasePath);
         await catalog.ReadAsync(c =>
         {
             using (SqliteTransaction tx = c.BeginTransaction(deferred: true))
@@ -357,7 +356,7 @@ public sealed class NativeV2ImportRecoveryTests
             Assert.Null(error.InnerException);
         }
         else await catalog.EnsureNativeMediaRecoveryClearAsync();
-        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath)));
+        Assert.Equal(before, SqliteFileDigest.Of(catalog.DatabasePath));
     }
 
     private static Task<bool> AssertImportEvidenceAsync(NativeV2ImportFixture f, string state, bool receipt) =>

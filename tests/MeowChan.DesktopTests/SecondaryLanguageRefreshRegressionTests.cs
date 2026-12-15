@@ -162,14 +162,15 @@ public sealed class SecondaryLanguageRefreshRegressionTests : IDisposable
         string row = Between(source, "private ListBoxItem Row(", "private void RefreshDetail()");
         Assert.Contains("Text = row.Label", row);
         Assert.Contains("void Refresh()", row);
-        Assert.Contains("label.Text = CommandCatalog.Label(row.CommandId);", row);
+        Assert.Contains("label.Text = ActionLabel(row.CommandId);", row);
         Assert.Contains("state.Text = State();", row);
         Assert.Contains("AutomationProperties.SetName(item, accessible);", row);
         Assert.Contains("_rowTexts.Add(Refresh);", row);
         string detail = Between(source, "private void RefreshDetail()", "private static string SafeDisplay(");
         Assert.Contains("_detailTexts.Clear();", detail);
         Assert.Contains("!CommandCatalog.TryGet(_selected, out var command) || command is null", detail);
-        Assert.Contains("var title = LocalizedText(() => command.Label, _detailTexts);", detail);
+        Assert.Contains("var title = LocalizedText(() => ActionLabel(command.Id), _detailTexts);", detail);
+        Assert.Contains("ShortcutHelp.ActionLabel(id, _context.Area, VideoSteps?.Invoke())", source);
         Assert.Contains("Button(() => Texts.T(\"settings.shortcutsEditor.remove\")", detail);
         Assert.Contains("Button(() => Texts.T(\"shortcuts.window.recordReplace\")", detail);
         Assert.Contains("Button(() => Texts.T(\"settings.shortcutsEditor.recordAdditional\")", detail);

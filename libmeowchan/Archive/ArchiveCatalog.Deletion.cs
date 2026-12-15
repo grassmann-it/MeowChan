@@ -7,11 +7,30 @@ using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.Archive;
 
 public sealed partial class ArchiveCatalog
 {
+    // Called inside the profile write monitor so the caller can update related metadata
+    // after returning the reader and its database pin, before any reimport commits.
+    internal IReadOnlyList<ResourceId> ReadAbsentThreads(IReadOnlyCollection<ResourceId> ids, CancellationToken token)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var session = Session.Read();
+        ValidateOnce(session, null, ref _validatedReader);
+        using var transaction = session.Connection.BeginTransaction(deferred: true);
+        List<ResourceId> absent = new();
+        foreach (ResourceId id in ids)
+        {
+            token.ThrowIfCancellationRequested();
+            if (ArchiveSql.ReadSummary(session.Connection, transaction, id, session) == null) absent.Add(id);
+        }
+        transaction.Commit();
+        return absent;
+    }
+
     /// <summary>Previews existing selections and directories without changing catalog or media files.</summary>
     public Task<ArchiveDeletionPlan> PrepareDeletionAsync(IReadOnlyCollection<ResourceId> ids,
         CancellationToken cancellationToken = default)
@@ -44,6 +63,28 @@ public sealed partial class ArchiveCatalog
         }, cancellationToken);
     }
 
+    internal Task<IReadOnlyDictionary<string, string>> ReadDeletionDirectoryRegistrationsAsync(
+        IReadOnlyCollection<ResourceId> ids, CancellationToken token)
+    {
+        ResourceId[] selected = CopySelection(ids);
+        return ReadAsync<IReadOnlyDictionary<string, string>>(connection =>
+        {
+            using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+            var directories = new Dictionary<string, string>(OperatingSystem.IsWindows()
+                ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            if (ArchiveSql.HasExportMediaRegistrationSchema(connection, transaction))
+                foreach (ResourceId id in selected)
+                    foreach (var registration in ArchiveSql.ReadExportMediaRegistrations(connection, transaction, id, token))
+                    {
+                        string directory = CanonicalDeletionDirectory(registration.Key);
+                        string identity = registration.Value.DirectoryIdentity;
+                        if (!directories.TryAdd(directory, identity) && directories[directory] != identity)
+                            directories[directory] = string.Empty;
+                    }
+            return directories;
+        }, token);
+    }
+
     /// <summary>
     /// Removes the selected thread identities and all of their catalog-owned data in one transaction.
     /// Returns the existing threads and their historical media directories for caller-owned file cleanup.
@@ -64,6 +105,7 @@ public sealed partial class ArchiveCatalog
         return WriteAdmittedAsync<IReadOnlyList<ArchiveDeletedThread>>(admission, (connection, transaction) =>
         {
             IReadOnlyList<ArchiveDeletedThread> deleted = ReadSelected(connection, transaction, selected, cancellationToken);
+            RequireUnreservedArchiveDirectories(deleted.SelectMany(thread => thread.MediaDirectories));
             foreach (ResourceId id in selected)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -80,6 +122,14 @@ public sealed partial class ArchiveCatalog
             }
             return deleted;
         }, cancellationToken);
+    }
+
+    // Called inside WriteAdmittedAsync's profile-writer critical section, before the first SQL DELETE.
+    private void RequireUnreservedArchiveDirectories(IEnumerable<string> directories)
+    {
+        var reservations = LegacyTrashStore.ReadDirectoryReservations(_lease.ProfileDirectory);
+        foreach (string directory in directories)
+            if (reservations.ContainsActive(directory)) throw new LegacyTrashDirectoryReservedException(directory, true);
     }
 
     private static string CanonicalDeletionDirectory(string directory)

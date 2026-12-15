@@ -4,6 +4,8 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using MeowChan.Gallery;
+using MeowChan.Ratings;
+using MeowChan.Tags;
 
 namespace MeowChan.Desktop;
 
@@ -23,7 +25,9 @@ internal enum MediaFilterQueryProblem
     /// <summary>The term itself is fine but does not make one filter with the others (page-side, <see cref="MediaFilterQuery.Apply"/>).</summary>
     Refused,
     /// <summary>One more tag than the filter's tag lists hold (page-side).</summary>
-    TooManyTags
+    TooManyTags,
+    PersonAmbiguous,
+    PeopleUnavailable
 }
 
 internal enum MediaFilterQueryTokenKind { Text, Term, Problem }
@@ -34,7 +38,7 @@ internal enum MediaFilterQueryTokenKind { Text, Term, Problem }
 /// phrase that holds white space keeps its quotes (it is one word), an empty phrase is empty, any other token is its raw or unquoted spelling.
 /// </summary>
 internal sealed record MediaFilterQueryToken(MediaFilterQueryTokenKind Kind, string Raw, string Text, MediaFilterTerm? Term = null,
-    MediaFilterQueryProblem? Problem = null);
+    MediaFilterQueryProblem? Problem = null, IReadOnlyList<Guid>? PersonCandidates = null);
 
 /// <summary>
 /// What the query parser needs to know besides the text: the localized field aliases and how names become identities. Every member
@@ -54,10 +58,15 @@ internal sealed class MediaFilterQueryVocabulary
     internal IReadOnlyDictionary<string, MediaTextFields> ScopeAliases { get; init; } = new Dictionary<string, MediaTextFields>();
     /// <summary>The own tag with this name (compared the way tag names are), or null.</summary>
     internal Func<string, Guid?> FindTag { get; init; } = _ => null;
+    internal Func<string, IReadOnlyList<Guid>?> FindPeople { get; init; } = _ => [];
+    /// <summary>The private tag kind for this key (built-in name or custom GUID), or null.</summary>
+    internal Func<string, PrivateTagKind?> FindKind { get; init; } = key => PrivateTagKind.TryParse(key.ToLowerInvariant(), out PrivateTagKind kind) ? kind : null;
     /// <summary>The display name of an own tag, or null when it is unknown (the query then carries the id).</summary>
     internal Func<Guid, string?> TagName { get; init; } = _ => null;
     /// <summary>The source an identifier or display name stands for (ignoring case), or null.</summary>
     internal Func<string, string?> FindSource { get; init; } = _ => null;
+    /// <summary>Legacy saved queries interpreted every source value as a concrete identity.</summary>
+    internal bool UseSourceKinds { get; init; } = true;
     /// <summary>Every (source, board) pair of the index with this board name (ignoring case).</summary>
     internal Func<string, IReadOnlyList<(string Source, string Board)>> FindBoards { get; init; } = _ => [];
     /// <summary>Every thread of the index with this thread number.</summary>
@@ -70,7 +79,7 @@ internal sealed class MediaFilterQueryVocabulary
     internal static IReadOnlyDictionary<string, MediaFilterField> AliasesFrom(Func<string, string?> text)
     {
         Dictionary<string, MediaFilterField> aliases = new(StringComparer.Ordinal);
-        foreach (MediaFilterField field in Enum.GetValues<MediaFilterField>().Where(MediaFilterTerm.HasQueryText))
+        foreach (MediaFilterField field in Enum.GetValues<MediaFilterField>().Where(MediaFilterTerm.HasAliasWords))
             foreach (string word in (text("media.query.alias." + MediaFilterTerm.KeyOf(field)) ?? string.Empty)
                 .Split([' ', ',', ';', '、'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
@@ -130,7 +139,8 @@ internal sealed record MediaFilterQueryApplication(IReadOnlyList<MediaFilterTerm
 /// <list type="bullet">
 /// <item><c>field:value</c>, <c>-field:value</c> (exclude; tag, type, source and board only) with the fields of
 /// <see cref="MediaFilterTerm.KeyOf"/> in English plus the aliases of the vocabulary: <c>tag:cats</c>, <c>type:video</c>,
-/// <c>sound:with|none</c>, <c>source:4chan</c>, <c>board:g</c> or <c>board:4chan/g</c>, <c>rating:&gt;=3</c>, <c>thread:1234</c>, <c>name:x</c>;</item>
+/// <c>sound:with|none</c>, <c>source:4chan</c>, <c>source:booru|imageboard|local</c>, <c>board:g</c> or <c>board:4chan/g</c>,
+/// <c>rating:&gt;=3</c>, <c>color:red</c>, <c>thread:1234</c>, <c>name:x</c>. Quoted source values always name concrete sources;</item>
 /// <item>the bare flags <c>fav</c>, <c>missing</c>, <c>untagged</c> and <c>queue</c> (their aliases too; only <c>-queue</c> may exclude);
 /// <c>queue:yes|no</c> and the provider's tags <c>booru:name</c>, <c>-booru:name</c>;</item>
 /// <item><c>in:tag,title</c> says where the free text is looked for: the English keys <c>name</c>, <c>title</c>, <c>board</c>, <c>source</c>,
@@ -249,7 +259,16 @@ internal static class MediaFilterQuery
             return decoded.StartsWith('-') ? Problem(raw.Text, MediaFilterQueryProblem.CannotExclude) : Term(raw.Text, MediaFilterTerm.Flag(flag));
         }
         if (key.StartsWith('-')) { exclude = true; key = key[1..]; }
-        if (!IsFieldWord(key)) return Plain(raw, vocabulary, nested); // "12:30", "http://x", "--tag:x": ordinary text
+        // TA-01: "booru-artist:name" - the provider's tag name, only where the provider reported this category (see MediaFilterTerm.SourceCategoryKeys).
+        if (key.StartsWith("booru-", StringComparison.OrdinalIgnoreCase) && IsFieldWord(key[6..]) && !raw.Quoted)
+        {
+            if (MediaFilterTerm.SourceCategoryOf(key[6..]) is not { } category) return Problem(raw.Text, MediaFilterQueryProblem.UnknownField);
+            string categoryName = value.Trim();
+            if (categoryName.Length == 0) return Problem(raw.Text, MediaFilterQueryProblem.NeedsValue);
+            return MediaFilterTerm.IsSourceTagName(categoryName) ? Term(raw.Text, MediaFilterTerm.SourceCategory(category, categoryName, exclude))
+                : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+        }
+        if (!IsFieldWord(key)) return Plain(raw, vocabulary, nested);
         if (vocabulary.FieldOf(key) is not { } field) return Problem(raw.Text, MediaFilterQueryProblem.UnknownField);
         // A thread set is handed over by another page and has no query text: "threadset:x" is ordinary text.
         if (!MediaFilterTerm.HasQueryText(field)) return Plain(raw, vocabulary, nested);
@@ -260,8 +279,24 @@ internal static class MediaFilterQuery
         {
             case MediaFilterField.Tag:
                 return vocabulary.FindTag(value) is { } tag ? Term(raw.Text, MediaFilterTerm.Tag(tag, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+            case MediaFilterField.Person:
+                if (Guid.TryParseExact(value, "D", out Guid person) && person != Guid.Empty)
+                    return Term(raw.Text, MediaFilterTerm.Person(person));
+                if (vocabulary.FindPeople(value) is not { } candidates)
+                    return Problem(raw.Text, MediaFilterQueryProblem.PeopleUnavailable);
+                Guid[] people = candidates.Distinct().ToArray();
+                return people.Length switch
+                {
+                    1 => Term(raw.Text, MediaFilterTerm.Person(people[0])),
+                    > 1 => Problem(raw.Text, MediaFilterQueryProblem.PersonAmbiguous) with { PersonCandidates = people },
+                    _ => Problem(raw.Text, MediaFilterQueryProblem.UnknownValue)
+                };
             case MediaFilterField.Type:
                 return MediaFilterTerm.TypeOf(value) is { } kind ? Term(raw.Text, MediaFilterTerm.Type(kind, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+            case MediaFilterField.Orientation:
+                string orientation = value.ToLowerInvariant();
+                return MediaFilterTerm.Orientations.Contains(orientation) ? Term(raw.Text, MediaFilterTerm.Orientation(orientation))
+                    : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             case MediaFilterField.Sound:
                 return value.ToLowerInvariant() switch
                 {
@@ -270,11 +305,16 @@ internal static class MediaFilterQuery
                     _ => Problem(raw.Text, MediaFilterQueryProblem.UnknownValue)
                 };
             case MediaFilterField.Source:
+                if (vocabulary.UseSourceKinds && !raw.Quoted && MediaFilterTerm.SourceKindOf(value) is { } sourceKind)
+                    return Term(raw.Text, MediaFilterTerm.SourceKind(sourceKind, exclude));
                 return vocabulary.FindSource(value) is { } source ? Term(raw.Text, MediaFilterTerm.Source(source, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             case MediaFilterField.Board:
                 return ClassifyBoard(raw.Text, value, exclude, vocabulary, pendingBoards, index);
             case MediaFilterField.Rating:
-                return ParseRating(value) is { } least ? Term(raw.Text, MediaFilterTerm.Rating(least)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+                return ParseRating(value) is { } rating ? Term(raw.Text, rating) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+            case MediaFilterField.Label:
+                string color = value.ToLowerInvariant();
+                return MediaLabelColors.IsValid(color) ? Term(raw.Text, MediaFilterTerm.Label(color)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             case MediaFilterField.Favorite or MediaFilterField.Missing or MediaFilterField.Untagged:
                 return value.Length == 0 || value.ToLowerInvariant() is "yes" or "true" or "on" or "1"
                     ? Term(raw.Text, MediaFilterTerm.Flag(field)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
@@ -294,6 +334,9 @@ internal static class MediaFilterQuery
             // MP4: "booru:cat_ears", "-booru:comic" - the provider's tag name as written (compared without case).
             case MediaFilterField.SourceTag:
                 return MediaFilterTerm.IsSourceTagName(value) ? Term(raw.Text, MediaFilterTerm.SourceTag(value, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+            // TA-06: "kind:artist" - private tags of a given kind.
+            case MediaFilterField.Kind:
+                return vocabulary.FindKind(value) is { } tagKind ? Term(raw.Text, MediaFilterTerm.Kind(tagKind.Key, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             default: // Name: the file name text, written as a field
                 return new MediaFilterQueryToken(MediaFilterQueryTokenKind.Text, raw.Text, value);
         }
@@ -339,9 +382,13 @@ internal static class MediaFilterQuery
     }
 
     // ">=3", "≥3", "3+" and "3" are the least rating 3; ">3" is 4. Whole values from 1 to 5.
-    private static int? ParseRating(string value)
+    private static MediaFilterTerm? ParseRating(string value)
     {
         string text = value.Trim();
+        if (text.Equals("unrated", StringComparison.OrdinalIgnoreCase)) return MediaFilterTerm.Unrated();
+        if (text.StartsWith('='))
+            return int.TryParse(text.AsSpan(1).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int exact) && exact is >= 1 and <= 5
+                ? MediaFilterTerm.ExactRating(exact) : null;
         bool greater = false;
         if (text.StartsWith(">=", StringComparison.Ordinal)) text = text[2..];
         else if (text.StartsWith('≥')) text = text[1..];
@@ -349,7 +396,7 @@ internal static class MediaFilterQuery
         if (text.EndsWith('+')) text = text[..^1];
         if (!int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int number)) return null;
         if (greater) number++;
-        return number is >= 1 and <= 5 ? number : null;
+        return number is >= 1 and <= 5 ? MediaFilterTerm.Rating(number) : null;
     }
 
     // ---- applying a query to a term set --------------------------------------------------------------------------------
@@ -417,14 +464,24 @@ internal static class MediaFilterQuery
                 case MediaFilterField.Sound:
                     parts.Add(key + ":" + (term.Value == "with" ? "with" : "none"));
                     break;
-                case MediaFilterField.Source or MediaFilterField.Type:
+                case MediaFilterField.Person:
+                    parts.Add(key + ":" + Guid.ParseExact(term.Value, "D").ToString("D"));
+                    break;
+                case MediaFilterField.Source:
+                    parts.Add(minus + key + ":" + Quote(term.Value, always: MediaFilterTerm.SourceKindOf(term.Value) != null));
+                    break;
+                case MediaFilterField.SourceKind:
+                    parts.Add(minus + MediaFilterTerm.KeyOf(MediaFilterField.Source) + ":" + term.Value.ToLowerInvariant());
+                    break;
+                case MediaFilterField.Orientation or MediaFilterField.Type or MediaFilterField.Label:
                     parts.Add(minus + key + ":" + Quote(term.Value));
                     break;
                 case MediaFilterField.Board:
                     parts.Add(minus + key + ":" + Quote(BoardText(term, all, vocab)));
                     break;
                 case MediaFilterField.Rating:
-                    parts.Add(key + ":>=" + term.Value);
+                    string rating = term.Value == "unrated" || term.Value.StartsWith('=') ? term.Value : ">=" + term.Value;
+                    parts.Add(key + ":" + rating);
                     break;
                 case MediaFilterField.Favorite or MediaFilterField.Missing or MediaFilterField.Untagged:
                     parts.Add(key);
@@ -435,8 +492,11 @@ internal static class MediaFilterQuery
                 case MediaFilterField.Queue:
                     parts.Add(key + (term.Exclude ? ":no" : ":yes"));
                     break;
-                case MediaFilterField.SourceTag:
+                case MediaFilterField.SourceTag or MediaFilterField.Kind:
                     parts.Add(minus + key + ":" + Quote(term.Value));
+                    break;
+                case MediaFilterField.SourceCategory:
+                    parts.Add(minus + "booru-" + term.Scope + ":" + Quote(term.Value));
                     break;
                 case MediaFilterField.Name:
                     name = name == null ? term.Value : name + " " + term.Value;

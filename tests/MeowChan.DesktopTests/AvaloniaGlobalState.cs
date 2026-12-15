@@ -37,29 +37,19 @@ internal sealed class TokenApplication : Application
 /// <summary>A Skia platform without windows for tests that decode and copy bitmaps.</summary>
 internal static class AvaloniaTestPlatform
 {
-    private static readonly object Gate = new();
-    private static bool _setUp;
-
-    /// <summary>
-    /// Sets the Skia platform up once per process: Avalonia allows <see cref="AppBuilder.Setup"/> only once, so a per-test locator scope cannot
-    /// redo it. The classes that need it sit in the serialized "Avalonia global state" collection, so the root application it leaves does not
-    /// overlap the parallel classes. The returned handle is kept for the callers' <c>using</c>; disposing it does nothing.
-    /// </summary>
     internal static IDisposable EnterSkia()
     {
-        lock (Gate)
+        IDisposable scope = AvaloniaLocator.EnterScope();
+        try
         {
-            if (!_setUp && Application.Current == null)
-                AppBuilder.Configure<Application>().UseSkia().UseStandardRuntimePlatformSubsystem().UseHarfBuzz()
-                    .UseWindowingSubsystem(() => { }).SetupWithoutStarting();
-            _setUp = true;
+            SkiaPlatform.Initialize();
+            BooruReviewTestPlatform.BindTextShaper();
+            return scope;
         }
-        return NoScope.Instance;
-    }
-
-    private sealed class NoScope : IDisposable
-    {
-        internal static readonly NoScope Instance = new();
-        public void Dispose() { }
+        catch
+        {
+            scope.Dispose();
+            throw;
+        }
     }
 }

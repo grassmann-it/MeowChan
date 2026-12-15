@@ -78,6 +78,13 @@ public partial class ArchivePage
         MenuFlyout menu = (MenuFlyout)ArchiveSavedSearches.Flyout!;
         menu.Items.Add(_saveCurrentSearchItem);
         menu.Items.Add(_openSavedSearchesItem);
+        ArchiveResultActions.UseOverflowSubmenu(ArchiveSavedSearches, () => CommandCatalog.Label("archive.saved-searches.open-manager"),
+            () => new MenuItem[]
+            {
+                CommandBindings.CreateMenuItem("archive.saved-searches.save-current", () => RunSavedSearchMenu(true),
+                    () => CanOpenSavedSearches() && CanSaveCurrentSearch),
+                CommandBindings.CreateMenuItem("archive.saved-searches.open-manager", () => RunSavedSearchMenu(false), CanOpenSavedSearches)
+            }, CommandCatalog.Get("archive.saved-searches.open-manager").Icon);
         // The arrow part names itself, so assistive technology does not read a bare "button": at the first template pass here, and again
         // from ApplySavedSearchSplit (a template that was applied before this ran, and a language change).
         ArchiveSavedSearches.TemplateApplied += (_, _) => NameSavedSearchArrow();
@@ -148,6 +155,7 @@ public partial class ArchivePage
         SplitButton split = ArchiveSavedSearches;
         EnsureSavedSearchMenu();
         string label = CommandCatalog.Label(id);
+        CommandBindings.EnsureIconBeforeText(split, CommandCatalog.Get(id).Icon);
         if (!Equals(split.Content, label)) split.Content = label;
         string tip = CommandBindings.Tooltip(id) + " · " + CommandCatalog.Label("archive.saved-searches.save-current");
         ToolTip.SetTip(split, tip);

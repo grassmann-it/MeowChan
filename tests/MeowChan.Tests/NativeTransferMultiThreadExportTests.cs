@@ -4,6 +4,7 @@ using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Transfer;
 using MeowChan.Storage;
+using MeowChan.Tests.GoalFixtures;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Tests;
@@ -140,6 +141,32 @@ public sealed class NativeTransferMultiThreadExportTests
         Assert.True(written.IsComplete, written.Error + " / " + written.WriteError);
         Assert.True((await NativeTransferPackageValidator.InspectAsync(stage)).IsPackageValid);
         Assert.Equal(0, fixture.UnexpectedProviderCalls);
+    }
+
+    [Fact]
+    public async Task ArchivePackageBytesAreUnchangedByAPersonAssignedToAContainedOriginal()
+    {
+        await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
+        byte[] before = await ExportAsync();
+
+        MediaPersonTransferFixture.Assign(fixture);
+
+        Assert.Equal(before, await ExportAsync());
+
+        async Task<byte[]> ExportAsync()
+        {
+            await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.ProfilePath);
+            var frozen = await NativeTransferArchiveExporter.FreezeAsync(reader, fixture.ThreadId, At, Package);
+            Assert.True(frozen.IsFrozen, frozen.Error.ToString());
+            Assert.Contains(frozen.Snapshot!.Catalog.Threads[0].Posts.SelectMany(post => post.Attachments),
+                attachment => attachment.Metadata.MediaId == fixture.StrictAttachment.MediaId
+                    && attachment.Status == TransferContentStatus.Contained);
+            using MemoryStream stage = new();
+            var written = await NativeTransferArchiveExporter.WriteAsync(frozen.Snapshot, stage);
+            Assert.True(written.IsComplete, written.Error + " / " + written.WriteError);
+            Assert.True((await NativeTransferPackageValidator.InspectAsync(stage)).IsPackageValid);
+            return stage.ToArray();
+        }
     }
 
     // 1.1.0: the aggregate root bound is the thread ceiling, not the per-thread 32. Thirty-three single-root threads freeze.

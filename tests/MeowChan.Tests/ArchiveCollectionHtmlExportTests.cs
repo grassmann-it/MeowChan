@@ -8,7 +8,7 @@ using MeowChan.Storage;
 
 namespace MeowChan.Tests;
 
-public sealed class ArchiveCollectionHtmlExportTests
+public sealed partial class ArchiveCollectionHtmlExportTests
 {
     private static readonly ResourceId First = new("4chan", "g", "123");
     private static readonly ResourceId Second = new("4chan", "a", "400");
@@ -157,8 +157,9 @@ public sealed class ArchiveCollectionHtmlExportTests
         await Assert.ThrowsAsync<InvalidDataException>(() => ArchiveCollectionHtmlExporter.InspectAsync(destination, [Second, First]));
         await catalog.CaptureAsync(Snapshot(First, profile) with { Posts = [new CapturedPost("124", 1, PostFieldPresence.All, Html: "later")] });
         ArchiveCollectionHtmlExportResult updated = await ArchiveCollectionHtmlExporter.UpdateAsync(reader, [First, Second], destination,
-            selected.Metadata.ExportId, 1, selected.ObservedFingerprint, new(false));
+            selected.Metadata.ExportId, 1, selected.ObservedFingerprint);
         Assert.Equal(2, updated.Metadata!.Generation);
+        Assert.False(updated.Metadata.Options.IncludeMedia);
         Assert.Null(updated.BackupDirectory);
         Assert.Equal(first.Metadata!.ExportId, updated.Metadata.ExportId);
         Assert.True((await history.RecordPublishedAsync(updated)).HistoryRecorded);
@@ -281,6 +282,60 @@ public sealed class ArchiveCollectionHtmlExportTests
         Assert.False(recorded.HistoryRecorded);
         Assert.NotNull(recorded.HistoryError);
         Assert.Equal(2, (await ArchiveCollectionHtmlExporter.InspectAsync(destination)).Metadata.Generation);
+    }
+
+    [Fact]
+    public async Task UpdateWithIntactMembersAndMissingMediaRequiresAndRetainsBackup()
+    {
+        using TempDirectory dir = new();
+        string profile = Path.Combine(dir.Path, "profile");
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        byte[] secondBytes = [2, 5, 10, 17];
+        string secondMd5 = Convert.ToBase64String(MD5.HashData(secondBytes));
+        string media1 = await SaveAsync(Path.Combine(dir.Path, "one"), First);
+        string media2 = await SaveDistinctAsync(Path.Combine(dir.Path, "two"), Second, secondBytes, secondMd5);
+        await catalog.CaptureAsync(Snapshot(First, media1));
+        await catalog.CaptureAsync(SnapshotWithPayload(Second, media2, secondBytes, secondMd5));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        string destination = Path.Combine(dir.Path, "export");
+
+        ArchiveCollectionHtmlExportResult initial = await ArchiveCollectionHtmlExporter.ExportAsync(reader, [First, Second], destination);
+        Assert.Equal(2, initial.ThreadCount);
+        Assert.Equal(2, initial.PostCount);
+        Assert.Equal(2, initial.FileCount);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(destination, "media")).Length);
+
+        Directory.Delete(media2, true);
+        ArchiveCollectionExportInspection selected = await ArchiveCollectionHtmlExporter.InspectAsync(destination, [First, Second]);
+
+        IOException confirmation = await Assert.ThrowsAsync<IOException>(() => ArchiveCollectionHtmlExporter.UpdateAsync(
+            reader, [First, Second], destination, selected.Metadata.ExportId, selected.Metadata.Generation,
+            selected.ObservedFingerprint));
+        Assert.Contains("Confirm keeping its backup", confirmation.Message);
+        Assert.Equal(1, (await ArchiveCollectionHtmlExporter.InspectAsync(destination, [First, Second])).Metadata.Generation);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(destination, "media")).Length);
+
+        ArchiveCollectionHtmlExportResult updated = await ArchiveCollectionHtmlExporter.UpdateAsync(
+            reader, [First, Second], destination, selected.Metadata.ExportId, selected.Metadata.Generation,
+            selected.ObservedFingerprint, confirmPreserveBackup: true);
+
+        Assert.Equal(2, updated.ThreadCount);
+        Assert.Equal(2, updated.PostCount);
+        Assert.Equal(1, updated.FileCount);
+        Assert.Equal(new[] { First, Second }, updated.Metadata!.Members.Select(member => member.Thread));
+        Assert.Equal(new[] { 1, 1 }, updated.Metadata.Members.Select(member => member.PostCount));
+        ArchiveCollectionExportOmission omission = Assert.Single(updated.Omissions);
+        Assert.Equal(Second, omission.Thread);
+        Assert.Equal(ArchiveExportOmissionReason.Unavailable, omission.Reason);
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(Assert.Single(Directory.GetFiles(Path.Combine(destination, "media")))));
+
+        string backup = Assert.IsType<string>(updated.BackupDirectory);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(backup, "media")).Length);
+        string expectedFirstName = Convert.ToHexString(SHA256.HashData(Bytes)).ToLowerInvariant() + ".bin";
+        string expectedSecondName = Convert.ToHexString(SHA256.HashData(secondBytes)).ToLowerInvariant() + ".bin";
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(Path.Combine(backup, "media", expectedFirstName)));
+        Assert.Equal(secondBytes, await File.ReadAllBytesAsync(Path.Combine(backup, "media", expectedSecondName)));
     }
 
     [Fact]
@@ -448,6 +503,21 @@ public sealed class ArchiveCollectionHtmlExportTests
         "https://boards.4chan.org/" + id.Board + "/thread/" + id.Thread, "Title <" + id.Thread + ">", ThreadSourceState.Archived,
         DateTimeOffset.UtcNow, media, [new CapturedPost(id.Thread!, 0, PostFieldPresence.All, Html: text,
             Attachments: [new CapturedAttachment(0, "456", OriginalFileName: "../file.bin", Url: "https://stub.test/456.bin", ExpectedSize: Bytes.Length, ExpectedMd5: Md5)])]);
+    private static CapturedThreadSnapshot SnapshotWithPayload(ResourceId id, string media, byte[] payload, string md5) => new(id,
+        "https://boards.4chan.org/" + id.Board + "/thread/" + id.Thread, "Title <" + id.Thread + ">", ThreadSourceState.Archived,
+        DateTimeOffset.UtcNow, media, [new CapturedPost(id.Thread!, 0, PostFieldPresence.All, Html: "captured",
+            Attachments: [new CapturedAttachment(0, "456", OriginalFileName: "../file.bin", Url: "https://stub.test/456.bin", ExpectedSize: payload.Length, ExpectedMd5: md5)])]);
+    private static async Task<string> SaveDistinctAsync(string root, ResourceId resource, byte[] payload, string md5)
+    {
+        using StubImageBoard board = new();
+        DownloadItem item = new(new Uri("https://stub.test/456.bin"), Path.Combine(root, "media", "456.bin"), board,
+            board.GetThread(new Uri("https://stub.test/g/thread/123")), "456", expectedSize: payload.Length, expectedMd5: md5);
+        using MemoryStream input = new(payload, false);
+        MediaCommitResult result = await new MediaStore().CommitAsync(item, input, CancellationToken.None);
+        string directory = Path.GetDirectoryName(result.Path)!;
+        await CommittedMediaTestFixture.BindAsync(directory, resource, SnapshotWithPayload(resource, directory, payload, md5).Posts);
+        return directory;
+    }
     private static async Task<string> SaveAsync(string root, ResourceId? resource = null)
     {
         using StubImageBoard board = new();

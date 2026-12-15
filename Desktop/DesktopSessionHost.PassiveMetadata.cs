@@ -1,11 +1,14 @@
 using System;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using MeowChan.Ratings;
 
 namespace MeowChan.Desktop;
 
 internal sealed partial class DesktopSessionHost
 {
+    private readonly TaskCompletionSource _passiveMetadataReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     // Optional corrupt indexes stay feature-local. Destructive commands still revalidate their complete
     // on-disk protection sets; these passive indexes are never authority for deletion or file consumption.
     private void InitializePassiveMetadata()
@@ -21,7 +24,7 @@ internal sealed partial class DesktopSessionHost
             lock (_ratingsSync)
             {
                 _ratingsStore = new(_profileLease.ProfileDirectory, _profileLease);
-                PublishMediaRatings(_ratingsStore.List());
+                PublishMediaRatingIndexes(_ratingsStore);
             }
         }
         catch (Exception error) when (MetadataReadError(error))
@@ -33,6 +36,16 @@ internal sealed partial class DesktopSessionHost
         }
         // Passive first view for the archive; a damaged index publishes Unavailable, never an empty list.
         GetPrivateTagSnapshot();
+        ReadAndPublishMediaPersons(notify: false);
+        Volatile.Write(ref _passiveMetadataInitialized, true);
+        _passiveMetadataReady.TrySetResult();
+    }
+
+    internal async Task WaitForPassiveMetadataAsync(CancellationToken token)
+    {
+        if (Volatile.Read(ref _passiveMetadataInitialized)) return;
+        Task completed = await Task.WhenAny(_passiveMetadataReady.Task, StartAsync()).WaitAsync(token).ConfigureAwait(false);
+        await completed.ConfigureAwait(false);
     }
 
     private static bool MetadataReadError(Exception error)

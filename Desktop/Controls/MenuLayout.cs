@@ -7,8 +7,11 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Data;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -59,9 +62,9 @@ internal static class MenuLayoutPlan
         ArgumentNullException.ThrowIfNull(options);
         double label = rows.Count == 0 ? 0 : rows.Max(row => row.Label);
         double shortcut = rows.Count == 0 ? 0 : rows.Max(row => row.Shortcut);
-        bool anyShortcut = shortcut > 0;
-        bool anySubmenu = rows.Any(row => row.HasSubmenu);
-        double fixedWidth = options.Leading + options.Trailing + (anyShortcut ? options.Gap + shortcut : 0) + (anySubmenu ? options.Chevron : 0);
+        double trailingCell = rows.Count == 0 ? 0 : rows.Max(row =>
+            (row.Shortcut > 0 ? options.Gap + row.Shortcut : 0) + (row.HasSubmenu ? options.Chevron : 0));
+        double fixedWidth = options.Leading + options.Trailing + trailingCell;
         double natural = fixedWidth + label;
         double maximum = Math.Max(options.Maximum, options.Minimum);
         // The shortcut column and the frame come first: a maximum that is narrower than them would clip the shortcut, so it gives way.
@@ -90,8 +93,25 @@ internal sealed class MenuLayout : AvaloniaObject
     /// <summary>The smallest room between a label and the shortcut column, in dip (the design asks for at least three 8-dip steps).</summary>
     internal const double MinimumShortcutGap = 24;
     internal const double ChipColumn = 24;
-    internal const double ColumnGap = 8;
-    internal const double RowInset = 16;
+    internal const double ColumnGap = WorkspaceMetrics.Space8;
+    public static readonly CustomPopupPlacementCallback PlaceInWindow = placement =>
+    {
+        if (placement.Target is not Control target || HostTopLevel(target) is not { } window) return;
+        Rect bounds = ViewportToolTip.OverlayArea(window).Deflate(new Thickness(WorkspaceMetrics.Space8));
+        Rect anchor = placement.AnchorRectangle;
+        Size size = placement.PopupSize.Deflate(placement.Deflate);
+        double x = Math.Clamp(anchor.Right - size.Width, bounds.Left, Math.Max(bounds.Left, bounds.Right - size.Width));
+        double y = anchor.Bottom;
+        if (y + size.Height > bounds.Bottom && anchor.Top - size.Height >= bounds.Top)
+            y = anchor.Top - size.Height;
+        y = Math.Clamp(y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - size.Height));
+
+        placement.Anchor = PopupAnchor.BottomRight;
+        placement.Gravity = PopupGravity.BottomLeft;
+        placement.ConstraintAdjustment = PopupPositionerConstraintAdjustment.None;
+        placement.Offset = new Point(x - anchor.Right + size.Width, y - anchor.Bottom);
+    };
+    internal const double RowInset = WorkspaceMetrics.SectionInset;
     internal const double SettingHeight = 40;
     internal const double SettingControlWidth = 144;
 
@@ -108,7 +128,11 @@ internal sealed class MenuLayout : AvaloniaObject
         shortcut.Classes.Add("workspace-meta");
         shortcut.HorizontalAlignment = HorizontalAlignment.Right;
         shortcut.VerticalAlignment = VerticalAlignment.Center;
+        shortcut.TextAlignment = TextAlignment.Right;
+        shortcut.TextWrapping = TextWrapping.Wrap;
         shortcut.IsHitTestVisible = false;
+        shortcut[!TextBlock.MarginProperty] = new DynamicResourceExtension("MenuItemInputGestureTextMargin");
+        shortcut[!TextBlock.MaxWidthProperty] = new DynamicResourceExtension("MenuItemInputGestureTextMaxWidth");
         return CreateFlyoutGrid(chip, text, shortcut);
     }
 
@@ -130,7 +154,8 @@ internal sealed class MenuLayout : AvaloniaObject
         var row = CreateFlyoutGrid(chip, label, input);
         row.Classes.Add("gallery-menu-setting");
         row.Height = SettingHeight;
-        row.Margin = new Thickness(RowInset, 0);
+        // Match the trailing inset of the shortcut text in the action rows.
+        row.Margin = new Thickness(RowInset, 0, RowInset + ColumnGap, 0);
         row.ColumnDefinitions[2].Width = new GridLength(SettingControlWidth);
         label.Margin = new Thickness(0, 0, RowInset, 0);
         label.VerticalAlignment = VerticalAlignment.Center;
@@ -153,7 +178,7 @@ internal sealed class MenuLayout : AvaloniaObject
     internal static void SetFlyoutShortcut(TextBlock shortcut, string? text)
     {
         shortcut.Text = text ?? string.Empty;
-        shortcut.Margin = string.IsNullOrEmpty(text) ? default : new Thickness(MinimumShortcutGap, 0, 0, 0);
+        shortcut.IsVisible = !string.IsNullOrEmpty(text);
     }
 
     internal static void SetFlyoutIcon(MenuStateChip slot, string? key)
@@ -163,8 +188,8 @@ internal sealed class MenuLayout : AvaloniaObject
     }
 
     /// <summary>The fallback menu widths (tokens MenuFlyoutMinWidth and MenuFlyoutMaxWidth in WorkspaceStyles) when a theme does not define them.</summary>
-    internal const double DefaultMinimumWidth = 224;
-    internal const double DefaultMaximumWidth = 416;
+    internal const double DefaultMinimumWidth = WorkspaceMetrics.MenuFlyoutMinWidth;
+    internal const double DefaultMaximumWidth = WorkspaceMetrics.MenuFlyoutMaxWidth;
 
     // A layout pass is cheap, but the handler runs on every pass of the popup: a menu is settled after a few of them.
     private const int MaxPasses = 6;
@@ -229,6 +254,7 @@ internal sealed class MenuLayout : AvaloniaObject
     {
         // A row with a submenu of its own is managed too, whatever was added to the menu since the last opening.
         foreach (MenuItem row in owner.Items.OfType<MenuItem>().Where(row => row.Items.Count > 0)) SetIsSubmenuManaged(row, true);
+        ApplySubmenuWindowHeightLimit(owner);
         int pass = 0;
         void Look()
         {
@@ -284,6 +310,18 @@ internal sealed class MenuLayout : AvaloniaObject
     {
         if (e.NewValue is not true || States.TryGetValue(menu, out _)) return;
         States.Add(menu, new State());
+        if (menu is ContextMenu or MenuFlyoutPresenter)
+        {
+            menu.AttachedToLogicalTree += (_, _) => UseOverlay();
+            UseOverlay();
+        }
+
+        void UseOverlay()
+        {
+            if (menu.GetLogicalParent() is Popup popup && popup.PlacementTarget is not NativeControlHost
+                && (menu is ContextMenu || popup.Placement == PlacementMode.Custom))
+                popup.ShouldUseOverlayLayer = true;
+        }
         bool subscribed = false;
         void OnMenuLayoutUpdated(object? sender, EventArgs args) => OnLayoutUpdated(menu);
         void OnAttached(object? sender, VisualTreeAttachmentEventArgs args)
@@ -311,8 +349,53 @@ internal sealed class MenuLayout : AvaloniaObject
         (double minimum, double maximum) = Limits(menu);
         menu.MinWidth = minimum;
         menu.MaxWidth = maximum;
+        ApplyWindowHeightLimit(menu);
         Settle(menu);
         state.Reserved = RowsOf(menu).Length > 0;
+    }
+
+    /// <summary>
+    /// Reserves the window's edge clearance. Media action menus compact their rows when the normal rows would need scrolling.
+    /// </summary>
+    internal static void ApplyWindowHeightLimit(MenuBase menu, Control? anchor = null)
+    {
+        double hostHeight = HostWindowHeight(menu, anchor);
+        if (hostHeight <= 0) return;
+        bool media = menu.Classes.Contains("media-action-menu");
+        double cap = WorkspaceMetrics.MenuFlyoutMaxHeight(hostHeight);
+        menu.Classes.Set("compact-menu-rows", media && menu.ItemCount * WorkspaceMetrics.InputHeight > cap);
+        if (double.IsFinite(cap)) menu.MaxHeight = cap;
+    }
+
+    private static void ApplySubmenuWindowHeightLimit(MenuItem owner)
+    {
+        double hostHeight = HostWindowHeight(owner);
+        if (hostHeight <= 0) return;
+        double cap = WorkspaceMetrics.MenuFlyoutMaxHeight(hostHeight);
+        if (owner.Tag is "media.sections.tags" or "media.queue.group" or "tagging.menu.group.order" or "tagging.group.menu")
+            cap = Math.Min(cap, Math.Floor(hostHeight * 0.7));
+        if (double.IsFinite(cap) && Part(owner, "PART_Popup") is Popup { Child: Border border }) border.MaxHeight = cap;
+    }
+
+    internal static double HostWindowHeight(Control menu, Control? anchor = null)
+    {
+        TopLevel? top = HostTopLevel(menu, anchor);
+        if (top == null) return 0;
+        return top.ClientSize.Height > 0 ? top.ClientSize.Height : top.Bounds.Height;
+    }
+
+    internal static TopLevel? HostTopLevel(Control menu, Control? anchor = null)
+    {
+        Control? origin = anchor ?? (menu is ContextMenu { PlacementTarget: { } placement } ? placement : null);
+        TopLevel? top = origin != null ? TopLevel.GetTopLevel(origin) : TopLevel.GetTopLevel(menu);
+        for (int depth = 0; depth < 8 && top is PopupRoot root; depth++)
+        {
+            Popup? popup = PopupEscape.OwningPopup(root);
+            Control? owner = popup?.PlacementTarget ?? popup?.Parent as Control ?? popup?.GetLogicalParent() as Control;
+            if (owner == null) break;
+            top = TopLevel.GetTopLevel(owner);
+        }
+        return top is PopupRoot ? null : top;
     }
 
     /// <summary>
@@ -328,25 +411,35 @@ internal sealed class MenuLayout : AvaloniaObject
             bool trimmedNow = false;
             // The rows take the width the menu has: a menu that scrolls sideways (the flyout presenter's ScrollViewer measures its content
             // without a width limit) would let a long label run past the maximum width and be cut off by the popup instead of trimmed.
-            if (menu.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(scroller => ReferenceEquals(scroller.FindAncestorOfType<MenuBase>(), menu)) is { } scroll
-                && scroll.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled)
+            if (menu.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(scroller => ReferenceEquals(scroller.FindAncestorOfType<MenuBase>(), menu)) is { } scroll)
             {
-                scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-                trimmedNow = true;
+                if (scroll.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled)
+                {
+                    scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                    trimmedNow = true;
+                }
+                if (double.IsFinite(menu.MaxHeight) && scroll.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled)
+                {
+                    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+                    trimmedNow = true;
+                }
             }
             foreach (MenuItem item in RowsOf(menu))
+            {
+                if (item.HasSubMenu) SetIsSubmenuManaged(item, true);
                 if (Part(item, "PART_HeaderPresenter") is ContentPresenter { Child: TextBlock { TextWrapping: TextWrapping.NoWrap } block } && block.TextTrimming != TextTrimming.CharacterEllipsis)
                 {
                     block.TextTrimming = TextTrimming.CharacterEllipsis;
                     trimmedNow = true;
                 }
+            }
             if (!trimmedNow && menu.IsMeasureValid) break;
         }
         Reserve(menu);
     }
 
-    // The cells shared by the rows of one popup level: the icon/state chip, shortcut and submenu chevron.
-    private static readonly string[] SharedParts = ["PART_IconPresenter", "PART_InputGestureText", "PART_ExpandIcon"];
+    // The two cells shared by the rows at each popup level.
+    private static readonly string[] SharedParts = ["PART_IconPresenter", "PART_Trailing"];
 
     /// <summary>
     /// Gives the menu the width its rows will have once the shared columns are final. Grid applies a shared column's width to the other rows
@@ -362,18 +455,20 @@ internal sealed class MenuLayout : AvaloniaObject
         double[] column = SharedParts.Select((_, index) => own.Max(cells => cells[index])).ToArray();
         // A menu that has been arranged before (a flyout presenter that is shown again, rows added after the first layout) has its shared
         // columns at their final width already, and the rows measure with them: nothing is left to add.
-        bool final = rows.Any(row => Part(row, "PART_InputGestureText") is { Parent: Grid grid } cell
+        bool final = rows.Any(row => Part(row, "PART_Trailing") is { Parent: Grid grid } cell
             && Grid.GetColumn(cell) is var index && index < grid.ColumnDefinitions.Count && grid.ColumnDefinitions[index].ActualWidth > 0);
         double sharedWidth = column.Sum();
         double rowWidth = rows.Select((row, index) => row.DesiredSize.Width + (final ? 0 : sharedWidth - own[index].Sum())).Max();
-        // A reopened submenu row can already have a trimmed header at the previous language's width.
-        // Its desired size then understates the space its full label needs next to the shared cells.
-        foreach (MenuItem row in rows)
-        {
-            if (!row.HasSubMenu || Part(row, "PART_HeaderPresenter") is not ContentPresenter { Child: TextBlock } header) continue;
-            Thickness inset = row.Margin + row.BorderThickness + row.Padding;
-            rowWidth = Math.Max(rowWidth, inset.Left + sharedWidth + NaturalLabelWidth(header) + inset.Right);
-        }
+        // A reopened menu may still have trimmed headers measured at its previous width.
+        MenuLayoutPlan.Row[] labels = rows
+            .Where(row => Part(row, "PART_HeaderPresenter") is ContentPresenter { Child: TextBlock })
+            .Select(row =>
+            {
+                Thickness inset = row.Margin + row.BorderThickness + row.Padding;
+                return new MenuLayoutPlan.Row(NaturalLabelWidth(Part(row, "PART_HeaderPresenter")!) + inset.Left + inset.Right, 0);
+            }).ToArray();
+        MenuLayoutPlan.Result natural = MenuLayoutPlan.Resolve(labels, new(0, maximum, 0, column[0], column[1], 0));
+        rowWidth = Math.Max(rowWidth, natural.Width);
         double frame = Math.Max(0, menu.DesiredSize.Width - rows.Max(row => row.DesiredSize.Width));
         double wanted = Math.Min(Math.Max(frame + rowWidth, minimum), maximum);
         if (menu.DesiredSize.Width >= maximum - 0.5) wanted = maximum;
@@ -398,6 +493,7 @@ internal sealed class MenuLayout : AvaloniaObject
     {
         if (!States.TryGetValue(menu, out State? state) || state.Settled || !menu.IsAttachedToVisualTree() || menu.Bounds.Width <= 0) return;
         if (++state.Passes > MaxPasses) { state.Settled = true; return; }
+        if (!double.IsFinite(menu.MaxHeight)) ApplyWindowHeightLimit(menu);
         if (!state.Reserved && RowsOf(menu).Length > 0)
         {
             state.Reserved = true;
@@ -411,40 +507,14 @@ internal sealed class MenuLayout : AvaloniaObject
     internal static bool Describe(MenuBase menu)
     {
         MenuItem[] items = RowsOf(menu);
-        (double minimum, double maximum) = Limits(menu);
-
-        List<MenuLayoutPlan.Row> rows = [];
-        List<MenuItem> measured = [];
-        double leading = 0, trailing = 0, chevron = 0, gap = MinimumShortcutGap;
+        bool arranged = false;
         foreach (MenuItem item in items)
         {
-            Control? header = Part(item, "PART_HeaderPresenter");
-            Control? gesture = Part(item, "PART_InputGestureText");
-            Control? expand = Part(item, "PART_ExpandIcon");
-            // A row that has not been laid out yet (no template, no size) is left for a later pass.
-            if (header == null || header.Bounds.Width <= 0 || header.TranslatePoint(default, item) is not { } headerOrigin) continue;
-            double shortcut = 0;
-            if (gesture is TextBlock { Text: { Length: > 0 } text } block)
-            {
-                // A shortcut keeps its whole width and the theme's gap in front of it.
-                shortcut = TextWidth(block, text) + block.Margin.Right;
-                gap = Math.Max(gap, block.Margin.Left);
-            }
-            bool submenu = expand is { IsVisible: true, Bounds.Width: > 0 };
-            if (submenu) chevron = Math.Max(chevron, expand!.DesiredSize.Width);
-            leading = Math.Max(leading, headerOrigin.X);
-            trailing = Math.Max(trailing, item.Padding.Right + item.BorderThickness.Right);
-            rows.Add(new MenuLayoutPlan.Row(NaturalLabelWidth(header), shortcut, submenu));
-            measured.Add(item);
+            if (Part(item, "PART_HeaderPresenter") is not ContentPresenter header || header.Bounds.Width <= 0) continue;
+            arranged = true;
+            Tip(item, NaturalLabelWidth(header) > header.Bounds.Width + 0.5);
         }
-        if (rows.Count == 0) return false;
-
-        // The frame of the menu itself (its border and padding around the rows).
-        double frame = Math.Max(0, menu.Bounds.Width - measured[0].Bounds.Width);
-        MenuLayoutPlan.Result plan = MenuLayoutPlan.Resolve(rows,
-            new MenuLayoutPlan.Options(Math.Max(0, minimum - frame), Math.Max(0, maximum - frame), gap, leading, trailing, chevron));
-        for (int i = 0; i < measured.Count; i++) Tip(measured[i], plan.Trimmed[i]);
-        return true;
+        return arranged;
     }
 
     private static Control? Part(MenuItem item, string name) =>

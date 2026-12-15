@@ -32,7 +32,7 @@ namespace MeowChan.DesktopTests;
 /// </summary>
 public sealed class ProviderMd5DropArchiveTests(ITestOutputHelper output)
 {
-    private static readonly byte[][] Files = [[1, 2, 3, 4, 5], [9, 8, 7, 6, 5, 4, 3]];
+    private static readonly byte[][] Files = [MeowChan.Tests.ChanImageFixture.Png, MeowChan.Tests.ChanImageFixture.PngLandscape];
     private const string ThreadUrl = "https://2ch.su/b/res/123.html";
     private static readonly ResourceId Id = new("2ch", "b", "123");
 
@@ -359,18 +359,38 @@ public sealed class ProviderMd5DropArchiveTests(ITestOutputHelper output)
             await content.InitializeAsync();
             PluginDescription description = Description();
             Worker worker = new(description, md5);
-            HttpClient media = new(new Images(counter));
+            HttpClient media = CreateMediaClient(counter);
             PluginSourceImageBoard source = new(description, "2ch", _ => Task.FromResult<IPluginWorkerClient>(worker), media);
-            DownloadQueue queue = new(2, 1048576);
-            Registry registry = new(new[] { source }, queue, Path.Combine(profile, "media"), TimeSpan.FromHours(1), 3600,
-                new SessionStore(profile, lease), true, contentRuntime: content, workStore: new WorkStateStore(profile, lease));
-            await registry.StartAsync(lease);
-            return new Env { Lease = lease, Content = content, Registry = registry, Queue = queue, Source = source, Media = media, Worker = worker };
+            DownloadQueue? queue = null;
+            try
+            {
+                queue = new(2, 1048576);
+                Registry registry = new(new[] { source }, queue, Path.Combine(profile, "media"), TimeSpan.FromHours(1), 3600,
+                    new SessionStore(profile, lease), true, contentRuntime: content, workStore: new WorkStateStore(profile, lease));
+                await registry.StartAsync(lease);
+                Env environment = new() { Lease = lease, Content = content, Registry = registry, Queue = queue, Source = source, Media = media, Worker = worker };
+                queue = null;
+                return environment;
+            }
+            finally { if (queue != null) await queue.DisposeAsync(); }
+        }
+
+        private static HttpClient CreateMediaClient(MediaCounter counter)
+        {
+            Images? handler = new(counter);
+            try
+            {
+                HttpClient client = new(handler);
+                handler = null;
+                return client;
+            }
+            finally { handler?.Dispose(); }
         }
 
         public async ValueTask DisposeAsync()
         {
-            await Registry.DisposeAsync();
+            try { await Registry.DisposeAsync(); }
+            finally { await Queue.DisposeAsync(); }
             await Content.DisposeAsync();
             Source.Dispose();
             Media.Dispose();
@@ -425,7 +445,7 @@ public sealed class ProviderMd5DropArchiveTests(ITestOutputHelper output)
         {
             counter.Hit();
             int index = request.RequestUri!.AbsolutePath.EndsWith("f0.png", StringComparison.Ordinal) ? 0 : 1;
-            byte[] bytes = index == 0 && counter.ChangeFirstFile ? [42, 42, 42, 42] : Files[index];
+            byte[] bytes = index == 0 && counter.ChangeFirstFile ? MeowChan.Tests.ChanImageFixture.PngPortrait : Files[index];
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes), RequestMessage = request });
         }
     }

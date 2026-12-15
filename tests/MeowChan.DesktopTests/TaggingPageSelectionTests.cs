@@ -3,10 +3,12 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -18,17 +20,23 @@ namespace MeowChan.DesktopTests;
 public sealed class TaggingPageSelectionTests
 {
     [Fact]
-    public void TheViewSwitchAndSelectionActionsStayOnTheSurface() => WithPage((page, _) =>
+    public void TheViewSwitchAndSelectionActionsStayOnTheSurface() => WithPage((page, window) =>
     {
         Control[] controls = [page.SelectionBar, page.SelectionText, page.SelectionTagButton, page.SelectionDoneButton,
             page.SelectionMoreButton, page.SelectionClearButton];
         foreach (WorkView view in WorkViewSetting.All)
         {
             page.ApplyWorkView(view);
-            Assert.True(page.ViewToggle.IsEffectivelyVisible);
+            window.UpdateLayout();
+            Assert.DoesNotContain(page.ListViewAction, page.Actions.Children);
+            Assert.DoesNotContain(page.GridViewAction, page.Actions.Children);
+            Assert.True(page.ListViewAction.IsEffectivelyVisible && page.GridViewAction.IsEffectivelyVisible);
+            Assert.True(KeyboardNavigation.GetIsTabStop(page.ListViewAction));
+            Assert.False(KeyboardNavigation.GetIsTabStop(page.GridViewAction));
             Assert.False(page.SelectionBar.IsEffectivelyVisible);
 
             page.ShownList.SelectedIndex = 0;
+            ContextGestures.Settle(window);
             Assert.All(controls, control => Assert.True(control.IsEffectivelyVisible, control.Name));
             Assert.Equal(Texts.T("media.selection.count", "1"), page.SelectionText.Text);
             page.SelectionClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -37,10 +45,51 @@ public sealed class TaggingPageSelectionTests
     });
 
     [Fact]
+    public void OnlyOneSelectedFileWithStoredProposalsOffersTheRowAndSelectionMenuEntry() => WithPage((page, window, host) =>
+    {
+        TransientPopupPolicy.Install();
+        page.ShownList.Selection.Select(0);
+        const string suggestionsId = "tagging.suggestions";
+        static bool OffersSuggestions(ContextMenuModel? model) => model?.Entries.Any(entry => entry.Id == suggestionsId) == true;
+        Window? SuggestionsDialog() => window.OwnedWindows.FirstOrDefault(child => child.Title == Texts.T("tagging.page.suggestions.title"));
+        Assert.False(OffersSuggestions(page.ListMenuModel()));
+        Assert.False(OffersSuggestions(page.SelectionMenuModel()));
+
+        TagQueueItem item = page.Rows[0].Item;
+        TagSuggestionStore store = new(host.ProfileLeaseForTests);
+        store.CommitRuns([new(item.Sha256, item.Length, new("test-adapter", "test-tagger", "1.2", "test-model", "r1"),
+            TagSuggestionStore.TaggedOutcome, [new("river", "General", 0.9)])]);
+        BooruComponentDispatcher.WaitUntil(() => OffersSuggestions(page.SelectionMenuModel()), "the selection menu offers stored suggestions");
+        Action previousRowAction = Assert.Single(page.ListMenuModel()!.Entries, entry => entry.Id == suggestionsId).Invoke!;
+        Action previousSelectionAction = Assert.Single(page.SelectionMenuModel()!.Entries, entry => entry.Id == suggestionsId).Invoke!;
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        ContextGestures.Click(page.SelectionMoreButton);
+        ContextMenu menu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+        MenuItem suggestions = Find<MenuItem>(menu, suggestionsId);
+        Assert.True(suggestions.IsEffectivelyEnabled);
+        ContextGestures.Click(suggestions);
+        BooruComponentDispatcher.WaitUntil(() => SuggestionsDialog() is { IsVisible: true }, "the stored model suggestion");
+        Window dialog = Assert.IsType<Window>(SuggestionsDialog());
+        dialog.Close();
+        Dispatcher.UIThread.RunJobs();
+
+        page.ShownList.Selection.Select(1);
+        Assert.Equal(2, page.SelectedCount);
+        Assert.False(OffersSuggestions(page.ListMenuModel()));
+        Assert.False(OffersSuggestions(page.SelectionMenuModel()));
+        previousRowAction();
+        previousSelectionAction();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(SuggestionsDialog());
+    });
+
+    [Fact]
     public void BothViewsShareTheSelectionTheMenuTheKeysAndTheDoubleClick() => WithPage((page, window) =>
     {
-        TagQueueKey? continuedAt = null;
-        page.StartTagging = walk => { continuedAt = walk.Start; return Task.CompletedTask; };
+        TagQueueKey? openedAt = null;
+        page.OpenGallery = (items, start) => { openedAt = items[start].Key; return Task.CompletedTask; };
         string[]? menuItems = null;
         foreach (TaggingViewMode view in new[] { TaggingViewMode.List, TaggingViewMode.Grid })
         {
@@ -71,13 +120,19 @@ public sealed class TaggingPageSelectionTests
             Assert.False(page.SelectionBar.IsEffectivelyVisible);
 
             list.SelectedIndex = 0;
-            continuedAt = null;
-            first.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
-                new PointerEventArgs(InputElement.PointerReleasedEvent, first,
-                    new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), first, default, 0,
-                    PointerPointProperties.None, KeyModifiers.None)));
-            BooruComponentDispatcher.WaitUntil(() => continuedAt.HasValue, "the selected entry is passed to the gallery after the cursor write");
-            Assert.Equal(page.Rows[0].Key, continuedAt);
+            openedAt = null;
+            using (Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true))
+            {
+                first.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
+                    new PointerEventArgs(InputElement.PointerReleasedEvent, first, pointer, first, default, 0,
+                        PointerPointProperties.None, KeyModifiers.None)));
+            }
+            BooruComponentDispatcher.WaitUntil(() => openedAt.HasValue, "the double-clicked entry opens in the gallery");
+            Assert.Equal(page.Rows[0].Key, openedAt);
+            openedAt = null;
+            first.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            BooruComponentDispatcher.WaitUntil(() => openedAt.HasValue, "Enter opens the same entry in the gallery");
+            Assert.Equal(page.Rows[0].Key, openedAt);
             page.ClearSelection();
         }
     });
@@ -94,6 +149,41 @@ public sealed class TaggingPageSelectionTests
         page.RestoreViewMode(grid ? TaggingViewMode.Grid : TaggingViewMode.List);
         ContextGestures.Settle(window);
 
+        // Without a selection the shared anchor carries the queue overflow under tagging.actions.more.
+        Button actionsMore = Find<Button>(window, "tagging.actions.more");
+        Assert.Same(page.SelectionMoreButton, actionsMore);
+        Assert.Equal("TaggingSelectionMore", actionsMore.Name);
+        int clicks = 0;
+        List<string?> states = [AutomationProperties.GetItemStatus(actionsMore)];
+        actionsMore.Click += (_, _) => clicks++;
+        actionsMore.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == AutomationProperties.ItemStatusProperty) states.Add(AutomationProperties.GetItemStatus(actionsMore));
+        };
+        BooruReviewTestPlatform.Resize(window, 420);
+        ContextGestures.Settle(window);
+        Assert.True(page.QueueOverflowCount > 0 && actionsMore.IsEffectivelyVisible);
+
+        ContextMenu queueMenu = OpenByClick(actionsMore);
+        Assert.True(Find<MenuItem>(queueMenu, "tagging.clear").IsEffectivelyEnabled);
+        ContextGestures.Click(actionsMore);
+        Assert.False(queueMenu.IsOpen);
+        Assert.Null(OpenMenu(actionsMore));
+
+        Assert.True(actionsMore.Focus(NavigationMethod.Tab));
+        ContextGestures.KeyStroke(actionsMore, Key.Space, PhysicalKey.Space, RawInputModifiers.None);
+        queueMenu = Assert.IsType<ContextMenu>(OpenMenu(actionsMore));
+        Assert.True(queueMenu.IsOpen);
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        ContextGestures.Settle(window);
+        Assert.False(queueMenu.IsOpen);
+        Assert.Null(OpenMenu(actionsMore));
+        Assert.Same(actionsMore, window.FocusManager?.GetFocusedElement());
+
+        BooruReviewTestPlatform.Resize(window, 1100);
+        ContextGestures.Settle(window);
+
         string entryId = (grid ? "TaggingGridEntry" : "TaggingListEntry") + (finished ? "3" : "1");
         ListBoxItem entry = Find<ListBoxItem>(window, entryId);
         ContextGestures.Click(entry);
@@ -101,54 +191,65 @@ public sealed class TaggingPageSelectionTests
         Assert.Equal(1, page.SelectedCount);
         if (finished)
         {
-            ContextGestures.KeyStroke(entry, Key.Enter, PhysicalKey.Enter);
+            ContextGestures.KeyStroke(entry, Key.Enter, PhysicalKey.Enter, RawInputModifiers.Control);
             Assert.Equal(Texts.T("tagging.page.continue.notOpen"), Find<TextBlock>(window, "TaggingStatus").Text);
         }
 
-        Button more = Find<Button>(window, "TaggingSelectionMore");
-        int clicks = 0;
-        List<string?> states = [AutomationProperties.GetItemStatus(more)];
-        more.Click += (_, _) => clicks++;
-        more.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == AutomationProperties.ItemStatusProperty) states.Add(AutomationProperties.GetItemStatus(more));
-        };
+        // With a selection the exact same button switches to tagging.selection.more.
+        Button more = Find<Button>(window, "tagging.selection.more");
+        Assert.Same(actionsMore, more);
+        Assert.Equal("TaggingSelectionMore", more.Name);
 
-        ContextMenu menu = OpenByClick();
+        ContextMenu menu = OpenByClick(more);
         string action = finished ? TaggingCommands.MarkOpen : TaggingCommands.MarkSkipped;
         Assert.True(Find<MenuItem>(menu, action).IsEffectivelyEnabled);
         ContextGestures.Click(more);
-        VerifyDismissed(menu);
+        VerifyDismissed(menu, Find<ListBoxItem>(window, entryId));
 
-        menu = OpenByClick();
+        menu = OpenByClick(more);
         Assert.True(menu.IsKeyboardFocusWithin);
         window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         ContextGestures.Settle(window);
-        VerifyDismissed(menu);
+        VerifyDismissed(menu, Find<ListBoxItem>(window, entryId));
 
-        ContextMenu OpenByClick()
+        Assert.True(more.Focus(NavigationMethod.Tab));
+        ContextGestures.KeyStroke(more, Key.Space, PhysicalKey.Space, RawInputModifiers.None);
+        menu = Assert.IsType<ContextMenu>(OpenMenu(more));
+        Assert.True(menu.IsOpen);
+        Assert.True(Find<MenuItem>(menu, action).IsEffectivelyEnabled);
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        ContextGestures.Settle(window);
+        VerifyDismissed(menu, more);
+
+        page.ClearSelection();
+        ContextGestures.Settle(window);
+        Assert.Equal("tagging.actions.more", AutomationProperties.GetAutomationId(more));
+
+        ContextMenu OpenByClick(Button anchor)
         {
-            ContextGestures.Click(more);
-            ContextMenu? current = OpenMenu();
+            ContextGestures.Click(anchor);
+            ContextMenu? current = OpenMenu(anchor);
             Assert.True(current?.IsOpen == true, $"More received {clicks} click(s). Item status: {string.Join(" → ", states)}.");
+            PopupContentAssertions.Rendered(current!, "Tagging selection menu");
             return current!;
         }
 
-        void VerifyDismissed(ContextMenu previous)
+        void VerifyDismissed(ContextMenu previous, Control expectedFocus)
         {
             Assert.False(previous.IsOpen);
-            Assert.Null(OpenMenu());
-            Assert.Same(Find<ListBoxItem>(window, entryId), window.FocusManager?.GetFocusedElement());
+            Assert.Null(OpenMenu(more));
+            Assert.Same(expectedFocus, window.FocusManager?.GetFocusedElement());
             Assert.Equal(1, page.SelectedCount);
         }
 
-        ContextMenu? OpenMenu() => window.OpenedPopups.Where(popup => ReferenceEquals(popup.PlacementTarget, more))
+        ContextMenu? OpenMenu(Button anchor) => window.OpenedPopups.Where(popup => ReferenceEquals(popup.PlacementTarget, anchor))
             .Select(popup => popup.Child).OfType<ContextMenu>().SingleOrDefault();
     });
 
     [Fact]
-    public void SwitchingViewsAndFilteringKeepsOnlyTheCurrentSelectedRows() => WithPage((page, _) =>
+    public void SwitchingViewsAndFilteringKeepsOnlyTheCurrentSelectedRows() => WithPage((page, window) =>
     {
         page.List.Selection.Select(0);
         page.List.Selection.Select(2);
@@ -160,6 +261,15 @@ public sealed class TaggingPageSelectionTests
         CheckSelection(first);
         page.Filter = TaggingQueueFilter.All;
         page.RestoreViewMode(TaggingViewMode.List);
+        CheckSelection(first);
+        window.UpdateLayout();
+        Assert.True(page.ListViewAction.Focus(NavigationMethod.Tab));
+        window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        Assert.Equal(TaggingViewMode.Grid, page.ViewMode);
+        Assert.True(page.GridViewAction.IsFocused);
+        Assert.True(KeyboardNavigation.GetIsTabStop(page.GridViewAction));
+        Assert.False(KeyboardNavigation.GetIsTabStop(page.ListViewAction));
         CheckSelection(first);
 
         void CheckSelection(params TagQueueKey[] expected)
@@ -191,15 +301,106 @@ public sealed class TaggingPageSelectionTests
             Button footer = window.FindControl<Button>("TaggingNavigationButton")!;
             await BooruTestSupport.WaitAsync(() => footer.IsEffectivelyEnabled, "Tagging navigation is enabled");
             Assert.True(window.ShowTaggingPage());
+            await BooruTestSupport.WaitAsync(() => window.TaggingPage is not null, "the Tagging page is mounted");
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
-            Assert.Equal(1, page.ViewToggle.SelectedIndex);
+            Assert.True(page.GridViewAction.IsChecked);
+            Assert.False(page.ListViewAction.IsChecked);
             Assert.Same(page.TileGrid, page.ShownList);
             Assert.Equal("Grid", Config.LoadConfig(profile.Path).TaggingPageView);
 
-            page.ViewToggle.First.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            page.ListViewAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Same(page.List, page.ShownList);
             await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "List", "the list preference is saved");
             Assert.Equal("List", Config.LoadConfig(profile.Path).TaggingPageView);
+        }
+    });
+
+    [Fact]
+    public void ColumnsTriggerUsesColumnsIconAndPreviewShortcutTogglesAndPersistsInListView() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        using TempDirectory profile = new();
+        new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, FirstRunSetupVersion = 1,
+            DownloadPath = Path.Combine(profile.Path, "media"), TaggingPageView = "List", TaggingPreviewColumn = true,
+            WorkspaceMode = "Advanced",
+            ShortcutBindings = new ShortcutBindingsSection().Set("tagging.preview-column", [ShortcutGesture.Parse("F8")])
+        }.SaveConfig(profile.Path);
+        ShortcutBindingsSection originalShortcuts = ShortcutService.CurrentSection;
+        try { BooruComponentDispatcher.Wait(ExerciseAsync()); }
+        finally { ShortcutService.Publish(originalShortcuts); }
+
+        async Task ExerciseAsync()
+        {
+            await using DesktopSessionHost host = new(profile.Path, []);
+            await host.StartAsync();
+            await host.EnqueueTagQueueAsync([TaggingLayoutRhythmTests.Item()]);
+            await using MainWindow window = new(host);
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Button footer = window.FindControl<Button>("TaggingNavigationButton")!;
+            await BooruTestSupport.WaitAsync(() => footer.IsEffectivelyEnabled, "Tagging navigation is enabled");
+            Assert.True(window.ShowTaggingPage());
+            await BooruTestSupport.WaitAsync(() => window.TaggingPage is not null, "the Tagging page is mounted");
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            await BooruTestSupport.WaitAsync(() => !page.IsBusy && page.Rows.Count == 1 && page.ColumnsButton.IsEffectivelyVisible,
+                "Tagging page is ready with a queue result");
+            ContextGestures.Settle(window);
+            Assert.True(ShortcutService.Current.Matches(new KeyEventArgs { Key = Key.F8 }, "tagging.preview-column", "tagging"));
+
+            IconLabel triggerFace = Assert.IsAssignableFrom<IconLabel>(page.ColumnsButton.Content);
+            Assert.Equal(ViewFlyout.Icon, MenuIcons.KeyOf(triggerFace.Icon));
+            IconGlyph chevron = Assert.IsType<IconGlyph>(triggerFace.Children[2]);
+            Assert.Equal(WorkspaceIcons.ChevronDown, chevron.Role);
+            Assert.True(page.ShowPreviewColumn);
+
+            ContextGestures.Click(page.ColumnsButton);
+            ContextGestures.Settle(window);
+            Assert.True(page.TaggingView.IsOpen);
+            ToggleSwitch preview = Assert.IsType<ToggleSwitch>(page.TaggingView.EditorOf("tagging.preview-column"));
+            Assert.True(preview.IsChecked);
+            Assert.Equal(Texts.T("command.tagging.preview-column"), AutomationProperties.GetName(preview));
+            ContextGestures.KeyStroke(preview, Key.Space, PhysicalKey.Space);
+            Assert.True(page.TaggingView.IsOpen);
+            ContextGestures.KeyStroke(preview, Key.Escape, PhysicalKey.Escape);
+            Assert.False(page.TaggingView.IsOpen);
+            Assert.Same(page.ColumnsButton, window.FocusManager!.GetFocusedElement());
+            Assert.False(page.ShowPreviewColumn);
+            await BooruTestSupport.WaitAsync(() => !host.Config.TaggingPreviewColumn, "hiding preview column is saved");
+            Assert.False(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
+
+            // The rebound shortcut toggles through the same state path in list view and persists.
+            PressPreviewShortcut();
+            Assert.True(page.ShowPreviewColumn);
+            Assert.True(page.TaggingView.Model.Find("tagging.preview-column")!.Checked);
+            await BooruTestSupport.WaitAsync(() => host.Config.TaggingPreviewColumn, "shortcut restoring preview column is saved");
+            Assert.True(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
+
+            // In grid view the list-only preview shortcut leaves the preference untouched.
+            page.GridViewAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "Grid", "grid preference is saved");
+            ContextGestures.Settle(window);
+            Assert.Equal(TaggingViewMode.Grid, page.ViewMode);
+            PressPreviewShortcut();
+            Assert.True(page.ShowPreviewColumn);
+            Assert.True(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
+
+            // Returning to list view restores the shortcut route.
+            page.ListViewAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "List", "list preference is saved");
+            ContextGestures.Settle(window);
+            PressPreviewShortcut();
+            Assert.False(page.ShowPreviewColumn);
+            await BooruTestSupport.WaitAsync(() => !host.Config.TaggingPreviewColumn, "shortcut hiding preview column is saved");
+            Assert.False(Config.LoadConfig(profile.Path).TaggingPreviewColumn);
+
+            void PressPreviewShortcut()
+            {
+                page.FocusContent();
+                Assert.True(page.ShownList.IsKeyboardFocusWithin);
+                Control target = Assert.IsAssignableFrom<Control>(window.FocusManager!.GetFocusedElement());
+                ContextGestures.KeyStroke(target, Key.F8, PhysicalKey.F8, RawInputModifiers.None);
+            }
         }
     });
 
@@ -228,6 +429,45 @@ public sealed class TaggingPageSelectionTests
         Assert.Equal(AutomationProperties.GetName(tile), AutomationProperties.GetName(item));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FocusWalkReturnKeepsTheFilteredViewportAndOnlySurvivingSelections(bool decideFocusedRow) =>
+        WithPage((page, window, host) =>
+        {
+            page.StartTagging = _ => Task.CompletedTask;
+            page.Filter = TaggingQueueFilter.Open;
+            ListBox list = page.ShownList;
+            TaggingQueueRow origin = page.Rows[35];
+            TaggingQueueRow other = page.Rows[36];
+            list.SelectedItems!.Add(origin);
+            list.SelectedItems!.Add(other);
+            list.ScrollIntoView(origin);
+            window.UpdateLayout();
+            ScrollViewer scroll = Assert.IsType<ScrollViewer>(list.Scroll);
+            scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + 56);
+            window.UpdateLayout();
+            ListBoxItem focused = Assert.IsType<ListBoxItem>(list.ContainerFromItem(origin));
+            Assert.True(focused.Focus(NavigationMethod.Tab));
+            Vector offset = scroll.Offset;
+            Assert.True(offset.Y > 0);
+            Action restore = page.CaptureFocusWalkReturn(() => true);
+            Assert.True(page.StartButton.Focus());
+
+            TagQueueKey decided = decideFocusedRow ? origin.Key : other.Key;
+            BooruComponentDispatcher.Wait(host.SetTagQueueStatesAsync([KeyValuePair.Create(decided, TagQueueState.Done)]));
+            restore();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            TagQueueKey kept = decideFocusedRow ? other.Key : origin.Key;
+            TaggingQueueRow survivor = Assert.IsType<TaggingQueueRow>(Assert.Single(list.SelectedItems!.Cast<object>()));
+            Assert.Equal(kept, survivor.Key);
+            Assert.Equal(TaggingQueueFilter.Open, page.Filter);
+            Assert.Equal(offset.Y, scroll.Offset.Y, precision: 1);
+            Assert.Same(Assert.IsType<ListBoxItem>(list.ContainerFromItem(survivor)), window.FocusManager!.GetFocusedElement());
+        }, itemCount: 70, width: 760);
+
     [Fact]
     public void TheNewTextsExistInEveryLanguage() => BooruComponentDispatcher.Run(() =>
     {
@@ -247,7 +487,43 @@ public sealed class TaggingPageSelectionTests
     private static T Find<T>(Control root, string automationId) where T : Control =>
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == automationId);
 
-    private static void WithPage(Action<TaggingPage, Window> check) => BooruComponentDispatcher.Run(() =>
+    private static void WithPage(Action<TaggingPage, Window> check) => WithPage((page, window, _) => check(page, window));
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void GridArrowsFollowQueueOrderAcrossRows(int columns) => WithPage((page, window, _) =>
+    {
+        page.RestoreViewMode(TaggingViewMode.Grid);
+        ListBox grid = page.ShownList;
+        window.UpdateLayout();
+        MediaTilePanel panel = Assert.IsType<MediaTilePanel>(grid.ItemsPanelRoot);
+        grid.Width = (columns + .5) * panel.ColumnWidth;
+        window.UpdateLayout();
+        Assert.Equal(columns, panel.Columns);
+        grid.SelectedIndex = 0;
+        Assert.True(grid.ContainerFromIndex(0)!.Focus());
+
+        Press(PhysicalKey.ArrowLeft, 0);
+        for (int i = 1; i < grid.ItemCount; i++) Press(PhysicalKey.ArrowRight, i);
+        Press(PhysicalKey.ArrowRight, grid.ItemCount - 1);
+        for (int i = grid.ItemCount - 2; i >= 0; i--) Press(PhysicalKey.ArrowLeft, i);
+        Press(PhysicalKey.ArrowDown, columns);
+        Press(PhysicalKey.ArrowUp, 0);
+
+        void Press(PhysicalKey key, int index)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Same(page.Rows[index], Assert.Single(grid.Selection.SelectedItems));
+            Assert.Same(grid.ContainerFromIndex(index), window.FocusManager!.GetFocusedElement());
+        }
+    }, itemCount: 5);
+
+    internal static void WithPage(Action<TaggingPage, Window, DesktopSessionHost> check, int itemCount = 3, int width = 1100) =>
+        BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -255,11 +531,11 @@ public sealed class TaggingPageSelectionTests
             DownloadPath = Path.Combine(profile.Path, "media") }.SaveConfig(profile.Path);
         DesktopSessionHost host = new(profile.Path, []);
         TaggingPage? page = null;
-        Window window = new() { Width = 1100, Height = 640 };
+        Window window = new() { Width = width, Height = 640 };
         try
         {
             BooruComponentDispatcher.Wait(host.StartAsync());
-            TagQueueItem[] items = Enumerable.Range(1, 3).Select(index => TaggingLayoutRhythmTests.Item() with
+            TagQueueItem[] items = Enumerable.Range(1, itemCount).Select(index => TaggingLayoutRhythmTests.Item() with
             {
                 AssetId = "asset-" + index, MediaId = "media-" + index
             }).ToArray();
@@ -273,8 +549,8 @@ public sealed class TaggingPageSelectionTests
             page.Filter = TaggingQueueFilter.All;
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            Assert.Equal(3, page.Rows.Count);
-            check(page, window);
+            Assert.Equal(itemCount, page.Rows.Count);
+            check(page, window, host);
         }
         finally
         {

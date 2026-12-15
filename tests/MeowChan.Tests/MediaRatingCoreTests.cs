@@ -53,6 +53,25 @@ public sealed class MediaRatingCoreTests
         Assert.Equal(keys[4], Assert.Single(store.List()).Key);
         Assert.Equal(0, store.RemoveThreads([Key.Thread]));
     }
+    [Fact]
+    public void SidecarWriteChecksBothReviewedFieldsAndKeepsUnchangedValues()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        MediaRatingStore store = new(temp.Path, lease);
+        store.Set(Key, 2);
+        store.SetLabel(Key, "blue");
+        Assert.False(store.TryApplySidecar(Key, (2, "red"), (5, null), default));
+        Assert.Equal(2, Assert.Single(store.List()).Value);
+        Assert.Equal("blue", Assert.Single(store.ListLabels()).Color);
+        Assert.True(store.TryApplySidecar(Key, (2, "blue"), (5, "blue"), default));
+        Assert.Equal(5, Assert.Single(store.List()).Value);
+        Assert.Equal("blue", Assert.Single(store.ListLabels()).Color);
+        Assert.True(store.TryApplySidecar(Key, (5, "blue"), (null, null), default));
+        Assert.Empty(store.List());
+        Assert.Empty(store.ListLabels());
+    }
+
     [Theory]
     [InlineData(0)] [InlineData(-1)] [InlineData(6)]
     public void InvalidValuesCannotMutateStore(int value)

@@ -5,23 +5,36 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Admission;
+using MeowChan.Booru;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
+using MeowChan.Favorites;
 using MeowChan.Persistence;
 using Serilog;
 using MeowChan.Archive;
 using MeowChan.Boards.Base;
 using MeowChan.Rules;
+using MeowChan.Desktop.Feedback;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Updates;
 using MeowChan.PluginHost.Sources;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
 internal enum DesktopSessionState { Starting, Ready, RecoveryFailed, Stopping, Stopped }
 
 /// <summary>A passive desktop projection. WatchId identifies this watch lifetime, not just its URL.</summary>
-public sealed record DesktopThreadEntry(long WatchId, ThreadSnapshot Snapshot, string HostName, string BoardName);
-public sealed record DesktopBoardEntry(long WatchId, BoardSnapshot Snapshot, string HostName, string BoardName);
+public sealed record DesktopThreadEntry(long WatchId, ThreadSnapshot Snapshot, string HostName, string BoardName)
+{
+    internal long WorkGeneration { get; init; }
+}
+public sealed record DesktopBoardEntry(long WatchId, BoardSnapshot Snapshot, string HostName, string BoardName)
+{
+    internal long WorkGeneration { get; init; }
+}
+
+internal enum EarlyDownloadPause { None, Requested, Confirmed, SessionOnly }
 
 internal sealed record DesktopAdmissionResult(AdmissionStatus Status, long? WatchId = null);
 internal sealed record DesktopSessionView(IReadOnlyList<DesktopThreadEntry> Threads,
@@ -41,12 +54,15 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     private readonly object _projection = new object();
     private readonly SemaphoreSlim _commands = new SemaphoreSlim(1, 1);
     private readonly ProfileLease _profileLease;
+    private readonly Action? _databaseTrimCallback;
     private readonly Registry _registry;
     private readonly ThreadContentRuntime _content;
     private readonly ILogger _logger;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "Engine shutdown awaits disposal of the download queue, and DisposeAsync joins that shutdown. Constructor failure disposes the local queue.")]
     private readonly DownloadQueue _downloadQueue;
     private readonly CancellationTokenSource _startupCancellation = new CancellationTokenSource();
     internal PluginSession? Plugins { get; }
+    internal DesktopStartup? Startup { get; }
     internal UpdateSession Updates { get; }
     private readonly Dictionary<IThread, WatchIdentity> _threads = new Dictionary<IThread, WatchIdentity>(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IBoard, WatchIdentity> _boards = new Dictionary<IBoard, WatchIdentity>(ReferenceEqualityComparer.Instance);
@@ -61,47 +77,200 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     private volatile bool _disposed;
 
     public Config Config { get; }
+    // The journal coordinator of this profile's work store (P-072 dirty budget).
+    private WorkStateAccess? _workStateAccess;
+    internal int WorkStateDirtyBudget => _workStateAccess?.DirtyResourceBudget ?? 0;
+    internal ProfileSqliteTuning SqliteTuning => _profileLease.SqliteTuning;
+
+    private void ApplySqliteTuning(Config config, bool trimWhenChanged = false)
+    {
+        long before = _profileLease.SqliteTuning.Version;
+        _profileLease.SqliteTuning.Configure(
+            config.SqliteArchiveCacheMiB,
+            config.SqliteWorkCacheMiB,
+            config.SqliteMmapMiB,
+            config.SqliteWalCheckpointMiB);
+        if (trimWhenChanged && _profileLease.SqliteTuning.Version != before)
+            _profileLease.TryTrimDatabaseMemory();
+    }
+
+    // P53-PERF-V3 operating limits; applied at startup and after each saved settings change.
+    private void ApplyOperatingLimits(Config config)
+    {
+        ApplySqliteTuning(config, trimWhenChanged: true);
+        if (_workStateAccess is { } access) access.DirtyResourceBudget = config.DirtyResourceBudget;
+        // One profile per process: every session policy without its own value follows this profile's setting (P-075).
+        MeowChan.Http.RequestPolicyState.DefaultRecoveryQuietPeriod = TimeSpan.FromSeconds(config.HostRecoverySeconds);
+        MeowChan.Http.HttpDeadlineSettings.Current = config.GetHttpDeadlines();
+        if (_backgroundWork.SetEnabled(config.BackgroundProfileEnabled)) ApplyBackgroundWork();
+        ApplyPhotoHashSettings(config);
+    }
+
+    // P-096: the opt-in background profile, driven by the window's tray state.
+    private readonly BackgroundWorkPolicy _backgroundWork = new();
+    internal BackgroundWorkPolicy BackgroundWork => _backgroundWork;
+
+    /// <summary>The main window went to the tray or was minimized; deferrable background work follows the profile.</summary>
+    internal void SetWindowHiddenInTray(bool hidden)
+    {
+        // Tom 05.12.: work keeps running in the tray. Only the opt-in background profile (P-096) defers the
+        // receipt renewal lane; otherwise it continues at its configured rate.
+        _backgroundWork.SetWindowHidden(hidden);
+        _downloadQueue.DeferCompletedMediaVerification = _backgroundWork.DeferBackgroundWork;
+        // Apply even when the opt-in profile is off: the folder-source rescan uses the hidden state independently and
+        // must run its pending catch-up on release.
+        ApplyBackgroundWork();
+    }
+
+    private void ApplyBackgroundWork()
+    {
+        bool catchUpRescan;
+        // Same lock as the hasher's creation, which reads the current state when it is built.
+        lock (_folderSourceSync)
+        {
+            _downloadQueue.DeferCompletedMediaVerification = _backgroundWork.DeferBackgroundWork;
+            if (_folderSourceHasher is { } hasher) hasher.BackgroundDeferred = _backgroundWork.DeferBackgroundWork;
+            // A timer rescan that fell into a hidden window runs once on release instead of being lost.
+            catchUpRescan = !_backgroundWork.DeferBackgroundWork && _folderSourceRescanPending;
+            if (catchUpRescan) _folderSourceRescanPending = false;
+        }
+        OnPhotoBackgroundPolicyChanged();
+        if (catchUpRescan) _ = Task.Run(RescanAllFolderSourcesOnTimerAsync);
+    }
     internal long ReceivedMediaBytes => _registry.ReceivedMediaBytes;
+    internal int ActiveDownloadCount => _downloadQueue.PublishedActiveDownloads;
+    internal (int Active, long Finished) GetDownloadMemoryTrimProgress() => _downloadQueue.GetMemoryTrimProgress();
     internal ExportHistoryStore ExportHistory { get; }
     internal CollectionExportHistoryStore CollectionExportHistory { get; }
     internal IReadOnlyList<ThreadWorkSnapshot> GetThreadWorkSnapshots() => _registry.GetWorkSnapshots();
+    internal VideoDecodingSession VideoDecoding { get; }
     public string ProfileDirectory => _profileLease.ProfileDirectory;
+
+    internal void EnableProfileActivation(Func<CancellationToken, Task<bool>> activate) => _profileLease.RunExclusive(() =>
+    {
+#pragma warning disable CA2000 // The lease's Closing event owns the listener and closes it before the OS lock is released.
+        if (ProfileActivation.TryListen(ProfileDirectory, activate) is { } listener)
+            _profileLease.Closing += listener.Dispose;
+#pragma warning restore CA2000
+        return true;
+    });
+
     public DesktopSessionState State => _state;
     public string? StartupError => Volatile.Read(ref _startupError);
     public event Action? StateChanged;
 
-    public DesktopSessionHost() : this(global::MeowChan.Config.GetConfigDirectory()) { }
+    private int _pluginsReady;
+    internal bool PluginsReady => Volatile.Read(ref _pluginsReady) == 1
+        && State is DesktopSessionState.Starting or DesktopSessionState.Ready;
+    internal event Action? PluginsReadyChanged;
+
+    partial void StartEarlyLocalReads();
+    partial void OnPluginsRegistered();
+
+    private void PublishPluginsReady()
+    {
+        lock (_lifecycle)
+        {
+            if (_state != DesktopSessionState.Starting) return;
+            if (Interlocked.Exchange(ref _pluginsReady, 1) != 0) return;
+        }
+        Startup?.Mark("plugins-ready");
+        foreach (Delegate observer in PluginsReadyChanged?.GetInvocationList() ?? Array.Empty<Delegate>())
+            try { ((Action)observer)(); } catch (Exception error) { _logger.Debug(error, "Plugins ready observer failed."); }
+    }
+
+    public DesktopSessionHost() : this(global::MeowChan.Config.GetConfigDirectory(), admitProfileUpgrade: true,
+        temporaryProfile: ProfileStartup.FolderSession != null, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins)
+    { ReadKnownTrashProfiles = ReadLocalProfileRegistry; }
+
+    internal string? PreUpgradeSnapshot { get; }
+    internal bool OfferProfileReturnAtStartup { get; }
+    internal bool LegacyProfileSourceChanged { get; }
+    internal bool ProfileBackupDeferred { get; }
+    internal int UpgradeMediaLinksSkipped { get; }
+    private readonly bool _admitProfileUpgrade;
+
+    internal readonly record struct StartupProfile(ProfileLease Lease, string? Snapshot, bool OfferReturn,
+        bool LegacySourceChanged, bool BackupDeferred, int MediaLinksSkipped);
 
     // Injectable providers and storage keep lifecycle and admission tests independent of the network.
     internal DesktopSessionHost(string profileDirectory, IEnumerable<IImageBoard>? providers = null,
         Func<string, ProfileLease, ISessionStore>? sessionStoreFactory = null, ILogger? logger = null,
         Func<string, Config, UpdateSession>? updateSessionFactory = null, Func<System.Net.Http.HttpClient>? pluginTransportFactory = null,
-        Func<string, ProfileLease, IWorkStateStore>? workStoreFactory = null, Stats.IoStatsHub? ioStats = null)
+        Func<string, ProfileLease, IWorkStateStore>? workStoreFactory = null, Stats.IoStatsHub? ioStats = null,
+        string? readOnlyStartupSource = null, bool admitProfileUpgrade = false, bool temporaryProfile = false,
+        Action<string, long>? upgradeProgress = null, CancellationToken upgradeCancellation = default,
+        bool acceptBundledPlugins = false, TimeProvider? downloadClock = null, MediaStore? mediaStore = null,
+        DesktopStartup? startup = null, Action? afterDownloadsWarmstartReadForTests = null)
     {
+        using var preparation = startup?.Measure("host-prepare");
+        Startup = startup;
+        AfterDownloadsWarmstartReadForTests = afterDownloadsWarmstartReadForTests;
+        _admitProfileUpgrade = admitProfileUpgrade;
         _logger = logger ?? Log.Logger;
         _ioStats = ioStats ?? Stats.IoStatsHub.Shared;
-        _profileLease = ProfileLease.Acquire(profileDirectory);
         DownloadQueue? queue = null;
         try
         {
+            if (_admitProfileUpgrade)
+            {
+                using var opening = startup?.Measure("profile-open");
+                StartupProfile opened = OpenProfileForStartup(profileDirectory, _logger, temporaryProfile,
+                    upgradeProgress, upgradeCancellation);
+                _profileLease = opened.Lease;
+                LegacyProfileSourceChanged = opened.LegacySourceChanged;
+                PreUpgradeSnapshot = opened.Snapshot;
+                OfferProfileReturnAtStartup = opened.OfferReturn;
+                ProfileBackupDeferred = opened.BackupDeferred;
+                UpgradeMediaLinksSkipped = opened.MediaLinksSkipped;
+            }
+            else _profileLease = ProfileLease.Acquire(profileDirectory);
+            _databaseTrimCallback = _profileLease.TryTrimDatabaseMemory;
+            HiddenMemoryTrim.RegisterDatabaseTrim(_databaseTrimCallback);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "lease");
-            _profileStartupAdmission = _profileLease.Admission.EnterStartupWriter();
+            _profileStartupAdmission = _profileLease.Admission.EnterStartupWriter(upgradeCancellation);
+            startup?.ReportPhase("profile.startup.loadingSettings");
             Config = global::MeowChan.Config.LoadConfig(_profileLease.ProfileDirectory, _profileLease);
             // Fail closed: nothing may write into a profile whose settings were not read as they are. The startup
             // window explains the files and the way out (SettingsRecoveryRequiredException.LocalizedMessage).
             if (!Config.AllowsOrdinaryWrites) throw SettingsRecoveryRequiredException.For(Config, _profileLease.ProfileDirectory);
+            Config.PersistNumericRepair(_profileLease, _profileStartupAdmission!);
+            StartDownloadsWarmstartRead(_profileStartupAdmission!, _startupCancellation.Token);
+            FavoriteExportPendingJournal.RecoverAtStartup(_profileLease.ProfileDirectory);
+            ApplySqliteTuning(Config);
+            VideoDecoding = new VideoDecodingSession(_profileLease.ProfileDirectory, Config.VideoHardwareDecoding);
             ApplyArchivePersistenceLimits();
             _boardAdmission = OpenBoardAdmissionStore();
             _confirmedConfig = Config.Clone();
+            if (Config.BooruPreviewPrivacy) LocalMediaContent.SetPreviewPrivacy(true);
             Commands.ShortcutService.Publish(Config.ShortcutBindings);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "config-done");
+            startup?.ReportPhase("profile.startup.preparingSession");
             ExportHistory = new ExportHistoryStore(_profileLease.ProfileDirectory, _profileLease);
             CollectionExportHistory = new CollectionExportHistoryStore(_profileLease.ProfileDirectory, _profileLease);
             _content = new ThreadContentRuntime(_profileLease.ProfileDirectory, _profileLease);
-            queue = new DownloadQueue(Config.MaxParallelDownloads, Config.BandwidthLimiter, logger: _logger);
-            queue.UpdateParallelDownloadsSafetyLimit(Config.ParallelDownloadsSafetyLimit);
+            queue = new DownloadQueue(Config.MaxParallelDownloads, Config.BandwidthLimiter, mediaStore, timeProvider: downloadClock, logger: _logger);
+            queue.AdaptiveRecheck = Config.GetAdaptiveRecheckSettings();
+            queue.CheckInactiveMediaOnlyOnChange = Config.CheckInactiveMediaOnlyOnChange;
+            queue.DownloadArchivedThumbnailsOnMissingOriginals = Config.SaveArchiveThumbnailsWhenOriginalMissing;
+            queue.UpdateHostBackoffSettings(Config.HostBackoffStartSeconds, Config.HostBackoffCapSeconds, Config.HostBackoffQuietMinutes);
+            queue.CompletedMediaVerificationHours = Config.CompletedMediaVerificationHours;
+            queue.CompletedMediaVerificationsPerMinute = Config.CompletedMediaVerificationsPerMinute;
+            queue.CompletedMediaVerificationBacklog = Config.CompletedMediaVerificationBacklog;
+            queue.CompletedMediaVerificationReadMiBPerMinute = Config.CompletedMediaVerificationReadMiBPerMinute;
+            // Start-time setting. A supplied test clock keeps the immediate recheck, like the restore stagger below.
+            queue.CompletedMediaVerificationStartDelay = downloadClock == null
+                ? TimeSpan.FromSeconds(Config.CompletedMediaVerificationStartDelaySeconds) : TimeSpan.Zero;
+            // Restore hands migrated completions without a confirmed target to the throttled background lane, which
+            // starts once the session is ready.
+            queue.DeferLegacyTargetChecks = true;
+            queue.SessionVerifiedOriginalHours = Config.SessionVerifiedMediaHours;
+            queue.UpdateConcurrencyLimits(Config.MaxParallelDownloads, Config.ParallelDownloadsSafetyLimit, Config.ParallelDownloadsPerSource);
+            queue.SetDownloadRetryPolicy(Config.GetDownloadRetryPolicy());
             _downloadQueue = queue;
             queue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
+            Config.TargetGateLimitOptions targetGate = Config.GetTargetGateLimitOptions().Clamped();
+            queue.UpdateTargetGateLimits(TimeSpan.FromSeconds(targetGate.RecheckSeconds), targetGate.MaximumTargets);
             ApplyPrivateTagLimits();
             ApplyStoreLimits();
             queue.PrivateTagLimits = _privateTagLimits;
@@ -109,11 +278,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (providers == null)
             {
                 Plugins = new PluginSession(_profileLease.ProfileDirectory, _profileLease, Config, queue, _logger,
-                    pluginTransportFactory, GetOrCreateSourceMediaIntegrityPolicy, _commands);
-                // The read-only plugin probe needs nothing the window or the catalog builds: it overlaps their
-                // construction and is awaited in StartCoreAsync where plugin startup ran before. Activation,
-                // provenance and adapters keep their place there. Shutdown's startup cancellation also ends it.
-                Plugins.BeginProbe(_startupCancellation.Token);
+                    pluginTransportFactory, GetOrCreateSourceMediaIntegrityPolicy, _commands, acceptBundledPlugins: acceptBundledPlugins);
+                Plugins.ConfigureBooruAccounts(_profileLease);
+                // Standalone hosts can overlap the read-only probe with construction. A desktop launch
+                // with a progress dialog starts it behind the shell handoff, alongside catalog preparation.
+                if (startup is null) Plugins.BeginProbe(_startupCancellation.Token);
             }
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "plugin-session-done");
             IImageBoard[] sources = providers?.ToArray() ?? Array.Empty<IImageBoard>();
@@ -121,9 +290,21 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 ?? new SessionStore(_profileLease.ProfileDirectory, _profileLease);
             IWorkStateStore workStore = workStoreFactory?.Invoke(_profileLease.ProfileDirectory, _profileLease)
                 ?? new WorkStateStore(_profileLease.ProfileDirectory, _profileLease, _profileStartupAdmission);
+            _booruWatcherVisits = workStore as WorkStateStore;
+            _workStateAccess = WorkStateAccess.For(workStore);
+            ApplyOperatingLimits(Config);
+            if (readOnlyStartupSource != null)
+                ValidateReadOnlyStartupSource(readOnlyStartupSource, store, workStore);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "stores-done");
-            _registry = new Registry(sources, queue, Path.GetFullPath(Config.DownloadPath),
-                TimeSpan.FromSeconds(Config.RecheckTimer), Config.RecheckTimer, store, Config.SaveUrlsOnExit, _logger, _content, workStore);
+            _registry = new Registry(sources, queue, Config.CanonicalDownloadPath,
+                TimeSpan.FromSeconds(Config.RecheckTimer), Config.RecheckTimer, store, Config.SaveUrlsOnExit, _logger, _content, workStore)
+            {
+                ConfirmedDownloadRoot = Config.ConfirmedDownloadRoot,
+                JournalStartupCacheMiB = Config.JournalStartupCacheMiB,
+                // Restored watches start staggered on the real clock; a supplied test clock keeps the immediate start.
+                RestoreStartWindow = downloadClock == null ? TimeSpan.FromSeconds(Config.RestoreStartWindowSeconds) : TimeSpan.Zero
+            };
+            _registry.SetCompletionScanSpacing(Config.CompletionScanVisibleMilliseconds, Config.CompletionScanTrayMilliseconds);
             _registry.PrepareProfileProducers(_profileLease);
             ApplyBooruCatalogLimit();
             _booruProducers = new MeowChan.Booru.BooruProducerLifecycle(_profileLease.Admission);
@@ -132,33 +313,92 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             _registry.ConfigureBoardAdmission(_boardAdmission);
             _registry.StateChanged += OnRegistryChanged;
             queue.MediaTagsCarriedOver += OnMediaTagsCarriedOver;
-            Updates = updateSessionFactory?.Invoke(_profileLease.ProfileDirectory, Config)
-                ?? new UpdateSession(_profileLease.ProfileDirectory, Config);
+            UpdateSession? suppliedUpdates = updateSessionFactory?.Invoke(_profileLease.ProfileDirectory, Config);
+            if (suppliedUpdates == null)
+                Updates = new UpdateSession(_profileLease.ProfileDirectory, Config);
+            else
+                Updates = suppliedUpdates;
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "updates-done");
+            upgradeCancellation.ThrowIfCancellationRequested();
             StartIoStats();
+            _booruHiddenRelease = PixelBufferRelease.Shared.RegisterHiddenRelease(ReleaseHiddenBooruCaches);
+            StartPerformanceMinutes();
+            StartPerformanceMonitor();
         }
         catch
         {
-            // The registry has not started any watches before StartAsync. Even a
-            // cleanup failure must release startup admission and the profile lease.
-            try { queue?.StopAll(); }
+            try
+            {
+                TryCleanup("download wave memory coordinator", () => _downloadWaveMemory?.Dispose());
+                TryCleanup("booru hidden release", () => _booruHiddenRelease?.Dispose());
+                TryCleanup("performance monitor", StopPerformanceMonitor);
+                TryCleanup("I/O statistics", StopIoStats);
+                TryCleanup("download queue", () => queue?.DisposeAsync().AsTask().GetAwaiter().GetResult());
+                TryCleanup("folder sources", () => StopFolderSourcesAsync().GetAwaiter().GetResult());
+                TryCleanup("photo work gate", _photoWork.Dispose);
+                // The probe may already be running describe workers and writing its cache.
+                TryCleanup("startup cancellation", _startupCancellation.Cancel);
+                TryCleanup("downloads warmstart read", () => _downloadsWarmstartRead.GetAwaiter().GetResult());
+                TryCleanup("performance minutes", () => _performanceMinutesTask.GetAwaiter().GetResult());
+                TryCleanup("plugin session", () => Plugins?.DisposeAsync().AsTask().GetAwaiter().GetResult());
+                TryCleanup("update session", () => Updates?.DisposeAsync().AsTask().GetAwaiter().GetResult());
+                TryCleanup("registry", () => _registry?.DisposeAsync().AsTask().GetAwaiter().GetResult());
+                TryCleanup("content runtime", () => _content?.DisposeAsync().AsTask().GetAwaiter().GetResult());
+                if (_profileLease != null)
+                {
+                    TryCleanup("profile startup admission", () => FinishProfileStartup(succeeded: false));
+                    TryCleanup("profile shutdown", () =>
+                    {
+                        _profileLease.Admission.BeginShutdown();
+                        _profileLease.Admission.CompleteShutdown();
+                    });
+                }
+            }
             finally
             {
-                try
-                {
-                    // An early plugin probe may already import or run describe workers. It ends (workers reaped,
-                    // cache writes stopped) before the profile lease is released; its own failure never replaces
-                    // the constructor's exception. No continuation here needs the calling (UI) thread.
-                    try { _startupCancellation.Cancel(); Plugins?.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
-                    catch (Exception error) { _logger.Error(error, "Failed to dispose the plugin session after a failed session construction."); }
-                    FinishProfileStartup(succeeded: false);
-                    _profileLease.Admission.BeginShutdown();
-                    _profileLease.Admission.CompleteShutdown();
-                }
-                finally { _profileLease.Dispose(); }
+                if (_databaseTrimCallback != null) HiddenMemoryTrim.UnregisterDatabaseTrim(_databaseTrimCallback);
+                _startupCancellation.Dispose();
+                _commands.Dispose();
+                _profileLease?.Dispose();
             }
             throw;
         }
+
+        void TryCleanup(string resource, Action cleanup)
+        {
+            try { cleanup(); }
+            catch (Exception error) { _logger.Error(error, "Failed to release {Resource} after a failed session construction.", resource); }
+        }
+    }
+
+    internal static StartupProfile OpenProfileForStartup(string profile, ILogger logger, bool temporary,
+        Action<string, long>? progress, CancellationToken token)
+    {
+        string legacyDownloads = Path.Combine(Path.GetDirectoryName(global::MeowChan.Config.GetDefaultDownloadPath())!, "oChan");
+        bool backupDeferred = false;
+        int mediaLinksSkipped = 0;
+        ProfileLease? lease = null;
+        try
+        {
+            lease = ProfileUpgrade.Open(profile, legacyDownloads, out bool legacySourceChanged, temporary, progress: progress,
+                backupFailed: error =>
+                {
+                    backupDeferred = true;
+                    logger.Warning(error, "The scheduled profile backup failed and will be retried on the next startup.");
+                }, mediaLinksSkipped: paths =>
+                {
+                    mediaLinksSkipped = paths.Length;
+                    logger.Warning("Profile upgrade left {Count} linked media entries unchanged. Paths: {LinkedPaths}",
+                        mediaLinksSkipped, paths);
+                }, token: token);
+            token.ThrowIfCancellationRequested();
+            string? snapshot = ProfileUpgrade.SnapshotFor(lease.ProfileDirectory);
+            bool offerReturn = snapshot is not null && ProfileManifest.Read(lease.ProfileDirectory)?.State == ProfileManifest.Preparing;
+            StartupProfile opened = new(lease, snapshot, offerReturn, legacySourceChanged, backupDeferred, mediaLinksSkipped);
+            lease = null;
+            return opened;
+        }
+        finally { lease?.Dispose(); }
     }
 
     /// <summary>Runs restoration once. A recovery failure is retained in State/StartupError and keeps commands disabled.</summary>
@@ -204,44 +444,73 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
 
     private async Task StartCoreAsync(TaskCompletionSource completion)
     {
+        using var restore = Startup?.Measure("session-restore");
         try
         {
             Config.EnsureOrdinaryWritesAllowed();
+            if (Startup is { } startup) Plugins?.BeginProbe(_startupCancellation.Token, startup);
+            StartEarlyLocalReads();
+            BooruContentProfileStore booruContent = new(_profileLease);
+            if (!booruContent.TryRedactSavedTabsAdmitted(_profileStartupAdmission
+                ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token))
+                _logger.Warning("Saved Booru tabs are unavailable until their content restrictions can be applied.");
+            using (Startup?.Measure("session-preview-cache"))
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.preview", epoch: _epoch))
                 await LoadStartupPreviewAsync(_startupCancellation.Token).ConfigureAwait(false);
             // Local catalog preparation needs no plugin: it runs first so the archive is readable while
             // the (much slower) plugin and registry phases continue. Order within it is unchanged.
+            using (Startup?.Measure("archive-catalog"))
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.content", epoch: _epoch))
                 await _content.InitializeAdmittedAsync(_profileStartupAdmission
                     ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token).ConfigureAwait(false);
             // Startup ownership is still held. An interrupted transfer must not be
             // bypassed by restarting the ordinary producer/queue epoch.
-            await ResolveInterruptedTransfersAsync(_startupCancellation.Token).ConfigureAwait(false);
-            await _content.Catalog.EnsureNativeMediaRecoveryClearAsync(_startupCancellation.Token).ConfigureAwait(false);
+            using (_downloadQueue.MeasureVerificationReads())
+            {
+                await ResolveInterruptedTransfersAsync(_startupCancellation.Token).ConfigureAwait(false);
+                await _content.Catalog.EnsureNativeMediaRecoveryClearAsync(_startupCancellation.Token).ConfigureAwait(false);
+            }
+            await PrepareStorageRelocationAsync(_profileStartupAdmission
+                ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token).ConfigureAwait(false);
             // Thread marks belong to the readable archive, not plugin/registry readiness. Read only
             // this bounded profile index on the existing startup worker before admitting reader views.
             _startupCancellation.Token.ThrowIfCancellationRequested();
             GetThreadFavoriteSnapshot();
             _startupCancellation.Token.ThrowIfCancellationRequested();
             PublishCatalogReadable();
+            Startup?.Mark("archive-readable");
             if (AfterCatalogReadableForTests is { } readableHold) await readableHold(_startupCancellation.Token).ConfigureAwait(false);
             if (Plugins != null)
             {
-                PluginStartupDiagnostics.RecordResources("host.startup.plugins", "begin");
+                using var plugins = Startup?.Measure("plugin-activation-and-registration");
+                PluginStartupDiagnostics.RecordResources("host.startup.plugins", "begin", Plugins.Runtime);
                 using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.plugins", epoch: _epoch))
                     await Plugins.StartAsync(_startupCancellation.Token).ConfigureAwait(false);
-                PluginStartupDiagnostics.RecordResources("host.startup.plugins", "end");
+                PluginStartupDiagnostics.RecordResources("host.startup.plugins", "end", Plugins.Runtime);
                 await PluginRegistryAdapter.RegisterBeforeRestoreAsync(_registry, Plugins.Sources, _startupCancellation.Token).ConfigureAwait(false);
             }
             Plugins?.AttachContent(_content);
+            OnPluginsRegistered();
+            PublishPluginsReady();
+            using IDisposable? sharedJournal = _booruWatcherVisits?.ShareValidatedPayloads(_registry.JournalStartupCacheMiB);
+            using (Startup?.Measure("registry-restore"))
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.registry", epoch: _epoch))
-                await _registry.RestoreAdmittedAsync(_profileStartupAdmission).ConfigureAwait(false);
+                await _registry.RestoreAdmittedAsync(_profileStartupAdmission, _startupCancellation.Token).ConfigureAwait(false);
             InitializePassiveMetadata();
+            await CloseStartupPauseAdmissionAsync().ConfigureAwait(false);
+            if (_earlyPauseFenceError is { } fenceError)
+                throw new InvalidOperationException("The startup download producers could not be paused.", fenceError);
             lock (_lifecycle)
             {
                 if (_state == DesktopSessionState.Starting)
                 {
                     // Lifecycle serialization prevents a late Ready after shutdown.
+                    if (_admitProfileUpgrade)
+                    {
+                        string[] previous = ProfileManifest.Read(ProfileDirectory)?.ExternalMediaRoots ?? [];
+                        ProfileUpgrade.Complete(_profileLease,
+                            ProfileMediaRelocation.CurrentRoots(ProfileDirectory, Config.DownloadPath, previous));
+                    }
                     FinishProfileStartup(succeeded: true);
                     InstallReadyFinalWriteEpoch();
                     _registry.InstallReadyProfileEpoch();
@@ -253,6 +522,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 await _registry.ActivatePreparedProfileProducersAsync(
                     sealBeforeFailureDrain: _profileLease.Admission.BeginShutdown,
                     notifyBeforeFailureDrain: _hostFinalWriteParticipant.FailTransition).ConfigureAwait(false);
+            sharedJournal?.Dispose();
             // Open outside _lifecycle: family observers may inspect/cancel the host. Shutdown marks the family
             // stopped before taking that monitor, so no late generation can survive a concurrent stop.
             if (State == DesktopSessionState.Starting) OpenBooruProducers();
@@ -277,9 +547,14 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (State == DesktopSessionState.Ready) StartFolderSources();
             // In the background: recovering pending originals may wait for queue admission (paused queue, space gate).
             if (State == DesktopSessionState.Ready) StartBooruInBackground();
+            if (State == DesktopSessionState.Ready) StartMediaInventory();
+            if (State == DesktopSessionState.Ready) _downloadQueue.DeferLegacyTargetChecks = false;
+            StorageRelocation?.StartFollowUp();
+            if (State == DesktopSessionState.Ready) StartPhotoHash();
         }
         catch (Exception exception)
         {
+            await CloseStartupPauseAdmissionAsync().ConfigureAwait(false);
             _logger.Error(exception, "Failed to restore the desktop session.");
             // Startup can fail after its first Booru generation opened. Close ingress before sealing the profile,
             // and release the generation below even when Registry rollback itself fails.
@@ -308,7 +583,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             catch (Exception drainError) { _logger.Error(drainError, "Failed to drain the startup Danbooru producer family."); }
             lock (_lifecycle)
             {
-                _startupError = exception.Message;
+                _startupError = exception is StorageRelocationTargetRecoveryException relocation
+                    ? Texts.T("downloadStorage.startupDestinationUnavailable", relocation.DestinationRoot)
+                    : exception.Message;
                 if (_state is DesktopSessionState.Starting or DesktopSessionState.Ready)
                 {
                     if (_profileLease.Admission.Phase == ProfileAdmissionPhase.Starting)
@@ -327,7 +604,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // Publish the final startup state before callers observe completion; the capture runs off the caller's thread.
             try { await CaptureProjectionAsync().ConfigureAwait(false); }
             catch (Exception exception) { _logger.Error(exception, "Startup projection capture failed."); }
+            Startup?.Mark(State == DesktopSessionState.Ready ? "session-ready" : "session-not-ready");
             completion.TrySetResult();
+            if (State == DesktopSessionState.Ready) _ = _registry.ScheduleStartupJournalPrune();
         }
     }
 
@@ -336,8 +615,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
 
     // Caller holds _viewCapture. The registry is read before _projection is taken, so handle-map lookups
     // made from the UI (CanRequestCheck, command resolution) never wait for engine reads.
-    private DesktopSessionView GetViewCore()
+    private DesktopSessionView GetViewCore(DownloadCompletionTracker? downloadTracking, out DesktopWatchActivity activity)
     {
+        activity = default;
         DesktopThreadEntry[] threads;
         DesktopBoardEntry[] boards;
         IReadOnlyList<string> warnings;
@@ -345,9 +625,12 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         RegistryView view = _registry.GetView();
         lock (_projection)
         {
+            downloadTracking?.BeginCapture(_threadHandles);
             foreach (IThread thread in _threads.Keys.Where(thread => !view.Threads.ContainsKey(thread)).ToArray())
             {
-                _threadHandles.Remove(_threads[thread].Id);
+                long watchId = _threads[thread].Id;
+                downloadTracking?.Forget(watchId);
+                _threadHandles.Remove(watchId);
                 _threads.Remove(thread);
             }
             foreach (IBoard board in _boards.Keys.Where(board => !view.Boards.ContainsKey(board)).ToArray())
@@ -365,7 +648,12 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     _threads.Add(item.Key, identity);
                     _threadHandles.Add(identity.Id, item.Key);
                 }
-                threadEntries.Add(new DesktopThreadEntry(identity.Id, item.Value, identity.HostName, item.Key.Board.NiceName));
+                threadEntries.Add(new DesktopThreadEntry(identity.Id, item.Value, identity.HostName, item.Key.Board.NiceName)
+                {
+                    WorkGeneration = item.Key is MeowChan.Boards.Base.BaseThread thread ? thread.WatchGeneration : 0
+                });
+                downloadTracking?.Observe(identity.Id, item.Value);
+                activity = activity.Add(item.Value);
             }
             List<DesktopBoardEntry> boardEntries = new List<DesktopBoardEntry>(view.Boards.Count);
             foreach (KeyValuePair<IBoard, BoardSnapshot> item in view.Boards)
@@ -376,7 +664,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     _boards.Add(item.Key, identity);
                     _boardHandles.Add(identity.Id, item.Key);
                 }
-                boardEntries.Add(new DesktopBoardEntry(identity.Id, item.Value, identity.HostName, item.Key.NiceName));
+                boardEntries.Add(new DesktopBoardEntry(identity.Id, item.Value, identity.HostName, item.Key.NiceName)
+                {
+                    WorkGeneration = item.Key is MeowChan.Boards.Base.BaseBoard board ? board.WatchGeneration : 0
+                });
+                activity = activity.Add(item.Value);
             }
             threads = threadEntries.ToArray();
             boards = boardEntries.ToArray();
@@ -392,13 +684,17 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     public Task<DesktopAdmissionResult> AddAsync(string url)
         => RunInteractiveWithAdmissionAsync(nameof(AddAsync), url.Trim(), admission => AddAdmittedCoreAsync(url, admission));
 
-    private async Task<DesktopAdmissionResult> AddAdmittedCoreAsync(string url, ProfileAdmissionToken admission)
+    internal Task<DesktopAdmissionResult> ArchiveThreadOnceAsync(string url)
+        => RunInteractiveWithAdmissionAsync(nameof(ArchiveThreadOnceAsync), url.Trim(),
+            admission => AddAdmittedCoreAsync(url, admission, archiveOnce: true));
+
+    private async Task<DesktopAdmissionResult> AddAdmittedCoreAsync(string url, ProfileAdmissionToken admission, bool archiveOnce = false)
     {
         await _commands.WaitAsync().ConfigureAwait(false);
         try
         {
             EnsureReady();
-            AdmissionResult result = await _registry.AddAdmittedAsync(url, admission).ConfigureAwait(false);
+            AdmissionResult result = await _registry.AddAdmittedAsync(url, admission, archiveOnce).ConfigureAwait(false);
             await CaptureProjectionAsync().ConfigureAwait(false);
             long? watchId = null;
             lock (_projection)
@@ -443,6 +739,41 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         finally { _commands.Release(); }
     }
 
+    internal (int Done, int Total)? AutomaticStorageProgress => _downloadQueue.AutomaticStorageProgress;
+    internal Task CancelAutomaticStorageCheckAsync() => Task.Run(() => _downloadQueue.ResetAutomaticStorageChecks(cancel: true));
+    private Task<StorageConfirmationResult>? _storageConfirmation;
+
+    internal Task<StorageConfirmationResult> ConfirmStorageAsync(DownloadRootBinding root, IReadOnlyDictionary<string, long> generations,
+        IProgress<(int Done, int Total)>? progress = null, CancellationToken token = default)
+    {
+        lock (_lifecycle)
+        {
+            EnsureReady();
+            if (_storageConfirmation is { IsCompleted: false })
+                throw new InvalidOperationException("A storage check is already running.");
+            return _storageConfirmation = Task.Run(async () =>
+            {
+                using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _startupCancellation.Token);
+                await _commands.WaitAsync(lifetime.Token).ConfigureAwait(false);
+                try
+                {
+                    using var admission = _profileLease.Admission.EnterOrdinaryWriter();
+                    Config candidate = Config.Clone();
+                    candidate.StoredDownloadRoot = root;
+                    if (candidate.ConfirmedDownloadRoot != root)
+                        throw new DriveNotFoundException("The configured download folder changed.");
+                    await _registry.BindStorageRootAsync(root, () =>
+                    {
+                        candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
+                        PublishConfig(candidate);
+                    }, admission, lifetime.Token).ConfigureAwait(false);
+                }
+                finally { _commands.Release(); }
+                return await _registry.ConfirmStorageAsync(root, generations, progress, lifetime.Token).ConfigureAwait(false);
+            }, token);
+        }
+    }
+
     internal bool CanRetryMissingMedia(long watchId)
     {
         DesktopSessionProjection frame = Projection;
@@ -452,13 +783,15 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
 
     internal static bool HasRetriableMedia(ThreadWorkSnapshot? work, string? mediaIdentifier = null) =>
         work != null && work.Intent != WorkIntent.Suppressed && work.Media.Any(media =>
-            (mediaIdentifier == null || media.MediaIdentifier == mediaIdentifier) && !media.ManualAttempt
-            && media.Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded));
+            (mediaIdentifier == null || media.MediaIdentifier == mediaIdentifier) && media.CanRequestRetry);
 
-    internal Task<int> RetryMissingMediaAsync(long watchId, string? mediaIdentifier = null)
-        => RunInteractiveWithAdmissionAsync(nameof(RetryMissingMediaAsync), watchId.ToString(), admission => RetryMissingMediaAdmittedCoreAsync(watchId, mediaIdentifier, admission));
+    internal Task<int> RetryMissingMediaAsync(long watchId, string? mediaIdentifier = null,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null, MediaWork? selectedFile = null)
+        => RunInteractiveWithAdmissionAsync(nameof(RetryMissingMediaAsync), watchId.ToString(),
+            admission => RetryMissingMediaAdmittedCoreAsync(watchId, mediaIdentifier, admission, confirmedTargets, selectedFile));
 
-    private async Task<int> RetryMissingMediaAdmittedCoreAsync(long watchId, string? mediaIdentifier, ProfileAdmissionToken admission)
+    private async Task<int> RetryMissingMediaAdmittedCoreAsync(long watchId, string? mediaIdentifier, ProfileAdmissionToken admission,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets, MediaWork? selectedFile)
     {
         await _commands.WaitAsync().ConfigureAwait(false);
         try
@@ -472,18 +805,21 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (!HasRetriableMedia(work, mediaIdentifier)) return 0;
             // Registry/queue retain lifetime, cooldown, cleanup fences and final manual-attempt authority.
             // A manual retry may record intent while globally paused; it never unpauses transfer.
-            return _registry.RetryMissingMediaAdmitted(thread, mediaIdentifier, admission);
+            return _registry.RetryMissingMediaAdmitted(thread, mediaIdentifier, admission, confirmedTargets, selectedFile);
         }
         finally { _commands.Release(); }
     }
 
-    internal Task<int> RetryCompletedMediaAsync(string threadUrl, string? mediaIdentifier = null)
-        => RunInteractiveWithAdmissionAsync(nameof(RetryCompletedMediaAsync), threadUrl, admission => RetryCompletedMediaAdmittedCoreAsync(threadUrl, mediaIdentifier, admission));
+    internal Task<int> RetryCompletedMediaAsync(string threadUrl, string? mediaIdentifier = null,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
+        => RunInteractiveWithAdmissionAsync(nameof(RetryCompletedMediaAsync), threadUrl,
+            admission => RetryCompletedMediaAdmittedCoreAsync(threadUrl, mediaIdentifier, admission, confirmedTargets));
 
-    private async Task<int> RetryCompletedMediaAdmittedCoreAsync(string threadUrl, string? mediaIdentifier, ProfileAdmissionToken admission)
+    private async Task<int> RetryCompletedMediaAdmittedCoreAsync(string threadUrl, string? mediaIdentifier, ProfileAdmissionToken admission,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets)
     {
         await _commands.WaitAsync().ConfigureAwait(false);
-        try { EnsureReady(); return await _registry.RetryCompletedMediaAdmittedAsync(threadUrl, mediaIdentifier, admission).ConfigureAwait(false); }
+        try { EnsureReady(); return await _registry.RetryCompletedMediaAdmittedAsync(threadUrl, mediaIdentifier, admission, confirmedTargets).ConfigureAwait(false); }
         finally { _commands.Release(); }
     }
 
@@ -540,16 +876,25 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(settings);
         Config frozen = settings.Clone();
+        settings.ImportedSettings?.Apply(settings, frozen);
         // Clone starts a new editing baseline. Admission freezes an existing draft instead:
         // retain its original merge baseline, independently of later caller edits.
         frozen.SettingsBaselineCompactDensity = settings.SettingsBaselineCompactDensity;
+        frozen.SettingsBaselineDownloadPath = settings.SettingsBaselineDownloadPath;
+        frozen.PendingDownloadRootBinding = settings.PendingDownloadRootBinding;
         frozen.SettingsBaselineReadingFontSize = settings.SettingsBaselineReadingFontSize;
+        frozen.SettingsBaselinePersonalAppearance = settings.SettingsBaselinePersonalAppearance;
+        frozen.SettingsBaselineReaderColorScheme = settings.SettingsBaselineReaderColorScheme;
+        frozen.SettingsBaselineTheme = settings.SettingsBaselineTheme;
+        frozen.PendingThemePack = settings.PendingThemePack;
         frozen.SettingsBaselineWorkspaceMode = settings.SettingsBaselineWorkspaceMode;
         frozen.SettingsBaselineVideoVolume = settings.SettingsBaselineVideoVolume;
         frozen.SettingsBaselineGalleryPlayback = settings.SettingsBaselineGalleryPlayback;
         frozen.SettingsBaselineGalleryFilmstrip = settings.SettingsBaselineGalleryFilmstrip;
         frozen.SettingsBaselineMediaTagListWidth = settings.SettingsBaselineMediaTagListWidth;
+        frozen.SettingsBaselineMediaTagListHeight = settings.SettingsBaselineMediaTagListHeight;
         frozen.SettingsBaselineMediaPanelWidth = settings.SettingsBaselineMediaPanelWidth;
+        frozen.SettingsBaselineMediaTileGap = settings.SettingsBaselineMediaTileGap;
         frozen.GalleryLayoutResetRequested = settings.GalleryLayoutResetRequested;
         frozen.SettingsBaselineProfiles = settings.SettingsBaselineProfiles?.ToDictionary(
             pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
@@ -576,29 +921,63 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // changed while a settings draft was open.
             Config candidate = Config.Clone();
             candidate.CopySettingsFieldsFrom(settings);
+            candidate.MergeThemeSettings(Config, settings.SettingsBaselineTheme);
+            candidate.PendingThemePack = settings.PendingThemePack;
+            // Use the settings check's evidence even if the mount changes before the write.
+            // A direct path change can only establish a binding for a directory that exists now.
+            if (settings.PendingDownloadRootBinding is { } verifiedRoot)
+            {
+                candidate.StoredDownloadRoot = verifiedRoot;
+                if (candidate.ConfirmedDownloadRoot == null)
+                    throw new DriveNotFoundException("The selected download volume could not be verified.");
+            }
+            else if (!ProfileSnapshot.PathComparer.Equals(Config.CanonicalDownloadPath, candidate.CanonicalDownloadPath))
+                candidate.StoredDownloadRoot = DownloadRootBinding.Capture(candidate.CanonicalDownloadPath);
             candidate.Validate();
             if (candidate.BoardAdmissionSizeMiB != Config.BoardAdmissionSizeMiB)
                 CheckBoardAdmissionSizeLimit(candidate.BoardAdmissionSizeMiB);
             SessionOptions options = new SessionOptions
             {
-                DownloadPath = candidate.DownloadPath,
+                DownloadPath = candidate.CanonicalDownloadPath, ConfirmedDownloadRoot = candidate.ConfirmedDownloadRoot,
                 RecheckInterval = TimeSpan.FromSeconds(candidate.RecheckTimer),
                 MaxParallelDownloads = candidate.MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = candidate.ParallelDownloadsSafetyLimit,
+                ParallelDownloadsPerSource = candidate.ParallelDownloadsPerSource,
+                DownloadAttemptsPerFile = candidate.DownloadAttemptsPerFile,
+                DownloadFirstRetryMinutes = candidate.DownloadFirstRetryMinutes,
+                DownloadLaterRetryMinutes = candidate.DownloadLaterRetryMinutes,
+                DownloadNotFoundRetries = candidate.DownloadNotFoundRetries,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit,
-                () => candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission), admission).ConfigureAwait(false);
-            PublishConfig(candidate);
+                () => CommitWithRelocationCheck(candidate, () => CommitDownloadsSettings(candidate, admission)),
+                admission, reconfirmedRoot: settings.PendingDownloadRootBinding != null).ConfigureAwait(false);
+            if (settings.ImportedSettings?.Contains(nameof(Config.BooruPreviewPrivacy)) == true)
+                LocalMediaContent.SetPreviewPrivacy(Config.BooruPreviewPrivacy);
+            _registry.SetCompletionScanSpacing(candidate.CompletionScanVisibleMilliseconds, candidate.CompletionScanTrayMilliseconds);
+            _downloadQueue.AdaptiveRecheck = candidate.GetAdaptiveRecheckSettings();
+            _downloadQueue.CheckInactiveMediaOnlyOnChange = candidate.CheckInactiveMediaOnlyOnChange;
+            _downloadQueue.DownloadArchivedThumbnailsOnMissingOriginals = candidate.SaveArchiveThumbnailsWhenOriginalMissing;
+            _downloadQueue.UpdateHostBackoffSettings(candidate.HostBackoffStartSeconds, candidate.HostBackoffCapSeconds, candidate.HostBackoffQuietMinutes);
+            _downloadQueue.CompletedMediaVerificationHours = candidate.CompletedMediaVerificationHours;
+            _downloadQueue.CompletedMediaVerificationsPerMinute = candidate.CompletedMediaVerificationsPerMinute;
+            _downloadQueue.CompletedMediaVerificationBacklog = candidate.CompletedMediaVerificationBacklog;
+            _downloadQueue.CompletedMediaVerificationReadMiBPerMinute = candidate.CompletedMediaVerificationReadMiBPerMinute;
+            _downloadQueue.SessionVerifiedOriginalHours = candidate.SessionVerifiedMediaHours;
             if (!candidate.RememberReadingPosition) InvalidateReadingPositionWrites();
             readingFilesCleanedUp = candidate.TryCleanUpReadingPositionAfterOptOut();
             Commands.ShortcutService.Publish(Config.ShortcutBindings);
             _downloadQueue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
+            Config.TargetGateLimitOptions targetGate = Config.GetTargetGateLimitOptions().Clamped();
+            _downloadQueue.UpdateTargetGateLimits(TimeSpan.FromSeconds(targetGate.RecheckSeconds), targetGate.MaximumTargets);
             ApplyBooruCatalogLimit();
+            ApplyBooruWatcherInterval();
+            ApplyOperatingLimits(candidate);
             ApplyPrivateTagLimits();
             ApplyStoreLimits();
             ApplyArchivePersistenceLimits();
             ApplyIoStatsOptions();
+            ApplyPerformanceMonitorOptions();
             ApplyFolderSourceSettings();
             await Updates.ConfigureAsync(Config).ConfigureAwait(false);
         }
@@ -628,6 +1007,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             FirstRunSetupCoordinator.ValidateValues(values, Config.DownloadPathBaseDirectory);
             Config candidate = Config.Clone();
             candidate.DownloadPath = values.DownloadPath;
+            candidate.StoredDownloadRoot = values.VerifiedRoot ?? DownloadRootBinding.Capture(candidate.CanonicalDownloadPath);
+            if (candidate.ConfirmedDownloadRoot == null)
+                throw new DriveNotFoundException("The selected download volume could not be verified.");
             candidate.BandwidthLimiter = values.BandwidthBytesPerSecond;
             candidate.MaxParallelDownloads = values.ParallelDownloads;
             candidate.FirstRunSetupPending = false;
@@ -635,19 +1017,37 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             candidate.Validate();
             SessionOptions options = new()
             {
-                DownloadPath = candidate.DownloadPath, RecheckInterval = TimeSpan.FromSeconds(candidate.RecheckTimer),
+                DownloadPath = candidate.CanonicalDownloadPath, ConfirmedDownloadRoot = candidate.ConfirmedDownloadRoot,
+                RecheckInterval = TimeSpan.FromSeconds(candidate.RecheckTimer),
                 MaxParallelDownloads = candidate.MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = candidate.ParallelDownloadsSafetyLimit,
+                ParallelDownloadsPerSource = candidate.ParallelDownloadsPerSource,
+                DownloadAttemptsPerFile = candidate.DownloadAttemptsPerFile,
+                DownloadFirstRetryMinutes = candidate.DownloadFirstRetryMinutes,
+                DownloadLaterRetryMinutes = candidate.DownloadLaterRetryMinutes,
+                DownloadNotFoundRetries = candidate.DownloadNotFoundRetries,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
-            await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit, () =>
+            await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit, () => CommitWithRelocationCheck(candidate, () =>
             {
                 candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
                 persisted = true;
-                PublishConfig(candidate);
-            }, admission).ConfigureAwait(false);
+            }), admission).ConfigureAwait(false);
+            string? sourceWarning = null;
+            if (values.SourceChoices is { Count: > 0 } choices && Plugins is { } plugins)
+            {
+                List<string> warnings = new();
+                foreach (FirstRunSourceChoice choice in choices)
+                {
+                    SourceToggleResult toggle = await ApplySourceToggleCoreAsync(plugins, choice.PluginId, choice.SourceId,
+                        choice.Enabled, _logger, CancellationToken.None).ConfigureAwait(false);
+                    if (!toggle.Succeeded && !string.IsNullOrWhiteSpace(toggle.ErrorMessage))
+                        warnings.Add(toggle.ErrorMessage);
+                }
+                if (warnings.Count > 0) sourceWarning = string.Join(" ", warnings.Distinct(StringComparer.Ordinal));
+            }
             SignalChanged();
-            return new(true);
+            return new(true, sourceWarning);
         }
         catch (Exception error) when (persisted)
         {
@@ -659,7 +1059,89 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     }
 
     public bool IsPaused => Projection.IsPaused;
-    public bool IsPauseTransitioning { get; private set; }
+    private volatile bool _pauseTransitioning;
+    private bool _startupPauseAdmissionClosed;
+    private Task? _earlyPauseRequest;
+    private Exception? _earlyPauseFenceError;
+    private volatile EarlyDownloadPause _earlyPause;
+    internal EarlyDownloadPause EarlyPause => _earlyPause;
+    public bool IsPauseTransitioning => _pauseTransitioning || _earlyPause == EarlyDownloadPause.Requested;
+
+    internal bool CanPauseBeforeReady
+    {
+        get
+        {
+            lock (_lifecycle)
+                return _state == DesktopSessionState.Starting && !_startupPauseAdmissionClosed
+                    && _earlyPause == EarlyDownloadPause.None && !ConfirmedStartupPause;
+        }
+    }
+
+    private bool ConfirmedStartupPause => Volatile.Read(ref _confirmedConfig)?.DownloadsPaused == true;
+    internal Action<ProfileAdmissionToken>? BeforeEarlyPauseReplaceForTests { get; set; }
+    internal Action<ProfileAdmissionToken>? AfterEarlyPauseReplaceForTests { get; set; }
+
+    internal Task PauseBeforeReadyAsync()
+    {
+        Task request;
+        lock (_lifecycle)
+        {
+            if (_earlyPauseRequest != null) return _earlyPauseRequest;
+            if (!CanPauseBeforeReady || _profileStartupAdmission is not { } admission)
+                return Task.FromException(new InvalidOperationException("Startup pause admission is closed."));
+
+            // Publishing the request and closing admission use the same monitor. Registry/queue
+            // activation cannot pass the cut until this request has set pause and settled its write.
+            _earlyPause = EarlyDownloadPause.Requested;
+            request = _earlyPauseRequest = Task.Run(() => PersistEarlyPauseAsync(admission));
+        }
+        SignalChanged();
+        return request;
+    }
+
+    private async Task PersistEarlyPauseAsync(ProfileAdmissionToken admission)
+    {
+        try
+        {
+            try { await _downloadQueue.SetPausedAsync(true).ConfigureAwait(false); }
+            catch (Exception error)
+            {
+                _earlyPauseFenceError = error;
+                _earlyPause = EarlyDownloadPause.None;
+                _logger.Warning(error, "Startup download pause could not close queue admission.");
+                return;
+            }
+            Config candidate = (Volatile.Read(ref _confirmedConfig) ?? Config).Clone();
+            candidate.DownloadsPaused = true;
+            candidate.BeforeAdmittedSaveMutationForTests = BeforeEarlyPauseReplaceForTests;
+            _profileLease.RunStoreWrite(admission, () =>
+            {
+                candidate.SaveConfigAdmitted(ProfileDirectory, admission);
+                StartupPreviewStore.FlushProfileDirectory(_profileLease);
+                AfterEarlyPauseReplaceForTests?.Invoke(admission);
+                return true;
+            });
+            candidate.BeforeAdmittedSaveMutationForTests = null;
+            Config.DownloadsPaused = true;
+            Volatile.Write(ref _confirmedConfig, candidate);
+            _earlyPause = EarlyDownloadPause.Confirmed;
+        }
+        catch (Exception error)
+        {
+            _logger.Warning(error, "Startup pause could not be saved.");
+            _earlyPause = EarlyDownloadPause.SessionOnly;
+        }
+        finally { SignalChanged(); }
+    }
+
+    private Task CloseStartupPauseAdmissionAsync()
+    {
+        lock (_lifecycle)
+        {
+            _startupPauseAdmissionClosed = true;
+            return _earlyPauseRequest ?? Task.CompletedTask;
+        }
+    }
 
     /// <summary>
     /// Runs on the thread pool from the first instruction: even when the command gate is free, the synchronous
@@ -676,18 +1158,19 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             Config candidate = Config.Clone();
             candidate.DownloadsPaused = paused;
             candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
-            IsPauseTransitioning = true;
+            _pauseTransitioning = true;
             SignalChanged();
             try
             {
                 await _registry.SetPausedAdmittedAsync(paused, admission).ConfigureAwait(false);
                 PublishConfig(candidate);
+                _earlyPause = EarlyDownloadPause.None;
             }
             finally
             {
                 // Follow the queue's actual state even if the registry transition failed after changing it.
                 try { SyncBooruSessionPause(); }
-                finally { IsPauseTransitioning = false; SignalChanged(); }
+                finally { _pauseTransitioning = false; SignalChanged(); }
             }
         }
         finally { _commands.Release(); }
@@ -696,13 +1179,16 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         await CaptureProjectionAsync().ConfigureAwait(false);
     }
 
-    internal IReadOnlyList<ProviderDescriptor> GetProviderDescriptors() => Projection.Providers;
+    internal IReadOnlyList<ProviderDescriptor> GetProviderDescriptors() => GetEarlyOrLiveProviderDescriptors();
     internal IReadOnlyList<DownloadTargetWaitState> GetTargetWaitStates() => Projection.TargetWaitStates;
     internal Task CheckTargetsAsync(CancellationToken cancellationToken = default)
         => RunControlAsync("check-targets", "all", () => _downloadQueue.CheckTargetsAsync(cancellationToken));
 
     internal MediaRuleSet MediaRules => _content.Rules.Current;
     internal EffectiveMediaRule ResolveRules(MediaRuleScope scope) => _content.Rules.Resolve(scope);
+    internal Task<Storage.MediaAssetSnapshot> OpenMediaManifestAsync(string directory, CancellationToken token) =>
+        Storage.MediaAssetReader.OpenAsync(directory, ProfileDirectory, token);
+
     internal Task<ArchiveReader> OpenArchiveReaderAsync(CancellationToken cancellationToken = default) =>
         Task.Run(() => _content.OpenReaderAsync(cancellationToken), cancellationToken);
 
@@ -773,6 +1259,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     internal Task BeginShutdown()
     {
         FinalWriteShutdownPlan plan;
+        OpenActions.Start(() => Plugins?.Runtime.StopAutomaticRestartsAsync() ?? Task.CompletedTask, "plugins.stop-automatic-restarts");
         // Terminal cut before profile seal. Already accepted work retains its generation until physical drain.
         // Changed callbacks must never execute under the outer host monitor.
         _booruProducers.BeginStop();
@@ -781,7 +1268,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (_finalWriteShutdownPlan == null)
             {
                 CaptureStartupPreviewCheckpoint();
-                plan = BeginFinalWriteShutdown(_startTask ?? Task.CompletedTask);
+                Task startup = _startTask ?? Task.CompletedTask;
+                plan = BeginFinalWriteShutdown(Task.WhenAll(startup, _downloadsWarmstartRead,
+                    DrainEarlyLocalReadsForShutdownAsync(startup), CloseStartupPauseAdmissionAsync()));
                 _state = DesktopSessionState.Stopping;
                 _acceptedDrain = CloseInteractiveAdmission();
                 _registry.CloseProducerIngress();
@@ -794,11 +1283,25 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         }
         // Revoke escaped Booru handles before scheduling engine shutdown. Cancellation callbacks
         // run outside the outer lifecycle monitor; physical drain still belongs to StopAsync.
-        Volatile.Read(ref _booru)?.ClosePortIngress();
+        CloseBooruPortIngress();
         SettleTerminalFinalWriteObservers(plan);
         StartEngineShutdownOnce(plan);
         return _engineStopTask!;
     }
+
+    private async Task DrainEarlyLocalReadsForShutdownAsync(Task startup)
+    {
+        Task earlyReads = WaitForEarlyLocalReadsAsync();
+        try { await earlyReads.ConfigureAwait(false); }
+        catch (NotSupportedException error) when (earlyReads.Exception?.InnerExceptions.Count == 1)
+        {
+            // Unsupported media rules can fail both the optional preload and required startup.
+            // Startup logs and publishes that failure. Preserve any distinct shutdown failure.
+            await startup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (!string.Equals(StartupError, error.Message, StringComparison.Ordinal)) throw;
+        }
+    }
+
     private void StartEngineShutdownOnce(FinalWriteShutdownPlan plan)
     {
         if (Interlocked.CompareExchange(ref _engineStopLaunchClaimed, 1, 0) != 0) return;
@@ -816,16 +1319,29 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     private async Task RunEngineShutdownAsync(Task restoration)
     {
         using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.shutdown.engine", epoch: _epoch);
+        lock (_lifecycle) { _booruHiddenRelease?.Dispose(); _booruHiddenRelease = null; }
         Task startupCanceled = _startupCancellation.CancelAsync();
+        Task photoStopped = StopPhotoHashAsync();
         // Danbooru watchers stop first, while the shared queue still runs and the profile still accepts writes.
+        if (_storageConfirmation is { } storage)
+        {
+            // The caller observes the result. Shutdown only joins the profile user before closing its stores.
+            await ((Task)storage).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
         Task booruStopped = await StopBooruBeforeQueueAsync().ConfigureAwait(false);
-        Task queueStopped = _downloadQueue.StopAllAsync();
+        Task queueStopped = _downloadQueue.DisposeAsync().AsTask();
         RetireSourceMediaIntegrityPolicies();
         List<Exception> errors = new();
         async Task Drain(Task task)
         { try { await task.ConfigureAwait(false); } catch (Exception error) { errors.Add(error); } }
         await Drain(startupCanceled).ConfigureAwait(false);
+        await Drain(_performanceMinutesTask).ConfigureAwait(false);
         await Drain(restoration).ConfigureAwait(false);
+        RetireStartupDownloadsWarmstart();
+        await Drain(photoStopped).ConfigureAwait(false);
+        await Drain(_mediaInventoryTask).ConfigureAwait(false);
+        if (_storageRelocation is { } relocation)
+            await Drain(relocation.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Drain(_mediaTagReconcile ?? Task.CompletedTask).ConfigureAwait(false);
         await Drain(StopFolderSourcesAsync()).ConfigureAwait(false);
         Task registryStopped = _registry.StopAsync();
@@ -839,7 +1355,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     }
     public Task StopAsync()
     {
-        Task engineStopped = BeginShutdown(); // Never inside StopAsync's reentrant lifecycle lock.
+        BeginShutdown(); // Never inside StopAsync's reentrant lifecycle lock.
         lock (_lifecycle)
         {
             if (_stopTask == null)
@@ -848,24 +1364,24 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 _stopTask = _stopCompletion.Task;
             }
         }
-        StartStopCoreOnce(engineStopped);
+        StartStopCoreOnce();
         return _stopTask;
     }
-    private void StartStopCoreOnce(Task engineStopped)
+    private void StartStopCoreOnce()
     {
         if (Interlocked.CompareExchange(ref _stopLaunchClaimed, 1, 0) != 0) return;
         try
         {
             _ = Task.Run(async () =>
             {
-                try { await StopCoreAsync(engineStopped).ConfigureAwait(false); _stopCompletion!.TrySetResult(); }
+                try { await CloseAsync().ConfigureAwait(false); _stopCompletion!.TrySetResult(); }
                 catch (Exception error) { _stopCompletion!.TrySetException(error); }
             });
         }
         catch (Exception error) { _stopCompletion!.TrySetException(error); }
     }
 
-    private async Task StopCoreAsync(Task engineStopped)
+    private async Task CloseAsync()
     {
         using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.shutdown.drain", epoch: _epoch);
         // Command/profile admission is already sealed. Seal the separate final writers now;
@@ -878,8 +1394,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             try { await action().ConfigureAwait(false); }
             catch (Exception error) { errors.Add(error); if (ownsLifetime) quiescent = false; }
         }
-        await Observe(() => Task.WhenAll(engineStopped, _acceptedDrain, finalWrites)).ConfigureAwait(false);
+        await Observe(() => Task.WhenAll(_engineStopTask!, _acceptedDrain, finalWrites)).ConfigureAwait(false);
         await Observe(() => { StopIoStats(); return Task.CompletedTask; }).ConfigureAwait(false);
+        await Observe(() => { StopPerformanceMonitor(); return Task.CompletedTask; }).ConfigureAwait(false);
         // The optional cache belongs to the existing TerminalOpen authority, before
         // releasing the host family and BEFORE the kernel's final admission drain.
         ProfileProducerEpoch.Use? terminalUse;
@@ -889,7 +1406,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (terminalUse != null)
             {
                 await _commands.WaitAsync().ConfigureAwait(false);
-                try { SaveStartupPreviewCheckpoint(terminalUse.Admission!); }
+                try { await FlushDownloadsWarmstartAsync(terminalUse.Admission!).ConfigureAwait(false); }
                 finally { _commands.Release(); }
             }
         }
@@ -906,8 +1423,15 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         await _commands.WaitAsync().ConfigureAwait(false);
         try
         {
-            await Observe(() => _registry.DisposeAsync().AsTask(), ownsLifetime: true).ConfigureAwait(false);
-            await Observe(() => _content.DisposeAsync().AsTask(), ownsLifetime: true).ConfigureAwait(false);
+            if (_storageRelocation != null)
+            {
+                try { await _storageRelocation.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception error) { errors.Add(error); quiescent = false; }
+            }
+            try { await _registry.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception error) { errors.Add(error); quiescent = false; }
+            try { await _content.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception error) { errors.Add(error); quiescent = false; }
             if (Plugins != null) await Observe(() => Plugins.DisposeAsync().AsTask(), ownsLifetime: true).ConfigureAwait(false);
             _registry.StateChanged -= OnRegistryChanged;
             _downloadQueue.MediaTagsCarriedOver -= OnMediaTagsCarriedOver;
@@ -939,30 +1463,38 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
-        lock (_lifecycle) return new(_disposeTask ??= Task.Run(DisposeCoreAsync));
+        lock (_lifecycle) return new(_disposeTask ??= DisposeCoreAsync());
     }
 
     private async Task DisposeCoreAsync()
     {
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         try { await StopAsync().ConfigureAwait(false); }
         finally
         {
-        lock (_lifecycle)
-        {
-            if (!_disposed && _ownersQuiescent && !_externalOwnershipBlocked)
+            lock (_lifecycle)
             {
-            _disposed = true;
-            _projectionClosed = true;
-            ProjectionPublished = null;
-            _startupCancellation.Dispose();
-            lock (_ratingsSync)
-            {
-                _ratingsStore = null; _ratingEntries = null; _ratingValues = null; _ratingLoadError = null;
+                if (!_disposed && _ownersQuiescent && !_externalOwnershipBlocked)
+                {
+                    _disposed = true;
+                    _projectionClosed = true;
+                    ProjectionPublished = null;
+                    _startupCancellation.Dispose();
+                    _commands.Dispose();
+                    _booruGate.Dispose();
+                    _booruHiddenRelease?.Dispose();
+                    _booruHiddenRelease = null;
+                    _profileStartupAdmission?.Dispose();
+                    _profileStartupAdmission = null;
+                    lock (_ratingsSync)
+                    {
+                        _ratingsStore = null; _ratingEntries = null; _ratingValues = null; _ratingLoadError = null;
+                    }
+                    if (_databaseTrimCallback != null) HiddenMemoryTrim.UnregisterDatabaseTrim(_databaseTrimCallback);
+                    _profileLease.Dispose();
+                    StateChanged = null;
+                }
             }
-            _profileLease.Dispose();
-            StateChanged = null;
-            }
-        }
         }
     }
 

@@ -16,8 +16,49 @@ public sealed class ContextYieldTests
 
     private static KeyEventArgs Press(Key key, KeyModifiers modifiers = KeyModifiers.None) => new() { Key = key, KeyModifiers = modifiers };
 
+    [Theory, MemberData(nameof(Platforms))]
+    public void ViewDefaultsYieldToSavedPlatformGesturesButExplicitDuplicatesStillConflict(ShortcutPlatform platform)
+    {
+        var fresh = EffectiveShortcutBindings.Build(null, platform);
+        bool mac = platform == ShortcutPlatform.MacOS;
+        var key = Press(Key.V, mac ? KeyModifiers.Control | KeyModifiers.Meta : KeyModifiers.Alt);
+        ShortcutGesture gesture = ShortcutGesture.Parse(mac ? "Control+Primary+V" : "Alt+V");
+        foreach (var (context, view, owner) in new[]
+        {
+            ("tagging", "tagging.view", "tagging.start"),
+            ("booru", "booru.view", "booru.preview-privacy"),
+            ("media", "media.view", "media.focus-mode"),
+            ("gallery", "gallery.layout-menu", "gallery.close"),
+            ("downloads", "downloads.view", "watch.import-clipboard"),
+            ("large-reader", "reader.quick-settings", "reader.find")
+        })
+        {
+            Assert.True(fresh.Matches(key, view, context), view);
+            var saved = new ShortcutBindingsSection().Set(owner, [gesture]);
+            var migrated = EffectiveShortcutBindings.Build(saved, platform);
+            Assert.DoesNotContain(migrated.Issues, issue => issue.BlocksSave);
+            Assert.True(migrated.Matches(key, owner, context), owner);
+            Assert.False(migrated.Matches(key, view, context), view);
+            if (context == "large-reader")
+                Assert.True(migrated.Matches(key, view, "reader"));
+            Assert.Contains(migrated.Issues, issue => issue.CommandId == view && issue.OtherCommandId == owner
+                && issue.Reason?.Code == "defaultYields" && !issue.BlocksSave);
+
+            var duplicate = EffectiveShortcutBindings.Build(saved.Set(view, [gesture]), platform);
+            Assert.Contains(duplicate.Issues, issue => issue.BlocksSave && issue.Reason?.Code == "conflictingActions");
+
+            if (mac)
+            {
+                var legacy = EffectiveShortcutBindings.Build(saved.Set(owner, [ShortcutGesture.Parse("Alt+V")]), platform);
+                Assert.True(legacy.Matches(Press(Key.V, KeyModifiers.Alt), owner, context), owner);
+                Assert.True(legacy.Matches(key, view, context), view);
+                Assert.DoesNotContain(legacy.Issues, issue => issue.BlocksSave);
+            }
+        }
+    }
+
     [Fact]
-    public void FavoriteToggleAlsoRunsInTaggingAndTheSavedCommandsUsedBelowRunInOneContextEach()
+    public void FavoriteToggleAlsoRunsInTaggingAndSavedCommandsUseTheirOwnContexts()
     {
         foreach (string id in new[] { "favorites.add", "favorites.remove" })
             Assert.Equal(FavoriteContexts, EffectiveShortcutBindings.ConflictContexts(id).Order(StringComparer.Ordinal));
@@ -25,7 +66,8 @@ public sealed class ContextYieldTests
         string[] toggleContexts = [.. FavoriteContexts, "tagging"];
         Assert.Equal(toggleContexts, EffectiveShortcutBindings.ConflictContexts("favorites.toggle").Order(StringComparer.Ordinal));
         Assert.Equal(new[] { "archive" }, EffectiveShortcutBindings.ConflictContexts("archive.refresh"));
-        Assert.Equal(new[] { "gallery" }, EffectiveShortcutBindings.ConflictContexts("gallery.close"));
+        Assert.Equal(new[] { "gallery", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer },
+            EffectiveShortcutBindings.ConflictContexts("gallery.close"));
         Assert.Equal(new[] { "tagging" }, EffectiveShortcutBindings.ConflictContexts("tagging.start"));
     }
 
@@ -148,8 +190,19 @@ public sealed class ContextYieldTests
     }
 
     [Fact]
-    public void TheGalleryHandlesEveryKeyInItsOwnContext() =>
-        Assert.Contains("EffectiveShortcutBindings.EnterKeyContext(\"gallery\")", Source("Desktop/GalleryViewer.cs"));
+    public void TheGalleryHandlesEveryKeyInItsOwnContext()
+    {
+        string source = Source("Desktop/GalleryViewer.cs");
+        Assert.Contains("GalleryViewer(bool externalChrome, string shortcutContext = \"gallery\"", source);
+        Assert.Contains("_shortcutContext = shortcutContext;", source);
+        int handler = source.IndexOf("private void OnKeyDown(", StringComparison.Ordinal);
+        int end = source.IndexOf("private void RouteKeyDown(", StringComparison.Ordinal);
+        Assert.True(handler >= 0 && end > handler);
+        string body = source[handler..end];
+        int context = body.IndexOf("using var keyContext = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);", StringComparison.Ordinal);
+        int route = body.IndexOf("RouteKeyDown(sender, e);", StringComparison.Ordinal);
+        Assert.True(context >= 0 && route > context, body);
+    }
 
     /// <summary>Every default of revisions 17 to 20 that runs in several contexts, against a saved binding of one command in each single context it
     /// shares: the key is gone in exactly that context, kept in the others, never rejected, and a context without a saved binding is untouched.</summary>

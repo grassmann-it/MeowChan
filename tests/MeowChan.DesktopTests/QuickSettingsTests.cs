@@ -29,22 +29,23 @@ public sealed class QuickSettingsTests : IDisposable
     [Fact]
     public void TheReaderPopoverOffersTheMostNeededDisplayOptionsUnderUniqueIds()
     {
-        // RL1: the popover is the gear's, in the order of its sections (media, then text and layout); the history limits, the hover size and delay,
+        // RL1: the popover is the gear's, in the order of its sections (media, then text and layout); the history limits, the hover size,
         // the sidebar widths, the video player limits and the multi-file settings are on the settings page only; the video groups (in posts: autoplay, repeat,
         // start muted, volume; in the media sidebar: autoplay, repeat, start muted) and "keep images expanded" are in the popover.
         Assert.Equal(new[]
         {
+            SettingsFieldId.ReaderColorScheme,
             ReaderQuickSettings.MediaClickFieldId, SettingsFieldId.ReaderKeepImagesExpanded, SettingsFieldId.ReaderMediaSidebar, SettingsFieldId.ReaderMediaSidebarScope, SettingsFieldId.MediaSidebarInfo, SettingsFieldId.ReaderMediaSidebarSide,
             SettingsFieldId.ReaderTextlessLargeImages, SettingsFieldId.ReaderTextlessMediaWidth,
             SettingsFieldId.ReaderFocusedMediaEnlarge, SettingsFieldId.ReaderFocusedMediaScalePercent, SettingsFieldId.ReaderHoverEnlarge,
-            SettingsFieldId.ReaderThumbnailWidth,
+            SettingsFieldId.ReaderHoverEnlargeDelayMs, SettingsFieldId.ReaderThumbnailWidth,
             SettingsFieldId.ReaderInlineVideoAutoplayMuted, SettingsFieldId.GalleryVideoRepeat, SettingsFieldId.VideoStartMuted, SettingsFieldId.VideoVolume,
             SettingsFieldId.ReaderSidebarVideoAutoplay, SettingsFieldId.ReaderSidebarVideoLoop, SettingsFieldId.ReaderSidebarVideoStartMuted,
             SettingsFieldId.ReaderPostWidth, SettingsFieldId.ReadingFontSize, SettingsFieldId.ReaderDateStyle, SettingsFieldId.ReaderSpoilers,
             SettingsFieldId.ReaderExpandReplies
         }, Reader.Fields.Select(field => field.Id));
         foreach (string moved in new[] { SettingsFieldId.ReadingHistoryLimit, SettingsFieldId.ReadingHistoryMenuEntries, SettingsFieldId.ReaderHoverEnlargeSize,
-            SettingsFieldId.ReaderHoverEnlargeDelayMs, SettingsFieldId.ReaderMediaSidebarWidth, SettingsFieldId.ReaderMediaSidebarMinimumWidth,
+            SettingsFieldId.ReaderMediaSidebarWidth, SettingsFieldId.ReaderMediaSidebarMinimumWidth,
             SettingsFieldId.ReaderInlineVideoMaxPlayers, SettingsFieldId.ReaderInlineVideoMaxFileMiB,
             SettingsFieldId.ReaderMediaStripLimit, SettingsFieldId.ReaderMediaGrid, SettingsFieldId.ReaderMediaGridTextLimit })
             Assert.False(QuickSettingsSurfaces.Contains(moved), moved);
@@ -123,7 +124,7 @@ public sealed class QuickSettingsTests : IDisposable
             {
                 keys.Add(field.LabelKey);
                 if (field.HintKey != null) keys.Add(field.HintKey);
-                if (field is QuickChoiceField choice) keys.AddRange(choice.Choices.Select(option => option.LabelKey));
+                if (field is QuickChoiceField choice) keys.AddRange(choice.Choices.Select(option => option.LabelKey).OfType<string>());
             }
             foreach (string key in keys)
             {
@@ -205,6 +206,25 @@ public sealed class QuickSettingsTests : IDisposable
         Assert.Equal(0, applier.PendingCount);
         await applier.FlushAsync(); // nothing waiting: completes
         Assert.Equal(1, saves);
+    }
+
+    [Fact]
+    public async Task FlushDuringDelayStartupWaitsForTheSave()
+    {
+        TaskCompletionSource releaseSave = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? flush = null;
+        QuickSettingsApplier? applier = null;
+        applier = new(_ => releaseSave.Task, delay: (_, _) =>
+        {
+            flush = applier!.FlushAsync();
+            return Task.CompletedTask;
+        });
+
+        Assert.True(applier.Set(Field(SettingsFieldId.ReaderThumbnailWidth), "260"));
+        Assert.NotNull(flush);
+        Assert.False(flush.IsCompleted);
+        releaseSave.SetResult();
+        await flush;
     }
 
     [Fact]
@@ -301,7 +321,7 @@ public sealed class QuickSettingsTests : IDisposable
         Assert.Contains("selector.OfType<NumericUpDown>().Template().OfType<ButtonSpinner>().Template().Is<Button>()", body);
         Assert.Contains("new Setter(HeightProperty, double.NaN)", body);
         Assert.Contains("new Setter(MinWidthProperty, 0d)", body);
-        Assert.Contains("_rows = new() { Spacing = 12, Margin = new Thickness(0, 0, 12, 0) };", surface);
+        Assert.Contains("_rows = new() { Spacing = 12, Margin = new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0) };", surface);
     }
 
     // ---- languages ---------------------------------------------------------------------------------------------------
@@ -323,7 +343,7 @@ public sealed class QuickSettingsTests : IDisposable
         string[] codes = { "es", "fr", "ru", "zh-Hans", "ja", "ko", "pt-BR", "cs", "it", "pl" };
         foreach (string code in codes)
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument document = JsonDocument.Parse(stream);
             JsonElement strings = document.RootElement.GetProperty("strings");
             foreach ((string key, string english, _) in QuickSettingsCatalog.Entries)
@@ -346,7 +366,7 @@ public sealed class QuickSettingsTests : IDisposable
         MeowChan.Desktop.Commands.CommandDefinition command = MeowChan.Desktop.Commands.CommandCatalog.Get("reader.quick-settings");
         Assert.Equal("command.reader.quick-settings", command.LabelKey);
         Assert.Contains("reader-settings", command.Contexts);
-        Assert.Equal("settings", command.Icon);
+        Assert.Equal("sliders", command.Icon);
         Assert.Equal("Reader settings…", MeowChan.Desktop.Commands.CommandCatalog.Label("reader.quick-settings"));
         Texts.SetLanguage("fr");
         Assert.Equal("Paramètres du lecteur…", MeowChan.Desktop.Commands.CommandCatalog.Label("reader.quick-settings"));

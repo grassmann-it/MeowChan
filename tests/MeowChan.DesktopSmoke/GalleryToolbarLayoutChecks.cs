@@ -18,6 +18,8 @@ using MeowChan.Gallery;
 using MeowChan.Storage;
 using SkiaSharp;
 
+using MeowChan.Desktop.Controls;
+
 namespace MeowChan.DesktopSmoke;
 
 // Root dispatch only: MEOWCHAN_GALLERY_TOOLBAR_ONLY. A real main-window gallery with a decoded picture and a post is
@@ -57,7 +59,7 @@ internal static partial class GalleryToolbarLayoutChecks
             await UntilAsync(() => !ratingSaved.IsVisible);
             viewer.StatusDwellMs = Config.GalleryStatusDwellMsDefault;
             foreach (ThemeVariant variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
-            foreach ((int width, int height) in new[] { (760, 500), (1099, 500), (1100, 920), (1440, 920) })
+            foreach ((int width, int height) in new[] { (760, 500), (800, 600), (1099, 500), (1100, 920), (1280, 920), (1440, 920), (1920, 1080) })
             foreach (string lang in new[] { "en", "de" })
             {
                 Application.Current.RequestedThemeVariant = variant;
@@ -68,8 +70,12 @@ internal static partial class GalleryToolbarLayoutChecks
                 string tag = $"{width}x{height}-{variant}-{lang}".ToLowerInvariant();
                 if (Find<Border>(viewer, "GalleryContext").IsVisible) Click(Find<Button>(viewer, "GalleryToggleContext"));
                 viewer.SetOverflowOpen(false);
+                // Tab reveals the auto-hidden overlay, including when resizing did not create pointer activity.
+                Require(viewer.Focus(), $"{tag}: the gallery could not take focus to reveal its controls.");
+                PressKey(viewer, Key.Tab);
                 await LayoutAsync(window);
-                RequireToolbar(viewer, window, tag);
+                RequireToolbar(viewer, tag);
+                if (tag == "760x500-dark-en") await RequireToolbarMoreActivationAsync(window, viewer);
                 Report(viewer, window, tag + "-closed");
                 Program.CaptureWindow(window, $"smoke-gallery-toolbar-{tag}-closed.png", output);
 
@@ -86,13 +92,14 @@ internal static partial class GalleryToolbarLayoutChecks
                 double strip = narrow ? viewport.Bounds.Width - post.Bounds.Width - 24 : viewport.Bounds.Width;
                 Require(strip >= 280, $"{tag}: only {strip} dip of the picture stay free beside the post panel.");
                 Report(viewer, window, tag + "-post");
+                RequirePostPanelChrome(viewer, tag, width);
                 Program.CaptureWindow(window, $"smoke-gallery-toolbar-{tag}-post.png", output);
                 Click(Find<Button>(viewer, "GalleryToggleContext"));
                 await LayoutAsync(window);
+                Require(!viewer.IsFooterSurfaceOpaque, $"{tag}: the footer stays opaque after the post panel closed.");
 
-                // The "⋯" menu: all rare commands, same controls, labelled, and the menu keeps within the window.
-                RequireOverflow(viewer);
                 await OpenOverflowFromPictureAsync(window, viewer);
+                RequireOverflow(viewer);
                 CapturePopup(viewer, Path.Combine(output, $"smoke-gallery-toolbar-{tag}-menu.png"));
                 Program.CaptureWindow(window, $"smoke-gallery-toolbar-{tag}-menu-window.png", output);
                 // Down moves through the rows (even over the playback choice), Escape returns focus to the picture.
@@ -105,7 +112,8 @@ internal static partial class GalleryToolbarLayoutChecks
                     Control current = (Control)TopLevel.GetTopLevel(viewer.OverflowMenuContent)!.FocusManager!.GetFocusedElement()!;
                     PressKey(current, Key.Down);
                 }
-                Require(Find<ComboBox>(viewer, "GalleryPlaybackModeSelector").SelectedIndex == 0, "Down changed the playback mode instead of moving on.");
+                Require(FindIn<CascadingMenu>(viewer.OverflowMenuContent, "GalleryPlaybackModeSelector").SelectedChoice == 0,
+                    "Down changed the playback mode instead of moving on.");
                 PressKey((Control)TopLevel.GetTopLevel(viewer.OverflowMenuContent)!.FocusManager!.GetFocusedElement()!, Key.Escape);
                 await UntilAsync(() => !viewer.IsOverflowOpen);
                 await UntilAsync(() => window.FocusManager?.GetFocusedElement() == viewer);
@@ -113,54 +121,49 @@ internal static partial class GalleryToolbarLayoutChecks
                 if (tag.StartsWith("760x500-dark-en"))
                 {
                     // A zoom step keeps the menu open.
-                    Click(Find<Button>(viewer, "GalleryActual"));
+                    Click(FindIn<Button>(viewer.OverflowMenuContent, "GalleryActualMenu"));
                     double actualZoom = viewer.CaptureState().PhysicalZoom;
-                    Click(Find<Button>(viewer, "GalleryPlus"));
+                    Click(FindIn<Button>(viewer.OverflowMenuContent, "GalleryPlus"));
                     Require(viewer.IsOverflowOpen && viewer.CaptureState().PhysicalZoom > actualZoom,
                         "Zoom in from the menu did not zoom or closed the menu.");
-                    Click(Find<Button>(viewer, "GalleryMinus"));
-                    Click(Find<Button>(viewer, "GalleryFit"));
+                    Click(FindIn<Button>(viewer.OverflowMenuContent, "GalleryMinus"));
+                    Click(viewer.OverflowItems.Single(button => AutomationProperties.GetAutomationId(button) == "gallery.fit"));
                     viewer.SetOverflowOpen(false);
                     // Opening a command row (full screen is not safe here; the overlay choice is) closes the menu.
                     await OpenOverflowFromPictureAsync(window, viewer);
-                    ToggleButton overlayChoice = Find<ToggleButton>(viewer, "GalleryOverlayToggle");
+                    ToggleButton overlayChoice = FindIn<ToggleButton>(viewer.OverflowMenuContent, "GalleryOverlayToggle");
                     bool before = overlayChoice.IsChecked == true;
                     Click(overlayChoice);
                     await UntilAsync(() => !viewer.IsOverflowOpen);
-                    Require((Find<ToggleButton>(viewer, "GalleryOverlayToggle").IsChecked == true) != before,
-                        "The overlay choice in the menu did not change.");
+                    Require((overlayChoice.IsChecked == true) != before, "The overlay choice in the menu did not change.");
                     Click(overlayChoice);
                     await LayoutAsync(window);
-                    // Choosing a slideshow moves its control onto the toolbar; manual returns it to the menu.
-                    ComboBox mode = Find<ComboBox>(viewer, "GalleryPlaybackModeSelector");
                     Border chrome = Find<Border>(viewer, "GalleryOverlayControls");
-                    Button slideshow = Find<Button>(viewer, "GallerySlideshowToggle");
+                    Button slideshow = FindIn<Button>(viewer.OverflowMenuContent, "GallerySlideshowToggle");
                     Require(!chrome.IsVisualAncestorOf(slideshow), "The slideshow control sits on the toolbar in manual mode.");
-                    mode.SelectedIndex = (int)GalleryPlaybackMode.Slideshow;
+                    Require(viewer.SetLayoutMenuOpen(true), "View could not be opened.");
+                    Click((Button)viewer.GalleryView.EditorOf("gallery.view.mode.Slideshow")!);
+                    viewer.SetLayoutMenuOpen(false);
                     await LayoutAsync(window);
                     Require(chrome.IsVisualAncestorOf(slideshow) && slideshow.IsEffectivelyVisible,
                         "The slideshow control did not move onto the toolbar for a chosen slideshow.");
-                    // G2: the control is one split button: the toggle and a Workspace.Size.Control square menu button, as high as the toggle, in one group; the menu button opens the settings
-                    // (the panel of "⋯" is lent to the flyout), Escape closes it, the panel is back under "⋯" and the focus on the menu button.
-                    Button splitMenu = Find<Button>(viewer, "GallerySlideshowMenu");
+                    Button splitMenu = viewer.SlideshowMenuButton;
                     Require(splitMenu.IsEffectivelyVisible && ReferenceEquals(splitMenu.Parent, slideshow.Parent)
                         && Math.Abs(splitMenu.Bounds.Width - 32) < 0.5 && Math.Abs(splitMenu.Bounds.Height - slideshow.Bounds.Height) < 0.5,
-                        "The slideshow menu button is not a 32 dip square as high as the toggle in the slideshow control.");
-                    Panel settings = viewer.SlideshowSettingsPanel;
-                    Require(((Panel)viewer.OverflowMenuContent).Children.Contains(settings), "The slideshow settings are not under the menu before the flyout opens.");
+                        "The slideshow button is not a 32 DIP square as high as the toggle.");
                     splitMenu.Focus();
-                    Require(viewer.SetSlideshowMenuOpen(true), "The slideshow flyout could not be opened from the bar.");
-                    await UntilAsync(() => viewer.IsSlideshowMenuOpen);
-                    Require(!((Panel)viewer.OverflowMenuContent).Children.Contains(settings) && Find<ComboBox>(viewer, "GalleryPlaybackModeSelector").IsEffectivelyVisible,
-                        "The slideshow flyout did not take the settings from the menu.");
-                    PressKey((Control)TopLevel.GetTopLevel(viewer)!.FocusManager!.GetFocusedElement()!, Key.Escape);
+                    Require(viewer.SetSlideshowMenuOpen(true), "The slideshow button did not open View.");
+                    var mode = (Button)viewer.GalleryView.EditorOf("gallery.view.mode.Slideshow")!;
+                    await UntilAsync(() => viewer.IsSlideshowMenuOpen && mode.IsKeyboardFocusWithin);
+                    Require(ReferenceEquals(viewer.SlideshowFlyout, viewer.LayoutFlyout), "The two triggers open different flyouts.");
+                    PressKey(mode, Key.Escape);
                     await UntilAsync(() => !viewer.IsSlideshowMenuOpen);
                     await UntilAsync(() => window.FocusManager?.GetFocusedElement() == splitMenu);
-                    Require(((Panel)viewer.OverflowMenuContent).Children.Contains(settings), "The slideshow settings did not return to the menu after the flyout closed.");
-                    mode.SelectedIndex = 0;
+                    viewer.SetLayoutMenuOpen(true);
+                    Click((Button)viewer.GalleryView.EditorOf("gallery.view.mode.Manual")!);
+                    viewer.SetLayoutMenuOpen(false);
                     await LayoutAsync(window);
-                    Require(!chrome.IsVisualAncestorOf(slideshow), "The slideshow control did not return to the menu.");
-                    // GL3: the Layout button beside "More": flyout rows, one block per row, right click on free area, reset with undo.
+                    Require(!chrome.IsVisualAncestorOf(slideshow), "The slideshow control did not return to More.");
                     await RequireLayoutMenuAsync(window, viewer, tag, output);
                     // A shortcut of a menu command works with the menu closed: F1 opens the one shortcuts window on the gallery group.
                     viewer.Focus();
@@ -175,7 +178,7 @@ internal static partial class GalleryToolbarLayoutChecks
                 await LayoutAsync(window);
             }
             Require(viewer.CaptureState().Key == start.Key, "The gallery selection changed during the layout checks.");
-            Console.WriteLine("SMOKE gallery toolbar: GL5 threshold matrix 760/1099/1100/1440 DIP (500/500/920/920 high), Light and Dark, EN and DE; real bounds/focus geometry receipts emitted.");
+            Console.WriteLine("SMOKE gallery toolbar: 760/800/1099/1100/1280/1440/1920 DIP, Light and Dark, EN and DE; real bounds and focus geometry recorded.");
         }
         finally
         {
@@ -188,36 +191,57 @@ internal static partial class GalleryToolbarLayoutChecks
 
     private static readonly string[] Primary =
     {
-        "GalleryPrevious", "GalleryCompactPosition", "GalleryNext", "GalleryFit", "GalleryActual",
-        "GalleryToggleContext", "GalleryFavorite", "GalleryMore", "GalleryToolsToggle"
+        "GalleryPrevious", "GalleryCompactPosition", "GalleryNext", "GalleryToggleContext", "GalleryFavorite", "GalleryMore"
     };
     private static readonly string[] Rare =
     {
-        "GalleryPlus", "GalleryMinus", "GalleryRotate", "GalleryTags", "GalleryExportOriginal", "GalleryPlaybackModeSelector",
-        "GallerySlideshowToggle", "GalleryOverlayToggle", "GalleryPostOverlayToggle", "GalleryFullscreen", "GalleryHelp",
-        "GalleryVideoRepeatToggle", "GallerySaveFrame"
+        "GalleryPlus", "GalleryMinus", "GalleryRotate", "GalleryExportOriginal",
+        "GalleryOverlayToggle", "GalleryPostOverlayToggle", "GalleryFullscreen", "GalleryVideoRepeatToggle", "GallerySaveFrame"
     };
 
-    // Frequent controls stay visible on one row inside the viewer; none of the rare ones is on the toolbar.
-    private static void RequireToolbar(GalleryViewer viewer, MainWindow window, string tag)
+    private static (string Name, bool OnBar)[] MovableTools(GalleryViewer viewer) =>
+    [
+        ("GalleryTags", viewer.ChromePlan.Tags),
+        ("GallerySlideshowToggle", viewer.ChromePlan.Slideshow),
+        ("GalleryHelp", viewer.ChromePlan.Help)
+    ];
+
+    // Measure the mounted toolbar, including whichever tools the chrome plan puts there at this width.
+    private static void RequireToolbar(GalleryViewer viewer, string tag)
     {
         Border chrome = Find<Border>(viewer, "GalleryOverlayControls");
-        Control toolbar = Find<Control>(viewer, "GalleryToolbar");
-        Control middle = Find<Control>(viewer, "GalleryToolbarMiddle");
+        var toolbar = Find<GalleryToolbarPanel>(viewer, "GalleryToolbar");
+        Control middle = FindIn<Control>(toolbar, "GalleryToolbarMiddle", visible: true);
         Point middleOrigin = middle.TranslatePoint(default, toolbar) ?? throw new InvalidOperationException($"{tag}: toolbar centre has no geometry.");
         Require(Math.Abs(middleOrigin.X + middle.Bounds.Width / 2 - toolbar.Bounds.Width / 2) <= 0.75,
             $"{tag}: pagination is not geometrically centred (toolbar {toolbar.Bounds}, middle {middleOrigin}/{middle.Bounds.Size}).");
-        foreach (string name in Primary)
+        List<string> direct = [.. Primary];
+        foreach (var (name, expected) in new[]
         {
-            Control control = Find<Control>(viewer, name);
+            ("GalleryFit", viewer.ChromePlan.Zoom), ("GalleryActual", viewer.ChromePlan.ActualSize),
+            ("GalleryToolsToggle", viewer.ChromePlan.ToolsToggle)
+        }.Concat(MovableTools(viewer)))
+        {
+            int visible = toolbar.GetVisualDescendants().OfType<Button>().Count(button => button.Name == name && button.IsEffectivelyVisible);
+            Require(visible == (expected ? 1 : 0), $"{tag}: wrong placement for {name} ({visible} visible toolbar controls).");
+            if (expected) direct.Add(name);
+        }
+        foreach (string name in direct)
+        {
+            Control control = FindIn<Control>(toolbar, name, visible: true);
             Point? point = control.TranslatePoint(default, viewer);
-            Require(control.IsEffectivelyVisible && point.HasValue && point.Value.X >= 0
+            Require(control.IsEffectivelyVisible && control.Bounds.Width > 0 && control.Bounds.Height > 0
+                && point.HasValue && point.Value.X >= 0 && point.Value.Y >= 0
                 && point.Value.X + control.Bounds.Width <= viewer.Bounds.Width + 1
-                && point.Value.Y + control.Bounds.Height <= viewer.Bounds.Height + 1, $"{tag}: primary control is missing or clipped: {name}");
+                && point.Value.Y + control.Bounds.Height <= viewer.Bounds.Height + 1,
+                $"{tag}: primary control is missing or clipped: {name}, visible={control.IsEffectivelyVisible}, at={point}, size={control.Bounds.Size}.");
             Require(chrome.IsVisualAncestorOf(control), $"{tag}: primary control left the toolbar: {name}");
         }
         foreach (string name in Rare)
-            Require(!chrome.IsVisualAncestorOf(Find<Control>(viewer, name)), $"{tag}: rare control still on the toolbar: {name}");
+            Require(!toolbar.GetVisualDescendants().OfType<Button>().Any(button => button.Name == name),
+                $"{tag}: rare control still on the toolbar: {name}");
+        Require(!toolbar.GetVisualDescendants().OfType<CascadingMenu>().Any(menu => menu.Name == "GalleryPlaybackModeSelector"),
+            $"{tag}: playback mode still on the toolbar.");
         // The way back is not a toolbar button: it floats at the top LEFT edge of the picture, first of all (Tom's rule of 14.11.), labelled with its target.
         Button back = Find<Button>(viewer, "GalleryClose");
         Point? backPoint = back.TranslatePoint(default, viewer);
@@ -225,7 +249,7 @@ internal static partial class GalleryToolbarLayoutChecks
             && origin.X >= 0 && origin.X <= 24 && origin.Y <= 24 && origin.Y >= 0,
             $"{tag}: the way back is not at the top left of the picture.");
         Require(chrome.Bounds.Height <= 64, $"{tag}: the toolbar needs more than one row ({chrome.Bounds.Height} dip).");
-        Button more = Find<Button>(viewer, "GalleryMore");
+        Button more = FindIn<Button>(toolbar, "GalleryMore", visible: true);
         Require(!string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(more))
             && ToolTip.GetTip(more) is string tip && tip.Length > 0, $"{tag}: the menu button has no name or tooltip.");
         // Labels follow the width: labelled at 1440, icon only below 1100.
@@ -236,20 +260,39 @@ internal static partial class GalleryToolbarLayoutChecks
     private static void RequireOverflow(GalleryViewer viewer)
     {
         string[] shortcuts = { "GalleryPlus", "GalleryMinus", "GalleryRotate", "GalleryTags", "GalleryExportOriginal", "GalleryFullscreen", "GalleryHelp" };
-        foreach (string name in Rare.Where(name => name != "GalleryPlaybackModeSelector"))
+        Control menu = viewer.OverflowMenuContent;
+        foreach (string name in Rare.Concat(MovableTools(viewer).Where(tool => !tool.OnBar).Select(tool => tool.Name)))
         {
-            Button row = Find<Button>(viewer, name);
+            Button row = FindIn<Button>(menu, name);
             Require(viewer.OverflowItems.Contains(row), "Not a row of the menu: " + name);
             Require(!string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(row)), "Menu row without a name: " + name);
             Grid content = row.Content as Grid ?? throw new InvalidOperationException("Menu row lost its content: " + name);
             Require(content.Children.OfType<TextBlock>().Any(text => !string.IsNullOrWhiteSpace(text.Text)), "Menu row without a visible label: " + name);
+            if (shortcuts.Contains(name))
+                Require(ToolTip.GetTip(row) is string { Length: > 0 }, "A menu row lost its tooltip: " + name);
         }
-        Require(shortcuts.All(name => ToolTip.GetTip(Find<Button>(viewer, name)) is string { Length: > 0 }), "A menu row lost its tooltip.");
+    }
+
+    private static async Task RequireToolbarMoreActivationAsync(MainWindow window, GalleryViewer viewer)
+    {
+        var toolbar = Find<GalleryToolbarPanel>(viewer, "GalleryToolbar");
+        Button more = FindIn<Button>(toolbar, "GalleryMore", visible: true);
+        Require(ReferenceEquals(more, viewer.OverflowButton) && more.IsEffectivelyEnabled && more.Focusable && more.IsTabStop,
+            "The visible toolbar More button is not the reachable overflow anchor.");
+        await GalleryPointerFocusChecks.ClickAsync(window, more);
+        await UntilAsync(() => viewer.IsOverflowOpen && viewer.OverflowMenuContent.IsEffectivelyVisible);
+        viewer.SetOverflowOpen(false);
+        await LayoutAsync(window);
+        Require(more.Focus(NavigationMethod.Tab), "The visible More button could not take keyboard focus.");
+        await GalleryPointerFocusChecks.SpaceAsync(window);
+        await UntilAsync(() => viewer.IsOverflowOpen && viewer.OverflowMenuContent.IsEffectivelyVisible);
+        viewer.SetOverflowOpen(false);
+        await LayoutAsync(window);
     }
 
     private static async Task OpenOverflowFromPictureAsync(MainWindow window, GalleryViewer viewer)
     {
-        Require(!viewer.OverflowButton.Focusable, "The gallery More button is a tab stop.");
+        Require(viewer.OverflowButton.Focusable && viewer.OverflowButton.IsTabStop, "The gallery More button is missing its tab stop.");
         Require(viewer.Focus(NavigationMethod.Tab), "The picture could not take keyboard focus.");
         PressKey(viewer, Key.F10, KeyModifiers.Shift);
         await UntilAsync(() => viewer.MediaMenu?.IsOpen == true);
@@ -272,7 +315,7 @@ internal static partial class GalleryToolbarLayoutChecks
         // A row the viewer hides on purpose stays hidden (the slideshow-only "Pause when MeowChan loses focus" outside a chosen slideshow).
         foreach (Control row in viewer.OverflowItems.Where(row => row.IsVisible))
             Require(row.IsEffectivelyVisible && row.Bounds.Height >= 28 && row.Bounds.Width >= 200, "Menu row not shown: " + row.Name);
-        Require(Find<ComboBox>(viewer, "GalleryPlaybackModeSelector").IsEffectivelyVisible, "The playback choice is not shown in the menu.");
+        FindIn<CascadingMenu>(content, "GalleryPlaybackModeSelector", visible: true);
     }
 
     private static void CapturePopup(GalleryViewer viewer, string path)
@@ -292,6 +335,25 @@ internal static partial class GalleryToolbarLayoutChecks
     {
         target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
         target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key, KeyModifiers = modifiers });
+    }
+
+    // ui-ne4 (Opus screen review r14, findings 6, 7, 11): with the post panel open (light and dark) the rating shows once (the panel's row, not the
+    // badge too), the footer is one even surface under and beside the panel, and the pager stays on the toolbar's centre as in the closed state.
+    private static void RequirePostPanelChrome(GalleryViewer viewer, string tag, int width)
+    {
+        Require(viewer.RatingIndicator is not { IsVisible: true } && viewer.NativeRatingIndicator is not { IsVisible: true },
+            $"{tag}: the rating badge stays on the picture while the panel shows the rating.");
+        Require(viewer.FavoriteIndicator is not { IsVisible: true } && viewer.NativeFavoriteIndicator is not { IsVisible: true },
+            $"{tag}: a second heart stays on the picture while the panel's row carries the favourite.");
+        Require(viewer.DecisionRowVisible, $"{tag}: the panel shows no favourite and rating row to operate.");
+        Border chrome = Find<Border>(viewer, "GalleryOverlayControls");
+        Require(!viewer.IsFooterSurfaceOpaque || !viewer.IsContextOverPicture, $"{tag}: the footer is opaque under a panel that lies over the picture.");
+        if (viewer.IsFooterSurfaceOpaque)
+            Require(chrome.Background is Avalonia.Media.ISolidColorBrush { Color.A: 255 }, $"{tag}: the footer beside the docked panel is translucent: a seam.");
+        // At every width (no 1100 DIP exemption): the pager stands on the toolbar's centre, on its own row when the edges cannot leave it there.
+        Control toolbar = Find<Control>(viewer, "GalleryToolbar"), middle = Find<Control>(viewer, "GalleryToolbarMiddle");
+        double delta = (middle.TranslatePoint(default, toolbar) ?? default).X + middle.Bounds.Width / 2 - toolbar.Bounds.Width / 2;
+        Require(Math.Abs(delta) <= 1.5, $"{tag} ({width} dip): the pager is {delta:0.#} dip off the toolbar's centre with the panel open.");
     }
 
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
@@ -316,7 +378,7 @@ internal static partial class GalleryToolbarLayoutChecks
         }));
     }
 
-    private static async Task<GalleryEntry> EntryAsync(string directory, string file, string mediaId, string postId, int hue)
+    internal static async Task<GalleryEntry> EntryAsync(string directory, string file, string mediaId, string postId, int hue)
     {
         Directory.CreateDirectory(directory);
         using SKBitmap bitmap = new(1600, 1000);
@@ -348,6 +410,8 @@ internal static partial class GalleryToolbarLayoutChecks
 
     private static T Find<T>(GalleryViewer viewer, string name) where T : Control =>
         viewer.GetGalleryVisualDescendants().OfType<T>().Single(control => control.Name == name);
+    private static T FindIn<T>(Control host, string name, bool visible = false) where T : Control =>
+        host.GetVisualDescendants().OfType<T>().Single(control => control.Name == name && (!visible || control.IsEffectivelyVisible));
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static async Task LayoutAsync(Window window)
     {

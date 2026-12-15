@@ -2,11 +2,20 @@ using Avalonia;
 using System;
 using Serilog;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Performance;
+using MeowChan.Desktop.Feedback;
+using MeowChan.Persistence;
+using System.IO;
 
 namespace MeowChan;
 
 internal static partial class Program
 {
+    internal static readonly PerformanceProbeClock PerformanceClock;
+
+    // Pin the monotonic origin at entry, not when the Performance tab is first opened.
+    static Program() => PerformanceClock = new(TimeProvider.System);
+
     // Optional development host; the call and declaration are erased when no implementation is compiled.
     static partial void RunDevelopmentHost(string[] args, ref int? exitCode);
 
@@ -17,8 +26,26 @@ internal static partial class Program
         RunDevelopmentHost(args, ref developmentExitCode);
         if (developmentExitCode is int completed) return completed;
 
+        if (args is ["--restore-profile", string snapshot, string destination])
+        {
+            try
+            {
+                ProfileSnapshot.Read(snapshot).Restore(snapshot, destination);
+                return 0;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+            {
+                Console.Error.WriteLine(error.Message);
+                return 2;
+            }
+        }
+
+        string? startupFolder;
         try
         {
+            args = BundledPluginCommandLine.Extract(args, out bool acceptBundledPlugins);
+            args = MinimizedStartupCommandLine.Extract(args, out bool startMinimized);
+            startupFolder = StartupFolderSession.ReadPositionalPath(args);
             // --profile <folder> chooses the profile like MEOWCHAN_PROFILE (PR1); it is removed before the remaining
             // arguments are read.
             args = ProfileCommandLine.Extract(args, out string? profile);
@@ -27,30 +54,77 @@ internal static partial class Program
             args = StartupMediaFolderCommandLine.Extract(args, hasProfile: profile != null, out StartupMediaFolderArgument? mediaFolder);
             Config.CommandLineProfile = profile;
             ProfileStartup.MediaFolder = mediaFolder;
+            ProfileStartup.AcceptBundledPlugins = acceptBundledPlugins;
+            // Don't claim to have handled startup actions that the activation-only protocol cannot forward.
+            ProfileStartup.TryActivationOnLockConflict = startupFolder == null && mediaFolder == null && !acceptBundledPlugins &&
+                (args.Length == 0 || OperatingSystem.IsMacOS() && args is [string launchArgument] &&
+                    launchArgument.StartsWith("-psn_", StringComparison.Ordinal));
+            ProfileStartup.StartMinimized = startMinimized;
             ProfileStartup.RecordsInProfileList = !ProfileStartup.SelectedByEnvironment(
                 Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE"), Environment.GetEnvironmentVariable("OCHAN_PROFILE"), profile);
+            if (startupFolder != null)
+            {
+                args = Array.Empty<string>();
+                ProfileStartup.RecordsInProfileList = false;
+            }
         }
         catch (Exception exception) when (exception is ArgumentException or System.IO.IOException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine(exception.Message);
             return 2;
         }
+        // Successful handoff needs neither Avalonia nor a secondary log writer. Keep the usual startup/error
+        // path if the owner cannot acknowledge, including when an older version holds the profile lease.
+        if (ProfileStartup.TryActivationOnLockConflict)
+        {
+            (bool contended, bool activated) = ProfileActivation.TryHandOff();
+            if (contended) ProfileStartup.TryActivationOnLockConflict = false;
+            if (activated) return 0;
+        }
+        StartupFolderSession? folderSession = startupFolder == null ? null : new StartupFolderSession(startupFolder);
+        ProfileStartup.FolderSession = folderSession;
         // The desktop host owns logging; constructing a library session never changes it.
-        Log.Logger = DesktopLog.Configure(new LoggerConfiguration().MinimumLevel.Information().WriteTo.Console(DesktopLog.ConsoleFormatter),
-            DesktopLog.ResolveDirectory()).CreateLogger();
+        var logging = new LoggerConfiguration().MinimumLevel.Is(DesktopLog.ResolveMinimumLevel()).WriteTo.Console(DesktopLog.ConsoleFormatter);
+        Log.Logger = (folderSession == null ? DesktopLog.Configure(logging, DesktopLog.ResolveDirectory()) : logging).CreateLogger();
+        // The buffered file sink holds routine lines for up to a second: write them when the process ends.
+        EventHandler processExit = (_, _) => { DesktopLog.Flush(); Log.CloseAndFlush(); };
+        AppDomain.CurrentDomain.ProcessExit += processExit;
         UnhandledErrors.Install(failHard: false);
+        int exitCode;
+        bool removed;
         try
         {
-            return BuildAvaloniaApp().AfterSetup(_ => UnhandledErrors.AttachDispatcher())
+            exitCode = SystemNotificationBootstrap.Configure(BuildAvaloniaApp())
+                .AfterSetup(_ => UnhandledErrors.AttachDispatcher())
                 .StartWithClassicDesktopLifetime(args);
         }
-        finally { Log.CloseAndFlush(); }
+        finally
+        {
+            // The desktop has exited. Give the separately fenced discard step time
+            // to finish, even when the temporary drive is slow.
+            ShutdownWatchdog? watchdog = folderSession?.WindowShutdownWatchdog;
+            watchdog?.Disarm();
+            removed = folderSession?.RemoveTemporaryProfile() != false;
+            watchdog?.Arm(ShutdownExit.WatchdogGrace, () => "the folder session ended, but the process did not exit");
+            ProfileStartup.FolderSession = null;
+            ProfileStartup.TryActivationOnLockConflict = false;
+            ProfileStartup.StartMinimized = false;
+            AppDomain.CurrentDomain.ProcessExit -= processExit;
+            DesktopLog.Flush();
+            Log.CloseAndFlush();
+        }
+        return !removed && exitCode == 0 ? 2 : exitCode;
     }
 
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
+    {
+        // Avalonia creates its compositor timing instrument only when diagnostics are enabled.
+        AppContext.SetSwitch("Avalonia.Diagnostics.Diagnostic.IsEnabled", true);
+        return AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            .With(new X11PlatformOptions { WmClass = LinuxCompositor.WmClass })
             .WithInterFont()
             .With(MeowChan.Desktop.ReaderFonts.ManagerOptions())
             .LogToTrace();
+    }
 }

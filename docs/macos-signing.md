@@ -40,6 +40,26 @@ retain quarantine metadata. If macOS reports malware or a damaged app, investiga
 the download and diagnostics rather than treating this procedure as a repair.
 See [Apple's guidance for opening an app from an unidentified developer](https://support.apple.com/102445).
 
+## Intel VLC plugin index
+
+On an Intel Mac, the app, DesktopTests, and DesktopSmoke build outputs and the
+publish directory each receive a native `libvlc/osx-x64/lib/vlc/plugins/plugins.dat`.
+The SDK uses Python 3 (3.9 or newer) at build time to index a temporary copy with
+the shipped LibVLC. A second fresh engine reads the result with scanning disabled.
+An intermediate receipt binds the index to the engine and plugin bytes, paths,
+sizes and modification times. The application reads only its own runtime tree.
+
+Cross-publishing from a different architecture or OS produces a usable uncached
+publish tree. Intel developer builds automatically retain the normal LibVLC scan
+when compatible Python is unavailable. Use `-p:MeowChanIntelVlcCache=false`
+on a clean build for an uncached control. `-p:VlcMacEnabled=false` continues
+to omit the runtime and its indexing step. Native signed Intel distribution builds require the index:
+the signer regenerates it after the inner signatures, using two-second plugin
+timestamps for ZIP transport. ZIP extraction, DMG mounting and installation
+compare those timestamps alongside the file hashes. The native `media-input`
+diagnosis first reads the DesktopTests output with scanning disabled, then
+decodes the portrait H.264 and VP8/VP9 fixtures through normal product settings.
+
 ## Ad-hoc packaging contract
 
 The packager interface is `scripts/package-macos.py --runtime osx-arm64` (or

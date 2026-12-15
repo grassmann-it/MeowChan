@@ -406,7 +406,32 @@ public sealed class ProfileDialogResponsivenessTests : IDisposable
         suggest = suggest[..suggest.IndexOf("private void RefreshFolderKind()", StringComparison.Ordinal)];
         Assert.Contains("_syncing = true;", suggest);
         Assert.Contains("finally { _syncing = false; }", suggest);
+        Assert.Contains("await Task.Run(", suggest);
+        Assert.Contains("revision != _suggestionRevision", suggest);
     }
+
+    [Fact]
+    public void NewProfileSuggestsTheLatestNameAndKeepsAnEditedFolder() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        string selected = Path.Combine(temp.Path, "chosen");
+        Directory.CreateDirectory(Path.Combine(temp.Path, "MeowChan-Cats"));
+        ProfileSwitchService service = new(null, new NoLauncher(), Path.Combine(temp.Path, "current-profile"),
+            Path.Combine(temp.Path, "current-downloads"), () => Config.ProfileRegistryLimitDefault);
+        using NewProfileDialog dialog = new(service, "en");
+        dialog.Show();
+        try
+        {
+            dialog.FolderBox.Text = selected;
+            dialog.NameBox.Text = "Dogs";
+            dialog.NameBox.Text = "Cats";
+            await BooruTestSupport.WaitAsync(() => dialog.DownloadsBox.Text == Path.Combine(temp.Path, "MeowChan-Cats-2"),
+                "the collision-free suggestion for the latest profile name");
+            Assert.Equal(selected, dialog.FolderBox.Text);
+        }
+        finally { dialog.Close(); }
+    });
 
     [Fact]
     public void SwitchProfileDrawsFirstAndAsksTheFoldersInTheBackgroundAndForgetsAsynchronously()
@@ -449,9 +474,11 @@ public sealed class ProfileDialogResponsivenessTests : IDisposable
     public void TheDialogsTakeTheirSizeStepFromTheFactory()
     {
         string profile = File.ReadAllText(Source("Desktop/Views/Settings/ProfileDialogs.cs"));
-        Assert.Equal(2, Count(profile, "DialogWindow.Configure(this, DialogSize.L, modal: true);"));
+        // New profile is a three-field form: the M step, and no maximize for a form whose height follows its content.
+        Assert.Equal(1, Count(profile, "DialogWindow.Configure(this, DialogSize.L, modal: true);"));
+        Assert.Equal(1, Count(profile, "DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);"));
         string folder = File.ReadAllText(Source("Desktop/Views/Sources/FolderSourceDialog.cs"));
-        Assert.Contains("DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: renaming != null);", folder);
+        Assert.Contains("DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true);", folder);
         // The factory keeps a modal out of the taskbar.
         Assert.Contains("if (modal) window.ShowInTaskbar = false;", File.ReadAllText(Source("Desktop/Controls/DialogWindow.cs")));
     }

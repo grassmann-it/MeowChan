@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Views.Shortcuts;
 
@@ -37,6 +38,18 @@ public sealed class ShortcutsWindowTests : IDisposable
     }
 
     [Fact]
+    public void BooruAndSettingsShowTheDefaultKeyChange()
+    {
+        using var editor = new ShortcutBindingsEditor();
+        ShortcutPlatform platform = EffectiveShortcutBindings.CurrentPlatform;
+        string notice = Texts.T("shortcuts.window.booruDefaults", ShortcutGesture.Parse("Space").Display(platform), "V");
+        editor.ApplyContext(new("booru", [CommandCatalog.BooruSelectResult, CommandCatalog.BooruRevealPreview]));
+        Assert.Contains(notice, editor.NoteLines);
+        editor.ApplyContext(ShortcutHelpContext.Settings);
+        Assert.Contains(notice, editor.NoteLines);
+    }
+
+    [Fact]
     public void TheF1ContextOpensItsAreaExpandedOnTopAndTheSettingsContextEverything()
     {
         using var editor = new ShortcutBindingsEditor();
@@ -67,7 +80,9 @@ public sealed class ShortcutsWindowTests : IDisposable
         Assert.Contains(editor.ActionList.Items.OfType<ListBoxItem>(), i => i.Tag as string == "navigation.status");
         editor.SearchInput.Text = "no action is called like this";
         Assert.Empty(editor.ActionList.Items);
-        Assert.True(((TextBlock)Field(editor, "_empty")).IsVisible);
+        WorkspaceEmptyState empty = Assert.IsType<WorkspaceEmptyState>(Field(editor, "_empty"));
+        Assert.True(empty.IsVisible);
+        Assert.Equal(Texts.T("shortcuts.window.empty"), empty.Sentence!.Text);
     }
 
     [Fact]
@@ -91,10 +106,10 @@ public sealed class ShortcutsWindowTests : IDisposable
         ListBoxItem row = editor.ActionList.Items.OfType<ListBoxItem>().First(i => i.Tag is string);
         Assert.Equal(columns, ((Grid)row.Content!).ColumnDefinitions.Select(c => c.Width.ToString()));
         Assert.Equal(((Grid)row.Content!).ColumnSpacing, header.ColumnSpacing);
-        // Toolbar: search and area share row 1 half and half; the options are row 2.
+        // Toolbar: search stretches while area sizes to its label; the options are row 2.
         StackPanel toolbar = ((Grid)Field(editor, "_root")).Children.OfType<StackPanel>().First();
         Grid find = Assert.IsType<Grid>(toolbar.Children[0]);
-        Assert.Equal(new[] { "1*", "1*" }, find.ColumnDefinitions.Select(c => c.Width.ToString()));
+        Assert.Equal(new[] { "1*", "Auto" }, find.ColumnDefinitions.Select(c => c.Width.ToString()));
         Assert.Same(editor.SearchInput, find.Children[0]);
         Assert.Same(Field(editor, "_area"), find.Children[1]);
         // The filters wrap in the star column (a narrow window, a long language); the conflict badge keeps the right edge.
@@ -215,16 +230,23 @@ public sealed class ShortcutsWindowTests : IDisposable
     {
         string fullscreen = Source("Desktop/Shell/MainWindow.Fullscreen.cs");
         string show = Between(fullscreen, "private void ShowShellHelp(", "private void OnShortcutsWindowClosed(");
+        Assert.Contains("ShortcutsWindow.For(this) is { IsVisible: true }", show);
+        Assert.Contains("DismissShellHelp();", show);
         Assert.Contains("ShortcutsWindow.Open(this, SettingsEditor, context", show);
         Assert.Contains("_gallery.ShortcutHelp() : ShellHelpContext()", show);
+        Assert.Contains("ShortcutHelpMenuItem.IsChecked = window.IsVisible;", show);
         Assert.Contains("ShortcutsWindow.IsPassive(window)", fullscreen);
         Assert.Contains("case \"viewer.shortcut-help\": ShowShellHelp(); return;", Source("Desktop/Shell/MainWindow.MacMenu.cs"));
         string settings = Source("Desktop/Views/Settings/SettingsEditor.axaml.cs");
         Assert.Contains("ShortcutBindingsCommit.ApplyTo(candidate, savedShortcuts);", settings);
+        Assert.Contains("if (!await SaveWithDownloadStorageChoiceAsync(candidate)) return;", settings);
         Assert.Contains("ShortcutsEditor.CommitSaved(savedShortcuts);", settings);
-        Assert.Contains("await ShortcutBindingsCommit.PersistAsync(candidate, _applySettings);", settings);
         Assert.Contains("await ShortcutBindingsCommit.CommitAsync(_config, draft, _applySettings);", settings);
         Assert.Contains("ShortcutsEditor.Host = this;", settings);
+        string storage = Between(Source("Desktop/Views/Settings/SettingsEditor.DownloadStorage.cs"),
+            "private async Task<bool> SaveWithDownloadStorageChoiceAsync(", "private async void OnManageDownloadStorageClick(");
+        Assert.Contains("await ShortcutBindingsCommit.PersistAsync(candidate, _applySettings);", storage);
+        Assert.Contains("return ShortcutBindingsCommit.PersistAsync(candidate, _applySettings);", storage);
         string window = Source("Desktop/Views/Shortcuts/ShortcutsWindow.cs");
         Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: false);", window);
         Assert.Contains("DialogEscape.Attach(this, Editor.TryCancelLocal, () => Editor.IsSaving);", window);

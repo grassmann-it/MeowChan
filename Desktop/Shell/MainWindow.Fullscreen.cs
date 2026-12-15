@@ -9,7 +9,9 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Desktop.Localization;
 
@@ -91,12 +93,8 @@ public partial class MainWindow
     internal static Avalonia.Styling.ThemeVariant? ThemeChangeNeeded(Avalonia.Styling.ThemeVariant? current, Avalonia.Styling.ThemeVariant next)
         => Equals(current ?? Avalonia.Styling.ThemeVariant.Default, next) ? null : next;
 
-    internal static Avalonia.Styling.ThemeVariant ThemeForPreference(string theme) => theme switch
-    {
-        "Light" => Avalonia.Styling.ThemeVariant.Light,
-        "System" => Avalonia.Styling.ThemeVariant.Default,
-        _ => Avalonia.Styling.ThemeVariant.Dark
-    };
+    internal static Avalonia.Styling.ThemeVariant ThemeForPreference(string theme) =>
+        MeowChan.Desktop.Theming.ThemePreference.Variant(theme);
 
     private void InitializeShellPresentation()
     {
@@ -108,10 +106,13 @@ public partial class MainWindow
         InitializeShortcutRouting();
         AddHandler(KeyDownEvent, OnShellKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnShellKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, OnShellPointerPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        Activated += OnFullscreenActivated;
         Deactivated += OnShellDeactivated;
         PositionChanged += OnShellPositionChanged;
         Resized += OnFullscreenRestoreResized;
         PropertyChanged += OnFullscreenStateChanged;
+        WorkspaceTitleBarFrame.PropertyChanged += OnFullscreenHeaderVisibilityChanged;
         Screens.Changed += OnShellScreensChanged;
         FullscreenButton.Click += (_, _) => ToggleFullscreen();
         ShellHelpClose.Click += (_, _) => DismissShellHelp();
@@ -128,10 +129,13 @@ public partial class MainWindow
         DisposeShortcutRouting();
         RemoveHandler(KeyDownEvent, OnShellKeyDown);
         RemoveHandler(KeyUpEvent, OnShellKeyUp);
+        RemoveHandler(PointerPressedEvent, OnShellPointerPressed);
+        Activated -= OnFullscreenActivated;
         Deactivated -= OnShellDeactivated;
         PositionChanged -= OnShellPositionChanged;
         Resized -= OnFullscreenRestoreResized;
         PropertyChanged -= OnFullscreenStateChanged;
+        WorkspaceTitleBarFrame.PropertyChanged -= OnFullscreenHeaderVisibilityChanged;
         Screens.Changed -= OnShellScreensChanged;
         _linuxFullscreenNormalRestore = null;
         ClearFullscreenExitIntent();
@@ -404,7 +408,12 @@ public partial class MainWindow
             if (e.OldValue is WindowState before && e.NewValue is WindowState after
                 && FullscreenPresentationChanged(before, after))
             {
-                ApplyShellChromePresentation();
+                LocalMediaPreviewPrivacy.ResetInput();
+                bool enteringFullscreen = after == WindowState.FullScreen;
+                ApplyShellChromePresentation(enteringFullscreen);
+                if (enteringFullscreen) QueueFullscreenContentFocus();
+                else if (!_gallerySuspended && _gallery is { } viewer)
+                    viewer.RequestEntryFocus(FocusManager?.GetFocusedElement());
                 RefreshFullscreenButton();
             }
             ContinueLinuxFullscreenNormalRestore();
@@ -735,7 +744,12 @@ public partial class MainWindow
                 foreach (var pair in new[] { ("PreviousReferences", "pagination.previous"), ("NextReferences", "pagination.next") })
                     if (_archivePage.FindControl<Button>(pair.Item1)?.IsEnabled == true) ids.Insert(0, pair.Item2);
         }
-        else if (_selectedPage == WorkspacePage.Downloads && _restoreCompleted && !WorkspaceCommandBusy)
+        else if (CanUseDownloadsWatchers)
+        {
+            ids.Insert(0, "watch.import-clipboard");
+            if (SelectedDownloadsWatcher is not null) ids.InsertRange(0, new[] { "thread.details", "watch.check" });
+        }
+        else if (_selectedPage == WorkspacePage.Downloads && !IsDownloadsWatcherTab && _restoreCompleted && !WorkspaceCommandBusy)
         {
             ids.InsertRange(0, new[] { "input.focus-download-search", "selection.select-all", "menu.context-open", "watch.import-clipboard" });
             bool boards = DownloadsTabs.SelectedIndex == 1;
@@ -753,11 +767,14 @@ public partial class MainWindow
                 if (target.Retriable.Length > 0) ids.Insert(0, "watch.retry-media");
             }
         }
+        if (CanSizeDownloadsDetails) ids.InsertRange(0, DownloadsDetailsSizeCommands);
         if (_selectedPage == WorkspacePage.Media && !_largeReaderOpen) ids.Insert(0, "input.focus-media-search");
         if (DiagnosticsSegmentShown && !_largeReaderOpen) ids.Insert(0, "input.focus-diagnostics-search");
         if (_selectedPage == WorkspacePage.Archive && !_largeReaderOpen)
             ids.InsertRange(0, new[] { "input.focus-search", "archive.select-page", "menu.context-open",
-                "archive.previous-page", "archive.next-page", "export.open-all-results-html-dialog", "archive.delete-permanently" });
+                "archive.previous-page", "archive.next-page", "export.open-all-results-html-dialog" });
+        if ((_largeReaderOpen || _selectedPage == WorkspacePage.Archive) && CanRunQuoteForward)
+            ids.Insert(0, "reader.history-forward");
         // The Status page's commands are those of the segment it shows (diagnostics or statistics).
         string activePage = _selectedPage == WorkspacePage.Status ? CurrentStatusSegment.ToString() : _selectedPage.ToString();
         string activeContext = _largeReaderOpen ? "reader" : activePage.ToLowerInvariant();
@@ -769,9 +786,13 @@ public partial class MainWindow
             "rules.edit-scope", "watch.remove", "gallery.open", "export.open-html-dialog", "board.filters",
             "watch.check", "watch.retry-media"
         };
+        downloadSelectionCommands.UnionWith(DownloadsDetailsSizeCommands);
         ids.AddRange(CommandCatalog.All.Where(command => command.IsImplemented
+            && command.Id != "archive.delete-permanently"
             && (command.ExecutionContexts.Contains(activeContext) || command.ExecutionContexts.Contains("shell"))
-            && (activeContext != "downloads" || !downloadSelectionCommands.Contains(command.Id))
+            && (activeContext != "downloads" || (!downloadSelectionCommands.Contains(command.Id)
+                && (!IsDownloadsWatcherTab || !command.ExecutionContexts.Contains("downloads"))))
+            && (command.Id != "reader.history-forward" || CanRunQuoteForward)
             && command.ShortcutDisplay != null).Select(command => command.Id));
         // R9: a shortcut whose button this view keeps under "More" says so.
         WorkView helpView = ConfiguredWorkView;
@@ -789,6 +810,16 @@ public partial class MainWindow
 
     private bool DismissShellMenu()
     {
+        if (_downloadsView?.IsOpen == true)
+        {
+            _downloadsView.Hide();
+            return true;
+        }
+        if ((_downloadsWatcherDetailsMenu?.OpenMenu ?? _downloadsWatcherMenu?.OpenMenu) is { } watcherMenu)
+        {
+            watcherMenu.Close();
+            return true;
+        }
         foreach (Control control in this.GetLogicalDescendants().OfType<Control>())
         {
             if (control.ContextMenu?.IsOpen == true) { control.ContextMenu.Close(); return true; }
@@ -802,6 +833,27 @@ public partial class MainWindow
 
     private Key _titleBarAltKey;
 
+    private void OnFullscreenActivated(object? sender, EventArgs e) => QueueFullscreenContentFocus();
+
+    private void OnFullscreenHeaderVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == IsVisibleProperty && !WorkspaceTitleBarFrame.IsVisible) QueueFullscreenContentFocus();
+    }
+
+    private void QueueFullscreenContentFocus()
+    {
+        if (WindowState != WindowState.FullScreen) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosing || !IsActive || WindowState != WindowState.FullScreen || WorkspaceTitleBarFrame.IsVisible
+                || HasVisibleShellDialog() || CommandRouter.HasOpenPopup(this)
+                || FocusManager?.GetFocusedElement() is Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }) return;
+            FocusWorkspaceContent();
+            if (FocusManager?.GetFocusedElement() is not Control { IsEffectivelyVisible: true })
+                WorkspacePages.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+    }
+
     private void OnShellDeactivated(object? sender, EventArgs e) => _titleBarAltKey = Key.None;
 
     private void OnShellKeyUp(object? sender, KeyEventArgs e)
@@ -814,21 +866,63 @@ public partial class MainWindow
             e.Handled = ToggleTitleBarFocus();
     }
 
+    internal static bool EscapeBelongsToTextComposition(object? source) =>
+        MeowChan.Desktop.Controls.TextComposition.IsComposing(source);
+
+    internal void RouteTagPopoverShellKey(KeyEventArgs e) => OnShellKeyDown(this, e);
+
+    internal bool TryCancelWorkspaceDockDrag()
+    {
+        if (_largeReaderOpen) return _archivePage?.TryCancelReaderDockDrag() == true;
+        return _selectedPage switch
+        {
+            WorkspacePage.Downloads => TryCancelDownloadsDockDrag(),
+            WorkspacePage.Media => _mediaPage?.TryCancelPanelDrag() == true,
+            WorkspacePage.Archive => _archivePage?.TryCancelReaderDockDrag() == true,
+            WorkspacePage.Tagging => _taggingPage?.TryCancelPanelDockDrag() == true,
+            WorkspacePage.Booru => _booruPage?.View.TryCancelMediaSidebarDrag() == true,
+            _ => false
+        };
+    }
+
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
-        // A bare Alt release transfers focus. Alt-based commands keep their current focus and routing.
-        _titleBarAltKey = TitleBarFloats && (e.Key is Key.LeftAlt or Key.RightAlt)
+        if (PostBookmarkPopover.OwnsKeySource(e.Source) || CascadingMenu.IsMenuSource(e.Source)) return;
+        bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
+        if (escape && TryCancelWorkspaceDockDrag())
+        {
+            e.Handled = true;
+            return;
+        }
+        if (_selectedPage == WorkspacePage.Media && _mediaPage?.IsInlinePanelTagSource(e.Source) == true
+            || _selectedPage == WorkspacePage.Tagging && _taggingPage?.IsInlinePanelTagSource(e.Source) == true
+            || !escape && _archivePage?.IsInlineMediaTagSource(e.Source) == true)
+        {
+            _titleBarAltKey = Key.None;
+            return;
+        }
+        QuickTagPopover? popover = QuickTagPopover.Current;
+        bool tagPopover = popover?.HasKeyScope(this) == true || popover?.OwnsKeySource(e.Source) == true;
+        GalleryViewer? gallery = _gallerySuspended ? null : _gallery;
+        bool tagWriting = tagPopover || gallery?.OwnsTagWritingKeys(e.Source) == true;
+        bool allowTagShellKey = !tagWriting || TagKeyScope.AllowsShellChord(e, ShortcutService.Current.Platform,
+            TextComposition.IsComposing(e.Source));
+        // A bare Alt release outside tagging transfers focus to the title bar.
+        _titleBarAltKey = !tagPopover && gallery?.TagScopeActive != true && TitleBarFloats && (e.Key is Key.LeftAlt or Key.RightAlt)
             && (e.KeyModifiers is KeyModifiers.None or KeyModifiers.Alt) ? e.Key : Key.None;
         if (ShortcutService.IsCapturing) return;
         if (e.Handled || _isClosing || !IsEnabled || HasVisibleShellDialog()) return;
-        bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
+        // Every text filter, including the work-view filter, keeps Escape while its IME
+        // composition is active. Let the editor finish the composition before shell routing.
+        if (escape && EscapeBelongsToTextComposition(e.Source)) return;
         bool inDownloadSearch = IsDownloadSearchSource(e.Source);
         if (inDownloadSearch && (escape || DownloadsMatches(e, "input.focus-download-search"))
             && DownloadSearchIsComposing()) return;
         if (escape)
         {
+            if (tagPopover) return;
             // Popups/editors own their first Escape; never cascade a handled key.
-            // A native ComboBox can report DropDownClosed before this shell handler
+            // A native submenu can close before this shell handler
             // sees Escape on macOS. The gallery retains that ownership for one
             // bounded grace so closing the popup cannot close the gallery too.
             if (_gallery != null && !_gallerySuspended && _gallery.ConsumeRecentlyClosedPlaybackMenuEscape(e)) return;
@@ -843,7 +937,8 @@ public partial class MainWindow
             if (CanFocusDownloadSearch && IsAdmissionDismissSource(e.Source)) return;
             // A search field with text takes its first Escape to clear itself (SearchBox); nothing around it reacts to that key.
             bool readerFindSource = _archivePage?.IsThreadFindSource(e.Source) == true;
-            if ((readerFindSource || _archivePage?.IsTagBarSource(e.Source) == true) && MeowChan.ArchivePage.ReaderInputIsComposing(e.Source)) return;
+            if ((readerFindSource || _archivePage?.IsTagBarSource(e.Source) == true || _archivePage?.IsReplyDraftSource(e.Source) == true)
+                && MeowChan.ArchivePage.ReaderInputIsComposing(e.Source)) return;
             if (!readerFindSource && MeowChan.Desktop.Controls.SearchBox.OwnsEscape(e.Source)) return;
             if (e.Source is Visual inputVisual && inputVisual.GetSelfAndVisualAncestors().Any(v => v is Ursa.Controls.AutoCompleteBox)) return;
             if (e.Source is Control control && control.GetLogicalAncestors().Prepend(control).OfType<ComboBox>().Any(combo => combo.IsDropDownOpen)) return;
@@ -853,16 +948,70 @@ public partial class MainWindow
                 return;
             }
             if (DismissShellMenu() || DismissReadingHistory() || DismissShellHelp() || (_gallery != null && !_gallerySuspended && _gallery.TryDismissOverlay()) ||
-                (_selectedPage == WorkspacePage.Media && _mediaPage?.TryDismissPanelTagEditor(e) == true) ||
+                (_selectedPage == WorkspacePage.Media && !_largeReaderOpen && _mediaPage?.TryDismissPanelOverlay(e) == true) ||
                 (_archivePage?.TryDismissOverlay(e.Source) ?? false))
             { e.Handled = true; return; }
+            if (MediaStageBar.IsPositionEditor(e.Source)) return;
             if (_archivePage?.IsReaderDialogOpen == true) return;
+            if (CanReturnToMediaPostDock) { e.Handled = true; CloseLargeReader(); return; }
+            if (_selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null
+                && _mediaPage?.TryRoutePanelPostKey(e, escapeOnly: true) == true) return;
             if (_selectedPage == WorkspacePage.Rules && _rulesPage?.TryDismissRuleDecision() == true)
             { e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Sources && _pluginsPage?.IsDiscardConfirmationOpen == true)
             { _pluginsPage.CancelDiscardConfirmation(); e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Sources && _gallery == null && !_largeReaderOpen && _sourcesPage?.TryDismissMergedLayer() == true)
             { e.Handled = true; return; }
+            if (_selectedPage == WorkspacePage.Downloads && _gallery == null && !_largeReaderOpen)
+            {
+                if (InspectorQuotePreview.IsOpen)
+                {
+                    InspectorQuotePreview.Hide();
+                    e.Handled = true;
+                    return;
+                }
+                if (InspectorSplitMedia?.InvalidateTagEditor() == true || InspectorLayout.IsKeyboardFocusWithin
+                    && InspectorMediaGrid.TryDismissKeyboardPreview(e.Source))
+                {
+                    e.Handled = true;
+                    return;
+                }
+                if (InspectorMediaStage?.TryDismissFlyout() == true || InspectorSplitMedia?.TryDismissFlyout() == true
+                    || TryDismissInspectorMediaStage())
+                {
+                    e.Handled = true;
+                    return;
+                }
+                if (InspectorLayout.IsKeyboardFocusWithin && InspectorRecentList.FoldNestedPost())
+                {
+                    e.Handled = true;
+                    return;
+                }
+                if (TryReturnToInspectorMedia())
+                {
+                    e.Handled = true;
+                    return;
+                }
+                if (_downloadsDetailsFullHeight && InspectorLayout.IsKeyboardFocusWithin && _downloadsWatcherRemovalTarget is null)
+                {
+                    ToggleDownloadsDetailsFull();
+                    e.Handled = true;
+                    return;
+                }
+                if (InspectorLayout.IsKeyboardFocusWithin && InspectorRecentList.FoldOpenPost())
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
+            if (DownloadsWatcherTabShowing && WorkspaceInspector.IsVisible)
+            {
+                // An open removal question owns the first Escape; only a plain inspector closes here.
+                e.Handled = true;
+                if (_downloadsWatcherRemovalTarget is not null) CompleteDownloadsWatcherRemoval(confirm: false);
+                else ToggleWorkspaceDetails();
+                return;
+            }
             if (CanFocusDownloadSearch && (WorkspaceInspector.IsVisible || _downloadSearchOpen))
             {
                 e.Handled = true;
@@ -872,67 +1021,78 @@ public partial class MainWindow
             }
             if (_selectedPage == WorkspacePage.Settings && _settingsEditor?.TryDismissFolderSourceRemoval() == true)
             { e.Handled = true; return; }
-            if (_selectedPage == WorkspacePage.Settings && _gallery == null && !_largeReaderOpen
+            if (_selectedPage == WorkspacePage.Settings && !_largeReaderOpen && (_gallery == null || _readerSettingsVisit != null && _gallerySuspended)
                 && _settingsEditor?.TryDismissSectionNavigation() == true)
             { e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Tagging && _taggingPage?.TryDismissClearQuestion() == true)
             { e.Handled = true; return; }
             if (WindowState == WindowState.FullScreen) { e.Handled = true; LeaveFullscreen(); return; }
             if (_gallery != null && !_gallerySuspended) { e.Handled = true; CloseGallery(); return; }
-            if (_largeReaderOpen) { e.Handled = true; CloseLargeReader(); return; }
+            if (_largeReaderOpen) { e.Handled = true; CloseLargeReaderFromEscape(); return; }
             return;
         }
         if (HasBlockingPageDecision()) return;
-        if (CommandBindings.Matches(e, "window.fullscreen"))
+        if (!tagWriting && RouteDownloadsDetailsSizeKey(e)) return;
+        if (allowTagShellKey && CommandBindings.Matches(e, "window.fullscreen"))
         {
             if (_archivePage?.IsReaderDialogOpen == true) return;
             e.Handled = true; ToggleFullscreen(); return;
         }
-        if (e.Key == Key.F6 && e.KeyModifiers == KeyModifiers.None && _archivePage?.IsReaderDialogOpen != true
-            && !CommandRouter.HasOpenPopup(this) && ToggleTitleBarFocus())
+        if (allowTagShellKey && (e.Key is Key.F6 or Key.F10) && e.KeyModifiers == KeyModifiers.None && _archivePage?.IsReaderDialogOpen != true
+            && (e.Key == Key.F10 || !IntakeOwnsDetailsKey(e.Source))
+            && (tagPopover || !CommandRouter.HasOpenPopup(this)) && ToggleTitleBarFocus())
         { e.Handled = true; return; }
-        if (CommandBindings.Matches(e, "viewer.shortcut-help") && (_gallery == null || _gallerySuspended))
-        { e.Handled = true; ShowShellHelp(); return; }
+        if (allowTagShellKey && CommandBindings.Matches(e, "viewer.shortcut-help") && (gallery == null || tagPopover))
+        { e.Handled = true; ShowShellHelp(gallery?.ShortcutHelp()); return; }
+        if (!allowTagShellKey) return;
         // Command-M on macOS (the Window menu entry): the menu bar never owns a key equivalent, the window resolves it.
-        if (CommandBindings.Matches(e, "window.minimize") && !CommandRouter.IsNativeInput(e.Source, e.Key))
+        if (!tagWriting && CommandBindings.Matches(e, "window.minimize"))
         { e.Handled = true; MinimizeWindow(toTray: false); return; }
         if (_archivePage?.IsReaderDialogOpen == true) return;
-        if ((_selectedPage == WorkspacePage.Archive || _largeReaderOpen) && (_gallery == null || _gallerySuspended)
+        if (!tagWriting && (_selectedPage == WorkspacePage.Archive || _largeReaderOpen) && (_gallery == null || _gallerySuspended)
             && _archivePage?.TryToggleArchiveColumnsByKey(e) == true)
         { e.Handled = true; return; }
-        if (TryRouteMediaReturn(e)) return;
+        if (!tagWriting && TryRouteMediaReturn(e)) return;
         // Native video -> image retirement can clear focus before the next key.
         // A Window-source arrow would otherwise reach Avalonia's directional focus
         // navigation before our bubble fallback, focusing unrelated shell chrome.
         // Enter the same gallery policy from this existing tunnel handler, ONLY
         // for genuine unfocused host input; focused controls/popups retain ownership.
-        if (_gallery is { BlocksUnfocusedHostKeys: false } activeGallery && !_gallerySuspended
+        if (!tagPopover && _gallery is { BlocksUnfocusedHostKeys: false } activeGallery && !_gallerySuspended
             && !ShellHelpOverlay.IsVisible
             && activeGallery.RouteUnfocusedHostShortcut(e)) return;
+        if (!tagWriting && _selectedPage == WorkspacePage.Downloads && !_largeReaderOpen
+            && (_gallery == null || _gallerySuspended) && CanOpenDownloadsView && MatchesDownloadsView(e)
+            && CanExecuteShellPowerCommand(e.Source, e.Key, IsDownloadsViewChord(e) || CommandBindings.IsTextSafeChord(e)))
+        {
+            e.Handled = true;
+            ToggleDownloadColumnsFromShortcut();
+            return;
+        }
         if (CanExecuteShellPowerCommand(e))
         {
+            if (TryOpenCommandPaletteByKey(e)) return;
             if (ShellPageCommand(e, CanOpenBooru) is { } pageCommand)
             {
-                WorkspacePage page = PageFor(pageCommand);
-                if (_gallery != null) CloseGallery(restoreOrigin: false);
-                if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-                // The tagging page is built when it is first opened (ShowTaggingPage), which NavigateWorkspace alone does not do. Its chord is a page chord
-                // like the others (S3 P2-1): it also runs from a text field and from the gallery or the large reader, which close first.
-                e.Handled = page switch
+                bool enteringMedia = pageCommand == "navigation.media" && _selectedPage != WorkspacePage.Media;
+                e.Handled = NavigateByShellCommand(pageCommand);
+                if (e.Handled) RecordStartupInputAccepted(_selectedPage);
+                if (e.Handled && enteringMedia && _mediaPage is { } media)
                 {
-                    WorkspacePage.Status => ShowStatus(),
-                    WorkspacePage.Tagging => ShowTaggingPage(),
-                    _ => NavigateWorkspace(page)
-                };
+                    Func<bool> current = CaptureMediaPageMenuGuard();
+                    media.RestoreWorkspaceTileFocus(() => current() && !_largeReaderOpen);
+                }
                 return;
             }
+            if (tagWriting) return;
             // Compatibility route: saved plugin shortcuts open the merged page's All plugins mode, not a hidden footer button.
             if (CommandBindings.Matches(e, "navigation.plugins"))
             {
                 if (_gallery != null) CloseGallery(restoreOrigin: false);
                 if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-                e.Handled = NavigateWorkspace(WorkspacePage.Sources);
-                if (e.Handled) _ = _sourcesPage?.ActivateAsync(SourcesPluginsFilter.AllPlugins);
+                e.Handled = NavigateWorkspace(WorkspacePage.Sources, sourcesFilter: SourcesPluginsFilter.AllPlugins);
+                if (e.Handled)
+                    RecordStartupInputAccepted(WorkspacePage.Sources);
                 return;
             }
             // The old Diagnostics and Statistics commands: no default gesture, a saved binding opens their segment.
@@ -942,15 +1102,32 @@ public partial class MainWindow
                 if (_gallery != null) CloseGallery(restoreOrigin: false);
                 if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
                 e.Handled = ShowStatus(segment);
+                if (e.Handled) RecordStartupInputAccepted(WorkspacePage.Status);
                 return;
             }
             if (CommandBindings.Matches(e, "session.pause"))
             {
-                if (_restoreCompleted && !_session.IsPauseTransitioning && PauseButton.IsEnabled)
+                if (!_session.IsPauseTransitioning && PauseButton.IsEnabled)
                 {
                     e.Handled = true;
                     OnPauseClick(sender, e);
                 }
+                return;
+            }
+            if (_restoreCompleted && RouteDownloadsWatcherKey(e)) return;
+            if (_restoreCompleted && !IsDownloadsWatcherTab && InspectorLayout.IsKeyboardFocusWithin
+                && InspectorMediaRetryButton.IsEffectivelyVisible && InspectorMediaRetryButton.IsEffectivelyEnabled
+                && DownloadsMatches(e, "watch.retry-media"))
+            {
+                e.Handled = true;
+                OnRetryMissingMediaClick(InspectorMediaRetryButton, e);
+                return;
+            }
+            if (InspectorPreviewHeader.IsEffectivelyVisible && InspectorLayout.IsKeyboardFocusWithin
+                && MeowChan.Desktop.Controls.Docking.BottomDockPlatform.IsTabCycleShortcut(e, out bool backward))
+            {
+                CycleInspectorTab(backward);
+                e.Handled = true;
                 return;
             }
             if (CanFocusDownloadSearch && DownloadsMatches(e, "input.focus-download-search"))
@@ -959,7 +1136,7 @@ public partial class MainWindow
                 ToggleDownloadSearch();
                 return;
             }
-            if (CanFocusDownloadSearch && DownloadsColumnsButton.IsVisible && DownloadsMatches(e, "table.choose-columns"))
+            if (CanOpenDownloadsView && DownloadsMatches(e, "table.choose-columns"))
             {
                 e.Handled = true;
                 ToggleDownloadColumnsFromShortcut();
@@ -967,26 +1144,28 @@ public partial class MainWindow
             }
             if (TryRunUnroutedShellCommand(e)) return;
         }
+        if (tagWriting) return;
         if (CommandBindings.Matches(e, "input.focus-url"))
         {
             e.Handled = true;
             if (_gallery != null) CloseGallery(restoreOrigin: false);
             if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-            if (NavigateWorkspace(WorkspacePage.Downloads)) UrlInput.Focus();
+            if (NavigateWorkspace(WorkspacePage.Downloads) && UrlInput.IsEnabled) UrlInput.Focus();
         }
         else if (CommandBindings.Matches(e, "navigation.settings"))
         {
             e.Handled = true;
-            if (_gallery != null) CloseGallery(restoreOrigin: false);
-            if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-            NavigateWorkspace(WorkspacePage.Settings);
+            if (NavigateByShellCommand("navigation.settings")) RecordStartupInputAccepted(WorkspacePage.Settings);
         }
         // RD-02: with the focus inside the reader (embedded, or its sidebar) the same key finds in the thread; the list and the search fields keep the archive search.
         else if ((_selectedPage == WorkspacePage.Archive || _largeReaderOpen) && (_gallery == null || _gallerySuspended) && _archivePage?.TryOpenReaderFindByKey(e) == true)
         { e.Handled = true; }
-        else if (CommandBindings.Matches(e, "input.focus-search") && _selectedPage == WorkspacePage.Archive && !_largeReaderOpen && (_gallery == null || _gallerySuspended))
+        else if (CommandBindings.Matches(e, "input.focus-search") && (_gallery == null || _gallerySuspended)
+            && (_largeReaderOpen ? _archivePage?.IsThreadListVisible == true && !_archivePage.IsReaderFindContext(e.Source)
+                : _selectedPage == WorkspacePage.Archive))
         {
-            if (_archivePage?.IsThreadFindSource(e.Source) == true && MeowChan.ArchivePage.ReaderInputIsComposing(e.Source)) return;
+            if (_archivePage?.IsReplyDraftSource(e.Source) == true
+                || (_archivePage?.IsThreadFindSource(e.Source) == true && MeowChan.ArchivePage.ReaderInputIsComposing(e.Source))) return;
             e.Handled = true;
             _archivePage?.FocusArchiveTextSearch();
         }
@@ -1003,7 +1182,9 @@ public partial class MainWindow
 
     internal bool CanExecuteShellPowerCommand(object? source, Key key) => CanExecuteShellPowerCommand(source, key, allowTextInput: false);
 
-    private bool CanExecuteShellPowerCommand(object? source, Key key, bool allowTextInput) => _workspaceInitialized && _restoreCompleted
+    private bool CanExecuteShellPowerCommand(object? source, Key key, bool allowTextInput) => _workspaceInitialized
+        && _session.State is DesktopSessionState.Starting or DesktopSessionState.Ready or DesktopSessionState.RecoveryFailed
+        && !HasBlockingProfileDecision
         && !_isClosing && IsEnabled && !WorkspaceCommandBusy && !HasVisibleShellDialog() && !HasBlockingPageDecision()
         && (allowTextInput || !CommandRouter.IsNativeInput(source, key)) && !ShellHelpOverlay.IsVisible
         && _archivePage?.IsReaderDialogOpen != true && !(_gallery is { } blocking && GalleryBlocksShellPowerCommands(blocking.BlocksUnfocusedHostKeys, _gallerySuspended))
@@ -1011,8 +1192,8 @@ public partial class MainWindow
             || control is Button { Flyout.IsOpen: true } || control is MenuItem { IsSubMenuOpen: true }
             || control is ComboBox { IsDropDownOpen: true });
 
-    // The shortcuts window is modeless help: while it is open the window's own shortcuts keep working (KS2).
-    private bool HasVisibleShellDialog() => OwnedWindows.Any(window => window.IsVisible
+    // Modeless shortcuts help and Booru previews leave the main window interactive.
+    private bool HasVisibleShellDialog() => OwnedWindows.Any(window => window.IsVisible && window is not BooruResultViewerWindow
         && !(_gallery?.OwnsOverlayWindow(window) ?? false) && !MeowChan.Desktop.Views.Shortcuts.ShortcutsWindow.IsPassive(window));
 
     private void RefreshFullscreenButton()
@@ -1034,7 +1215,7 @@ public partial class MainWindow
         // The help's close cross in its header bar: the catalog icon, the same name and tooltip as the former footer button.
         CommandBindings.Apply(ShellHelpClose, "window.close", iconOnly: true);
         foreach (var pair in new[] { ("ManualImportMenuItem", "import.open"), ("SettingsMenuItem", "navigation.settings"), ("AboutMenuItem", "navigation.about"),
-            ("ShortcutHelpMenuItem", "viewer.shortcut-help"), ("ExitMenuItem", "app.quit") })
+            ("ShortcutHelpMenuItem", "viewer.shortcut-help"), ("UserGuideMenuItem", "help.user-guide"), ("ExitMenuItem", "app.quit") })
             CommandBindings.Apply(WorkspaceControl<MenuItem>(pair.Item1), pair.Item2);
         if (ToolsNavigationButton.Flyout is MenuFlyout tools)
             foreach (MenuItem item in tools.Items.OfType<MenuItem>())

@@ -63,9 +63,8 @@ class FilterSelectionCommitContractTests(unittest.TestCase):
                 "_soundFilter.SelectedIndex == 0 ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Sound)",
                 "MediaFilterTermSet.With(terms, MediaFilterTerm.Sound((MediaLibrarySoundFilter)_soundFilter.SelectedIndex))"),
             "_sourceFilter": (
-                "_sourceFilter.SelectedItem is not Choice { Summary: false } choice",
-                "choice.Value == null ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Source, exclude: false)",
-                "MediaFilterTermSet.With(terms, MediaFilterTerm.Source(choice.Value))"),
+                "_sourceFilter.SelectedItem is not SourceChoice { Summary: false } choice",
+                "EditTerms(terms => SelectSource(terms, choice))"),
             "_boardFilter": (
                 "_boardFilter.SelectedItem is not BoardChoice { Summary: false } choice",
                 "choice is { Board: { } board, Source: { } source } ? MediaFilterTermSet.With(terms, MediaFilterTerm.Board(source, board))",
@@ -73,13 +72,21 @@ class FilterSelectionCommitContractTests(unittest.TestCase):
             "_minRating": (
                 "_minRating.SelectedIndex < 0",
                 "_minRating.SelectedIndex == 0 ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Rating)",
-                "MediaFilterTermSet.With(terms, MediaFilterTerm.Rating(_minRating.SelectedIndex))"),
+                "MediaFilterTermSet.With(terms, RatingChoices[_minRating.SelectedIndex - 1])"),
         }
+        rating_choices = section(self.media, "private static readonly MediaFilterTerm[] RatingChoices =", "private readonly ComboBox _orientationFilter")
+        self.assert_ordered(rating_choices, "Enumerable.Range(1, 5).Select(MediaFilterTerm.Rating)",
+                            "MediaFilterTerm.Unrated()", "Enumerable.Range(1, 5).Select(MediaFilterTerm.ExactRating)")
         for control, fragments in writes.items():
             handler = section(row, control + ".SelectionChanged +=", "};")
             for fragment in fragments:
                 with self.subTest(control=control, fragment=fragment):
                     self.assertIn(fragment, handler)
+        source_choice = section(self.media, "private IReadOnlyList<MediaFilterTerm> SelectSource(", "private static string SourceLabel(")
+        self.assert_ordered(source_choice,
+                            "terms.Where(term => term.Exclude || term.Field is not (MediaFilterField.Source or MediaFilterField.SourceKind))",
+                            "if (choice.Term is not { } term) return next;",
+                            "return MediaFilterTermSet.With(next, term);")
         for control, field in (("_favoritesOnly", "Favorite"), ("_withoutMediaTags", "Untagged"), ("_missing", "Missing")):
             with self.subTest(control=control):
                 self.assertIn(f"WireFlag({control}, MediaFilterField.{field});", row)
@@ -98,11 +105,15 @@ class FilterSelectionCommitContractTests(unittest.TestCase):
         self.assert_ordered(all_terms, "foreach (MediaFilterTerm term in _terms) yield return term;",
                             "if (!MediaLibraryFilter.HasText(_nameFilter.Text)) yield break;",
                             "yield return MediaFilterTerm.Name(_nameFilter.Text!);")
-        rating = section(self.terms, "case MediaFilterField.Rating:", "case MediaFilterField.Name:")
-        self.assertIn("int.TryParse(term.Value, NumberStyles.None, CultureInfo.InvariantCulture, out int least)", rating)
-        self.assertIn("least is < 1 or > 5", rating)
+        rating = section(self.terms, "case MediaFilterField.Rating:", "case MediaFilterField.Label:")
+        self.assertIn('if (term.Value == "unrated") { unratedOnly = true; break; }', rating)
+        self.assertIn("bool exact = term.Value?.StartsWith('=') == true;", rating)
+        self.assertIn("ReadOnlySpan<char> digits = exact ? term.Value.AsSpan(1) : term.Value.AsSpan();", rating)
+        self.assertIn("int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int stars)", rating)
+        self.assertIn("stars is < 1 or > 5", rating)
         self.assertIn("throw new ArgumentException", rating)
-        self.assertIn("rating = Math.Max(rating ?? 0, least);", rating)
+        self.assertIn("exactRating = stars;", rating)
+        self.assertIn("rating = Math.Max(rating ?? 0, stars);", rating)
         board = section(self.terms, "case MediaFilterField.Board:", "case MediaFilterField.Rating:")
         self.assertIn("else { board = term.Value; boardSource = term.Scope; }", board)
         translation = section(self.terms, "if (board != null)\n", "/// <summary>Whether the terms ask to show missing files")
@@ -181,18 +192,22 @@ class FilterSelectionCommitContractTests(unittest.TestCase):
         self.assertNotIn("ApplySearchAsync", commit)
 
     def test_identity_escape_dismisses_without_accepting(self):
-        # TP1 shared control is read-only here; keep its existing explicit-accept boundary.
         box = source("Desktop/IdentitySuggestionBox.cs")
         keys = section(box, "private void OnInputKey(", "private IdentitySuggestion[] ShownCandidates()")
-        escape = section(keys, "if (e.Key == Key.Escape)", "if (e.Key == Key.Tab)")
-        self.assert_ordered(escape, "bool listWasOpen = IsDropDownOpen;", "Dismiss();",
+        # Escape belongs to the field while an explicit request is pending, even before its popup opens.
+        self.assertIn("HasSuggestionList => IsDropDownOpen || _explicitListPending;", box)
+        toggle = section(box, "internal void ToggleExplicitList()", "private bool ClearItems()")
+        self.assert_ordered(toggle, "_explicitListPending = true;", "int revision = _revision;",
+                            "if (_ended || !_explicitListPending || revision != _revision) return;", "StartPopulate();")
+        escape = section(keys, "if (e.Key == Key.Escape)\n", "if (e.Key == Key.Tab)")
+        self.assert_ordered(escape, "bool listWasOpen = HasSuggestionList;", "Dismiss();",
                             "if (listWasOpen || !ReleaseEscape) e.Handled = true;", "return;")
         self.assertNotIn("AcceptCandidate", escape)
         self.assertNotIn("Complete(", escape)
         self.assertNotIn("SetCurrentValue", escape)
         self.assertIn("internal bool ReleaseEscape { get; set; }", box)  # opt-in; default still consumes Escape
         dismiss = section(box, "internal void Dismiss()", "internal void InvalidateIdentityContext()")
-        self.assert_ordered(dismiss, "++_revision; _suppressed = true;", "CancelPointerGesture();",
+        self.assert_ordered(dismiss, "++_revision; _suppressed = true;", "_explicitListPending = false;", "CancelPointerGesture();",
                             "_request?.Cancel();", "IsDropDownOpen = false;")
         self.assertNotIn("AcceptCandidate", dismiss)
         self.assertNotIn("SetCurrentValue", dismiss)

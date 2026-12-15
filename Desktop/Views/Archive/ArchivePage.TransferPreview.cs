@@ -3,11 +3,11 @@ using System.IO;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -18,7 +18,6 @@ public partial class ArchivePage
     private NativeTransferPreviewDialog? _transferPreviewDialog;
     private NativeTransferImportDialog? _transferImportDialog;
     private bool _transferPreviewOpening;
-    private CommandRouter? _transferPreviewRouter;
 
     // Synthetic native-window fixtures only. Production uses the host-backed import dialog
     // once MainWindow attaches its ready DesktopSessionHost. The preview factory remains for
@@ -40,17 +39,6 @@ public partial class ArchivePage
         _transferImportHost = host ?? throw new ArgumentNullException(nameof(host));
         UpdateTransferPreviewAction();
     }
-
-    private void InitializeTransferPreview()
-    {
-        _transferPreviewRouter = new(this);
-        _transferPreviewRouter.Register(new("archive.transfer-preview", this,
-            () => !_ended && IsEffectivelyVisible, () => CanOpenTransferPreview,
-            () => OpenActions.Start(OpenTransferPreviewAsync, "archive.transferPreview.open"), Priority: 100));
-        AddHandler(KeyDownEvent, RouteTransferPreviewCommand, RoutingStrategies.Bubble);
-    }
-
-    private void RouteTransferPreviewCommand(object? sender, KeyEventArgs e) => _transferPreviewRouter?.Route(e);
 
     private bool CanOpenTransferPreview => !_ended && !_busy && _available && !_urlTextExportBusy
         && !_transferPreviewOpening && _transferPreviewDialog == null && _transferImportDialog == null
@@ -83,6 +71,15 @@ public partial class ArchivePage
         NativeTransferImportSession? session = null;
         NativeTransferImportDialog? dialog = null;
         string? workDirectory = null;
+        void OnTransferImportCompleted(NativeTransferImportResult applied)
+        {
+            int threads = applied.ThreadsApplied > 0 ? applied.ThreadsApplied : Math.Max(1, applied.NewThreads);
+            BackgroundNotification?.Invoke(new SystemNotificationRequest(
+                SystemNotificationKind.Import,
+                Texts.T("systemNotify.import.title"),
+                Texts.T("systemNotify.import.transferBody", threads),
+                Tag: "import:transfer"));
+        }
         _transferPreviewOpening = true;
         UpdateTransferPreviewAction();
         try
@@ -102,7 +99,8 @@ public partial class ArchivePage
                 finally { foreach (IStorageFile file in files) file.Dispose(); }
             });
             dialog = TransferImportDialogFactoryForTests?.Invoke(session, chooseFile)
-                ?? new NativeTransferImportDialog(session, chooseFile);
+                ?? new NativeTransferImportDialog(session, chooseFile, localPreview: _archiveLocalPreview);
+            dialog.ImportCompleted += OnTransferImportCompleted;
             _transferImportDialog = dialog;
             _transferPreviewOpening = false;
             UpdateTransferPreviewAction();
@@ -118,6 +116,7 @@ public partial class ArchivePage
             bool retained = false;
             if (dialog != null)
             {
+                dialog.ImportCompleted -= OnTransferImportCompleted;
                 try
                 {
                     Task cleanup = dialog.TerminateAsync();
@@ -145,10 +144,15 @@ public partial class ArchivePage
         }
     }
 
+    internal void RefreshBooruConflictPreview() => _transferImportDialog?.RefreshBooruConflictPreview();
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "The dialog disposes its session through TerminateAsync. The finally block disposes any session that was not transferred.")]
     private async Task OpenPreviewOnlyAsync(Window owner)
     {
         Control origin = ArchiveTransferPreview;
         NativeTransferPreviewSession? session = null;
+        NativeTransferPreviewSession? unownedSession = null;
         NativeTransferPreviewDialog? dialog = null;
         string? workDirectory = null;
         _transferPreviewOpening = true;
@@ -158,7 +162,8 @@ public partial class ArchivePage
             // A fresh operation-owned temporary root, never a package/UI path or media/profile root.
             workDirectory = CreateTransferPreviewWorkDirectory();
             TransferPreviewWorkDirectoryCreatedForTests?.Invoke(workDirectory);
-            session = new NativeTransferPreviewSession(workDirectory);
+            unownedSession = new NativeTransferPreviewSession(workDirectory);
+            session = unownedSession;
             Func<Task<string?>> chooseFile = TransferPreviewChooseFileForTests ?? (async () =>
             {
                 if (_ended || _transferPreviewDialog == null || !_transferPreviewDialog.StorageProvider.CanOpen) return null;
@@ -172,6 +177,7 @@ public partial class ArchivePage
             });
             dialog = TransferPreviewDialogFactoryForTests?.Invoke(session, chooseFile)
                 ?? new NativeTransferPreviewDialog(session, chooseFile);
+            unownedSession = null; // The dialog owns the session after construction.
             _transferPreviewDialog = dialog;
             _transferPreviewOpening = false;
             UpdateTransferPreviewAction();
@@ -196,9 +202,9 @@ public partial class ArchivePage
                 }
                 catch { retained = true; }
             }
-            else if (session != null)
+            if (unownedSession != null)
             {
-                try { await session.DisposeAsync(); }
+                try { await unownedSession.DisposeAsync(); }
                 catch { retained = true; }
             }
             if (session != null) retained |= session.Current.CleanupRetained;
@@ -250,8 +256,5 @@ public partial class ArchivePage
             _ = preview.TerminateAsync();
             preview.Close();
         }
-        _transferPreviewRouter?.Dispose();
-        _transferPreviewRouter = null;
-        RemoveHandler(KeyDownEvent, RouteTransferPreviewCommand);
     }
 }

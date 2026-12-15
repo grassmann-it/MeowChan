@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Desktop;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
@@ -23,7 +24,7 @@ public partial class SettingsEditor
     public string CheckDestinationLabel => Texts.T("destination.check");
     public string CancelDestinationCheckLabel => Texts.T("destination.cancel");
     public string DestinationPolicyHint => Texts.T("destination.policy");
-    public string DestinationScopeHint => Texts.T("destination.scope");
+    public string DestinationScopeHint => Texts.T(HasDownloadStorage ? "downloadStorage.newOnlyHint" : "destination.scope");
     public string NormalizedDestination
     {
         get
@@ -33,8 +34,32 @@ public partial class SettingsEditor
                 : Texts.T("destination.normalized", result.NormalizedPath);
         }
     }
+    public bool ShowNormalizedDestinationPreview
+    {
+        get
+        {
+            DownloadDestinationResult result = DownloadDestinationValidator.Normalize(DownloadPath, _config.DownloadPathBaseDirectory);
+            if (result.NormalizedPath == null) return true;
+            string trimmed = DownloadPath?.Trim() ?? string.Empty;
+            StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return !string.Equals(trimmed, result.NormalizedPath, comparison);
+        }
+    }
     public bool IsCheckingDestination => _isCheckingDestination;
+    public bool HasDestinationStatus => _destinationStatus != null;
     public string DestinationStatusText => Texts.T("destination." + (_destinationStatus?.ToString() ?? "NotChecked"));
+
+    private void NotifyDestinationPreviewChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NormalizedDestination)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowNormalizedDestinationPreview)));
+    }
+
+    private void NotifyDestinationStatusChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationStatusText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasDestinationStatus)));
+    }
     public string DestinationCleanupWarning => DownloadDestinationValidator.Shared.HasCleanupFailure ? Texts.T("destination.cleanupWarning", DownloadDestinationValidator.Shared.LastCleanupFailurePath ?? Texts.T("destination.unknownProbe")) : string.Empty;
 
     private void OnDestinationCleanupFailed() => Dispatcher.UIThread.Post(() =>
@@ -69,14 +94,17 @@ public partial class SettingsEditor
         SetFieldErrorHelp(DownloadPathInput, message.Render);
     }
 
-    private bool DestinationNeedsCheck(Config candidate)
+    private bool _downloadRootReselected;
+
+    private bool DestinationPathChanged(string path)
     {
         string? previous = DownloadDestinationValidator.Normalize(_config.DownloadPath, _config.DownloadPathBaseDirectory).NormalizedPath;
-        return !string.Equals(previous, candidate.DownloadPath, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
-            || candidate.MinimumFreeSpaceGiB != _config.MinimumFreeSpaceGiB;
+        return previous == null || !string.Equals(System.IO.Path.TrimEndingDirectorySeparator(previous),
+            System.IO.Path.TrimEndingDirectorySeparator(path),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     }
 
-    private async Task<bool> CheckDestinationAsync(string path, int reserveGiB)
+    private async Task<DownloadDestinationResult?> CheckDestinationAsync(string path, int reserveGiB)
     {
         long revision = _draftRevision;
         _destinationWait = new CancellationTokenSource();
@@ -87,12 +115,12 @@ public partial class SettingsEditor
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsCheckingDestination)));
             DownloadDestinationResult result = await DestinationValidator.CheckAsync(path,
                 _config.DownloadPathBaseDirectory, checked((long)reserveGiB * (1L << 30)), TimeSpan.FromSeconds(5), cancellation);
-            if (_isClosed || !IsAvailable || revision != _draftRevision) return false;
+            if (_isClosed || !CanEditDraft || revision != _draftRevision) return null;
             _destinationStatus = result.Status;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationStatusText)));
+            NotifyDestinationStatusChanged();
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationCleanupWarning)));
             if (!result.CanApply) ShowDestinationError("destination." + result.Status);
-            return result.CanApply;
+            return result;
         }
         finally
         {
@@ -105,7 +133,7 @@ public partial class SettingsEditor
 
     private async void OnCheckDestinationClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (IsBusy || !IsAvailable || _isClosed) return;
+        if (IsBusy || !CanEditDraft || _isClosed) return;
         IsBusy = true;
         SetErrorMessage(null);
         SetStatusMessage(null);
@@ -123,21 +151,36 @@ public partial class SettingsEditor
     private Control? _firstInvalidInput;
     private readonly Dictionary<string, Func<string>> _fieldHelpErrors = new();
     private string FieldHelp(string field, string baseline) => _fieldHelpErrors.TryGetValue(field, out Func<string>? error) ? error() : baseline;
+    private static string NumberHint(string key, NumericUpDown input, decimal defaultValue) =>
+        Texts.T(key, Texts.Number(defaultValue), Texts.Number(input.Minimum), Texts.Number(input.Maximum));
+
+    private static string DefaultAndRange(decimal value, decimal minimum, decimal maximum, string? unit = null)
+    {
+        string Format(decimal number) => Texts.Number(number) + (unit == null ? string.Empty : " " + unit);
+        return Texts.T("settings.booruList.default", Format(value)) + " · " + Texts.T("settings.reader.range", Format(minimum), Format(maximum));
+    }
+
     public string DownloadPathHelp => FieldHelp(nameof(DownloadPathInput), PathHint);
-    public string RecheckTimerHelp => FieldHelp(nameof(RecheckTimerInput), SecondsHelp);
+    public string RecheckTimerHelp => FieldHelp(nameof(RecheckTimerInput), SecondsHelp + ". " + RecheckTimerHint);
     public string BandwidthInputHelp => FieldHelp(nameof(BandwidthInput), BandwidthHelp + ". " + BandwidthHint);
     public string ParallelDownloadsHelp => FieldHelp(nameof(ParallelDownloadsInput), Texts.T("settings.unitCount") + ". " + ParallelHint);
-    public string ParallelDownloadsSafetyHelp => FieldHelp(nameof(ParallelDownloadsSafetyInput), ParallelSafetyHint);
+    public string ParallelDownloadsSafetyHelp => FieldHelp(nameof(ParallelDownloadsSafetyInput), Texts.T("settings.unitCount") + ". " + ParallelSafetyHint);
+    public string ParallelDownloadsPerSourceHelp => FieldHelp(nameof(ParallelDownloadsPerSourceInput), Texts.T("settings.unitCount") + ". " + ParallelDownloadsPerSourceHint);
     public string ReserveInputHelp => FieldHelp(nameof(ReserveInput), Texts.T("settings.unitGiB") + ". " + ReserveHint);
-    public string ProductionWorkersHelp => FieldHelp(nameof(ProductionWorkersInput), Texts.T("settings.unitCount") + ". " + BudgetRestartHint);
-    public string WorkerIdleMinutesHelp => FieldHelp(nameof(WorkerIdleMinutesInput), Texts.T("settings.unitMinutes") + ". " + BudgetRestartHint);
-    public string SourceHeapMiBHelp => FieldHelp(nameof(SourceHeapMiBInput), Texts.T("settings.unitMiB") + ". " + BudgetRestartHint);
-    public string FilterHeapMiBHelp => FieldHelp(nameof(FilterHeapMiBInput), Texts.T("settings.unitMiB") + ". " + BudgetRestartHint);
+    public string ProductionWorkersHelp => FieldHelp(nameof(ProductionWorkersInput), Texts.T("settings.unitCount") + ". " + ProductionWorkersHint);
+    public string WorkerIdleMinutesHelp => FieldHelp(nameof(WorkerIdleMinutesInput), Texts.T("settings.unitMinutes") + ". " + WorkerIdleMinutesHint);
+    public string SourceHeapMiBHelp => FieldHelp(nameof(SourceHeapMiBInput), Texts.T("settings.unitMiB") + ". " + SourceHeapMiBHint);
+    public string FilterHeapMiBHelp => FieldHelp(nameof(FilterHeapMiBInput), Texts.T("settings.unitMiB") + ". " + FilterHeapMiBHint);
     public string BooruCatalogMiBHelp => FieldHelp(nameof(BooruCatalogMiBInput), Texts.T("settings.unitMiB") + ". " + BooruCatalogMiBHint);
     public string BooruRetryAfterCooldownHoursHelp => FieldHelp(nameof(BooruRetryAfterCooldownHoursInput), Texts.T("settings.unitHours") + ". " + BooruRetryAfterCooldownHoursHint);
     public string PrivateTagLimitHelp => FieldHelp(nameof(PrivateTagLimitInput), Texts.T("settings.unitCount") + ". " + PrivateTagLimitHint);
     public string PrivateTagFileMiBHelp => FieldHelp(nameof(PrivateTagFileMiBInput), Texts.T("settings.unitMiB") + ". " + PrivateTagFileMiBHint);
+    public string PrivateTagCustomKindLimitHelp => FieldHelp(nameof(PrivateTagCustomKindLimitInput), PrivateTagCustomKindLimitHint);
+    public string PrivateTagParentLimitHelp => FieldHelp(nameof(PrivateTagParentLimitInput), PrivateTagParentLimitHint);
+    public string SavedMediaFilterLimitHelp => FieldHelp(nameof(SavedMediaFilterLimitInput), SavedMediaFilterLimitHint);
     public string MediaIndexCacheMiBHelp => FieldHelp(nameof(MediaIndexCacheMiBInput), Texts.T("settings.unitMiB") + ". " + MediaIndexCacheMiBHint);
+    public string WriterManifestCacheMiBHelp => FieldHelp(nameof(WriterManifestCacheMiBInput), Texts.T("settings.unitMiB") + ". " + WriterManifestCacheMiBHint);
+    public string JournalStartupCacheMiBHelp => FieldHelp(nameof(JournalStartupCacheMiBInput), Texts.T("settings.unitMiB") + ". " + JournalStartupCacheMiBHint);
     public string FavoriteEntryLimitHelp => FieldHelp(nameof(FavoriteEntryLimitInput), Texts.T("settings.unitCount") + ". " + FavoriteEntryLimitHint);
     public string FavoriteFileLimitMiBHelp => FieldHelp(nameof(FavoriteFileLimitMiBInput), Texts.T("settings.unitMiB") + ". " + FavoriteFileLimitMiBHint);
     public string PostBookmarkLimitHelp => FieldHelp(nameof(PostBookmarkLimitInput), Texts.T("settings.unitCount") + ". " + PostBookmarkLimitHint);
@@ -157,6 +200,8 @@ public partial class SettingsEditor
     public string GalleryImageCacheMiBHelp => FieldHelp(nameof(GalleryImageCacheMiBInput), Texts.T("settings.unitMiB") + ". " + GalleryImageCacheMiBHint);
     public string GalleryPreloadAheadHelp => FieldHelp(nameof(GalleryPreloadAheadInput), Texts.T("settings.unitCount") + ". " + GalleryPreloadAheadHint);
     public string GalleryPreloadBehindHelp => FieldHelp(nameof(GalleryPreloadBehindInput), Texts.T("settings.unitCount") + ". " + GalleryPreloadBehindHint);
+    public string ImageTileDiskCacheMiBHelp => FieldHelp(nameof(ImageTileDiskCacheMiBInput), Texts.T("settings.unitMiB") + ". " + ImageTileDiskCacheMiBHint);
+    public string PixelBufferReleaseSecondsHelp => FieldHelp(nameof(PixelBufferReleaseSecondsInput), Texts.T("settings.unitSeconds") + ". " + PixelBufferReleaseSecondsHint);
     public string ImportMaxFilesPerBatchHelp => FieldHelp(nameof(ImportMaxFilesPerBatchInput), Texts.T("settings.unitCount") + ". " + ImportMaxFilesPerBatchHint);
     public string ImportMaxBatchGiBHelp => FieldHelp(nameof(ImportMaxBatchGiBInput), Texts.T("settings.unitGiB") + ". " + ImportMaxBatchGiBHint);
     public string ImportMaxFileMiBHelp => FieldHelp(nameof(ImportMaxFileMiBInput), Texts.T("settings.unitMiB") + ". " + ImportMaxFileMiBHint);
@@ -170,16 +215,25 @@ public partial class SettingsEditor
     private void NotifyFieldHelpChanged()
     {
         foreach (string property in new[] { nameof(DownloadPathHelp), nameof(RecheckTimerHelp), nameof(BandwidthInputHelp),
+            nameof(CompletedMediaVerificationHoursHelp), nameof(CompletedMediaVerificationsPerMinuteHelp), nameof(MediaVerificationHistoryLimitHelp),
             nameof(ParallelDownloadsHelp), nameof(ParallelDownloadsSafetyHelp), nameof(ReserveInputHelp), nameof(ProductionWorkersHelp),
+            nameof(ParallelDownloadsPerSourceHelp),
             nameof(WorkerIdleMinutesHelp), nameof(SourceHeapMiBHelp), nameof(FilterHeapMiBHelp), nameof(BooruCatalogMiBHelp),
+            nameof(LocalTaggerManifestKiBHelp), nameof(LocalTaggerWeightsMiBHelp), nameof(LocalTaggerInputTensorMiBHelp),
+            nameof(TagSuggestionConfidencePercentHelp), nameof(TagSuggestionStoreMiBHelp),
             nameof(BooruRetryAfterCooldownHoursHelp),
-            nameof(PrivateTagLimitHelp), nameof(PrivateTagFileMiBHelp), nameof(MediaIndexCacheMiBHelp),
+            nameof(UpdateIntervalHelp), nameof(UpdateRetryHelp),
+            nameof(PrivateTagLimitHelp), nameof(PrivateTagFileMiBHelp), nameof(MediaIndexCacheMiBHelp), nameof(WriterManifestCacheMiBHelp), nameof(JournalStartupCacheMiBHelp),
+            nameof(PrivateTagCustomKindLimitHelp),
+            nameof(PrivateTagParentLimitHelp),
+            nameof(SavedMediaFilterLimitHelp),
             nameof(ProfileRegistryLimitHelp),
-            nameof(FavoriteEntryLimitHelp), nameof(FavoriteFileLimitMiBHelp), nameof(PostBookmarkLimitHelp), nameof(SavedSearchLimitHelp), nameof(ReaderGroupLimitHelp), nameof(SourcesWatchPreviewRowsHelp), nameof(ExportConfirmFilesHelp), nameof(ExportConfirmGiBHelp), nameof(PosterCacheLimitMiBHelp), nameof(PosterCacheFileLimitHelp), nameof(AudioProbeCacheLimitMiBHelp), nameof(AudioProbeCacheEntriesHelp), nameof(ThumbnailCacheTilesHelp), nameof(GalleryImageCacheMiBHelp), nameof(GalleryPreloadAheadHelp), nameof(GalleryPreloadBehindHelp), nameof(ClipboardUrlLimitHelp), nameof(ClipboardTextLimitKiBHelp), nameof(ImportMaxFilesPerBatchHelp), nameof(ImportMaxBatchGiBHelp), nameof(ImportMaxFileMiBHelp), nameof(ImportMaxTotalFilesHelp), nameof(ImportCatalogLimitMiBHelp), nameof(ImportMaxTagsPerBatchHelp), nameof(ImportMaxBatchesHelp), nameof(FolderSourceMaxFilesHelp), nameof(FolderSourceMaxRootsHelp), nameof(FolderSourceHashParallelismHelp), nameof(FolderSourceHashMaxFileGiBHelp), nameof(FolderSourceRescanMinutesHelp), nameof(FolderSourceCatalogLimitMiBHelp), nameof(FolderSourceGalleryHashWindowHelp), nameof(MediaIndexMaxEntriesHelp), nameof(MediaIndexMaxThreadsHelp) })
+            nameof(FavoriteEntryLimitHelp), nameof(FavoriteFileLimitMiBHelp), nameof(PostBookmarkLimitHelp), nameof(SavedSearchLimitHelp), nameof(ReaderGroupLimitHelp), nameof(SourcesWatchPreviewRowsHelp), nameof(ExportConfirmFilesHelp), nameof(ExportConfirmGiBHelp), nameof(PosterCacheLimitMiBHelp), nameof(PosterCacheFileLimitHelp), nameof(AudioProbeCacheLimitMiBHelp), nameof(AudioProbeCacheEntriesHelp), nameof(ThumbnailCacheTilesHelp), nameof(GalleryImageCacheMiBHelp), nameof(GalleryPreloadAheadHelp), nameof(GalleryPreloadBehindHelp), nameof(ImageTileDiskCacheMiBHelp), nameof(PixelBufferReleaseSecondsHelp), nameof(ClipboardUrlLimitHelp), nameof(ClipboardTextLimitKiBHelp), nameof(ImportMaxFilesPerBatchHelp), nameof(ImportMaxBatchGiBHelp), nameof(ImportMaxFileMiBHelp), nameof(ImportMaxTotalFilesHelp), nameof(ImportCatalogLimitMiBHelp), nameof(ImportMaxTagsPerBatchHelp), nameof(ImportMaxBatchesHelp), nameof(FolderSourceMaxFilesHelp), nameof(FolderSourceMaxRootsHelp), nameof(FolderSourceHashParallelismHelp), nameof(FolderSourceHashMaxFileGiBHelp), nameof(FolderSourceRescanMinutesHelp), nameof(FolderSourceCatalogLimitMiBHelp), nameof(FolderSourceGalleryHashWindowHelp), nameof(MediaIndexMaxEntriesHelp), nameof(MediaIndexMaxThreadsHelp) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
         NotifyStatisticsHelpChanged();
         NotifyReaderHelpChanged();
         NotifyBooruSearchHelpChanged();
+        NotifyYtDlpHelpChanged();
         NotifyTagQueueHelpChanged();
         NotifyBooruGalleryHelpChanged();
         UpdateBooruListHelp();
@@ -187,7 +241,16 @@ public partial class SettingsEditor
         NotifyQuickTagHelpChanged();
         NotifyLimitsHelpChanged();
         NotifyWorkViewNoticeHelpChanged();
+        RaiseToastHelpChanged();
+        NotifySystemNotificationsHelpChanged();
+        NotifyReaderFindHelpChanged();
+        NotifyReaderTagHelpChanged();
         NotifyShutdownLimitHelpChanged();
+        NotifyBulkRetryHelpChanged();
+        NotifyAdaptiveRecheckHelpChanged();
+        NotifyViewerBackdropHelpChanged();
+        NotifyAccentEffectsHelpChanged();
+        Raise([nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp), nameof(ShapePercentHelp), nameof(DensityPercentHelp)]);
     }
 
     private void SetFieldErrorHelp(Control input, Func<string> message)
@@ -212,16 +275,35 @@ public partial class SettingsEditor
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> NumericFields()
     {
         foreach (var field in WorkViewNoticeNumericFields()) yield return field;
+        foreach (var field in ToastNumericFields()) yield return field;
+        foreach (var field in SystemNotificationNumericFields()) yield return field;
+        foreach (var field in ReaderFindNumericFields()) yield return field;
+        foreach (var field in ReaderTagNumericFields()) yield return field;
         foreach (var field in ShutdownLimitNumericFields()) yield return field;
+        foreach (var field in BulkRetryNumericFields()) yield return field;
+        foreach (var field in UpdateNumericFields()) yield return field;
         yield return (RecheckTimerInput, RecheckTimer, RecheckLabel, SecondsHelp, 10, 4294967, true);
-        yield return (BandwidthInput, BandwidthLimiterMB, BandwidthLabel, BandwidthHelp, 0, Config.BandwidthLimiterMaximumMiB, false);
+        foreach (var field in AdaptiveRecheckNumericFields()) yield return field;
+        foreach (var field in MediaVerificationNumericFields()) yield return field;
+        yield return (BandwidthInput, BandwidthLimiterMB, BandwidthLabel, BandwidthHelp, Config.BandwidthLimiterMinimumMiB, Config.BandwidthLimiterMaximumMiB, false);
         yield return (ParallelDownloadsInput, MaxParallelDownloads, ParallelLabel, Texts.T("settings.unitCount"), Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum, true);
         yield return (ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit, ParallelSafetyLabel, Texts.T("settings.unitCount"), 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit, true);
+        yield return (ParallelDownloadsPerSourceInput, ParallelDownloadsPerSource, ParallelDownloadsPerSourceLabel, Texts.T("settings.unitCount"), 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit, true);
         yield return (ReserveInput, MinimumFreeSpaceGiB, ReserveLabel, Texts.T("settings.unitGiB"), Config.MinimumFreeSpaceGiBMinimum, Config.MinimumFreeSpaceGiBMaximum, true);
         yield return (ProductionWorkersInput, ProductionWorkers, ProductionWorkersLabel, Texts.T("settings.unitCount"), 1, 8, true);
         yield return (WorkerIdleMinutesInput, WorkerIdleMinutes, WorkerIdleMinutesLabel, Texts.T("settings.unitMinutes"), 1, 30, true);
         yield return (SourceHeapMiBInput, SourceHeapMiB, SourceHeapMiBLabel, Texts.T("settings.unitMiB"), 128, 1024, true);
         yield return (FilterHeapMiBInput, FilterHeapMiB, FilterHeapMiBLabel, Texts.T("settings.unitMiB"), 256, 2048, true);
+        yield return (TagSuggestionConfidencePercentInput, TagSuggestionConfidencePercent, TagSuggestionConfidencePercentLabel, "%",
+            TagSuggestionConfidencePercentMinimum, TagSuggestionConfidencePercentMaximum, true);
+        yield return (TagSuggestionStoreMiBInput, TagSuggestionStoreMiB, TagSuggestionStoreMiBLabel, Texts.T("settings.unitMiB"),
+            TagSuggestionStoreMiBMinimum, TagSuggestionStoreMiBMaximum, true);
+        yield return (LocalTaggerManifestKiBInput, LocalTaggerManifestKiB, LocalTaggerManifestKiBLabel, Texts.T("settings.unitKiB"),
+            LocalTaggerManifestKiBMinimum, LocalTaggerManifestKiBMaximum, true);
+        yield return (LocalTaggerWeightsMiBInput, LocalTaggerWeightsMiB, LocalTaggerWeightsMiBLabel, Texts.T("settings.unitMiB"),
+            LocalTaggerWeightsMiBMinimum, LocalTaggerWeightsMiBMaximum, true);
+        yield return (LocalTaggerInputTensorMiBInput, LocalTaggerInputTensorMiB, LocalTaggerInputTensorMiBLabel, Texts.T("settings.unitMiB"),
+            LocalTaggerInputTensorMiBMinimum, LocalTaggerInputTensorMiBMaximum, true);
         yield return (BooruCatalogMiBInput, BooruCatalogMiB, BooruCatalogMiBLabel, Texts.T("settings.unitMiB"),
             Config.BooruCatalogMinimumLimitMiB, Config.BooruCatalogMaximumLimitMiB, true);
         yield return (BooruRetryAfterCooldownHoursInput, BooruRetryAfterCooldownHours, BooruRetryAfterCooldownHoursLabel, Texts.T("settings.unitHours"),
@@ -230,8 +312,16 @@ public partial class SettingsEditor
             Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit, true);
         yield return (PrivateTagFileMiBInput, PrivateTagFileMiB, PrivateTagFileMiBLabel, Texts.T("settings.unitMiB"),
             Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB, true);
+        yield return (PrivateTagCustomKindLimitInput, PrivateTagCustomKindLimit, PrivateTagCustomKindLimitLabel, Texts.T("settings.unitCount"),
+            Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum, true);
+        yield return (PrivateTagParentLimitInput, PrivateTagParentLimit, PrivateTagParentLimitLabel, Texts.T("settings.unitCount"),
+            Config.PrivateTagParentMinimum, Config.PrivateTagParentMaximum, true);
+        yield return (SavedMediaFilterLimitInput, SavedMediaFilterLimit, SavedMediaFilterLimitLabel, Texts.T("settings.unitCount"),
+            Config.SavedMediaFilterMinimum, Config.SavedMediaFilterMaximum, true);
         yield return (MediaIndexCacheMiBInput, MediaIndexCacheMiB, MediaIndexCacheMiBLabel, Texts.T("settings.unitMiB"),
             Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB, true);
+        yield return (JournalStartupCacheMiBInput, JournalStartupCacheMiB, JournalStartupCacheMiBLabel, Texts.T("settings.unitMiB"),
+            Persistence.WorkStateStore.JournalStartupCacheMinMiB, Persistence.WorkStateStore.JournalStartupCacheMaxMiB, true);
         yield return (FavoriteEntryLimitInput, FavoriteEntryLimit, FavoriteEntryLimitLabel, Texts.T("settings.unitCount"),
             Config.FavoriteEntryLimitMinimum, Config.FavoriteEntryLimitMaximum, true);
         yield return (FavoriteFileLimitMiBInput, FavoriteFileLimitMiB, FavoriteFileLimitMiBLabel, Texts.T("settings.unitMiB"),
@@ -270,6 +360,10 @@ public partial class SettingsEditor
             Config.GalleryPreloadAheadMinimum, Config.GalleryPreloadAheadMaximum, true);
         yield return (GalleryPreloadBehindInput, GalleryPreloadBehind, GalleryPreloadBehindLabel, Texts.T("settings.unitCount"),
             Config.GalleryPreloadBehindMinimum, Config.GalleryPreloadBehindMaximum, true);
+        yield return (ImageTileDiskCacheMiBInput, ImageTileDiskCacheMiB, ImageTileDiskCacheMiBLabel, Texts.T("settings.unitMiB"),
+            Config.ImageTileDiskCacheMiBMinimum, Config.ImageTileDiskCacheMiBMaximum, true);
+        yield return (PixelBufferReleaseSecondsInput, PixelBufferReleaseSeconds, PixelBufferReleaseSecondsLabel, Texts.T("settings.unitSeconds"),
+            Config.PixelBufferReleaseSecondsMinimum, Config.PixelBufferReleaseSecondsMaximum, true);
         yield return (ImportMaxFilesPerBatchInput, ImportMaxFilesPerBatch, ImportMaxFilesPerBatchLabel, Texts.T("settings.unitCount"),
             Config.ImportMaxFilesPerBatchMinimum, Config.ImportMaxFilesPerBatchMaximum, true);
         yield return (ImportMaxBatchGiBInput, ImportMaxBatchGiB, ImportMaxBatchGiBLabel, Texts.T("settings.unitGiB"),
@@ -305,14 +399,18 @@ public partial class SettingsEditor
         foreach (var field in StatisticsNumericFields()) yield return field;
         foreach (var field in ReaderNumericFields()) yield return field;
         foreach (var field in BooruSearchNumericFields()) yield return field;
+        foreach (var field in YtDlpNumericFields()) yield return field;
         foreach (var field in TagQueueNumericFields()) yield return field;
         foreach (var field in BooruGalleryNumericFields()) yield return field;
         foreach (var field in BooruListNumericFields()) yield return field;
         foreach (var field in ViewerNumericFields()) yield return field;
         foreach (var field in HeaderTaglineNumericFields()) yield return field;
+        foreach (var field in AccentEffectsNumericFields()) yield return field;
+        foreach (var field in DesignTokenNumericFields()) yield return field;
         foreach (var field in QuickTagNumericFields()) yield return field;
         foreach (var field in LimitsNumericFields()) yield return field;
         foreach (var field in BoardSuggestionNumericFields()) yield return field;
+        foreach (var field in ViewerBackdropNumericFields()) yield return field;
     }
 
     private void ClearFieldErrors()
@@ -322,6 +420,10 @@ public partial class SettingsEditor
         SettingsErrorDetails.IsExpanded = false;
         DownloadPathInputError.IsVisible = false;
         DownloadPathInputError.Text = null;
+        GalleryFrameDirectoryInputError.IsVisible = false;
+        GalleryFrameDirectoryInputError.Text = null;
+        YtDlpExecutablePathInputError.IsVisible = false;
+        YtDlpExecutablePathInputError.Text = null;
         _fieldHelpErrors.Clear();
         foreach (var field in NumericFields())
         {
@@ -333,17 +435,97 @@ public partial class SettingsEditor
         NotifyFieldHelpChanged();
     }
 
-    private static string FieldLabelWithUnit(string label, string unit)
+    private void ClearResetNumberError(NumericUpDown input)
+    {
+        TextBlock? error = VisibleFieldError(input);
+        if (error != null)
+        {
+            error.IsVisible = false;
+            error.Text = null;
+            if (input == GallerySlideshowSecondsInput)
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(GallerySlideshowSecondsHelp)));
+        }
+        bool removedHelp = _fieldHelpErrors.Remove(input.Name!);
+        if (removedHelp) NotifyFieldHelpChanged();
+        if (_firstInvalidInput == input) _firstInvalidInput = null;
+        if ((error != null || removedHelp) && _errorMessageState?.Key == "settings.notSaved"
+            && _fieldHelpErrors.Count == 0 && !GallerySlideshowSecondsInputError.IsVisible)
+            SetErrorMessage(null);
+    }
+
+    private void ClearGalleryFrameDirectoryError()
+    {
+        TextBlock? error = VisibleFieldError(GalleryFrameDirectoryInput);
+        if (error != null)
+        {
+            error.IsVisible = false;
+            error.Text = null;
+        }
+        bool removedHelp = _fieldHelpErrors.Remove(GalleryFrameDirectoryInput.Name!);
+        if (removedHelp) NotifyFieldHelpChanged();
+        if (_firstInvalidInput == GalleryFrameDirectoryInput) _firstInvalidInput = null;
+        if ((error != null || removedHelp) && _errorMessageState?.Key == "settings.notSaved" && _fieldHelpErrors.Count == 0)
+            SetErrorMessage(null);
+    }
+
+    private void ShowGalleryFrameDirectoryError(Func<string> message)
+    {
+        GalleryFrameDirectoryInputError.Text = message();
+        GalleryFrameDirectoryInputError.IsVisible = true;
+        SetFieldErrorHelp(GalleryFrameDirectoryInput, message);
+        _firstInvalidInput ??= GalleryFrameDirectoryInput;
+    }
+
+    private bool ValidateGalleryFrameDirectoryDraft(bool focusError = true)
+    {
+        string value = GalleryFrameDirectory;
+        string trimmed = value.Trim();
+        bool invalidPath = value.Length > 4096 || value.Any(char.IsControl)
+            || (!string.IsNullOrWhiteSpace(trimmed) && !System.IO.Path.IsPathFullyQualified(trimmed));
+        bool exportConflict = !invalidPath && !string.IsNullOrWhiteSpace(trimmed)
+            && !GalleryFrameFile.IsDedicatedFolder(trimmed, _config.LastExportDirectory);
+        if (!invalidPath && !exportConflict)
+        {
+            ClearGalleryFrameDirectoryError();
+            return true;
+        }
+        Func<string> message = exportConflict
+            ? () => Texts.T("settings.galleryFrameDirectoryExportConflict")
+            : () => Texts.T("profile.error.folderAbsolute");
+        ShowGalleryFrameDirectoryError(message);
+        return FinishFieldValidation(focusError);
+    }
+
+    private static readonly char[] UnitOpeningParentheses = ['(', '（'];
+
+    internal static string FieldLabelWithUnit(string label, string unit)
     {
         if (string.IsNullOrWhiteSpace(unit)) return label;
-        string suffix = "(" + unit + ")";
-        // Help can spell out a unit and also provide its abbreviation, e.g. MiB/s.
-        int abbreviation = unit.LastIndexOf('(');
-        if (label.Contains(suffix, StringComparison.OrdinalIgnoreCase) ||
-            (abbreviation >= 0 && label.Contains(unit[abbreviation..], StringComparison.OrdinalIgnoreCase)))
+        if (ContainsParenthesizedUnit(label, unit))
             return label;
-        return label + " " + suffix;
+        // Help can spell out a unit and also provide its abbreviation in half-width or full-width parentheses, e.g. MiB/s or MiB/min.
+        int abbreviationStart = unit.LastIndexOfAny(UnitOpeningParentheses);
+        if (abbreviationStart >= 0)
+        {
+            char closing = unit[abbreviationStart] == '（' ? '）' : ')';
+            int abbreviationEnd = unit.IndexOf(closing, abbreviationStart + 1);
+            if (abbreviationEnd > abbreviationStart + 1)
+            {
+                string abbreviation = unit[(abbreviationStart + 1)..abbreviationEnd];
+                if (ContainsParenthesizedUnit(label, abbreviation))
+                    return label;
+            }
+            else if (label.Contains(unit[abbreviationStart..], StringComparison.OrdinalIgnoreCase))
+            {
+                return label;
+            }
+        }
+        return label + " (" + unit + ")";
     }
+
+    private static bool ContainsParenthesizedUnit(string label, string unit) =>
+        label.Contains("(" + unit + ")", StringComparison.OrdinalIgnoreCase)
+        || label.Contains("（" + unit + "）", StringComparison.OrdinalIgnoreCase);
 
     // Parse validation runs before the existing shared Config validation/commit path.
     // Never replace malformed text with a previous NumericUpDown.Value.
@@ -365,7 +547,8 @@ public partial class SettingsEditor
             SetFieldErrorHelp(field.Input, message);
             _firstInvalidInput ??= field.Input;
         }
-        return FinishFieldValidation(focusError) && ValidateBooruListDraft(focusError);
+        ValidateAdaptiveRecheckOrder();
+        return FinishFieldValidation(focusError) && ValidateBooruListDraft(focusError) && ValidateYtDlpPath(focusError);
     }
 
     // Validate the raw draft as well as Value: a rejected edit can leave Value at
@@ -374,10 +557,10 @@ public partial class SettingsEditor
         bool hasBindingErrors, decimal? value, decimal minimum, decimal maximum, bool integer)
     {
         bool InvalidNumber(decimal? number) => !number.HasValue || number < minimum || number > maximum ||
-            (integer && decimal.Truncate(number.Value) != number.Value) || (!integer && number <= 0);
+            (integer ? decimal.Truncate(number.Value) != number.Value : !Config.TryConvertBandwidthMiB(number.Value, out _));
         if (!decimal.TryParse(text, style, format, out decimal raw) || hasBindingErrors)
             return "settings.fieldNumber";
-        return InvalidNumber(raw) || InvalidNumber(value)
+        return InvalidNumber(raw) || InvalidNumber(value) || (!integer && Config.IsBandwidthRoundedToZero(text, raw))
             ? integer ? "settings.fieldInteger" : "settings.bandwidthRange"
             : null;
     }
@@ -428,29 +611,37 @@ public partial class SettingsEditor
         SetStatusMessage("settings.unsaved");
         if (!focusError) return false;
         Control first = _firstInvalidInput;
+        if (IsModifiedFilterActive && IsHiddenByModifiedFilter(first)) SetModifiedFilterActive(false);
         SelectCategoryContaining(first);
+        if (SettingsConditional.HiddenRowsAround(first).Count > 0) _conditionalReveal.Reveal(first);
+        QueueInvalidFieldFocus(first);
+        return false;
+    }
+
+    private void QueueInvalidFieldFocus(Control field)
+    {
+        NumericUpDown? numeric = field as NumericUpDown;
+        string? rawDraft = numeric?.Text;
+        OpenSettingsPath(field);
+        long revision = ++_errorRevealRevision;
+        long searchRevision = ++_searchJumpRevision;
+        string category = _selectedCategoryId;
+        TopLevel? owner = TopLevel.GetTopLevel(this);
+        IInputElement? focused = owner?.FocusManager?.GetFocusedElement();
         Dispatcher.UIThread.Post(() =>
         {
-            if (_isClosed || _firstInvalidInput != first) return;
-            // A collapsed group can defer initialization/styling until this expansion.
-            // NumericUpDown's Initialized/format handlers force Value->Text, so retain
-            // the rejected draft across that first materialization before focusing it.
-            NumericUpDown? numeric = first as NumericUpDown;
-            string? rawDraft = numeric?.Text;
-            for (var parent = first.Parent; parent != null; parent = parent.Parent)
-                if (parent is Expander expander) expander.IsExpanded = true;
-            TopLevel.GetTopLevel(first)?.UpdateLayout();
+            if (_isClosed || revision != _errorRevealRevision || searchRevision != _searchJumpRevision
+                || category != _selectedCategoryId || !field.IsEffectivelyVisible
+                || !ReferenceEquals(owner?.FocusManager?.GetFocusedElement(), focused)) return;
+            TopLevel.GetTopLevel(field)?.UpdateLayout();
             numeric?.ApplyTemplate();
             if (numeric != null && numeric.Text != rawDraft)
                 numeric.SetCurrentValue(NumericUpDown.TextProperty, rawDraft);
-            (first.Parent as Control ?? first).BringIntoView();
-            // Avoid the artificial root->PART_TextBox LostFocus commit.
+            (field.Parent as Control ?? field).BringIntoView();
             if (numeric != null)
-                numeric.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(text => text.Name == "PART_TextBox")?.Focus();
-            else first.Focus();
-            // Focusing scrolls the input itself into view; the error line must win when both cannot fit.
-            VisibleFieldError(first)?.BringIntoView();
+                numeric.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(text => text.Name == "PART_TextBox")?.Focus(NavigationMethod.Tab);
+            else field.Focus(NavigationMethod.Tab);
+            VisibleFieldError(field)?.BringIntoView();
         }, DispatcherPriority.Loaded);
-        return false;
     }
 }

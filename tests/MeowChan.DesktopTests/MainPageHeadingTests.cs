@@ -1,6 +1,9 @@
-using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
@@ -8,8 +11,9 @@ namespace MeowChan.DesktopTests;
 /// M10 across the workspace: every main page names itself with a heading of the first level ("page-title", which
 /// HeadingLevels turns into AutomationProperties.HeadingLevel 1), so a screen reader lists one page heading per page
 /// and the sections below it as level two. AccessibilityAuditTests covers the two styles themselves.
-/// This reads the sources that build the titles; the rendered tree is covered by the accessibility smoke.
+/// The accessibility smoke covers the rendered tree across the workspace.
 /// </summary>
+[Collection("Avalonia global state")]
 public sealed class MainPageHeadingTests
 {
     // The file that builds each main page's own title, in footer order.
@@ -45,13 +49,30 @@ public sealed class MainPageHeadingTests
     }
 
     [Fact]
-    public void TheMediaPageTitleIsAPageTitleLikeTheOtherPagesAndNotASectionTitle()
+    public void TheMediaPageTitleIsAPageTitleLikeTheOtherPagesAndNotASectionTitle() => BooruComponentDispatcher.Run(() =>
     {
-        string source = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.cs"));
-        Match declaration = Regex.Match(source, @"TextBlock _title = new\(\) \{ Classes = \{ ""(?<class>[a-z-]+)"" \} \}");
-        Assert.True(declaration.Success, "The media page's title is not declared as expected any more.");
-        Assert.Equal("page-title", declaration.Groups["class"].Value);
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The heading fixture does not open archive data."));
+        Window window = new() { Content = page, Width = 900, Height = 600 };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            TextBlock heading = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
+                text => AutomationProperties.GetHeadingLevel(text) == 1);
+            Assert.Contains("page-title", heading.Classes);
+            Assert.DoesNotContain("section-title", heading.Classes);
+            Assert.Equal(AccessibilityView.Content, AutomationProperties.GetAccessibilityView(heading));
+            Assert.Equal(Texts.T("nav.media"), heading.Text);
+            Assert.Equal(heading.Text, AutomationProperties.GetName(heading));
+            Assert.Equal(0, heading.Bounds.Height);
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
 
     [Fact]
     public void ThePagesThatAreXamlCarryTheClassOnTheirTitleTextBlock()

@@ -13,7 +13,9 @@ public sealed class ReaderSettingsPersistenceTests
 
     public static IEnumerable<object[]> Numbers()
     {
-        yield return new object[] { nameof(Config.ReaderThumbnailWidth), 240, 120, 480 };
+        yield return new object[] { nameof(Config.ReaderThumbnailWidth), 96, 64, 480 };
+        yield return new object[] { nameof(Config.ReaderOpeningMediaWidth), 200, 120, 384 };
+        yield return new object[] { nameof(Config.ArchiveThreadPreviewSize), 88, 64, 128 };
         yield return new object[] { nameof(Config.ReaderFoldLines), 24, 8, 400 };
         yield return new object[] { nameof(Config.ReaderPreviewLines), 8, 3, 40 };
         yield return new object[] { nameof(Config.ReaderPreviewDelayMs), 300, 0, 2000 };
@@ -31,8 +33,11 @@ public sealed class ReaderSettingsPersistenceTests
         yield return new object[] { nameof(Config.ReaderFocusedPostTopPaddingPercent), 8, 0, 25 };
         yield return new object[] { nameof(Config.ReaderHoverEnlargeSize), 640, 240, 1600 };
         yield return new object[] { nameof(Config.ReaderHoverEnlargeDelayMs), 350, 100, 2000 };
+        yield return new object[] { nameof(Config.ReaderHoverVideoDelayMs), 250, 100, 2000 };
         yield return new object[] { nameof(Config.ReaderMediaSidebarWidth), 480, 240, 1200 };
         yield return new object[] { nameof(Config.ReaderMediaSidebarMinimumWidth), 1280, 800, 3840 };
+        yield return new object[] { nameof(Config.ReaderContentMinimumWidth), 480, 480, 1200 };
+        yield return new object[] { nameof(Config.MediaSidebarInfoMaximumShare), 40, 20, 60 };
         yield return new object[] { nameof(Config.ReaderInlineVideoMaxPlayers), 2, 1, 4 };
         yield return new object[] { nameof(Config.ReaderInlineVideoMaxFileMiB), 256, 1, 4096 };
         yield return new object[] { nameof(Config.SidebarPreviewMaximumPixels), 80_000_000, 1_000_000, 80_000_000 };
@@ -42,8 +47,18 @@ public sealed class ReaderSettingsPersistenceTests
         yield return new object[] { nameof(Config.ReaderPreviewSizeMemory), 20000, 1000, 200000 };
     }
 
+    public static IEnumerable<object[]> ConfigNumbers()
+    {
+        foreach (object[] number in Numbers()) yield return number;
+        yield return new object[] { nameof(Config.DeletionMarkLimit), 4096, 256, 100000 };
+        yield return new object[] { nameof(Config.DeletionMarkFileLimitMiB), 2, 1, 32 };
+        yield return new object[] { nameof(Config.MediaTrashDays), 0, 0, 365 };
+        yield return new object[] { nameof(Config.MediaTrashGiB), 20, 1, 1024 };
+        yield return new object[] { nameof(Config.MediaTrashWarning), 80, 1, 100 };
+    }
+
     [Theory]
-    [MemberData(nameof(Numbers))]
+    [MemberData(nameof(ConfigNumbers))]
     public void DefaultsAndInclusiveBoundsMatchTheComponents(string name, int fallback, int min, int max)
     {
         var property = ConfigNumber(name);
@@ -55,7 +70,7 @@ public sealed class ReaderSettingsPersistenceTests
         foreach (int value in new[] { int.MinValue, min - 1, max + 1, int.MaxValue })
         {
             Config config = new(); property.SetValue(config, value);
-            if (name is nameof(Config.SidebarPreviewMaximumPixels))
+            if (name is nameof(Config.SidebarPreviewMaximumPixels) or nameof(Config.MediaSidebarInfoMaximumShare))
                 Assert.Equal(Math.Clamp(value, min, max), property.GetValue(config));
             else
             {
@@ -65,6 +80,23 @@ public sealed class ReaderSettingsPersistenceTests
             Config loaded = JsonSerializer.Deserialize<Config>(JsonSerializer.Serialize(config))!;
             Assert.Equal(Math.Clamp(value, min, max), property.GetValue(loaded));
         }
+    }
+
+    [Theory]
+    [InlineData("{}", 0)]
+    [InlineData("""{"MediaTrashDays":30}""", 0)]
+    [InlineData("""{"MediaTrashDays":14}""", 14)]
+    [InlineData("""{"MediaTrashDays":0}""", 0)]
+    [InlineData("""{"MediaTrashDays":30,"MediaTrashSettingsVersion":1}""", 30)]
+    public void TrashRetentionPreservesExplicitValuesAndDisablesTheOldImplicitDefault(string json, int expected)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(Path.Combine(directory.Path, "settings.json"), json);
+        Config settings = Config.LoadConfig(directory.Path);
+        Assert.Equal(expected, settings.TrashPolicy.Days);
+        settings.MediaTrashDays = 30;
+        settings.SaveConfig(directory.Path);
+        Assert.Equal(30, Config.LoadConfig(directory.Path).TrashPolicy.Days);
     }
 
     [Fact]
@@ -92,7 +124,7 @@ public sealed class ReaderSettingsPersistenceTests
     {
         using TempDirectory directory = new();
         Config config = new() { ReaderDateStyle = "SinceOp", ReaderSpoilers = "Hover", GalleryFitUpscaleLimited = true };
-        foreach (object[] row in Numbers()) ConfigNumber((string)row[0]).SetValue(config, row[3]);
+        foreach (object[] row in ConfigNumbers()) ConfigNumber((string)row[0]).SetValue(config, row[3]);
         Config clone = config.Clone(), copy = new(), settings = new();
         copy.CopyFrom(clone); settings.CopySettingsFieldsFrom(copy);
         settings.SaveConfig(directory.Path);
@@ -103,7 +135,7 @@ public sealed class ReaderSettingsPersistenceTests
         {
             Assert.Equal("SinceOp", current.ReaderDateStyle); Assert.Equal("Hover", current.ReaderSpoilers);
             Assert.True(current.GalleryFitUpscaleLimited);
-            foreach (object[] row in Numbers()) Assert.Equal(row[3], ConfigNumber((string)row[0]).GetValue(current));
+            foreach (object[] row in ConfigNumbers()) Assert.Equal(row[3], ConfigNumber((string)row[0]).GetValue(current));
         }
     }
 
@@ -144,7 +176,7 @@ public sealed class ReaderSettingsPersistenceTests
     public void AbsentOrUnknownPresentationChoicesKeepTheOldBehavior()
     {
         Config old = JsonSerializer.Deserialize<Config>("{}")!;
-        foreach (object[] row in Numbers()) Assert.Equal(row[1], ConfigNumber((string)row[0]).GetValue(old));
+        foreach (object[] row in ConfigNumbers()) Assert.Equal(row[1], ConfigNumber((string)row[0]).GetValue(old));
         Assert.Equal(ReaderDateStyle.System, ReaderSettingsPreferences.DateStyle(old));
         Assert.Equal(ReaderSpoilerMode.Hide, ReaderSettingsPreferences.Spoilers(old));
         Assert.False(ReaderSettingsPreferences.Gallery(old).Limit);
@@ -162,11 +194,15 @@ public sealed class ReaderSettingsPersistenceTests
         await using DesktopSessionHost host = new(directory.Path, Array.Empty<IImageBoard>());
         await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
         Config draft = host.Config.Clone();
-        foreach (object[] row in Numbers()) ConfigNumber((string)row[0]).SetValue(draft, row[3]);
+        foreach (object[] row in ConfigNumbers()) ConfigNumber((string)row[0]).SetValue(draft, row[3]);
         draft.ReaderDateStyle = "Long";
         draft.ReaderSpoilers = "Always";
         draft.GalleryFitUpscaleLimited = true;
-        draft = ReaderSettingsEditorTests.CaptureDraft(host.Config, draft);
+        Config candidate = ReaderSettingsEditorTests.CaptureDraft(host.Config, draft);
+        // The deletion-mark limits are profile settings without a SettingsEditor row.
+        candidate.DeletionMarkLimit = draft.DeletionMarkLimit;
+        candidate.DeletionMarkFileLimitMiB = draft.DeletionMarkFileLimitMiB;
+        draft = candidate;
         string path = Path.Combine(directory.Path, "settings.json");
         byte[] saved = File.ReadAllBytes(path);
         File.Delete(path);
@@ -174,12 +210,14 @@ public sealed class ReaderSettingsPersistenceTests
         try
         {
             await Assert.ThrowsAnyAsync<Exception>(() => host.ApplySettingsAsync(draft).WaitAsync(TimeSpan.FromSeconds(15)));
-            foreach (object[] row in Numbers()) Assert.Equal(row[1], ConfigNumber((string)row[0]).GetValue(host.Config));
+            foreach (object[] row in ConfigNumbers()) Assert.Equal(row[1], ConfigNumber((string)row[0]).GetValue(host.Config));
             Assert.Equal("System", host.Config.ReaderDateStyle);
             Assert.Equal("Hide", host.Config.ReaderSpoilers);
             Assert.False(host.Config.GalleryFitUpscaleLimited);
             Assert.Equal(initial.PostFilterRuleLimit, host.StoreLimits.PostFilterRules);
             Assert.Equal(initial.HiddenPostLimit, host.StoreLimits.HiddenPosts);
+            Assert.Equal(initial.DeletionMarkLimit, host.StoreLimits.DeletionMarkEntries);
+            Assert.Equal((long)initial.DeletionMarkFileLimitMiB * 1024 * 1024, host.StoreLimits.DeletionMarkFileBytes);
         }
         finally
         {
@@ -188,13 +226,15 @@ public sealed class ReaderSettingsPersistenceTests
         }
         await host.ApplySettingsAsync(draft).WaitAsync(TimeSpan.FromSeconds(15));
         Config reloaded = Config.LoadConfig(directory.Path);
-        foreach (object[] row in Numbers())
+        foreach (object[] row in ConfigNumbers())
         {
             Assert.Equal(row[3], ConfigNumber((string)row[0]).GetValue(host.Config));
             Assert.Equal(row[3], ConfigNumber((string)row[0]).GetValue(reloaded));
         }
         Assert.Equal(draft.PostFilterRuleLimit, host.StoreLimits.PostFilterRules);
         Assert.Equal(draft.HiddenPostLimit, host.StoreLimits.HiddenPosts);
+        Assert.Equal(draft.DeletionMarkLimit, host.StoreLimits.DeletionMarkEntries);
+        Assert.Equal((long)draft.DeletionMarkFileLimitMiB * 1024 * 1024, host.StoreLimits.DeletionMarkFileBytes);
     }
 
     [Fact]

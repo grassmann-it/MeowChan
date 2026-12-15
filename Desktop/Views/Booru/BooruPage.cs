@@ -1,12 +1,16 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -21,17 +25,21 @@ internal sealed class BooruPage : UserControl, IDisposable
     private readonly BooruWorkbenchView _view;
     private BooruTabPersistence? _tabPersistence;
     private bool _disposed;
+    private Task? _pendingActivation;
 
-    internal BooruPage(BooruWorkbenchServices services)
+    internal BooruPage(BooruWorkbenchServices services, IReadOnlyList<BooruWorkbenchServices>? sources = null,
+        IReadOnlyList<SourceDescription>? switchedSources = null,
+        IReadOnlyList<BooruDisabledSourceInfo>? installedSources = null,
+        Func<BooruWorkbenchServices, BooruWatcherListModel>? watcherList = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         Name = "BooruPage";
-        BooruWorkbenchModel model = new(services);
+        BooruWorkbenchModel model = new(services, sources, switchedSources, installedSources, watcherList);
         try
         {
             // Keep the view itself in the tree: focus, clipboard, clock and future media hooks
             // belong to it, not to three controls reparented out of the view.
-            _view = new BooruWorkbenchView(model, ownsModel: true, buildLayout: BuildPageLayout);
+            _view = new BooruWorkbenchView(model, ownsModel: true, buildLayout: BuildPageLayout, workspaceHeader: true);
         }
         catch
         {
@@ -47,11 +55,17 @@ internal sealed class BooruPage : UserControl, IDisposable
     /// <summary>The actual hosted view, for the existing gallery/media callback wiring.</summary>
     internal BooruWorkbenchView View => _view;
     internal BooruWorkbenchModel Model => _view.Model;
+    internal bool HasSources(IReadOnlyList<BooruWorkbenchServices> sources) => Model.Sources.SequenceEqual(sources);
+    internal bool HasInstalledSources(IReadOnlyList<BooruDisabledSourceInfo> installedSources) =>
+        Model.InstalledSources.SequenceEqual(installedSources);
 
-    internal void RestoreSearchTabs(BooruSearchTabStore store, Config config)
+    internal Task SearchTabsReady { get; private set; } = Task.CompletedTask;
+
+    internal Task RestoreSearchTabs(BooruSearchTabStore store, Config config)
     {
         _view.ApplyListProfile(config);
         _tabPersistence = new BooruTabPersistence(_view, store, config);
+        return SearchTabsReady = _tabPersistence.RestoreAsync();
     }
 
     internal void FlushSearchTabs() => _tabPersistence?.Dispose();
@@ -60,7 +74,17 @@ internal sealed class BooruPage : UserControl, IDisposable
     /// Explicit first-show hook. Delegates the view's once-only local watcher-list initialization;
     /// neither constructing nor showing this page submits a search or starts a watcher check.
     /// </summary>
-    internal Task ActivateAsync() => _disposed ? Task.CompletedTask : _view.ActivateAsync();
+    internal Task ActivateAsync()
+    {
+        if (!SearchTabsReady.IsCompleted) return _pendingActivation ??= ActivateAfterRestoreAsync();
+        return _disposed ? Task.CompletedTask : _view.ActivateAsync();
+    }
+
+    private async Task ActivateAfterRestoreAsync()
+    {
+        await SearchTabsReady;
+        if (!_disposed && IsEffectivelyVisible) await _view.ActivateAsync();
+    }
 
     /// <summary>Shows an unsent query on the search tab; the user still has to press Search.</summary>
     internal void ShowQuery(string query)
@@ -84,27 +108,48 @@ internal sealed class BooruPage : UserControl, IDisposable
         if (!_disposed) _view.FocusSearchInput();
     }
 
+    internal void ReleaseHiddenBitmaps()
+    {
+        if (!_disposed) _view.ReleaseHiddenBitmaps();
+    }
+
+    internal void RestoreVisibleBitmaps()
+    {
+        if (!_disposed) _view.RestoreVisibleBitmaps();
+    }
+
     internal bool TryClearQuery() => !_disposed && _view.TryClearQuery();
+
+    /// <summary>Drops derived local tag suggestion and hover caches while hidden in the tray.</summary>
+    internal void ReleaseHiddenState()
+    {
+        if (!_disposed) _view.ReleaseHiddenState();
+    }
 
     private static Control BuildPageLayout(Control header, Control body, Control footer)
     {
-        // The existing parts retain every content name and action. Only the host layout changes:
-        // normal page insets, a bounded body for the results viewport, and the workbench's notes below.
-        Grid layout = new() { Name = "BooruPageLayout", RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-        header.Classes.Add("workspace-page-header");
-        Border heading = new() { Name = "BooruPageHeader", Child = header, Margin = new Thickness(12, PageHeader.PageTopOffset, 12, 8) };
+        Grid layout = new()
+        {
+            Name = "BooruPageLayout", RowDefinitions = new RowDefinitions("Auto,*,Auto"),
+            [!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage)
+        };
+        Border heading = new()
+        {
+            Name = "BooruPageHeader", Child = header,
+            Margin = new Thickness(0, 0, 0, WorkspacePageGrid.Gap)
+        };
         ScrollViewer scroll = new()
         {
-            Name = "BooruPageScroll", Content = body, Padding = new Thickness(12),
+            Name = "BooruPageScroll", Content = body,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         Border surface = new()
         {
-            Name = "BooruPageBody", Child = scroll, Margin = new Thickness(12, 0, 12, 8),
+            Name = "BooruPageBody", Child = scroll,
             Classes = { "workspace-section-flush" }
         };
-        footer.Margin = new Thickness(12, 0, 12, 8);
+        footer.Margin = new Thickness(0, WorkspaceTokens.Space(8), 0, 0);
         Border notes = new() { Name = "BooruPageNotes", Child = footer };
         layout.Children.Add(heading);
         Grid.SetRow(surface, 1); layout.Children.Add(surface);
@@ -114,7 +159,7 @@ internal sealed class BooruPage : UserControl, IDisposable
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_disposed || e.Handled || ShortcutService.IsCapturing || e.Key != Key.Escape
+        if (_disposed || !SearchTabsReady.IsCompleted || e.Handled || ShortcutService.IsCapturing || e.Key != Key.Escape
             || e.KeyModifiers != KeyModifiers.None || _view.IsModeDropDownOpen) return;
         // SearchBox normally consumes the first Escape. Do not clear a draft from elsewhere
         // on the page, and do not turn an empty query into navigation or a window close.

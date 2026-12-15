@@ -7,6 +7,7 @@ using Avalonia.Automation;
 using Avalonia.Headless;
 using Avalonia.Input.Raw;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -63,12 +64,12 @@ public sealed class SidePanelDesignTests
 
     private static void Rating(Window window, GalleryDecisionRow row, Control frame, double left, double right, bool popover)
     {
-        int cell = popover ? (right - left < 336 ? 32 : 40) : 24;
+        int cell = popover ? (row.Bounds.Width < 336 ? 32 : 40) : 24;
         int glyph = popover ? 24 : 20;
         Rect Star(int index) => In(row.StarButtons[index], frame);
         Rect favorite = In(row.FavoriteButton, frame), clear = In(row.ClearButton, frame);
         Near(clear.Right + 8, favorite.Left);
-        Near(left, In((Control)row.StarButtons[0].Content!, frame).Left);
+        Near(Star(0).Center.X, In((Control)row.StarButtons[0].Content!, frame).Center.X);
         for (int i = 0; i < 5; ++i)
         {
             Near(glyph, ((Control)row.StarButtons[i].Content!).Bounds.Width);
@@ -89,19 +90,19 @@ public sealed class SidePanelDesignTests
         if (!popover && right - left >= 286) Assert.True(favorite.Width > 32);
         Control[] controls = [..row.StarButtons, row.ClearButton, row.FavoriteButton];
         Rect[] before = controls.Select(control => In(control, frame)).ToArray();
-        Matrix? StarTransform() => ((Control)row.StarButtons[0].Content!).RenderTransform?.Value;
-        Matrix? initialTransform = StarTransform();
+        object? StarTransform() => ((Control)row.StarButtons[0].Content!).RenderTransform;
+        Assert.Null(StarTransform());
         GalleryDecisionView original = row.View;
         foreach (GalleryDecisionCoverage coverage in Enum.GetValues<GalleryDecisionCoverage>())
         {
             row.Show(original with { Favorite = coverage });
-            Assert.Equal(initialTransform, StarTransform());
+            Assert.Null(StarTransform());
             row.FocusRating();
             row.Preview(4);
-            Assert.Equal(initialTransform, StarTransform());
+            Assert.Null(StarTransform());
             Settle(window);
             Assert.Equal(before, controls.Select(control => In(control, frame)));
-            Near(left, In((Control)row.StarButtons[0].Content!, frame).Left);
+            Near(Star(0).Center.X, In((Control)row.StarButtons[0].Content!, frame).Center.X);
         }
         row.Preview(null);
         row.Show(original);
@@ -146,21 +147,23 @@ public sealed class SidePanelDesignTests
         }
     }
 
-    private static void Sections(MediaPanelSections sections, Control frame, double left, double right, int width)
+    private static void Sections(MediaPanelSections sections, TextBlock heading, Control frame, double left, double right, int width)
     {
         Control[] children = sections.Children.Where(c => c.IsVisible).ToArray();
         Assert.Equal(7, children.Length);
+        double contentRight = In(sections, frame).Right;
+        Assert.InRange(right - contentRight, 0, WorkspaceMetrics.PanelScrollGutter);
         for (int i = 1; i < children.Length; i += 2)
         {
             Rect line = In(Assert.IsType<Border>(children[i]), frame);
             Near(1, line.Height);
             Assert.Equal(frame.FindResource(frame.ActualThemeVariant, "Workspace.Border"), ((Border)children[i]).Background);
             Near(left, line.Left);
-            Near(right, line.Right);
+            Near(contentRight, line.Right);
             Near(In(children[i - 1], frame).Bottom + 12, line.Top);
             Near(line.Bottom + 12, In(children[i + 1], frame).Top);
         }
-        TextBlock heading = sections.Tags!.GetVisualDescendants().OfType<TextBlock>().First(block => block.IsEffectivelyVisible);
+        Assert.True(heading.IsEffectivelyVisible);
         Near(left, In(heading, frame).Left);
         Assert.Contains("workspace-meta", heading.Classes);
         Assert.Equal(FontWeight.SemiBold, heading.FontWeight);
@@ -178,22 +181,28 @@ public sealed class SidePanelDesignTests
             else Assert.True(value.Bounds.Left > label.Bounds.Right);
         }
         Button[] actions = sections.Actions!.GetVisualDescendants().OfType<Button>()
-            .Where(button => button.IsEffectivelyVisible).OrderBy(button => In(button, frame).Y).ToArray();
+            .Where(button => button.IsEffectivelyVisible)
+            .OrderBy(button => In(button, frame).Y)
+            .ThenBy(button => In(button, frame).X)
+            .ToArray();
         Assert.NotEmpty(actions);
         for (int i = 0; i < actions.Length; ++i)
         {
             Rect button = In(actions[i], frame);
             Assert.True(button.Left >= left - 0.5 && button.Right <= right + 0.5);
-            Near(actions[i].DesiredSize.Width, button.Width);
+            bool filled = actions[i].Parent is PanelActionStack { FillRow: true };
+            if (filled) Assert.True(actions[i].DesiredSize.Width <= button.Width + 0.5);
+            else Near(actions[i].DesiredSize.Width, button.Width);
             Near(32, button.Height);
             if (actions[i].GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Classes.Contains("panel-action-label")) is { } label)
             {
-                if (!label.IsEffectivelyVisible)
+                if (label.Opacity == 0)
                 {
                     Near(32, button.Width);
                     var icon = Assert.Single(actions[i].GetVisualDescendants().OfType<Border>(), b => b.OpacityMask is ImageBrush);
                     Assert.True(icon.IsEffectivelyVisible);
-                    Near(16, icon.Bounds.Width);
+                    IconLabel content = Assert.IsType<IconLabel>(label.Parent);
+                    Near(content.SlotWidth, content.Children[0].Bounds.Width);
                     Assert.Equal(label.Text, AutomationProperties.GetName(actions[i]));
                 }
                 else if (width >= 280)
@@ -204,10 +213,22 @@ public sealed class SidePanelDesignTests
             else
             {
                 Rect previous = In(actions[i - 1], frame);
-                if (i == 1 && actions[i].Parent == actions[i - 1].Parent
-                    && actions[i].Parent is PanelActionStack { KeepPairOnOneLine: true })
-                    Near(previous.Top, button.Top);
-                if (button.Top == previous.Top) Near(previous.Right + 8, button.Left);
+                if (i == 1 && filled && actions[i].Parent == actions[i - 1].Parent)
+                {
+                    if (right - left < WorkspaceMetrics.MediaFactStackWidth)
+                    {
+                        Near(previous.Bottom + 8, button.Top);
+                        Near(right, previous.Right);
+                        Near(right, button.Right);
+                    }
+                    else
+                    {
+                        Near(previous.Top, button.Top);
+                        Near(right, button.Right);
+                        Near(previous.Width, button.Width);
+                    }
+                }
+                if (Math.Abs(button.Top - previous.Top) < 0.5) Near(previous.Right + 8, button.Left);
                 else { Near(left, button.Left); Near(previous.Bottom + 8, button.Top); }
             }
         }
@@ -230,7 +251,8 @@ public sealed class SidePanelDesignTests
         viewer.Configure(true, false, false, true, 0);
         viewer.SetPosition("1 / 3", false, true, new(1, 3, false, queue));
         using TaggingWalk walk = new(owner.Entries.Select(e => new TaggingWalkItem(e.EntryKey,
-            new(e.Key.Thread, e.Key.Directory, e.Key.AssetId, e.Post?.PostId, null, null, null), e.Asset.OriginalFileName!)).ToArray(),
+            TagQueueKey.From(e.Key.Thread, e.Key.Directory, e.Key.AssetId, e.Post?.PostId, null, null, null),
+            e.Asset.OriginalFileName!)).ToArray(),
             0, TagQueueSnapshot.Empty, new TaggingDecisionLogTests.FakeWriter());
         if (queue) viewer.StartTaggingMode(walk, owner);
 
@@ -257,21 +279,23 @@ public sealed class SidePanelDesignTests
                     Control leading = (Control)panel.PostButton.Parent!;
                     GalleryMeasuredGeometryTests.AssertSidebarHeader(panel, leading, panel.Position, panel.CloseButton);
                     double left = frame.Padding.Left + frame.BorderThickness.Left;
-                    Near(16, frame.Padding.Top);
+                    Near(4, frame.Padding.Top);
                     Near(frame.Padding.Top + frame.BorderThickness.Top, In(leading, frame).Top);
                     Near(32, panel.RowDefinitions[0].ActualHeight);
                     Near(24, panel.Position.Bounds.Height);
-                    Near(panel.Position.Label.DesiredSize.Width + 18, panel.Position.Bounds.Width);
+                    Near(panel.Position.Label.DesiredSize.Width + 18 + MediaPositionPill.MarkSlotWidth, panel.Position.Bounds.Width);
                     GalleryDecisionRow row = tags ? viewer.DecisionRow! : viewer.PostDecisionRow!;
                     Near(In(leading, frame).Bottom + 12, In(row.RatingGroup, frame).Top);
                     double right = In(panel.CloseButton, frame).Right;
                     Rating(window, row, frame, left, right, false);
                     if (!tags && !queue && width == 480) RatingUsesThePanelSurface(frame, row);
                     MediaPanelSections sections = panel.GetVisualDescendants().OfType<MediaPanelSections>().Single(s => s.IsEffectivelyVisible);
-                    Sections(sections, frame, left, right, width);
-                    if (tags)
+                    QuickTagSurface? editor = tags ? Assert.Single(panel.GetVisualDescendants().OfType<QuickTagSurface>()) : null;
+                    TextBlock heading = editor?.Title ?? Assert.Single(sections.Tags!.GetVisualDescendants().OfType<TextBlock>(),
+                        block => block.Name == "GalleryPostTagsCaption");
+                    Sections(sections, heading, frame, left, right, width);
+                    if (editor != null)
                     {
-                        QuickTagSurface editor = Assert.Single(panel.GetVisualDescendants().OfType<QuickTagSurface>());
                         Rect input = In(editor.Input, frame);
                         Near(left, input.Left);
                         Near(right, input.Right);
@@ -285,7 +309,7 @@ public sealed class SidePanelDesignTests
                     Settle(window);
                     Assert.Contains("marked", panel.Position.Classes);
                     Assert.Equal(MediaPositionText.Long(new(1, 3, false, queue), true), ToolTip.GetTip(panel.Position));
-                    Near(geometry[2].Center.X, In(panel.Position, frame).Center.X);
+                    Assert.Equal(geometry[2], In(panel.Position, frame));
                     Assert.Equal(geometry[0], In(leading, frame));
                     Assert.Equal(geometry[1], In(panel.CloseButton, frame));
                     Assert.Equal(geometry[3], In(row.RatingGroup, frame));
@@ -324,11 +348,11 @@ public sealed class SidePanelDesignTests
     });
 
     [Theory, InlineData(false), InlineData(true)]
-    public void DockedReaderAndMediaBarsFitEachLanguageAndProtectThePicture(bool media) => Run(() =>
+    public void TaggingBarFitsEachLanguageAndLeavesFileDetailsInThePopup(bool media) => Run(() =>
     {
         string host = media ? "media" : "reader";
         Control? editorAnchor = null;
-        ReaderMediaSidebar panel = new() { DecisionKeyContext = host, BorderThickness = new Thickness(1, 0),
+        ReaderMediaSidebar panel = new(keepInlineEditor: true) { DecisionKeyContext = host, BorderThickness = new Thickness(1, 0),
             OpenTagsAsync = (anchor, _) => { editorAnchor = anchor; return Task.CompletedTask; } };
         using Bitmap picture = new(SamplePicture());
         panel.Describe("No. 22490087", "evening.jpg", "1920×1080", true, new(2, 64, false), 2300000, "sample");
@@ -342,8 +366,6 @@ public sealed class SidePanelDesignTests
             window.Show();
             var bar = ById<MediaInfoBar>(panel, "ReaderMediaSidebarInfoBar");
             T Find<T>(string name) where T : Control => ById<T>(panel, name);
-            // Fable §2.2, Variante A: “Fakten fest darunter, 3 Spalten × 2 Zeilen”; “kein Flyout”.
-            var facts = ById<MediaSidebarFacts>(panel, "ReaderMediaSidebarFacts");
             Button edit = Find<Button>("ReaderMediaSidebarEditTags");
             foreach (string language in BuiltInLanguages.Concat(Texts.BundledPackCodes()))
             {
@@ -362,9 +384,8 @@ public sealed class SidePanelDesignTests
                         double height = In(bar, panel).Bottom - In(panel.Card, panel).Bottom;
                         Near(8 + 40 + (tagged && width < 700 ? 28 : 0), height);
                         Assert.InRange(height, 0, 337 * 0.34);
-                        // Fable §8–10: only offer expansion for tags or facts missing from the compact grid.
                         Button chevron = Find<Button>("ReaderMediaSidebarExpand");
-                        bool expandable = tagged || facts.Bounds.Width < 384;
+                        bool expandable = tagged;
                         Assert.Equal(expandable, chevron.IsEffectivelyVisible);
                         if (expandable) Near(In(edit, bar).Right + 4, In(chevron, bar).Left);
                         Button last = expandable ? chevron : edit;
@@ -380,12 +401,17 @@ public sealed class SidePanelDesignTests
                         Assert.Equal(width >= 480, edit.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible));
                         Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(tag)));
                         Assert.Empty(bar.GetVisualDescendants().OfType<MediaFactGrid>());
-                        Assert.True(facts.IsEffectivelyVisible);
-                        Assert.True(In(facts, panel).Top >= In(bar, panel).Bottom);
+                        Assert.False(panel.FactsFlyout.IsOpen);
+                        Rect frame = panel.Frame.Bounds;
+                        panel.ToggleDetails();
+                        Control facts = panel.FactsFlyout.Body;
+                        ContextGestures.Settle(TopLevel.GetTopLevel(facts)!);
+                        Assert.True(panel.FactsFlyout.IsOpen);
                         var values = facts.GetVisualDescendants().OfType<SelectableTextBlock>().Where(c => c.IsEffectivelyVisible).ToArray();
-                        Assert.Equal(width < 420 ? 4 : 6, values.Length);
-                        Assert.Equal(width < 420 || width >= 600 ? 2 : 3, values.Select(c => In(c, panel).Top).Distinct().Count());
+                        Assert.Equal(6, values.Length);
                         Assert.All(values, value => Assert.False(string.IsNullOrEmpty(AutomationProperties.GetName(value))));
+                        Assert.Equal(frame, panel.Frame.Bounds);
+                        panel.FactsFlyout.Hide();
                         if (language is "en" or "de" or "ru" && width is 320 or 480)
                         {
                             foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
@@ -437,30 +463,18 @@ public sealed class SidePanelDesignTests
             Near(expandedHeight - 28, bar.Bounds.Height);
 
             Rect card = In(panel.Card, panel), image = In(panel.Picture, panel);
-            // 19:55: “Kein Chevron im Kopf”; a pointer click on the plain filename leaves the facts below the image.
-            TextBlock filename = ((MediaCompactHeader)panel.HeaderRow).Meta;
-            Assert.False(filename.Focus(NavigationMethod.Tab));
-            Point point = In(filename, window).Center;
-            window.MouseMove(point);
-            window.MouseDown(point, MouseButton.Left);
-            window.MouseUp(point, MouseButton.Left);
-            Settle(window);
-            Assert.Empty(window.OpenedPopups.Where(popup => popup.Child is not ToolTip));
-            Assert.True(facts.IsEffectivelyVisible);
+            Assert.False(((MediaCompactHeader)panel.HeaderRow).Meta.IsEffectivelyVisible);
+            Assert.False(panel.FactsFlyout.IsOpen);
             Assert.Equal(card, In(panel.Card, panel));
             Assert.Equal(image, In(panel.Picture, panel));
             BooruReviewTestPlatform.Resize(window, 831);
             Settle(window);
-            Assert.Contains(facts.GetVisualDescendants().OfType<SelectableTextBlock>(),
+            ContextGestures.Click(panel.InfoToggle);
+            Assert.Contains(panel.FactsFlyout.Body.GetVisualDescendants().OfType<SelectableTextBlock>(),
                 value => value.IsEffectivelyVisible && value.Text == "evening.jpg");
-            Point info = In(panel.InfoToggle, window).Center;
-            window.MouseMove(info);
-            window.MouseDown(info, MouseButton.Left);
-            window.MouseUp(info, MouseButton.Left);
-            Settle(window);
-            Assert.False(facts.IsEffectivelyVisible);
+            ContextGestures.Click(panel.InfoToggle);
+            Assert.False(panel.FactsFlyout.IsOpen);
             Assert.True(panel.DecisionRow.IsEffectivelyVisible);
-            Assert.False(filename.IsFocused);
             panel.SetTags([], "read only");
             var empty = Find<Button>("ReaderMediaSidebarTagsEmpty");
             Assert.False(empty.IsEnabled);
@@ -470,7 +484,7 @@ public sealed class SidePanelDesignTests
     });
 
     [Fact]
-    public void NarrowHeaderKeepsPositionAndFileFactsOnOneLineInEveryLanguage() => Run(() =>
+    public void NarrowHeaderKeepsPositionAndOpensFileFactsInEveryLanguage() => Run(() =>
     {
         const string filename = "a-long-filename-that-needs-to-be-shortened-in-the-middle.jpg";
         ReaderMediaSidebar panel = new();
@@ -487,14 +501,18 @@ public sealed class SidePanelDesignTests
                 AssertCompactHeader(panel);
                 Assert.False(panel.PositionPill.IsVisible);
                 Assert.Equal("2 / 64", header.Position.Text);
-                Assert.Contains(".jpg", header.Meta.Text);
-                // §2.1: filename and size in the header; §2.2: dimensions in the facts.
-                Assert.EndsWith(SizeText.Format(2 * 1024 * 1024), header.Meta.Text);
-                Assert.Contains(panel.GetVisualDescendants().OfType<SelectableTextBlock>(), v => v.Text == "1080×1920" && v.IsEffectivelyVisible);
-                Assert.Contains(filename, ToolTip.GetTip(header.Meta)?.ToString());
-                Assert.Single(header.Meta.TextLayout.TextLines);
-                Near(In(panel.Card, panel).Bottom + 8, In(panel.Details, panel).Top);
-                Assert.True(panel.Frame.Bounds.Height > panel.Details.Bounds.Height);
+                Assert.False(header.Meta.IsEffectivelyVisible);
+                Assert.False(panel.Details.IsEffectivelyVisible);
+                Rect frame = panel.Frame.Bounds;
+                ContextGestures.Click(panel.InfoToggle);
+                Assert.True(panel.FactsFlyout.IsOpen);
+                var facts = panel.FactsFlyout.Body.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();
+                Assert.Contains(facts, value => value.Text == "1080×1920" && value.IsEffectivelyVisible);
+                Assert.Contains(facts, value => value.Text == SizeText.Format(2 * 1024 * 1024));
+                Assert.Contains(facts, value => AutomationProperties.GetName(value)?.Contains(filename, StringComparison.Ordinal) == true);
+                Assert.Equal(frame, panel.Frame.Bounds);
+                ContextGestures.Click(panel.InfoToggle);
+                Assert.False(panel.FactsFlyout.IsOpen);
             }
         }
         finally { window.Close(); }
@@ -503,24 +521,75 @@ public sealed class SidePanelDesignTests
     internal static T ById<T>(Visual root, string id) where T : Control =>
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
 
+    private static double CompactHeaderLineHeight(TextBlock text)
+    {
+        double height = Math.Max(16, text.TextLayout.Height);
+        return text.UseLayoutRounding ? LayoutHelper.RoundLayoutValueUp(height, LayoutHelper.GetLayoutScale(text)) : height;
+    }
+
+    private static double CompactHeaderMetadataHeight(MediaCompactHeader header) => Math.Max(
+        header.Meta.IsVisible ? CompactHeaderLineHeight(header.Meta) : 0,
+        header.Position.IsVisible ? CompactHeaderLineHeight(header.Position) : 0);
+
+    internal static double ExpectedCompactHeaderHeight(MediaCompactHeader header) =>
+        header.UsesSingleRow ? 32 : 32 + CompactHeaderMetadataHeight(header);
+
+    private static void AssertCompactHeaderLine(TextBlock text, Control row)
+    {
+        var line = Assert.Single(text.TextLayout.TextLines);
+        Assert.False(line.HasCollapsed);
+        Rect bounds = In(text, row);
+        Assert.Equal(CompactHeaderLineHeight(text), bounds.Height);
+        Assert.InRange(bounds.Top, 0, row.Bounds.Height - bounds.Height);
+        // Check the drawn ink as well as the alignment bounds of the line.
+        double inkBottom = line.Height + line.OverhangAfter;
+        Assert.InRange(inkBottom, line.Extent, bounds.Height);
+    }
+
     internal static void AssertCompactHeader(ReaderMediaSidebar panel)
     {
         MediaCompactHeader header = Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
-        // Fable §2.1: 40 DIP (4 + 32 + 4) for one row, 56 for two; actions gain whole labels only.
+        // Fable §2.1: 4 DIP above and below the 32 DIP action row. A second row adds one full text line (at least 16 DIP).
         bool single = header.UsesSingleRow;
-        Near(single ? 32 : 48, header.Bounds.Height);
+        double expectedHeight = ExpectedCompactHeaderHeight(header);
+        Assert.Equal(expectedHeight, header.Bounds.Height);
+        Assert.Equal(32, header.RowDefinitions[0].ActualHeight);
         if (panel.Bounds.Width <= 320) Assert.False(single);
-        if (single) Assert.True(In(header.Meta, header).Left >= In(panel.Title, header).Right);
+        if (single && header.Meta.IsVisible) Assert.True(In(header.Meta, header).Left >= In(panel.Title, header).Right);
         if (panel.Bounds.Width >= 700) Assert.True(single);
-        Near(16, header.Meta.Bounds.Height);
+        Grid metadata = Assert.IsType<Grid>(header.Meta.GetVisualParent());
+        Rect metadataBounds = In(metadata, header);
+        Assert.Equal(CompactHeaderMetadataHeight(header), metadataBounds.Height);
+        if (single)
+        {
+            Near(16, metadataBounds.Left - In(panel.Title, header).Right);
+            Near(8, In(panel.FavoriteButton, header).Left - metadataBounds.Right);
+        }
+        else Assert.Equal(32, metadataBounds.Top);
+        if (header.Meta.IsVisible) AssertCompactHeaderLine(header.Meta, metadata);
+        if (header.Position.IsVisible)
+        {
+            AssertCompactHeaderLine(header.Position, metadata);
+            if (header.Meta.IsVisible) Near(In(header.Position, metadata).Right, In(header.Meta, metadata).Left);
+        }
         Rect? previous = null;
-        foreach (Button button in new Button[] { panel.FavoriteButton, panel.InfoToggle, panel.Open, panel.SettingsButton, panel.Close })
+        Button? rate = header.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.Name == "ReaderMediaSidebarRateAndTag");
+        foreach (Button button in new Button?[] { panel.FavoriteButton, rate, panel.InfoToggle, panel.Open, panel.SettingsButton, panel.Close }
+            .OfType<Button>().Where(b => b.IsEffectivelyVisible))
         {
             Rect rect = In(button, header);
-            Near(32, rect.Height);
-            if (!single || button == panel.Close || button == panel.SettingsButton) Near(32, rect.Width);
+            Near(button == panel.Close ? PanelCloseButton.Size : WorkspaceMetrics.InputHeight, rect.Height);
+            if (button == panel.SettingsButton)
+            {
+                Near(WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact, rect.Width);
+                var content = Assert.IsType<StackPanel>(button.Content);
+                var chevron = Assert.IsType<IconGlyph>(content.Children[1]);
+                Near(WorkspaceMetrics.ChevronCompact, chevron.Bounds.Width);
+            }
+            else if (button == panel.Close) Near(PanelCloseButton.Size, rect.Width);
+            else if (!single) Near(WorkspaceMetrics.InputHeight, rect.Width);
             else Assert.True(rect.Width >= 32);
-            if (previous.HasValue) Near(previous.Value.Right + 4, rect.Left);
+            if (previous.HasValue) Near(previous.Value.Right + (header.Bounds.Width < 224 ? 2 : 4), rect.Left);
             previous = rect;
         }
         Assert.True(panel.Close.IsVisible);
@@ -573,7 +642,7 @@ public sealed class SidePanelDesignTests
             Near(In(line, frame).Bottom + 12, In(surface.Input, frame).Top);
             if (width >= QuickTagPopover.MinimumWidth)
             {
-                TextBlock label = ((Grid)surface.AdvancedButton.Content!).Children.OfType<TextBlock>().Single();
+                TextBlock label = Assert.IsAssignableFrom<IconLabel>(surface.AdvancedButton.Content).Label;
                 Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
             }
         }

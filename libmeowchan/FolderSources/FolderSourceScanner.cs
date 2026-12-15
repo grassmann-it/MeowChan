@@ -117,7 +117,8 @@ internal static class FolderSourceScanner
                 continue;
             }
             // Ordinal order keeps the walk (and so which files a limit keeps) stable between runs.
-            foreach (FileSystemInfo child in children.OrderBy(item => item.Name, StringComparer.Ordinal))
+            children.Sort((left, right) => StringComparer.Ordinal.Compare(left.Name, right.Name));
+            foreach (FileSystemInfo child in children)
             {
                 if (token.IsCancellationRequested) { complete = false; break; }
                 FileAttributes attributes;

@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Net.Http.Headers;
+using MeowChan.PluginHost.Contracts;
 using System.Reflection;
 using MeowChan.Http;
 using MeowChan.OfficialSources.FourChan;
@@ -32,6 +34,107 @@ public sealed class PluginHostHttpDiagnosticFactsTests
     }
 
     [Theory]
+    [InlineData(200, true)]
+    [InlineData(429, true)]
+    [InlineData(503, true)]
+    [InlineData(403, false)]
+    [InlineData(200, false)]
+    public async Task OnlyAnExplicitChallengeHeaderProducesBrowserChallenge(int status, bool marked)
+    {
+        const string html = "<form><label>Captcha</label></form>";
+        using Probe probe = new((request, _) =>
+        {
+            HttpResponseMessage response = new((HttpStatusCode)status) { RequestMessage = request };
+            try
+            {
+                HttpContent body = marked ? new StreamContent(new BrokenBody(new IOException(Secret))) : new StringContent(html);
+                try { response.Content = body; }
+                catch { body.Dispose(); throw; }
+                response.Headers.TryAddWithoutValidation("cf-mitigated", marked ? "ChAlLeNgE" : "not-a-challenge");
+                return Task.FromResult(response);
+            }
+            catch { response.Dispose(); throw; }
+        });
+        using HttpClient transport = new(probe, disposeHandler: false);
+        using PluginHostHttp host = Create(transport);
+        using IDisposable history = Begin();
+        HostHttpResult result = await host.SendAsync(Request).WaitAsync(TimeSpan.FromSeconds(5));
+        if (marked)
+        {
+            var failure = Assert.IsType<HostHttpFailure>(result);
+            Assert.Equal("browser-challenge", failure.Failure.Code);
+            Assert.Equal((HttpStatusCode)status, Facts(history).HttpStatusCode);
+            Assert.Equal("browser-challenge", Facts(history).DiagnosticCode);
+        }
+        else
+        {
+            var response = Assert.IsType<HostHttpResponse>(result);
+            Assert.Equal(status, response.StatusCode);
+            Assert.Equal(html, System.Text.Encoding.UTF8.GetString(response.Body));
+        }
+        Assert.Equal(1, probe.Sends);
+    }
+
+    [Theory]
+    [InlineData(429)]
+    [InlineData(503)]
+    public async Task ThirtyWaitingWatchesRedeemSeparateSlotsAfterServerCooldown(int status)
+    {
+        FrozenClock clock = new();
+        DateTimeOffset start = clock.GetUtcNow();
+        List<DateTimeOffset> sends = new();
+        using Probe probe = new((_, _) =>
+        {
+            sends.Add(clock.GetUtcNow());
+            HttpResponseMessage response = new(sends.Count == 1 ? (HttpStatusCode)status : HttpStatusCode.OK);
+            if (sends.Count == 1) response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(15));
+            return Task.FromResult(response);
+        });
+        using HttpClient transport = new(probe, disposeHandler: false);
+        var source = new FourChanPlugin().Describe().Sources[0] with
+        {
+            HttpHosts = [new("fixture.test", HttpHostPurpose.Metadata)]
+        };
+        using PluginHostHttp host = new(transport, new RequestPolicyState(clock, () => 0), [source]);
+        HostHttpRequest RequestFor(int watch) => new("4chan", HostHttpMethod.Get,
+            new Uri($"https://fixture.test/g/thread/{watch}.json"));
+
+        using (IDisposable history = Begin())
+        {
+            PluginOperationContext operation = new("watch-0", 1);
+            HistoryType.GetMethod("Bind", Members)!.Invoke(history, [operation]);
+            Assert.IsType<HostHttpDeferred>(await host.SendAsync(RequestFor(0), operation));
+            Assert.False(Initial(history));
+        }
+
+        Task<HostHttpDeferred>[] initial = Enumerable.Range(1, 30).Select(async watch =>
+        {
+            using IDisposable history = Begin();
+            PluginOperationContext operation = new($"watch-{watch}", 1);
+            HistoryType.GetMethod("Bind", Members)!.Invoke(history, [operation]);
+            var outcome = Assert.IsType<HostHttpDeferred>(await host.SendAsync(RequestFor(watch), operation));
+            Assert.True(Initial(history));
+            Assert.Equal("cooldown", outcome.ReasonCode);
+            return outcome;
+        }).ToArray();
+        HostHttpDeferred[] slots = await Task.WhenAll(initial);
+        Assert.Equal(Enumerable.Range(16, 30).Select(seconds => start.AddSeconds(seconds)), slots.Select(slot => slot.RetryAt).Order());
+        Assert.Single(sends);
+
+        foreach (int watch in Enumerable.Range(0, slots.Length).OrderBy(watch => slots[watch].RetryAt))
+        {
+            DateTimeOffset due = slots[watch].RetryAt;
+            clock.Advance(due - clock.GetUtcNow() - TimeSpan.FromMilliseconds(1));
+            PluginOperationContext retried = new($"watch-{watch + 1}", 1);
+            HostHttpDeferred early = Assert.IsType<HostHttpDeferred>(await host.SendAsync(RequestFor(watch + 1), retried));
+            Assert.Equal(due, early.RetryAt);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            Assert.Equal(200, Assert.IsType<HostHttpResponse>(await host.SendAsync(RequestFor(watch + 1), retried)).StatusCode);
+        }
+        Assert.Equal(new[] { start }.Concat(slots.Select(slot => slot.RetryAt).Order()), sends);
+    }
+
+    [Theory]
     [InlineData(403, false)]
     [InlineData(404, false)]
     [InlineData(429, true)]
@@ -42,7 +145,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
         {
             RequestMessage = request, Content = new StringContent(Secret), ReasonPhrase = Secret
         }));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         HostHttpResult result = await host.SendAsync(Request);
@@ -73,7 +176,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
     public async Task TypedTransportFactsSurviveRetryDeferralWithoutTextInference(HttpRequestError error, FailureNetworkStage? stage)
     {
         using Probe probe = new((_, _) => throw new HttpRequestException(error, "DNS TLS connection " + Secret));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         Assert.IsType<HostHttpDeferred>(await host.SendAsync(Request));
@@ -90,7 +193,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
     {
         using Probe probe = new((_, _) => throw new HttpRequestException(Secret,
             new SocketException((int)SocketError.HostNotFound)));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         Assert.IsType<HostHttpDeferred>(await host.SendAsync(Request));
@@ -109,7 +212,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
             RequestMessage = request,
             Content = new StreamContent(new BrokenBody(typed ? new HttpIOException(HttpRequestError.ResponseEnded, Secret) : new IOException(Secret)))
         }));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         Assert.IsType<HostHttpFailure>(await host.SendAsync(Request));
@@ -130,7 +233,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
             RequestMessage = request,
             Content = new StreamContent(new BrokenBody(new HttpIOException(HttpRequestError.ResponseEnded, Secret)))
         }));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         Assert.IsType<HostHttpFailure>(await host.SendAsync(Request));
@@ -154,7 +257,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
             content.Headers.ContentLength = SdkLimits.MaximumMetadataBytes + 1L;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden) { RequestMessage = request, Content = content });
         });
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         Assert.Equal("metadata-too-large", Assert.IsType<HostHttpFailure>(await host.SendAsync(Request)).Failure.Code);
@@ -169,7 +272,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
     {
         using Probe probe = new((_, _) => throw new HttpRequestException(HttpRequestError.ConnectionError,
             "HTTP 404 DNS " + Secret, statusCode: HttpStatusCode.Forbidden));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         Assert.IsType<HostHttpDeferred>(await host.SendAsync(Request));
@@ -187,7 +290,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
     {
         using Probe probe = new((_, _) => throw (typed
             ? new HttpIOException(HttpRequestError.ConnectionError, Secret) : new IOException("DNS TLS " + Secret)));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         Assert.Equal("http-network", Assert.IsType<HostHttpFailure>(await host.SendAsync(Request)).Failure.Code);
@@ -205,7 +308,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
     {
         using Probe probe = new((_, _) => throw (timeout
             ? (Exception)new TimeoutException(Secret) : new OperationCanceledException(Secret)));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         Assert.IsType<HostHttpDeferred>(await host.SendAsync(Request));
@@ -224,7 +327,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
         {
             RequestMessage = request, Content = new StreamContent(new BrokenBody(new OperationCanceledException(Secret)))
         }));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         // Existing SDK outcome is unchanged, but the passive evidence is conservative.
@@ -246,7 +349,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
             RequestMessage = request,
             Content = count == 1 ? new StringContent(Secret) : new StreamContent(new BrokenBody(new IOException(Secret)))
         }));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         FrozenClock clock = new();
         using PluginHostHttp host = Create(transport, clock);
         using IDisposable history = Begin();
@@ -265,7 +368,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
     {
         using Probe probe = new((request, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             { RequestMessage = request, Content = new StringContent("[]") }));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         Assert.IsType<HostHttpResponse>(await host.SendAsync(Request));
         using IDisposable history = Begin();
@@ -285,7 +388,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
             token.ThrowIfCancellationRequested();
             throw new InvalidOperationException("Linked caller cancellation did not propagate.");
         });
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.SendAsync(Request, caller.Token));
@@ -300,7 +403,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
         using CancellationTokenSource caller = new();
         caller.Cancel();
         using Probe probe = new((_, _) => throw new InvalidOperationException("Cancelled caller must not send."));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.SendAsync(Request, caller.Token));
@@ -313,7 +416,7 @@ public sealed class PluginHostHttpDiagnosticFactsTests
     public async Task ValidationFailureRetainsProducerCodeWithoutCreatingTransportEvidence()
     {
         using Probe probe = new((_, _) => throw new InvalidOperationException("Invalid source must not send."));
-        using HttpClient transport = new(probe);
+        using HttpClient transport = new(probe, disposeHandler: false);
         using PluginHostHttp host = Create(transport);
         using IDisposable history = Begin();
         Assert.Equal("http-source", Assert.IsType<HostHttpFailure>(await host.SendAsync(Request with { SourceId = Secret })).Failure.Code);

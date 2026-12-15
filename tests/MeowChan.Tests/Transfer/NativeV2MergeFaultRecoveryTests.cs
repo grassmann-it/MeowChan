@@ -401,7 +401,7 @@ public sealed class NativeV2MergeFaultRecoveryTests
                 Assert.Equal(ProfileAdmissionPhase.Starting, lease.Admission.Phase);
                 await using ThreadContentRuntime? runtime = withContentRuntime ? new(f.Files.Profile, lease) : null;
                 ObservedSession session = new(new SessionStore(f.Files.Profile, lease));
-                DownloadQueue queue = new(1, 1048576);
+                await using DownloadQueue queue = new(1, 1048576);
                 await using Registry registry = new([], queue, Path.Combine(f.Files.Profile, "offline-output"),
                     TimeSpan.FromHours(1), 3600, sessionStore: session, contentRuntime: runtime,
                     workStore: new WorkStateStore(f.Files.Profile, lease));

@@ -27,43 +27,67 @@ namespace MeowChan;
 public partial class ArchivePage
 {
     internal Action? FullscreenRequested { get; set; }
-    internal bool IsReaderDialogOpen => IsExternalLinkDialogOpen || IsFilenameSearchOpen || _urlTextExportBusy || ArchiveExportDialog.IsVisible || _cleanupDialog != null;
+    internal bool IsReaderDialogOpen => IsExternalLinkDialogOpen || IsFilenameSearchOpen || _urlTextExportBusy || ArchiveExportDialog.IsVisible || _cleanupDialog != null || _readerChangesDialog != null;
     internal bool TryDismissOverlay(object? source = null)
     {
         if (IsExternalLinkDialogOpen) { CloseExternalLinkDialog(); return true; }
         if (IsFilenameSearchOpen) { InvalidateFilenameSearch(); return true; }
         if (_urlTextExportBusy) return true; // Never route URLtext dismissal into HTML state.
-        // Escape inside the media sidebar only leaves it (R8): the focus goes back to the selected post, before any reader-wide dismissal. Whether the
-        // sidebar is on is a stored layout choice that the × button, the View menu and Primary+Shift+M change; Escape never switches it off (RD-01).
-        if (!_ended && !IsReaderDialogOpen && IsMediaSidebarSource(source))
-        {
-            if (_mediaSidebar?.InvalidateTagEditor() != true) FocusSelectedPostOrList();
-            return true;
-        }
         if (_cleanupDialog != null) { _cleanupDialog.RequestClose(); return true; }
-        if (IsReaderDialogOpen)
+        if (_readerChangesDialog != null) { _readerChangesDialog.Close(); return true; }
+        if (ArchiveExportDialog.IsVisible)
         {
             OnExportClose(this, new RoutedEventArgs());
             return true;
         }
         // Shell tunnel reaches this before local handlers. Keep modal priority above
         // this strictly source-scoped dismissal; never treat Find as a global Escape.
-        if (!_ended && IsQuotePreviewOpen)
+        if (!_ended && (IsQuotePreviewOpen || SidebarQuotePreview.IsOpen))
         {
             CloseQuotePreview();
             return true;
         }
-        if (DismissReaderQuickSettings() || DismissReaderThreadMenu()) return true;
+        if (DismissReaderThreadInfo() || DismissReaderQuickSettings() || DismissReaderThreadMenu()
+            || DismissThreadStripFlyout() || DismissReaderToolbarOverflow()
+            || _mediaSidebar?.TryDismissFlyout() == true)
+            return true;
+        if (!_ended && IsFilterSurfaceOpen && ArchiveFilterSurface.IsEffectivelyVisible)
+        {
+            CloseFilterSurface(restoreFocus: true);
+            return true;
+        }
+        if (!_ended && _mediaSidebar?.InvalidateTagEditor() == true) return true;
+        // In the embedded archive view, Escape inside the media sidebar returns focus to the selected post (R8) without turning the sidebar off (RD-01).
+        // In the large reader, Escape returns to the reader's origin (Media / Archive) regardless of which pane or dock holds focus, once no input or flyout is open (D55).
+        if (!_ended && !_largeReader && !MediaStageBar.IsPositionEditor(source) && IsMediaSidebarSource(source))
+        {
+            FocusSelectedPostOrList();
+            return true;
+        }
         if (!_ended && ReaderFindBar.IsVisible && IsThreadFindSource(source))
         {
             DismissThreadFind();
             return true;
         }
+        if (TryDismissReplyDraft(source) || TryDismissCompactReaderReference(source)) return true;
         if (!_ended && TryDismissThreadTags(source)) return true;
         if (!_ended && (ReaderFindBar.IsVisible || ReaderTagBar.IsVisible) && IsThreadToolsCloseSource(source))
         {
             CloseThreadTools();
             return true;
+        }
+        return false;
+    }
+
+    private bool DismissReaderToolbarOverflow()
+    {
+        foreach (ActionToolBar toolbar in new[] { ReaderToolbar, ReaderMediaTools, ReaderMediaActions })
+        {
+            if (toolbar.IsEffectivelyVisible && toolbar.More is { IsChecked: true } more)
+            {
+                more.IsChecked = false;
+                return true;
+            }
         }
         return false;
     }
@@ -73,6 +97,16 @@ public partial class ArchivePage
     {
         get => _readingFontSizePreference;
         set { _readingFontSizePreference = value; ArchivePosts.FontSize = value; }
+    }
+
+    internal void ApplyReaderTypography(double size, int lineHeightPercent)
+    {
+        if (size == ArchivePosts.FontSize && lineHeightPercent == ArchivePosts.GetValue(ReaderBodyTextBlock.LineHeightPercentProperty)) return;
+        Func<Task>? keepSelected = CaptureReaderCountLayoutCorrection();
+        ReadingFontSizePreference = size;
+        ArchivePosts.SetValue(ReaderBodyTextBlock.LineHeightPercentProperty, lineHeightPercent);
+        ReaderReferenceBody.SetValue(ReaderBodyTextBlock.LineHeightPercentProperty, lineHeightPercent);
+        if (keepSelected != null) _ = keepSelected();
     }
     // "Fit": a post card is as wide as its content, left-aligned, up to ReaderNavigationLayout.CardMaxWidth (a style on the
     // list sets alignment and maximum on the containers, so a change is one class switch and costs no extra layout pass per
@@ -116,7 +150,8 @@ public partial class ArchivePage
     internal Func<Task>? BeforeReaderMediaActivationAsync { get; set; }
     internal Task ReaderNavigationTask { get; private set; } = Task.CompletedTask;
     internal Task ReaderLocalizationTask { get; private set; } = Task.CompletedTask;
-    // A controlled boundary for the smoke fixture; normal operations have no extra wait.
+    // Controlled boundaries for the smoke fixture; normal operations have no extra wait.
+    internal Func<Task>? BeforePassiveReaderContentAsync { get; set; }
     internal Func<Task>? BeforePassiveReaderFocusAsync { get; set; }
 
     // Permission belongs to one passive operation, not to the reader pane. In particular,
@@ -233,6 +268,20 @@ public partial class ArchivePage
     private void InitializeReaderInteraction()
     {
         InitializeReaderThreadKeys();
+        ArchiveNoPosts.HorizontalAlignment = HorizontalAlignment.Center;
+        ArchiveNoPosts.VerticalAlignment = VerticalAlignment.Center;
+        ArchiveNoPosts.TextAlignment = Avalonia.Media.TextAlignment.Center;
+        ArchiveNoPosts.Margin = new Thickness(WorkspaceMetrics.SectionInset);
+        if (ReaderNewPostsBar.Child is Grid newPostsRow)
+        {
+            newPostsRow.Children.Clear();
+            ReaderNewPostsBar.Padding = new Thickness(WorkspaceMetrics.Space8);
+            ReaderNewPostsBar.Child = new MinLineWrapPanel
+            {
+                ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4,
+                Children = { ReaderShowNewPosts, ReaderNewPostsNotice }
+            };
+        }
         foreach (Control media in new Control[] { ArchiveMediaTiles, ArchiveMediaGrid })
         {
             CommandBindings.BindExisting(media, "gallery.open");
@@ -255,7 +304,8 @@ public partial class ArchivePage
         ReaderContentSurface.AttachedToVisualTree += SubscribeLayout;
         ReaderContentSurface.DetachedFromVisualTree += UnsubscribeLayout;
         // The navigation bar floats over the content and (mode "Auto") hides while the pointer is idle (see ReaderNavigationLayout).
-        ReaderContentSurface.AddHandler(PointerMovedEvent, OnReaderSurfacePointerMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        // Tunnel with handledEventsToo observes every pointer move over the reader surface exactly once.
+        ReaderContentSurface.AddHandler(PointerMovedEvent, OnReaderSurfacePointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         TransientHover.Attach(ReaderNavigation, over => { _readerNavigationPointerOver = over; UpdateReaderNavigationShown(); });
         TransientHover.Attach(ReaderContentSurface, over =>
         {
@@ -309,6 +359,8 @@ public partial class ArchivePage
         {
             if (!ReferenceEquals(e.Source, ArchiveContentTabs)) return;
             CancelReaderMediaActivation();
+            _sidebarPlayRequested = false;
+            _suppressSidebarTabAutoplay = _mediaSidebarShown;
             AlignPostsOnShow();
             UpdateReaderNavigation();
             OnMediaSidebarSelectionChanged();
@@ -376,25 +428,12 @@ public partial class ArchivePage
 
     private static void KeepFocusFromScrolling(ListBox posts)
     {
-        if (posts.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is not { } scroll) return;
-        scroll.BringIntoViewOnFocusChange = false;
-        // A named handler: this runs for every template application of the list, and a lambda would add one more each time.
-        scroll.TemplateApplied -= OnReaderScrollTemplateApplied;
-        scroll.TemplateApplied += OnReaderScrollTemplateApplied;
-        KeepPresenterFromScrolling(scroll);
-    }
-
-    private static void OnReaderScrollTemplateApplied(object? sender, TemplateAppliedEventArgs e)
-    {
-        if (sender is ScrollViewer scroll) KeepPresenterFromScrolling(scroll);
-    }
-
-    private static void KeepPresenterFromScrolling(ScrollViewer scroll)
-    {
-        if (scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().FirstOrDefault() is { } presenter)
-            ScrollViewer.SetBringIntoViewOnFocusChange(presenter, false);
+        if (posts.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is { } scroll)
+            ReaderPostList.DisableFocusScrolling(scroll);
     }
     internal bool ReaderShowsPosts => _showReader && ArchiveContentTabs.SelectedIndex == 0;
+    /// <summary>Whether <paramref name="source"/> is the reader pane or one of its visual descendants (no new event handler).</summary>
+    internal bool IsWithinReaderPane(Visual source) => source.GetSelfAndVisualAncestors().Contains(ArchiveReaderPane);
     // The post keys move through the list behind Media. The tab and its focus stay put until Posts is shown again.
     internal bool ReaderPostsInBackground => _showReader && ArchiveContentTabs.SelectedIndex == 1;
     /// <summary>The reader's current post (the identity the position, the counters and the next step start from); null without posts.</summary>
@@ -426,6 +465,7 @@ public partial class ArchivePage
         pane.AddHandler(ContextRequestedEvent, OnArchiveMediaContextRequested, RoutingStrategies.Tunnel);
         pane.AddHandler(PointerPressedEvent, OnArchiveMediaControlPress, RoutingStrategies.Tunnel);
         ReaderHostingStep("wire.02");
+        pane.AddHandler(KeyDownEvent, ThreadStripKeyDown, RoutingStrategies.Tunnel);
         pane.AddHandler(KeyDownEvent, OnArchiveMediaContextKey, RoutingStrategies.Tunnel);
         ReaderHostingStep("wire.03");
         pane.AddHandler(ArchiveMediaTileView.RateAndTagRequestedEvent, OnTileRateAndTagRequested);
@@ -448,6 +488,7 @@ public partial class ArchivePage
         pane.RemoveHandler(KeyDownEvent, OnReaderKeyDown);
         pane.RemoveHandler(ContextRequestedEvent, OnArchiveMediaContextRequested);
         pane.RemoveHandler(PointerPressedEvent, OnArchiveMediaControlPress);
+        pane.RemoveHandler(KeyDownEvent, ThreadStripKeyDown);
         pane.RemoveHandler(KeyDownEvent, OnArchiveMediaContextKey);
         pane.RemoveHandler(ArchiveMediaTileView.RateAndTagRequestedEvent, OnTileRateAndTagRequested);
     }
@@ -464,6 +505,7 @@ public partial class ArchivePage
             ++_readerFocusRequest;
             ReaderHostingStep("detach.03");
             Grid pane = ArchiveReaderPane;
+            _paneSplitColumn = Grid.GetColumn(pane);
             ReaderHostingStep("detach.04");
             ArchiveSplit.Children.Remove(pane);
             ReaderHostingStep("detach.05");
@@ -485,9 +527,9 @@ public partial class ArchivePage
             ReaderHostingStep("detach.12");
             WireReaderSurface(pane);
             ReaderHostingStep("detach.13");
-            pane.Margin = new Thickness(16);
+            pane.Margin = new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space16, WorkspaceMetrics.Space16);
             ReaderHostingStep("detach.14");
-            ArchiveCloseReader.IsVisible = true;
+            UpdateReaderOriginChrome();
             ReaderHostingStep("detach.15");
             ArchiveReadPosts.IsVisible = false;
             ReaderHostingStep("detach.16");
@@ -529,10 +571,11 @@ public partial class ArchivePage
         _readerThreads = Array.Empty<ResourceId>();
         UnwireReaderSurface(pane);
         pane.Margin = default;
-        ArchiveCloseReader.IsVisible = false;
+        UpdateReaderOriginChrome();
         ArchiveReadPosts.IsVisible = true;
         ArchivePosts.MaxWidth = double.PositiveInfinity;
         UpdateReaderNavigation();
+        Grid.SetColumn(pane, _paneSplitColumn);
         ArchiveSplit.Children.Add(pane);
         UpdateLayoutMode();
         if (_thread != null) RenderThread();
@@ -547,7 +590,8 @@ public partial class ArchivePage
     // passiveOpen: the first-post focus of a reader that was only opened. Opening is no reading: it never writes a reading position
     // (the saved place stays the one "Continue reading" offers); only the user's own jumps and input do.
     private async Task FocusPostAsync(string postId, int? interactionRevision, bool restoreFocus = true,
-        ReaderFocusIntent? focusIntent = null, bool passiveOpen = false, Func<bool>? stillRequested = null, bool keyboardStep = false)
+        ReaderFocusIntent? focusIntent = null, bool passiveOpen = false, Func<bool>? stillRequested = null, bool keyboardStep = false,
+        bool prepareReplies = false)
     {
         // A live continuation can already be stale before its first dispatcher
         // yield. Validate before ShowPost changes the tab or selection.
@@ -574,7 +618,6 @@ public partial class ArchivePage
         focusIntent?.BeginFocus(focusRequest);
         ResourceId? threadId = _thread?.Summary.Id;
         int request = _contentRequest;
-        _readerPostId = postId;
         // This jump owns the scroll until it settled (or was superseded): ShowPost only selects, the selection anchor
         // (AnchorFocusedCard) and the frame re-fit (OnFocusedFrameChanged) stand back, and the passes below are the only offset writes.
         using ReaderScrollOwner.Jump jump = _readerScrollOwner.BeginJump(_readerInteractionRevision);
@@ -590,6 +633,14 @@ public partial class ArchivePage
             await beforeFocus();
             if (!IsCurrent()) return;
         }
+        if (prepareReplies && FindPostRow(postId) is { } replyTarget
+            && !replyTarget.RepliesLoaded && replyTarget.BacklinkCount != 0
+            && (replyTarget.RepliesExpanded || _replyAutoExpand.CanPrepareFocus(replyTarget)))
+        {
+            await LoadInlineRepliesAsync(replyTarget);
+            if (!IsCurrent()) return;
+        }
+        _readerPostId = postId;
         // The selection and the first alignment share one dispatcher turn: a layout (and a rendered frame) between them would show
         // the grown target card with the presenter's scroll anchoring applied (the old card is held, the target jumps out of view),
         // and the alignment below would then bring it back: a bounce. Here that layout runs inside UpdateLayout, unrendered.
@@ -748,7 +799,7 @@ public partial class ArchivePage
         UpdateReaderNavigation();
     }
 
-    internal async Task FreezeReaderScopeAsync()
+    internal async Task FreezeReaderScopeAsync(ResourceId? includeThread = null)
     {
         int request = ++_readerScopeRequest;
         ArchiveSearchRequest query = _appliedSearch ?? ArchiveSearchRequest.Create(_query);
@@ -761,7 +812,10 @@ public partial class ArchivePage
             IReadOnlyList<ResourceId> ids = await Task.Run(async () =>
             {
                 await using ArchiveReader reader = await _openReader(_lifetime.Token);
-                return (IReadOnlyList<ResourceId>)await ResolveExportResultIdsAsync(reader, query, eligibleUrls, _lifetime.Token);
+                ResourceId[] found = await ResolveExportResultIdsAsync(reader, query, eligibleUrls, _lifetime.Token);
+                if (includeThread is not { } target || found.Contains(target)) return found;
+                var board = ArchiveSearchRequest.Create(BoardSearch(target, query.Spec.Sort));
+                return await ResolveExportResultIdsAsync(reader, board, null, _lifetime.Token);
             }, _lifetime.Token);
             if (_largeReader && request == _readerScopeRequest) { _readerThreads = ids; UpdateReaderNavigation(); }
         }
@@ -794,6 +848,7 @@ public partial class ArchivePage
         ReaderNextThread.IsEnabled = !_busy && !IsFilenameSearchOpen && thread >= 0 && thread + 1 < _readerThreads.Count
             && (!_readerGroupScope || ReaderGroupTargetIndex(1) < _readerThreads.Count);
         UpdateReaderNavigationTexts(post, thread);
+        RefreshLargeReaderPosition();
         bool barWasVisible = ReaderNavigation.IsVisible;
         ReaderNavigation.IsVisible = CanShowReaderNavigation;
         if (!ReaderNavigation.IsVisible)
@@ -803,6 +858,7 @@ public partial class ArchivePage
         }
         else if (!barWasVisible) ShowReaderNavigation();
         UpdateReaderNavigationLayout();
+        UpdateArchiveSelectHint();
     }
 
     // The counters ("3 / 27" threads, "12 / 405" posts) and their tooltips / accessible names; rebuilt only when a number or the language changed.
@@ -837,7 +893,6 @@ public partial class ArchivePage
         // Content always uses the full width and height; the navigation bar is an overlay that hides itself while idle.
         posts.Margin = default;
         UpdateReaderNavigationShown();
-        tabs.Margin = default;
         ArchiveMediaSurface.Margin = default;
         ArchiveReferences.Margin = default;
         if (!_largeReader) return;
@@ -847,13 +902,14 @@ public partial class ArchivePage
         ReaderThreadGroup.Spacing = ReaderPostGroup.Spacing = compact ? 2 : 0;
         Control? footer = tabs.SelectedIndex switch
         {
+            0 => ReaderReplyDraftPanel,
             1 => ArchiveMediaFooter,
             2 => ArchiveReferencesNavigation,
             _ => null
         };
-        double bottom = 16;
+        double bottom = WorkspaceMetrics.Space16;
         if (footer is { IsEffectivelyVisible: true } && footer.TranslatePoint(default, surface) is Point position)
-            bottom = Math.Max(bottom, surface.Bounds.Height - position.Y + 8);
+            bottom = Math.Max(bottom, surface.Bounds.Height - position.Y + WorkspaceMetrics.Space8);
         ReaderNavigation.Margin = new Thickness(0, 0, ReaderNavigationLayout.RightInset, bottom);
     }
 
@@ -864,7 +920,11 @@ public partial class ArchivePage
     private long _readerNavigationLastActivity;
     private DispatcherTimer? _readerNavigationIdleTimer;
     private int _readerNavigationIdleDelayMs = ReaderNavigationLayout.IdleHideDelayMsDefault;
+    private int _readerNavigationArmedDelayMs;
     private Func<long>? _manualReaderClock;
+
+    internal int ReaderSurfacePointerMoveCount { get; private set; }
+    internal int ReaderNavigationIdleTimerStarts { get; private set; }
 
     private long ReaderMonotonicMilliseconds() => _manualReaderClock?.Invoke() ?? Environment.TickCount64;
 
@@ -873,6 +933,7 @@ public partial class ArchivePage
         _manualReaderClock = clock;
         _readerNavigationIdleTimer?.Stop();
         _readerNavigationIdleTimer = null;
+        _readerNavigationArmedDelayMs = 0;
         _sidebarFollowTimer?.Stop();
     }
 
@@ -880,7 +941,20 @@ public partial class ArchivePage
     internal int ReaderNavigationIdleDelayMs
     {
         get => _readerNavigationIdleDelayMs;
-        set => _readerNavigationIdleDelayMs = ReaderNavigationLayout.ClampIdleHideDelayMs(value);
+        set
+        {
+            int delay = ReaderNavigationLayout.ClampIdleHideDelayMs(value);
+            if (_readerNavigationIdleDelayMs == delay) return;
+            _readerNavigationIdleDelayMs = delay;
+            if (_readerNavigationIdleTimer is { IsEnabled: true }
+                && _readerNavigationMode == Config.ReaderNavigationModeAuto
+                && _readerNavigationActive)
+            {
+                long remaining = delay - (ReaderMonotonicMilliseconds() - _readerNavigationLastActivity);
+                if (remaining <= 1) TickReaderNavigationIdle();
+                else ArmReaderNavigationIdleTimer(remaining);
+            }
+        }
     }
 
     /// <summary>"Auto" (hides while idle), "Always" or "Off" (<see cref="Config.ReaderNavigationMode"/>); anything else reads as "Auto".</summary>
@@ -935,7 +1009,11 @@ public partial class ArchivePage
                 .Contains(pointer);
     }
 
-    private void OnReaderSurfacePointerMoved(object? sender, PointerEventArgs e) => NotifyReaderPointerMoved(e.GetPosition(ReaderContentSurface));
+    private void OnReaderSurfacePointerMoved(object? sender, PointerEventArgs e)
+    {
+        ReaderSurfacePointerMoveCount++;
+        NotifyReaderPointerMoved(e.GetPosition(ReaderContentSurface));
+    }
 
     /// <summary>Pointer movement over the reader surface (position in surface coordinates).</summary>
     internal void NotifyReaderPointerMoved(Point position)
@@ -965,21 +1043,29 @@ public partial class ArchivePage
         // Pointer/keyboard activity is an explicit request to show it again; do not
         // leave the overlay collapsed until a later layout pass happens to restore it.
         if (!ReaderNavigation.IsVisible) ReaderNavigation.IsVisible = true;
-        // Keep a changed delay effective even when the existing timer is already running.
-        // This matters for settings/smoke transitions that re-arm Auto without recreating it.
-        // Restart rather than only changing the interval. A queued tick from an earlier,
-        // shorter delay can otherwise fire immediately after a new pointer/keyboard reveal
-        // and hide the capsule before the UI has observed the reveal.
-        if (_readerNavigationIdleTimer is { } timer)
+        // Arm the timer once per activity phase or when the configured idle delay changed.
+        // Subsequent pointer moves only update _readerNavigationLastActivity; TickReaderNavigationIdle
+        // reschedules for the exact remaining time after the last move, including if a tick was already queued.
+        if (_readerNavigationIdleTimer is { } timer
+            && (!timer.IsEnabled || _readerNavigationArmedDelayMs != _readerNavigationIdleDelayMs))
         {
-            timer.Stop();
-            timer.Interval = TimeSpan.FromMilliseconds(_readerNavigationIdleDelayMs);
-            timer.Start();
+            ArmReaderNavigationIdleTimer(_readerNavigationIdleDelayMs);
         }
         // Refresh the hit-test state even when the timer was already armed. Layout/theme/tab
         // changes can hide the bar while the activity flag remains true; a fresh pointer move
         // or keyboard command must restore the whole capsule, including its gap surface.
         UpdateReaderNavigationShown();
+    }
+
+    private void ArmReaderNavigationIdleTimer(long intervalMs)
+    {
+        if (_readerNavigationIdleTimer is not { } timer) return;
+        long clampedMs = Math.Clamp(intervalMs, 1, ReaderNavigationLayout.IdleHideDelayMsMaximum);
+        _readerNavigationArmedDelayMs = _readerNavigationIdleDelayMs;
+        timer.Stop();
+        timer.Interval = TimeSpan.FromMilliseconds(clampedMs);
+        timer.Start();
+        ReaderNavigationIdleTimerStarts++;
     }
 
     internal void TickReaderNavigationIdle()
@@ -988,7 +1074,8 @@ public partial class ArchivePage
         long remaining = _readerNavigationIdleDelayMs - (ReaderMonotonicMilliseconds() - _readerNavigationLastActivity);
         if (remaining > 1)
         {
-            if (_readerNavigationIdleTimer is { } timer) timer.Interval = TimeSpan.FromMilliseconds(remaining);
+            if (_readerNavigationIdleTimer != null)
+                ArmReaderNavigationIdleTimer(remaining);
             return;
         }
         _readerNavigationIdleTimer?.Stop();
@@ -1001,8 +1088,11 @@ public partial class ArchivePage
     private void UpdateReaderNavigationShown()
     {
         bool shown = ReaderNavigationShown;
-        ReaderNavigation.Opacity = shown ? 1 : 0;
-        ReaderNavigation.IsHitTestVisible = shown;
+        double targetOpacity = shown ? 1 : 0;
+        if (ReaderNavigation.Opacity != targetOpacity)
+            ReaderNavigation.Opacity = targetOpacity;
+        if (ReaderNavigation.IsHitTestVisible != shown)
+            ReaderNavigation.IsHitTestVisible = shown;
     }
 
     private async void OnReaderNavigationClick(object? sender, RoutedEventArgs e)
@@ -1014,7 +1104,9 @@ public partial class ArchivePage
 
     private async void OnReaderKeyDown(object? sender, KeyEventArgs e)
     {
+        if (PostBookmarkPopover.OwnsKeySource(e.Source) || CascadingMenu.IsMenuSource(e.Source)) return;
         if (IsThreadFindSource(e.Source)) return;
+        if (IsReplyDraftSource(e.Source) || IsReaderReferenceSource(e.Source) || IsInlineMediaTagSource(e.Source)) return;
         if (e.Handled || ShortcutService.IsCapturing) return;
         // The link confirmation is a dialog (IsReaderDialogOpen), but its Escape comes first and works in both readers.
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && IsExternalLinkDialogOpen)
@@ -1024,9 +1116,11 @@ public partial class ArchivePage
             return;
         }
         if (!_largeReader || IsReaderDialogOpen) return;
+        if (_mediaSidebar is { } sidebar && IsMediaSidebarSource(e.Source) && sidebar.StageBar?.RoutePositionKey(e) == true) return;
+        if (InlineLinkText.Owns(e.Source) && (e.Key == Key.Enter || ContextClick.IsKey(e))) return;
         if (SuppressReaderActionArrows(e)) return;
         // An open quote preview is dismissed first: Escape must not also close the reader.
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && IsQuotePreviewOpen)
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && (IsQuotePreviewOpen || SidebarQuotePreview.IsOpen))
         {
             e.Handled = true;
             CloseQuotePreview();
@@ -1068,7 +1162,7 @@ public partial class ArchivePage
             // Buttons and native editors retain their activation gestures.
             if (e.Source is Visual visual && visual.GetSelfAndVisualAncestors().Any(node => node is Button or Slider or TabItem)) return;
             e.Handled = true;
-            await OpenThreadGalleryAsync(_thread.Summary.Id, null, e.Source as Control);
+            await OpenCurrentThreadGalleryAsync(_thread.Summary.Id, e.Source as Control);
             return;
         }
         // The selected post's video: Enter and the gallery's video keys (from the bindings) act on it before Enter or Space would open the gallery.
@@ -1102,7 +1196,8 @@ public partial class ArchivePage
     /// </summary>
     internal bool TryNavigateReaderByKey(KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || !_largeReader || _busy || _ended || IsReaderDialogOpen) return false;
+        if (e.Handled || ShortcutService.IsCapturing || CascadingMenu.IsMenuSource(e.Source)
+            || !_largeReader || _busy || _ended || IsReaderDialogOpen) return false;
         if (SuppressReaderActionArrows(e)) return true;
         int post = ShortcutService.Current.Matches(e, "reader.previous-post") ? -1 : ShortcutService.Current.Matches(e, "reader.next-post") ? 1 : 0;
         int thread = ShortcutService.Current.Matches(e, "reader.previous-thread") ? -1 : ShortcutService.Current.Matches(e, "reader.next-thread") ? 1 : 0;
@@ -1141,9 +1236,9 @@ public partial class ArchivePage
         if (e.Handled || ShortcutService.IsCapturing || ArchiveContentTabs.SelectedItem != ArchiveReferencesTab) return false;
         bool previous = ShortcutService.Current.Matches(e, "pagination.previous");
         if (!previous && !ShortcutService.Current.Matches(e, "pagination.next")) return false;
-        bool readReady = CanRead && !_busy && !_ended && !IsFilenameSearchOpen;
+        bool readReady = CanRead && !_busy && !_ended && !IsFilenameSearchOpen && _referenceCancellation == null;
         if (!ReaderPaging.CanPageReferences(previous, readReady, _thread != null, _backlinkPost != null,
-            _referenceOffset, _referenceTotal, PageSize)) return false;
+            _referenceOffset, _referenceTotal, BacklinksPageSize)) return false;
         e.Handled = true;
         RoutedEventArgs click = new(Button.ClickEvent);
         if (previous) OnPreviousReferences(this, click); else OnNextReferences(this, click);
@@ -1268,7 +1363,8 @@ public partial class ArchivePage
 
     // only: the one medium of the post a key chose (null: the first available medium of the post, in position order).
     private async Task ActivateReaderMediaAsync(Control origin, ArchivePostRow post, ResourceId resource,
-        Task<IReadOnlyList<ArchiveAssetRow>> ready, CancellationTokenSource cancellation, ArchiveAttachmentRow? only = null, bool largeReaderOnly = true)
+        Task<IReadOnlyList<ArchiveAssetRow>> ready, CancellationTokenSource cancellation, ArchiveAttachmentRow? only = null,
+        bool largeReaderOnly = true, bool choosePostMedium = false, bool forceGallery = false, ReaderVideoAction videoAction = ReaderVideoAction.None)
     {
         bool handedOff = false, refusalReported = false;
         void Refused(string reason = "reader.media.activation.contextChanged")
@@ -1286,7 +1382,7 @@ public partial class ArchivePage
             && media == _mediaRequest && focus == _readerFocusRequest && coverage == _readerCoverageRevision
             && shortcuts == ShortcutService.Revision && ReferenceEquals(ready, _mediaReady.Task)
             && _thread?.Summary.Id == resource && ReferenceEquals(open, OpenGallery)
-            && ReaderMediaContextIsCurrent(origin, post, largeReaderOnly: largeReaderOnly);
+            && ReaderMediaContextIsCurrent(origin, post, needsGallery: !choosePostMedium || forceGallery, largeReaderOnly: largeReaderOnly);
         bool GuardHandoff()
         {
             if (Current()) return true;
@@ -1300,14 +1396,41 @@ public partial class ArchivePage
             if (!Current()) return;
             if (BeforeReaderMediaActivationAsync is { } before) await before().WaitAsync(cancellation.Token);
             if (!Current()) return;
-            // A stale manifest is not proof that an original still exists. Skip
-            // missing originals in post order, not toward unrelated thread media.
-            // The gallery retains byte integrity/decoding ownership after handoff.
-            ReaderMediaTarget? target = await Task.Run(() => only == null
-                ? FindReaderMediaTarget(resource, post, assets, row => File.Exists(row.Asset.Path))
-                : FindReaderMediumTarget(resource, post, only, assets, row => File.Exists(row.Asset.Path)), cancellation.Token);
+            ReaderMediaTarget? target;
+            if (choosePostMedium)
+            {
+                var available = await Task.Run(() => CheckPostMediaAvailability(resource, post, assets, cancellation.Token), cancellation.Token);
+                if (!Current()) return;
+                PostMediaSnapshot? snapshot = SnapshotPostMedia(post, origin, videosOnly: videoAction != ReaderVideoAction.None, available);
+                if (snapshot?.Choose() is not { } choice) { Refused("reader.media.activation.missing"); return; }
+                if (videoAction != ReaderVideoAction.None)
+                {
+                    if (ReaderVideoTarget(snapshot, choice) is not { } slot) return;
+                    handedOff = true;
+                    await slot.ExecuteAsync(videoAction);
+                    return;
+                }
+                if (!forceGallery && ApplyPostMediumOutcome(snapshot, choice)) { handedOff = true; return; }
+                target = FindReaderMediumTarget(resource, post, snapshot.Rows[choice.Index], assets);
+            }
+            else
+            {
+                // Skip missing files within the chosen post. The gallery verifies the bytes after handoff.
+                target = await Task.Run(() =>
+                {
+                    using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("archive.reader.media-availability");
+                    bool Exists(ArchiveAssetRow row)
+                    {
+                        cancellation.Token.ThrowIfCancellationRequested();
+                        return File.Exists(row.Asset.Path);
+                    }
+                    return only == null ? FindReaderMediaTarget(resource, post, assets, Exists)
+                        : FindReaderMediumTarget(resource, post, only, assets, Exists);
+                }, cancellation.Token);
+            }
             if (!Current()) return;
             if (target == null) { Refused("reader.media.activation.missing"); return; }
+            if (open == null) return;
             // The routed Space event can originate at the posts ListBox itself. Resolve the
             // current realized selected row only now, after all awaits; never use a container
             // captured from another row. Keep the original source in Current() so selection,
@@ -1317,7 +1440,7 @@ public partial class ArchivePage
             ReaderMediaActivationGuard = GuardHandoff;
             try
             {
-                await open!(resource, target.Key, galleryOrigin);
+                await open(resource, target.Key, galleryOrigin);
                 handedOff = true;
             }
             finally { ReaderMediaActivationGuard = null; }
@@ -1417,7 +1540,7 @@ public partial class ArchivePage
             if (!_largeReader || _ended || _thread?.Summary.Id != target) return;
             string? first = Projection is { Count: > 0 } shown ? shown[0].Post.PostId : null;
             if (first != null) await FocusPostAsync(first);
-            else ArchiveCloseReader.Focus();
+            else ReaderOriginButton.Focus();
         }
         else if (_thread != null && Projection is { } shown)
         {
@@ -1434,19 +1557,25 @@ public partial class ArchivePage
 
     private sealed record ReaderAnchor(ResourceId Thread, string PostId, double Top, string? SelectedPostId);
 
-    private Func<Task>? CaptureReaderCountLayoutCorrection()
+    private Func<Task>? CaptureReaderCountLayoutCorrection(bool firstVisible = false)
     {
         Grid pane = ArchiveReaderPane;
         bool Presented() => pane.IsEffectivelyVisible && pane.IsEffectivelyEnabled
             && TopLevel.GetTopLevel(pane) is Window { IsVisible: true };
         if (!MayRefreshReaderNow || !Presented() || _thread == null || KeyboardPostAtEdge) return null;
         ListBox posts = ArchivePosts;
-        if (posts.SelectedItem is not ArchivePostRow row || posts.ContainerFromItem(row) is not Control container)
-            return null;
         ScrollViewer? scroll = posts.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
         ScrollContentPresenter? viewport = scroll?.GetVisualDescendants().OfType<ScrollContentPresenter>().FirstOrDefault();
-        if (viewport == null || container.TranslatePoint(default, viewport) is not Point anchor
+        if (viewport == null) return null;
+        Control? container = firstVisible
+            ? posts.GetRealizedContainers().Where(item => item.DataContext is ArchivePostRow)
+                .Select(item => (Item: item, Top: item.TranslatePoint(default, viewport)?.Y ?? double.NaN))
+                .Where(item => item.Top < viewport.Bounds.Height && item.Top + item.Item.Bounds.Height > 0)
+                .OrderBy(item => item.Top).FirstOrDefault().Item
+            : posts.ContainerFromItem(posts.SelectedItem);
+        if (container?.DataContext is not ArchivePostRow row || container.TranslatePoint(default, viewport) is not Point anchor
             || anchor.Y >= viewport.Bounds.Height || anchor.Y + container.Bounds.Height <= 0) return null;
+        object? selection = posts.SelectedItem;
         ResourceId thread = _thread.Summary.Id;
         int content = _contentRequest, focus = _readerFocusRequest, interaction = _readerInteractionRevision;
         int layout = _readerLayoutRevision;
@@ -1454,7 +1583,7 @@ public partial class ArchivePage
         bool Current() => MayRefreshReaderNow && Presented() && _thread?.Summary.Id == thread && content == _contentRequest
             && focus == _readerFocusRequest && interaction == _readerInteractionRevision
             && layout == _readerLayoutRevision && coverage == _readerCoverageRevision
-            && ReferenceEquals(posts.SelectedItem, row);
+            && ReferenceEquals(posts.SelectedItem, selection);
         return async () =>
         {
             await Dispatcher.UIThread.InvokeAsync(() =>

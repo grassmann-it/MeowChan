@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -17,6 +19,29 @@ internal sealed record PrivateTagLoadSnapshot(PrivateTagLoadState State,
     PrivateTagStoreSnapshot? Snapshot, string? Error);
 
 /// <summary>
+/// Working-block limits for batched archive media-directory reads (start-up tag reconciliation and favorite
+/// resolution). Each block uses <see cref="ArchiveReader.GetMediaDirectoriesBatchAsync"/>, whose SQL helper
+/// chunks at <see cref="SqlChunkThreads"/> distinct thread IDs per statement.
+/// </summary>
+internal sealed class ArchiveDirectoryBatchLimits
+{
+    internal const int SqlChunkThreads = 300;
+    internal const int DefaultBlockThreads = 900;
+    internal const int MinimumBlockThreads = 1;
+    internal const int MaximumBlockThreads = 3000;
+
+    internal static ArchiveDirectoryBatchLimits Default { get; } = new();
+
+    internal ArchiveDirectoryBatchLimits(int blockThreads = DefaultBlockThreads) =>
+        BlockThreads = Math.Clamp(blockThreads, MinimumBlockThreads, MaximumBlockThreads);
+
+    internal int BlockThreads { get; }
+
+    internal static int StatementCount(int distinctThreads) =>
+        distinctThreads <= 0 ? 0 : ((distinctThreads - 1) / SqlChunkThreads) + 1;
+}
+
+/// <summary>
 /// Host commands for the profile's own tags (contract: private-tag-store-v1). Every mutation is an
 /// admitted interactive command; reads are passive. Names never enter diagnostics targets.
 /// </summary>
@@ -24,19 +49,79 @@ internal sealed partial class DesktopSessionHost
 {
     private readonly object _privateTagsSync = new();
     private PrivateTagStore? _privateTagStore;
+    private SavedFilterStore? _savedFilterStore;
     // Write limits from Settings, shared by every tag store instance of this profile (including media tag carry-over).
     private readonly PrivateTagLimits _privateTagLimits = new();
     private PrivateTagLoadSnapshot _publishedPrivateTags = new(PrivateTagLoadState.Unavailable, null, "Private tags are loading.");
+    private bool _passiveMetadataInitialized;
+    private long _privateTagDiskReads;
+    private ArchiveDirectoryBatchLimits _archiveDirectoryBatchLimits = ArchiveDirectoryBatchLimits.Default;
+    private long _archiveDirectoryBatchCalls;
+    private long _archiveDirectoryBatchSelects;
+    private long _archiveDirectorySingleCalls;
+    private long _mediaTagReconcileThreads;
+
+    internal long PrivateTagDiskReadsForTests => Interlocked.Read(ref _privateTagDiskReads);
+    internal ArchiveDirectoryBatchLimits ArchiveDirectoryBatchLimits
+    {
+        get => Volatile.Read(ref _archiveDirectoryBatchLimits);
+        set => Volatile.Write(ref _archiveDirectoryBatchLimits, value ?? ArchiveDirectoryBatchLimits.Default);
+    }
+    internal long ArchiveDirectoryBatchCallsForTests => Interlocked.Read(ref _archiveDirectoryBatchCalls);
+    internal long ArchiveDirectoryBatchSelectsForTests => Interlocked.Read(ref _archiveDirectoryBatchSelects);
+    internal long ArchiveDirectorySingleCallsForTests => Interlocked.Read(ref _archiveDirectorySingleCalls);
+    internal long MediaTagReconcileThreadsForTests => Interlocked.Read(ref _mediaTagReconcileThreads);
+    internal Func<ArchiveReader, IReadOnlyList<ResourceId>, CancellationToken,
+        Task<IReadOnlyDictionary<ResourceId, IReadOnlyList<string>>>>? ArchiveMediaDirectoriesBatchForTests { get; set; }
+    internal Func<ArchiveReader, ResourceId, CancellationToken, Task<IReadOnlyList<string>>>? ArchiveMediaDirectoriesSingleForTests { get; set; }
 
     /// <summary>Hands the configured own-tag limits (Settings, validated by <see cref="Config.Validate"/>) to the stores.</summary>
     private void ApplyPrivateTagLimits()
     {
         _privateTagLimits.TagLimit = Config.PrivateTagLimit;
         _privateTagLimits.DocumentLimitBytes = (long)Config.PrivateTagFileLimitMiB * 1024 * 1024;
+        _privateTagLimits.CustomKindLimit = Config.PrivateTagCustomKindLimit;
+        _privateTagLimits.MaximumParentsPerTag = Config.PrivateTagParentLimit;
+        lock (_privateTagsSync)
+            if (_savedFilterStore is { } saved) saved.MaximumSavedFilters = Config.SavedMediaFilterLimit;
     }
 
     /// <summary>The own-tag write limits the profile's tag store currently enforces (diagnostics, tests).</summary>
     internal (int Tags, long DocumentBytes) PrivateTagLimitValues => (_privateTagLimits.TagLimit, _privateTagLimits.DocumentLimitBytes);
+
+    private PrivateTagStore EnsurePrivateTagStore()
+    {
+        lock (_privateTagsSync) return _privateTagStore ??= new(_profileLease.ProfileDirectory, _profileLease, _privateTagLimits);
+    }
+
+    private SavedFilterStore EnsureSavedFilterStore()
+    {
+        lock (_privateTagsSync)
+            return _savedFilterStore ??= new(_profileLease.ProfileDirectory, _profileLease)
+            {
+                MaximumSavedFilters = Config.SavedMediaFilterLimit
+            };
+    }
+
+    internal SavedFilterSnapshot GetSavedFilters() => EnsureSavedFilterStore().Load();
+
+    internal Task<SavedFilterSnapshot> SaveMediaFilterAsync(string name, string queryText, bool anyTags,
+        CancellationToken token = default) => RunInteractiveWithAdmissionAsync(nameof(SaveMediaFilterAsync), "filter",
+        admission => Task.Run(() => EnsureSavedFilterStore().SaveAdmitted(name, queryText, anyTags, admission, token), token));
+
+    internal Task<SavedFilterSnapshot> DeleteMediaFilterAsync(Guid id,
+        CancellationToken token = default) => RunInteractiveWithAdmissionAsync(nameof(DeleteMediaFilterAsync), id.ToString("D"),
+        admission => Task.Run(() => EnsureSavedFilterStore().DeleteAdmitted(id, admission, token), token));
+
+    private void AdoptRelocatedPrivateTags(PrivateTagStoreSnapshot snapshot)
+    {
+        lock (_privateTagsSync)
+        {
+            if (_publishedPrivateTags.Snapshot is not { } current || snapshot.Revision >= current.Revision)
+                Volatile.Write(ref _publishedPrivateTags, new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, snapshot, null));
+        }
+        SignalChanged();
+    }
 
     /// <summary>Last committed or revalidated view; never touches the disk.</summary>
     internal PrivateTagLoadSnapshot GetPublishedPrivateTagSnapshot() => Volatile.Read(ref _publishedPrivateTags);
@@ -47,6 +132,7 @@ internal sealed partial class DesktopSessionHost
         ObjectDisposedException.ThrowIf(_disposed, this);
         lock (_privateTagsSync)
         {
+            Interlocked.Increment(ref _privateTagDiskReads);
             try
             {
                 _privateTagStore ??= new(_profileLease.ProfileDirectory, _profileLease, _privateTagLimits);
@@ -68,16 +154,76 @@ internal sealed partial class DesktopSessionHost
         => RunInteractiveWithAdmissionAsync(nameof(DefinePrivateTagAsync), "definition",
             admission => MutatePrivateTagsAsync(store => store.DefineAdmitted(name, admission, null, token), token));
 
+    internal Task<PrivateTagCommit> DefinePrivateTagWithKindAsync(string name, PrivateTagKind kind, long expectedRevision,
+        CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(DefinePrivateTagWithKindAsync), "definition",
+            admission => MutatePrivateTagsAsync(store => store.DefineWithKindAdmitted(name, kind, admission, expectedRevision, token), token));
+
+    internal Task<PrivateTagCommit> SetPrivateTagKindAsync(TagId tag, PrivateTagKind kind, long expectedRevision,
+        CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(SetPrivateTagKindAsync), "tag kind",
+            admission => MutatePrivateTagsAsync(store => store.SetKindAdmitted(tag, kind, admission, expectedRevision, token), token));
+
+    internal async Task<(PrivateTagKind Id, PrivateTagStoreSnapshot Snapshot)> CreatePrivateTagKindAsync(string name,
+        long expectedRevision, CancellationToken token = default)
+    {
+        PrivateTagKind id = default;
+        PrivateTagCommit commit = await RunInteractiveWithAdmissionAsync(nameof(CreatePrivateTagKindAsync), "custom kind",
+            admission => MutatePrivateTagsAsync(store =>
+            {
+                var created = store.CreateCustomKindAdmitted(name, admission, expectedRevision, token);
+                id = created.Id;
+                return created.Commit;
+            }, token)).ConfigureAwait(false);
+        return (id, commit.Snapshot);
+    }
+
+    internal Task<PrivateTagCommit> RenamePrivateTagKindAsync(PrivateTagKind kind, string name, long expectedRevision,
+        CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(RenamePrivateTagKindAsync), "custom kind",
+            admission => MutatePrivateTagsAsync(store => store.RenameCustomKindAdmitted(kind, name, admission, expectedRevision, token), token));
+
     internal Task<PrivateTagCommit> RenamePrivateTagAsync(TagId tag, string name, long expectedRevision,
         CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(RenamePrivateTagAsync), tag.Value.ToString("N"),
             admission => MutatePrivateTagsAsync(store => store.RenameAdmitted(tag, name, admission, expectedRevision, token), token));
+
+    internal Task<PrivateTagCommit> AddPrivateTagParentAsync(TagId child, TagId parent, long expectedRevision,
+        CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(AddPrivateTagParentAsync), child.Value.ToString("N"),
+            admission => MutatePrivateTagsAsync(store => store.AddParentAdmitted(child, parent, admission, expectedRevision, token), token));
+
+    internal Task<PrivateTagCommit> RemovePrivateTagParentAsync(TagId child, TagId parent, long expectedRevision,
+        CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(RemovePrivateTagParentAsync), child.Value.ToString("N"),
+            admission => MutatePrivateTagsAsync(store => store.RemoveParentAdmitted(child, parent, admission, expectedRevision, token), token));
 
     /// <summary>Idempotent thread membership; media of the thread are not tagged.</summary>
     internal Task<PrivateTagCommit> SetThreadTagAsync(TagId tag, ResourceId thread, bool assigned,
         CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(SetThreadTagAsync), tag.Value.ToString("N") + " " + thread,
             admission => MutatePrivateTagsAsync(store => store.SetThreadAdmitted(tag, thread, assigned, admission, null, token), token));
+
+    internal Task<PrivateTagCommit> DefineAndSetGalleryThreadTagAsync(ResourceId thread, string name, Func<bool> allowsWrite,
+        CancellationToken token) => MutateGalleryThreadTagsAsync(thread, allowsWrite,
+            (store, admission) => store.DefineAndSetThreadAdmitted(name, thread, admission, token), token);
+
+    internal Task<PrivateTagCommit> RemoveGalleryThreadTagAsync(ResourceId thread, TagId tag, Func<bool> allowsWrite,
+        CancellationToken token) => MutateGalleryThreadTagsAsync(thread, allowsWrite,
+            (store, admission) => store.SetThreadAdmitted(tag, thread, false, admission, null, token), token);
+
+    private Task<PrivateTagCommit> MutateGalleryThreadTagsAsync(ResourceId thread, Func<bool> allowsWrite,
+        Func<PrivateTagStore, ProfileAdmissionToken, PrivateTagCommit> change, CancellationToken token)
+        => RunInteractiveWithAdmissionAsync("gallery.thread-tags", thread.ToString(),
+            admission => MutatePrivateTagsAsync(store => _profileLease.RunExclusive(() =>
+            {
+                // Hold the profile lease through the check and the write. The gallery may
+                // still show its old list while the new content boundary is being loaded.
+                if (!AllowsLocalMediaThread(thread) || !allowsWrite())
+                    throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+                token.ThrowIfCancellationRequested();
+                return change(store, admission);
+            }), token));
 
     /// <summary>Idempotent membership of one exact media version.</summary>
     internal Task<PrivateTagCommit> SetMediaTagAsync(TagId tag, PrivateMediaTagTarget target, bool assigned,
@@ -103,11 +249,16 @@ internal sealed partial class DesktopSessionHost
     /// file: an orphaned assignment stays removable.
     /// </summary>
     internal Task<PrivateTagCommit> SetMediaSubjectTagsAsync(TagId tag, IReadOnlyList<MediaTagSubject> subjects, bool assigned,
-        long? expectedRevision = null, CancellationToken token = default)
+        long? expectedRevision = null, CancellationToken token = default) =>
+        SetMediaSubjectTagsAsync(tag, subjects, assigned, expectedRevision, null, token);
+
+    private Task<PrivateTagCommit> SetMediaSubjectTagsAsync(TagId tag, IReadOnlyList<MediaTagSubject> subjects, bool assigned,
+        long? expectedRevision, Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite, CancellationToken token)
     {
         MediaTagSubject[] frozen = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToArray();
         return RunInteractiveWithAdmissionAsync(nameof(SetMediaSubjectTagsAsync), tag.Value.ToString("N") + " " + SubjectKey(frozen),
-            admission => MutatePrivateTagsAsync(store => store.SetMediaSubjectsAdmitted(tag, frozen, assigned, admission, expectedRevision, token),
+            admission => MutatePrivateTagsAsync(store => WriteAllowedMediaSubjects(frozen, allowsWrite,
+                () => store.SetMediaSubjectsAdmitted(tag, frozen, assigned, admission, expectedRevision, token)),
                 token, assigned ? ct => RevalidateLocalSubjectsAsync(frozen, ct) : null));
     }
 
@@ -132,12 +283,34 @@ internal sealed partial class DesktopSessionHost
 
     /// <summary>Create-or-get by name and assign to the subjects in ONE admitted write (no stray new tag on failure).</summary>
     internal Task<PrivateTagCommit> DefineAndSetMediaSubjectTagsAsync(string name, IReadOnlyList<MediaTagSubject> subjects,
-        long? expectedRevision = null, CancellationToken token = default)
+        long? expectedRevision = null, CancellationToken token = default) =>
+        DefineAndSetMediaSubjectTagsAsync(name, subjects, expectedRevision, null, token);
+
+    private Task<PrivateTagCommit> DefineAndSetMediaSubjectTagsAsync(string name, IReadOnlyList<MediaTagSubject> subjects,
+        long? expectedRevision, Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite, CancellationToken token)
     {
         MediaTagSubject[] frozen = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToArray();
         return RunInteractiveWithAdmissionAsync(nameof(DefineAndSetMediaSubjectTagsAsync), "definition " + SubjectKey(frozen),
-            admission => MutatePrivateTagsAsync(store => store.DefineAndSetMediaSubjectsAdmitted(name, frozen, admission, expectedRevision, token),
+            admission => MutatePrivateTagsAsync(store => WriteAllowedMediaSubjects(frozen, allowsWrite,
+                () => store.DefineAndSetMediaSubjectsAdmitted(name, frozen, admission, expectedRevision, token)),
                 token, ct => RevalidateLocalSubjectsAsync(frozen, ct)));
+    }
+
+    internal MediaSelectionTagServices SelectionTagServices(Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
+        new(GetPublishedPrivateTagSnapshot,
+            (name, subjects, revision, token) => DefineAndSetMediaSubjectTagsAsync(name, subjects, revision, allowsWrite, token),
+            (tag, subjects, assigned, revision, token) => SetMediaSubjectTagsAsync(tag, subjects, assigned, revision, allowsWrite, token),
+            allowsWrite, this, AddMediaTagEntryAsync, UndoMediaTagEntryAsync);
+
+    private PrivateTagCommit WriteAllowedMediaSubjects(IReadOnlyList<MediaTagSubject> subjects,
+        Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite, Func<PrivateTagCommit> write)
+    {
+        if (allowsWrite == null) return write();
+        return _profileLease.RunExclusive(() =>
+        {
+            if (!allowsWrite(subjects)) throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+            return write();
+        });
     }
 
     /// <summary>
@@ -146,12 +319,14 @@ internal sealed partial class DesktopSessionHost
     /// independent of the number of tags). A rejection (tag limit, failed verification, stale registration) writes nothing.
     /// </summary>
     internal Task<PrivateTagCommit> DefineAndSetMediaSubjectTagBatchAsync(IReadOnlyList<string> names,
-        IReadOnlyList<MediaTagSubject> subjects, long? expectedRevision = null, CancellationToken token = default)
+        IReadOnlyList<MediaTagSubject> subjects, long? expectedRevision = null, CancellationToken token = default,
+        Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null)
     {
         string[] tags = (names ?? throw new ArgumentNullException(nameof(names))).ToArray();
         MediaTagSubject[] frozen = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToArray();
         return RunInteractiveWithAdmissionAsync(nameof(DefineAndSetMediaSubjectTagBatchAsync), tags.Length + " tags " + SubjectKey(frozen),
-            admission => MutatePrivateTagsAsync(store => store.DefineAndSetMediaSubjectsBatchAdmitted(tags, frozen, admission, expectedRevision, token),
+            admission => MutatePrivateTagsAsync(store => WriteAllowedMediaSubjects(frozen, allowsWrite,
+                () => store.DefineAndSetMediaSubjectsBatchAdmitted(tags, frozen, admission, expectedRevision, token)),
                 token, ct => RevalidateLocalSubjectsAsync(frozen, ct)));
     }
 
@@ -160,16 +335,36 @@ internal sealed partial class DesktopSessionHost
 
     /// <summary>Test seam: replaces the catalog/manifest revalidation of local subjects before an add.</summary>
     internal Func<IReadOnlyList<LocalMediaObservation>, CancellationToken, Task<IReadOnlyList<LocalMediaCheck>>>? LocalMediaChecksForTests { get; set; }
+    internal Func<string, CancellationToken, Task<MediaAssetSnapshot>>? OpenLocalTagManifestForTests { get; set; }
+    internal Action<LocalMediaObservation>? LocalTagOriginalOpenedForTests { get; set; }
 
     private async Task RevalidateLocalSubjectsAsync(IReadOnlyList<MediaTagSubject> subjects, CancellationToken token)
     {
         LocalMediaObservation[] local = subjects.OfType<MediaTagSubject.Local>().Select(item => item.Observation).Distinct().ToArray();
         if (local.Length == 0) return;
         IReadOnlyList<LocalMediaCheck> checks = LocalMediaChecksForTests is { } seam ? await seam(local, token).ConfigureAwait(false)
-            : await LocalMediaTagRevalidation.CheckAsync(local, OpenArchiveReaderAsync, MediaAssetReader.OpenAsync,
-                verifyBytes: true, token, ReadManualImportCatalog, ReadBooruCatalog).ConfigureAwait(false);
+            : await LocalMediaTagRevalidation.CheckAsync(local, OpenArchiveReaderAsync, OpenLocalTagManifestForTests ?? OpenMediaManifestAsync,
+                verifyBytes: true, token, ReadManualImportCatalog, ReadBooruCatalog, OpenBooruOriginal).ConfigureAwait(false);
         if (checks.Count != local.Length || checks.Any(check => check != LocalMediaCheck.Verified))
             throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+
+        FileStream OpenBooruOriginal(LocalMediaObservation observation, Func<FileStream> open)
+        {
+            // Catalog changes and saved content rules share the profile lease with this original open.
+            // Release it before hashing the bytes.
+            FileStream stream = _profileLease.RunExclusive(() =>
+            {
+                if (!BooruMediaIdentity.TryGetPostKey(observation.Locator.Thread, out BooruPostKey post)
+                    || ReadBooruCatalog()?.VisiblePost(post) is not { } current
+                    || current.LocalAssetId != observation.AssetId
+                    || !string.Equals(BooruMediaProjection.DirectoryOf(current), observation.Locator.Directory, StringComparison.Ordinal))
+                    throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+                token.ThrowIfCancellationRequested();
+                return open();
+            });
+            try { LocalTagOriginalOpenedForTests?.Invoke(observation); return stream; }
+            catch { stream.Dispose(); throw; }
+        }
     }
 
     // Diagnostics name the count and kinds only; never paths or file names.
@@ -192,7 +387,7 @@ internal sealed partial class DesktopSessionHost
     {
         PrivateTagStoreSnapshot? snapshot = await Task.Run(() => GetPrivateTagSnapshot().Snapshot, token).ConfigureAwait(false);
         if (snapshot == null) return null;
-        return await LocalMediaTagRevalidation.InspectAsync(snapshot, OpenArchiveReaderAsync, MediaAssetReader.OpenAsync, token,
+        return await LocalMediaTagRevalidation.InspectAsync(snapshot, OpenArchiveReaderAsync, OpenMediaManifestAsync, token,
                 ReadManualImportCatalog, ReadBooruCatalog)
             .ConfigureAwait(false);
     }
@@ -211,6 +406,15 @@ internal sealed partial class DesktopSessionHost
         CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(DeletePrivateTagAsync), tag.Value.ToString("N"),
             admission => MutatePrivateTagsAsync(store => store.DeleteAdmitted(tag, admission, expectedRevision, token), token));
+
+    /// <summary>Deletes several tags and all of their assignments in one write, bound to the revision the caller confirmed against.</summary>
+    internal Task<PrivateTagCommit> DeletePrivateTagsAsync(IReadOnlyCollection<TagId> tags, long expectedRevision,
+        CancellationToken token = default)
+    {
+        TagId[] frozen = (tags ?? throw new ArgumentNullException(nameof(tags))).ToArray();
+        return RunInteractiveWithAdmissionAsync(nameof(DeletePrivateTagsAsync), frozen.Length + " tags",
+            admission => MutatePrivateTagsAsync(store => store.DeleteManyAdmitted(frozen, admission, expectedRevision, token), token));
+    }
 
     /// <summary>
     /// Merges tags into <paramref name="target"/> as ONE admitted write bound to the revision the caller looked at: assignments move,
@@ -252,55 +456,90 @@ internal sealed partial class DesktopSessionHost
     // Called by the deletion owner while _commands is held, only for actually deleted IDs.
     // The catalog deletions are already committed, so this is not cancelable. Removes thread, bound and local
     // assignments of those threads and their local registrations; tag definitions stay.
-    private void CleanupPrivateTags(IReadOnlyCollection<ResourceId> deleted, ProfileAdmissionToken admission)
+    private void CleanupPrivateTags(IReadOnlyCollection<ResourceId> deleted, ProfileAdmissionToken admission, CancellationToken token = default)
     {
         lock (_privateTagsSync)
         {
             _privateTagStore ??= new(_profileLease.ProfileDirectory, _profileLease, _privateTagLimits);
-            PrivateTagCommit commit = _privateTagStore.RemoveThreadsAdmitted(deleted, admission);
+            PrivateTagCommit commit = _privateTagStore.RemoveThreadsAdmitted(deleted, admission, token);
             Volatile.Write(ref _publishedPrivateTags, new(PrivateTagLoadState.Ready, commit.Snapshot, null));
         }
     }
 
     /// <summary>
     /// Retries the tag cleanup of permanently deleted threads after it failed (for example a damaged backup).
-    /// Idempotent: assignments already removed change nothing. Tag definitions stay.
+    /// Idempotent: assignments already removed change nothing. Threads reimported meanwhile stay untouched.
+    /// Tag definitions stay.
     /// </summary>
     internal Task RetryPrivateTagCleanupAsync(IReadOnlyCollection<ResourceId> frozenIds, CancellationToken token = default)
     {
-        ResourceId[] frozen = (frozenIds ?? throw new ArgumentNullException(nameof(frozenIds))).ToArray();
+        ResourceId[] frozen = (frozenIds ?? throw new ArgumentNullException(nameof(frozenIds))).Distinct().ToArray();
         return RunInteractiveWithAdmissionAsync(nameof(RetryPrivateTagCleanupAsync), "profile", async admission =>
         {
+            bool removed;
             await _commands.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 EnsureReady();
                 token.ThrowIfCancellationRequested();
-                CleanupPrivateTags(frozen, admission);
+                removed = await Task.Run(() =>
+                {
+                    lock (_privateTagsSync)
+                    {
+                        return _profileLease.RunStoreWrite(admission, () =>
+                        {
+                            IReadOnlyList<ResourceId> absent = _content.Catalog.ReadAbsentThreads(frozen, token);
+                            token.ThrowIfCancellationRequested();
+                            if (absent.Count == 0) return false;
+                            CleanupPrivateTags(absent, admission, token);
+                            return true;
+                        });
+                    }
+                }, token).ConfigureAwait(false);
             }
             finally { _commands.Release(); }
-            SignalChanged();
+            if (removed) SignalChanged();
         });
     }
+
+    private int _privateTagsRefreshState; // 0 = idle, 1 = running, 2 = rerun pending
 
     /// <summary>
     /// The download queue wrote a media-tag carry-over straight to the tag file (read-modify-write under the
     /// lease, so it cannot overwrite or be overwritten by a host write). Refresh the published view from disk so
-    /// the UI shows the carried tags without a restart. A host write from an older view still fails safe: the
-    /// revision it expected is stale.
+    /// the UI shows the carried tags without a restart. Concurrent completions coalesce into one active worker
+    /// instead of fanning out ThreadPool tasks that contend on the profile lease.
     /// </summary>
-    private void OnMediaTagsCarriedOver() => _ = RefreshPublishedPrivateTagsAsync();
+    private void OnMediaTagsCarriedOver()
+    {
+        if (Interlocked.Exchange(ref _privateTagsRefreshState, 2) != 0) return;
+        _ = Task.Run(RunCoalescedPrivateTagRefresh);
+    }
 
-    internal Task RefreshPublishedPrivateTagsAsync() => Task.Run(() =>
+    private void RunCoalescedPrivateTagRefresh()
+    {
+        while (true)
+        {
+            Interlocked.Exchange(ref _privateTagsRefreshState, 1);
+            RefreshPublishedPrivateTagsCore();
+            if (Interlocked.CompareExchange(ref _privateTagsRefreshState, 0, 1) == 1) return;
+        }
+    }
+
+    internal Task RefreshPublishedPrivateTagsAsync() => Task.Run(RefreshPublishedPrivateTagsCore);
+
+    private void RefreshPublishedPrivateTagsCore()
     {
         try
         {
             if (_disposed) return;
-            if (GetPrivateTagSnapshot().State == PrivateTagLoadState.Ready) SignalChanged();
+            GetMediaPersonSnapshot();
+            GetPrivateTagSnapshot();
+            SignalChanged();
         }
         catch (ObjectDisposedException) { /* Stopped meanwhile. */ }
         catch (Exception error) { _logger.Debug(error, "Could not refresh the private tag view."); }
-    });
+    }
 
     internal ProfileLease ProfileLeaseForTests => _profileLease;
 
@@ -315,39 +554,170 @@ internal sealed partial class DesktopSessionHost
     /// threads that carry media tags.
     /// </summary>
     private void StartMediaTagReconcile()
-        => _mediaTagReconcile ??= Task.Run(() => ReconcileMediaTagKeysAsync(_startupCancellation.Token));
+        => _mediaTagReconcile ??= Task.Run(() => ReconcileMediaTagKeysAsync(_startupCancellation.Token, reusePublished: true));
 
-    internal async Task ReconcileMediaTagKeysAsync(CancellationToken token)
+    internal Task ReconcileMediaTagKeysAsync(CancellationToken token) =>
+        ReconcileMediaTagKeysAsync(token, reusePublished: false);
+
+    private async Task ReconcileMediaTagKeysAsync(CancellationToken token, bool reusePublished)
     {
         try
         {
             using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.tags.reconcile", epoch: _epoch);
-            PrivateTagStoreSnapshot? tags = GetPrivateTagSnapshot().Snapshot;
-            if (tags == null || tags.MediaAssignments.Count == 0) return;
+            bool usePublished = reusePublished && Volatile.Read(ref _passiveMetadataInitialized);
+            PrivateTagStoreSnapshot? tags = usePublished
+                ? GetPublishedPrivateTagSnapshot().Snapshot
+                : GetPrivateTagSnapshot().Snapshot;
+            MediaPersonSnapshot? persons = usePublished
+                ? GetPublishedMediaPersonSnapshot()
+                : GetMediaPersonSnapshot();
+            var targets = (tags?.MediaAssignments.Select(a => a.Target) ?? [])
+                .Concat(persons?.Assignments.Select(a => a.Bound).OfType<PrivateMediaTagTarget>() ?? []).ToArray();
+            if (targets.Length == 0) return;
+            List<(ResourceId Thread, HashSet<string> Keys)> grouped = GroupReconcileTargetsByThread(targets);
+            Interlocked.Add(ref _mediaTagReconcileThreads, grouped.Count);
             ArchiveReader? reader = null;
             IReadOnlyList<MediaTagKeyHandover> pending;
+            int runBatchCalls = 0, runBatchSelects = 0, runSingleCalls = 0;
             try
             {
                 try { reader = await OpenArchiveReaderAsync(token).ConfigureAwait(false); }
                 catch (FileNotFoundException) { /* A profile may keep tags without an archive catalog. */ }
-                pending = await MediaTagKeyCarryOver.FindPendingAsync(tags, async (thread, ct) =>
+                int blockSize = ArchiveDirectoryBatchLimits.BlockThreads;
+                List<MediaTagKeyHandover> collected = new();
+                for (int start = 0; start < grouped.Count; start += blockSize)
                 {
-                    List<string> directories = new();
-                    if (reader != null) directories.AddRange(await reader.GetMediaDirectoriesAsync(thread, ct).ConfigureAwait(false));
-                    try { directories.Add(StorageLayout.GetThreadDirectory(Config.DownloadPath, thread.Source, thread.Board, thread.Thread!)); }
-                    catch (ArgumentException) { /* Older provider identities may not use storage-safe segments. */ }
-                    return directories;
-                }, token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    int count = Math.Min(blockSize, grouped.Count - start);
+                    IReadOnlyDictionary<ResourceId, IReadOnlyList<string>>? batchDirectories = null;
+                    if (reader != null)
+                    {
+                        ResourceId[] blockThreads = new ResourceId[count];
+                        for (int offset = 0; offset < count; offset++) blockThreads[offset] = grouped[start + offset].Thread;
+                        runBatchCalls++;
+                        batchDirectories = await TryReadMediaDirectoriesBatchAsync(reader, blockThreads, token).ConfigureAwait(false);
+                        if (batchDirectories != null) runBatchSelects += ArchiveDirectoryBatchLimits.StatementCount(count);
+                    }
+                    for (int offset = 0; offset < count; offset++)
+                    {
+                        (ResourceId thread, HashSet<string> keys) = grouped[start + offset];
+                        collected.AddRange(await MediaTagKeyCarryOver.FindPendingForThreadAsync(thread, keys, (id, ct) =>
+                        {
+                            if (reader == null)
+                                return ct.IsCancellationRequested
+                                    ? Task.FromCanceled<IReadOnlyList<string>>(ct)
+                                    : Task.FromResult(CombineReconcileMediaDirectories(null, id));
+                            if (batchDirectories != null && batchDirectories.TryGetValue(id, out IReadOnlyList<string>? archived))
+                                return ct.IsCancellationRequested
+                                    ? Task.FromCanceled<IReadOnlyList<string>>(ct)
+                                    : Task.FromResult(CombineReconcileMediaDirectories(archived, id));
+                            runSingleCalls++;
+                            return ResolveReconcileMediaDirectoriesFallbackAsync(reader, id, ct);
+                        }, token).ConfigureAwait(false));
+                    }
+                }
+                pending = Array.AsReadOnly(collected.ToArray());
             }
             finally { if (reader != null) await reader.DisposeAsync().ConfigureAwait(false); }
+            string directoryOutcome = reader == null ? "no-catalog" : runSingleCalls > 0 ? "fallback" : "batch";
+            MeowChan.Diagnostics.PerformanceDiagnostics.Record("host.tags.reconcile.batches", directoryOutcome,
+                epoch: _epoch, revision: grouped.Count, value: runBatchCalls);
+            MeowChan.Diagnostics.PerformanceDiagnostics.Record("host.tags.reconcile.selects", directoryOutcome,
+                epoch: _epoch, revision: grouped.Count, value: runBatchSelects + runSingleCalls);
             if (pending.Count == 0) return;
             await RunInteractiveWithAdmissionAsync("reconcile-media-tags", "profile",
-                admission => MutatePrivateTagsAsync(store => store.CarryMediaAssignmentsAdmitted(pending, admission, token), token),
+                async admission =>
+                {
+                    if (persons != null && EnsureMediaPersonStore().CarryAssignments(pending, admission, token))
+                    {
+                        GetMediaPersonSnapshot();
+                        SignalChanged();
+                    }
+                    if (tags != null)
+                        await MutatePrivateTagsAsync(store => store.CarryMediaAssignmentsAdmitted(pending, admission, token), token)
+                            .ConfigureAwait(false);
+                },
                 captureAfter: false).ConfigureAwait(false);
         }
         catch (Exception error) when (error is OperationCanceledException or ObjectDisposedException
             or DesktopSessionBusyException or InvalidOperationException) { /* Stopping or busy: the next start reconciles. */ }
         catch (Exception error) { _logger.Warning(error, "Could not reconcile private media tags."); }
+    }
+
+    private static List<(ResourceId Thread, HashSet<string> Keys)> GroupReconcileTargetsByThread(
+        IReadOnlyList<PrivateMediaTagTarget> targets)
+    {
+        List<(ResourceId Thread, HashSet<string> Keys)> ordered = new();
+        Dictionary<ResourceId, HashSet<string>> byThread = new();
+        for (int index = 0; index < targets.Count; index++)
+        {
+            PrivateMediaTagTarget target = targets[index];
+            ResourceId thread = target.Reference.Resource;
+            if (!byThread.TryGetValue(thread, out HashSet<string>? keys))
+            {
+                keys = new HashSet<string>(StringComparer.Ordinal);
+                byThread.Add(thread, keys);
+                ordered.Add((thread, keys));
+            }
+            keys.Add(target.Reference.RevisionKey);
+        }
+        return ordered;
+    }
+
+    private async Task<IReadOnlyDictionary<ResourceId, IReadOnlyList<string>>?> TryReadMediaDirectoriesBatchAsync(
+        ArchiveReader reader, IReadOnlyList<ResourceId> threads, CancellationToken token)
+    {
+        Interlocked.Increment(ref _archiveDirectoryBatchCalls);
+        int selects = ArchiveDirectoryBatchLimits.StatementCount(threads.Count);
+        try
+        {
+            IReadOnlyDictionary<ResourceId, IReadOnlyList<string>> result = ArchiveMediaDirectoriesBatchForTests is { } seam
+                ? await seam(reader, threads, token).ConfigureAwait(false)
+                : await reader.GetMediaDirectoriesBatchAsync(threads, token).ConfigureAwait(false);
+            Interlocked.Add(ref _archiveDirectoryBatchSelects, selects);
+            return result;
+        }
+        catch (Exception error) when (!token.IsCancellationRequested
+            && error is not OperationCanceledException and not ObjectDisposedException)
+        {
+            // A batch failure must not discard readable threads in the block; callers fall back per thread.
+            return null;
+        }
+    }
+
+    private Task<IReadOnlyList<string>> ReadMediaDirectoriesSingleAsync(
+        ArchiveReader reader, ResourceId thread, CancellationToken token)
+    {
+        Interlocked.Increment(ref _archiveDirectorySingleCalls);
+        return ArchiveMediaDirectoriesSingleForTests is { } seam
+            ? seam(reader, thread, token)
+            : reader.GetMediaDirectoriesAsync(thread, token);
+    }
+
+    private async Task<IReadOnlyList<string>> ResolveReconcileMediaDirectoriesFallbackAsync(
+        ArchiveReader reader, ResourceId thread, CancellationToken token)
+    {
+        IReadOnlyList<string>? archived = null;
+        try
+        {
+            archived = await ReadMediaDirectoriesSingleAsync(reader, thread, token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (!token.IsCancellationRequested
+            && error is ArgumentException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            // Keep processing other readable threads and the conventional directory on a per-thread catalog failure;
+            // IOException, InvalidDataException and UnauthorizedAccessException stay on FindPendingForThreadAsync's path.
+        }
+        return CombineReconcileMediaDirectories(archived, thread);
+    }
+
+    private IReadOnlyList<string> CombineReconcileMediaDirectories(IReadOnlyList<string>? archived, ResourceId thread)
+    {
+        List<string> directories = archived is { Count: > 0 } ? new(archived.Count + 1) : new(1);
+        if (archived != null) directories.AddRange(archived);
+        try { directories.Add(StorageLayout.GetThreadDirectory(Config.DownloadPath, thread.Source, thread.Board, thread.Thread!)); }
+        catch (ArgumentException) { /* Older provider identities may not use storage-safe segments. */ }
+        return directories;
     }
 
     private async Task<PrivateTagCommit> MutatePrivateTagsAsync(Func<PrivateTagStore, PrivateTagCommit> change,

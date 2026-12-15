@@ -1,8 +1,6 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace MeowChan.FolderSources;
 
@@ -38,8 +36,18 @@ internal static class FolderSourceIdentity
     internal static bool TryParseId(string? text, out Guid id)
     {
         id = Guid.Empty;
-        return text is { Length: 32 } && text.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')
+        return text is { Length: 32 } && IsLowerHex(text)
             && Guid.TryParseExact(text, "N", out id) && id != Guid.Empty;
+    }
+
+    internal static bool IsLowerHex(string text)
+    {
+        for (int index = 0; index < text.Length; index++)
+        {
+            char c = text[index];
+            if (c is not (>= '0' and <= '9' or >= 'a' and <= 'f')) return false;
+        }
+        return true;
     }
 
     internal static bool IsFolderThread(ResourceId? thread) => TryGetRootId(thread, out _);
@@ -50,19 +58,51 @@ internal static class FolderSourceIdentity
         return thread is { Source: Source } && thread.Board == thread.Thread && TryParseId(thread.Board, out root);
     }
 
+    private static ReadOnlySpan<byte> AssetIdPrefix => "meowchan-folder-item/"u8;
+
     /// <summary>
     /// The asset id of an item in its virtual manifest: 64 lowercase hex digits derived from the item id only, so it is
     /// known before the bytes are hashed and never names a path.
     /// </summary>
-    internal static string AssetId(Guid item) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("meowchan-folder-item/" + Format(item)))).ToLowerInvariant();
+    internal static string AssetId(Guid item)
+    {
+        Span<char> formatted = stackalloc char[32];
+        item.TryFormat(formatted, out _, "N");
+        return AssetIdCore(formatted);
+    }
+
+    internal static string AssetIdFromFormatted(string formattedItemId) =>
+        formattedItemId.Length == 32 ? AssetIdCore(formattedItemId.AsSpan()) : AssetId(Guid.ParseExact(formattedItemId, "N"));
+
+    private static string AssetIdCore(ReadOnlySpan<char> formattedItemId)
+    {
+        Span<byte> input = stackalloc byte[21 + 32];
+        AssetIdPrefix.CopyTo(input);
+        for (int index = 0; index < 32; index++) input[21 + index] = (byte)formattedItemId[index];
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(input, hash);
+        return Convert.ToHexStringLower(hash);
+    }
 
     /// <summary>The media identifier of an item.</summary>
     internal static string MediaIdentifier(Guid item) => Format(item);
 
     /// <summary>The requested (slot) file name of an item: its id plus the lowercase extension of the user's file.</summary>
     internal static string RequestedFileName(Guid item, string relativePath) =>
-        Format(item) + Path.GetExtension(relativePath).ToLowerInvariant();
+        RequestedFileNameFromFormatted(Format(item), relativePath);
+
+    internal static string RequestedFileNameFromFormatted(string formattedItemId, string relativePath)
+    {
+        ReadOnlySpan<char> extension = Path.GetExtension(relativePath.AsSpan());
+        if (extension.IsEmpty) return formattedItemId;
+        for (int index = 0; index < extension.Length; index++)
+        {
+            char c = extension[index];
+            if (c > 0x7F || (c is >= 'A' and <= 'Z'))
+                return string.Concat(formattedItemId, extension.ToString().ToLowerInvariant());
+        }
+        return string.Concat(formattedItemId.AsSpan(), extension);
+    }
 
     /// <summary>The root of all virtual item folders of a profile.</summary>
     internal static string VirtualRoot(string profileDirectory) =>
@@ -88,10 +128,37 @@ internal static class FolderSourceIdentity
     /// <summary>The relative path as stored: forward slashes, no leading or trailing separator, no "." or ".." segment.</summary>
     internal static bool TryNormalizeRelative(string relative, out string normalized)
     {
+        if (relative.Length > 0 && relative[0] != '/' && relative[0] != '\\'
+            && relative[^1] != '/' && relative[^1] != '\\'
+            && relative.IndexOf('\\') < 0)
+        {
+            normalized = relative;
+            return IsValidNormalizedRelative(relative);
+        }
         normalized = relative.Replace('\\', '/').Trim('/');
-        if (normalized.Length == 0 || normalized.Length > FolderSourceCatalog.MaximumPathLength || normalized.Any(char.IsControl)) return false;
-        foreach (string segment in normalized.Split('/'))
-            if (segment.Length == 0 || segment == "." || segment == "..") return false;
+        return IsValidNormalizedRelative(normalized);
+    }
+
+    private static bool IsValidNormalizedRelative(string candidate)
+    {
+        int length = candidate.Length;
+        if (length == 0 || length > FolderSourceCatalog.MaximumPathLength) return false;
+        int segmentStart = 0;
+        for (int index = 0; index <= length; index++)
+        {
+            if (index == length || candidate[index] == '/')
+            {
+                int segmentLength = index - segmentStart;
+                if (segmentLength == 0) return false;
+                if (segmentLength == 1 && candidate[segmentStart] == '.') return false;
+                if (segmentLength == 2 && candidate[segmentStart] == '.' && candidate[segmentStart + 1] == '.') return false;
+                segmentStart = index + 1;
+            }
+            else if (char.IsControl(candidate[index]))
+            {
+                return false;
+            }
+        }
         return true;
     }
 

@@ -17,9 +17,12 @@ using MeowChan.PluginHost.Installation;
 using MeowChan.PluginHost.Runtime;
 using MeowChan.PluginHost.Sources;
 using MeowChan.PluginHost.Filters;
+using MeowChan.PluginHost.Taggers;
 using MeowChan.Persistence;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
+using MeowChan.Desktop.Distribution;
 using MeowChan.PluginSdk;
 using Serilog;
 
@@ -28,8 +31,11 @@ namespace MeowChan.Desktop;
 /// <summary>One profile's optional process runtime. Registry objects and archive stores never cross IPC.</summary>
 internal sealed partial class PluginSession : IAsyncDisposable
 {
+    internal sealed record StartupRepairNotice(string Message, string Details);
+
     private const string DanbooruPluginId = "meowchan.official.danbooru";
     private readonly object _state = new object();
+    private readonly (string SourceDirectory, ProfileSnapshotFile[] Files)? _startupPluginCopy;
     private readonly Dictionary<string, PluginActivationSnapshot> _active = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IPluginWorkerClient> _clients = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SemaphoreSlim> _clientGates = new(StringComparer.Ordinal);
@@ -38,11 +44,12 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private readonly FilterStageCoordinator _filterStages;
     private readonly Dictionary<string, PluginHostHttp> _pluginHttp = new(StringComparer.Ordinal);
     private readonly HttpClient _transport;
-    private readonly RequestPolicyState _httpPolicy = new RequestPolicyState();
+    private readonly RequestPolicyState _httpPolicy;
     private readonly DownloadQueue _queue;
     private readonly ILogger _logger;
     private readonly Config _config;
     private readonly string _shippedDirectory;
+    private readonly bool _acceptBundledPlugins;
     // The saved size/MD5 exceptions as this session started with them; narrowed by RepairRestrictedSourceIds.
     private readonly SourceMediaIntegrityPermission[] _savedSourcePermissions;
     // Written only by startup (Volatile), read by the store's live restriction callback.
@@ -52,40 +59,46 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private int _workspaceSweepStarted;
     private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
     private readonly Dictionary<PluginSourceImageBoard, string> _sourceOwners = new();
+    private readonly HashSet<string> _bundledPluginIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _bundledCandidateIds = new(StringComparer.Ordinal);
     private string[] _warnings = Array.Empty<string>();
-    private bool _danbooruStartupRepairRequired;
+    private StartupRepairNotice? _startupRepairWarning;
     private bool _disposed;
     // The read-only startup probe, begun at most once before StartAsync (see BeginProbe).
     private Task<StartupProbe>? _probe;
     private CancellationTokenSource? _probeCancellation;
 
-    internal IPluginProfileStore ProfileStore { get; }
+    internal PluginProfileStore ProfileStore { get; }
     internal IPluginCompilationService CompilationService { get; }
     internal IPluginInstallationInventory Inventory { get; }
     internal PluginWorkerManager Runtime { get; }
+    /// <summary>Effective per-worker slot sharing limit applied when this session's runtime started.</summary>
+    internal int SharedPluginsPerWorkerLimit { get; }
+    internal LocalTaggerModelStore LocalTaggerModels { get; }
+    internal MarketplaceSession Marketplace { get; }
     internal string PluginDirectory { get; }
     /// <summary>The own on/off switch of each site of an engine-family chan plugin (the plugin stays the master switch).</summary>
     internal ChanSiteSwitches SiteSwitches { get; }
     internal IReadOnlyList<PluginSourceImageBoard> Sources { get; private set; } = Array.Empty<PluginSourceImageBoard>();
     internal IReadOnlyList<string> Warnings => Volatile.Read(ref _warnings);
-    internal bool DanbooruStartupRepairRequired => Volatile.Read(ref _danbooruStartupRepairRequired);
-
-    internal static bool NeedsDanbooruStartupRepair(PluginActivationSnapshot activation) =>
-        activation.PluginId == DanbooruPluginId && activation.Enabled && activation.Active is null &&
-        (PluginActivationProblems.RequiresRepairReview(activation.Problem) ||
-            activation.Candidates.Any(candidate => candidate.CandidateId == activation.SelectedCandidateId && !candidate.IsPresent));
+    internal StartupRepairNotice? StartupRepairWarning => Volatile.Read(ref _startupRepairWarning);
     // Observation only: the early probe's completion, never its result.
     internal Task? StartupProbeForTests { get { lock (_state) return _probe; } }
 
     internal PluginSession(string profileDirectory, ProfileLease profileLease, Config config, DownloadQueue queue, ILogger logger,
         Func<HttpClient>? transportFactory = null,
         Func<string, string, SourceMediaIntegrityPolicyService>? sourceMediaIntegrityPolicyFactory = null,
-        SemaphoreSlim? sourcePermissionCommitGate = null)
+        SemaphoreSlim? sourcePermissionCommitGate = null, TimeProvider? httpClock = null, bool acceptBundledPlugins = false)
     {
         _queue = queue; _logger = logger; _config = config ?? throw new ArgumentNullException(nameof(config));
+        _httpPolicy = new RequestPolicyState(httpClock);
+        DanbooruUserAgent = new(profileLease, _state);
+        _acceptBundledPlugins = acceptBundledPlugins;
         _sourceMediaIntegrityPolicyFactory = sourceMediaIntegrityPolicyFactory;
-        string applicationDirectory = PayloadDirectory();
+        string applicationDirectory = ProcessEntry.PayloadDirectory();
         PluginDirectory = Path.Combine(profileDirectory, "plugins");
+        _startupPluginCopy = profileLease.StartupPluginCopy;
+        LocalTaggerModels = new(profileLease, config.LocalTaggerSettings()) { MeasureVerificationReads = queue.MeasureVerificationReads };
         SiteSwitches = new ChanSiteSwitches(profileDirectory, logger);
         _shippedDirectory = Path.Combine(applicationDirectory, "plugins");
         _savedSourcePermissions = config.SourceMediaIntegrityPermissions.Values.Where(permission => permission.AllowProviderSizeMd5Mismatch).ToArray();
@@ -93,48 +106,98 @@ internal sealed partial class PluginSession : IAsyncDisposable
         _repairRestrictedSourceIds = RepairRestrictedSourceIds(_savedSourcePermissions, null, Array.Empty<PluginCandidateObservation>());
         string compilerDirectory = Path.Combine(applicationDirectory, "plugin-compiler");
         string executableSuffix = OperatingSystem.IsWindows() ? ".exe" : string.Empty;
+        string apphost = Path.Combine(AppContext.BaseDirectory, "MeowChan" + executableSuffix);
+        string compilerHelper = Path.Combine(compilerDirectory, "MeowChan.PluginCompiler" + executableSuffix);
+        bool standaloneCompiler = File.Exists(compilerHelper);
         CompilationService = new PluginCompilationService(new PluginCompilerOptions(
-            Path.Combine(compilerDirectory, "MeowChan.PluginCompiler" + executableSuffix), compilerDirectory,
-            Path.Combine(profileDirectory, "plugin-cache")));
+            standaloneCompiler ? compilerHelper : Environment.ProcessPath ?? apphost, compilerDirectory,
+            Path.Combine(profileDirectory, "plugin-cache"))
+        {
+            EntryArgument = standaloneCompiler ? null : ProcessEntry.CompilerSwitch
+        });
         Inventory = new PluginInstallationInventory();
-        ProfileStore = new PluginProfileStore(profileDirectory, ExperimentalSourceActivationPolicy.InitiallyEnabled, () =>
+        ProfileStore = new PluginProfileStore(profileDirectory, InitiallyEnablePlugin, () =>
         {
             lock (_state)
                 return Sources.Where(source => source.MediaIntegrityPolicy is SourceMediaIntegrityPolicyService policy && policy.GetView().IsGranted)
                     .Select(source => source.Name).Concat(Volatile.Read(ref _repairRestrictedSourceIds)).Distinct(StringComparer.Ordinal).ToArray();
-        }, sourcePermissionCommitGate) { SupersededBundledPlugins = ChanSourceFamilies.Successors, Logger = logger };
+        }, sourcePermissionCommitGate)
+        {
+            SupersededBundledPlugins = ChanSourceFamilies.Successors, Logger = logger,
+            MarketplacePackageIdForCandidatePath = MarketplaceStore.PackageIdForCandidatePath,
+            CheckArtifactAsync = (artifact, id, path, token) => Marketplace!.CheckArtifactAsync(artifact, id, path, token)
+        };
+        ManagementProfileStore = new FencedPluginProfileStore(this, ProfileStore);
+        ManagementCompilationService = new FencedPluginCompilationService(this, CompilationService);
+        Marketplace = new(profileLease, ManagementProfileStore, (IPluginBundleInstaller)CompilationService, LocalTaggerModels, DescribeForManagementAsync);
+        SharedPluginsPerWorkerLimit = Math.Clamp(config.PluginSourcesPerWorker,
+            Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum);
+        Config.PluginLimitOptions pluginLimits = config.GetPluginLimitOptions().Clamped();
         Runtime = new PluginWorkerManager(new PluginWorkerOptions
         {
             MaximumProductionWorkers = config.PluginMaximumProductionWorkers,
+            MaximumSharedPluginsPerWorker = SharedPluginsPerWorkerLimit,
+            SharedCrashIsolationThreshold = Config.ClampPluginCrashIsolationThreshold(config.PluginSharedCrashIsolationThreshold),
+            MaximumConsecutiveFailedStarts = pluginLimits.ConsecutiveFailedStartLimit,
+            ExitDrainGraceSeconds = pluginLimits.ExitDrainGraceSeconds,
             // Startup describes use the test-worker admission; the runtime contract allows two.
             MaximumTestWorkers = StartupProbeLanes,
             IdleTimeout = TimeSpan.FromMinutes(config.PluginWorkerIdleMinutes),
             SourceHeapLimitBytes = (long)config.PluginSourceHeapMiB * 1024 * 1024,
             FilterHeapLimitBytes = (long)config.PluginFilterHeapMiB * 1024 * 1024,
+            Gen0BudgetBytes = (long)config.PluginWorkerGen0BudgetMiB * 1024 * 1024,
             ExternalTemporaryBytes = () => _filterStages?.Snapshot.StagedBytes ?? 0
-        });
+        })
+        {
+            MeasureRecoveryReads = queue.MeasureVerificationReads,
+            PrepareArtifactForStartAsync = Marketplace.PrepareArtifactForStartAsync
+        };
         _filterStages = new FilterStageCoordinator(profileDirectory, profileLease,
             new FilterStageOptions { WorkerTemporaryBytes = Runtime.GetTemporaryBytes });
         string working = Path.Combine(profileDirectory, "plugin-workers");
         _workerWorkspaceRoot = working;
-        _launch = new PluginWorkerLaunch(Path.Combine(applicationDirectory, "plugin-worker", "MeowChan.PluginWorker" + executableSuffix),
-            Array.Empty<string>(), working);
+        string workerHelper = Path.Combine(applicationDirectory, "plugin-worker", "MeowChan.PluginWorker" + executableSuffix);
+        _launch = File.Exists(workerHelper)
+            ? new PluginWorkerLaunch(workerHelper, Array.Empty<string>(), working)
+            : new PluginWorkerLaunch(Environment.ProcessPath ?? apphost, [ProcessEntry.WorkerSwitch], working);
         // The optional factory only replaces network transport; this session owns the returned client.
-        _transport = transportFactory?.Invoke() ?? PluginHostHttp.CreateTransport();
-        ProfileStore.LifecycleChanged += OnLifecycleChanged;
-        ProfileStore.GrantChanged += OnGrantChanged;
+        _usesTestTransport = transportFactory != null;
+        HttpClient? transport = CreateSessionTransport(transportFactory);
+        try
+        {
+            ProfileStore.LifecycleChanged += OnLifecycleChanged;
+            ProfileStore.GrantChanged += OnGrantChanged;
+            Runtime.ProductionRecoveryChanged += OnProductionRecoveryChanged;
+            _transport = transport;
+            transport = null;
+        }
+        finally
+        {
+            transport?.Dispose();
+        }
     }
 
-    private static string PayloadDirectory()
+    private bool InitiallyEnablePlugin(string pluginId)
     {
-        DirectoryInfo directory = new DirectoryInfo(AppContext.BaseDirectory);
-        if (OperatingSystem.IsMacOS() && directory.Name == "MacOS" && directory.Parent?.Name == "Contents"
-            && directory.Parent.Parent?.Name.EndsWith(".app", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            string payload = Path.Combine(directory.Parent.FullName, "Resources", "application");
-            if (Directory.Exists(payload)) return payload;
-        }
-        return directory.FullName;
+        if (ExperimentalSourceActivationPolicy.InitiallyEnabled(pluginId)) return true;
+        lock (_state) return SiteSwitches.UsesBundledDefaults && _bundledPluginIds.Contains(pluginId);
+    }
+
+    internal async Task<PluginProfileSnapshot> SetPluginEnabledAsync(string pluginId, bool enabled, long revision,
+        CancellationToken cancellationToken)
+    {
+        EnsureLiveInventoryReady("plugins.setEnabled");
+        PluginProfileSnapshot snapshot = await ProfileStore.SetEnabledAsync(pluginId, enabled, revision, cancellationToken).ConfigureAwait(false);
+        UpdateCachedProfileSnapshot(snapshot);
+        return snapshot;
+    }
+
+    private readonly bool _usesTestTransport;
+
+    private static HttpClient CreateSessionTransport(Func<HttpClient>? factory)
+    {
+        if (factory?.Invoke() is { } transport) return transport;
+        return PluginHostHttp.CreateTransport();
     }
 
     internal async Task StartAsync(CancellationToken cancellationToken)
@@ -152,16 +215,17 @@ internal sealed partial class PluginSession : IAsyncDisposable
 
     /// <summary>What the read-only probe observed; activation consumes it unchanged and in inventory order.</summary>
     private sealed record StartupProbe(PluginProfileSnapshot Previous, PluginInstallationCandidate[] Ordered,
-        HashSet<string> ShippedIds, PluginCandidateObservation[] Probed, List<string> Warnings);
+        HashSet<string> ShippedIds, PluginCandidateObservation[] Probed, List<string> Warnings,
+        IReadOnlyDictionary<string, string>? LocalMoves);
 
     /// <summary>
     /// Starts the read-only part of plugin startup (profile read, inventory, import, describe) in the background,
-    /// at most once, so it overlaps the window construction instead of waiting for it. It never writes the plugin
-    /// profile, activates, grants or routes anything: StartAsync awaits it where the probe ran before and then
+    /// at most once, so it can overlap other startup work. It never writes the plugin
+    /// profile, activates, grants or routes anything: StartAsync awaits it and then
     /// performs provenance, activation and adapters unchanged. The probe ends with the session lifetime or
     /// <paramref name="cancellationToken"/>; DisposeAsync waits until it has (describe workers reaped).
     /// </summary>
-    internal void BeginProbe(CancellationToken cancellationToken)
+    internal void BeginProbe(CancellationToken cancellationToken, DesktopStartup? startup = null)
     {
         lock (_state)
         {
@@ -169,7 +233,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
             _probeCancellation = source;
             // Never on the caller's (UI) thread: even the synchronous prefix reads files.
-            _probe = Task.Run(() => ProbeAsync(source.Token), CancellationToken.None);
+            _probe = Task.Run(() => ProbeAsync(source.Token, startup), CancellationToken.None);
         }
     }
 
@@ -192,9 +256,10 @@ internal sealed partial class PluginSession : IAsyncDisposable
             token.ThrowIfCancellationRequested();
         }
         (PluginProfileSnapshot previous, PluginInstallationCandidate[] ordered, HashSet<string> shippedIds,
-            PluginCandidateObservation[] probed, List<string> warnings) = probe;
+            PluginCandidateObservation[] probed, List<string> warnings, IReadOnlyDictionary<string, string>? localMoves) = probe;
         // An exception owned by a replaced single-site plugin that already left the profile restricts nothing any more.
         Volatile.Write(ref _repairRestrictedSourceIds, RepairRestrictedSourceIds(_savedSourcePermissions, previous, probed));
+        if (_config.Origin == ProfileOrigin.ConfirmedNew) SiteSwitches.EnableBundledDefaultsForNewProfile();
         // Before any adapter exists: a site of a family plugin takes over its replaced single-site plugin's state.
         SiteSwitches.MigrateFrom(previous);
         List<PluginCandidateObservation> observations = new();
@@ -213,6 +278,11 @@ internal sealed partial class PluginSession : IAsyncDisposable
                         MeowChan.Diagnostics.PerformanceDiagnostics.Enabled ? Path.GetFileName(candidate.Path) : null);
                     delivered.Add(await PluginInstallationInventory.RecordDeliveredAsync(_shippedDirectory, candidate,
                         observation.Artifact, observation.Description, token).ConfigureAwait(false));
+                    lock (_state)
+                    {
+                        _bundledPluginIds.Add(observation.Description.PluginId);
+                        _bundledCandidateIds.Add(candidate.CandidateId);
+                    }
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
@@ -224,10 +294,13 @@ internal sealed partial class PluginSession : IAsyncDisposable
             if (observation.Problem is not null) warnings.Add(observation.Problem);
         }
         provenance.Dispose();
-        PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "begin");
+        PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "begin", Runtime);
         PluginProfileSnapshot activated = await MeasureStartupAsync("activation", null,
-            () => ProfileStore.ApplyBundledStartupAsync(observations, delivered, Volatile.Read(ref _repairRestrictedSourceIds), previous.Revision, token)).ConfigureAwait(false);
-        PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "end");
+            () => ProfileStore.ApplyBundledStartupAsync(observations, delivered, Volatile.Read(ref _repairRestrictedSourceIds),
+                previous.Revision, token, localMoves)).ConfigureAwait(false);
+        if (_acceptBundledPlugins)
+            activated = await AutoAcceptBundledPluginsAsync(observations, delivered, activated, token).ConfigureAwait(false);
+        PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "end", Runtime);
         // A replaced single-site chan plugin whose site switch holds its state leaves the profile (backup kept) and its
         // cached builds go through the cache cleanup; its record would only show a stale state and keep files alive.
         activated = await RetireReplacedSingleSitePluginsAsync(activated, token).ConfigureAwait(false);
@@ -235,7 +308,14 @@ internal sealed partial class PluginSession : IAsyncDisposable
         Volatile.Write(ref _repairRestrictedSourceIds, RepairRestrictedSourceIds(_savedSourcePermissions, activated, probed));
         foreach (PluginActivationSnapshot activation in activated.Plugins)
             PluginStartupDiagnostics.LogActivationProblem(_logger, activation);
-        Volatile.Write(ref _danbooruStartupRepairRequired, activated.Plugins.Any(NeedsDanbooruStartupRepair));
+        IReadOnlySet<string> repairIds = await ReadStartupRepairIdsAsync(activated.Revision, token).ConfigureAwait(false);
+        var repairWarnings = activated.Plugins.Where(plugin => repairIds.Contains(plugin.PluginId))
+            .Select(plugin => (Name: BundledRepairPresentation.DisplayName(plugin.PluginId, activated, plugin.StartupCandidateId),
+                plugin.Problem)).ToArray();
+        StartupRepairNotice? repairNotice = repairWarnings.Length == 0 ? null : new(
+            string.Join("\n", repairWarnings.Select(warning => Texts.T("plugins.repair.startup", warning.Name))),
+            string.Join("\n", repairWarnings.Where(warning => warning.Problem is not null)
+                .Select(warning => warning.Name + ": " + warning.Problem)));
         long adaptersStarted = Stopwatch.GetTimestamp();
         using MeowChan.Diagnostics.PerformanceDiagnostics.Measurement adapters = PluginStartupDiagnostics.Span("adapters-routing");
         lock (_state) _grants = activated;
@@ -255,7 +335,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
                 _active[activation.PluginId] = activation;
                 _clientGates[activation.PluginId] = new SemaphoreSlim(1, 1);
             }
-            if (activation.Problem != null && !NeedsDanbooruStartupRepair(activation))
+            if (activation.Problem != null && !repairIds.Contains(activation.PluginId))
                 warnings.Add(description.Name + ": " + (activation.Problem == PluginActivationProblems.InstalledBuildChanged
                     ? Texts.T("plugins.installedBuildChanged") : activation.Problem));
             foreach (SourceDescription source in description.Sources)
@@ -297,8 +377,30 @@ internal sealed partial class PluginSession : IAsyncDisposable
             foreach (PluginSourceImageBoard source in Sources)
                 SetSourceMediaIntegrityActive(source, IsSourceMediaIntegrityActive(source));
         }
+        Volatile.Write(ref _startupRepairWarning, repairNotice);
         Volatile.Write(ref _warnings, warnings.Distinct(StringComparer.Ordinal).ToArray());
         LogStartupPhase("adapters-routing", null, adaptersStarted, true);
+        MarkLiveInventoryReady(activated);
+    }
+
+    private async Task<IReadOnlySet<string>> ReadStartupRepairIdsAsync(long revision, CancellationToken token)
+    {
+        try
+        {
+            var repairs = await ProfileStore.PreviewBundledRepairsAsync(token).ConfigureAwait(false);
+            var reselections = await ProfileStore.PreviewBundledReselectionsAsync(token).ConfigureAwait(false);
+            if (repairs.ProfileRevision == revision && reselections.ProfileRevision == revision)
+                return repairs.Rows.Where(row => row.CanConfirm || row.CanReauthorize || row.CanReviewChanges)
+                    .Select(row => row.PluginId)
+                    .Concat(reselections.Rows.Where(row => row.CanConfirm).Select(row => row.PluginId))
+                    .ToHashSet(StringComparer.Ordinal);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException
+            or System.Text.Json.JsonException or PluginProfileConflictException)
+        {
+            _logger.Warning(exception, "The startup plugin repair preview could not be read");
+        }
+        return new HashSet<string>(StringComparer.Ordinal);
     }
 
     private async Task<PluginProfileSnapshot> RetireReplacedSingleSitePluginsAsync(PluginProfileSnapshot activated, CancellationToken token)
@@ -360,14 +462,15 @@ internal sealed partial class PluginSession : IAsyncDisposable
     }
 
     // Read-only: creates the plugin/worker directories and fills plugin-cache (its own area), never the profile.
-    private async Task<StartupProbe> ProbeAsync(CancellationToken token)
+    private async Task<StartupProbe> ProbeAsync(CancellationToken token, DesktopStartup? startup = null)
     {
+        using var elapsed = startup?.Measure("plugin-probe-and-bundle-import");
         // Before the first worker of this session: what a forced exit of an earlier run left in plugin-workers is stale (the profile lease is ours).
         if (Interlocked.Exchange(ref _workspaceSweepStarted, 1) == 0)
             await Task.Run(() => PluginWorkerWorkspaceSweep.Sweep(_workerWorkspaceRoot, _logger), CancellationToken.None).ConfigureAwait(false);
-        PluginStartupDiagnostics.RecordResources("plugin.startup.probe", "begin");
+        PluginStartupDiagnostics.RecordResources("plugin.startup.probe", "begin", Runtime);
         StartupProbe probe = await MeasureStartupAsync("probe", null, () => ProbeCoreAsync(token)).ConfigureAwait(false);
-        PluginStartupDiagnostics.RecordResources("plugin.startup.probe", "end");
+        PluginStartupDiagnostics.RecordResources("plugin.startup.probe", "end", Runtime);
         return probe;
     }
 
@@ -385,10 +488,26 @@ internal sealed partial class PluginSession : IAsyncDisposable
         List<string> warnings = shipped.Diagnostics.Concat(local.Diagnostics).Select(item => item.Message).ToList();
         HashSet<string> shippedIds = shipped.Candidates.Where(item => item.Kind == PluginCandidateKind.PrebuiltManifest)
             .Select(item => item.CandidateId).ToHashSet(StringComparer.Ordinal);
+        Dictionary<string, MarketplaceApprovedPlugin> marketplace = new(StringComparer.Ordinal);
+        List<PluginInstallationCandidate> marketplaceCandidates = new();
+        try
+        {
+            foreach (MarketplaceApprovedPlugin package in await Marketplace.ReadStartupPluginsAsync(token).ConfigureAwait(false))
+            {
+                PluginInstallationCandidate candidate = await PluginInstallationInventory.InspectAsync(package.ManifestPath, cancellationToken: token)
+                    .ConfigureAwait(false);
+                marketplace.Add(candidate.CandidateId, package);
+                marketplaceCandidates.Add(candidate);
+            }
+        }
+        catch (Exception error) when (MarketplaceStore.IsDataError(error))
+        {
+            _logger.Warning(error, "Could not read approved marketplace plugins");
+        }
         PluginInstallationCandidate[] ordered = shipped.Candidates.Where(item => item.Kind == PluginCandidateKind.PrebuiltManifest)
-            .Concat(local.Candidates).ToArray();
+            .Concat(local.Candidates).Concat(marketplaceCandidates).ToArray();
         // Probes overlap in bounded lanes; observations, provenance and activation keep inventory order.
-        SemaphoreSlim lanes = new(StartupProbeLanes, StartupProbeLanes);
+        using SemaphoreSlim lanes = new(StartupProbeLanes, StartupProbeLanes);
         using MeowChan.Diagnostics.PerformanceDiagnostics.Measurement pass = PluginStartupDiagnostics.Span("probe-pass");
         PluginCandidateObservation[] probed = await Task.WhenAll(ordered.Select(async candidate =>
         {
@@ -397,16 +516,55 @@ internal sealed partial class PluginSession : IAsyncDisposable
             {
                 PluginActivationSnapshot? previousOwner = previous.Plugins.FirstOrDefault(plugin =>
                     plugin.Candidates.Any(item => item.CandidateId == candidate.CandidateId));
+                if (marketplace.TryGetValue(candidate.CandidateId, out MarketplaceApprovedPlugin? approved))
+                    return await PluginStartupDiagnostics.ObserveAsync(candidate, previousOwner,
+                        ct => MarketplaceSession.ImportApprovedAsync(approved, imports, ct),
+                        async (artifact, ct) =>
+                        {
+                            PluginDescription description = await DescribeStartupAsync(previous, candidate.CandidateId,
+                                artifact, approved.Receipt, ct).ConfigureAwait(false);
+                            return approved.Receipt.Matches(description) ? description
+                                : throw new InvalidDataException("The approved marketplace declaration changed.");
+                        }, _logger, token).ConfigureAwait(false);
                 return await PluginStartupDiagnostics.ObserveAsync(candidate, previousOwner,
                     ct => candidate.Kind == PluginCandidateKind.PrebuiltManifest
                         ? imports.ImportBundleAsync(candidate.Path, ct)
                         : CompilationService.BuildAsync(candidate.Path, cancellationToken: ct),
-                    (artifact, ct) => DescribeStartupAsync(previous, candidate.CandidateId, artifact, ct), _logger, token).ConfigureAwait(false);
+                    (artifact, ct) => DescribeStartupAsync(previous, candidate.CandidateId, artifact, null, ct), _logger, token).ConfigureAwait(false);
             }
             finally { lanes.Release(); }
         })).ConfigureAwait(false);
         imports.Dispose(); // The shared toolchain result serves this probe pass only.
-        return new(previous, ordered, shippedIds, probed, warnings);
+        return new(previous, ordered, shippedIds, probed, warnings, VerifiedLocalMoves(previous, local.Candidates, token));
+    }
+
+    private IReadOnlyDictionary<string, string>? VerifiedLocalMoves(PluginProfileSnapshot previous,
+        IReadOnlyList<PluginInstallationCandidate> candidates, CancellationToken token)
+    {
+        if (_startupPluginCopy is not { } copy || copy.Files.Length == 0) return null;
+        var savedFiles = copy.Files.ToDictionary(file => Path.GetFileName(file.Name), ProfileSnapshot.PathComparer);
+        HashSet<string> selected = previous.Plugins.Where(plugin => plugin.Enabled && plugin.Pinned is null)
+            .Select(plugin => plugin.SelectedCandidateId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        Dictionary<string, string> moves = new(StringComparer.Ordinal);
+        ProfileCopyOperation verify = new(null, null, token);
+        foreach (PluginInstallationCandidate candidate in candidates)
+        {
+            if (candidate.Diagnostics.Count != 0 || !savedFiles.TryGetValue(Path.GetFileName(candidate.Path), out var saved)
+                || candidate.Size != saved.Length) continue;
+            string priorId = PluginInstallationInventory.CandidateIdForPath(Path.Combine(copy.SourceDirectory, saved.Name));
+            if (!selected.Contains(priorId) || priorId == candidate.CandidateId) continue;
+            try
+            {
+                ProfileSnapshot.CheckProfileEntry(candidate.Path);
+                verify.Verify(candidate.Path, saved);
+                moves.Add(priorId, candidate.CandidateId);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                _logger.Debug(error, "Local plugin candidate did not match the pre-upgrade snapshot");
+            }
+        }
+        return moves;
     }
 
     private Task<T> MeasureStartupAsync<T>(string phase, string? candidate, Func<Task<T>> operation) =>
@@ -426,10 +584,11 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private const int StartupProbeLanes = 2;
 
     private Task<PluginDescription> DescribeStartupAsync(PluginProfileSnapshot previous, string candidateId,
-        PluginArtifact artifact, CancellationToken cancellationToken)
+        PluginArtifact artifact, MarketplaceReceipt? receipt, CancellationToken cancellationToken)
     {
-        if (PluginStartupDiagnostics.ReusableDescription(previous, candidateId, artifact) is not { } known)
-            return DescribeTestAsync(artifact, cancellationToken);
+        if (PluginStartupDiagnostics.ReusableDescription(previous, candidateId, artifact) is not { } known ||
+            (receipt is not null && !receipt.Matches(known)))
+            return Runtime.DescribeAsync(_launch, artifact, cancellationToken);
         _logger.Debug("Plugin startup description reused candidate {PluginStartupCandidateId}", candidateId);
         return Task.FromResult(known);
     }
@@ -440,19 +599,22 @@ internal sealed partial class PluginSession : IAsyncDisposable
     internal async Task<IPluginWorkerClient> StartTestWorkerAsync(PluginArtifact artifact, PluginConfiguration configuration,
         CancellationToken cancellationToken = default)
     {
-        PluginDescription description = await DescribeTestAsync(artifact, cancellationToken).ConfigureAwait(false);
-        PluginHostHttp http = new(_transport, _httpPolicy, description.Sources);
+        EnsureLiveInventoryReady("plugins.testWorker");
+        PluginDescription description = await DescribeForManagementAsync(artifact, cancellationToken).ConfigureAwait(false);
+        PluginHostHttp? http = new(_transport, _httpPolicy, description.Sources);
         try
         {
             IPluginWorkerClient client = await Runtime.StartAsync(_launch, artifact, configuration,
                 new HostServices(http, _filterStages, description.PluginId), testWorker: true,
                 cancellationToken: cancellationToken, filterWorker: description.Filters.Count > 0).ConfigureAwait(false);
-            return new TestWorker(client, http);
+            var worker = new TestWorker(client, http);
+            http = null; // The returned worker owns the HTTP services after a successful start.
+            return worker;
         }
-        catch { http.Dispose(); throw; }
+        finally { http?.Dispose(); }
     }
 
-    private async Task<IPluginWorkerClient> GetWorkerAsync(string pluginId, CancellationToken cancellationToken)
+    internal async Task<IPluginWorkerClient> GetWorkerAsync(string pluginId, CancellationToken cancellationToken)
     {
         SemaphoreSlim gate;
         lock (_state) gate = _clientGates[pluginId];
@@ -460,16 +622,24 @@ internal sealed partial class PluginSession : IAsyncDisposable
         try
         {
             PluginActivationSnapshot activation;
+            bool shareBundledHost;
             lock (_state)
             {
                 activation = _active[pluginId];
                 if (_disposed || !activation.Enabled || activation.Active == null)
                     throw new PluginWorkerException("source_unavailable", activation.Problem ?? "Plugin is disabled.");
                 if (_clients.TryGetValue(pluginId, out IPluginWorkerClient? current)) return current;
+                PluginReleaseSnapshot activeRelease = activation.Active;
+                shareBundledHost = _bundledCandidateIds.Contains(activeRelease.CandidateId)
+                    && activeRelease.Description.Filters.Count == 0
+                    && activeRelease.Description.TaggersOrEmpty().Count == 0
+                    && activeRelease.Artifact.MarketplacePackageId is null;
             }
             PluginReleaseSnapshot release = activation.Active;
             IPluginWorkerClient client = await Runtime.StartAsync(_launch, release.Artifact, release.Configuration,
-                CreateServices(release.Description), cancellationToken: cancellationToken, filterWorker: release.Description.Filters.Count > 0).ConfigureAwait(false);
+                CreateServices(release.Description), cancellationToken: cancellationToken,
+                filterWorker: release.Description.Filters.Count > 0,
+                sharingGroup: shareBundledHost ? "bundled-sources" : null).ConfigureAwait(false);
             bool stale;
             lock (_state)
             {
@@ -477,6 +647,9 @@ internal sealed partial class PluginSession : IAsyncDisposable
                 if (!stale) _clients[pluginId] = client;
             }
             if (stale) { await client.DisposeAsync().ConfigureAwait(false); throw new OperationCanceledException("Plugin activation changed.", cancellationToken); }
+            // A worker can exit immediately after its first handshake, before the session registers it.
+            if (client is PluginWorkerClient worker && worker.RecoveryOutcome is { RecoveryCount: > 0 } or { RequiresIntervention: true })
+                OnProductionRecoveryChanged(worker);
             return client;
         }
         finally { gate.Release(); }
@@ -507,6 +680,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
 
     private void OnLifecycleChanged(PluginLifecycleChange change)
     {
+        InvalidateCachedProfileSnapshot();
         IPluginWorkerClient? client = null;
         lock (_state)
         {
@@ -514,12 +688,16 @@ internal sealed partial class PluginSession : IAsyncDisposable
             _active[change.PluginId] = activation with { Enabled = change.Enabled, LifecycleRevision = change.LifecycleRevision };
             foreach (KeyValuePair<PluginSourceImageBoard, string> item in _sourceOwners.Where(item => item.Value == change.PluginId))
             {
-                bool enabled = change.Enabled && activation.Active != null && SiteSwitches.IsEnabled(change.PluginId, item.Key.Name);
+                bool enabled = change.Enabled && activation.Active != null && IsChanSiteOn(activation, item.Key.Name);
                 // Invalidate before returning from the synchronous lifecycle notification.
                 SetSourceMediaIntegrityActive(item.Key, enabled);
                 ApplyAdapterState(item.Key, activation, change.Enabled);
             }
-            if (!change.Enabled) _clients.Remove(change.PluginId, out client);
+            if (!change.Enabled)
+            {
+                client = _clients.GetValueOrDefault(change.PluginId);
+                _clients.Remove(change.PluginId);
+            }
         }
         if (client != null)
         {
@@ -536,11 +714,15 @@ internal sealed partial class PluginSession : IAsyncDisposable
         {
             if (_disposed) return;
             _disposed = true;
-            foreach (PluginSourceImageBoard source in Sources)
-                if (source.MediaIntegrityPolicy is SourceMediaIntegrityPolicyService policy) policy.Retire();
+            _liveInventoryReady = false;
+            foreach (var generation in _booruSiteGenerations.Values) generation.Ended.SetResult();
         }
+        _booruAccounts?.Retire();
+        foreach (PluginSourceImageBoard source in Sources)
+            if (source.MediaIntegrityPolicy is SourceMediaIntegrityPolicyService policy) policy.Retire();
         ProfileStore.LifecycleChanged -= OnLifecycleChanged;
         ProfileStore.GrantChanged -= OnGrantChanged;
+        Runtime.ProductionRecoveryChanged -= OnProductionRecoveryChanged;
         await _lifetime.CancelAsync().ConfigureAwait(false);
         // An early probe that StartAsync never awaited (or abandoned) ends here, before the runtime and
         // compiler go away: describe workers are reaped and no cache write outlives the session.

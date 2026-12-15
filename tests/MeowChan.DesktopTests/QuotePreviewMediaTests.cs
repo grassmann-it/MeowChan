@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -118,19 +120,23 @@ public sealed class QuotePreviewMediaTests : IDisposable
     [Fact]
     public void TheMediumTakesUpToSixtyPercentOfTheReaderAndTheSideWithMoreRoom()
     {
-        Size window = new(1920, 1080), reader = new(1400, 1000);
+        Size window = new(1920, 1080);
+        Rect reader = new(40, 160, 1400, 900);
         // A reference near the top: below, 60 % of the reader's width and height (the room below is larger).
-        QuotePreviewMediaBox below = QuotePreviewMediaRules.Box(reader, window, new Rect(400, 100, 60, 18), 80, Chrome);
+        QuotePreviewMediaBox below = QuotePreviewMediaRules.Box(reader, window, new Rect(400, 180, 60, 18), 80, Chrome);
         Assert.True(below.Below);
-        Assert.Equal(new Size(840, 600), below.Box);
+        Assert.Equal(new Size(840, 540), below.Box);
         // A reference near the bottom: above, as high as the room above minus the text and the chrome.
         QuotePreviewMediaBox above = QuotePreviewMediaRules.Box(reader, window, new Rect(400, 900, 60, 18), 80, Chrome);
         Assert.False(above.Below);
-        Assert.Equal(600, above.Box.Height);
-        QuotePreviewMediaBox tight = QuotePreviewMediaRules.Box(reader, window, new Rect(400, 520, 60, 18), 80, Chrome);
-        Assert.Equal(Math.Floor(1080 - 538 - QuotePreviewMediaRules.WindowMargin - 80 - Chrome.Height), tight.Box.Height); // never past the window edge
+        Assert.Equal(540, above.Box.Height);
+        Rect tightReader = new(40, 210, 1400, 500);
+        Rect tightAnchor = new(400, 610, 60, 18);
+        QuotePreviewMediaBox tight = QuotePreviewMediaRules.Box(tightReader, window, tightAnchor, 130, Chrome);
+        Assert.False(tight.Below);
+        Assert.Equal(tightAnchor.Top - tightReader.Top - QuotePreviewMediaRules.WindowMargin - 130 - Chrome.Height, tight.Box.Height);
         // No room at all: the preview shows its text only.
-        Assert.False(QuotePreviewMediaRules.Box(new Size(300, 200), new Size(300, 200), new Rect(10, 90, 40, 18), 80, Chrome).HasRoom);
+        Assert.False(QuotePreviewMediaRules.Box(new Rect(0, 0, 300, 200), new Size(300, 200), new Rect(10, 90, 40, 18), 80, Chrome).HasRoom);
         // Before the reader was laid out the window stands in.
         Assert.True(QuotePreviewMediaRules.Box(default, window, new Rect(400, 100, 60, 18), 80, Chrome).HasRoom);
     }
@@ -198,12 +204,19 @@ public sealed class QuotePreviewMediaTests : IDisposable
 
     private sealed class FakePlayer : IReaderInlineVideoPlayer
     {
+        private readonly TaskCompletionSource? _disposeGate;
+        internal FakePlayer(TaskCompletionSource? disposeGate = null) => _disposeGate = disposeGate;
         internal bool Disposed;
         public bool IsPlaying { get; private set; }
         public Task StartAsync() { IsPlaying = true; return Task.CompletedTask; }
         public Task PlayAsync() { IsPlaying = true; return Task.CompletedTask; }
         public Task PauseAsync() { IsPlaying = false; return Task.CompletedTask; }
-        public ValueTask DisposeAsync() { Disposed = true; IsPlaying = false; return ValueTask.CompletedTask; }
+        public async ValueTask DisposeAsync()
+        {
+            if (_disposeGate != null) await _disposeGate.Task;
+            Disposed = true;
+            IsPlaying = false;
+        }
     }
 
     [Fact]
@@ -278,6 +291,35 @@ public sealed class QuotePreviewMediaTests : IDisposable
     });
 
     [Fact]
+    public void ShutdownWaitsForSupersededLoadsAfterTheLatestLoadHasFinished() => OnOwnDispatcher(() =>
+    {
+        QuotePreviewMedia media = new();
+        TaskCompletionSource<Bitmap?> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Bitmap?> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken firstToken = default, secondToken = default;
+        Size box = new(840, 600);
+        media.Show(Row("first.gif", (_, _, token) => { firstToken = token; return first.Task; }), 1, box, 1, ReaderInlineVideoOptions.Default);
+        Task firstLoad = media.LoadTask;
+        media.Show(Row("second.gif", (_, _, token) => { secondToken = token; return second.Task; }), 1, box, 1, ReaderInlineVideoOptions.Default);
+        Task secondLoad = media.LoadTask;
+        media.Show(Row("last.png", (_, _, _) => Task.FromResult<Bitmap?>(null)), 1, box, 1, ReaderInlineVideoOptions.Default);
+        BooruComponentDispatcher.Wait(media.LoadTask);
+        Assert.True(firstToken.IsCancellationRequested);
+        Assert.True(secondToken.IsCancellationRequested);
+
+        Task shutdown = media.CloseForShutdownAsync();
+        Assert.False(shutdown.IsCompleted);
+        second.SetResult(Picture(40, 30));
+        BooruComponentDispatcher.Wait(secondLoad);
+        Assert.False(shutdown.IsCompleted);
+        first.SetResult(Picture(40, 30));
+        BooruComponentDispatcher.Wait(shutdown);
+        Assert.True(firstLoad.IsCompletedSuccessfully);
+        Assert.Null(media.Shown);
+        Assert.Null(media.Picture.Source);
+    });
+
+    [Fact]
     public void WithAutoplayOffAVideoKeepsItsStillPictureAndNoPlayerIsMade() => OnOwnDispatcher(() =>
     {
         QuotePreviewMedia media = new() { Autoplay = false };
@@ -343,6 +385,50 @@ public sealed class QuotePreviewMediaTests : IDisposable
         media.Clear();
     });
 
+    [Fact]
+    public void ClearingWhileVideoPlayYieldsNeverCreatesALeakedPlayer() => OnOwnDispatcher(() =>
+    {
+        QuotePreviewMedia media = new();
+        int created = 0;
+        Task<bool> playing = media.PlayVideoAsync((_, _) => { created++; return new FakePlayer(); }, ReaderInlineVideoOptions.Default);
+        // Clear runs while ReaderInlineVideoController.PlayAsync is suspended at Task.Yield().
+        media.Clear();
+        Assert.False(BooruComponentDispatcher.Wait(playing));
+        Assert.Equal(0, created);
+        Assert.Equal(0, media.Videos.Created);
+        Assert.Equal(0, media.Videos.LiveCount);
+    });
+
+    [Fact]
+    public void CloseForShutdownBlocksNewStartsAndWaitsForLivePlayerRelease() => OnOwnDispatcher(() =>
+    {
+        QuotePreviewMedia media = new();
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakePlayer player = new(release);
+        Assert.True(BooruComponentDispatcher.Wait(media.PlayVideoAsync((_, _) => player, ReaderInlineVideoOptions.Default)));
+        Assert.Equal(1, media.Videos.LiveCount);
+
+        Task shutdown = media.CloseForShutdownAsync();
+        Assert.False(shutdown.IsCompleted);
+        Assert.False(player.Disposed);
+
+        int afterShutdown = 0;
+        Assert.False(BooruComponentDispatcher.Wait(media.PlayVideoAsync((_, _) => { afterShutdown++; return new FakePlayer(); }, ReaderInlineVideoOptions.Default)));
+        Assert.Equal(0, afterShutdown);
+
+        release.SetResult();
+        BooruComponentDispatcher.Wait(shutdown);
+        Assert.True(player.Disposed);
+        Assert.Equal(0, media.Videos.LiveCount);
+    });
+
+    [Fact]
+    public void GalleryInlinePlayerReceivesTheSharedVideoDecodingSession()
+    {
+        string source = Read("Desktop/QuotePreviewMedia.cs");
+        Assert.Contains("videoDecoding: PlaybackGate?.VideoDecoding", source);
+    }
+
     // ---- the page's wiring --------------------------------------------------------------------------------------------------------
 
     private static string RepositoryRoot()
@@ -362,8 +448,8 @@ public sealed class QuotePreviewMediaTests : IDisposable
         // The frame is hidden first; only a post with files whose media the view shows (no "Hide media", no concealing filter) brings it back.
         Assert.Contains("host.IsVisible = false;\n        if (_quotePreviewMedia is not { } media) return;\n        media.Clear();", preview);
         Assert.Contains("if (attachments.Count == 0 || _thread == null || _readerView.HideMedia || PostFilterConceals(post)) return;", preview);
-        Assert.Contains("card.MaxWidth = QuotePreviewMediaRules.TextOnlyMaxWidth;", preview);
-        Assert.Contains("card.MaxHeight = QuotePreviewMediaRules.TextOnlyMaxHeight;", preview);
+        Assert.Contains("card.MaxWidth = Math.Min(QuotePreviewMediaRules.TextOnlyMaxWidth, width);", preview);
+        Assert.Contains("card.MaxHeight = Math.Min(QuotePreviewMediaRules.TextOnlyMaxHeight, height);", preview);
     }
 
     [Fact]
@@ -386,15 +472,69 @@ public sealed class QuotePreviewMediaTests : IDisposable
     }
 
     [Fact]
-    public void ClosingThePreviewAndReleasingTheReadersVideosLeaveNoPlayerRunning()
+    public void ClosingThePreviewAndReleasingTheReadersVideosLeaveNoPlayerRunning() => AssertReaderVideoRelease(shutdown: false);
+
+    internal static void AssertReaderVideoRelease(bool shutdown) => BooruComponentDispatcher.Run(() =>
     {
-        string preview = Read("Desktop/Views/Archive/ArchivePage.QuotePreview.cs");
-        Assert.Contains("HideQuoteHighlight();\n        _quotePreviewMedia?.Clear();\n        if (QuotePreviewPopup.IsOpen) QuotePreviewPopup.IsOpen = false;", preview);
-        string video = Read("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
-        // The reader closing, moving, switching threads, deleting media or ending; the gallery over it or a minimised window.
-        Assert.Contains("CloseQuotePreview(); // its own player and GIF go with it", video);
-        Assert.Contains("Task preview = _quotePreviewMedia?.Videos.WhenReleasedAsync() ?? Task.CompletedTask;", video);
-        Assert.Contains("CloseQuotePreview(); // a preview never plays under the gallery or in a minimised window", video);
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+        QuotePreviewMedia preview = Assert.IsType<QuotePreviewMedia>(page.QuotePreviewMediaView);
+        TaskCompletionSource releasePreview = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseReader = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakePlayer previewPlayer = new(releasePreview);
+        FakePlayer readerPlayer = new(releaseReader);
+        PreviewTestOwner owner = new();
+        Window window = new() { Content = page, Width = 1100, Height = 750 };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Popup popup = page.FindControl<Popup>("QuotePreviewPopup")!;
+            popup.PlacementTarget = page;
+            popup.IsOpen = true;
+            Assert.True(page.IsQuotePreviewOpen);
+            BooruComponentDispatcher.Wait(page.InlineVideo.ConfigureAsync(ReaderInlineVideoOptions.Default with { Enabled = true }));
+            Assert.True(BooruComponentDispatcher.Wait(page.InlineVideo.PlayAsync(owner, () => readerPlayer)));
+            Assert.True(BooruComponentDispatcher.Wait(preview.PlayVideoAsync((_, _) => previewPlayer, ReaderInlineVideoOptions.Default)));
+            Assert.Equal(1, preview.Videos.PlayingCount);
+            Assert.Equal(1, page.InlineVideo.PlayingCount);
+
+            Task released = shutdown ? page.ReleaseInlineVideosForShutdown() : page.ReleaseInlineVideos();
+            Assert.False(page.IsQuotePreviewOpen);
+            Assert.False(released.IsCompleted);
+
+            releaseReader.SetResult();
+            BooruComponentDispatcher.Wait(page.InlineVideo.WhenReleasedAsync());
+            Assert.True(readerPlayer.Disposed);
+            Assert.False(released.IsCompleted);
+
+            releasePreview.SetResult();
+            BooruComponentDispatcher.Wait(released);
+            Assert.True(previewPlayer.Disposed);
+            Assert.Equal(0, preview.Videos.PlayingCount);
+            Assert.Equal(0, page.InlineVideo.PlayingCount);
+            if (shutdown)
+            {
+                Assert.False(BooruComponentDispatcher.Wait(page.InlineVideo.PlayAsync(owner,
+                    () => throw new InvalidOperationException("The reader is closed."))));
+                Assert.False(BooruComponentDispatcher.Wait(preview.PlayVideoAsync(
+                    (_, _) => throw new InvalidOperationException("The quote preview is closed."), ReaderInlineVideoOptions.Default)));
+            }
+        }
+        finally
+        {
+            releasePreview.TrySetResult();
+            releaseReader.TrySetResult();
+            page.EndLifetime();
+            window.Close();
+        }
+    });
+
+    private sealed class PreviewTestOwner : IReaderInlineVideoOwner
+    {
+        public void CurrentChanged(bool current) { }
+        public void PlaybackChanged(bool playing) { }
+        public void PlayerReleased() { }
     }
 
     // ---- the settings: "Play videos and GIFs in quote previews" and "Mute videos in quote previews", both on ----------------------------

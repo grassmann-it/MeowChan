@@ -9,6 +9,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 
 namespace MeowChan;
@@ -23,11 +24,38 @@ public partial class DiagnosticsPage
     private bool _diagnosticFiltersReady;
     internal Func<DiagnosticTarget, Task<int>>? RetryMediaAsync { get; set; }
     internal Func<DiagnosticTarget, bool>? CanRetryMedia { get; set; }
+    internal Func<MassRetryPlan, Task<bool>>? ConfirmBulkRetryAsync { get; set; }
+    internal Func<int>? BulkRetryConfirmThreshold { get; set; }
+    internal Func<bool>? IsSessionPaused { get; set; }
+
+    internal Func<long[], Task>? ConfirmStorageAsync { get; set; }
+
+    private void OnConfirmStorageClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_ended && _available && ConfirmStorageAsync is { } confirm)
+            OpenActions.Start(() => confirm(SelectedDiagnostics().Select(entry => entry.Target)
+                .OfType<DiagnosticTarget>().Where(target => target.Kind == DiagnosticTargetKind.Thread)
+                .Select(target => target.WatchId).Distinct().ToArray()), "diagnostics.storageConfirmation");
+    }
+
+    internal Func<Task>? CancelStorageCheckAsync { get; set; }
+    private void OnCancelStorageClick(object? sender, RoutedEventArgs e)
+    {
+        if (CancelStorageCheckAsync is { } cancel) OpenActions.Start(cancel, "diagnostics.cancelStorageCheck");
+    }
+
+    internal void ShowStorageConfirmation(bool visible, bool enabled, string? message, bool cancelable)
+    {
+        ConfirmStorageButton.IsVisible = visible;
+        ConfirmStorageButton.IsEnabled = enabled && _available;
+        CancelStorageButton.IsVisible = cancelable;
+        StorageConfirmationStatus.Text = message;
+        StorageConfirmationStatus.IsVisible = message != null;
+    }
 
     private DiagnosticEntry[] SelectedDiagnostics()
     {
-        HashSet<string> keys = this.FindControl<DataGrid>("DiagnosticsGrid")!.SelectedItems
-            .OfType<DiagnosticEntry>().Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
+        HashSet<string> keys = DiagnosticSelectionKeys();
         return _visibleDiagnostics.Where(entry => keys.Contains(entry.Key)).ToArray();
     }
 
@@ -40,7 +68,7 @@ public partial class DiagnosticsPage
     {
         ComboBox sources = this.FindControl<ComboBox>("DiagnosticSourceFilter")!;
         DiagnosticSourceChoice[] choices = new[] { new DiagnosticSourceChoice(null, Texts.T("diagnostics.allSources")) }
-            .Concat(_entries.Select(entry => entry.ResourceId?.Source).Where(id => id != null).Cast<string>()
+            .Concat(FilterableEntries.Select(entry => entry.SourceId).Where(id => id != null).Cast<string>()
                 .Concat(_diagnosticSourceId == null ? Array.Empty<string>() : new[] { _diagnosticSourceId })
                 .Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal)
                 .Select(id => new DiagnosticSourceChoice(id, id))).ToArray();
@@ -67,16 +95,27 @@ public partial class DiagnosticsPage
         OnDiagnosticFilterStateChanged();
     }
 
-    private void OnClearDiagnosticFilters(object? sender, RoutedEventArgs e)
+    private void OnClearDiagnosticFilters(object? sender, RoutedEventArgs e) => ClearDiagnosticFilters();
+
+    private void ClearDiagnosticFilters()
     {
+        _statisticsFailures = null;
+        LocalizeStatisticsFailures();
+        ResetDiagnosticFilters(null, problemsOnly: false);
+    }
+
+    private void ResetDiagnosticFilters(string? sourceId, bool problemsOnly)
+    {
+        _diagnosticSourceId = sourceId;
+        RefreshDiagnosticSources();
         _refreshingDiagnosticFilters = true;
         try
         {
-            _diagnosticSourceId = null;
             this.FindControl<TextBox>("DiagnosticTextFilter")!.Text = string.Empty;
-            this.FindControl<CheckBox>("DiagnosticProblemsOnly")!.IsChecked = false;
+            this.FindControl<CheckBox>("DiagnosticProblemsOnly")!.IsChecked = problemsOnly;
             this.FindControl<CheckBox>("DiagnosticIncludeWaiting")!.IsChecked = false;
-            this.FindControl<ComboBox>("DiagnosticSourceFilter")!.SelectedIndex = 0;
+            ComboBox sources = this.FindControl<ComboBox>("DiagnosticSourceFilter")!;
+            sources.SelectedItem = sources.ItemsSource!.Cast<DiagnosticSourceChoice>().First(choice => choice.SourceId == sourceId);
         }
         finally { _refreshingDiagnosticFilters = false; }
         ApplyDiagnosticFilters(); RefreshSelection();
@@ -85,28 +124,25 @@ public partial class DiagnosticsPage
 
     private void ApplyDiagnosticFilters()
     {
-        DataGrid grid = this.FindControl<DataGrid>("DiagnosticsGrid")!;
         string? query = this.FindControl<TextBox>("DiagnosticTextFilter")!.Text;
         bool problems = this.FindControl<CheckBox>("DiagnosticProblemsOnly")!.IsChecked == true;
         bool includeWaiting = this.FindControl<CheckBox>("DiagnosticIncludeWaiting")!.IsChecked == true;
-        DiagnosticEntry[] matching = _entries.Where(entry => DiagnosticRetryScope.Matches(entry, _diagnosticSourceId, query, problems, includeWaiting)).ToArray();
-        DiagnosticEntry[] visible = matching.Where(entry => entry.Kind != DiagnosticKind.Information).ToArray();
-        if (!_visibleDiagnostics.SequenceEqual(visible))
+        DiagnosticEntry[] matching = FilterableEntries.Where(entry =>
+            DiagnosticRetryScope.Matches(entry, _diagnosticSourceId, query, problems, includeWaiting)
+            || (problems && IsStartupErrorEntry(entry) && DiagnosticRetryScope.Matches(entry, _diagnosticSourceId, query, false, includeWaiting))).ToArray();
+        DiagnosticEntry[] visible = matching.Where(IsPrimaryDiagnosticEntry).ToArray();
+        if (!_visibleDiagnostics.SequenceEqual(visible) || _diagnosticGroupLanguage != Texts.Language)
         {
-            string? lead = (grid.SelectedItem as DiagnosticEntry)?.Key;
-            HashSet<string> selected = grid.SelectedItems.OfType<DiagnosticEntry>().Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
+            DiagnosticEntry? current = CurrentDiagnosticLead;
+            HashSet<string> selected = DiagnosticSelectionKeys();
             DiagnosticEntry[] retained = visible.Where(entry => selected.Contains(entry.Key)).ToArray();
             if (selected.Count > retained.Length) _diagnosticSelectionRemoved = true;
-            _refreshingDiagnostics = true;
-            try
-            {
-                _visibleDiagnostics = visible;
-                grid.ItemsSource = visible;
-                DataGridSelection.Select(grid, retained, retained.FirstOrDefault(entry => entry.Key == lead));
-            }
-            finally { _refreshingDiagnostics = false; }
+            _diagnosticSelection = retained;
+            _diagnosticLead = retained.FirstOrDefault(entry => entry.Key == current?.Key) ?? retained.FirstOrDefault();
+            _visibleDiagnostics = visible;
+            RefreshDiagnosticGroups();
         }
-        ApplyPlatformEntries(matching.Where(entry => entry.Kind == DiagnosticKind.Information).ToArray());
+        ApplyPlatformEntries(matching.Where(entry => !IsPrimaryDiagnosticEntry(entry)).ToArray());
         RefreshEmptyState();
     }
 
@@ -128,24 +164,34 @@ public partial class DiagnosticsPage
         RefreshPlatformHeader();
     }
 
-    // "Platform (2)": the group's header carries the count of its rows; with no row (a filter hides them) the group is not shown.
     private void RefreshPlatformHeader()
     {
         Expander section = this.FindControl<Expander>("DiagnosticPlatformSection")!;
         section.IsVisible = _visiblePlatform.Count > 0;
-        section.Header = Texts.T("diagnostics.platform") + " (" + _visiblePlatform.Count + ")";
+        section.Header = DiagnosticGroupHeading(Texts.T("diagnostics.platform"), _visiblePlatform.Count);
+        SyncDiagnosticsSectionHosts();
     }
 
     // The table is empty when nothing is current (the healthy state) or when the filters hide everything; the text says which.
     private void RefreshEmptyState()
     {
-        TextBlock empty = this.FindControl<TextBlock>("DiagnosticsEmpty")!;
+        WorkspaceEmptyState empty = this.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!;
         empty.IsVisible = _visibleDiagnostics.Count == 0;
-        empty.Text = Texts.T(_entries.Any(entry => entry.Kind != DiagnosticKind.Information) ? "diagnostics.noMatch" : "diagnostics.empty");
+        if (!empty.IsVisible) return;
+        bool restoring = _lastSessionState == DesktopSessionState.Starting;
+        empty.IconRole = restoring ? "clock" : "severity-success";
+        if (restoring)
+        {
+            empty.Show(Texts.T("startup.shell.phase.downloads"), title: Texts.T("reader.sidebar.loading"));
+            return;
+        }
+        bool filtered = FilterableEntries.Any(IsPrimaryDiagnosticEntry);
+        empty.Show(Texts.T(filtered ? "diagnostics.noMatch" : "diagnostics.empty"),
+            title: Texts.T(filtered ? "emptyState.filtered.title" : "emptyState.diagnostics.title"));
     }
 
     /// <summary>Primary+F on the Diagnostics page (AP2): the message filter is the page's search field.</summary>
-    internal void FocusSearch()
+    private void FocusSearch()
     {
         TextBox text = this.FindControl<TextBox>("DiagnosticTextFilter")!;
         if (!IsEffectivelyVisible || _ended) return;
@@ -189,17 +235,26 @@ public partial class DiagnosticsPage
         RefreshWorkViewTexts();
     }
 
-    private bool CanRetryScope(IReadOnlyList<DiagnosticRetryTarget> scope) => !_ended && _available && !_retryBusy
-        && scope.Any(item => item.Check && CanSubmitFrozen(item, media: false)
-            || item.Media && CanSubmitFrozen(item, media: true));
+    // Fresh captures already describe current problems. Only revalidate identity against the
+    // live entries for a frozen scope, where a refresh may have changed what the action can do.
+    private int RetryableTargetCount(DiagnosticRetryTarget[] scope) => scope.Count(item =>
+        item.Check && IsRetryAdmitted(item.Target, media: false) || item.Media && IsRetryAdmitted(item.Target, media: true));
+
+    private bool IsRetryAdmitted(DiagnosticTarget target, bool media)
+    {
+        if (_ended || !_available || IsRemoved(target)) return false;
+        return media ? RetryMediaAsync != null && CanRetryMedia?.Invoke(target) == true
+            : _retry != null && _canRetry?.Invoke(target) == true;
+    }
+
+    private bool CanRetryScope(DiagnosticRetryTarget[] scope) => !_retryBusy && scope.Any(item =>
+        item.Check && CanSubmitFrozen(item, media: false) || item.Media && CanSubmitFrozen(item, media: true));
 
     private bool CanSubmitFrozen(DiagnosticRetryTarget item, bool media)
     {
-        if (_ended || !_available || IsRemoved(item.Target) || !StillHasProblem(item, media)) return false;
-        bool admitted = media ? RetryMediaAsync != null && CanRetryMedia?.Invoke(item.Target) == true
-            : _retry != null && _canRetry?.Invoke(item.Target) == true;
+        if (!StillHasProblem(item, media) || !IsRetryAdmitted(item.Target, media)) return false;
         // An advisory callback can itself refresh/end the owner synchronously.
-        return admitted && !_ended && _available && StillHasProblem(item, media);
+        return !_ended && _available && !IsRemoved(item.Target) && StillHasProblem(item, media);
     }
 
     private void RefreshDiagnosticBatchControls()
@@ -207,25 +262,30 @@ public partial class DiagnosticsPage
         DiagnosticEntry[] selected = SelectedDiagnostics();
         DiagnosticRetryTarget[] selection = DiagnosticRetryScope.Capture(selected);
         DiagnosticRetryTarget[] filtered = DiagnosticRetryScope.Capture(_visibleDiagnostics);
-        foreach (var (name, command, scope) in new[] {
-            ("RetryDiagnosticSelectionButton", "diagnostics.retry-selection", selection),
-            ("RetryDiagnosticFilteredButton", "diagnostics.retry-filtered", filtered) })
+        int filteredCount = RetryableTargetCount(filtered);
+        foreach (var (name, command, count) in new[] {
+            ("RetryDiagnosticSelectionButton", "diagnostics.retry-selection", RetryableTargetCount(selection)),
+            ("RetryDiagnosticFilteredButton", "diagnostics.retry-filtered", filteredCount) })
         {
             Button button = this.FindControl<Button>(name)!;
-            CommandBindings.ApplyLabeled(button, command, CommandCatalog.Label(command) + " (" + scope.Length + ")");
-            button.IsEnabled = CanRetryScope(scope);
-            string scopeHelp = Texts.T("diagnostics.retryScope") + " " + Texts.T("diagnostics.retryScopeCount", scope.Length);
+            CommandBindings.ApplyLabeled(button, command, CommandCatalog.Label(command) + " (" + count + ")");
+            button.IsEnabled = count > 0 && !_ended && _available && !_retryBusy;
+            string scopeHelp = Texts.T("diagnostics.retryScope") + " " + Texts.T("diagnostics.retryScopeCount", count);
             ToolTip.SetTip(button, scopeHelp);
             AutomationProperties.SetHelpText(button, scopeHelp);
         }
         RefreshDiagnosticOverview(Selected != null);
-        // One selected target does what "Check now" does: the selection button only exists for a set of several targets.
-        this.FindControl<Button>("RetryDiagnosticSelectionButton")!.IsVisible = selection.Length > 1;
-        // "a / b entries · c selected" only while it says something: a filter is set or rows are selected.
+        bool showSelection = selection.Length > 1 || selection is [{ Media: true }];
+        this.FindControl<Button>("RetryDiagnosticSelectionButton")!.IsVisible = showSelection;
+        // S2: show one batch-retry action at a time (selection when active, otherwise filtered).
+        WorkViewGate.Apply(this.FindControl<Button>("RetryDiagnosticFilteredButton")!, _workView, !showSelection);
+        RefreshMoreButton();
         TextBlock summary = this.FindControl<TextBlock>("DiagnosticFilterSummary")!;
-        summary.IsVisible = ActiveDiagnosticFilterCount > 0 || selected.Length > 0;
+        summary.IsVisible = ActiveDiagnosticFilterCount > 0 || _visibleDiagnostics.Count > 0;
         summary.Text = summary.IsVisible
-            ? Texts.T("diagnostics.filterCount", _visibleDiagnostics.Count, _entries.Count(entry => entry.Kind != DiagnosticKind.Information), selected.Length)
+            ? (_statisticsFailures != null ? Texts.T("diagnostics.transport.scope") + " · " : string.Empty)
+                + Texts.T("diagnostics.filterCount", _visibleDiagnostics.Count, FilterableEntries.Count(IsPrimaryDiagnosticEntry), selected.Length)
+                + " · " + Texts.Count("diagnostics.retryableTargets", filteredCount)
             : string.Empty;
     }
 
@@ -247,6 +307,25 @@ public partial class DiagnosticsPage
         try
         {
             RefreshSelection();
+            DiagnosticRetryTarget[] submittable = scope.Where(item =>
+                item.Check && CanSubmitFrozen(item, media: false) || item.Media && CanSubmitFrozen(item, media: true)).ToArray();
+            if (_ended) return;
+            if (submittable.Length > 0 && ConfirmBulkRetryAsync != null)
+            {
+                int threshold = BulkRetryConfirmThreshold?.Invoke() ?? Config.BulkRetryConfirmTargetsDefault;
+                MassRetryPlan plan = MassRetryPlan.ForDiagnostics(submittable, IsSessionPaused?.Invoke() == true, threshold);
+                if (plan.RequiresConfirmation)
+                {
+                    bool confirmed = await ConfirmBulkRetryAsync(plan);
+                    if (_ended) return;
+                    if (!confirmed)
+                    {
+                        ShowDiagnosticActionFeedback(generation, new(ActionContextKind.Global),
+                            Texts.T("work.massRetry.canceled"), failed: false, messageKey: "work.massRetry.canceled");
+                        return;
+                    }
+                }
+            }
             DiagnosticRetryResult result = await DiagnosticRetryScope.ExecuteAsync(scope,
                 CanSubmitFrozen, _retry, RetryMediaAsync);
             if (!_ended) ShowDiagnosticActionFeedback(generation, new(ActionContextKind.Global),

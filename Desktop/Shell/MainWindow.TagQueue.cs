@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using MeowChan.Desktop;
@@ -37,8 +38,10 @@ public partial class MainWindow
     private async Task AddGalleryEntryToTagQueueAsync(GalleryEntry entry)
     {
         if (_isClosing) return;
-        string message = await TagQueueActions.AddAsync(_session, new[] { entry });
-        if (!_isClosing) ShowNotification(Texts.T("queue.title"), message, NotificationType.Information, operation: "media.queue.add");
+        (string message, int added, bool needsAttention) = await TagQueueActions.AddGalleryAsync(_session, [entry]);
+        if (_isClosing) return;
+        NotificationType type = needsAttention ? NotificationType.Warning : added > 0 ? NotificationType.Success : NotificationType.Information;
+        ShowNotification(Texts.T("queue.title"), message, type, operation: "media.queue.add");
     }
 
     /// <summary>
@@ -46,22 +49,34 @@ public partial class MainWindow
     /// is not shown but stays in the queue. When nothing can be walked a sentence says why.
     /// </summary>
     internal Task OpenTagQueueGalleryAsync(string? groupId = null, bool ungrouped = false) =>
-        OpenTagQueueGalleryAsync(new TaggingWalkScope(groupId, ungrouped));
+        OpenTagQueueGalleryAsync(new TaggingWalkScope(groupId, ungrouped),
+            _selectedPage == WorkspacePage.Media ? CaptureMediaPageMenuGuard() : null);
 
-    private async Task OpenTagQueueGalleryAsync(TaggingWalkScope scope)
+    private Task OpenFocusTaggingWalkAsync(TaggingWalkScope scope)
     {
-        if (!CanOpenTagQueue) return;
+        if (_taggingPage is not { } page) return Task.CompletedTask;
+        int visit = _taggingPageVisit;
+        int scopeRevision = page.FocusWalkScopeRevision;
+        bool IsCurrent() => _selectedPage == WorkspacePage.Tagging && visit == _taggingPageVisit && !_isClosing && !_largeReaderOpen;
+        bool CanOpen() => IsCurrent() && scopeRevision == page.FocusWalkScopeRevision;
+        return OpenTagQueueGalleryAsync(scope, CanOpen, page.CaptureFocusWalkReturn(() => IsCurrent() && _gallery == null));
+    }
+
+    private async Task OpenTagQueueGalleryAsync(TaggingWalkScope scope, Func<bool>? isCurrent = null, Action? returnToQueue = null)
+    {
+        if (!CanOpenTagQueue || isCurrent?.Invoke() == false) return;
         _tagQueueOpening = true;
         try
         {
             TagQueueSnapshot queue;
-            try { queue = await _session.LoadTagQueueAsync(); }
+            try { queue = _session.VisibleTagQueue(await _session.LoadTagQueueAsync()); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
             {
-                if (!_isClosing) ShowNotification(Texts.T("queue.title"), TagQueueActions.DescribeFailure(error), NotificationType.Warning, operation: "media.queue.open");
+                if (!_isClosing && isCurrent?.Invoke() != false)
+                    ShowNotification(Texts.T("queue.title"), TagQueueActions.DescribeFailure(error), NotificationType.Warning, operation: "media.queue.open");
                 return;
             }
-            if (_isClosing || _gallery != null) return;
+            if (_isClosing || _gallery != null || isCurrent?.Invoke() == false) return;
             TagQueueGroup? group = scope.GroupId == null ? null : queue.Group(scope.GroupId);
             // A standalone queue action can outlive its group. A walk marked on the page must keep its captured scope.
             if (group == null && scope is { GroupId: not null, Start: null, Filter: null }) scope = scope with { GroupId = null };
@@ -71,34 +86,51 @@ public partial class MainWindow
             if (walk.Length == 0)
             {
                 bool empty = !queue.Items.Any(scope.Includes);
-                ShowNotification(Texts.T("queue.title"), Texts.T(empty ? "queue.empty" : "queue.allDone"), NotificationType.Information, operation: "media.queue.open");
+                string reason = returnToQueue != null ? "tagging.page.start.noVisibleOpen" : empty ? "queue.empty" : "queue.allDone";
+                ShowNotification(Texts.T("queue.title"), Texts.T(reason), NotificationType.Information, operation: "media.queue.open");
                 return;
             }
             MediaLibraryEntry[] indexed = walk.Select(item => item.ToLibraryEntry()).ToArray();
             IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveAsync(indexed, _session.OpenArchiveReaderAsync,
-                Storage.MediaAssetReader.OpenAsync, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog);
-            if (_isClosing || _gallery != null) return;
-            GalleryEntry? first = entries.FirstOrDefault(entry => MediaMenuIdentity.Matches(indexed[0], entry))
-                ?? entries.FirstOrDefault();
+                _session.OpenMediaManifestAsync, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog);
+            if (_isClosing || _gallery != null || isCurrent?.Invoke() == false) return;
+            GalleryEntry? first = entries.FirstOrDefault(entry => MatchesSavedTaggingEntry(indexed[0], entry));
+            if (first == null && !scope.RequireStart) first = entries.FirstOrDefault();
             if (first == null)
             {
                 ShowNotification(Texts.T("queue.title"), Texts.T("queue.unavailable"), NotificationType.Warning, operation: "media.queue.open");
                 return;
             }
-            if (groupId == null && !ungrouped) await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey);
-            else await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey, group?.Name, groupId, ungrouped);
+            if (scope.RequireStart)
+                await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey, group?.Name, groupId, ungrouped,
+                    isCurrent, returnToQueue, startAtFirstAllowed: false);
+            else
+                await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey, group?.Name, groupId, ungrouped, isCurrent, returnToQueue);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
-            if (!_isClosing) ShowNotification(Texts.T("queue.title"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "media.queue.open");
+            if (!_isClosing && isCurrent?.Invoke() != false)
+                ShowNotification(Texts.T("queue.title"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "media.queue.open");
         }
         finally { _tagQueueOpening = false; }
+    }
+
+    private static bool MatchesSavedTaggingEntry(MediaLibraryEntry saved, GalleryEntry resolved)
+    {
+        // A queued Booru original can predate its local tag slot. Its resolver verifies the catalog link and manifest asset.
+        if (saved.LocalSlot == null && saved.BooruIdentity != null && resolved.LocalTagEligible)
+            saved = saved with { LocalSlot = resolved.Asset.RequestedFileName };
+        // Older queue files also omit the attachment binding revision.
+        if (saved.AttachmentRevisionKey == null && resolved.AttachmentResolution?.Binding is { } binding)
+            saved = saved with { AttachmentRevisionKey = binding.Reference.RevisionKey };
+        return MediaMenuIdentity.Matches(saved, resolved);
     }
 
     // ---- the tagging mode (PT3) --------------------------------------------------------------------------------------
 
     // The walk of the open gallery, or null when the gallery shows anything else.
     private TaggingWalk? _galleryTagging;
+    private Action? _galleryFocusWalkReturn;
     // G1: the walk of a gallery the person switched to View: kept (with its undo steps) so Tag continues it on the same list.
     private TaggingWalk? _galleryTaggingParked;
     // The list the walk was started over; Tag resumes only while the gallery still shows exactly this list.
@@ -110,23 +142,51 @@ public partial class MainWindow
     internal TaggingWalk? GalleryTagging => _galleryTagging;
 
     /// <summary>
-    /// Opens the gallery in the tagging mode over <paramref name="entries"/>, the resolved media of the queue entries <paramref name="walk"/>
+    /// Opens the gallery in the tagging mode over <paramref name="resolved"/>, the resolved media of the queue entries <paramref name="walk"/>
     /// in the same order (the menu's walk-through, and the smoke over its own fixture). The walk pairs every shown medium with its queue
     /// entry; the open ones the resolver could not find stay open in the queue and are counted in the first status line.
     /// </summary>
-    internal async Task OpenTaggingWalkAsync(TagQueueSnapshot queue, IReadOnlyList<TagQueueItem> walk, IReadOnlyList<GalleryEntry> entries,
-        GalleryEntryKey start, string? groupName = null, string? groupId = null, bool ungrouped = false)
+    internal async Task OpenTaggingWalkAsync(TagQueueSnapshot queue, IReadOnlyList<TagQueueItem> walk, IReadOnlyList<GalleryEntry> resolved,
+        GalleryEntryKey start, string? groupName = null, string? groupId = null, bool ungrouped = false,
+        Func<bool>? isCurrent = null, Action? returnToQueue = null, bool startAtFirstAllowed = true)
     {
+        IReadOnlyList<GalleryEntry>? entries = await OpenMediaGalleryAsync(resolved, start,
+            stillRequested: () => !_isClosing && _gallery == null && isCurrent?.Invoke() != false, startAtFirstAllowed: startAtFirstAllowed);
+        if (entries == null) return;
         (IReadOnlyList<TaggingWalkItem> items, int unavailable) = TaggingWalk.Pair(walk, entries);
         // TG1 source seam: new HostTaggingQueueWriter(_session), TaggingSettings.UndoDepth(_config))
         TaggingWalk tagging = new(items, unavailable, queue, new HostTaggingQueueWriter(_session), TaggingSettings.UndoDepth(_config), groupId, ungrouped, groupName);
         SetGalleryWalkStamp(queue, groupId);
-        await OpenMediaGalleryAsync(entries, start, stillRequested: () => !_isClosing && _gallery == null);
-        StartGalleryTagging(tagging, entries);
+        _galleryFocusWalkReturn = returnToQueue;
+        // Opening the queue shows Tags while keeping the gallery's shortcut focus.
+        StartGalleryTagging(tagging, entries, focusTagField: false);
+        if (returnToQueue != null && _galleryTagging == tagging && _taggingPage is { } page && _gallery is { } viewer)
+            SuspendTaggingPageInput(page, viewer);
+    }
+
+    private void SuspendTaggingPageInput(TaggingPage page, GalleryViewer viewer)
+    {
+        // The covered page stays in the visual tree. Keep it out of focus traversal until the gallery is hidden.
+        ContentControl host = GalleryHost;
+        bool wasEnabled = page.IsEnabled;
+        host.PropertyChanged += OnHostChanged;
+        Apply();
+
+        void Apply() => page.SetCurrentValue(IsEnabledProperty, wasEnabled && (!ReferenceEquals(host.Content, viewer) || !host.IsVisible));
+
+        void OnHostChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (!ReferenceEquals(host.Content, viewer))
+            {
+                host.PropertyChanged -= OnHostChanged;
+                Apply();
+            }
+            else if (e.Property == IsVisibleProperty) Apply();
+        }
     }
 
     // Starts the mode on the gallery that now shows exactly the walk's list; otherwise (closed meanwhile, another list) the walk ends unused.
-    private void StartGalleryTagging(TaggingWalk walk, IReadOnlyList<GalleryEntry> entries)
+    private void StartGalleryTagging(TaggingWalk walk, IReadOnlyList<GalleryEntry> entries, bool focusTagField = true)
     {
         if (_isClosing || _gallery == null || _galleryEntries.Count != entries.Count
             || !_galleryEntries.Select(entry => entry.EntryKey).SequenceEqual(entries.Select(entry => entry.EntryKey)))
@@ -138,8 +198,9 @@ public partial class MainWindow
         _galleryTagging = walk;
         _galleryTaggingList = entries;
         _gallery.SetTaggingAvailable(true); // the switch's Tag half can come back to this walk after View
-        _gallery.StartTaggingMode(walk, _galleryTagPanelOwner ??= new GalleryTagPanelOwner(this));
+        _gallery.StartTaggingMode(walk, _galleryTagPanelOwner ??= new GalleryTagPanelOwner(this), _galleryFocusWalkReturn != null, focusTagField);
         UpdateGalleryPosition();
+        if (!focusTagField && !_gallery.IsKeyboardFocusWithin) _gallery.FocusGallerySurface();
     }
 
     /// <summary>
@@ -157,7 +218,6 @@ public partial class MainWindow
             PersistTaggingResume(walk);
             _galleryTagging = null;
             _gallery.EndTaggingMode();
-            _gallery.CloseTagPanel(); // View: the panel goes with the mode, as in a gallery without a walk
             _galleryTaggingParked = walk;
             UpdateGalleryPosition();
             return;
@@ -221,7 +281,7 @@ public partial class MainWindow
         _galleryWalkGroupId = null;
     }
 
-    internal QuickTagStamp ActiveGalleryStamp => _galleryWalkStamp ?? QuickTagStampSet;
+    internal QuickTagStamp ActiveGalleryStamp => _galleryTagging != null && _galleryWalkStamp is { } stamp ? stamp : QuickTagStampSet;
 
     // The queue entry of the medium shown now, or null when it is not part of the walk.
     private TagQueueKey? ShownTaggingKey(TaggingWalk walk)
@@ -239,25 +299,25 @@ public partial class MainWindow
         if (_isClosing || index < 0 || walk.StateOf(index) != TagQueueState.Open) return;
         int position = walk.Snapshot.IndexOf(walk.Items[index].Key);
         if (position < 0 || position == walk.Snapshot.Cursor) return;
-        _ = PersistTagQueueCursorAsync(position);
+        _ = PersistTagQueueCursorAsync(walk.Items[index].Key);
     }
 
     /// <summary>
-    /// QW6: the way back of a gallery that was opened over the Tagging page ("Back to Tagging page", Esc): the page is the shown one
-    /// again (it still is unless the person navigated away meanwhile) with the row of the medium shown last selected and in view.
+    /// Returns to the queue. A reader visit restores the saved selection and focus. A gallery return selects the medium shown last.
     /// </summary>
-    private void ReturnToTaggingPage(TagQueueKey? lastShown)
+    private void ReturnToTaggingPage(TagQueueKey? lastShown, Action? restorePlace = null)
     {
         if (_isClosing || _gallery != null) return;
         if (_selectedPage != WorkspacePage.Tagging && !ShowTaggingPage()) return;
         if (_taggingPage == null) return;
-        if (lastShown is { } key) _taggingPage.SelectKey(key);
+        if (restorePlace != null) restorePlace();
+        else if (lastShown is { } key) _taggingPage.SelectKey(key);
         else _taggingPage.FocusContent();
     }
 
-    private async Task PersistTagQueueCursorAsync(int position)
+    private async Task PersistTagQueueCursorAsync(TagQueueKey key)
     {
-        try { await _session.SetTagQueueCursorAsync(position); }
+        try { await _session.SetTagQueueOpenCursorAsync(key, item => _session.AllowsLocalMediaThread(item.Thread)); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
         {
             // The resume point is a convenience: the next walk then starts at the first open entry after the old one.

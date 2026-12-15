@@ -73,6 +73,24 @@ public sealed class CredentialCanaryRedactionReviewTests : IDisposable
     }
 
     [Fact]
+    public void GelbooruDapiAddressIsRedactedInLogsAndDiagnostics()
+    {
+        Canaries canaries = new();
+        const string userId = "987654321012";
+        const string foreign = "https://foreign.invalid/notes/gelbooru.com";
+        string url = $"https://GELBOORU.COM/index.php?page=dapi&s=post&q=index&tags=cat dog&api_key={canaries.Secret}&user_id={userId}";
+        string input = $"earlier {foreign} failure {url}\nnext line";
+
+        Assert.Equal($"earlier {foreign} failure [Gelbooru address]\nnext line", DesktopLog.RedactText(input));
+        Assert.EndsWith("[Gelbooru address]", DiagnosticFailurePresentation.WatchUrl(url));
+        FailureInfo failure = new(FailureKind.Http, url, HttpStatusCode.Unauthorized);
+        string detail = DiagnosticFailurePresentation.Line(failure, DiagnosticOperation.Thread);
+        Assert.Contains("[Gelbooru address]", detail);
+        Assert.DoesNotContain(canaries.Secret, detail);
+        Assert.DoesNotContain(userId, detail);
+    }
+
+    [Fact]
     public void SharedDiagnosticPresentationRedactsMessagesAndCodesWithoutMutatingFailureFacts()
     {
         Canaries canaries = new();

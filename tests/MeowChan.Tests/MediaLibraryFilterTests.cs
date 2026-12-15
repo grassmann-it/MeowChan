@@ -1,6 +1,7 @@
 using MeowChan.Archive;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
+using MeowChan.Lifecycle;
 using MeowChan.Ratings;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -44,6 +45,89 @@ public sealed class MediaLibraryFilterTests
 
     private static string[] Posts(IEnumerable<MediaLibraryEntry> entries) =>
         entries.Select(entry => entry.Thread.Thread + ":" + (entry.PostId ?? "-")).ToArray();
+
+    [Fact]
+    public void MediaSourceKindUsesTheProjectionEvenWhenSourceIdsOverlap()
+    {
+        MediaLibraryEntry archived = Entry("thread", "1", 'a', source: "provider", unassigned: true);
+        MediaLibraryEntry booru = Entry("post", "2", 'b', source: "provider") with { BooruPostId = "post" };
+        MediaLibraryEntry secondBooru = Entry("second", "3", 'c', source: "another") with { BooruPostId = "second" };
+        MediaLibraryEntry import = Entry("batch", "4", 'd', source: "import") with { ImportItemId = "item" };
+        MediaLibraryEntry folder = Entry("root", "5", 'e', source: "folder") with { FolderItemId = "file" };
+        MediaLibraryEntry managed = ManagedImageProjection.Of(new(Guid.NewGuid(), "managed.png", "image/png", 1, 1, Hash('f'),
+            1, false, false, Day, SourceReference: null));
+        MediaLibraryEntry[] entries = [archived, booru, secondBooru, import, folder, managed];
+
+        Assert.Equal(MediaSourceKind.Imageboard, archived.SourceKind);
+        Assert.Equal(MediaSourceKind.Booru, booru.SourceKind);
+        Assert.Equal(MediaSourceKind.Local, import.SourceKind);
+        Assert.Equal(MediaSourceKind.Local, folder.SourceKind);
+        Assert.Equal(MediaSourceKind.Local, managed.SourceKind);
+        Assert.Equal([import, folder, managed], Apply(new(sourceKind: MediaSourceKind.Local)));
+        Assert.Equal([managed], Apply(new(source: ManagedImageProjection.Source, sourceKind: MediaSourceKind.Local)));
+        Assert.Equal([booru], Apply(new(source: "provider", sourceKind: MediaSourceKind.Booru)));
+        Assert.Equal([secondBooru], Apply(new(excludeSources: ["provider"], sourceKind: MediaSourceKind.Booru)));
+        Assert.Equal([archived], Apply(new(source: "provider", excludeSourceKinds: [MediaSourceKind.Booru])));
+        Assert.Equal([archived], Apply(new(excludeSourceKinds: [MediaSourceKind.Booru, MediaSourceKind.Local])));
+
+        IReadOnlyList<MediaLibraryEntry> Apply(MediaLibraryFilter filter) =>
+            MediaLibraryFilterEngine.Apply(entries, filter, MediaLibraryUserData.Unavailable);
+    }
+
+    [Fact]
+    public void PerformerFilterCombinesKindAndFreeTagsBeforeGroupingExactOccurrences()
+    {
+        Guid alex = Guid.NewGuid(), otherAlex = Guid.NewGuid();
+        MediaLibraryEntry tagged = Entry("a", "1", 'a');
+        MediaLibraryEntry twin = Entry("b", "1", 'a');
+        MediaLibraryEntry withoutFreeTag = Entry("a", "2", 'b');
+        MediaLibraryEntry video = Entry("a", "3", 'c', "clip.webm", SavedMediaKind.Video);
+        MediaLibraryEntry loose = Entry("c", "4", 'd', unassigned: true) with { AssetId = Hash('e'), LocalSlot = "f.png" };
+        MediaLibraryEntry replacedLoose = loose with { AssetId = Hash('f'), Sha256 = Hash('a') };
+        MediaTagSubject.Local local = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(loose));
+        LocalMediaTagTarget localTarget = new(new(Guid.NewGuid()), new(Guid.NewGuid()));
+        LocalMediaRegistry registry = new([new(localTarget.Occurrence, local.Observation.Locator,
+            [new(localTarget.Revision, local.Observation.AssetId, local.Observation.Length, local.Observation.Sha256)])]);
+        MediaPersonSnapshot people = new(1, [new(alex, "Alex", "A", ["Shared"]), new(otherAlex, "Alex", "B", ["Shared"])],
+            [new(alex, MediaLibraryFilterEngine.TagTarget(tagged)!, null), new(otherAlex, MediaLibraryFilterEngine.TagTarget(twin)!, null),
+            new(alex, MediaLibraryFilterEngine.TagTarget(withoutFreeTag)!, null), new(alex, MediaLibraryFilterEngine.TagTarget(video)!, null),
+            new(alex, null, localTarget)], registry);
+        MediaLibraryUserData data = new(Data(media: [MediaTag(Cute, tagged), MediaTag(Cute, twin), MediaTag(Cute, video)]).TagSnapshot,
+            [], [], people: people);
+        MediaLibraryEntry[] entries = [twin, tagged, withoutFreeTag, video, loose, replacedLoose];
+
+        IReadOnlyList<MediaLibraryEntry> matching = MediaLibraryFilterEngine.Apply(entries,
+            new(personIds: [alex], kind: MediaLibraryKindFilter.Image, tags: new ArchiveTagFilter([Cute], null)), data);
+        Assert.Same(tagged, Assert.Single(matching));
+        Assert.Same(tagged, Assert.Single(MediaLibraryGrouping.Build(entries, matching, MediaLibrarySort.ByThread, includeMissing: false)).Entry);
+        Assert.Equal([tagged, withoutFreeTag, video, loose],
+            MediaLibraryFilterEngine.Apply(entries, new(personIds: [alex]), data));
+        Assert.Empty(MediaLibraryFilterEngine.Apply(entries, new(personIds: [alex, otherAlex]), data));
+    }
+
+    [Fact]
+    public void PerformerFilterFailsClosedAndFollowsTheSameIdAcrossPublishedSnapshots()
+    {
+        Guid id = Guid.NewGuid();
+        MediaLibraryEntry entry = Entry("a", "1", 'a');
+        MediaPerson person = new(id, "Alex", null, []);
+        MediaPersonAssignment assignment = new(id, MediaLibraryFilterEngine.TagTarget(entry)!, null);
+        MediaLibraryFilter filter = new(personIds: [id]);
+        MediaLibraryUserData before = new(null, null, null, people: new(1, [person], [assignment], LocalMediaRegistry.Empty));
+        MediaLibraryUserData renamed = new(null, null, null,
+            people: new(2, [person with { DisplayName = "Jess" }], [assignment], LocalMediaRegistry.Empty));
+        MediaLibraryUserData removed = new(null, null, null, people: new(3, [person], [], LocalMediaRegistry.Empty));
+
+        Assert.False(filter.IsEmpty);
+        Assert.Same(entry, Assert.Single(MediaLibraryFilterEngine.Apply([entry], filter, before)));
+        Assert.False(renamed.SameSourcesAs(before));
+        Assert.Same(entry, Assert.Single(MediaLibraryFilterEngine.Apply([entry], filter, renamed)));
+        Assert.Empty(MediaLibraryFilterEngine.Apply([entry], filter, removed));
+        Assert.Equal(MediaLibraryFilterError.PeopleUnavailable, Assert.Throws<MediaLibraryFilterException>(() =>
+            MediaLibraryFilterEngine.Apply([entry], filter, MediaLibraryUserData.Unavailable)).Error);
+        Assert.Equal(MediaLibraryFilterError.UnknownPerson, Assert.Throws<MediaLibraryFilterException>(() =>
+            MediaLibraryFilterEngine.Apply([entry], new(personIds: [Guid.NewGuid()]), before)).Error);
+    }
 
     [Fact]
     public void ThreadTagsReachEveryFileOfTheThreadAndMediaTagsOnlyTheirFile()
@@ -102,6 +186,78 @@ public sealed class MediaLibraryFilterTests
         Assert.Equal(new[] { "a:1" }, Posts(MediaLibraryFilterEngine.Apply(all, new(favoritesOnly: true), data)));
         Assert.Equal(new[] { "a:1", "a:2" }, Posts(MediaLibraryFilterEngine.Apply(all, new(minimumRating: 4), data)));
         Assert.Equal(new[] { "a:1" }, Posts(MediaLibraryFilterEngine.Apply(all, new(favoritesOnly: true, minimumRating: 5), data)));
+    }
+
+    [Fact]
+    public void ExactAndUnratedFiltersCombineWithColourAndUseTheSavedOccurrence()
+    {
+        MediaLibraryEntry three = Entry("a", "1", 'a'), four = Entry("b", "1", 'a'), unrated = Entry("c", "1", 'a'),
+            red = Entry("d", "1", 'a'), missing = Entry("e", "1", 'e', missing: true);
+        MediaLibraryEntry unkeyed = Entry("f", "1", 'f') with { Sha256 = null };
+        MediaLibraryEntry[] all = [three, four, unrated, red, missing, unkeyed];
+        MediaLibraryUserData data = new(null, null,
+            [new(MediaLibraryFilterEngine.AssetKey(three)!, 3), new(MediaLibraryFilterEngine.AssetKey(four)!, 4)],
+            [new(MediaLibraryFilterEngine.AssetKey(three)!, MediaLabelColors.Blue),
+             new(MediaLibraryFilterEngine.AssetKey(four)!, MediaLabelColors.Blue),
+             new(MediaLibraryFilterEngine.AssetKey(unrated)!, MediaLabelColors.Blue),
+             new(MediaLibraryFilterEngine.AssetKey(red)!, MediaLabelColors.Red)]);
+
+        MediaLibraryFilter exact = new(exactRating: 3, label: MediaLabelColors.Blue);
+        MediaLibraryFilter noStars = new(unratedOnly: true, label: MediaLabelColors.Blue);
+        Assert.NotEqual(new MediaLibraryFilter(minimumRating: 3, label: MediaLabelColors.Blue), exact);
+        Assert.NotEqual(MediaLibraryFilter.None, new MediaLibraryFilter(unratedOnly: true));
+        Assert.Equal(three, Assert.Single(MediaLibraryFilterEngine.Apply(all, exact, data)));
+        Assert.Equal(unrated, Assert.Single(MediaLibraryFilterEngine.Apply(all, noStars, data)));
+        Assert.Equal([unrated, red], MediaLibraryFilterEngine.Apply(all, new(unratedOnly: true), data));
+    }
+
+    [Fact]
+    public void ExactAndUnratedRequireTheRatingStoreEvenWithoutCandidates()
+    {
+        foreach (MediaLibraryFilter filter in new MediaLibraryFilter[] { new(exactRating: 3), new(unratedOnly: true) })
+            Assert.Equal(MediaLibraryFilterError.RatingsUnavailable, Assert.Throws<MediaLibraryFilterException>(() =>
+                MediaLibraryFilterEngine.Apply([], filter, MediaLibraryUserData.Unavailable)).Error);
+    }
+
+    [Fact]
+    public void ColourLabelMatchesTheSavedOccurrenceBeforeGroupingAndCombinesWithStars()
+    {
+        MediaLibraryEntry blue = Entry("a", "1", 'a'), red = Entry("b", "1", 'a'),
+            unlabeled = Entry("c", "1", 'c'), missing = Entry("d", "1", 'd', missing: true);
+        MediaLibraryEntry changed = red with { Sha256 = Hash('e'), AssetId = "asset-new" };
+        MediaLibraryEntry[] all = [blue, red, unlabeled, missing, changed];
+        MediaLibraryUserData data = new(null, null,
+            [new(MediaLibraryFilterEngine.AssetKey(blue)!, 5), new(MediaLibraryFilterEngine.AssetKey(red)!, 2)],
+            [new(MediaLibraryFilterEngine.AssetKey(blue)!, MediaLabelColors.Blue), new(MediaLibraryFilterEngine.AssetKey(red)!, MediaLabelColors.Red)]);
+
+        MediaLibraryFilter filter = new(label: MediaLabelColors.Red, nameContains: "f.");
+        MediaLibraryFilterResult result = MediaLibraryFilterEngine.Evaluate(all, filter, data);
+        Assert.Equal(red, Assert.Single(result.Passing));
+        Assert.Equal(red, Assert.Single(result.TextTally!).Entry);
+        MediaLibraryTile tile = Assert.Single(MediaLibraryGrouping.Build(all, result.Passing, MediaLibrarySort.ByThread, includeMissing: true));
+        Assert.Equal(red, tile.Entry);
+        Assert.Equal(2, tile.Occurrences.Count);
+        Assert.Contains(blue, tile.Occurrences);
+        Assert.Empty(MediaLibraryFilterEngine.Apply(all, new(label: MediaLabelColors.Red, minimumRating: 3), data));
+        Assert.Equal(blue, Assert.Single(MediaLibraryFilterEngine.Apply(all, new(label: MediaLabelColors.Blue, minimumRating: 3), data)));
+        Assert.Same(all, MediaLibraryFilterEngine.Apply(all, MediaLibraryFilter.None, data));
+    }
+
+    [Fact]
+    public void ExactColourRequiresAnAvailableLabelStoreAndIsPartOfFilterIdentity()
+    {
+        MediaLibraryEntry entry = Entry("a", "1", 'a');
+        MediaLibraryFilter filter = new(label: MediaLabelColors.Green);
+        Assert.False(filter.IsEmpty);
+        Assert.NotEqual(new MediaLibraryFilter(label: MediaLabelColors.Blue), filter);
+        Assert.Equal(new MediaLibraryFilter(label: MediaLabelColors.Green).GetHashCode(), filter.GetHashCode());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new MediaLibraryFilter(label: "orange"));
+        Assert.Equal(MediaLibraryFilterError.LabelsUnavailable, Assert.Throws<MediaLibraryFilterException>(() =>
+            MediaLibraryFilterEngine.Apply([entry], filter, MediaLibraryUserData.Unavailable)).Error);
+        Assert.Empty(MediaLibraryFilterEngine.Apply([entry], filter, new(null, null, null, [])));
+        MediaLibraryUserData labelsOnly = new(null, null, null, [new(MediaLibraryFilterEngine.AssetKey(entry)!, MediaLabelColors.Green)]);
+        Assert.Equal(entry, Assert.Single(MediaLibraryFilterEngine.Apply([entry], filter, labelsOnly)));
+        Assert.Equal(entry, Assert.Single(MediaLibraryFilterEngine.Apply([entry], MediaLibraryFilter.None, MediaLibraryUserData.Unavailable)));
     }
 
     [Fact]

@@ -69,6 +69,34 @@ public sealed class ReaderMediaSidebarImageLoadTests
     });
 
     [Fact]
+    public void RevokingPictureAuthorizationDuringDecodeClearsTheOldPictureAndReturnsBothLeases() => OnDispatcher(() =>
+    {
+        ReaderMediaSidebar view = new();
+        List<Bitmap> released = [];
+        using WriteableBitmap shown = Bitmap(), replacement = Bitmap();
+        ReaderMediaSidebarImageLoad first = Begin(view, "post-a");
+        Settled(first.RunAsync(_ => Task.FromResult<ReaderMediaSidebarContent>(Content(shown, released))));
+        Assert.Same(shown, view.Picture.Source);
+
+        TaskCompletionSource<ReaderMediaSidebarContent> decode = Pending();
+        TaskCompletionSource<bool> authorization = new();
+        ReaderMediaSidebarImageLoad upgrade = Begin(view, "post-a", width: 120, height: 192);
+        Task task = upgrade.RunAsync(_ => decode.Task, authorizePicture: _ => authorization.Task);
+        decode.SetResult(Content(replacement, released));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(task.IsCompleted);
+        Assert.Same(shown, view.Picture.Source);
+        Assert.Empty(released);
+
+        authorization.SetResult(false);
+        Settled(task);
+        Assert.Null(view.Picture.Source);
+        Assert.False(view.Load.Awaiting);
+        Assert.Equal(Texts.T("reader.sidebar.unavailable"), view.StatusText);
+        Assert.Equal(new[] { (Bitmap)shown, replacement }, released);
+    });
+
+    [Fact]
     public void OlderCompletionAfterNewerImageReturnsItsLeaseWithoutChangingThePictureOrLoader() => OnDispatcher(() =>
     {
         ReaderMediaSidebar view = new();

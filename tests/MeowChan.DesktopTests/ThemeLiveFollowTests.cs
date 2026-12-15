@@ -1,6 +1,6 @@
 namespace MeowChan.DesktopTests;
 
-// TH2: colours that code resolves once follow a live palette apply, and the window applies Config.ThemeOverrides.
+// Colours that code resolves once follow a live palette apply, including changes to the selected user theme.
 public sealed class ThemeLiveFollowTests
 {
     [Fact]
@@ -16,7 +16,11 @@ public sealed class ThemeLiveFollowTests
         Assert.Contains("ThemeRuntime.FollowApplied(this, ApplyOverlayBackgrounds);", overlay, StringComparison.Ordinal);
         Assert.DoesNotContain("TryFindResource(\"Workspace.Accent\"", search, StringComparison.Ordinal);
         Assert.Contains("run[!TextElement.ForegroundProperty] = new DynamicResourceExtension(\"Workspace.Accent\");", search, StringComparison.Ordinal);
-        Assert.Equal(2, window.Split("ThemeRuntime.ApplyOverrides(_config.ThemeOverrides)").Length - 1);
-        Assert.Contains("ThemeRuntime.NeedsApply(_config.ThemeOverrides)", window, StringComparison.Ordinal);
+        Assert.Contains("ThemeRuntime.TryApplyConfiguration(_config, out _startupThemeColors)", window, StringComparison.Ordinal);
+        Assert.Contains("ThemeRuntime.NeedsApply(_config)", window, StringComparison.Ordinal);
+        Assert.Contains("if (recolor && !ThemeRuntime.TryApplyConfiguration(_config, out applied)) return;", window, StringComparison.Ordinal);
+        Assert.Contains("NotifyThemeContrastFallback(_startupThemeColors)", window, StringComparison.Ordinal);
+        Assert.Contains("NotifyThemeContrastFallback(applied)", window, StringComparison.Ordinal);
+        Assert.Contains("Texts.T(\"settings.themeColors.savedContrastFallback\", theme)", window, StringComparison.Ordinal);
     }
 }

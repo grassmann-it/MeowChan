@@ -84,6 +84,8 @@ public sealed class BooruWatcherSchedulerHostTests
 
         DanbooruWatcherCheckSummary cancelled = (await harness.RunNextAsync(cancel.Token))!;
         Assert.Equal(DanbooruWatcherCheckKind.Cancelled, cancelled.Kind);
+        // This legacy port commits before BeforeReturn cancels. Its idempotent admission is counted,
+        // but the watcher cursor stays at the baseline so the check can replay.
         Assert.Equal(1, cancelled.Queued);
         BooruWatcherRecord stored = Assert.Single(harness.Catalog.Read().Watchers);
         Assert.Equal("Active", stored.State);
@@ -170,6 +172,69 @@ public sealed class BooruWatcherSchedulerHostTests
         Assert.All(harness.Scheduler.GetSnapshot().Watchers, w => Assert.Equal(DanbooruWatcherState.Active, w.State));
     }
 
+    [Theory]
+    [InlineData("e621", "e926", true)]
+    [InlineData("e926", "e621", true)]
+    [InlineData("e621", "e926", false)]
+    public async Task AFamilyWatcherRestartHonorsOnlyItsSiblingsActiveProviderThrottle(
+        string sourceId, string siblingId, bool providerThrottle)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("meowchan-watcher-family-restart-");
+        try
+        {
+            PumpClock clock = new(new DateTimeOffset(2026, 11, 12, 12, 0, 0, TimeSpan.Zero));
+            const string siblingWatcherId = "watcher-sibling";
+            DateTimeOffset until;
+            await using (Harness first = new(profileDirectory: directory.FullName, clock: clock,
+                source: BooruFamilyBudgetTests.Source(sourceId, sourceId + ".net")))
+            {
+                string watcherId = first.Scheduler.AddWatcher("cat").Watcher!.WatcherId;
+                first.Catalog.UpsertWatcher(new(siblingWatcherId, siblingId, "dog", "Active", clock.GetUtcNow()));
+                first.Catalog.UpsertWatcher(new(siblingWatcherId + "-second", siblingId, "fox", "Active", clock.GetUtcNow()));
+                first.Provider.Respond = (_, _) => providerThrottle
+                    ? Status(HttpStatusCode.TooManyRequests, retryAfterSeconds: 120)
+                    : throw new HttpRequestException("synthetic local network failure");
+                DanbooruWatcherCheckSummary deferred = (await first.RunNextAsync())!;
+                Assert.Equal(DanbooruWatcherCheckKind.Deferred, deferred.Kind);
+                Assert.Equal(providerThrottle ? "booru-cooldown" : "http-network", deferred.Code);
+                until = deferred.RetryAtUtc!.Value;
+                BooruWatcherRecord stored = Assert.Single(first.Catalog.Read().Watchers, item => item.WatcherId == watcherId);
+                Assert.Equal(until, stored.CooldownUntilUtc);
+                Assert.True(first.Provider.RequestCount > 0);
+            }
+
+            // A new RequestPolicyState is created and only the sibling source is activated.
+            await using Harness restarted = new(profileDirectory: directory.FullName, clock: clock,
+                source: BooruFamilyBudgetTests.Source(siblingId, siblingId + ".net"));
+            Assert.False(restarted.Services.TryGetCooldown(siblingId, out _));
+            BooruCatalogStoreCounters before = restarted.Catalog.Counters;
+            DanbooruWatcherSchedulerSnapshot snapshot = restarted.Scheduler.GetSnapshot();
+            BooruCatalogStoreCounters after = restarted.Catalog.Counters;
+            Assert.Equal(2, snapshot.Watchers.Count);
+            Assert.Equal(1L, after.FullReads + after.CachedReads - before.FullReads - before.CachedReads);
+            if (providerThrottle)
+            {
+                Assert.Equal(until, snapshot.ProviderCooldownUntilUtc);
+                Assert.All(snapshot.Watchers, watcher => Assert.Equal(DanbooruWatcherActivity.Cooldown, watcher.Activity));
+                Assert.Null(await restarted.RunNextAsync());
+                Assert.Equal("provider_cooldown", (await restarted.Scheduler.CheckNowAsync(siblingWatcherId)).Code);
+                using (BooruHostHttp.CooldownReset reset = Assert.IsType<BooruHostHttp.CooldownReset>(
+                    restarted.Services.BeginCooldownReset(siblingId)))
+                {
+                    Assert.True(restarted.Scheduler.ResetProviderCooldown().Accepted);
+                    Assert.True(reset.Commit());
+                }
+                Assert.Null(await restarted.RunNextAsync());
+                Assert.Equal(0, restarted.Provider.RequestCount);
+                clock.Advance(until - clock.GetUtcNow());
+            }
+            Assert.Null(restarted.Scheduler.GetSnapshot().ProviderCooldownUntilUtc);
+            Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await restarted.RunNextAsync())!.Kind);
+            Assert.Equal(1, restarted.Provider.RequestCount);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     [Fact]
     public async Task Repeated503IsRetriedOnceByTheHostThenDefersTheWatcherWithTheFloor()
     {
@@ -207,6 +272,87 @@ public sealed class BooruWatcherSchedulerHostTests
         harness.Clock.Advance(TimeSpan.FromDays(1));
         Assert.Null(await harness.RunNextAsync());
         Assert.Equal(1, harness.Provider.RequestCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TimedPauseExpiresWithoutClearingAForbiddenOneTimeCheck(bool restartBeforeDeadline)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("meowchan-watcher-403-");
+        try
+        {
+            PumpClock clock = new(new DateTimeOffset(2026, 11, 12, 12, 0, 0, TimeSpan.Zero));
+            string id;
+            await using (Harness harness = new(profileDirectory: directory.FullName, clock: clock))
+            {
+                harness.Provider.Respond = (_, _) => Status(HttpStatusCode.Forbidden);
+                id = harness.Scheduler.AddWatcher("cat").Watcher!.WatcherId;
+                Assert.True(harness.Scheduler.PauseForOneHour(id).Accepted);
+                Assert.Null(await harness.RunNextAsync());
+
+                Task<DanbooruWatcherCheckSummary> requested = harness.Scheduler.CheckNowAsync(id);
+                Assert.Equal(DanbooruWatcherCheckKind.Failed, (await harness.RunNextAsync())!.Kind);
+                Assert.Equal("access-denied", (await requested).Code);
+                Assert.Equal(1, harness.Provider.RequestCount);
+                Assert.Equal(DanbooruWatcherActivity.Error, harness.Scheduler.GetStatus(id)!.Activity);
+                if (!restartBeforeDeadline)
+                {
+                    await AdvanceAndVerifyAsync(harness, expectedRequests: 1);
+                    return;
+                }
+            }
+
+            await using Harness restarted = new(profileDirectory: directory.FullName, clock: clock);
+            await AdvanceAndVerifyAsync(restarted, expectedRequests: 0);
+
+            async Task AdvanceAndVerifyAsync(Harness harness, int expectedRequests)
+            {
+                Assert.Equal(DanbooruWatcherActivity.Error, harness.Scheduler.GetStatus(id)!.Activity);
+                Assert.NotNull(harness.Scheduler.GetStatus(id)!.PauseUntilUtc);
+                clock.Advance(TimeSpan.FromHours(1));
+                Assert.Null(await harness.RunNextAsync());
+                BooruWatcherRecord saved = Assert.Single(harness.Catalog.Read().Watchers);
+                Assert.Equal("Error", saved.State);
+                Assert.Equal("access-denied", saved.ErrorCode);
+                Assert.Null(saved.PauseUntilUtc);
+                Assert.Equal(expectedRequests, harness.Provider.RequestCount);
+
+                Assert.True(harness.Scheduler.PauseForOneHour(id).Accepted);
+                clock.Advance(TimeSpan.FromHours(1));
+                Assert.Null(await harness.RunNextAsync());
+                Assert.Equal("access-denied", harness.Scheduler.GetStatus(id)!.ErrorCode);
+                Assert.Equal(expectedRequests, harness.Provider.RequestCount);
+
+                harness.Provider.Respond = null;
+                Assert.True(harness.Scheduler.Resume(id).Accepted);
+                Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await harness.RunNextAsync())!.Kind);
+                Assert.Equal(expectedRequests + 1, harness.Provider.RequestCount);
+            }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task LocalNetworkFailureDuringATimedPauseStillAllowsScheduledRecovery()
+    {
+        await using Harness harness = new();
+        string id = harness.Scheduler.AddWatcher("cat").Watcher!.WatcherId;
+        DateTimeOffset due = harness.Clock.GetUtcNow().AddHours(1);
+        Assert.True(harness.Scheduler.PauseForOneHour(id).Accepted);
+        harness.Provider.Respond = (_, _) => throw new HttpRequestException("synthetic local network failure");
+
+        Task<DanbooruWatcherCheckSummary> requested = harness.Scheduler.CheckNowAsync(id);
+        Assert.Equal(DanbooruWatcherCheckKind.Deferred, (await harness.RunNextAsync())!.Kind);
+        Assert.Equal("http-network", (await requested).Code);
+        Assert.Equal(DanbooruWatcherActivity.Paused, harness.Scheduler.GetStatus(id)!.Activity);
+        Assert.Equal(due, harness.Scheduler.GetStatus(id)!.PauseUntilUtc);
+
+        harness.Provider.Respond = null;
+        harness.Clock.Advance(due - harness.Clock.GetUtcNow());
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await harness.RunNextAsync())!.Kind);
+        Assert.Null(harness.Scheduler.GetStatus(id)!.PauseUntilUtc);
+        Assert.Equal(DanbooruWatcherActivity.Scheduled, harness.Scheduler.GetStatus(id)!.Activity);
     }
 
     [Fact]
@@ -305,13 +451,18 @@ public sealed class BooruWatcherSchedulerHostTests
     /// <summary>Everything one test needs, on a private profile directory.</summary>
     private sealed class Harness : IAsyncDisposable
     {
-        private readonly string _root = Path.Combine(Path.GetTempPath(), "meowchan-b5-host-" + Guid.NewGuid().ToString("N"));
+        private readonly string _root;
+        private readonly bool _ownsRoot;
         private readonly ProfileLease _lease;
         private readonly HttpClient _transport;
         private readonly BooruHostHttp _http;
 
-        internal Harness(bool workerAvailable = true)
+        internal Harness(bool workerAvailable = true, string? profileDirectory = null, PumpClock? clock = null,
+            SourceDescription? source = null)
         {
+            _ownsRoot = profileDirectory is null;
+            _root = profileDirectory ?? Path.Combine(Path.GetTempPath(), "meowchan-b5-host-" + Guid.NewGuid().ToString("N"));
+            Clock = clock ?? new(new DateTimeOffset(2026, 11, 12, 12, 0, 0, TimeSpan.Zero));
             Directory.CreateDirectory(_root);
             _lease = ProfileLease.Acquire(_root);
             Catalog = new BooruCatalogStore(_lease.ProfileDirectory, _lease);
@@ -319,19 +470,21 @@ public sealed class BooruWatcherSchedulerHostTests
             _lease.Admission.CompleteStartup();
             Provider = new StubProvider(Clock);
             _transport = new HttpClient(Provider, disposeHandler: false);
-            _http = new BooruHostHttp(_transport, new RequestPolicyState(Clock), [DanbooruSource()], productVersion: "1.1.0");
+            source ??= DanbooruSource();
+            _http = new BooruHostHttp(_transport, new RequestPolicyState(Clock), [source], productVersion: "1.1.0");
             BooruHostServices services = new(new NoInner(), _http);
-            PluginLikeWorker worker = new(services);
+            PluginLikeWorker worker = new(services, source);
             Worker = worker;
             Services = services;
             BooruWatcherSearchPort port = new(new BooruSearchService(services), services,
-                _ => Task.FromResult<IPluginWorkerClient?>(workerAvailable ? worker : null), Clock);
+                _ => Task.FromResult<IPluginWorkerClient?>(workerAvailable ? worker : null), source.SourceId, Clock);
             Scheduler = new DanbooruWatcherScheduler(Catalog, port, Admission, Clock,
-                new DanbooruWatcherSchedulerOptions { Interval = Interval, CheckStartSpacing = TimeSpan.Zero });
+                new DanbooruWatcherSchedulerOptions { Interval = Interval, CheckStartSpacing = TimeSpan.Zero },
+                sourceId: source.SourceId);
             Scheduler.Load();
         }
 
-        internal PumpClock Clock { get; } = new(new DateTimeOffset(2026, 11, 12, 12, 0, 0, TimeSpan.Zero));
+        internal PumpClock Clock { get; }
         internal StubProvider Provider { get; }
         internal PluginLikeWorker Worker { get; }
         internal BooruHostServices Services { get; }
@@ -347,7 +500,8 @@ public sealed class BooruWatcherSchedulerHostTests
             while (!step.IsCompleted)
             {
                 if (DateTime.UtcNow > deadline) throw new TimeoutException("The scheduler step did not finish.");
-                await Task.Delay(5);
+                // Keep pumping until the scheduler observes cancellation and retires the step.
+                await Task.Delay(5, CancellationToken.None);
                 if (!step.IsCompleted && Provider.InFlight == 0) Clock.AdvanceToNextDelay();
             }
             return await step;
@@ -359,7 +513,8 @@ public sealed class BooruWatcherSchedulerHostTests
             _http.Dispose();
             _transport.Dispose();
             _lease.Dispose();
-            try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+            if (_ownsRoot)
+                try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
         }
     }
 
@@ -503,12 +658,13 @@ public sealed class BooruWatcherSchedulerHostTests
     }
 
     /// <summary>Behaves like the Danbooru plugin for search: one host GET per page, statuses classified.</summary>
-    internal sealed class PluginLikeWorker(BooruHostServices services) : IPluginWorkerClient
+    internal sealed class PluginLikeWorker(BooruHostServices services, SourceDescription? source = null) : IPluginWorkerClient
     {
         private readonly List<PluginOperationContext> _operations = new();
         internal IReadOnlyList<PluginOperationContext> Operations { get { lock (_operations) return _operations.ToArray(); } }
 
-        public PluginDescription Description { get; } = new("fake", "fake", "1", SdkContract.Version, "fake", [DanbooruSource()], [], new("1", []), []);
+        public PluginDescription Description { get; } = new("fake", "fake", "1", SdkContract.Version, "fake",
+            [source ?? DanbooruSource()], [], new("1", []), []);
         public PluginWorkerIdentity Identity { get; } = new("fake", "1", "1");
         public PluginWorkerSnapshot Snapshot => new(Identity, "ready", null, null, null, []);
 
@@ -517,7 +673,8 @@ public sealed class BooruWatcherSchedulerHostTests
         {
             lock (_operations) _operations.Add(operation);
             string page = request.BeforePostId is null ? request.Page.ToString() : "b" + request.BeforePostId;
-            Uri url = new($"https://danbooru.donmai.us/posts.json?tags={Uri.EscapeDataString(request.Query)}&page={page}&limit={request.Limit}");
+            Uri url = new(Description.Sources.Single().BaseUri,
+                $"/posts.json?tags={Uri.EscapeDataString(request.Query)}&page={page}&limit={request.Limit}");
             HostHttpResult result = await services.SendHttpAsync(new HostHttpRequest(request.SourceId, HostHttpMethod.Get, url,
                 new Dictionary<string, string> { ["Accept"] = "application/json" }), operation, cancellationToken);
             switch (result)

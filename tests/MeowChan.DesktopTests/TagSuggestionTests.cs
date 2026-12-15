@@ -183,6 +183,9 @@ public sealed class TagSuggestionTests : IDisposable
         // One count per post; a duplicate within a post counts once; another provider is not read.
         Assert.Equal(new[] { ("long_hair", 3), ("smile", 1) }, sources.Match("long", limit: 10).Concat(sources.Match("smi"))
             .Select(item => (item.Name.Display, item.Uses)));
+        var fenced = catalog with { ContentUnconfirmed = post => post.PostId == "1" };
+        Assert.Empty(TagSuggestionIndex.FromCatalog(fenced).Match("smile"));
+        Assert.Equal(2, MediaSourceTagIndex.From(fenced).PostCount);
         Assert.Empty(sources.Match("elsewhere"));
         Assert.Empty(sources.Match("bad"));
         Assert.All(sources.Match("i"), item => Assert.Null(item.Id));

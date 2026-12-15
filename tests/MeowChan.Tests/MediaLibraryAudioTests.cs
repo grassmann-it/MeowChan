@@ -54,7 +54,7 @@ public sealed class MediaLibraryAudioTests
 
         string valid = File.ReadAllText(path);
         foreach (string damaged in new[] { "{bad", "", valid.Replace("\"Version\":1", "\"Version\":2"), valid.Replace("\"Entries\":[", "\"Extra\":1,\"Entries\":["),
-                     valid.Replace(Hash('a'), "nothex"), valid.Replace("\"sound\"", "\"loud\""), valid.Replace("\"P\":1", "\"P\":0") })
+                     valid.Replace(Hash('a'), "nothex"), valid.Replace("\"sound\"", "\"loud\""), valid.Replace($"\"P\":{MediaAudioProbe.Version}", "\"P\":0") })
         {
             File.WriteAllText(path, damaged);
             Assert.Null(MediaAudioCache.Load(path));
@@ -191,6 +191,54 @@ public sealed class MediaLibraryAudioTests
         Assert.Equal(MediaAudio.HasSound, rescanned.Get(Key('a')));
     }
 
+    [Fact]
+    public void AProbeVersionOneSilentAnswerForADamagedVideoIsDiscardedAndReprobedAsUnknown()
+    {
+        using TempDirectory temp = new();
+        string path = Path.Combine(temp.Path, MediaAudioCache.FileName);
+        File.WriteAllText(path, $$"""{"Version":1,"Entries":[{"Sha":"{{Hash('a')}}","Len":1,"P":1,"R":"silent"}]}""");
+
+        MediaAudioMap? loaded = MediaAudioCache.Load(path);
+        Assert.NotNull(loaded);
+        Assert.False(loaded.WasProbed(Key('a')));
+
+        int opened = 0;
+        MediaLibraryEntry entry = Entry("1", 'a');
+        MediaAudioMap result = MediaLibraryAudioScanner.Scan(Snapshot(true, entry), loaded,
+            _ => { opened++; return new MemoryStream(MediaAudioProbeTests.Mp4WithOverflowingHandlerSize()); }, cachePath: path);
+        Assert.Equal(1, opened);
+        Assert.True(result.WasProbed(Key('a')));
+        Assert.Equal(MediaAudio.Unknown, result.Get(entry));
+        MediaAudioMap? saved = MediaAudioCache.Load(path);
+        Assert.NotNull(saved);
+        Assert.True(saved.WasProbed(Key('a')));
+        Assert.Equal(MediaAudio.Unknown, saved.Get(entry));
+    }
+
+    [Fact]
+    public void SaveSkipsNonCanonicalKeysWithoutFailingValidEntries()
+    {
+        using TempDirectory temp = new();
+        string path = Path.Combine(temp.Path, MediaAudioCache.FileName);
+        MediaAudioMap map = MediaAudioMap.Empty.With(
+        [
+            new(Key('a'), MediaAudio.HasSound),
+            new(Key('b'), MediaAudio.Silent),
+            new("short:10", MediaAudio.HasSound),
+            new(new string('A', 64) + ":10", MediaAudio.HasSound),
+            new(Hash('c') + ":-1", MediaAudio.Silent),
+            new(Hash('d') + ":007", MediaAudio.Silent),
+            new(Hash('e') + ";10", MediaAudio.Silent)
+        ]);
+
+        Assert.True(MediaAudioCache.Save(path, map));
+        MediaAudioMap? loaded = MediaAudioCache.Load(path);
+        Assert.NotNull(loaded);
+        Assert.Equal(2, loaded!.Count);
+        Assert.Equal(MediaAudio.HasSound, loaded.Get(Key('a')));
+        Assert.Equal(MediaAudio.Silent, loaded.Get(Key('b')));
+    }
+
     // ---- scanner ----------------------------------------------------------------------------------------
 
     [Fact]
@@ -247,7 +295,7 @@ public sealed class MediaLibraryAudioTests
     }
 
     [Fact]
-    public void CancellingKeepsWhatWasLearnedAndThrows()
+    public void CancellingDoesNotPublishAPartialCacheAndThrows()
     {
         using TempDirectory temp = new();
         string path = Path.Combine(temp.Path, MediaAudioCache.FileName);
@@ -259,9 +307,7 @@ public sealed class MediaLibraryAudioTests
             _ => { if (++opened == 2) cancel.Cancel(); return new MemoryStream(Silent); }, null, path, cancel.Token));
 
         Assert.Equal(2, opened);
-        MediaAudioMap saved = MediaAudioCache.Load(path)!;
-        Assert.Equal(2, saved.Count);
-        Assert.Equal(MediaAudio.Silent, saved.Get(Key('a')));
+        Assert.False(File.Exists(path));
     }
 
     [Fact]
@@ -309,10 +355,15 @@ public sealed class MediaLibraryAudioTests
 
         using (FileStream stream = MediaLibraryAudioScanner.OpenForProbe(Asset(Silent.Length, Hash('A')), Hash('a'))!)
             Assert.Equal(MediaAudio.Silent, MediaAudioProbe.Probe(stream));
-        Assert.Null(MediaLibraryAudioScanner.OpenForProbe(Asset(Silent.Length, Hash('a')), Hash('b'))); // manifest hash is not the indexed one
-        Assert.Null(MediaLibraryAudioScanner.OpenForProbe(Asset(Silent.Length + 1, Hash('a')), Hash('a'))); // file has another length
-        Assert.Null(MediaLibraryAudioScanner.OpenForProbe(Asset(1, Hash('a')) with { Path = Path.Combine(temp.Path, "gone.mp4") }, Hash('a')));
-        Assert.Null(MediaLibraryAudioScanner.OpenForProbe(null, Hash('a')));
+        using FileStream? otherHash = MediaLibraryAudioScanner.OpenForProbe(Asset(Silent.Length, Hash('a')), Hash('b'));
+        using FileStream? otherLength = MediaLibraryAudioScanner.OpenForProbe(Asset(Silent.Length + 1, Hash('a')), Hash('a'));
+        using FileStream? missing = MediaLibraryAudioScanner.OpenForProbe(
+            Asset(1, Hash('a')) with { Path = Path.Combine(temp.Path, "gone.mp4") }, Hash('a'));
+        using FileStream? absent = MediaLibraryAudioScanner.OpenForProbe(null, Hash('a'));
+        Assert.Null(otherHash);
+        Assert.Null(otherLength);
+        Assert.Null(missing);
+        Assert.Null(absent);
     }
 
     // ---- filter ----------------------------------------------------------------------------------------

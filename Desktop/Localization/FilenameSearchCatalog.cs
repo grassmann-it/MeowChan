@@ -9,7 +9,7 @@ internal static class FilenameSearchCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("filename.search.title", "Search captured filenames", "Erfasste Dateinamen suchen"),
-        ("filename.search.query", "Literal filename text (0–512 characters; spaces are preserved)", "Wörtlicher Dateinamentext (0–512 Zeichen; Leerzeichen bleiben erhalten)"),
+        ("filename.search.query", "Name or part of a name (up to 512 characters, including spaces)", "Dateiname oder Teil davon (bis zu 512 Zeichen, einschließlich Leerzeichen)"),
         ("filename.search.search", "Search", "Suchen"),
         ("filename.search.cancel", "Cancel search", "Suche abbrechen"),
         ("filename.search.previous", "Previous page", "Vorherige Seite"),
@@ -23,7 +23,8 @@ internal static class FilenameSearchCatalog
         ("filename.search.failed", "The catalog could not be read. Search again to retry.", "Der Katalog konnte nicht gelesen werden. Zum Wiederholen erneut suchen."),
         ("filename.search.canceled", "Search cancelled.", "Suche abgebrochen."),
         ("filename.search.ready", "Matches: {0} · rows: {1} · offset {2}. Each page is a separate catalog snapshot.", "Treffer: {0} · Zeilen: {1} · Offset {2}. Jede Seite ist ein eigener Katalogsnapshot."),
-        ("filename.search.scope", "Searches the whole local archive for captured original names, independent of the open thread and any archive filters; locally renamed files are not searched. Catalog metadata only. No files are opened. A hit does not prove current media bytes. Deleted observations remain searchable.", "Durchsucht das gesamte lokale Archiv nach erfassten Originalnamen, unabhängig vom geöffneten Thread und von Archivfiltern; lokal umbenannte Dateien werden nicht durchsucht. Nur Katalogmetadaten. Keine Dateien werden geöffnet. Ein Treffer belegt keine aktuellen Medienbytes. Gelöschte Beobachtungen bleiben suchbar."),
+        ("filename.search.scope", "Searches captured original names across the local archive, including deleted records. Available local media can appear as previews.", "Durchsucht das lokale Archiv nach erfassten Originalnamen, auch in gelöschten Einträgen. Verfügbare lokale Medien können als Vorschau erscheinen."),
+        ("filename.search.location", "{0} · /{1}/ · Thread {2} · Post {3}", "{0} · /{1}/ · Thread {2} · Post {3}"),
         ("filename.search.results", "Captured filename matches", "Treffer erfasster Dateinamen"),
         ("filename.search.unknown", "unknown", "unbekannt"),
         ("filename.search.deleted", "deleted", "gelöscht"),

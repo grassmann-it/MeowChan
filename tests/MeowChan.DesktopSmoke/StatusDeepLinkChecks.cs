@@ -1,7 +1,10 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Testing;
@@ -16,15 +19,13 @@ internal static class StatusDeepLinkChecks
     internal static async Task RunAsync(MainWindow window)
     {
         await SourcesLeadToTheFilteredDiagnosticsAsync(window);
+        MacFindTargetsTheVisibleDiagnostics(window);
         await RecoveryRouteReachesDiagnosticsAsync(window);
         Console.WriteLine("SMOKE status deep links: Sources > Status > Diagnostics with the source filter preset and clearable; recovery route reaches the Diagnostics segment, Statistics falls back to it and the filter deep link works.");
     }
 
     private static async Task SourcesLeadToTheFilteredDiagnosticsAsync(MainWindow window)
     {
-        // Work views (19e3c513, "Apply work views to the Rules, Sources and Plugins pages"): Barebones moves the source's
-        // Diagnostics action under More; Simple and Advanced show it directly. This check follows the direct button, so it
-        // runs in Simple and puts the smoke profile's Barebones view back afterwards.
         await PresentationChecks.SwitchModeAsync(window, "Simple");
         try { await SourcesLeadToTheFilteredDiagnosticsInSimpleAsync(window); }
         finally { await PresentationChecks.SwitchModeAsync(window, "Barebones"); }
@@ -37,21 +38,45 @@ internal static class StatusDeepLinkChecks
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Sources);
         await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Sources, () => "page " + window.SelectedPage);
         SourcesPage sources = (SourcesPage)window.FindControl<ContentControl>("SourcesPageHost")!.Content!;
-        Button diagnostics = sources.FindControl<Button>("SourceDiagnosticsButton")!;
-        await Program.WaitUntilAsync(() => diagnostics.IsEffectivelyVisible && diagnostics.IsEnabled,
-            () => $"The Diagnostics button of the Sources page is not usable: visible={diagnostics.IsEffectivelyVisible}, enabled={diagnostics.IsEnabled}, busy={sources.IsBusy}.");
+        Button[] actions = [sources.FindControl<Button>("SourcesMoreButton")!, sources.FindControl<Button>("SourcePluginMore")!];
+        Button direct = sources.FindControl<Button>("SourceDiagnosticsButton")!;
         TextBlock identityText = sources.FindControl<TextBlock>("SourceIdentity")!;
-        await Program.WaitUntilAsync(() => !string.IsNullOrEmpty(identityText.Text),
-            () => "The Sources page shows no source identity: heading '" + sources.FindControl<TextBlock>("SourceHeading")!.Text + "'.");
-        string identity = identityText.Text ?? string.Empty;
-        // The page ignores a click while it is busy (a plugin catalog refresh can start after the button became usable):
-        // click again whenever it is usable until the Diagnostics segment is shown.
+        static bool Ready(Button button) => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Bounds.Width > 0;
         await Program.WaitUntilAsync(() =>
         {
-            if (!window.DiagnosticsSegmentShown && diagnostics.IsEffectivelyVisible && diagnostics.IsEnabled && !sources.IsBusy)
-                diagnostics.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            return window.DiagnosticsSegmentShown;
-        }, () => "segment " + window.StatusSegmentSelected + " page " + window.SelectedPage + ", sources busy " + sources.IsBusy);
+            if (sources.IsBusy) return false;
+            if (identityText.Text?.Contains("4chan", StringComparison.Ordinal) != true) sources.SelectSource("4chan");
+            return identityText.Text?.Contains("4chan", StringComparison.Ordinal) == true
+                && (Ready(direct) || actions.Any(Ready));
+        },
+            () => "The Sources page shows no source identity: heading '" + sources.FindControl<TextBlock>("SourceHeading")!.Text + "'.");
+        string identity = identityText.Text ?? string.Empty;
+        if (Ready(direct))
+            SmokeActionClick.Execute(direct);
+        else
+        {
+            Button more = actions.Single(Ready);
+            SmokeActionClick.Execute(more);
+            if (!window.DiagnosticsSegmentShown)
+            {
+                ContextMenu? menu = null;
+                await Program.WaitUntilAsync(() =>
+                {
+                    ContextMenu? pluginActions = sources.PluginManagement.PluginActionMenu;
+                    menu = pluginActions is { IsOpen: true } && ReferenceEquals(pluginActions.PlacementTarget, more)
+                        ? pluginActions
+                        : window.OpenedPopups.Where(popup => ReferenceEquals(popup.PlacementTarget, more))
+                            .Select(popup => popup.Child).OfType<ContextMenu>().SingleOrDefault(candidate => candidate.IsOpen);
+                    return menu != null;
+                }, () => $"Source actions for {identity} did not open on {more.Name}");
+                MenuItem diagnostics = menu!.Items.OfType<MenuItem>().Single(item =>
+                    Equals(item.Tag, "navigation.diagnostics") || AutomationProperties.GetAutomationId(item) == "navigation.diagnostics");
+                Require(diagnostics.IsEffectivelyEnabled, "The Diagnostics entry in the source actions is disabled.");
+                SmokeActionClick.Execute(diagnostics);
+            }
+        }
+        await Program.WaitUntilAsync(() => window.DiagnosticsSegmentShown,
+            () => "segment " + window.StatusSegmentSelected + " page " + window.SelectedPage + ", sources busy " + sources.IsBusy);
         DiagnosticsPage page = (DiagnosticsPage)window.DiagnosticsPageHost.Content!;
         string? source = page.SourceFilter;
         Require(source != null && identity.Contains(source, StringComparison.Ordinal),
@@ -61,6 +86,91 @@ internal static class StatusDeepLinkChecks
         // The preset is an ordinary filter: the clear button resets it.
         page.FindControl<Button>("DiagnosticClearFilters")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(page.SourceFilter == null, "The preset source filter cannot be cleared.");
+    }
+
+    private static void MacFindTargetsTheVisibleDiagnostics(MainWindow window)
+    {
+        ShortcutBindingsSection original = ShortcutService.CurrentSection;
+        ShortcutGesture archiveFind = ShortcutGesture.Parse("Primary+Alt+Shift+R");
+        ShortcutBindingsSection changed = original.Set("input.focus-search", [archiveFind])
+            .Set("input.focus-diagnostics-search", []);
+        MacMenuNode find = MacMenuModel.Build().Single(menu => menu.Id == "edit").Items
+            .Single(node => node.TitleKey == "macmenu.find").Items!.Single(node => node.TitleKey == "macmenu.find.entry");
+        EffectiveShortcutBindings mac = EffectiveShortcutBindings.Build(changed, ShortcutPlatform.MacOS);
+        Require(MacMenuModel.Gesture(mac, find) is { } advertised
+            && EffectiveShortcutBindings.Equivalent(advertised, archiveFind, ShortcutPlatform.MacOS)
+            && mac.For("diagnostics.retry-selection").Any(gesture =>
+                EffectiveShortcutBindings.Equivalent(gesture, archiveFind, ShortcutPlatform.MacOS)),
+            "The Mac Find fixture no longer shares a chord with the Diagnostics retry command.");
+        Require(window.ShowStatus(StatusSegment.Diagnostics), "Could not open Diagnostics for the Mac Find command.");
+        DiagnosticsPage page = (DiagnosticsPage)window.DiagnosticsPageHost.Content!;
+        ComboBox source = page.FindControl<ComboBox>("DiagnosticSourceFilter")!;
+        TextBox text = page.FindControl<TextBox>("DiagnosticTextFilter")!;
+        DataGrid grid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
+        var oldRetry = page.RetryMediaAsync;
+        var oldCanRetry = page.CanRetryMedia;
+        int retries = 0;
+        const string failure = "Fixture media failure";
+        DesktopThreadEntry thread = SnapshotFixtures.Thread(98110, "123", "Offline Mac Find fixture");
+        thread = thread with { Snapshot = thread.Snapshot with
+        {
+            MediaFailures = new Dictionary<string, FailureInfo> { ["file"] = new(FailureKind.Network, failure) }
+        } };
+        try
+        {
+            // Exercise the Mac collision even when this smoke is hosted on Windows or Linux.
+            ShortcutService.Publish(changed.Set("diagnostics.retry-selection", [archiveFind]));
+            page.RetryMediaAsync = _ =>
+            {
+                retries++;
+                return Task.FromResult(1);
+            };
+            page.CanRetryMedia = target => target.WatchId == thread.WatchId;
+            page.Refresh(new DesktopSessionView([thread], [], [], DesktopSessionState.Ready, null), true);
+            grid.SelectedItem = grid.ItemsSource!.Cast<DiagnosticEntry>().Single(entry => entry.Kind == DiagnosticKind.Media);
+            window.UpdateLayout();
+            Button retry = page.FindControl<Button>("RetryDiagnosticSelectionButton")!;
+            Require(retry.IsVisible && retry.IsEffectivelyEnabled && grid.Focus() && grid.IsKeyboardFocusWithin,
+                "The smoke fixture lacks a focused diagnosis grid with a retryable selection.");
+            window.RunMacMenuNode(find);
+            Require(text.IsKeyboardFocusWithin,
+                "The Mac Find entry did not focus the visible Diagnostics filter independently of its shortcut.");
+            Require(retries == 0, "The Mac Find entry retried the selected diagnosis.");
+
+            // Positive control: routing the colliding chord (rather than the menu command) really retries it.
+            Require(grid.Focus() && grid.IsKeyboardFocusWithin, "Could not return focus to the selected diagnosis.");
+            KeyGesture chord = archiveFind.Resolve(ShortcutService.Current.Platform);
+            var key = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = grid, Key = chord.Key,
+                KeyModifiers = chord.KeyModifiers, KeySymbol = archiveFind.Symbol };
+            grid.RaiseEvent(key);
+            Require(key.Handled && retries == 1, "The colliding chord did not retry the selected diagnosis exactly once.");
+            retries = 0;
+
+            // The unfixed action also selects all filter text, even if the native popup refuses its focus request.
+            text.Text = failure;
+            text.CaretIndex = 0;
+            text.ClearSelection();
+            window.UpdateLayout();
+            Require(source.Focus(), "Could not focus the diagnostic source filter.");
+            source.IsDropDownOpen = true;
+            object? popupFocus = window.FocusManager?.GetFocusedElement();
+            Require(source.IsDropDownOpen && !text.IsKeyboardFocusWithin && text.Text == failure
+                && text.SelectionStart == text.SelectionEnd,
+                "The diagnostic source dropdown did not open with the text filter inactive.");
+            window.RunMacMenuNode(find);
+            Require(source.IsDropDownOpen && ReferenceEquals(window.FocusManager?.GetFocusedElement(), popupFocus)
+                && !text.IsKeyboardFocusWithin && text.SelectionStart == text.SelectionEnd && retries == 0,
+                "The Mac Find entry disturbed the open diagnostic source dropdown or triggered a retry.");
+        }
+        finally
+        {
+            source.IsDropDownOpen = false;
+            page.FindControl<Button>("DiagnosticClearFilters")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            page.RetryMediaAsync = oldRetry;
+            page.CanRetryMedia = oldCanRetry;
+            page.Refresh(window.SessionHost.Projection.View, true);
+            ShortcutService.Publish(original);
+        }
     }
 
     private static async Task RecoveryRouteReachesDiagnosticsAsync(MainWindow owner)

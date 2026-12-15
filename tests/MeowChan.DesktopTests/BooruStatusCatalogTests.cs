@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -15,7 +16,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace MeowChan.DesktopTests;
 
 // B8: every status, failure and vocabulary code the booru host, plugin and domain code already produces
-// has a catalog text in all five languages. The UI shows these texts, never a raw diagnostic message.
+// has a catalog text. The UI shows these texts, never a raw diagnostic message.
 [Collection("Localization")]
 public sealed class BooruStatusCatalogTests : IDisposable
 {
@@ -50,7 +51,9 @@ public sealed class BooruStatusCatalogTests : IDisposable
                 Assert.NotEqual(entry.Key, text);
                 Assert.Equal(Placeholders(english), Placeholders(text));
                 // A pack entry that silently fell back to English would hide a missing translation.
-                if (language != "en" && !MayEqualEnglish.Contains(entry.Key))
+                // "in {0}" is genuinely identical in English and German, while other packs translate it.
+                if (language != "en" && !MayEqualEnglish.Contains(entry.Key)
+                    && !(language == "de" && entry.Key == "booru.watcher.time.future"))
                     Assert.True(text != english, language + " is untranslated: " + entry.Key);
             }
         }
@@ -89,7 +92,8 @@ public sealed class BooruStatusCatalogTests : IDisposable
         string root = RepositoryRoot();
         string[] files =
         {
-            "MeowChan.PluginHost/Http/BooruHostHttp.cs", "MeowChan.PluginHost/Sources/Booru/BooruHostServices.cs",
+            "MeowChan.PluginHost/Http/BooruHostHttp.cs", "MeowChan.PluginHost/Http/BooruHostHttp.Derpibooru.cs",
+            "MeowChan.PluginHost/Sources/Booru/BooruHostServices.cs",
             "MeowChan.PluginHost/Sources/Booru/BooruSearchService.cs", "plugins/Official/Danbooru/Danbooru.cs"
         };
         Regex codeFormat = new(@"^[a-z0-9_-]+$", RegexOptions.CultureInvariant);
@@ -122,14 +126,49 @@ public sealed class BooruStatusCatalogTests : IDisposable
         Assert.Contains("stopped", codes); // MS-R1: the search facade's "worker switched off mid-call" outcome
         Assert.Contains("booru-cooldown", reasons);
         Assert.Contains("provider-throttled", reasons);
+        Assert.Contains("provider-challenge", reasons);
         foreach (string language in Languages.Concat(Texts.BundledPackCodes()).Distinct(StringComparer.Ordinal))
         {
             Texts.SetLanguage(language);
             foreach (string code in codes)
                 Assert.True(BooruMessages.Failure(code) != Texts.T("booru.failure.unknown", code),
                     language + " has no text for the failure code " + code);
+            string deferredFallback = BooruMessages.Deferred("unlisted-reason", DateTimeOffset.UnixEpoch);
             foreach (string reason in reasons)
-                Assert.NotEqual(BooruMessages.Deferred("unlisted-reason", DateTimeOffset.UnixEpoch), BooruMessages.Deferred(reason, DateTimeOffset.UnixEpoch));
+                Assert.True(BooruMessages.Deferred(reason, DateTimeOffset.UnixEpoch) != deferredFallback,
+                    language + " has no text for the deferred reason " + reason);
+        }
+    }
+
+    [Theory]
+    [InlineData(500)]
+    [InlineData(501)]
+    public void ProviderChallengeIsALocalizedCooldownInEveryLanguage(int httpStatus)
+    {
+        const string reason = "provider-challenge";
+        const string key = "booru.deferred.provider-challenge";
+        DateTimeOffset retry = new(2026, 11, 12, 15, 30, 0, TimeSpan.Zero);
+        var result = BooruSdkMapper.Map(new BooruSearchDeferred("derpibooru", retry, reason, httpStatus));
+        Assert.Equal(BooruCallStatus.Cooldown, result.Status);
+        Assert.Equal(BooruCallStatus.Cooldown,
+            BooruSdkMapper.Map(new BooruPostDeferred(new BooruPostId("derpibooru", "42"), retry, reason, httpStatus)).Status);
+
+        BooruSearchView view = new("derpibooru", "Derpibooru", BooruInputMode.Tags, "cat",
+            new BooruParsedInput(BooruInputKind.Tags, "cat"), BooruSearchStatus.Cooldown, "cat", null, 1, false,
+            ImmutableArray<BooruResultRowView>.Empty, result.RetryAt, result.Code, null);
+        foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
+        {
+            Texts.SetLanguage(language);
+            Assert.Equal(language, Texts.Language);
+            string? template = Texts.Own(key);
+            Assert.False(string.IsNullOrWhiteSpace(template), language + " " + key);
+            Assert.Equal(new[] { "{0:g}" }, Placeholders(template!));
+            if (language != "en") Assert.NotEqual(BuiltInCatalog.English[key], template);
+            string expected = Texts.T(key, retry.ToLocalTime());
+            Assert.Contains(retry.ToLocalTime().ToString("g", Texts.Culture), expected);
+            Assert.Equal(expected, BooruMessages.Deferred(reason, retry));
+            Assert.Equal(expected, BooruText.SearchStatus(view, paused: true));
+            Assert.Equal(Texts.T("booru.ui.status.pauseOver"), BooruText.SearchStatus(view, paused: false));
         }
     }
 
@@ -139,7 +178,7 @@ public sealed class BooruStatusCatalogTests : IDisposable
         const string key = "booru.failure.invalid_limit";
         foreach (string language in Texts.BundledPackCodes())
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + language + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(language);
             using JsonDocument document = JsonDocument.Parse(stream);
             Assert.True(document.RootElement.GetProperty("strings").TryGetProperty(key, out JsonElement text), language);
             Assert.False(string.IsNullOrWhiteSpace(text.GetString()), language);
@@ -206,7 +245,10 @@ public sealed class BooruStatusCatalogTests : IDisposable
     public void RateLimitAndRedirectTextsStayTruthfulAboutTheirBehaviour()
     {
         Texts.SetLanguage("en");
-        Assert.Contains("429", Texts.T("booru.deferred.provider-throttled", DateTimeOffset.UnixEpoch));
+        string throttled = Texts.T("booru.deferred.provider-throttled", DateTimeOffset.UnixEpoch);
+        Assert.Contains("limiting requests", throttled);
+        Assert.Contains("before asking again", throttled);
+        Assert.DoesNotContain("429", throttled);
         Assert.Contains("does not follow", Texts.T("booru.failure.http-redirect"));
         Assert.Contains("does not substitute", Texts.T("booru.original.problem.MissingOriginal"));
         Assert.Contains("does not substitute", Texts.T("booru.original.problem.OriginalUrlMissing"));

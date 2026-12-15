@@ -30,6 +30,9 @@ public sealed partial class Registry
     private bool _producerSuspended;
     private bool _producerIngress = true;
     private volatile bool _producerStopRequested;
+    // Set at the end of a clean RestoreAdmittedAsync and consumed once on initial activation.
+    // Avoids repeating a full work-cache rebuild and queue re-bind when no journal write intervened.
+    private (long Connection, long Version, long CommittedWrites)? _restoredCleanJournalVersion;
     private bool ProducersMayRun { get { lock (_state) return !_producerSuspended && !_producerStopRequested && !_stopping && !_queue.IsPaused; } }
 
     // Host explicitly binds even foreign stores. Standalone composition discovers
@@ -131,11 +134,21 @@ public sealed partial class Registry
                     _producerIngress = true;
                     _producerPrepared = false;
                 }
-                WorkStateAccess.For(_workStore!).InvalidateAll();
-                RefreshWorkCache();
-                // Replay durable Ready/Waiting descriptors whose canceled monitor or
-                // parked admission did not yet publish a logical queue reservation.
-                _queue.RevalidateProfileWork();
+                var cleanRestoreVersion = _restoredCleanJournalVersion;
+                _restoredCleanJournalVersion = null;
+                WorkStateAccess workAccess = WorkStateAccess.For(_workStore!);
+                bool reuseCleanRestore = cleanRestoreVersion is { } expectedVersion
+                    && _workStore is WorkStateStore sqlite
+                    && !workAccess.HasDirtyChanges
+                    && sqlite.ReadJournalVersion() == expectedVersion;
+                if (!reuseCleanRestore)
+                {
+                    workAccess.InvalidateAll();
+                    RefreshWorkCache();
+                    // Replay durable Ready/Waiting descriptors whose canceled monitor or
+                    // parked admission did not yet publish a logical queue reservation.
+                    _queue.RevalidateProfileWork();
+                }
                 // Callback ownership must advance even for user-paused watches.
                 // Old captured closures still fail the exact-generation Track check.
                 foreach (var entry in _watches.ToArray())
@@ -215,7 +228,8 @@ public sealed partial class Registry
         ProfileProducerEpoch.Use? use;
         lock (_state)
         {
-            if (!ProducersMayRun || watch.ProducerLifetime != null) return;
+            if (!ProducersMayRun || watch.ProducerLifetime != null
+                || watch.Thread is BaseThread { ArchivesOnce: true, HasArchiveOnceCapturePending: false }) return;
             epoch = _producerEpoch;
             if (epoch == null && BoundProfileLease != null) throw new InvalidOperationException("No profile producer epoch installed.");
             use = epoch?.Enter();
@@ -227,9 +241,15 @@ public sealed partial class Registry
         {
             BindWatchOwner(key, watch, epoch);
             if (watch.Thread is BaseThread thread)
+            {
+                if (_restoreRamp?.Take(key) is { } delay) thread.DelayFirstCheck(delay);
                 thread.SetLifecycleSinks((state, observed, snapshot, token) =>
                     CommitSourceEndAsync(key, thread, state, observed, snapshot, use?.Admission, token),
                     () => CommitCaptureSettledAsync(key, thread, use?.Admission));
+                if (thread.ArchivesOnce)
+                    thread.SetArchiveOnceProgressSink((snapshot, failure, settled, token) =>
+                        CommitArchiveOnceProgressAsync(key, thread, snapshot, failure, settled, use?.Admission, token));
+            }
             // Only bound content threads need the admitted BaseThread entry.
             // Preserve IThread lifecycle dispatch for non-content providers.
             if (_contentRuntime != null && watch.Thread is BaseThread { SupportsContent: true } contentThread
@@ -297,10 +317,19 @@ public sealed partial class Registry
         if (epoch == null) return;
         await _queue.SuspendProfileProducersAsync().ConfigureAwait(false);
         Watch[] watches;
+        Task[] retiring;
         await _gate.WaitAsync().ConfigureAwait(false);
-        try { lock (_state) watches = _watches.Values.Where(watch => !watch.Stopping).ToArray(); }
+        try
+        {
+            lock (_state)
+            {
+                watches = _watches.Values.Where(watch => !watch.Stopping).ToArray();
+                retiring = _watches.Values.Select(watch => watch.StopAttempt?.Task).OfType<Task>().ToArray();
+            }
+        }
         finally { _gate.Release(); }
-        await Task.WhenAll(watches.Select(StopWatchProducerAsync)).ConfigureAwait(false);
+        // Surface a retirement failure before closing the epoch; the failed monitor still owns its use.
+        await Task.WhenAll(watches.Select(StopWatchProducerAsync).Concat(retiring)).ConfigureAwait(false);
         await epoch.Close().ConfigureAwait(false);
         await DrainBackgroundTasksAsync().ConfigureAwait(false);
         await TryCompleteAsync(epoch.Admission).ConfigureAwait(false);

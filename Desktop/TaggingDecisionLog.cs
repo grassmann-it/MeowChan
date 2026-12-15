@@ -44,7 +44,7 @@ internal sealed class HostTaggingQueueWriter(DesktopSessionHost host) : ITagging
     {
         get
         {
-            try { return host.GetTagQueue(); }
+            try { return host.GetTagQueue() is { } stored ? host.VisibleTagQueue(stored) : null; }
             catch (Exception error) when (error is InvalidDataException or ObjectDisposedException) { return null; }
         }
     }
@@ -173,6 +173,13 @@ internal sealed class TaggingWalk : IDisposable
         if (_pending.TryGetValue(key, out TagQueueState pending)) return pending;
         int position = _snapshot.IndexOf(key);
         return position < 0 ? null : _snapshot.Items[position].State;
+    }
+
+    internal IReadOnlyList<string> ChecklistOf(int index)
+    {
+        if (index < 0 || index >= _items.Count) return Array.Empty<string>();
+        int position = _snapshot.IndexOf(_items[index].Key);
+        return position < 0 ? Array.Empty<string>() : _snapshot.ChecklistFor(_snapshot.Items[position].GroupId);
     }
 
     /// <summary>The next open medium after <paramref name="index"/>, else the first open one before it; null when none is open.</summary>
@@ -359,14 +366,17 @@ internal sealed class TaggingUndo : IQuickTagExtraUndo, IDisposable
     private readonly GalleryDecisionSession? _decisions;
     private readonly Func<long> _newestTag;
     private readonly Action<TaggingUndoResult> _returnTo;
+    private readonly CancellationToken _writeToken;
     private Action? _changed;
 
-    internal TaggingUndo(TaggingWalk walk, GalleryDecisionSession? decisions, Func<long> newestTag, Action<TaggingUndoResult> returnTo)
+    internal TaggingUndo(TaggingWalk walk, GalleryDecisionSession? decisions, Func<long> newestTag, Action<TaggingUndoResult> returnTo,
+        CancellationToken writeToken = default)
     {
         _walk = walk ?? throw new ArgumentNullException(nameof(walk));
         _decisions = decisions;
         _newestTag = newestTag ?? throw new ArgumentNullException(nameof(newestTag));
         _returnTo = returnTo ?? throw new ArgumentNullException(nameof(returnTo));
+        _writeToken = writeToken;
         _walk.Changed += OnChanged;
         if (_decisions != null) _decisions.Updated += OnChanged;
     }
@@ -389,6 +399,7 @@ internal sealed class TaggingUndo : IQuickTagExtraUndo, IDisposable
 
     public async Task<string?> UndoAsync()
     {
+        if (_writeToken.IsCancellationRequested) return null;
         // A queue step whose entry left the queue on the tagging page is neither newest nor undoable: drop it before choosing the stack.
         if (!_walk.Busy) _walk.DropGoneSteps();
         if (QueueIsNewest)
@@ -397,12 +408,13 @@ internal sealed class TaggingUndo : IQuickTagExtraUndo, IDisposable
             try { undone = await _walk.UndoAsync(); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
             { return Texts.T("tagging.status.failed", TagQueueActions.DescribeFailure(error)); }
+            if (_writeToken.IsCancellationRequested) return null;
             if (undone == null) return Texts.T("tagging.status.undoGone");
             _returnTo(undone);
             return TaggingModeText.Undone(undone);
         }
         if (_decisions == null) return null;
-        GalleryDecisionStatus status = await _decisions.UndoAsync();
+        GalleryDecisionStatus status = await _decisions.UndoAsync(_writeToken);
         return status.Kind == GalleryDecisionStatusKind.None ? null : status.Text();
     }
 

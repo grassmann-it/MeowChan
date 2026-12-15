@@ -36,8 +36,17 @@ internal static class GalleryFocusChecks
             // focus on the reveal control when the old target is removed.
             ShortcutService.Publish(originalBindings.Set("gallery.tools-toggle", new[] { ShortcutGesture.Parse("Ctrl+Shift+F9") }));
             Require(fit.Focus(NavigationMethod.Tab), "Could not focus a tool before collapse.");
-            fit.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F9,
-                KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift, Source = fit });
+            if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1")
+            {
+                using MediaNativeInput input = new(window);
+                const ulong f9 = 0xffc6;
+                await input.KeyAsync(f9, modified: true);
+            }
+            else
+            {
+                fit.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F9,
+                    KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift, Source = fit });
+            }
             Require(toggle.IsChecked == true && !fit.IsEffectivelyVisible && !info.IsVisible,
                 "Custom gallery shortcut did not collapse tools and metadata.");
             Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), toggle), "Collapsed tool retained keyboard focus.");
@@ -64,12 +73,24 @@ internal static class GalleryFocusChecks
                 Require(ReferenceEquals(diagnosticFocus, window.FocusManager?.GetFocusedElement())
                     && viewer.CaptureState() == diagnosticSelection && toggle.IsChecked == true && !info.IsVisible,
                     "Technical diagnostics changed focus, selection/context/zoom or expanded collapsed metadata.");
-                Require(!Find<Control>(viewer, "GalleryFavoriteError").IsEffectivelyVisible
-                    && string.IsNullOrEmpty(Find<SelectableTextBlock>(viewer, "GalleryFavoriteError").Text)
-                    && string.IsNullOrEmpty(Find<TextBlock>(viewer, "GalleryWarnings").Text)
-                    && !(Find<TextBlock>(viewer, "GalleryRatingStatus").Text ?? "").Contains("Rating could not be saved")
-                    && !(Find<TextBlock>(viewer, "GalleryStatus").Text ?? "").Contains("Media cannot be decoded"),
+                var visibleText = viewer.GetGalleryVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible && TopLevel.GetTopLevel(text) != null)
+                    .Select(text => text.Text ?? string.Empty).ToArray();
+                Require(!reports.Any(report => visibleText.Any(text => text.Contains(report.Message, StringComparison.Ordinal))),
                     "Technical diagnostic text leaked into the gallery.");
+                SelectableTextBlock favoriteError = Find<SelectableTextBlock>(viewer, "GalleryFavoriteError");
+                Require(!favoriteError.IsEffectivelyVisible && string.IsNullOrEmpty(favoriteError.Text),
+                    "A favorite diagnostic exposed an inline error control or left text in it.");
+                Require(string.IsNullOrEmpty(Find<TextBlock>(viewer, "GalleryWarnings").Text),
+                    "A source warning left inline text while the gallery tools were collapsed.");
+                // The hidden rating button may not have realized its content presenter.
+                TextBlock ratingStatus = (TextBlock)Find<Button>(viewer, "GalleryRatingStatusButton").Content!;
+                foreach (TextBlock status in new[] { ratingStatus, Find<TextBlock>(viewer, "GalleryStatus") })
+                {
+                    string text = status.Text ?? string.Empty;
+                    Require(!reports.Any(report => text.Contains(report.Message, StringComparison.Ordinal)),
+                        $"Technical diagnostic text leaked into {status.Name} while the gallery tools were collapsed.");
+                }
             }
             void CheckReport(string operation, string message, Action publish)
             {
@@ -104,6 +125,9 @@ internal static class GalleryFocusChecks
             }
             finally { viewer.DiagnosticNotice -= reports.Add; }
 
+            // Only docked controls reserve space below the viewport. The checks above
+            // keep covering focus and commands with the default overlay placement.
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences().WithControlsOverlay(false));
             window.MinWidth = 640;
             foreach (ThemeVariant variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
             foreach (string testedLanguage in new[] { "en", "de" })
@@ -177,7 +201,19 @@ internal static class GalleryFocusChecks
         Program.CaptureWindow(window, $"smoke-gallery-video-focus-{theme}.png");
         Click(toggle);
         await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-        Require(Find<Button>(viewer, "GalleryFit").IsEffectivelyVisible, "Video tools did not expand again.");
+        await Program.WaitUntilAsync(() => viewer.ShownChromePlan.Tools);
+        if (viewer.ShownChromePlan.Zoom)
+            await Program.WaitUntilAsync(() => Find<Button>(viewer, "GalleryFit").IsEffectivelyVisible);
+        else
+        {
+            viewer.OverflowFlyout.ShowAt(viewer.OverflowButton);
+            try
+            {
+                Button fit = viewer.OverflowItems.Single(button => AutomationProperties.GetAutomationId(button) == "gallery.fit");
+                await Program.WaitUntilAsync(() => viewer.IsOverflowOpen && fit.IsEffectivelyVisible);
+            }
+            finally { viewer.OverflowFlyout.Hide(); }
+        }
         Require(ReferenceEquals(player, viewer.GetGalleryVisualDescendants().OfType<GalleryVideoPlayer>().Single())
             && (await player.InspectPlaybackAsync()).HasPlayback, "Collapsing tools replaced or stopped the real video.");
         Program.CaptureWindow(window, $"smoke-gallery-video-tools-{theme}.png");

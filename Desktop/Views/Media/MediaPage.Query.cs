@@ -6,6 +6,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Layout;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -28,6 +29,14 @@ public sealed partial class MediaPage
     private IReadOnlyDictionary<string, MediaFilterField>? _queryAliases;
     private IReadOnlyDictionary<string, MediaTextFields>? _queryScopeAliases;
     private long _queryHintRevision;
+    private readonly ComboBox _queryPersonChoice = new() { Name = "MediaQueryPersonChoice", MaxDropDownHeight = 250 };
+    private readonly Button _queryPersonApply = new() { Name = "MediaQueryPersonApply", IsEnabled = false };
+    private readonly Grid _queryPersonPicker = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, IsVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 480 };
+    private sealed record QueryPersonChoice(Guid Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
 
     /// <summary>The note below the chips after a conversion or a copy (null when none), for tests and smokes.</summary>
     internal string? QueryNote => _queryNote.IsVisible ? _queryNote.Text : null;
@@ -44,6 +53,12 @@ public sealed partial class MediaPage
         _queryHint.Children.Add(_breakdownLive);
         _queryHint.Children.Add(_queryNote);
         _queryHint.Children.Add(_queryProblem);
+        _queryPersonPicker.Children.Add(_queryPersonChoice);
+        Avalonia.Controls.Grid.SetColumn(_queryPersonApply, 1);
+        _queryPersonPicker.Children.Add(_queryPersonApply);
+        _queryHint.Children.Add(_queryPersonPicker);
+        _queryPersonChoice.SelectionChanged += (_, _) => _queryPersonApply.IsEnabled = _queryPersonChoice.SelectedItem != null;
+        _queryPersonApply.Click += (_, _) => SelectQueryPerson();
         _nameFilter.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && !e.Handled && SubmitQuery()) e.Handled = true;
@@ -63,6 +78,8 @@ public sealed partial class MediaPage
 
     private void ClearQueryHint()
     {
+        _queryPersonPicker.IsVisible = false;
+        _queryPersonChoice.ItemsSource = null;
         ++_queryHintRevision; // A pending clipboard result belongs to the old query/context, even when no hint is visible.
         if (_queryNote.IsVisible || _queryProblem.IsVisible) ShowQueryHint(null, null);
     }
@@ -94,7 +111,7 @@ public sealed partial class MediaPage
         bool termsChanged = !kept.SequenceEqual(_terms);
         if (termsChanged)
             foreach (MediaFilterTerm thread in applied.Added.Where(term => term.Field == MediaFilterField.Thread && term.Resource != null))
-                _threadTitle = threadTitle(thread.Resource!) is { Length: > 0 } title ? title : "#" + thread.Value;
+                _threadTitle = ThreadTitlePresentation.Display(thread.Resource!, threadTitle(thread.Resource!));
         _nameFilter.SetTextSilently(applied.Remainder);
         _nameFilter.CaretIndex = applied.Remainder.Length;
         if (termsChanged) EditTerms(_ => kept);
@@ -104,18 +121,51 @@ public sealed partial class MediaPage
         string? problem = applied.Kept.Count == 0 ? null
             : Texts.T("media.query.kept", string.Join(", ", applied.Kept.Select(item => Texts.T("media.query.kept.item", item.Raw, ReasonText(item.Problem)))));
         ShowQueryHint(note, problem);
+        UpdateQueryPersonChoices();
         return true;
     }
 
-    private static string ReasonText(MediaFilterQueryProblem problem) => Texts.T("media.query.reason." + problem switch
+    private void UpdateQueryPersonChoices()
     {
-        MediaFilterQueryProblem.UnknownField => "unknownField",
-        MediaFilterQueryProblem.UnknownValue => "unknownValue",
-        MediaFilterQueryProblem.NeedsValue => "needsValue",
-        MediaFilterQueryProblem.CannotExclude => "cannotExclude",
-        MediaFilterQueryProblem.Ambiguous => "ambiguous",
-        MediaFilterQueryProblem.TooManyTags => "tooManyTags",
-        _ => "refused"
+        _queryPersonChoice.ItemsSource = null;
+        _queryPersonPicker.IsVisible = false;
+        if (_userData.PersonSnapshot is not { } people) return;
+        MediaFilterQueryToken? token = MediaFilterQuery.Parse(_nameFilter.Text, QueryVocabulary()).Problems
+            .FirstOrDefault(problem => problem.Problem == MediaFilterQueryProblem.PersonAmbiguous);
+        if (token?.PersonCandidates is not { } ids) return;
+        QueryPersonChoice[] choices = ids.Select(people.Find).OfType<MediaPerson>()
+            .Select(person => new QueryPersonChoice(person.PersonId, people.Label(person)))
+            .OrderBy(choice => choice.Label, StringComparer.CurrentCultureIgnoreCase).ThenBy(choice => choice.Id).ToArray();
+        _queryPersonChoice.PlaceholderText = Texts.T("media.filter.group.person");
+        AutomationProperties.SetName(_queryPersonChoice, Texts.T("media.query.reason.personAmbiguous"));
+        _queryPersonApply.Content = Texts.T("media.query.personApply");
+        _queryPersonChoice.ItemsSource = choices;
+        _queryPersonPicker.IsVisible = choices.Length > 0;
+    }
+
+    private void SelectQueryPerson()
+    {
+        if (_lifetime.IsCancellationRequested || _queryPersonChoice.SelectedItem is not QueryPersonChoice choice) return;
+        MediaFilterQueryResult parsed = MediaFilterQuery.Parse(_nameFilter.Text, QueryVocabulary());
+        MediaFilterQueryToken? token = parsed.Problems.FirstOrDefault(problem => problem.Problem == MediaFilterQueryProblem.PersonAmbiguous);
+        if (token?.PersonCandidates?.Contains(choice.Id) != true) return;
+        string replacement = MediaFilterQuery.Serialize([MediaFilterTerm.Person(choice.Id)]);
+        _nameFilter.SetTextSilently(string.Join(' ', parsed.Tokens.Select(item => ReferenceEquals(item, token) ? replacement : item.Raw)));
+        SubmitQuery();
+        _nameFilter.Focus(NavigationMethod.Tab);
+    }
+
+    private static string ReasonText(MediaFilterQueryProblem problem) => Texts.T(problem switch
+    {
+        MediaFilterQueryProblem.UnknownField => "media.query.reason.unknownField",
+        MediaFilterQueryProblem.UnknownValue => "media.query.reason.unknownValue",
+        MediaFilterQueryProblem.NeedsValue => "media.query.reason.needsValue",
+        MediaFilterQueryProblem.CannotExclude => "media.query.reason.cannotExclude",
+        MediaFilterQueryProblem.Ambiguous => "media.query.reason.ambiguous",
+        MediaFilterQueryProblem.TooManyTags => "media.query.reason.tooManyTags",
+        MediaFilterQueryProblem.PersonAmbiguous => "media.query.reason.personAmbiguous",
+        MediaFilterQueryProblem.PeopleUnavailable => "media.filter.peopleUnavailable",
+        _ => "media.query.reason.refused"
     });
 
     // A term joins the filter when the tag lists still hold it and the terms still make one filter (the same checks as the picker's).
@@ -125,7 +175,7 @@ public sealed partial class MediaPage
         // Queue/source-tag terms are applied by MediaPage after the core filter. Their local-read
         // availability is deliberately handled by Present, not by query admission; they do not make
         // an otherwise empty own-tag filter invalid.
-        if (SourceTagRefusal(term, terms) != null) return MediaFilterQueryProblem.TooManyTags; // MP4: the same tags-per-list limit
+        if (TagListTermRefusal(term, terms) != null) return MediaFilterQueryProblem.TooManyTags; // MP4: the same tags-per-list limit
         if (MediaFilterTerms.IsPageTerm(term)) return null;
         // SP5: the configured tags-per-list limit is checked only for the list the term grows; the ceiling guards the filter itself.
         if (term.Field == MediaFilterField.Tag && TagTermCount(next, term.Exclude) > Math.Max(TagTermCount(terms, term.Exclude), ArchiveTagFilterTagsPerListPreference))
@@ -146,32 +196,23 @@ public sealed partial class MediaPage
     private static int TagTermCount(IEnumerable<MediaFilterTerm> terms, bool exclude) =>
         terms.Count(item => item.Field == MediaFilterField.Tag && item.Exclude == exclude);
 
-    /// <summary>The names the query reads and writes, from the language pack, the own tags and the index (read once per call).</summary>
+    /// <summary>The names the query reads and writes, from the language pack, own tags and the admitted filter options.</summary>
     private MediaFilterQueryVocabulary QueryVocabulary() => QueryVocabulary(out _);
 
-    private MediaFilterQueryVocabulary QueryVocabulary(out Func<ResourceId, string?> threadTitle)
+    private MediaFilterQueryVocabulary QueryVocabulary(out Func<ResourceId, string?> threadTitle, bool localized = true, bool useSourceKinds = true)
     {
         PrivateTagStoreSnapshot? tags = _userData.TagSnapshot;
-        IReadOnlyList<MediaLibraryEntry> entries = _snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>();
-        // Sources, boards and threads of the index, distinct, computed once for this call (the index may be large).
-        Lazy<string[]> sources = new(() => entries.Select(entry => entry.Thread.Source).Distinct(StringComparer.Ordinal).ToArray());
-        Lazy<(string Source, string Board)[]> boards = new(() => entries.Select(entry => (entry.Thread.Source, entry.Thread.Board)).Distinct().ToArray());
-        Lazy<Dictionary<string, List<ResourceId>>> threads = new(() =>
-        {
-            Dictionary<string, List<ResourceId>> byNumber = new(StringComparer.Ordinal);
-            foreach (ResourceId thread in entries.Select(entry => entry.Thread).Distinct())
-                if (thread.Thread is { Length: > 0 } number)
-                {
-                    if (!byNumber.TryGetValue(number, out List<ResourceId>? list)) byNumber[number] = list = new List<ResourceId>();
-                    list.Add(thread);
-                }
-            return byNumber;
-        });
-        threadTitle = thread => entries.FirstOrDefault(entry => entry.Thread == thread)?.ThreadTitle;
+        MediaPersonSnapshot? people = _userData.PersonSnapshot;
+        FilterOptions? options = _filterOptions;
+        bool managed = ReadManagedSource != null;
+        threadTitle = thread => options?.ThreadTitles.GetValueOrDefault(thread);
         return new MediaFilterQueryVocabulary
         {
-            Aliases = _queryAliases ??= MediaFilterQueryVocabulary.AliasesFrom(key => Texts.T(key)),
-            ScopeAliases = _queryScopeAliases ??= MediaFilterQueryVocabulary.ScopeAliasesFrom(key => Texts.T(key)),
+            Aliases = localized
+                ? (_queryAliases ??= MediaFilterQueryVocabulary.AliasesFrom(key => Texts.T(key))) : MediaFilterQueryVocabulary.Empty.Aliases,
+            ScopeAliases = localized
+                ? (_queryScopeAliases ??= MediaFilterQueryVocabulary.ScopeAliasesFrom(key => Texts.T(key))) : MediaFilterQueryVocabulary.Empty.ScopeAliases,
+            FindPeople = name => people?.Resolve(name).Select(person => person.PersonId).ToArray(),
             FindTag = name =>
             {
                 if (tags == null) return null;
@@ -181,12 +222,27 @@ public sealed partial class MediaPage
             },
             // A held chip may still name a merged-away tag: show (and serialise) the tag it stands for.
             TagName = id => tags?.ResolveId(new TagId(id)) is { } current ? tags.Find(current)?.Name.Display : null,
-            FindSource = text => sources.Value.FirstOrDefault(source => string.Equals(source, text, StringComparison.OrdinalIgnoreCase))
-                ?? sources.Value.FirstOrDefault(source => string.Equals(SourceLabel(source), text, StringComparison.OrdinalIgnoreCase)),
-            FindBoards = board => boards.Value.Where(pair => string.Equals(pair.Board, board, StringComparison.OrdinalIgnoreCase)).ToArray(),
-            FindThreads = number => threads.Value.TryGetValue(number, out List<ResourceId>? list) ? list : Array.Empty<ResourceId>()
+            UseSourceKinds = useSourceKinds,
+            FindSource = text => options?.Sources.GetValueOrDefault(text)
+                ?? (managed && string.Equals(ManagedImageProjection.Source, text, StringComparison.OrdinalIgnoreCase)
+                    ? ManagedImageProjection.Source : null)
+                ?? (localized ? LocalizedQuerySource(text, options, managed) : null),
+            FindBoards = board => options?.BoardsByName.GetValueOrDefault(board) ?? [],
+            FindThreads = number => options?.ThreadsByNumber.GetValueOrDefault(number) ?? [],
+            FindKind = key =>
+            {
+                if (!PrivateTagKind.TryParse(key.ToLowerInvariant(), out PrivateTagKind kind)) return null;
+                return !kind.IsCustom || tags?.CustomKinds.Any(item => item.Id == kind) == true ? kind : null;
+            }
         };
     }
+
+    private static readonly string[] LocalizedSourceIds =
+        [BooruMediaIdentity.Source, Import.ManualImportIdentity.Source, FolderSources.FolderSourceIdentity.Source, ManagedImageProjection.Source];
+
+    private static string? LocalizedQuerySource(string text, FilterOptions? options, bool managed) =>
+        LocalizedSourceIds.FirstOrDefault(source => ((managed && source == ManagedImageProjection.Source) || options?.Sources.ContainsKey(source) == true)
+            && string.Equals(SourceLabel(source), text, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The whole filter as a query (the file name last): what "Copy filters as text" puts on the clipboard.</summary>
     internal string FiltersAsText() => MediaFilterQuery.Serialize(MediaFilterTermSet.Ordered(AllTerms()), QueryVocabulary());

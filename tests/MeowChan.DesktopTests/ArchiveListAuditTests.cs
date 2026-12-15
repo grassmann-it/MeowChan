@@ -186,9 +186,10 @@ public sealed class ArchiveListAuditTests
     {
         string repository = RepositoryRoot();
         string[] pageFiles = Directory.GetFiles(Path.Combine(repository, "Desktop/Views/Archive"), "ArchivePage*.cs");
-        Regex callback = new(@"internal\s+(?:Func|Action)<[^;{]*?>\??\s+(\w+)\s*\{\s*get;\s*set;\s*\}", RegexOptions.Compiled);
-        string[] names = pageFiles.SelectMany(file => callback.Matches(File.ReadAllText(file)).Select(match => match.Groups[1].Value))
-            .Distinct(StringComparer.Ordinal).ToArray();
+        string[] names = typeof(ArchivePage).GetProperties(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+            .Where(property => property.GetMethod?.IsAssembly == true && property.SetMethod?.IsAssembly == true
+                && property.PropertyType.IsGenericType && typeof(MulticastDelegate).IsAssignableFrom(property.PropertyType))
+            .Select(property => property.Name).ToArray();
         Assert.True(names.Length > 40, "the scan found the page's callbacks");
         string[] others = Directory.GetFiles(Path.Combine(repository, "Desktop"), "*.cs", SearchOption.AllDirectories)
             .Where(file => !pageFiles.Contains(file)).ToArray();

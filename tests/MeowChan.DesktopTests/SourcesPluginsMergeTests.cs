@@ -1,3 +1,4 @@
+using MeowChan.PluginHost.Contracts;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using MeowChan.Desktop;
@@ -31,6 +32,42 @@ public sealed class SourcesPluginsMergeTests
     }
 
     [Fact]
+    public void DanbooruReflectsTheLiveCompositionWithoutRequiringASiteSwitch()
+    {
+        PluginCatalogEntry plugin = Plugin("owner", "candidate",
+            Source("danbooru", "Danbooru") with { Capabilities = SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia });
+        var release = new PluginReleaseSnapshot("candidate", new PluginArtifact("build", "revision", "/fixture/source.dll",
+            "sha256", "sdk", "compiler", []), plugin.Description!, new PluginConfiguration("settings", new("1", []),
+                new Dictionary<string, SettingsSnapshot>()));
+        var activation = new PluginActivationSnapshot("owner", true, 1, "candidate", release, null, null, null, [], null);
+        plugin = plugin with { Activation = activation };
+
+        SourceListRow row = Assert.Single(SourceListRows.Merge([], [plugin], (owner, source) =>
+        {
+            Assert.Equal("owner", owner);
+            Assert.Equal("danbooru", source);
+            return true;
+        }));
+        Assert.True(row.IsActive);
+        Assert.True(row.IsBooruOnly);
+        Assert.Equal(Texts.T("sources.booruWatchHint"), row.Summary);
+        Assert.False(Assert.Single(SourceListRows.Merge([], [plugin], (_, _) => false)).IsActive);
+        Assert.False(Assert.Single(SourceListRows.Merge([], [plugin with { Activation = activation with { Enabled = false } }],
+            (_, _) => true)).IsActive);
+    }
+
+    [Fact]
+    public void AccountFilterFactsFollowTheDeclaredAccessForEachSite()
+    {
+        var optional = Source("optional", "Optional") with { Capabilities = SourceCapabilities.PostSearch, Account = new(BooruAccountAccess.Optional, BooruAccountScheme.Basic, [], BooruAccountOperations.Search) };
+        var required = Source("required", "Required") with { Capabilities = SourceCapabilities.PostSearch, Account = new(BooruAccountAccess.Required, BooruAccountScheme.Basic, [], BooruAccountOperations.Search) };
+        var rows = SourceListRows.Merge([], [Plugin("owner", "a", optional, required)]);
+        Assert.Equal(BooruAccountAccess.Optional, rows.Single(row => row.Id == "optional").AccountAccess);
+        Assert.Equal(BooruAccountAccess.Required, rows.Single(row => row.Id == "required").AccountAccess);
+        Assert.All(rows, row => Assert.True(row.SupportsPostSearch));
+    }
+
+    [Fact]
     public void APluginWithSeveralSourcesGetsOneRowPerSourceButNeverOnePerFile()
     {
         PluginCatalogEntry first = Plugin("owner", "candidate-a", Source("one", "One"), Source("two", "Two"));
@@ -52,6 +89,63 @@ public sealed class SourcesPluginsMergeTests
         Assert.Equal("new", row.Id);
         Assert.Same(selected, row.Plugin);
         Assert.False(row.IsActive); // enabled/selected next start is not a provider registered in this session
+    }
+
+    [Fact]
+    public void RunningActiveBuildOverridesRetainedSelectedCandidateAnchorInSourceRows()
+    {
+        SourceDescription danbooru = Source("danbooru", "Danbooru") with { Capabilities = SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia };
+        SourceDescription aibooru = Source("aibooru", "AIBooru") with { Capabilities = SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia };
+        PluginCatalogEntry oldSelected = Plugin("meowchan.official.danbooru", "old-install", danbooru);
+        PluginCatalogEntry activeNew = Plugin("meowchan.official.danbooru", "new-install", danbooru, aibooru);
+        var activeRelease = new PluginReleaseSnapshot("new-install", new PluginArtifact("build-new", "rev-new", "/new/danbooru.dll",
+            "sha-new", "sdk", "compiler", []), activeNew.Description!, new PluginConfiguration("cfg", new("1", []),
+                new Dictionary<string, SettingsSnapshot>()));
+        // Confirmed repair at a new path intentionally retains old-install as SelectedCandidateId.
+        var activation = new PluginActivationSnapshot("meowchan.official.danbooru", true, 2, "old-install", activeRelease, null, null, null, [], null);
+        oldSelected = oldSelected with { Activation = activation };
+        activeNew = activeNew with { Activation = activation };
+
+        SourceListRow[] rows = SourceListRows.Merge([], [oldSelected, activeNew], (_, sourceId) => sourceId == "danbooru").ToArray();
+        Assert.Equal(["danbooru", "aibooru"], rows.Select(row => row.Id));
+        Assert.All(rows, row => Assert.Same(activeNew, row.Plugin));
+        Assert.True(rows[0].IsActive);
+        Assert.False(rows[1].IsActive);
+
+        // Registered chan source added by the repaired family (such as Dobrochan) receives the running plugin entry.
+        PluginCatalogEntry oldVichan = Plugin("meowchan.source.vichan", "old-vichan", Source("lainchan", "Lainchan"));
+        PluginCatalogEntry activeVichan = Plugin("meowchan.source.vichan", "new-vichan", Source("lainchan", "Lainchan"), Source("dobrochan", "Dobrochan"));
+        var vichanRelease = new PluginReleaseSnapshot("new-vichan", new PluginArtifact("build-v", "rev-v", "/new/vichan.dll",
+            "sha-v", "sdk", "compiler", []), activeVichan.Description!, new PluginConfiguration("cfg", new("1", []),
+                new Dictionary<string, SettingsSnapshot>()));
+        var vichanActivation = new PluginActivationSnapshot("meowchan.source.vichan", true, 2, "old-vichan", vichanRelease, null, null, null, [], null);
+        oldVichan = oldVichan with { Activation = vichanActivation };
+        activeVichan = activeVichan with { Activation = vichanActivation };
+
+        SourceListRow[] chanRows = SourceListRows.Merge([Registered("lainchan", "Lainchan"), Registered("dobrochan", "Dobrochan")],
+            [oldVichan, activeVichan]).ToArray();
+        SourceListRow dobrochan = Assert.Single(chanRows, row => row.Id == "dobrochan");
+        Assert.Same(activeVichan, dobrochan.Plugin);
+        Assert.NotNull(dobrochan.Description);
+    }
+
+    [Fact]
+    public void RunningActiveDescriptionIsUsedEvenWhenSameCandidateEntryHasDifferentDiskDescription()
+    {
+        SourceDescription pinnedSource = Source("lainchan", "Lainchan");
+        SourceDescription newerUnapprovedSource = Source("dobrochan", "Dobrochan");
+        PluginCatalogEntry onDisk = Plugin("meowchan.source.vichan", "same-path", pinnedSource, newerUnapprovedSource);
+        PluginDescription runningDescription = onDisk.Description! with { Sources = [pinnedSource], PluginVersion = "1.0.0" };
+        var pinnedRelease = new PluginReleaseSnapshot("same-path", new PluginArtifact("build-1", "rev-1", "/vichan.dll",
+            "sha-1", "sdk", "compiler", []), runningDescription, new PluginConfiguration("cfg", new("1", []),
+                new Dictionary<string, SettingsSnapshot>()));
+        var activation = new PluginActivationSnapshot("meowchan.source.vichan", true, 3, "same-path", pinnedRelease, null, pinnedRelease, pinnedRelease, [], null);
+        onDisk = onDisk with { Activation = activation };
+
+        SourceListRow row = Assert.Single(SourceListRows.Merge([], [onDisk]));
+        Assert.Equal("lainchan", row.Id);
+        Assert.Equal("1.0.0", row.Descriptor.AdapterVersion);
+        Assert.Same(onDisk, row.Plugin);
     }
 
     [Fact]
@@ -169,9 +263,10 @@ public sealed class SourcesPluginsMergeTests
             Assert.True(entry.Safety);
             Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Required, entry.For(view)));
         }
-        Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("sources.detail.plugin", WorkView.Barebones));
-        Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("sources.detail.plugin", WorkView.Simple));
-        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("sources.detail.plugin", WorkView.Advanced));
+        WorkViewEntry pluginDetails = WorkViewPolicy.Get("sources.detail.plugin");
+        Assert.Equal(WorkViewPage.Sources, pluginDetails.Page);
+        Assert.Equal("plugins.details", pluginDetails.CommandId);
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve(pluginDetails.Id, view)));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using MeowChan.Archive;
@@ -216,6 +217,30 @@ public sealed class MediaTextBreakdownTests : IDisposable
     }
 
     [Fact]
+    public void ANarrowRowKeepsTheEverywhereButtonInsideItselfWhileTheHintWrapsAndTheChipsUseTabularFigures() =>
+        BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaTextBreakdownRow row = new();
+        // The long Russian "nothing here · hits elsewhere" line (r16 screenshot): a horizontal StackPanel would never wrap it
+        // and push the link out of the row; the narrow media column (360 DIP) is the reported regression.
+        row.Show(View(Tag, null, "Ничего в области: имена файлов, заголовки тредов · 57 в других местах", Tag));
+        Window window = new() { Content = new Border { Width = 360, Child = row } };
+        try
+        {
+            window.Show();
+            await BooruTestSupport.WaitAsync(() => row.Bounds.Width > 0 && row.EverywhereButton.Bounds.Width > 0, "the laid out row");
+            Assert.True(row.Bounds.Width <= 360.5);
+            Assert.True(row.EverywhereButton.Bounds.Right <= row.Bounds.Width + 0.5);
+            Assert.All(row.PartButtons, button => Assert.Contains("tnum", button.Classes));
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
     public void TheRowIsOneTabStopThatStaysOnAPartThatIsStillThere()
     {
         MediaTextBreakdownRow row = new();
@@ -256,7 +281,7 @@ public sealed class MediaTextBreakdownTests : IDisposable
     [Fact]
     public void ThePartSentencesReadAsWholeSentencesInEnglishAndGerman()
     {
-        Assert.Equal("All 57", Texts.Count("media.breakdown.all", 57));
+        Assert.Equal("Total: 57", Texts.Count("media.breakdown.all", 57));
         Assert.Equal("12 in file names", Texts.Count("media.breakdown.field.name", 12));
         Assert.Equal("1 in a file name", Texts.Count("media.breakdown.field.name", 1));
         Assert.Equal("1 in a thread title", Texts.Count("media.breakdown.field.title", 1));
@@ -265,7 +290,7 @@ public sealed class MediaTextBreakdownTests : IDisposable
         Assert.Equal("“cat” in tags, thread titles", Texts.T("media.filter.nameChipScoped", "cat", "tags, thread titles"));
         Assert.Equal("3 fields", Texts.Count("search.scope.media.some", 3));
         Texts.SetLanguage("de");
-        Assert.Equal("Alle 57", Texts.Count("media.breakdown.all", 57));
+        Assert.Equal("Gesamt: 57", Texts.Count("media.breakdown.all", 57));
         Assert.Equal("12 in Dateinamen", Texts.Count("media.breakdown.field.name", 12));
         Assert.Equal("1 in einem Dateinamen", Texts.Count("media.breakdown.field.name", 1));
         Assert.Equal("1 in einer Quelle", Texts.Count("media.breakdown.field.source", 1));

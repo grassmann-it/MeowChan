@@ -116,11 +116,12 @@ public sealed class MediaShowInThreadTests
     // ---- C and D: the large reader on the post, the way back, the guards ----
 
     [Fact]
-    public void ShowInThreadFromMediaAndTaggingOpensTheLargeReaderOnThePostOverTheRevealedArchive()
+    public void ShowInThreadFromMediaAndTaggingOpensTheLargeReaderOnThePostWithoutReadingTheList()
     {
         const string file = "Desktop/Shell/MainWindow.MediaReturn.cs";
         string jump = Body(file, "private async Task ShowThreadPostInLargeReaderAsync");
-        string[] steps = ["RevealThreadInListAsync(thread)", "LoadThreadAsync(thread)", "OpenLargeReader(archive.ThreadListFocusTarget)",
+        Assert.DoesNotContain("RevealThreadInListAsync", jump);
+        string[] steps = ["target.Thread = thread", "LoadThreadAsync(thread)", "OpenLargeReader(archive.ThreadListFocusTarget, null, includeInScope: thread)",
             "FocusPostAsync(postId)", "EnsureLargeReaderFocus()"];
         int at = -1;
         foreach (string step in steps)
@@ -130,7 +131,7 @@ public sealed class MediaShowInThreadTests
             at = next;
         }
         // Every step after an await asks whether this jump still owns the archive (a later jump, a return, leaving the page).
-        Assert.Contains("request == _mediaJumpRequest", Member(file, "bool Current()"));
+        Assert.Contains("bool Current() => request == _mediaJumpRequest", jump);
         Assert.Equal(3, Regex.Matches(jump, @"Current\(\)").Count - 1);
         Assert.Contains("ShowThreadPostInLargeReaderAsync(entry.Thread, entry.PostId, request)", Body(file, "private async Task ShowMediaLibraryEntryInThreadAsync"));
         Assert.Contains("ShowThreadPostInLargeReaderAsync(item.Thread, item.PostId, request)",
@@ -147,6 +148,8 @@ public sealed class MediaShowInThreadTests
         page.ShowMediaReturn(true);
         Assert.Contains(frame, back.GetVisualAncestors()); // the large reader's header has the way back
         Assert.True(back.IsVisible);
+        Assert.False(page.FindControl<Button>("ArchiveCloseReader")!.IsVisible);
+        Assert.True(page.FindControl<MeowChan.Desktop.Controls.HeaderBar>("ReaderHeaderBar")!.UseOriginLayout);
         bool returned = false;
         page.MediaReturn = () => returned = true;
         back.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -155,7 +158,7 @@ public sealed class MediaShowInThreadTests
 
         // The shell's gates: the way back is offered while the large reader is open, and taking it closes the reader without its origin.
         const string file = "Desktop/Shell/MainWindow.MediaReturn.cs";
-        Assert.DoesNotContain("_largeReaderOpen", Member(file, "private bool CanReturnToMedia"));
+        Assert.DoesNotContain("_largeReaderOpen", Member(file, "private bool CanReturnToMedia =>"));
         Assert.DoesNotContain("_largeReaderOpen", Member(file, "private void UpdateMediaReturn"));
         string ret = Body(file, "private void ReturnToMedia");
         Assert.True(ret.IndexOf("CloseLargeReader(restoreOrigin: false)", StringComparison.Ordinal)
@@ -170,7 +173,7 @@ public sealed class MediaShowInThreadTests
         string ensure = Body("Desktop/Views/Archive/ArchivePage.ThreadReveal.cs", "internal void EnsureLargeReaderFocus");
         Assert.Contains("_largeReaderFrame ?? (Visual)ArchiveReaderPane", ensure);
         Assert.Contains("GetSelfAndVisualAncestors().Contains(reader)) return;", ensure);
-        Assert.Contains("ArchiveCloseReader.Focus();", ensure);
+        Assert.Contains("ReaderOriginButton.Focus();", ensure);
         string jump = Body("Desktop/Shell/MainWindow.MediaReturn.cs", "private async Task ShowThreadPostInLargeReaderAsync");
         Assert.True(jump.IndexOf("EnsureLargeReaderFocus", StringComparison.Ordinal) > jump.IndexOf("FocusPostAsync(postId)", StringComparison.Ordinal));
     }

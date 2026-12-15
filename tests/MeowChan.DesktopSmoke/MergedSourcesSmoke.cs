@@ -21,6 +21,21 @@ internal static class MergedSourcesSmoke
         return sources;
     }
 
+    internal static ContentControl EnsureSourcesHost(MainWindow window)
+    {
+        typeof(MainWindow).GetMethod("EnsureSourcesPage",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(window, null);
+        return window.FindControl<ContentControl>("SourcesPageHost")
+            ?? throw new InvalidOperationException("The plugin page host is missing.");
+    }
+
+    internal static ContentControl EnsureRulesHost(MainWindow window)
+    {
+        _ = window.RulesPage;
+        return window.FindControl<ContentControl>("RulesPageHost")
+            ?? throw new InvalidOperationException("The rules page host is missing.");
+    }
+
     internal static void OpenPlugins(MainWindow window)
     {
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Sources);
@@ -34,20 +49,31 @@ internal static class MergedSourcesSmoke
     {
         // Exercise the actual dropdown's change handler, not a second filtering model in the fixture.
         ComboBox dropdown = management.FindControl<ComboBox>("PluginCategory")!;
-        if (!dropdown.Items.OfType<string>().SequenceEqual(new[] { Texts.T("plugins.sources"), Texts.T("plugins.filters"), Texts.T("plugins.all") }))
-            throw new InvalidOperationException("The merged dropdown lost its Sources / Image filters / All plugins order or translation.");
+        if (!dropdown.Items.OfType<string>().SequenceEqual(new[] { Texts.T("plugins.sources"), Texts.T("plugins.filters"), Texts.T("plugins.list.type.All") }))
+            throw new InvalidOperationException("The type filter lost its Sources / Image filters / Any type order or translation.");
         dropdown.SelectedIndex = (int)filter;
         if (management.Filter != filter)
-            throw new InvalidOperationException("The merged Show dropdown did not select " + filter);
+            throw new InvalidOperationException("The type filter did not select " + filter);
     }
 
-    internal static void OpenSourceRow(SourcesPage sources, SelectionListItem row)
+    internal static PluginSelectionList SourceList(SourcesPage page) => page.FindControl<PluginSelectionList>("SourceCards")!;
+
+    internal static void OpenSourceRow(SourcesPage sources, string id)
     {
-        SelectionList list = sources.FindControl<SelectionList>("SourceCards")!;
-        if (!list.Items.Contains(row)) throw new InvalidOperationException("The source row is not in the actual list.");
-        list.SelectedItem = row; // explicit fixture selection, not a claim about OS pointer input
-        row.Focus();
-        list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = row, Key = Key.Enter });
-        list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Source = row, Key = Key.Enter });
+        PluginSelectionList list = SourceList(sources);
+        list.SelectId(id, reveal: true);
+        list.FocusId(id);
+        TopLevel.GetTopLevel(sources)?.UpdateLayout();
+        Control origin = list.Realized(id) ?? (Control)list;
+        origin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = origin, Key = Key.Enter });
+    }
+
+    internal static ListBoxItem SelectedPluginRow(PluginsPage page)
+    {
+        var list = page.FindControl<PluginSelectionList>("PluginCards")!;
+        string? id = list.Current?.Id;
+        list.FocusId(id);
+        TopLevel.GetTopLevel(page)?.UpdateLayout();
+        return list.Realized(id) ?? throw new InvalidOperationException("The selected plugin row was not realized.");
     }
 }

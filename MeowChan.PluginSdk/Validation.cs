@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 
 namespace MeowChan.PluginSdk;
 
@@ -9,7 +11,7 @@ public sealed record ValidationIssue(string Path, string Code, string Message);
 /// every worker response against its expected request before passing it to host services.
 /// Cross-plugin conflicts are reported separately; ordering never selects a winner.
 /// </summary>
-public static class SdkValidation
+public static partial class SdkValidation
 {
     private const int MaximumAggregateSources = 256;
     private const int MaximumAggregateRoutes = 1024;
@@ -284,6 +286,21 @@ public static class SdkValidation
         return checks.Issues;
     }
 
+    /// <summary>
+    /// Validates only the booru post-search profile of one source (<see cref="SourceDescription.BooruProfile"/>): a
+    /// missing profile, or one on a source without post search, is an issue. Description validation applies the same
+    /// checks to every declared profile.
+    /// </summary>
+    public static IReadOnlyList<ValidationIssue> ValidateBooruProfile(SourceDescription source)
+    {
+        Checks checks = new Checks();
+        if (source?.BooruProfile is null) checks.Add("source.booruProfile", "missing", "A booru profile is required.");
+        else if (!source.Capabilities.HasFlag(SourceCapabilities.PostSearch))
+            checks.Add("source.booruProfile", "unexpected_profile", "Only a post-search source declares a booru profile.");
+        else checks.BooruProfileOf(source.BooruProfile, source.PostOrder, "source.booruProfile");
+        return checks.Issues;
+    }
+
     public static IReadOnlyList<ValidationIssue> ValidateHttpRequest(HostHttpRequest request, SourceDescription source)
     {
         Checks checks = new Checks();
@@ -416,9 +433,18 @@ public static class SdkValidation
     }
 
     private static bool MatchesSegment(RouteSegment template, string literal)
-        => literal.Length > template.Prefix.Length + template.Suffix.Length && literal.StartsWith(template.Prefix, StringComparison.Ordinal)
-            && literal.EndsWith(template.Suffix, StringComparison.Ordinal)
-            && MatchesIdentifier(Uri.UnescapeDataString(literal[template.Prefix.Length..(literal.Length - template.Suffix.Length)]), template.IdentifierKind);
+        => template.IsDate ? IsIsoDateSegment(literal)
+            : literal.Length > template.Prefix.Length + template.Suffix.Length && literal.StartsWith(template.Prefix, StringComparison.Ordinal)
+                && literal.EndsWith(template.Suffix, StringComparison.Ordinal)
+                && MatchesIdentifier(Uri.UnescapeDataString(literal[template.Prefix.Length..(literal.Length - template.Suffix.Length)]), template.IdentifierKind);
+
+    private static bool IsIsoDateSegment(string value)
+        => value.Length == 10 && value[4] == '-' && value[7] == '-'
+            && value[0] is >= '0' and <= '9' && value[1] is >= '0' and <= '9'
+            && value[2] is >= '0' and <= '9' && value[3] is >= '0' and <= '9'
+            && value[5] is >= '0' and <= '9' && value[6] is >= '0' and <= '9'
+            && value[8] is >= '0' and <= '9' && value[9] is >= '0' and <= '9'
+            && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
     private static bool MatchesIdentifier(string value, RouteIdentifierKind kind)
         => value.Length > 0 && (kind == RouteIdentifierKind.PortableSegment || value.Length <= SdkLimits.MaximumIdentifierLength)
@@ -435,6 +461,8 @@ public static class SdkValidation
 
     private static bool VariableSegmentsOverlap(RouteSegment first, RouteSegment second)
     {
+        if (first.IsDate || second.IsDate)
+            return first.IsDate && second.IsDate || DateSegmentOverlaps(first.IsDate ? second : first);
         if (first.IdentifierKind == RouteIdentifierKind.PortableSegment && second.IdentifierKind == RouteIdentifierKind.PortableSegment) return true;
         string prefix = first.Prefix.Length >= second.Prefix.Length ? first.Prefix : second.Prefix;
         string suffix = first.Suffix.Length >= second.Suffix.Length ? first.Suffix : second.Suffix;
@@ -462,6 +490,33 @@ public static class SdkValidation
                 && AllowsFixedCharacters(second, secondPrefix, secondSuffix, length, prefix.Length, suffix.Length)) return true;
         }
         return false;
+    }
+
+    private static bool DateSegmentOverlaps(RouteSegment other)
+    {
+        if (other.Prefix.Length + other.Suffix.Length >= 10) return false;
+        if (other.IdentifierKind != RouteIdentifierKind.PortableSegment
+            && 10 - other.Prefix.Length - other.Suffix.Length > SdkLimits.MaximumIdentifierLength) return false;
+        int suffixStart = 10 - other.Suffix.Length;
+        for (int index = 0; index < 10; index++)
+        {
+            bool hyphen = index is 4 or 7;
+            if (index < other.Prefix.Length)
+            {
+                char fixedChar = other.Prefix[index];
+                if (hyphen ? fixedChar != '-' : fixedChar is < '0' or > '9') return false;
+            }
+            else if (index >= suffixStart)
+            {
+                char fixedChar = other.Suffix[index - suffixStart];
+                if (hyphen ? fixedChar != '-' : fixedChar is < '0' or > '9') return false;
+            }
+            else if (!AllowsIdentifierCharacter(hyphen ? '-' : '1', other.IdentifierKind))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static bool AllowsFixedCharacters(RouteSegment segment, int[] prefixCounts, int[] suffixCounts,
@@ -523,7 +578,7 @@ public static class SdkValidation
     }
 
     private sealed record RouteSegment(bool Variable, string Literal, string Prefix, string Suffix,
-        RouteIdentifierKind IdentifierKind = RouteIdentifierKind.PortableSegment)
+        RouteIdentifierKind IdentifierKind = RouteIdentifierKind.PortableSegment, bool IsDate = false)
     {
         internal static readonly RouteSegment Empty = new RouteSegment(false, "", "", "");
         internal static readonly RouteSegment Title = new RouteSegment(true, "{title}", "", "");
@@ -533,12 +588,14 @@ public static class SdkValidation
             int start = value.IndexOf('{');
             int end = value.IndexOf('}');
             if (start < 0 || end <= start) return new RouteSegment(false, NormalizeLiteral(value), "", "");
+            string token = value[start..(end + 1)];
+            if (token == "{date}") return new RouteSegment(true, "{date}", "", "", RouteIdentifierKind.PortableSegment, IsDate: true);
             string prefix = NormalizeLiteral(value[..start]);
             string suffix = NormalizeLiteral(value[(end + 1)..]);
-            RouteIdentifierKind kind = value[start..(end + 1)] == "{board}"
+            RouteIdentifierKind kind = token == "{board}"
                 ? route?.BoardIdentifierKind ?? RouteIdentifierKind.PortableSegment
                 : route?.ThreadIdentifierKind ?? RouteIdentifierKind.PortableSegment;
-            return new RouteSegment(true, prefix + value[start..(end + 1)] + suffix, prefix, suffix, kind);
+            return new RouteSegment(true, prefix + token + suffix, prefix, suffix, kind);
         }
 
         // Sentinels keep a literal dot/space at either edge inside its segment while
@@ -549,20 +606,79 @@ public static class SdkValidation
 
     private static bool IsDotSegment(string value) => Uri.UnescapeDataString(value) is "." or "..";
 
-    private sealed class Checks
+    private sealed partial class Checks
     {
         private readonly List<ValidationIssue> _issues = new List<ValidationIssue>();
+        // Open field-path scopes of the value being checked. A check inside a scope names only its own leaf;
+        // the full path text is built in Add, so a valid field costs no string.
+        private (string Name, int Index)[]? _scope;
+        private int _depth;
+        // The canonical thread route of the source of this one validation call (see SourceUri).
+        private SourceDescription? _canonicalSource;
+        private UrlRoute? _canonicalRoute;
+        private string? _canonicalTemplate;
+        private string? _canonicalAuthority;
         internal IReadOnlyList<ValidationIssue> Issues => _issues.AsReadOnly();
 
         internal void Add(string path, string code, string message)
         {
-            if (_issues.Count < 128) _issues.Add(new ValidationIssue(path, code, message));
+            if (_issues.Count < 128) _issues.Add(new ValidationIssue(_depth == 0 ? path : ScopedPath(path), code, message));
+        }
+
+        private string ScopedPath(string leaf)
+        {
+            System.Text.StringBuilder builder = new System.Text.StringBuilder();
+            for (int level = 0; level < _depth; level++)
+            {
+                (string name, int index) = _scope![level];
+                builder.Append(name);
+                if (index >= 0) builder.Append('[').Append(index.ToString(CultureInfo.InvariantCulture)).Append(']');
+            }
+            return builder.Append(leaf).ToString();
+        }
+
+        /// <summary>Opens a scope: paths of the checks up to the matching <see cref="Leave"/> continue <paramref name="name"/>.</summary>
+        private void Enter(string name)
+        {
+            _scope ??= new (string, int)[8];
+            if (_depth == _scope.Length) Array.Resize(ref _scope, _depth * 2);
+            _scope[_depth++] = (name, -1);
+        }
+
+        private void Leave() => _depth--;
+
+        /// <summary>
+        /// Same collection checks as <see cref="List{T}"/>. True opens a scope for the entries: the caller selects
+        /// each entry with <see cref="Item"/> and closes the scope with <see cref="Leave"/>.
+        /// </summary>
+        private bool EnterList<T>([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] IReadOnlyList<T>? values, string name,
+            int maximum = SdkLimits.MaximumCollectionCount)
+        {
+            if (values is null) { Add(name, "missing", "A collection is required."); return false; }
+            if (values.Count > maximum) { Add(name, "too_large", "Collection exceeds its entry limit."); return false; }
+            Enter(name);
+            return true;
+        }
+
+        /// <summary>Selects the entry of the innermost open list scope.</summary>
+        private void Item(int index) => _scope![_depth - 1].Index = index;
+
+        private static bool ContainsControl(string value)
+        {
+            foreach (char character in value) if (char.IsControl(character)) return true;
+            return false;
+        }
+
+        private static bool ContainsControlOrWhiteSpace(string value)
+        {
+            foreach (char character in value) if (char.IsControl(character) || char.IsWhiteSpace(character)) return true;
+            return false;
         }
 
         internal void Identity(string? value, string path)
         {
             if (string.IsNullOrWhiteSpace(value) || value.Length > SdkLimits.MaximumIdentifierLength
-                || value != value.Trim() || value.Any(char.IsControl))
+                || char.IsWhiteSpace(value[0]) || char.IsWhiteSpace(value[^1]) || ContainsControl(value))
                 Add(path, "invalid_identity", "Identity must be nonempty, bounded and contain no surrounding whitespace or control characters.");
         }
 
@@ -606,7 +722,7 @@ public static class SdkValidation
             Identity(description.PluginId, path + ".pluginId");
             Text(description.Name, path + ".name", 256, required: true);
             Identity(description.PluginVersion, path + ".pluginVersion");
-            if (!SdkContract.IsSupported(description.SdkVersion)) Add(path + ".sdkVersion", "incompatible_sdk", $"This host supports SDK 1.0.0 and {SdkContract.Version}.");
+            if (!SdkContract.IsSupported(description.SdkVersion)) Add(path + ".sdkVersion", "incompatible_sdk", $"This host supports SDK 1.0.0, 1.1.0 and {SdkContract.Version}.");
             Text(description.Description, path + ".description", 16384, required: true);
             Text(description.Author, path + ".author", 256);
             if (description.AuthorUrl is not null) WebUri(description.AuthorUrl, path + ".authorUrl");
@@ -617,6 +733,8 @@ public static class SdkValidation
             {
                 Source(source, itemPath);
                 if (source is not null && !sourceIds.Add(source.SourceId)) Add(itemPath + ".sourceId", "duplicate_source", "Source identity is duplicated.");
+                if (source?.Account is not null && description.SdkVersion != SdkContract.Version)
+                    Add(itemPath + ".account", "incompatible_sdk", "Source accounts require SDK 1.2.0.");
             }, 64);
             HashSet<string> filterKeys = new HashSet<string>(StringComparer.Ordinal);
             List(description.Filters, path + ".filters", (filter, itemPath) =>
@@ -624,14 +742,15 @@ public static class SdkValidation
                 Filter(filter, itemPath);
                 if (filter is not null && !filterKeys.Add(filter.Key)) Add(itemPath + ".key", "duplicate_filter", "Filter key is duplicated.");
             }, 128);
-            if (SdkContract.IsSupported(description.SdkVersion) && description.SdkVersion != SdkContract.Version
+            if (description.SdkVersion == "1.0.0"
                 && description.Sources?.Any(source => source is not null && source.Capabilities.HasFlag(SourceCapabilities.PostSearch)) == true)
-                Add(path + ".sdkVersion", "incompatible_sdk", $"Post search requires SDK {SdkContract.Version}.");
-            bool hasCapability = description.Sources?.Count > 0 || description.Filters?.Count > 0;
+                Add(path + ".sdkVersion", "incompatible_sdk", "Post search requires SDK 1.1.0 or later.");
+            Taggers(description, path);
+            bool hasCapability = description.Sources?.Count > 0 || description.Filters?.Count > 0 || description.Taggers?.Count > 0;
             if (!hasCapability && description.DeclarationStatus != PluginDeclarationStatus.Blocked)
-                Add(path, "missing_capability", "A plugin must declare a source or filter capability unless it is explicitly blocked.");
+                Add(path, "missing_capability", "A plugin must declare a source, filter or tagger capability unless it is explicitly blocked.");
             if (description.DeclarationStatus == PluginDeclarationStatus.Blocked && hasCapability)
-                Add(path + ".declarationStatus", "blocked_capability", "A blocked plugin declaration must not expose executable source or filter capabilities.");
+                Add(path + ".declarationStatus", "blocked_capability", "A blocked plugin declaration must not expose executable source, filter or tagger capabilities.");
             HashSet<string> informationKeys = new HashSet<string>(StringComparer.Ordinal);
             List(description.Information, path + ".information", (entry, itemPath) =>
             {
@@ -673,6 +792,12 @@ public static class SdkValidation
                 if (!(source.HttpHosts?.Any(host => host is not null && host.Purpose.HasFlag(HttpHostPurpose.Metadata)) ?? false))
                     Add(path + ".httpHosts", "missing_metadata_host", "Post search requires at least one metadata host.");
             }
+            if (source.BooruProfile is not null)
+            {
+                if (!postSearch) Add(path + ".booruProfile", "unexpected_profile", "Only a post-search source declares a booru profile.");
+                else BooruProfileOf(source.BooruProfile, source.PostOrder, path + ".booruProfile");
+            }
+            if (source.Account is { } account) CheckAccount(source, account, postSearch, path + ".account");
             EnumValue(source.PostOrder, path + ".postOrder");
             EnumValue(source.Maturity, path + ".maturity");
             Schema(source.Settings, path + ".settings", SettingScope.Source);
@@ -709,12 +834,117 @@ public static class SdkValidation
             }, 64);
         }
 
+        // Declarative booru endpoint profile: small, exact and checkable by the host before any request.
+        internal void BooruProfileOf(BooruSourceProfile profile, PostOrderKind order, string path)
+        {
+            EnumValue(profile.Authentication, path + ".authentication");
+            if (profile.MaximumPage is < 1 or > 1000) Add(path + ".maximumPage", "invalid_page", "The maximum page is between 1 and 1000.");
+            if (profile.MaximumLimit is < 1 or > 100) Add(path + ".maximumLimit", "invalid_limit", "The maximum limit is between 1 and 100.");
+            if (profile.MinimumRequestSpacingMilliseconds is < 0 or > 60000)
+                Add(path + ".minimumRequestSpacingMilliseconds", "invalid_spacing", "The request spacing is between 0 and 60000 milliseconds.");
+            HashSet<BooruTagCategory> categories = new();
+            List(profile.TagCategories, path + ".tagCategories", (category, itemPath) =>
+            {
+                EnumValue(category, itemPath);
+                if (!categories.Add(category)) Add(itemPath, "duplicate_value", "A tag category is declared once.");
+            }, 16);
+            HashSet<BooruRating> ratings = new();
+            List(profile.Ratings, path + ".ratings", (rating, itemPath) =>
+            {
+                EnumValue(rating, itemPath);
+                if (!ratings.Add(rating)) Add(itemPath, "duplicate_value", "A rating is declared once.");
+            }, 16);
+
+            bool cursorTerm = false;
+            if (profile.Query is null) Add(path + ".query", "missing", "Query rules are required.");
+            else
+            {
+                if (profile.Query.MaximumTagTerms is < 1 or > 8) Add(path + ".query.maximumTagTerms", "invalid_limit", "Between 1 and 8 tag terms.");
+                HashSet<string> values = new(StringComparer.Ordinal);
+                List(profile.Query.RatingValues, path + ".query.ratingValues", (value, itemPath) =>
+                {
+                    if (!ProfileToken(value, 32, allowDigitsFirst: true)) Add(itemPath, "invalid_value", "A rating value is lower-case ASCII letters, digits or '_'.");
+                    else if (!values.Add(value)) Add(itemPath, "duplicate_value", "A rating value is declared once.");
+                }, 16);
+                if (profile.Query.BeforeCursorPrefix is string prefix)
+                {
+                    cursorTerm = true;
+                    string name = prefix.EndsWith(":<", StringComparison.Ordinal) ? prefix[..^2] : prefix.EndsWith(':') ? prefix[..^1] : string.Empty;
+                    if (!ProfileToken(name, 16, allowDigitsFirst: false) || name.Contains("rating", StringComparison.Ordinal))
+                        Add(path + ".query.beforeCursorPrefix", "invalid_value", "A cursor prefix is a lower-case name followed by ':' or ':<'.");
+                }
+            }
+
+            int search = 0, post = 0;
+            bool cursorParameter = false;
+            List(profile.Endpoints, path + ".endpoints", (endpoint, itemPath) =>
+            {
+                if (endpoint is null) { Add(itemPath, "missing", "Endpoint is required."); return; }
+                EnumValue(endpoint.Kind, itemPath + ".kind");
+                if (endpoint.Kind == BooruEndpointKind.Search) search++;
+                else if (endpoint.Kind == BooruEndpointKind.Post) post++;
+                string? template = endpoint.PathTemplate;
+                int placeholders = template is null ? 0 : Count(template, "{post}");
+                string literal = template?.Replace("{post}", "", StringComparison.Ordinal) ?? string.Empty;
+                if (template is null || !template.StartsWith('/') || template.Length > 256 || template.Contains("//", StringComparison.Ordinal)
+                    || literal.Any(character => !(char.IsAsciiLetterOrDigit(character) || character is '/' or '.' or '_' or '-'))
+                    || template.Split('/').Any(segment => segment is "." or "..")
+                    || placeholders > (endpoint.Kind == BooruEndpointKind.Post ? 1 : 0))
+                    Add(itemPath + ".pathTemplate", "invalid_template", "Use an exact absolute path of letters, digits, '/', '.', '_' or '-'; only a post endpoint names {post} once.");
+                HashSet<string> names = new(StringComparer.Ordinal);
+                int tags = 0, pages = 0, limits = 0, ids = 0;
+                List(endpoint.Parameters, itemPath + ".parameters", (parameter, parameterPath) =>
+                {
+                    if (parameter is null) { Add(parameterPath, "missing", "Parameter is required."); return; }
+                    EnumValue(parameter.Kind, parameterPath + ".kind");
+                    if (!ProfileToken(parameter.Name, 32, allowDigitsFirst: false)) Add(parameterPath + ".name", "invalid_name", "A parameter name is lower-case ASCII letters, digits or '_'.");
+                    else if (!names.Add(parameter.Name)) Add(parameterPath + ".name", "duplicate_name", "A parameter is declared once.");
+                    if (parameter.Kind == BooruParameterKind.Fixed)
+                    {
+                        if (parameter.FixedValue is null || parameter.FixedValue.Length is < 1 or > 64
+                            || parameter.FixedValue.Any(character => !(char.IsAsciiLetterOrDigit(character) || character is '_' or '.' or '-')))
+                            Add(parameterPath + ".fixedValue", "invalid_value", "A fixed value is 1 to 64 ASCII letters, digits, '_', '.' or '-'.");
+                    }
+                    else if (parameter.FixedValue is not null) Add(parameterPath + ".fixedValue", "unexpected_value", "Only a fixed parameter has a value.");
+                    switch (parameter.Kind)
+                    {
+                        case BooruParameterKind.TagQuery: tags++; break;
+                        case BooruParameterKind.PageNumber or BooruParameterKind.PageIndex or BooruParameterKind.RecordOffset: pages++; break;
+                        case BooruParameterKind.PageOrBeforeCursor: pages++; cursorParameter = true; break;
+                        case BooruParameterKind.Limit: limits++; break;
+                        case BooruParameterKind.PostId: ids++; break;
+                        case BooruParameterKind.PostIdTag:
+                            ids++;
+                            if (parameter.Name != "tags")
+                                Add(parameterPath + ".name", "invalid_name", "An exact post-id tag uses the tags parameter.");
+                            break;
+                    }
+                }, 16);
+                if (endpoint.Kind == BooruEndpointKind.Search && (tags != 1 || pages > 1 || limits != 1 || ids != 0))
+                    Add(itemPath + ".parameters", "invalid_endpoint", "A search endpoint requires a tag query and a limit, with at most one page parameter and no post id.");
+                if (endpoint.Kind == BooruEndpointKind.Post && (tags != 0 || pages != 0 || limits != 0 || ids + placeholders != 1))
+                    Add(itemPath + ".parameters", "invalid_endpoint", "A post endpoint names its post id exactly once and has no query, page or limit parameter.");
+            }, 8);
+            if (search != 1 || post != 1) Add(path + ".endpoints", "invalid_endpoint", "Declare exactly one search and one post endpoint.");
+            if (cursorTerm && cursorParameter) Add(path + ".query.beforeCursorPrefix", "ambiguous_cursor", "Declare the cursor either as a query term or as a page parameter.");
+            if (order == PostOrderKind.DecimalPostId && !cursorTerm && !cursorParameter)
+                Add(path, "cursor_unsupported", "A source with decimal post order declares how a before-id cursor is sent.");
+        }
+
+        private static bool ProfileToken(string? value, int maximum, bool allowDigitsFirst)
+            => !string.IsNullOrEmpty(value) && value.Length <= maximum
+                && (allowDigitsFirst || char.IsAsciiLetterLower(value[0]))
+                && value.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '_');
+
         private void Route(UrlRoute? route, string path)
         {
             if (route is null) { Add(path, "missing", "Route is required."); return; }
             EnumValue(route.Kind, path + ".kind");
             EnumValue(route.BoardIdentifierKind, path + ".boardIdentifierKind");
             EnumValue(route.ThreadIdentifierKind, path + ".threadIdentifierKind");
+            if (route.NormalizeDecimalThreadId && (!route.IsCanonical || route.Kind != SourceResourceKind.Thread
+                || route.ThreadIdentifierKind != RouteIdentifierKind.Decimal))
+                Add(path + ".normalizeDecimalThreadId", "invalid_template", "Only canonical decimal thread routes may normalize thread IDs.");
             Host(route.Host, path + ".host");
             string? template = route.PathTemplate;
             if (string.IsNullOrWhiteSpace(template) || !template.StartsWith('/') || template.Length > 2048
@@ -722,12 +952,21 @@ public static class SdkValidation
             { Add(path + ".pathTemplate", "invalid_template", "Use a bounded absolute path template without query, fragment, wildcard or backslash."); return; }
             int boardCount = Count(template, "{board}");
             int threadCount = Count(template, "{thread}");
-            string remainder = template.Replace("{board}", "", StringComparison.Ordinal).Replace("{thread}", "", StringComparison.Ordinal);
+            int dateCount = Count(template, "{date}");
+            string remainder = template.Replace("{board}", "", StringComparison.Ordinal)
+                .Replace("{thread}", "", StringComparison.Ordinal)
+                .Replace("{date}", "", StringComparison.Ordinal);
             if (boardCount != 1 || threadCount != (route.Kind == SourceResourceKind.Thread ? 1 : 0)
+                || dateCount > (route.Kind == SourceResourceKind.Thread && !route.IsCanonical ? 1 : 0)
                 || remainder.Contains('{') || remainder.Contains('}') || template.Contains("//", StringComparison.Ordinal))
-                Add(path + ".pathTemplate", "invalid_template", "Use exactly one board placeholder and, for threads, exactly one thread placeholder.");
+                Add(path + ".pathTemplate", "invalid_template", "Use exactly one board placeholder, for threads exactly one thread placeholder, and at most one {date} placeholder on a non-canonical thread route.");
             foreach (string segment in template.Split('/'))
-                if (Count(segment, "{") > 1 || IsDotSegment(segment)) Add(path + ".pathTemplate", "invalid_template", "One placeholder per segment; dot segments are forbidden.");
+            {
+                if (Count(segment, "{") > 1 || IsDotSegment(segment))
+                    Add(path + ".pathTemplate", "invalid_template", "One placeholder per segment; dot segments are forbidden.");
+                else if (segment.Contains("{date}", StringComparison.Ordinal) && segment != "{date}")
+                    Add(path + ".pathTemplate", "invalid_template", "A {date} placeholder must occupy an entire path segment.");
+            }
             if (route.AllowTitleSegment && route.Kind != SourceResourceKind.Thread) Add(path + ".allowTitleSegment", "invalid_template", "Only thread aliases may have an inert title segment.");
         }
 
@@ -826,19 +1065,25 @@ public static class SdkValidation
         internal void BoardId(SourceBoardId? id, string path)
         {
             if (id is null) { Add(path, "missing", "Board identity is required."); return; }
-            Identity(id.SourceId, path + ".sourceId"); Identity(id.BoardId, path + ".boardId");
+            Enter(path);
+            Identity(id.SourceId, ".sourceId"); Identity(id.BoardId, ".boardId");
+            Leave();
         }
 
         internal void ThreadId(SourceThreadId? id, string path)
         {
             if (id is null) { Add(path, "missing", "Thread identity is required."); return; }
-            Identity(id.SourceId, path + ".sourceId"); Identity(id.BoardId, path + ".boardId"); Identity(id.ThreadId, path + ".threadId");
+            Enter(path);
+            Identity(id.SourceId, ".sourceId"); Identity(id.BoardId, ".boardId"); Identity(id.ThreadId, ".threadId");
+            Leave();
         }
 
         internal void MediaId(SourceMediaId? id, string path)
         {
             if (id is null) { Add(path, "missing", "Media identity is required."); return; }
-            ThreadId(id.Thread, path + ".thread"); Identity(id.MediaId, path + ".mediaId"); Identity(id.Variant, path + ".variant");
+            Enter(path);
+            ThreadId(id.Thread, ".thread"); Identity(id.MediaId, ".mediaId"); Identity(id.Variant, ".variant");
+            Leave();
         }
 
         internal void SameSource(string? actual, string expected, string path)
@@ -871,94 +1116,134 @@ public static class SdkValidation
         internal void ThreadSnapshot(SourceThreadSnapshot? snapshot, SourceDescription source, string path)
         {
             if (snapshot is null) { Add(path, "missing", "Thread snapshot is required."); return; }
-            ThreadId(snapshot.Thread, path + ".thread");
-            SameSource(snapshot.Thread?.SourceId, source.SourceId, path + ".thread.sourceId");
-            SourceUri(snapshot.Url, source, snapshot.Thread, path + ".url");
-            Text(snapshot.Title, path + ".title", 16384);
-            EnumValue(snapshot.SourceState, path + ".sourceState");
-            Validators(snapshot.Validators, path + ".validators");
-            HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
-            List(snapshot.Posts, path + ".posts", (post, itemPath) =>
+            Enter(path);
+            ThreadId(snapshot.Thread, ".thread");
+            SameSource(snapshot.Thread?.SourceId, source.SourceId, ".thread.sourceId");
+            SourceUri(snapshot.Url, source, snapshot.Thread, ".url");
+            Text(snapshot.Title, ".title", 16384);
+            EnumValue(snapshot.SourceState, ".sourceState");
+            Validators(snapshot.Validators, ".validators");
+            IReadOnlyList<SourcePost>? posts = snapshot.Posts;
+            if (EnterList(posts, ".posts"))
             {
-                if (post is null) { Add(itemPath, "missing", "Post is required."); return; }
-                Identity(post.PostId, itemPath + ".postId");
-                if (!ids.Add(post.PostId)) Add(itemPath + ".postId", "duplicate_post", "Post identity is duplicated.");
-                if (post.Ordinal < 0) Add(itemPath + ".ordinal", "invalid_order", "Post order must be nonnegative.");
-                if (source.PostOrder == PostOrderKind.DecimalPostId && (string.IsNullOrEmpty(post.PostId) || post.PostId.Any(character => character is < '0' or > '9')))
-                    Add(itemPath + ".postId", "invalid_order", "This source declares decimal post ordering.");
-                if ((post.Fields & ~SourceFieldPresence.All) != 0) Add(itemPath + ".fields", "unknown_presence", "Unknown field-presence flag.");
-                EnumValue(post.TextFormat, itemPath + ".textFormat");
-                Text(post.Subject, itemPath + ".subject", 16384);
-                Text(post.Author, itemPath + ".author", 4096);
-                Text(post.Text, itemPath + ".text");
-                if ((!post.Fields.HasFlag(SourceFieldPresence.PostedAt) && post.PostedAt is not null)
-                    || (!post.Fields.HasFlag(SourceFieldPresence.Subject) && post.Subject is not null)
-                    || (!post.Fields.HasFlag(SourceFieldPresence.Author) && post.Author is not null)
-                    || (!post.Fields.HasFlag(SourceFieldPresence.Text) && post.Text is not null)
-                    || (!post.Fields.HasFlag(SourceFieldPresence.IsDeleted) && post.IsDeleted)
-                    || (!post.Fields.HasFlag(SourceFieldPresence.Attachments) && post.Attachments is not null))
-                    Add(itemPath + ".fields", "presence_mismatch", "A supplied value requires its presence flag.");
-                if (post.Fields.HasFlag(SourceFieldPresence.Attachments))
+                HashSet<string> ids = new HashSet<string>(posts.Count, StringComparer.Ordinal);
+                for (int index = 0; index < posts.Count; index++)
                 {
-                    HashSet<int> positions = new HashSet<int>();
-                    List(post.Attachments, itemPath + ".attachments", (attachment, attachmentPath) =>
-                    {
-                        Attachment(attachment, source, attachmentPath);
-                        if (attachment is not null && !positions.Add(attachment.Position)) Add(attachmentPath + ".position", "duplicate_position", "Attachment position is duplicated within the post.");
-                    }, 1024);
+                    Item(index);
+                    Post(posts[index], source, ids);
                 }
-            });
+                Leave();
+            }
+            Leave();
         }
 
-        private void Attachment(SourceAttachment? attachment, SourceDescription source, string path)
+        // One entry of the open posts scope.
+        private void Post(SourcePost? post, SourceDescription source, HashSet<string> ids)
         {
-            if (attachment is null) { Add(path, "missing", "Attachment is required."); return; }
-            if (attachment.Position < 0) Add(path + ".position", "invalid_position", "Attachment position must be nonnegative.");
+            if (post is null) { Add("", "missing", "Post is required."); return; }
+            Identity(post.PostId, ".postId");
+            if (!ids.Add(post.PostId)) Add(".postId", "duplicate_post", "Post identity is duplicated.");
+            if (post.Ordinal < 0) Add(".ordinal", "invalid_order", "Post order must be nonnegative.");
+            if (source.PostOrder == PostOrderKind.DecimalPostId && (string.IsNullOrEmpty(post.PostId) || post.PostId.AsSpan().IndexOfAnyExceptInRange('0', '9') >= 0))
+                Add(".postId", "invalid_order", "This source declares decimal post ordering.");
+            SourceFieldPresence fields = post.Fields;
+            if ((fields & ~SourceFieldPresence.All) != 0) Add(".fields", "unknown_presence", "Unknown field-presence flag.");
+            EnumValue(post.TextFormat, ".textFormat");
+            Text(post.Subject, ".subject", 16384);
+            Text(post.Author, ".author", 4096);
+            Text(post.Text, ".text");
+            if (((fields & SourceFieldPresence.PostedAt) == 0 && post.PostedAt is not null)
+                || ((fields & SourceFieldPresence.Subject) == 0 && post.Subject is not null)
+                || ((fields & SourceFieldPresence.Author) == 0 && post.Author is not null)
+                || ((fields & SourceFieldPresence.Text) == 0 && post.Text is not null)
+                || ((fields & SourceFieldPresence.IsDeleted) == 0 && post.IsDeleted)
+                || ((fields & SourceFieldPresence.Attachments) == 0 && post.Attachments is not null))
+                Add(".fields", "presence_mismatch", "A supplied value requires its presence flag.");
+            if ((fields & SourceFieldPresence.Attachments) == 0) return;
+            IReadOnlyList<SourceAttachment>? attachments = post.Attachments;
+            if (!EnterList(attachments, ".attachments", 1024)) return;
+            // A single attachment cannot repeat a position.
+            HashSet<int>? positions = attachments.Count > 1 ? new HashSet<int>() : null;
+            for (int index = 0; index < attachments.Count; index++)
+            {
+                Item(index);
+                SourceAttachment? attachment = attachments[index];
+                Attachment(attachment, source);
+                if (attachment is not null && positions?.Add(attachment.Position) == false)
+                    Add(".position", "duplicate_position", "Attachment position is duplicated within the post.");
+            }
+            Leave();
+        }
+
+        // One entry of the open attachments scope.
+        private void Attachment(SourceAttachment? attachment, SourceDescription source)
+        {
+            if (attachment is null) { Add("", "missing", "Attachment is required."); return; }
+            if (attachment.Position < 0) Add(".position", "invalid_position", "Attachment position must be nonnegative.");
             if (attachment.MediaId is null)
             {
-                if (!attachment.IsDeleted) Add(path + ".mediaId", "missing_media", "Only a deletion marker may omit the media identity.");
+                if (!attachment.IsDeleted) Add(".mediaId", "missing_media", "Only a deletion marker may omit the media identity.");
             }
-            else Identity(attachment.MediaId, path + ".mediaId");
-            Identity(attachment.Variant, path + ".variant");
+            else Identity(attachment.MediaId, ".mediaId");
+            Identity(attachment.Variant, ".variant");
             if (attachment.Url is not null)
             {
-                WebUri(attachment.Url, path + ".url");
-                if (attachment.Url.IsAbsoluteUri && !(source.HttpHosts?.Any(host => host is not null && host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia)
-                    && string.Equals(host.Host, attachment.Url.IdnHost, StringComparison.OrdinalIgnoreCase)) ?? false))
-                    Add(path + ".url", "host_not_allowed", "Attachment URL must use a declared original-media host.");
+                WebUri(attachment.Url, ".url");
+                if (attachment.Url.IsAbsoluteUri && !DeclaresHost(source, attachment.Url, HttpHostPurpose.OriginalMedia))
+                    Add(".url", "host_not_allowed", "Attachment URL must use a declared original-media host.");
             }
-            else if (!attachment.IsDeleted) Add(path + ".url", "missing_url", "A live attachment requires its original URL.");
-            Text(attachment.OriginalFileName, path + ".originalFileName", 4096);
-            Text(attachment.MimeType, path + ".mimeType", 256);
-            if (attachment.ExpectedSize < 0) Add(path + ".expectedSize", "invalid_size", "Expected size must be nonnegative.");
-            if (attachment.Width is <= 0) Add(path + ".width", "invalid_dimension", "Width must be positive when supplied.");
-            if (attachment.Height is <= 0) Add(path + ".height", "invalid_dimension", "Height must be positive when supplied.");
-            Extension(attachment.Extension, path + ".extension");
-            Md5(attachment.ExpectedMd5, path + ".expectedMd5");
-            Sha256(attachment.ExpectedSha256, path + ".expectedSha256");
+            else if (!attachment.IsDeleted) Add(".url", "missing_url", "A live attachment requires its original URL.");
+            if (attachment.ThumbnailUrl is not null)
+            {
+                WebUri(attachment.ThumbnailUrl, ".thumbnailUrl");
+                if (attachment.ThumbnailUrl.IsAbsoluteUri
+                    && !DeclaresHost(source, attachment.ThumbnailUrl, HttpHostPurpose.PreviewMedia)
+                    && !DeclaresHost(source, attachment.ThumbnailUrl, HttpHostPurpose.OriginalMedia))
+                    Add(".thumbnailUrl", "host_not_allowed", "Attachment thumbnail URL must use a declared media host.");
+            }
+            Text(attachment.OriginalFileName, ".originalFileName", 4096);
+            Text(attachment.MimeType, ".mimeType", 256);
+            if (attachment.ExpectedSize < 0) Add(".expectedSize", "invalid_size", "Expected size must be nonnegative.");
+            if (attachment.Width is <= 0) Add(".width", "invalid_dimension", "Width must be positive when supplied.");
+            if (attachment.Height is <= 0) Add(".height", "invalid_dimension", "Height must be positive when supplied.");
+            Extension(attachment.Extension, ".extension");
+            Md5(attachment.ExpectedMd5, ".expectedMd5");
+            Sha256(attachment.ExpectedSha256, ".expectedSha256");
             if (attachment.ExpectedSha1 is not null)
             {
                 Span<byte> bytes = stackalloc byte[20];
                 if (!Convert.TryFromBase64String(attachment.ExpectedSha1, bytes, out int written) || written != 20)
-                    Add(path + ".expectedSha1", "invalid_hash", "SHA-1 must be base64 of 20 bytes.");
+                    Add(".expectedSha1", "invalid_hash", "SHA-1 must be base64 of 20 bytes.");
             }
             if (attachment.ProviderSizeHint is SourceSizeHint hint)
             {
                 if (hint.RawValue is not { Length: > 0 and <= 64 }
                     || !decimal.TryParse(hint.RawValue, System.Globalization.NumberStyles.Float,
                         System.Globalization.CultureInfo.InvariantCulture, out decimal raw) || raw < 0)
-                    Add(path + ".providerSizeHint.rawValue", "invalid_size_hint", "Size hint must be bounded nonnegative invariant numeric text.");
+                    Add(".providerSizeHint.rawValue", "invalid_size_hint", "Size hint must be bounded nonnegative invariant numeric text.");
                 if (hint.UnitLabel is not { Length: > 0 and <= 32 })
-                    Add(path + ".providerSizeHint.unitLabel", "invalid_size_hint", "Size hint unit label must contain 1–32 characters.");
-                EnumValue(hint.Precision, path + ".providerSizeHint.precision");
+                    Add(".providerSizeHint.unitLabel", "invalid_size_hint", "Size hint unit label must contain 1–32 characters.");
+                EnumValue(hint.Precision, ".providerSizeHint.precision");
             }
         }
 
         private void Extension(string? extension, string path)
         {
             if (extension is null) return;
-            if (extension.Length is < 2 or > 33 || extension[0] != '.' || extension.Skip(1).Any(character => !char.IsAsciiLetterOrDigit(character)))
+            if (extension.Length is < 2 or > 33 || extension[0] != '.' || !AsciiLettersOrDigits(extension.AsSpan(1)))
                 Add(path, "invalid_extension", "Extension is one dot followed by 1–32 ASCII letters/digits, never a path.");
+        }
+
+        private static bool AsciiHexDigits(string value)
+        {
+            foreach (char character in value) if (!char.IsAsciiHexDigit(character)) return false;
+            return true;
+        }
+
+        private static bool AsciiLettersOrDigits(ReadOnlySpan<char> value)
+        {
+            foreach (char character in value) if (!char.IsAsciiLetterOrDigit(character)) return false;
+            return true;
         }
 
         private void Md5(string? value, string path)
@@ -992,13 +1277,13 @@ public static class SdkValidation
         // A cursor is a post id the host received from the same source; it is never echoed in an issue.
         private void BooruCursor(string cursor, string path)
         {
-            if (!CanonicalDecimal(cursor) || cursor.Length > SdkLimits.MaximumIdentifierLength)
+            if (!CanonicalDecimal(cursor))
                 Add(path, "invalid_cursor", "A cursor is a positive decimal post id without leading zeros.");
         }
 
         // Positive decimal without leading zeros; such ids compare by length, then ordinally.
         private static bool CanonicalDecimal([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? value)
-            => !string.IsNullOrEmpty(value) && value[0] is >= '1' and <= '9' && value.All(char.IsAsciiDigit);
+            => value is { Length: > 0 and <= SdkLimits.MaximumBooruPostIdDigits } && value[0] is >= '1' and <= '9' && value.All(char.IsAsciiDigit);
 
         private static int CompareDecimal(string left, string right)
             => left.Length != right.Length ? left.Length.CompareTo(right.Length) : string.CompareOrdinal(left, right);
@@ -1027,10 +1312,12 @@ public static class SdkValidation
         internal void BooruPostIdentity(BooruPostId? id, string path)
         {
             if (id is null) { Add(path, "missing", "Post identity is required."); return; }
-            Identity(id.SourceId, path + ".sourceId");
+            Enter(path);
+            Identity(id.SourceId, ".sourceId");
             if (string.IsNullOrEmpty(id.PostId) || id.PostId.Length > SdkLimits.MaximumIdentifierLength
-                || id.PostId.Any(character => char.IsControl(character) || char.IsWhiteSpace(character)))
-                Add(path + ".postId", "invalid_identity", "Post identity must be nonempty, bounded and contain no whitespace or control characters.");
+                || ContainsControlOrWhiteSpace(id.PostId))
+                Add(".postId", "invalid_identity", "Post identity must be nonempty, bounded and contain no whitespace or control characters.");
+            Leave();
         }
 
         internal void ExpectedBooruPost(BooruPostId? actual, BooruPostId? expected, string path)
@@ -1042,99 +1329,126 @@ public static class SdkValidation
         internal void BooruSearchPage(BooruSearchPage? page, BooruSearchRequest request, SourceDescription source, string path)
         {
             if (page is null) { Add(path, "missing", "Search page is required."); return; }
-            if (page.SourceId != request.SourceId) Add(path + ".sourceId", "wrong_resource", "Page identifies another source.");
-            if (page.Query != request.Query) Add(path + ".query", "wrong_resource", "Page does not echo the requested query.");
-            if (page.Page != request.Page) Add(path + ".page", "wrong_resource", "Page does not echo the requested page number.");
+            Enter(path);
+            if (page.SourceId != request.SourceId) Add(".sourceId", "wrong_resource", "Page identifies another source.");
+            if (page.Query != request.Query) Add(".query", "wrong_resource", "Page does not echo the requested query.");
+            if (page.Page != request.Page) Add(".page", "wrong_resource", "Page does not echo the requested page number.");
             bool decimalOrder = source.PostOrder == PostOrderKind.DecimalPostId;
             bool cursorRequest = request.BeforePostId is not null && CanonicalDecimal(request.BeforePostId);
             HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
             string? previous = null;
-            List(page.Posts, path + ".posts", (post, itemPath) =>
+            IReadOnlyList<BooruPost>? posts = page.Posts;
+            if (EnterList(posts, ".posts", Math.Clamp(request.Limit, 0, 100)))
             {
-                BooruPost(post, source, itemPath);
-                if (post?.Id is null) return;
-                SameSource(post.Id.SourceId, request.SourceId, itemPath + ".id.sourceId");
-                if (post.Id.PostId is not null && !ids.Add(post.Id.PostId)) Add(itemPath + ".id.postId", "duplicate_post", "Post identity is duplicated within the page.");
-                if (!decimalOrder || !CanonicalDecimal(post.Id.PostId)) return;
-                if (previous is not null && CompareDecimal(post.Id.PostId, previous) >= 0)
-                    Add(itemPath + ".id.postId", "invalid_order", "A decimal-ordered source lists strictly descending post ids.");
-                if (cursorRequest && CompareDecimal(post.Id.PostId, request.BeforePostId!) >= 0)
-                    Add(itemPath + ".id.postId", "cursor_not_advanced", "A cursor page lists only posts below the cursor.");
-                previous = post.Id.PostId;
-            }, Math.Clamp(request.Limit, 0, 100));
+                for (int index = 0; index < posts.Count; index++)
+                {
+                    Item(index);
+                    BooruPost? post = posts[index];
+                    BooruPost(post, source, "");
+                    if (post?.Id is null) continue;
+                    SameSource(post.Id.SourceId, request.SourceId, ".id.sourceId");
+                    if (post.Id.PostId is not null && !ids.Add(post.Id.PostId)) Add(".id.postId", "duplicate_post", "Post identity is duplicated within the page.");
+                    if (!decimalOrder || !CanonicalDecimal(post.Id.PostId)) continue;
+                    if (previous is not null && CompareDecimal(post.Id.PostId, previous) >= 0)
+                        Add(".id.postId", "invalid_order", "A decimal-ordered source lists strictly descending post ids.");
+                    if (cursorRequest && CompareDecimal(post.Id.PostId, request.BeforePostId!) >= 0)
+                        Add(".id.postId", "cursor_not_advanced", "A cursor page lists only posts below the cursor.");
+                    previous = post.Id.PostId;
+                }
+                Leave();
+            }
 
-            string? lowest = page.Posts is { Count: > 0 } posts ? posts[^1]?.Id?.PostId : null;
+            string? lowest = page.Posts is { Count: > 0 } listed ? listed[^1]?.Id?.PostId : null;
             if (page.NextBeforePostId is not null)
             {
                 if (!decimalOrder)
-                    Add(path + ".nextBeforePostId", "cursor_unsupported", "Only a source with decimal post order offers a search cursor.");
-                BooruCursor(page.NextBeforePostId, path + ".nextBeforePostId");
+                    Add(".nextBeforePostId", "cursor_unsupported", "Only a source with decimal post order offers a search cursor.");
+                BooruCursor(page.NextBeforePostId, ".nextBeforePostId");
                 if (page.IsEnd)
-                    Add(path + ".nextBeforePostId", "end_with_cursor", "A final page cannot offer a next cursor.");
+                    Add(".nextBeforePostId", "end_with_cursor", "A final page cannot offer a next cursor.");
                 else if (lowest is null || page.NextBeforePostId != lowest)
-                    Add(path + ".nextBeforePostId", "invalid_cursor", "The next cursor is the lowest post id of the page.");
+                    Add(".nextBeforePostId", "invalid_cursor", "The next cursor is the lowest post id of the page.");
             }
             else if (decimalOrder && !page.IsEnd && lowest is not null)
-                Add(path + ".nextBeforePostId", "missing_cursor", "A decimal-ordered page that is not final names its next cursor.");
+                Add(".nextBeforePostId", "missing_cursor", "A decimal-ordered page that is not final names its next cursor.");
+            Leave();
         }
 
         internal void BooruPost(BooruPost? post, SourceDescription source, string path)
         {
             if (post is null) { Add(path, "missing", "Post is required."); return; }
-            BooruPostIdentity(post.Id, path + ".id");
-            DecimalBooruPostId(post.Id, source, path + ".id");
-            if ((post.Fields & ~BooruFieldPresence.All) != 0) Add(path + ".fields", "unknown_presence", "Unknown field-presence flag.");
+            Enter(path);
+            BooruPostIdentity(post.Id, ".id");
+            DecimalBooruPostId(post.Id, source, ".id");
+            if ((post.Fields & ~BooruFieldPresence.All) != 0) Add(".fields", "unknown_presence", "Unknown field-presence flag.");
             if ((!post.Fields.HasFlag(BooruFieldPresence.CreatedAt) && post.CreatedAt is not null)
                 || (!post.Fields.HasFlag(BooruFieldPresence.Rating) && (post.Rating != BooruRating.Unknown || post.RawRating is not null))
                 || (!post.Fields.HasFlag(BooruFieldPresence.Score) && post.Score is not null)
                 || (!post.Fields.HasFlag(BooruFieldPresence.FavoriteCount) && post.FavoriteCount is not null)
-                || (!post.Fields.HasFlag(BooruFieldPresence.Tags) && post.Tags is not null)
+                || (!post.Fields.HasFlag(BooruFieldPresence.Tags) && (post.Tags is not null || post.TagsIncomplete))
                 || (!post.Fields.HasFlag(BooruFieldPresence.Media) && post.Media is not null)
                 || (!post.Fields.HasFlag(BooruFieldPresence.SourceClaim) && post.SourceClaim is not null)
                 || (!post.Fields.HasFlag(BooruFieldPresence.IsDeleted) && post.IsDeleted)
                 || (!post.Fields.HasFlag(BooruFieldPresence.IsBanned) && post.IsBanned))
-                Add(path + ".fields", "presence_mismatch", "A supplied value requires its presence flag.");
+                Add(".fields", "presence_mismatch", "A supplied value requires its presence flag.");
             if (post.PostUrl is not null)
             {
-                HttpsUri(post.PostUrl, path + ".postUrl");
+                HttpsUri(post.PostUrl, ".postUrl");
                 if (post.PostUrl.IsAbsoluteUri && !DeclaresHost(source, post.PostUrl, HttpHostPurpose.Metadata))
-                    Add(path + ".postUrl", "host_not_allowed", "Post URL must use a declared metadata host.");
+                    Add(".postUrl", "host_not_allowed", "Post URL must use a declared metadata host.");
             }
-            EnumValue(post.Rating, path + ".rating");
-            Text(post.RawRating, path + ".rawRating", 16);
-            Text(post.SourceClaim, path + ".sourceClaim", 4096);
-            if (post.FavoriteCount < 0) Add(path + ".favoriteCount", "invalid_count", "Favorite count must be nonnegative.");
+            EnumValue(post.Rating, ".rating");
+            Text(post.RawRating, ".rawRating", 16);
+            Text(post.SourceClaim, ".sourceClaim", 4096);
+            if (post.FavoriteCount < 0) Add(".favoriteCount", "invalid_count", "Favorite count must be nonnegative.");
             if (post.Fields.HasFlag(BooruFieldPresence.Tags))
-                List(post.Tags, path + ".tags", (tag, tagPath) =>
+            {
+                IReadOnlyList<BooruTag>? tags = post.Tags;
+                if (EnterList(tags, ".tags", 4096))
                 {
-                    if (tag is null) { Add(tagPath, "missing", "Tag is required."); return; }
-                    if (string.IsNullOrEmpty(tag.Name) || System.Text.Encoding.UTF8.GetByteCount(tag.Name) > 256
-                        || tag.Name.Any(character => char.IsControl(character) || char.IsWhiteSpace(character)))
-                        Add(tagPath + ".name", "invalid_tag", "Tag name must be nonempty, at most 256 UTF-8 bytes and contain no whitespace or control characters.");
-                    EnumValue(tag.Category, tagPath + ".category");
-                }, 4096);
+                    for (int index = 0; index < tags.Count; index++)
+                    {
+                        Item(index);
+                        BooruTag? tag = tags[index];
+                        if (tag is null) { Add("", "missing", "Tag is required."); continue; }
+                        if (string.IsNullOrEmpty(tag.Name) || System.Text.Encoding.UTF8.GetByteCount(tag.Name) > 256
+                            || ContainsControlOrWhiteSpace(tag.Name))
+                            Add(".name", "invalid_tag", "Tag name must be nonempty, at most 256 UTF-8 bytes and contain no whitespace or control characters.");
+                        EnumValue(tag.Category, ".category");
+                    }
+                    Leave();
+                }
+            }
             if (post.Fields.HasFlag(BooruFieldPresence.Media))
             {
                 HashSet<BooruMediaRole> roles = new HashSet<BooruMediaRole>();
-                List(post.Media, path + ".media", (variant, variantPath) =>
+                IReadOnlyList<BooruMediaVariant>? media = post.Media;
+                if (EnterList(media, ".media", 3))
                 {
-                    if (variant is null) { Add(variantPath, "missing", "Media variant is required."); return; }
-                    EnumValue(variant.Role, variantPath + ".role");
-                    if (!roles.Add(variant.Role)) Add(variantPath + ".role", "duplicate_role", "Each media role may appear at most once.");
-                    if (variant.Url is not null)
+                    for (int index = 0; index < media.Count; index++)
                     {
-                        HttpsUri(variant.Url, variantPath + ".url");
-                        HttpHostPurpose purpose = variant.Role == BooruMediaRole.Original ? HttpHostPurpose.OriginalMedia : HttpHostPurpose.PreviewMedia;
-                        if (variant.Url.IsAbsoluteUri && !DeclaresHost(source, variant.Url, purpose))
-                            Add(variantPath + ".url", "host_not_allowed", "Media URL must use a host declared for its role's media purpose.");
+                        Item(index);
+                        BooruMediaVariant? variant = media[index];
+                        if (variant is null) { Add("", "missing", "Media variant is required."); continue; }
+                        EnumValue(variant.Role, ".role");
+                        if (!roles.Add(variant.Role)) Add(".role", "duplicate_role", "Each media role may appear at most once.");
+                        if (variant.Url is not null)
+                        {
+                            HttpsUri(variant.Url, ".url");
+                            HttpHostPurpose purpose = variant.Role == BooruMediaRole.Original ? HttpHostPurpose.OriginalMedia : HttpHostPurpose.PreviewMedia;
+                            if (variant.Url.IsAbsoluteUri && !DeclaresHost(source, variant.Url, purpose))
+                                Add(".url", "host_not_allowed", "Media URL must use a host declared for its role's media purpose.");
+                        }
+                        Extension(variant.Extension, ".extension");
+                        if (variant.ExpectedSize < 0) Add(".expectedSize", "invalid_size", "Expected size must be nonnegative.");
+                        if (variant.Width <= 0) Add(".width", "invalid_dimension", "Width must be positive.");
+                        if (variant.Height <= 0) Add(".height", "invalid_dimension", "Height must be positive.");
+                        Md5(variant.ExpectedMd5, ".expectedMd5");
                     }
-                    Extension(variant.Extension, variantPath + ".extension");
-                    if (variant.ExpectedSize < 0) Add(variantPath + ".expectedSize", "invalid_size", "Expected size must be nonnegative.");
-                    if (variant.Width <= 0) Add(variantPath + ".width", "invalid_dimension", "Width must be positive.");
-                    if (variant.Height <= 0) Add(variantPath + ".height", "invalid_dimension", "Height must be positive.");
-                    Md5(variant.ExpectedMd5, variantPath + ".expectedMd5");
-                }, 3);
+                    Leave();
+                }
             }
+            Leave();
         }
 
         private void HttpsUri(Uri? uri, string path)
@@ -1144,46 +1458,70 @@ public static class SdkValidation
                 Add(path, "invalid_url", "An absolute HTTPS URL without credentials is required.");
         }
 
-        private static bool DeclaresHost(SourceDescription source, Uri uri, HttpHostPurpose purpose)
-            => source.HttpHosts?.Any(host => host is not null && host.Purpose.HasFlag(purpose)
-                && string.Equals(host.Host, uri.IdnHost, StringComparison.OrdinalIgnoreCase)) ?? false;
+        private static bool DeclaresHost(SourceDescription? source, Uri uri, HttpHostPurpose purpose)
+        {
+            if (source?.HttpHosts is not { } hosts) return false;
+            for (int index = 0; index < hosts.Count; index++)
+                if (hosts[index] is { } host && (host.Purpose & purpose) == purpose
+                    && string.Equals(host.Host, uri.IdnHost, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
 
         internal void CatalogSnapshot(SourceCatalogSnapshot? snapshot, SourceDescription source, string path)
         {
             if (snapshot is null) { Add(path, "missing", "Catalog snapshot is required."); return; }
-            BoardId(snapshot.Board, path + ".board");
-            SameSource(snapshot.Board?.SourceId, source.SourceId, path + ".board.sourceId");
-            Page(snapshot.NextCursor, snapshot.NextPage, path);
-            if (snapshot.IsComplete && (snapshot.NextCursor is not null || snapshot.NextPage is not null)) Add(path + ".isComplete", "incomplete_catalog", "A complete observation cannot claim a next page.");
-            Validators(snapshot.Validators, path + ".validators");
+            Enter(path);
+            BoardId(snapshot.Board, ".board");
+            SameSource(snapshot.Board?.SourceId, source.SourceId, ".board.sourceId");
+            Page(snapshot.NextCursor, snapshot.NextPage, "");
+            if (snapshot.IsComplete && (snapshot.NextCursor is not null || snapshot.NextPage is not null)) Add(".isComplete", "incomplete_catalog", "A complete observation cannot claim a next page.");
+            Validators(snapshot.Validators, ".validators");
             HashSet<SourceThreadId> ids = new HashSet<SourceThreadId>();
-            List(snapshot.Threads, path + ".threads", (thread, itemPath) =>
+            IReadOnlyList<SourceThreadReference>? threads = snapshot.Threads;
+            if (EnterList(threads, ".threads"))
             {
-                if (thread is null) { Add(itemPath, "missing", "Thread reference is required."); return; }
-                ThreadId(thread.Id, itemPath + ".id");
-                if (thread.Id?.SourceId != snapshot.Board?.SourceId || thread.Id?.BoardId != snapshot.Board?.BoardId) Add(itemPath + ".id", "wrong_resource", "Catalog thread belongs to another source or board.");
-                if (thread.Id is not null && !ids.Add(thread.Id)) Add(itemPath + ".id", "duplicate_thread", "Catalog thread is duplicated.");
-                SourceUri(thread.Url, source, thread.Id, itemPath + ".url");
-                Text(thread.Title, itemPath + ".title", 16384);
-                Text(thread.OpeningText, itemPath + ".openingText");
-                EnumValue(thread.OpeningTextFormat, itemPath + ".openingTextFormat");
-                if (thread.ReplyCount < 0 || thread.AttachmentCount < 0) Add(itemPath, "invalid_count", "Catalog counts must be nonnegative.");
-            });
+                for (int index = 0; index < threads.Count; index++)
+                {
+                    Item(index);
+                    SourceThreadReference? thread = threads[index];
+                    if (thread is null) { Add("", "missing", "Thread reference is required."); continue; }
+                    ThreadId(thread.Id, ".id");
+                    if (thread.Id?.SourceId != snapshot.Board?.SourceId || thread.Id?.BoardId != snapshot.Board?.BoardId) Add(".id", "wrong_resource", "Catalog thread belongs to another source or board.");
+                    if (thread.Id is not null && !ids.Add(thread.Id)) Add(".id", "duplicate_thread", "Catalog thread is duplicated.");
+                    SourceUri(thread.Url, source, thread.Id, ".url");
+                    Text(thread.Title, ".title", 16384);
+                    Text(thread.OpeningText, ".openingText");
+                    EnumValue(thread.OpeningTextFormat, ".openingTextFormat");
+                    if (thread.ReplyCount < 0 || thread.AttachmentCount < 0) Add("", "invalid_count", "Catalog counts must be nonnegative.");
+                }
+                Leave();
+            }
+            Leave();
         }
 
         private void SourceUri(Uri uri, SourceDescription source, SourceThreadId? thread, string path)
         {
             WebUri(uri, path);
             if (uri is null || !uri.IsAbsoluteUri || thread is null || thread.BoardId is null || thread.ThreadId is null) return;
-            UrlRoute? canonical = source.Routes?.FirstOrDefault(route => route is not null
-                && route.Kind == SourceResourceKind.Thread && route.IsCanonical);
+            // Every URL of one validation call belongs to the same source description: its canonical thread route,
+            // normalized template and authority are derived once per call and never kept beyond it.
+            if (!ReferenceEquals(_canonicalSource, source))
+            {
+                _canonicalRoute = source.Routes?.FirstOrDefault(route => route is not null
+                    && route.Kind == SourceResourceKind.Thread && route.IsCanonical);
+                _canonicalTemplate = null;
+                _canonicalAuthority = null;
+                _canonicalSource = source;
+            }
+            UrlRoute? canonical = _canonicalRoute;
             if (canonical?.PathTemplate is null || source.BaseUri is null || !source.BaseUri.IsAbsoluteUri)
             { Add(path, "missing_canonical_route", "Source requires a canonical thread route."); return; }
             string boardId = canonical.LowercaseBoardId ? thread.BoardId.ToLowerInvariant() : thread.BoardId;
-            string template = string.Join('/', canonical.PathTemplate.Split('/').Select(segment => RouteSegment.Parse(segment).Literal));
+            string template = _canonicalTemplate
+                ??= string.Join('/', canonical.PathTemplate.Split('/').Select(segment => RouteSegment.Parse(segment).Literal));
             string expectedPath = template.Replace("{board}", Uri.EscapeDataString(boardId), StringComparison.Ordinal)
                 .Replace("{thread}", Uri.EscapeDataString(thread.ThreadId), StringComparison.Ordinal);
-            string authority = source.BaseUri.Scheme + "://" + canonical.Host
+            string authority = _canonicalAuthority ??= source.BaseUri.Scheme + "://" + canonical.Host
                 + (source.BaseUri.IsDefaultPort ? "" : ":" + source.BaseUri.Port);
             if (!MatchesIdentifier(boardId, canonical.BoardIdentifierKind) || !MatchesIdentifier(thread.ThreadId, canonical.ThreadIdentifierKind)
                 || expectedPath.Split('/').Any(IsDotSegment)
@@ -1197,17 +1535,24 @@ public static class SdkValidation
         internal void Validators(SourceValidators? validators, string path, bool required = false)
         {
             if (validators is null) { if (required) Add(path, "missing_validator", "Unchanged requires validator/revision identity."); return; }
-            Text(validators.EntityTag, path + ".entityTag", 4096);
-            Text(validators.Revision, path + ".revision", SdkLimits.MaximumIdentifierLength);
+            Enter(path);
+            Text(validators.EntityTag, ".entityTag", 4096);
+            if (validators.EntityTag is string tag && (ContainsControl(tag)
+                || !EntityTagHeaderValue.TryParse(tag, out EntityTagHeaderValue? parsed) || parsed.Tag == "*"))
+                Add(".entityTag", "invalid_header", "An ETag must be a single strong or weak entity tag.");
+            Text(validators.Revision, ".revision", SdkLimits.MaximumIdentifierLength);
             if (required && validators.EntityTag is null && validators.LastModified is null && validators.Revision is null)
-                Add(path, "missing_validator", "Unchanged requires validator/revision identity.");
+                Add("", "missing_validator", "Unchanged requires validator/revision identity.");
+            Leave();
         }
 
         internal void Page(string? cursor, int? page, string path)
         {
-            Text(cursor, path + ".cursor", 4096);
-            if (page < 0) Add(path + ".page", "invalid_page", "Page must be nonnegative.");
-            if (cursor is not null && page is not null) Add(path, "ambiguous_page", "Use either page or cursor, not both.");
+            Enter(path);
+            Text(cursor, ".cursor", 4096);
+            if (page < 0) Add(".page", "invalid_page", "Page must be nonnegative.");
+            if (cursor is not null && page is not null) Add("", "ambiguous_page", "Use either page or cursor, not both.");
+            Leave();
         }
 
         internal void HttpStatus(int? status, string path, bool required = false)
@@ -1218,27 +1563,42 @@ public static class SdkValidation
         internal void Failure(FailureDetail? failure, string path)
         {
             if (failure is null) { Add(path, "missing", "Failure detail is required."); return; }
-            Identity(failure.Code, path + ".code");
-            Text(failure.Message, path + ".message", SdkLimits.MaximumDiagnosticLength, required: true);
-            HttpStatus(failure.HttpStatusCode, path + ".httpStatusCode");
+            Enter(path);
+            Identity(failure.Code, ".code");
+            Text(failure.Message, ".message", SdkLimits.MaximumDiagnosticLength, required: true);
+            HttpStatus(failure.HttpStatusCode, ".httpStatusCode");
+            Leave();
         }
 
         internal void Deferred(DateTimeOffset retryAt, string reason, int? status, string path)
         {
-            if (retryAt == default) Add(path + ".retryAt", "missing_due_time", "Deferred must identify an actual due time.");
-            Identity(reason, path + ".reasonCode");
-            HttpStatus(status, path + ".httpStatusCode");
+            Enter(path);
+            if (retryAt == default) Add(".retryAt", "missing_due_time", "Deferred must identify an actual due time.");
+            Identity(reason, ".reasonCode");
+            HttpStatus(status, ".httpStatusCode");
+            Leave();
         }
 
         internal void HttpRequest(HostHttpRequest? request, SourceDescription? source, string path)
         {
             if (request is null || source is null) { Add(path, "missing", "HTTP request and source description are required."); return; }
-            Identity(request.SourceId, path + ".sourceId");
-            SameSource(request.SourceId, source.SourceId, path + ".sourceId");
-            EnumValue(request.Method, path + ".method");
-            AllowedHttpUri(request.Url, source, path + ".url");
-            Headers(request.Headers, path + ".headers", requestHeaders: true);
-            Validators(request.Validators, path + ".validators");
+            Enter(path);
+            Identity(request.SourceId, ".sourceId");
+            SameSource(request.SourceId, source.SourceId, ".sourceId");
+            EnumValue(request.Method, ".method");
+            AllowedHttpUri(request.Url, source, ".url");
+            Headers(request.Headers, ".headers", requestHeaders: true);
+            Validators(request.Validators, ".validators");
+            if (request.Headers is not null && request.Validators is not null)
+                foreach ((string name, string value) in request.Headers)
+                {
+                    if (name.Equals("If-None-Match", StringComparison.OrdinalIgnoreCase) && request.Validators.EntityTag is not null)
+                        Add(".headers", "duplicate_validator", "Provide the entity tag through one input only.");
+                    if (name.Equals("If-Modified-Since", StringComparison.OrdinalIgnoreCase) && request.Validators.LastModified is { } modified
+                        && !string.Equals(value, modified.UtcDateTime.ToString("R", CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                        Add(".headers", "duplicate_validator", "The modification date must match its canonical HTTP header.");
+                }
+            Leave();
         }
 
         internal void AllowedHttpUri(Uri? uri, SourceDescription? source, string path)
@@ -1246,8 +1606,7 @@ public static class SdkValidation
             WebUri(uri, path);
             if (uri is null || !uri.IsAbsoluteUri) return;
             if (uri.Fragment.Length != 0) Add(path, "invalid_url", "HTTP request destinations do not contain fragments.");
-            if (!(source?.HttpHosts?.Any(host => host is not null && host.Purpose.HasFlag(HttpHostPurpose.Metadata)
-                && string.Equals(host.Host, uri.IdnHost, StringComparison.OrdinalIgnoreCase)) ?? false))
+            if (!DeclaresHost(source, uri, HttpHostPurpose.Metadata))
                 Add(path, "host_not_allowed", "HTTP metadata host is not declared for this source.");
         }
 
@@ -1260,7 +1619,11 @@ public static class SdkValidation
             {
                 if (!names.Add(name)) Add(path, "duplicate_header", "HTTP header names are case-insensitive.");
                 if (string.IsNullOrWhiteSpace(name) || name.Length > 128 || name.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-')) Add(path, "invalid_header", "Invalid HTTP header name.");
-                if (value is null || value.Length > 8192 || value.Contains('\r') || value.Contains('\n')) Add(path + "." + name, "invalid_header", "Invalid or oversized HTTP header value.");
+                if (value is null || value.Length > 8192 || ContainsControl(value))
+                    Add(path + "." + name, "invalid_header", "Invalid or oversized HTTP header value.");
+                else if (requestHeaders && name.Equals("If-None-Match", StringComparison.OrdinalIgnoreCase)
+                    && !IsEntityTagList(value))
+                    Add(path + "." + name, "invalid_header", "If-None-Match requires entity tags or a wildcard.");
                 if (requestHeaders && !name.Equals("Accept", StringComparison.OrdinalIgnoreCase)
                     && !name.Equals("If-None-Match", StringComparison.OrdinalIgnoreCase)
                     && !name.Equals("If-Modified-Since", StringComparison.OrdinalIgnoreCase))
@@ -1271,7 +1634,70 @@ public static class SdkValidation
         internal void Sha256(string? value, string path, bool required = false)
         {
             if (value is null) { if (required) Add(path, "missing_hash", "SHA-256 is required."); return; }
-            if (value.Length != 64 || value.Any(character => !char.IsAsciiHexDigit(character))) Add(path, "invalid_hash", "SHA-256 requires exactly 64 hexadecimal characters.");
+            if (value.Length != 64 || !AsciiHexDigits(value)) Add(path, "invalid_hash", "SHA-256 requires exactly 64 hexadecimal characters.");
+        }
+
+        /// <summary>
+        /// Whether the whole If-None-Match value is a list the conditional-request header accepts: one or more
+        /// entity tags, or the wildcard alone. Reads the comma-separated list exactly as the If-None-Match header of
+        /// System.Net.Http does (empty elements, weak tags, quoted pairs), without building a request message.
+        /// </summary>
+        private static bool IsEntityTagList(string value)
+        {
+            int count = 0;
+            bool wildcard = false;
+            int current = SkipSeparators(value, 0, out _);
+            while (current < value.Length)
+            {
+                if (value[current] == '*')
+                {
+                    wildcard = true;
+                    current++;
+                }
+                else
+                {
+                    if (value[current] is 'W' or 'w')
+                    {
+                        current++;
+                        // A weak tag needs at least the '/' and both quotes.
+                        if (current + 2 >= value.Length || value[current] != '/') return false;
+                        current = SkipWhitespace(value, current + 1);
+                    }
+                    if (current == value.Length || value[current] != '"') return false;
+                    int end = current + 1;
+                    while (true)
+                    {
+                        if (end >= value.Length) return false;
+                        // A backslash quotes the next ASCII character while at least one more character follows it.
+                        if (value[end] == '\\' && end + 2 < value.Length && value[end + 1] <= 127) { end += 2; continue; }
+                        if (value[end] == '"') break;
+                        end++;
+                    }
+                    current = end + 1;
+                }
+                count++;
+                current = SkipSeparators(value, SkipWhitespace(value, current), out bool separated);
+                if (!separated && current < value.Length) return false;
+            }
+            return count != 0 && !(count > 1 && wildcard);
+        }
+
+        private static int SkipWhitespace(string value, int index)
+        {
+            while (index < value.Length && value[index] is ' ' or '\t') index++;
+            return index;
+        }
+
+        private static int SkipSeparators(string value, int index, out bool separated)
+        {
+            separated = false;
+            index = SkipWhitespace(value, index);
+            while (index < value.Length && value[index] == ',')
+            {
+                separated = true;
+                index = SkipWhitespace(value, index + 1);
+            }
+            return index;
         }
     }
 }

@@ -1,8 +1,6 @@
-using System;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
-using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
@@ -20,34 +18,60 @@ public partial class SettingsEditor
 
     public string FooterLayoutLabel => Texts.T("settings.footer.title");
     public string FooterLayoutHelp => Texts.T("settings.footer.help");
-    public string FooterLayoutBooruHint => Texts.T("settings.footer.booruHint");
     public string ShowBooruActionsLabel => Texts.T("settings.footer.booruActions");
     public string ShowBooruActionsHint => Texts.T("settings.footer.booruActions.hint");
-    public string FooterDisplaysLabel => Texts.T("settings.footer.displays");
-    public string FooterNetworkLabel => IoStatsDisplay.NetworkTitle();
-    public string FooterDiskLabel => IoStatsDisplay.DiskTitle();
-    public string FooterStatusLabel => Texts.T("settings.footer.statusLines");
-    public string FooterNetworkHint => Texts.T("settings.footer.network.hint");
-    public string FooterDiskHint => Texts.T("settings.footer.disk.hint");
-    public string FooterStatusHint => Texts.T("settings.footer.statusLines.hint");
+    public string TitleBarStatusLabel => Texts.T("settings.titleBar.status");
+    public string TitleBarStatusHint => Texts.T("settings.titleBar.status.hint");
+    public string TitleBarGraphLabel => Texts.T("settings.titleBar.elements.graph");
+    public string TitleBarNetworkLabel => Texts.T("settings.titleBar.elements.network");
+    public string TitleBarDiskLabel => Texts.T("settings.titleBar.elements.disk");
+    public string TitleBarDownloadsLabel => Texts.T("footer.statistics.active");
+    public string TitleBarProblemsLabel => Texts.T("footer.statistics.problems");
+    public string FooterIconsOnlyLabel => Texts.T("settings.footer.iconsOnly");
+    public string FooterIconsOnlyHint => Texts.T("settings.footer.iconsOnly.hint");
 
-    private bool _showFooterNetwork, _showFooterDisk, _showFooterStatus;
-    public bool ShowFooterNetwork
+    private bool _footerIconsOnly, _showTitleBarStatus;
+    private bool _showTitleBarGraph, _showTitleBarNetwork, _showTitleBarDisk, _showTitleBarDownloads, _showTitleBarProblems;
+    public bool FooterIconsOnly
     {
-        get => _showFooterNetwork;
-        set => SetField(ref _showFooterNetwork, value, nameof(ShowFooterNetwork));
+        get => _footerIconsOnly;
+        set => SetField(ref _footerIconsOnly, value, nameof(FooterIconsOnly));
     }
 
-    public bool ShowFooterDisk
+    public bool ShowTitleBarStatus
     {
-        get => _showFooterDisk;
-        set => SetField(ref _showFooterDisk, value, nameof(ShowFooterDisk));
+        get => _showTitleBarStatus;
+        set => SetField(ref _showTitleBarStatus, value, nameof(ShowTitleBarStatus));
     }
 
-    public bool ShowFooterStatus
+    public bool ShowTitleBarGraph
     {
-        get => _showFooterStatus;
-        set => SetField(ref _showFooterStatus, value, nameof(ShowFooterStatus));
+        get => _showTitleBarGraph;
+        set => SetField(ref _showTitleBarGraph, value, nameof(ShowTitleBarGraph));
+    }
+
+    public bool ShowTitleBarNetwork
+    {
+        get => _showTitleBarNetwork;
+        set => SetField(ref _showTitleBarNetwork, value, nameof(ShowTitleBarNetwork));
+    }
+
+    public bool ShowTitleBarDisk
+    {
+        get => _showTitleBarDisk;
+        set => SetField(ref _showTitleBarDisk, value, nameof(ShowTitleBarDisk));
+    }
+
+    public bool ShowTitleBarDownloads
+    {
+        get => _showTitleBarDownloads;
+        set => SetField(ref _showTitleBarDownloads, value, nameof(ShowTitleBarDownloads));
+    }
+
+    public bool ShowTitleBarProblems
+    {
+        get => _showTitleBarProblems;
+        set => SetField(ref _showTitleBarProblems, value, nameof(ShowTitleBarProblems));
     }
 
     // "Show Booru actions": the profile's Config.ShowBooruTools (the master of the Booru page and the Danbooru tools). It used to be the check box
@@ -93,9 +117,13 @@ public partial class SettingsEditor
 
     private void LoadFooterDisplayDraft(FooterDisplayPreferences displays)
     {
-        ShowFooterNetwork = displays.Network;
-        ShowFooterDisk = displays.Disk;
-        ShowFooterStatus = displays.Status;
+        ShowTitleBarStatus = displays.TitleBarStatus;
+        ShowTitleBarGraph = displays.TitleBarGraph;
+        ShowTitleBarNetwork = displays.TitleBarNetwork;
+        ShowTitleBarDisk = displays.TitleBarDisk;
+        ShowTitleBarDownloads = displays.TitleBarDownloads;
+        ShowTitleBarProblems = displays.TitleBarProblems;
+        FooterIconsOnly = displays.IconsOnly;
     }
 
     /// <summary>Refresh the footer layout after a hint change, keeping any edits in the draft.</summary>
@@ -115,23 +143,32 @@ public partial class SettingsEditor
         FooterDisplayPreferences displays = FooterDisplayPreferences.FromConfig(_config);
         if (!_resetFooterDisplaysRequested)
         {
-            if (ShowFooterNetwork == _footerDisplaysBaseline.Network) ShowFooterNetwork = displays.Network;
-            if (ShowFooterDisk == _footerDisplaysBaseline.Disk) ShowFooterDisk = displays.Disk;
-            if (ShowFooterStatus == _footerDisplaysBaseline.Status) ShowFooterStatus = displays.Status;
+            if (ShowTitleBarStatus == _footerDisplaysBaseline.TitleBarStatus) ShowTitleBarStatus = displays.TitleBarStatus;
+            if (ShowTitleBarGraph == _footerDisplaysBaseline.TitleBarGraph) ShowTitleBarGraph = displays.TitleBarGraph;
+            if (ShowTitleBarNetwork == _footerDisplaysBaseline.TitleBarNetwork) ShowTitleBarNetwork = displays.TitleBarNetwork;
+            if (ShowTitleBarDisk == _footerDisplaysBaseline.TitleBarDisk) ShowTitleBarDisk = displays.TitleBarDisk;
+            if (ShowTitleBarDownloads == _footerDisplaysBaseline.TitleBarDownloads) ShowTitleBarDownloads = displays.TitleBarDownloads;
+            if (ShowTitleBarProblems == _footerDisplaysBaseline.TitleBarProblems) ShowTitleBarProblems = displays.TitleBarProblems;
+            if (FooterIconsOnly == _footerDisplaysBaseline.IconsOnly) FooterIconsOnly = displays.IconsOnly;
         }
         _footerDisplaysBaseline = displays;
-        RefreshToggleGroupBaseline(ShowFooterNetworkInput, displays.Network);
-        RefreshToggleGroupBaseline(ShowFooterDiskInput, displays.Disk);
-        RefreshToggleGroupBaseline(ShowFooterStatusInput, displays.Status);
+        RefreshToggleGroupBaseline(ShowTitleBarStatusInput, displays.TitleBarStatus);
+        RefreshToggleGroupBaseline(ShowTitleBarGraphInput, displays.TitleBarGraph);
+        RefreshToggleGroupBaseline(ShowTitleBarNetworkInput, displays.TitleBarNetwork);
+        RefreshToggleGroupBaseline(ShowTitleBarDiskInput, displays.TitleBarDisk);
+        RefreshToggleGroupBaseline(ShowTitleBarDownloadsInput, displays.TitleBarDownloads);
+        RefreshToggleGroupBaseline(ShowTitleBarProblemsInput, displays.TitleBarProblems);
+        RefreshToggleGroupBaseline(FooterIconsOnlyInput, displays.IconsOnly);
         QueueGroupSweep();
     }
 
-    private void ResetFooterDraft()
+    private void ResetFooterDraft(Config? source = null)
     {
-        FooterEditor.Load(FooterLayout.Default);
-        Config defaults = new();
-        ShowBooruActions = defaults.ShowBooruTools;
-        LoadFooterDisplayDraft(FooterDisplayPreferences.FromConfig(defaults));
+        Config values = source ?? new Config();
+        FooterEditor.SetNumberingContext(WorkViewSetting.Parse(SelectedWorkspaceMode?.Value ?? values.WorkspaceMode), values.ShowBooruTools);
+        FooterEditor.Load(values.FooterLayout);
+        ShowBooruActions = values.ShowBooruTools;
+        LoadFooterDisplayDraft(FooterDisplayPreferences.FromConfig(values));
         _resetFooterDisplaysRequested = true;
     }
 
@@ -139,18 +176,24 @@ public partial class SettingsEditor
     {
         candidate.FooterPages = FooterEditor.Layout.ToStored();
         candidate.ShowBooruTools = ShowBooruActions;
-        candidate.ShowFooterNetwork = ShowFooterNetwork;
-        candidate.ShowFooterDisk = ShowFooterDisk;
-        candidate.ShowFooterStatus = ShowFooterStatus;
+        candidate.ShowTitleBarStatus = ShowTitleBarStatus;
+        candidate.ShowTitleBarGraph = ShowTitleBarGraph;
+        candidate.ShowTitleBarNetwork = ShowTitleBarNetwork;
+        candidate.ShowTitleBarDisk = ShowTitleBarDisk;
+        candidate.ShowTitleBarDownloads = ShowTitleBarDownloads;
+        candidate.ShowTitleBarProblems = ShowTitleBarProblems;
+        candidate.FooterIconsOnly = FooterIconsOnly;
         candidate.SettingsBaselineFooterDisplays = _resetFooterDisplaysRequested ? null : _footerDisplaysBaseline;
     }
 
     private void RaiseFooterTextsChanged()
     {
         if (_isClosed) return;
-        foreach (string property in new[] { nameof(FooterLayoutLabel), nameof(FooterLayoutHelp), nameof(FooterLayoutBooruHint),
-            nameof(ShowBooruActionsLabel), nameof(ShowBooruActionsHint), nameof(FooterDisplaysLabel), nameof(FooterNetworkLabel), nameof(FooterDiskLabel), nameof(FooterStatusLabel),
-            nameof(FooterNetworkHint), nameof(FooterDiskHint), nameof(FooterStatusHint) })
+        foreach (string property in new[] { nameof(FooterLayoutLabel), nameof(FooterLayoutHelp),
+            nameof(ShowBooruActionsLabel), nameof(ShowBooruActionsHint), nameof(FooterIconsOnlyLabel), nameof(FooterIconsOnlyHint),
+            nameof(TitleBarStatusLabel), nameof(TitleBarStatusHint),
+            nameof(TitleBarGraphLabel), nameof(TitleBarNetworkLabel), nameof(TitleBarDiskLabel),
+            nameof(TitleBarDownloadsLabel), nameof(TitleBarProblemsLabel) })
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
     }
 }

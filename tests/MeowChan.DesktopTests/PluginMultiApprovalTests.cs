@@ -54,6 +54,43 @@ public sealed class PluginMultiApprovalTests
         Assert.Equal(3, f.Recording.Writes.Count);
     }
 
+    [Fact]
+    public async Task MixedRepairsAndReselectionSaveWhileRightsAndPinRemainProtected()
+    {
+        using Fixture f = await Fixture.CreateMixedAsync();
+        var before = await f.Store.ReadAsync();
+        var repair = await f.Store.PreviewBundledRepairsAsync();
+        var reselection = await f.Store.PreviewBundledReselectionsAsync();
+        Assert.Equal(before.Revision, repair.ProfileRevision);
+        Assert.Equal(before.Revision, reselection.ProfileRevision);
+        Assert.Equal("inherited-grants", repair.Rows.Single(row => row.PluginId == "with-rights").BlockedReason);
+        Assert.Equal("pinned", repair.Rows.Single(row => row.PluginId == "pinned").BlockedReason);
+        var choices = repair.Rows.Where(row => row.CanConfirm)
+            .Select(row => new PluginApprovalChoice(PluginApprovalKind.Repair, before.Revision, Repair: row))
+            .Append(new(PluginApprovalKind.Reselection, before.Revision,
+                Selection: Assert.Single(reselection.Rows, row => row.CanConfirm), AcknowledgeReselection: true))
+            .ToArray();
+        Assert.Equal(3, choices.Length);
+
+        PluginMultiApproval approval = new(f.Store);
+        await approval.SubmitAsync(choices, () => true);
+        Assert.Null(approval.IssueKey);
+        Assert.Equal(new long?[] { before.Revision + 1, before.Revision + 2, before.Revision + 3 },
+            approval.Receipts.Select(receipt => receipt.Revision));
+        Assert.All(approval.Receipts, receipt => Assert.Equal(PluginApprovalState.Saved, receipt.State));
+
+        var after = await f.Store.ReadAsync();
+        Assert.Equal(SdkJson.Serialize(before.Grants), SdkJson.Serialize(after.Grants));
+        Assert.Equal(SdkJson.Serialize(before.Plugins.Single(plugin => plugin.PluginId == "pinned").Pinned!),
+            SdkJson.Serialize(after.Plugins.Single(plugin => plugin.PluginId == "pinned").Pinned!));
+        foreach (var choice in choices)
+        {
+            var plugin = after.Plugins.Single(plugin => plugin.PluginId == choice.PluginId);
+            Assert.Null(plugin.Active);
+            Assert.Equal(choice.Repair?.NewExecutionRevision ?? choice.Selection?.NewExecutionRevision, plugin.Pending?.ExecutionRevision);
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(9)]
@@ -269,8 +306,8 @@ public sealed class PluginMultiApprovalTests
     [InlineData("empty")]
     [InlineData("mixed-revisions")]
     [InlineData("duplicate-plugin")]
-    [InlineData("ordinary-repair")]
-    [InlineData("mixed-reselection")]
+    [InlineData("forged-repair")]
+    [InlineData("unacknowledged-reselection")]
     [InlineData("inactive-context")]
     [InlineData("lost-context-after-preview")]
     [InlineData("foreign-start-revision")]
@@ -284,8 +321,8 @@ public sealed class PluginMultiApprovalTests
             case "empty": choices = []; break;
             case "mixed-revisions": choices[1] = choices[1] with { Revision = choices[1].Revision + 1 }; break;
             case "duplicate-plugin": choices[1] = choices[0]; break;
-            case "ordinary-repair": choices[1] = choices[1] with { Kind = PluginApprovalKind.Repair, Repair = choices[1].Repair! with { BlockedReason = null } }; break;
-            case "mixed-reselection": choices[1] = new(PluginApprovalKind.Reselection, choices[1].Revision,
+            case "forged-repair": choices[0] = choices[0] with { Kind = PluginApprovalKind.Repair, Repair = choices[0].Repair! with { BlockedReason = null } }; break;
+            case "unacknowledged-reselection": choices[1] = new(PluginApprovalKind.Reselection, choices[1].Revision,
                 Selection: new("other", "old", "new", "slot", "/old", "/new", "old-execution", "new-execution", "{}", null)); break;
             case "inactive-context": active = false; break;
             case "lost-context-after-preview": f.Recording.RewritePreview = preview => { active = false; return preview; }; break;
@@ -423,6 +460,39 @@ public sealed class PluginMultiApprovalTests
             }
             catch { f.Dispose(); throw; }
         }
+        internal static async Task<Fixture> CreateMixedAsync()
+        {
+            Fixture f = new();
+            try
+            {
+                var legacy = await f.DeliveredAsync("legacy", "old");
+                var state = await f.Store.ApplyStartupAsync([legacy.Candidate], 0);
+                List<PluginCandidateObservation> old = [legacy.Candidate], targets = [];
+                List<DeliveredCandidateProvenance> oldProofs = [], newProofs = [];
+                foreach (string id in new[] { "alpha", "beta", "with-rights", "pinned", "legacy" })
+                {
+                    if (id != "legacy")
+                    {
+                        var previous = await f.DeliveredAsync(id, "old");
+                        old.Add(previous.Candidate);
+                        oldProofs.Add(previous.Proof);
+                    }
+                    var target = await f.DeliveredAsync(id, "new");
+                    targets.Add(target.Candidate);
+                    newProofs.Add(target.Proof);
+                }
+                state = await f.Store.ApplyBundledStartupAsync(old, oldProofs, [], state.Revision);
+                state = await f.Store.SetGrantAsync("with-rights", "dimensions", new("fixture-source", "board", "rule"),
+                    FilterDataAccess.OriginalImage, state.Revision);
+                state = await f.Store.SelectRollbackAsync("pinned", state.Revision);
+                // An earlier host without a serialized live authority leaves moved builds for explicit review.
+                PluginProfileStore reviewing = new(f.Root, static _ => true, static () => []);
+                await reviewing.ApplyBundledStartupAsync(targets, newProofs, [], state.Revision);
+                return f;
+            }
+            catch { f.Dispose(); throw; }
+        }
+
         private async Task<(PluginCandidateObservation Candidate, DeliveredCandidateProvenance Proof)> DeliveredAsync(string id, string build)
         {
             string directory = Path.Combine(Root, build, id); Directory.CreateDirectory(directory);

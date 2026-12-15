@@ -26,6 +26,29 @@ public sealed class FilenameSearchSelectionContractTests
     }
 
     [Fact]
+    public void FilenamePreviewMatchesTheCapturedAttachmentInsteadOfASameNamedReplacement()
+    {
+        ArchiveFilenameHit hit = Claim();
+        CapturedAttachment exact = new(hit.Position, "same-media", hit.Variant, OriginalFileName: hit.OriginalName)
+        {
+            AttachmentRevisionKey = hit.AttachmentRevisionKey
+        };
+        CapturedPost post = new(hit.Post, 1, PostFieldPresence.Attachments,
+            Attachments: [exact with { Position = 2 }, exact with { Variant = "original" },
+                exact with { AttachmentRevisionKey = "replacement-bytes" }, exact]);
+        Assert.Same(exact, ArchivePage.MatchFilenameAttachment(hit, post));
+        Assert.Null(ArchivePage.MatchFilenameAttachment(hit, post with { PostId = "other-post" }));
+        Assert.Null(ArchivePage.MatchFilenameAttachment(hit, post with
+        {
+            Attachments = [exact with { AttachmentRevisionKey = "later-capture" }]
+        }));
+
+        CapturedAttachment legacy = exact with { AttachmentRevisionKey = null };
+        Assert.Same(legacy, ArchivePage.MatchFilenameAttachment(hit with { AttachmentRevisionKey = null },
+            post with { Attachments = [exact, legacy] }));
+    }
+
+    [Fact]
     public async Task ReadySelectionKeepsEveryIdentityFieldAndExactLiteralWithoutReconstruction()
     {
         var hit = Claim();

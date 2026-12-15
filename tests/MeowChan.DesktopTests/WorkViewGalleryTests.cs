@@ -119,14 +119,13 @@ public sealed class WorkViewGalleryTests
     [Fact]
     public void DialogsOfReducedCommandsReturnFocusToMore()
     {
-        // Barebones keeps tags and the ratings manager under More; Simple brings tags onto the bar. The rating has no button and no dialog
-        // any more (review 15.11.), so R is never a "reduced" command that would return focus to More.
+        // Barebones keeps tags under More; Simple brings tags onto the bar. R still opens the media tag panel directly.
         Assert.True(WorkViewPolicy.GalleryCommandReduced("media.tags.edit", WorkView.Barebones));
         foreach (WorkView view in WorkViewSetting.All) Assert.False(WorkViewPolicy.GalleryCommandReduced("media.rating.edit", view));
         Assert.False(WorkViewPolicy.GalleryCommandReduced("media.tags.edit", WorkView.Advanced));
         foreach (WorkView view in WorkViewSetting.All)
         {
-            Assert.True(WorkViewPolicy.GalleryCommandReduced("media.rating.manage", view));
+            Assert.False(WorkViewPolicy.GalleryCommandReduced("media.rating.manage", view));
             Assert.False(WorkViewPolicy.GalleryCommandReduced("favorites.toggle", view));
             Assert.False(WorkViewPolicy.GalleryCommandReduced("gallery.close", view));
             Assert.False(WorkViewPolicy.GalleryCommandReduced("no.such.command", view));
@@ -135,7 +134,7 @@ public sealed class WorkViewGalleryTests
         Assert.Contains("FocusReturnTarget(origin, \"media.tags.edit\")", tags);
         string ratings = ReadSource("Desktop/Shell/MainWindow.Ratings.cs");
         Assert.DoesNotContain("FocusReturnTarget(origin, \"media.rating.edit\")", ratings);
-        Assert.Contains("FocusReturnTarget(origin, \"media.rating.manage\")", ratings);
+        Assert.DoesNotContain("FocusReturnTarget(origin, \"media.rating.manage\")", ratings);
     }
 
     [Fact]
@@ -143,7 +142,16 @@ public sealed class WorkViewGalleryTests
     {
         string files = string.Concat(Directory.EnumerateFiles(Root("Desktop"), "GalleryViewer*.cs").Select(File.ReadAllText));
         foreach (WorkViewEntry entry in Rows)
+        {
+            if (entry.Id == "gallery.menu.video-repeat")
+            {
+                Assert.Equal("video.loop", entry.CommandId);
+                Assert.Contains("CommandBindings.CreateMenuItem(\"video.loop\", ToggleLoop", ReadSource("Desktop/GalleryVideoPlayer.Transport.cs"));
+                continue;
+            }
+
             Assert.True(files.Contains("\"" + entry.Id + "\"", StringComparison.Ordinal), entry.Id + " is not registered by a GalleryViewer file.");
+        }
     }
 
     // The shortcuts never depended on where a button sits: the viewer's key handler routes them by command. A moved tool
@@ -183,7 +191,8 @@ public sealed class WorkViewGalleryTests
         // pair at the left (a narrow viewer) and at the top otherwise; the help starts below the top row.
         string overlay = ReadSource("Desktop/GalleryViewer.Overlay.cs");
         Assert.Equal(2, Regex.Matches(overlay, @"_contextPanel\.Margin = new Thickness\([^;]*PostPanelTopInset\(").Count);
-        Assert.Contains("TopRowClearance, 12, 12", viewer);
+        Assert.Contains("TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, WorkspaceMetrics.GalleryFloatingInset", viewer);
+        Assert.Equal(12, MeowChan.Desktop.WorkspaceMetrics.GalleryFloatingInset);
         // The clearance holds the way back (12 margin + a 32 dip button + an 8 gap).
         Assert.True(MeowChan.Desktop.GalleryViewer.TopRowClearance >= 12 + 32 + 8);
     }

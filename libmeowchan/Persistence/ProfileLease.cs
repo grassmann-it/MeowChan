@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
 
@@ -17,9 +19,12 @@ namespace MeowChan.Persistence;
 public sealed class ProfileLease : IDisposable
 {
     private const string LockName = ".meowchan-profile.lock";
+    internal const string DiscardMarkerName = ".meowchan-profile.discard";
     private const string LegacyLockName = ".ochan-profile.lock";
     private const string MarkerName = ".meowchan-profile.protocol";
     private const string MarkerValue = "MeowChan profile protocol v1\n";
+    private const string LockConflictKey = "MeowChan.ProfileLease.LockConflict";
+    private const int WindowsSharingViolation = unchecked((int)0x80070020);
     private readonly object _sync = new object();
     private FileStream? _lockStream;
     private readonly ProfileDirectoryIdentity? _directoryIdentity;
@@ -37,13 +42,137 @@ public sealed class ProfileLease : IDisposable
     /// <summary>Write limits of the profile's private lists (user settings); the defaults are the former fixed values.</summary>
     internal ProfileStoreLimits StoreLimits { get; } = new();
 
-    private ProfileLease(string profileDirectory, FileStream lockStream, bool wasEmpty)
+    /// <summary>SQLite memory and WAL-checkpoint tuning shared by every session of this lease (user settings).</summary>
+    internal ProfileSqliteTuning SqliteTuning { get; } = new();
+
+    private ProfileLease(string profileDirectory, FileStream lockStream, bool wasEmpty, ProfileDirectoryIdentity? identity)
     {
         ProfileDirectory = profileDirectory;
         _lockStream = lockStream;
         WasEmptyAtAcquisition = wasEmpty;
-        _directoryIdentity = ProfileDirectoryIdentity.TryCapture(profileDirectory);
+        _directoryIdentity = identity;
         _admission = new ProfileAdmission();
+        DatabaseGate = ProfileDatabaseGate.ForDirectory(profileDirectory);
+        _admission.ShutdownCompleted = StopKeepingDatabaseConnections;
+    }
+
+    internal ProfileDatabaseGate DatabaseGate { get; }
+    private readonly System.Collections.Generic.List<ProfileSqliteSession> _databaseSessions = new();
+    private ProfileStorageKind? _storageKind;
+    private ProfileInspectionSnapshot? _startupInspection;
+    internal (string SourceDirectory, ProfileSnapshotFile[] Files)? StartupPluginCopy { get; set; }
+    private long _booruCatalogInspections;
+
+    internal long BooruCatalogInspections => Interlocked.Read(ref _booruCatalogInspections);
+    internal void NoteBooruCatalogInspection() => Interlocked.Increment(ref _booruCatalogInspections);
+
+    internal void RecordStartupInspection(ProfileInspectionSnapshot snapshot)
+    {
+        lock (_sync) _startupInspection = snapshot;
+    }
+
+    internal ProfileInspectionSnapshot? TakeStartupInspection()
+    {
+        lock (_sync)
+        {
+            ProfileInspectionSnapshot? snapshot = _startupInspection;
+            _startupInspection = null;
+            return snapshot;
+        }
+    }
+
+    internal bool TryReadOpenDatabaseUserVersion(string path, out int userVersion)
+    {
+        userVersion = 0;
+        return FindDatabaseSession(path)?.TryReadUserVersionDuringMaintenance(out userVersion) == true;
+    }
+
+    internal void QuiesceDatabaseForBootstrap(string path)
+    {
+        if (!Monitor.IsEntered(_sync) || !DatabaseGate.IsDrainingOnCurrentThread)
+            throw new InvalidOperationException("Database bootstrap requires exclusive maintenance admission.");
+        FindDatabaseSession(path)?.Quiesce(strict: true);
+    }
+
+    private ProfileSqliteSession? FindDatabaseSession(string path)
+    {
+        string full = Path.GetFullPath(path);
+        lock (_databaseSessions)
+            return IsHeld ? _databaseSessions.Find(session => ProfileSnapshot.PathComparer.Equals(session.Path, full)) : null;
+    }
+
+    /// <summary>The connection session of <paramref name="path"/>, shared by every store of this lease on that file.</summary>
+    internal ProfileSqliteSession GetDatabaseSession(string path,
+        Func<string, Microsoft.Data.Sqlite.SqliteOpenMode, Microsoft.Data.Sqlite.SqliteConnection>? open = null,
+        Microsoft.Data.Sqlite.SqliteOpenMode writerMode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate)
+    {
+        string full = Path.GetFullPath(path);
+        lock (_databaseSessions)
+        {
+            ObjectDisposedException.ThrowIf(!IsHeld, this);
+            foreach (ProfileSqliteSession existing in _databaseSessions)
+                if (ProfileSnapshot.PathComparer.Equals(existing.Path, full)) return existing;
+            ProfileSqliteSession session = new(full, this, open, writerMode);
+            _databaseSessions.Add(session);
+            return session;
+        }
+    }
+
+    internal ProfileStorageKind StorageKind() => _storageKind ??= ProfileStorageClass.Classify(ProfileDirectory);
+
+    internal IDisposable PinDatabase()
+    {
+        IDisposable pin = DatabaseGate.Pin();
+        if (IsHeld) return pin;
+        pin.Dispose();
+        throw new ObjectDisposedException(nameof(ProfileLease));
+    }
+
+    // Lock order: lease monitor -> database admission -> individual session. No DB pin may acquire the lease monitor.
+    // Hold this scope until after the last maintenance connection closes. Copy/switch require single files;
+    // startup only requires SQLite to confirm recovery (an unused SHM index may remain in DELETE mode).
+    internal IDisposable DrainDatabaseSessions(bool forCopy = true)
+    {
+        if (!Monitor.IsEntered(_sync)) throw new InvalidOperationException("Database maintenance requires the lease monitor.");
+        ObjectDisposedException.ThrowIf(!IsHeld, this);
+        IDisposable drain = DatabaseGate.Drain();
+        try
+        {
+            foreach (ProfileSqliteSession session in DatabaseSessions()) session.Quiesce(strict: true);
+            if (forCopy) ProfileSqliteMaintenance.PrepareProfileCopy(ProfileDirectory, recover: true);
+            else ProfileSqliteMaintenance.RecoverAfterCrashIfNeeded(ProfileDirectory);
+            return drain;
+        }
+        catch
+        {
+            drain.Dispose();
+            throw;
+        }
+    }
+
+    private void StopKeepingDatabaseConnections()
+    {
+        lock (_sync)
+        {
+            if (!IsHeld) return;
+            using IDisposable drain = DatabaseGate.Drain();
+            foreach (ProfileSqliteSession session in DatabaseSessions()) session.Quiesce(strict: false);
+        }
+    }
+
+    private ProfileSqliteSession[] DatabaseSessions()
+    {
+        lock (_databaseSessions) return _databaseSessions.ToArray();
+    }
+
+    /// <summary>
+    /// Best-effort release of idle SQLite page-cache memory (and opt-in reader mmap windows) across open sessions
+    /// of this lease. Non-blocking per session gate; safe to invoke from background memory trimmers.
+    /// </summary>
+    internal void TryTrimDatabaseMemory()
+    {
+        if (!IsHeld) return;
+        foreach (ProfileSqliteSession session in DatabaseSessions()) session.TryShrinkMemory();
     }
 
     /// <summary>
@@ -55,6 +184,8 @@ public sealed class ProfileLease : IDisposable
     {
         string directory = NormalizeDirectory(profileDirectory);
         Directory.CreateDirectory(directory);
+        ProfileDirectoryIdentity? identity = ProfileDirectoryIdentity.TryCapture(directory);
+        ThrowIfDiscarding(directory);
         string lockPath = Path.Combine(directory, LockName);
 
         FileStream stream;
@@ -75,11 +206,19 @@ public sealed class ProfileLease : IDisposable
         }
         catch (IOException ex)
         {
-            throw new IOException($"The profile '{directory}' could not be locked. Another MeowChan instance may already be using it.", ex);
+            // Preserve the IOException contract while letting the startup UI distinguish
+            // a held lease from other I/O failures. Unix FileStream reports EWOULDBLOCK
+            // as the raw errno, which is also passed through by our explicit flock below.
+            IOException failure = new($"The profile '{directory}' could not be locked. Another MeowChan instance may already be using it.", ex);
+            if (OperatingSystem.IsWindows() ? ex.HResult == WindowsSharingViolation : IsUnixLockConflict(ex.HResult))
+                failure.Data[LockConflictKey] = true;
+            throw failure;
         }
 
         try
         {
+            identity?.EnsureMatches(directory);
+            ThrowIfDiscarding(directory);
             bool wasEmpty = !Directory.EnumerateFileSystemEntries(directory)
                 .Any(entry => !createdLock || Path.GetFileName(entry) != LockName);
             if (!HasProtocolMarker(directory))
@@ -105,13 +244,55 @@ public sealed class ProfileLease : IDisposable
                 }
             }
 
-            return new ProfileLease(directory, stream, wasEmpty);
+            return new ProfileLease(directory, stream, wasEmpty, identity);
         }
         catch
         {
             stream.Dispose();
             throw;
         }
+    }
+
+    internal static FileStream AcquireDiscardLock(string directory) =>
+        AcquireLock(Path.Combine(directory, LockName), FileMode.OpenOrCreate, FileAccess.ReadWrite);
+
+    internal static FileStream AcquireDiscardMarker(string marker) =>
+        AcquireLock(marker, FileMode.Open, FileAccess.Read, FileShare.Delete);
+
+    // The upgrade source is not adopted. Lock only inodes already used by the
+    // old app; missing lock files must not be created in the source.
+    internal static FileStream? LockUpgradeSource(string directory, bool legacy = false)
+    {
+        if (legacy && RegularProfileFile.ReadBoundedText(Path.Combine(directory, MarkerName), MarkerValue.Length, countDiskRead: true) is { } marker)
+        {
+            if (marker != MarkerValue) throw new InvalidDataException("The MeowChan profile protocol marker is invalid.");
+            return null;
+        }
+        string path = Path.Combine(directory, legacy ? LegacyLockName : LockName);
+        try
+        {
+            ProfileSnapshot.CheckProfileEntry(path);
+            return OperatingSystem.IsWindows()
+                ? AcquireLock(path, FileMode.Open, FileAccess.Read)
+                : TakeUnixLock(RegularProfileFile.OpenRead(path, lockSharedOnUnix: false));
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (IOException error)
+        {
+            IOException failure = new($"The profile '{directory}' could not be locked for upgrade.", error);
+            if (OperatingSystem.IsWindows() ? error.HResult == WindowsSharingViolation : IsUnixLockConflict(error.HResult))
+                failure.Data[LockConflictKey] = true;
+            throw failure;
+        }
+    }
+
+    internal static bool IsLockConflict(IOException error) => error.Data[LockConflictKey] is true;
+
+    internal static void ThrowIfDiscarding(string directory)
+    {
+        try { File.GetAttributes(Path.Combine(directory, DiscardMarkerName)); }
+        catch (FileNotFoundException) { return; }
+        throw new IOException("The profile is being discarded.");
     }
 
     /// <summary>
@@ -188,7 +369,7 @@ public sealed class ProfileLease : IDisposable
         }
     }
 
-    private static FileStream AcquireLock(string path, FileMode mode, FileAccess access)
+    private static FileStream AcquireLock(string path, FileMode mode, FileAccess access, FileShare windowsShare = FileShare.None)
     {
         // On Unix, .NET backs FileShare.None with flock(LOCK_EX | LOCK_NB), which
         // does not block either; a conflict would surface only as a generic
@@ -200,9 +381,13 @@ public sealed class ProfileLease : IDisposable
         // the conversion fails while any other descriptor holds a lock, and no
         // other process can convert or acquire one while ours is exclusive.
         if (OperatingSystem.IsWindows())
-            return new FileStream(path, mode, access, FileShare.None);
+            return new FileStream(path, mode, access, windowsShare);
 
-        FileStream stream = new FileStream(path, mode, access, FileShare.ReadWrite);
+        return TakeUnixLock(new FileStream(path, mode, access, FileShare.ReadWrite));
+    }
+
+    private static FileStream TakeUnixLock(FileStream stream)
+    {
         try
         {
             if (UnixFlock(stream.SafeFileHandle.DangerousGetHandle(), LockExclusive | LockNonBlocking) == 0)
@@ -210,7 +395,7 @@ public sealed class ProfileLease : IDisposable
 
             int error = Marshal.GetLastPInvokeError();
             if (IsUnixLockConflict(error))
-                throw new IOException("The profile lock is already held.");
+                throw new IOException("The profile lock is already held.", error);
             throw new IOException($"The profile lock could not be acquired (errno {error}).");
         }
         catch
@@ -266,6 +451,14 @@ public sealed class ProfileLease : IDisposable
         return true;
     });
 
+    internal void EnsureDirectoryIdentity(SafeFileHandle directory) => RunExclusive(() =>
+    {
+        if (_directoryIdentity is null)
+            throw new InvalidDataException("The leased profile directory identity is unavailable.");
+        _directoryIdentity.EnsureMatches(directory);
+        return true;
+    });
+
     // Pin before waiting on the lease monitor, and release only after I/O returns.
     // The token authorizes the role; RunExclusive still verifies the live OS lease.
     internal T RunStoreWrite<T>(ProfileAdmissionToken admission, Func<T> operation) =>
@@ -292,11 +485,26 @@ public sealed class ProfileLease : IDisposable
         }
     }
 
+    internal bool TryRunExclusive<T>(Func<T> operation, out T result)
+    {
+        result = default!;
+        if (!Monitor.TryEnter(_sync)) return false;
+        try
+        {
+            ObjectDisposedException.ThrowIf(_lockStream == null, this);
+            result = operation();
+            return true;
+        }
+        finally { Monitor.Exit(_sync); }
+    }
+
     internal static string NormalizeDirectory(string profileDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profileDirectory);
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory));
     }
+
+    internal event Action? Closing;
 
     public void Dispose()
     {
@@ -307,8 +515,27 @@ public sealed class ProfileLease : IDisposable
 
         lock (_sync)
         {
-            _lockStream?.Dispose();
-            _lockStream = null;
+            if (_lockStream == null) return;
+            try { Closing?.Invoke(); }
+            finally
+            {
+                Closing = null;
+                using IDisposable drain = DatabaseGate.Drain();
+                try
+                {
+                    foreach (ProfileSqliteSession session in DatabaseSessions()) session.Quiesce(strict: false);
+                }
+                finally
+                {
+                    // Invalidate queued passive readers before allowing another owner to reuse this path.
+                    DatabaseGate.InvalidateReaders();
+                    lock (_databaseSessions)
+                    {
+                        _lockStream.Dispose();
+                        Volatile.Write(ref _lockStream, null);
+                    }
+                }
+            }
         }
 
         // Keep the lock file: deleting it can let another process lock a different inode.

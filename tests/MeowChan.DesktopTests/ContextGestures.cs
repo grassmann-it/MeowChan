@@ -1,8 +1,10 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
-using Avalonia.Threading;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 
 namespace MeowChan.DesktopTests;
@@ -55,6 +57,100 @@ internal static class ContextGestures
         Settle(root);
     }
 
+    internal static Point MenuItemPointer(MenuItem item, TopLevel root)
+    {
+        TopLevel itemRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(item));
+        Assert.Same(root, itemRoot);
+        ScrollViewer? scroller = item.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault();
+        ScrollContentPresenter? viewport = item.GetVisualAncestors().OfType<ScrollContentPresenter>().FirstOrDefault();
+        Rect visible = default;
+        Rect itemBounds = default;
+        Rect clipBounds = default;
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            Vector? offsetBefore = scroller?.Offset;
+            Rect viewportBefore = viewport?.Bounds ?? default;
+            item.BringIntoView();
+            Settle(root);
+            CommitRender(root);
+            scroller ??= item.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault();
+            viewport ??= item.GetVisualAncestors().OfType<ScrollContentPresenter>().FirstOrDefault();
+            itemBounds = BoundsIn(item, root);
+            clipBounds = ClipBounds(item, root);
+            visible = PopupContentAssertions.VisibleBounds(item, root);
+            bool full = itemBounds.Width > 0 && itemBounds.Height > 0
+                && clipBounds.Width > 0 && clipBounds.Height > 0
+                && visible.Width >= Math.Min(itemBounds.Width, clipBounds.Width) - 0.5
+                && visible.Height >= Math.Min(itemBounds.Height, clipBounds.Height) - 0.5;
+            bool settled = scroller?.Offset == offsetBefore && (viewport?.Bounds ?? default) == viewportBefore;
+            if (full && settled) break;
+        }
+
+        string label = DescribeVisual(item);
+        string context = $"root={root.GetType().Name}({root.ClientSize}), offset={scroller?.Offset}, "
+            + $"viewport={(viewport is null ? "none" : BoundsIn(viewport, root).ToString())}, "
+            + $"itemBounds={itemBounds}, clipBounds={clipBounds}, visible={visible}";
+        Assert.True(item.IsEffectivelyVisible, $"The menu item {label} is not effectively visible ({context}).");
+        Assert.True(visible.Width > 0 && visible.Height > 0, $"The menu item {label} has no visible hit area ({context}).");
+        double expectedHeight = Math.Min(itemBounds.Height, clipBounds.Height);
+        Assert.True(visible.Height >= expectedHeight - 0.5,
+            $"The menu item {label} is only partially scrolled into view (visible height {visible.Height:0.##} < expected {expectedHeight:0.##}; {context}).");
+
+        Point point = visible.Center;
+        Visual? hit = root.InputHitTest(point) as Visual;
+        Assert.True(hit is not null && hit.GetSelfAndVisualAncestors().Contains(item),
+            $"The menu item {label} at {point} was not hit-tested (hit {VisualPath(hit)}; {context}).");
+        return point;
+    }
+
+    internal static void ClickMenuItem(MenuItem item, TopLevel root, bool moveFirst = false)
+    {
+        Point point = MenuItemPointer(item, root);
+        bool pressedSeen = false;
+        bool releasedSeen = false;
+        bool pressedOnItem = false;
+        bool releasedOnItem = false;
+        string? pressedPath = null;
+        string? releasedPath = null;
+        EventHandler<PointerPressedEventArgs> onPressed = (_, e) =>
+        {
+            if (pressedSeen) return;
+            pressedSeen = true;
+            Visual? source = e.Source as Visual;
+            pressedOnItem = source is not null && source.GetSelfAndVisualAncestors().Contains(item);
+            if (!pressedOnItem) pressedPath = VisualPath(source);
+        };
+        EventHandler<PointerReleasedEventArgs> onReleased = (_, e) =>
+        {
+            if (releasedSeen) return;
+            releasedSeen = true;
+            Visual? source = e.Source as Visual;
+            releasedOnItem = source is not null && source.GetSelfAndVisualAncestors().Contains(item);
+            if (!releasedOnItem) releasedPath = VisualPath(source);
+        };
+        // An overlay or popup can route through its owner instead of the input top level.
+        const RoutingStrategies route = RoutingStrategies.Tunnel | RoutingStrategies.Bubble;
+        item.AddHandler(InputElement.PointerPressedEvent, onPressed, route, handledEventsToo: true);
+        item.AddHandler(InputElement.PointerReleasedEvent, onReleased, route, handledEventsToo: true);
+        try
+        {
+            if (moveFirst) root.MouseMove(point);
+            root.MouseDown(point, MouseButton.Left);
+            root.MouseUp(point, MouseButton.Left);
+        }
+        finally
+        {
+            item.RemoveHandler(InputElement.PointerPressedEvent, onPressed);
+            item.RemoveHandler(InputElement.PointerReleasedEvent, onReleased);
+        }
+        BooruComponentDispatcher.DrainJobs();
+        string label = DescribeVisual(item);
+        Assert.True(pressedOnItem,
+            $"PointerPressed at {point} did not reach menu item {label} (source {pressedPath ?? "none"}).");
+        Assert.True(releasedOnItem,
+            $"PointerReleased at {point} did not reach menu item {label} (source {releasedPath ?? "none"}).");
+    }
+
     private static void ClickAt(TopLevel root, Point position, MouseButton button, RawInputModifiers modifiers)
     {
         root.MouseDown(position, button, modifiers);
@@ -93,9 +189,55 @@ internal static class ContextGestures
 
     internal static void Settle(TopLevel root)
     {
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         root.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         root.UpdateLayout();
     }
+
+    internal static void CommitRender(TopLevel root)
+    {
+        // InputHitTest reads the compositor frame, including the menu's arranged scroll offset.
+        BooruComponentDispatcher.DrainJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        BooruComponentDispatcher.DrainJobs();
+        if (!root.IsMeasureValid || !root.IsArrangeValid)
+        {
+            Settle(root);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            BooruComponentDispatcher.DrainJobs();
+        }
+    }
+
+    private static Rect BoundsIn(Visual visual, TopLevel root) =>
+        visual.TranslatePoint(default, root) is { } origin ? new Rect(origin, visual.Bounds.Size) : default;
+
+    private static Rect ClipBounds(Visual visual, TopLevel root)
+    {
+        Rect bounds = new(root.ClientSize);
+        foreach (Visual ancestor in visual.GetVisualAncestors())
+        {
+            if ((ancestor.ClipToBounds || ancestor is ScrollContentPresenter) && ancestor.TranslatePoint(default, root) is { } clip)
+                bounds = bounds.Intersect(new Rect(clip, ancestor.Bounds.Size));
+        }
+        return bounds;
+    }
+
+    private static string DescribeVisual(Visual visual)
+    {
+        string type = visual.GetType().Name;
+        string? id = visual.Name ?? AutomationProperties.GetAutomationId(visual);
+        string? header = visual is MenuItem { Header: { } h } ? h.ToString() : null;
+        return (id, header) switch
+        {
+            ({ Length: > 0 }, { Length: > 0 }) => $"{type}[{id}: {header}]",
+            ({ Length: > 0 }, _) => $"{type}[{id}]",
+            (_, { Length: > 0 }) => $"{type}[{header}]",
+            _ => type
+        };
+    }
+
+    private static string VisualPath(Visual? visual) => visual is null
+        ? "null"
+        : string.Join(" <- ", visual.GetSelfAndVisualAncestors().Take(8).Select(DescribeVisual));
 }

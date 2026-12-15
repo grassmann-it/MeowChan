@@ -76,11 +76,12 @@ internal sealed class TagToggleListBox : ListBox
     private void OnContainerPrepared(object? sender, ContainerPreparedEventArgs e)
     {
         if (e.Container is not ListBoxItem item) return;
-        // Containers are recycled between labels and tags, so both values are set every time.
+        // Containers are recycled between labels and tags.
         bool header = item.DataContext is TagToggleRow { IsHeader: true };
         item.Focusable = !header;
         item.IsHitTestVisible = !header;
-        item.MinHeight = header ? 0 : 28;
+        item.Classes.Set("tag-toggle-heading", header);
+        item.Classes.Set("tag-toggle-item", !header);
     }
 
     private void OnGotFocus(object? sender, FocusChangedEventArgs e)
@@ -186,7 +187,7 @@ internal sealed class TagToggleRowView : Grid
         _count.Text = row.CountText;
         _count.IsVisible = !header && row.CountText.Length > 0;
         _uses.Text = row.UsesText;
-        _uses.IsVisible = !header;
+        _uses.Margin = new Thickness(8, header ? 8 : 0, 4, 0);
         ToolTip.SetTip(this, header ? null : row.ToolTipText);
         if (this.FindAncestorOfType<ListBoxItem>() is { } item) AutomationProperties.SetName(item, row.AccessibleName);
     }

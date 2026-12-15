@@ -17,19 +17,19 @@ internal sealed record TaggingQueueRow(TagQueueItem Item, int Index, bool Next, 
     internal TagQueueKey Key => Item.Key;
     /// <summary>The 1-based position shown in the # column and spoken by a screen reader.</summary>
     internal int Number => Index + 1;
-    internal string NumberText => Number.ToString(Texts.Culture);
+    internal string NumberText => Texts.Number(Number);
     internal string KindText => TaggingQueueView.KindText(Item.Kind);
     internal string Name => Item.Name.Length == 0 ? Item.AssetId : Item.Name;
     internal string SourceText => TaggingQueueView.SourceText(Item);
     internal string StateText => TaggingQueueView.StateText(Item.State);
     /// <summary>All table values, used as the keyboard/screen-reader detail when a narrow cell trims its visible text.</summary>
-    internal string AccessibleDetails(int? tagCount)
+    internal string AccessibleDetails(int? tagCount, string? sourceText = null)
     {
         string tags = tagCount is { } count ? count.ToString("N0", Texts.Culture) : Texts.T("tagging.page.tags.unknown");
         return string.Join(", ",
             Texts.T("tagging.page.col.kind") + ": " + KindText,
             Texts.T("tagging.page.col.name") + ": " + Name,
-            Texts.T("tagging.page.col.source") + ": " + SourceText,
+            Texts.T("tagging.page.col.source") + ": " + (sourceText ?? SourceText),
             Texts.T("tagging.page.col.group") + ": " + GroupText,
             Texts.T("tagging.page.col.tags") + ": " + tags,
             Texts.T("tagging.page.col.state") + ": " + StateText);
@@ -66,6 +66,8 @@ internal sealed record TaggingGroupChoice(string? Id, bool Ungrouped, string Lab
 internal readonly record struct TaggingQueueCounts(int Open, int Done, int Skipped)
 {
     internal int Count => Open + Done + Skipped;
+    internal int Reviewed => Done + Skipped;
+    internal double Share => Count == 0 ? 0 : (double)Reviewed / Count;
 }
 
 internal static class TaggingQueueView
@@ -144,37 +146,32 @@ internal static class TaggingQueueView
     /// <summary>The share of entries already decided (finished or skipped), 0 to 1; an empty queue has none.</summary>
     internal static double Share(TagQueueSnapshot queue) => Share(queue, null, false);
 
-    internal static double Share(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null)
-    {
-        TaggingQueueCounts counts = Counts(queue, groupId, ungrouped, scope);
-        return counts.Count == 0 ? 0 : (double)(counts.Done + counts.Skipped) / counts.Count;
-    }
+    internal static double Share(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null) =>
+        Counts(queue, groupId, ungrouped, scope).Share;
 
     internal static string ProgressText(TagQueueSnapshot queue) => ProgressText(queue, null, false);
 
     /// <summary>Decisions out of the active queue scope, including entries hidden by the status filter.</summary>
-    internal static string ProgressCount(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null)
-    {
-        TaggingQueueCounts counts = Counts(queue, groupId, ungrouped, scope);
-        int decided = counts.Done + counts.Skipped;
-        return Texts.Count("tagging.page.progress.results", counts.Count, decided, counts.Count);
-    }
+    internal static string ProgressCount(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null) =>
+        ProgressCount(Counts(queue, groupId, ungrouped, scope));
 
-    internal static string ProgressText(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null)
-    {
-        TaggingQueueCounts counts = Counts(queue, groupId, ungrouped, scope);
-        return Texts.T("tagging.page.progress", counts.Open, counts.Done, counts.Skipped);
-    }
+    internal static string ProgressCount(TaggingQueueCounts counts) =>
+        Texts.T("tagging.page.progress.reviewed", Texts.Number(counts.Reviewed), Texts.Number(counts.Count));
+
+    internal static string ProgressText(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null) =>
+        ProgressText(Counts(queue, groupId, ungrouped, scope));
+
+    internal static string ProgressText(TaggingQueueCounts counts) =>
+        Texts.T("tagging.page.progress", Texts.Number(counts.Open), Texts.Number(counts.Done), Texts.Number(counts.Skipped));
 
     /// <summary>The percentage for the bar's tooltip (the culture writes the percent sign); never rounds a rest up to 100 %.</summary>
     internal static string PercentText(TagQueueSnapshot queue) => PercentText(queue, null, false);
 
-    internal static string PercentText(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null)
-    {
-        double share = Share(queue, groupId, ungrouped, scope);
-        double shown = Math.Floor(share * 100) / 100;
-        return Texts.T("tagging.page.percent", shown);
-    }
+    internal static string PercentText(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null) =>
+        PercentText(Counts(queue, groupId, ungrouped, scope));
+
+    internal static string PercentText(TaggingQueueCounts counts) =>
+        Texts.T("tagging.page.percent", Math.Floor(counts.Share * 100) / 100);
 
     /// <summary>
     /// The start button: "Start tagging" while nothing is decided and the walk stands at the first open entry, else "Continue tagging
@@ -291,13 +288,13 @@ internal static class TaggingQueueView
     });
 
     /// <summary>Own imports and provider media by their name; a chan thread as source · /board/ · thread.</summary>
-    internal static string SourceText(TagQueueItem item)
+    internal static string SourceText(TagQueueItem item, string? loadedTitle = null)
     {
         ResourceId thread = item.Thread;
         if (ManualImportIdentity.IsImportThread(thread)) return Texts.T("import.media.source");
         if (BooruMediaIdentity.IsBooruThread(thread)) return Texts.T("booru.media.source");
         string board = string.IsNullOrEmpty(thread.Board) ? string.Empty : " · /" + thread.Board + "/";
-        string number = string.IsNullOrEmpty(thread.Thread) ? string.Empty : " · " + thread.Thread;
-        return thread.Source + board + number;
+        string title = string.IsNullOrEmpty(thread.Thread) ? string.Empty : " · " + ThreadTitlePresentation.Display(thread, loadedTitle);
+        return thread.Source + board + title;
     }
 }

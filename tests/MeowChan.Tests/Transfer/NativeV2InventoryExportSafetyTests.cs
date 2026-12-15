@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MeowChan.Archive;
@@ -13,6 +14,70 @@ public sealed class NativeV2InventoryExportSafetyTests
 {
     private static readonly Guid PackageId = Guid.Parse("6451d241-a91e-447c-9ad6-1738f50f8e69");
     private const string ManifestName = ".meowchan-manifest.json";
+
+    [Fact]
+    public async Task LongPathReexportReadsTheOriginalButNotAByteIdenticalReplacementAtItsReservedName()
+    {
+        await using NativeV2ImportFixture f = await CreateAsync(minimumProfilePathLength: 100);
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(f.Files.Profile);
+        string root = await RootAsync(reader);
+        string path = Assert.Single((await MediaAssetReader.OpenAsync(root)).GetPage()).Path;
+        Assert.True(path.Length >= 260, "The original must exercise the Win32 long-path boundary.");
+        Assert.False(File.Exists(Path.Combine(f.Files.Profile, LegacyTrashStore.FileName)));
+
+        NativeTransferArchiveMediaOptions options = new(true, true, true);
+        NativeTransferArchiveSnapshot before = Frozen(await FreezeAsync(reader, options));
+        TransferAttachment original = Attachment(before.Catalog);
+        Assert.Equal(TransferContentStatus.Contained, original.Status);
+        using MemoryStream package = new();
+        TransferArchiveWriteResult written = await NativeTransferArchiveExporter.WriteAsync(before, package);
+        Assert.True(written.IsComplete, written.ToString());
+        package.Position = 0;
+        using (ZipArchive zip = new(package, ZipArchiveMode.Read, leaveOpen: true))
+        using (Stream payload = Assert.IsType<ZipArchiveEntry>(zip.GetEntry("payload/" + original.PayloadSha256)).Open())
+        using (MemoryStream bytes = new())
+        {
+            await payload.CopyToAsync(bytes);
+            Assert.Equal(NativeV2ImportFixture.Original, bytes.ToArray());
+        }
+
+        LegacyTrashMediaAccessTests.Reserve(f.Lease, path, NativeV2ImportFixture.Original, LegacyTrashPhase.Parked);
+        string parked = Path.Combine(f.Files.Root, "parked-original");
+        File.Move(path, parked);
+        await File.WriteAllBytesAsync(path, NativeV2ImportFixture.Original);
+
+        using MemoryStream rejected = new();
+        TransferArchiveWriteResult stale = await NativeTransferArchiveExporter.WriteAsync(before, rejected);
+        Assert.Equal(TransferArchiveError.StaleSnapshot, stale.Error);
+        Assert.Equal(0, rejected.Length);
+        NativeTransferArchiveSnapshot after = Frozen(await FreezeAsync(reader, options));
+        TransferAttachment unavailable = Attachment(after.Catalog);
+        Assert.Equal(TransferContentStatus.Unavailable, unavailable.Status);
+        Assert.Null(unavailable.PayloadSha256);
+        Assert.Equal(NativeV2ImportFixture.Hash(NativeV2ImportFixture.Preview), Assert.Single(after.Payloads).Descriptor.Sha256);
+        Assert.Equal(NativeV2ImportFixture.Original, await File.ReadAllBytesAsync(parked));
+        Assert.Equal(NativeV2ImportFixture.Original, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task WindowsLongOriginalUnderExclusiveSharingIsAnIoFailureNotAnUnavailableAsset()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using NativeV2ImportFixture f = await CreateAsync(minimumProfilePathLength: 100);
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(f.Files.Profile);
+        string root = await RootAsync(reader);
+        string path = Assert.Single((await MediaAssetReader.OpenAsync(root)).GetPage()).Path;
+        Assert.True(path.Length >= 260);
+
+        NativeTransferArchiveMediaOptions options = new(true, true, true);
+        using (FileStream locked = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            TransferArchiveFreezeResult failed = await FreezeAsync(reader, options);
+            Assert.Equal(TransferArchiveError.IoFailure, failed.Error);
+            Assert.Null(failed.Snapshot);
+        }
+        Assert.Equal(TransferContentStatus.Contained, Attachment(Frozen(await FreezeAsync(reader, options)).Catalog).Status);
+    }
 
     [Theory]
     [InlineData(false)]
@@ -241,7 +306,7 @@ public sealed class NativeV2InventoryExportSafetyTests
     private static async Task<string> DerivedPathAsync(string root)
         => Path.Combine(root, Assert.Single((await MediaAssetReader.OpenAsync(root)).DerivedRepresentations).Blob!.RelativeFileName);
 
-    private static async Task<NativeV2ImportFixture> CreateAsync(bool sharedHash = false)
+    private static async Task<NativeV2ImportFixture> CreateAsync(bool sharedHash = false, int minimumProfilePathLength = 0)
     {
         NativeTransferCatalog content = NativeV2ImportFixture.Content(presence: false);
         if (sharedHash)
@@ -252,7 +317,8 @@ public sealed class NativeV2InventoryExportSafetyTests
             content = content with { Threads = [content.Threads[0] with { Posts = [NativeV2ImportFixture.Post("15", attachment)] }] };
         }
         NativeV2ImportFixture f = await NativeV2ImportFixture.CreateAsync(content,
-            sharedHash ? [NativeV2ImportFixture.Original] : [NativeV2ImportFixture.Original, NativeV2ImportFixture.Preview]);
+            sharedHash ? [NativeV2ImportFixture.Original] : [NativeV2ImportFixture.Original, NativeV2ImportFixture.Preview],
+            minimumProfilePathLength);
         try
         {
             using ProfileAdmissionToken admission = await f.ExclusiveAsync();

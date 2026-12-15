@@ -29,12 +29,13 @@ public sealed class VariantArchiveTests
         await using (PluginWorkerManager manager = new())
         {
             await using IPluginWorkerClient worker = await manager.StartAsync(launch, artifact, configuration, new NoServices());
-            using HttpClient media = new(new Images());
+            using Images mediaHandler = new();
+            using HttpClient media = new(mediaHandler, disposeHandler: false);
             using PluginSourceImageBoard source = new(description, "variants", _ => Task.FromResult(worker), media);
             using ProfileLease lease = ProfileLease.Acquire(profile.Path);
             await using ThreadContentRuntime content = new(profile.Path, lease);
             await content.InitializeAsync();
-            DownloadQueue queue = new(2, 1048576);
+            await using DownloadQueue queue = new(2, 1048576);
             await using Registry registry = new(new[] { source }, queue, mediaRoot, TimeSpan.FromHours(1), 3600,
                 new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: new WorkStateStore(profile.Path, lease));
             await registry.StartAsync(lease);
@@ -48,7 +49,7 @@ public sealed class VariantArchiveTests
             await using ThreadContentRuntime content = new(profile.Path, lease);
             await content.InitializeAsync();
             using PluginSourceImageBoard source = new(description, "variants", _ => throw new Exception("No worker on terminal restore"));
-            DownloadQueue queue = new(2, 1048576);
+            await using DownloadQueue queue = new(2, 1048576);
             WorkStateStore work = new(profile.Path, lease);
             await using Registry registry = new(new[] { source }, queue, mediaRoot, TimeSpan.FromHours(1), 3600,
                 new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: work);
@@ -64,8 +65,8 @@ public sealed class VariantArchiveTests
         ArchivedThreadView view = (await reader.ReadThreadAsync(new ResourceId("variants", "b", "1")))!;
         CapturedAttachment[] captured = view.GetPosts().Single().Attachments!.ToArray();
         Assert.NotEqual(captured[0].PlannedPath, captured[1].PlannedPath);
-        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(captured[0].PlannedPath!));
-        Assert.Equal(new byte[] { 5, 6, 7, 8 }, await File.ReadAllBytesAsync(captured[1].PlannedPath!));
+        Assert.Equal(MeowChan.Tests.ChanImageFixture.PngLandscape, await File.ReadAllBytesAsync(captured[0].PlannedPath!));
+        Assert.Equal(MeowChan.Tests.ChanImageFixture.PngPortrait, await File.ReadAllBytesAsync(captured[1].PlannedPath!));
         MediaAssetSnapshot assets = await MediaAssetReader.OpenAsync(view.Summary.MediaDirectory);
         Assert.Equal(2, assets.Count);
         Assert.Contains(assets.GetPage(), asset => asset.MediaIdentifier == "x--preview" && asset.Variant == "original");
@@ -79,6 +80,7 @@ public sealed class VariantArchiveTests
     private sealed class Images : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        { Content = new ByteArrayContent(request.RequestUri!.AbsolutePath.Contains("original", StringComparison.Ordinal) ? new byte[] { 1, 2, 3, 4 } : new byte[] { 5, 6, 7, 8 }), RequestMessage = request });
+        { Content = new ByteArrayContent(request.RequestUri!.AbsolutePath.Contains("original", StringComparison.Ordinal)
+            ? MeowChan.Tests.ChanImageFixture.PngLandscape : MeowChan.Tests.ChanImageFixture.PngPortrait), RequestMessage = request });
     }
 }

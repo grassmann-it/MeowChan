@@ -1,0 +1,14 @@
+{
+  "SchemaVersion": 1,
+  "PreferenceDefaultsRevision": 3,
+  "FirstRunSetupPending": false,
+  "FirstRunSetupVersion": 1,
+  "DownloadPath": "__DOWNLOAD_PATH__",
+  "Language": "en",
+  "DownloadsPaused": true,
+  "AutomaticUpdateChecks": false,
+  "SaveUrlsOnExit": true,
+  "MinimumFreeSpaceGiB": 0,
+  "RecheckTimer": 3600,
+  "WorkViewNoticePending": false
+}

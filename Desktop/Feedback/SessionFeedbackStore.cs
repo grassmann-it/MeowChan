@@ -10,7 +10,7 @@ internal sealed record SessionFeedback(long Id, DateTimeOffset Timestamp, Feedba
     string Operation, string? Context, string Summary, string? Details, int Count, string? FaultKey = null)
 {
     public string CategoryLabel => Texts.T(Category == FeedbackCategory.Error ? "notification.error" : "feedback.warning");
-    public string TimeLabel => Timestamp.ToLocalTime().ToString("g", Texts.Culture);
+    public string TimeLabel => TimestampText.Detail(Timestamp);
     public string Description => Summary + (Count > 1 ? " ×" + Count : string.Empty);
     public string DetailText => TimeLabel + " · " + CategoryLabel + " · " + Operation
         + (Context == null ? string.Empty : " · " + Context) + "\n" + Summary

@@ -381,6 +381,41 @@ public sealed class GalleryRatingKeyTests : IDisposable
         Assert.Empty(session.UndoSteps);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APartialUndoRetriesOnlyTheUnrestoredMedia(bool revokeSecondTarget)
+    {
+        (FakeDecisions owner, GalleryEntry[] entries) = Three();
+        bool revoke = false;
+        using GalleryDecisionSession session = new(owner, allowsTarget: entry => !revoke || entry != entries[1]);
+        await session.SetRatingAsync(entries[..2], 4);
+        long stamp = session.NewestStamp;
+        if (revokeSecondTarget) revoke = true;
+        else owner.Refuse.Add("b");
+
+        GalleryDecisionStatus partial = await session.UndoAsync();
+
+        Assert.Equal(revokeSecondTarget ? GalleryDecisionStatusKind.None : GalleryDecisionStatusKind.Failed, partial.Kind);
+        Assert.Null(owner.States["a"].Rating);
+        Assert.Equal(4, owner.States["b"].Rating);
+        GalleryDecisionStep remaining = Assert.Single(session.UndoSteps);
+        Assert.Equal(stamp, remaining.Stamp);
+        Assert.Same(entries[1], Assert.Single(remaining.Changes).Entry);
+
+        await owner.SetRatingAsync(entries[0], 5, CancellationToken.None);
+        owner.Refuse.Clear();
+        revoke = false;
+        owner.Writes.Clear();
+        GalleryDecisionStatus retried = await session.UndoAsync();
+
+        Assert.Equal(GalleryDecisionStatusKind.UndoneRating, retried.Kind);
+        Assert.Equal(5, owner.States["a"].Rating);
+        Assert.Equal(2, owner.States["b"].Rating);
+        Assert.Equal(new[] { "rating b=2" }, owner.Writes);
+        Assert.Empty(session.UndoSteps);
+    }
+
     [Fact]
     public async Task TheStackKeepsAtMostTheUndoDepthAndRequestsRunOneAfterTheOther()
     {
@@ -437,6 +472,35 @@ public sealed class GalleryRatingKeyTests : IDisposable
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = live.SetRatingAsync([entries[0]], 6); });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DisposingGalleryDecisionSessionLetsTheActiveOperationFinish(bool undo)
+    {
+        (FakeDecisions owner, GalleryEntry[] entries) = Three();
+        using GalleryDecisionSession session = new(owner);
+        GalleryEntry[] target = [entries[0]];
+        if (undo) await session.SetRatingAsync(target, 2);
+
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        owner.Pause = () => release.Task;
+        Task<GalleryDecisionStatus> active = undo ? session.UndoAsync() : session.SetRatingAsync(target, 2);
+        Task<GalleryDecisionStatus> queued = session.SetFavoriteAsync(target, true);
+        try
+        {
+            session.Dispose();
+            Assert.Equal(GalleryDecisionStatus.None, await queued.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(session.Busy);
+            Assert.Equal(GalleryDecisionStatus.None, await session.SetRatingAsync(target, 3));
+            Assert.Equal(GalleryDecisionStatus.None, await session.UndoAsync());
+        }
+        finally { release.SetResult(); }
+
+        Assert.Equal(GalleryDecisionStatus.None, await active);
+        Assert.False(session.Busy);
+        Assert.False(owner.States["a"].Favorite);
+    }
+
     // ---- the marks keep their entries ------------------------------------------------------------------------
 
     private static MediaTagSubject Subject(string thread, char sha)
@@ -490,7 +554,8 @@ public sealed class GalleryRatingKeyTests : IDisposable
         }
         public IQuickTagTarget? OpenTarget(GalleryEntry entry, out string? unavailableReason) =>
             SubjectOf(entry, out unavailableReason) is { } subject ? QuickTagTarget.For(Single(store, subject)) : null;
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason)
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null)
         {
             unavailableReason = null;
             return QuickTagTarget.For(Selection(store, subjects));
@@ -501,7 +566,14 @@ public sealed class GalleryRatingKeyTests : IDisposable
         public QuickTagOptions Options => QuickTagOptions.Default;
         public TagContextOptions ContextOptions => TagContextOptions.Default;
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) => new(thread, () => Load(store),
+            (name, token) =>
+            {
+                PrivateTagCommit tag = store.Define(name, token: token);
+                return Task.FromResult(store.SetThread(tag.Tag, thread, true, token: token));
+            },
+            (tag, token) => Task.FromResult(store.SetThread(tag, thread, false, token: token)), writeToken);
+        public int ThreadTagCount(ResourceId thread) => store.ReadSnapshot().TagsOf(thread).Count;
         public void OpenAdvanced(GalleryEntry entry) { }
         public GalleryDecisionState? Read(GalleryEntry entry) => decisions.Read(entry);
         public Task SetFavoriteAsync(GalleryEntry entry, bool selected, CancellationToken token) => decisions.SetFavoriteAsync(entry, selected, token);
@@ -513,14 +585,15 @@ public sealed class GalleryRatingKeyTests : IDisposable
     {
         public IQuickTagTarget? OpenTarget(GalleryEntry entry, out string? unavailableReason) => inner.OpenTarget(entry, out unavailableReason);
         public MediaTagSubject? SubjectOf(GalleryEntry entry, out string? unavailableReason) => inner.SubjectOf(entry, out unavailableReason);
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason) => inner.OpenSelectionTarget(subjects, out unavailableReason);
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) => inner.OpenSelectionTarget(subjects, out unavailableReason, allowsWrite);
         public IReadOnlyList<GalleryEntry> Entries => inner.Entries;
         public GalleryTagPanelPosition? Position => inner.Position;
         public TagRecentList Recent => inner.Recent;
         public QuickTagOptions Options => inner.Options;
         public TagContextOptions ContextOptions => inner.ContextOptions;
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) => throw new NotSupportedException();
         public void OpenAdvanced(GalleryEntry entry) { }
     }
 
@@ -691,15 +764,26 @@ public sealed class GalleryRatingKeyTests : IDisposable
         // With the panel open the key rates the panel's targets with undo; without it the old path rates the shown medium.
         Assert.Contains("if (_tagPanelOpen && _tagController?.Decisions != null) { RequestDecisionRating(value); return; }", panel);
         Assert.Contains("RatingSetRequested?.Invoke(_entry, value);", panel);
-        // The targets are read when the request is made.
-        Assert.Contains("run(decisions, controller.DecisionTargets())", panel);
+        // The request takes the current targets and the token cancelled when the content filter replaces them.
+        Assert.Contains("CancellationToken token = controller.WriteToken;", panel);
+        Assert.Contains("run(decisions, controller.DecisionTargets(), token)", panel);
+        Assert.Contains("if (token.IsCancellationRequested || _metadataSuspended || mediaRequest != MediaRequestGeneration", panel);
         // A click on the row keeps the focus in the tag field when it was there.
         Assert.Contains("FieldFocused = () => surface.Input.IsKeyboardFocusWithin", panel);
         Assert.Contains("surface.ExtraUndo = controller.ExtraUndo;", panel);
-        // The header star and the row follow every change from the toolbar, the dialog or the keys.
-        Assert.Contains("RefreshDecisionRow(); // the Tags panel's row shows the same rating", router);
-        Assert.Contains("RefreshPostDecision(); // and so does the Post row", router);
-        Assert.Contains("RefreshDecisionRow(); // the panel's row and the header star stay in step", router);
+        // Single-field updates repaint both rows. A media switch publishes the combined read.
+        string rating = router[router.IndexOf("internal void SetRating(", StringComparison.Ordinal)
+            ..router.IndexOf("internal event Action<GalleryEntry>? ExportOriginalRequested", StringComparison.Ordinal)];
+        string favorite = router[router.IndexOf("internal void SetFavorite(", StringComparison.Ordinal)
+            ..router.IndexOf("internal void SetFavoriteError(", StringComparison.Ordinal)];
+        Assert.Contains("UpdateRatingIndicators();", rating);
+        Assert.Contains("UpdateFavorite();", favorite);
+        foreach (string setter in new[] { rating, favorite })
+        {
+            Assert.Contains("RefreshDecisionRow();", setter);
+            Assert.Contains("RefreshPostDecision();", setter);
+        }
+        Assert.Contains("_detailsPending", panel);
     }
 
     [Fact]
@@ -710,7 +794,7 @@ public sealed class GalleryRatingKeyTests : IDisposable
         Assert.Contains("window._favoriteChanges.Target(key, window._session.IsFavorite(entry))", window);
         Assert.Contains("window._session.GetMediaRating(key)", window);
         Assert.Contains("window.SetGalleryFavoriteAsync(entry, selected)", window);
-        Assert.Contains("window.SetGalleryRatingAsync(entry, value)", window);
+        Assert.Contains("window.SetGalleryRatingAsync(entry, value, confirmInStatusLine: false)", window);
     }
 
     [Fact]

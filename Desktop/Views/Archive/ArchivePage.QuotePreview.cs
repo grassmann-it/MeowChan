@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -13,7 +14,9 @@ using Avalonia.Animation;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 
 namespace MeowChan;
 
@@ -39,6 +42,7 @@ public partial class ArchivePage
     private readonly QuotePreviewHoverState _quotePreviewHover = new();
     private DispatcherTimer? _quotePreviewCloseTimer;
     private QuotePreviewMedia? _quotePreviewMedia;
+    private IDisposable? _quotePreviewPrivacyRoot;
     // The last pointer position over the posts or the references (relative to that list), so leaving a reference can tell whether the pointer
     // is on its way to the preview. Forgotten when a preview opens: only a move after that counts.
     private Visual? _quotePreviewPointerHost;
@@ -58,22 +62,88 @@ public partial class ArchivePage
 
     private void OnInlineQuoteHover(object? sender, ReaderQuoteHoverEventArgs e)
     {
-        e.Handled = true;
+        e.Handled = e.Quote?.IsDead != true;
         if (e.Quote == null) LeaveQuoteReference(sender as Control, focused: false);
         else RequestQuotePreview(e.Quote, sender as Control, e.Area, immediate: false);
     }
 
     private void OnQuoteButtonEntered(object? sender, PointerEventArgs e)
     {
-        if (sender is Button { DataContext: ArchiveQuoteRow row } button) RequestQuotePreview(row, button, default, immediate: false);
+        if (sender is not Button { DataContext: ArchiveQuoteRow row } button) return;
+        if (_sidebarPostDetail?.IsVisualAncestorOf(button) == true) RequestSidebarQuotePreview(row, button, default);
+        else RequestQuotePreview(row, button, default, immediate: false);
     }
 
     private void OnQuoteButtonExited(object? sender, PointerEventArgs e)
     {
         if (sender is not Button button) return;
+        if (_sidebarPostDetail?.IsVisualAncestorOf(button) == true)
+        {
+            SidebarQuotePreview.Leave(button);
+            return;
+        }
         RememberQuotePreviewPointer(button, e);
         // A button that still has the keyboard focus keeps its preview.
         LeaveQuoteReference(button, focused: button.IsFocused);
+    }
+
+    private void OnSidebarQuoteHover(object? sender, ReaderQuoteHoverEventArgs e)
+    {
+        if (sender is not Control anchor) return;
+        e.Handled = true;
+        if (e.Quote is { } row) RequestSidebarQuotePreview(row, anchor, e.Area);
+        else SidebarQuotePreview.Leave(anchor);
+    }
+
+    private void RequestSidebarQuotePreview(ArchiveQuoteRow row, Control anchor, Rect area)
+    {
+        if (_ended || _thread is not { } thread) return;
+        CloseQuotePreview();
+        int lines = QuotePreviewMaxLines;
+        SidebarQuotePreview.Request(anchor, area, QuotePreviewDelay, lines,
+            token => ReadSidebarQuotePreviewAsync(row, thread, lines, token));
+    }
+
+    private async Task<MiniReaderQuoteContent?> ReadSidebarQuotePreviewAsync(ArchiveQuoteRow row, ArchivedThreadView currentThread,
+        int lines, CancellationToken token)
+    {
+        if ((row.Backlink ? row.Quote.Origin : row.Quote.Target) is not { } target)
+            return MiniReaderQuoteContent.Note(row, row.Quote.IsExternal ? "archive.quoteExternal" : "archive.quoteUnresolved");
+        bool sameThread = target.Thread == currentThread.Summary.Id;
+        CompiledPostFilters filters = _postFilter.Filters;
+        ArchivedThreadView? thread = currentThread;
+        ReaderPostVerdict[]? verdicts = null;
+        if (!sameThread)
+        {
+            if (_openReader == null) return MiniReaderQuoteContent.Note(row, "archive.quoteMissingThread");
+            await using ArchiveReader reader = await _openReader(token);
+            thread = await reader.ReadThreadAsync(target.Thread, token);
+            if (thread != null && filters.AppliesTo(target.Thread))
+            {
+                ArchivedThreadView foreign = thread;
+                verdicts = await Task.Run(() => InspectorPostProjection.Classify(foreign, filters, token), token);
+            }
+        }
+        if (_ended || token.IsCancellationRequested || !ReferenceEquals(_thread, currentThread) || !ReferenceEquals(filters, _postFilter.Filters))
+            return null;
+        if (thread == null) return MiniReaderQuoteContent.Note(row, "archive.quoteMissingThread");
+        int index = thread.FindPostIndex(target.PostId);
+        if (index < 0) return MiniReaderQuoteContent.Note(row, "archive.quoteMissingPost");
+        CapturedPost post = thread.Posts[index];
+        bool concealed = sameThread
+            ? _postFilter.IsActive(target.Thread) && _postFilter.VerdictOf(thread, post.PostId)?.Visibility != ReaderPostVisibility.Shown
+            : !InspectorPostProjection.IsShown(verdicts, index);
+        if (concealed) return MiniReaderQuoteContent.Note(row, "postFilter.previewNote");
+
+        ArchiveAttachmentRow? medium = null;
+        if (!_readerView.HideMedia && QuotePreviewMediaRules.FirstMedium(post.Attachments) is { } first)
+            medium = sameThread
+                ? CreateAttachmentRow(thread.Summary.Id, first, post, _mediaRead)
+                : MiniReaderQuoteContent.SavedMedium(thread, post, first, _thumbnailGate,
+                    ct => InspectorThreadReads.ReadManifestSetAsync(thread.MediaDirectories, thread.ProfileDirectory,
+                        (directory, _, mediaToken) => _openMedia(directory, mediaToken), ct),
+                    verdicts?.All(verdict => verdict.Visibility == ReaderPostVisibility.Shown) != false);
+        return MiniReaderQuoteContent.FromPost(thread, post, lines, ReaderDateStyle, ReaderSpoilerModePreference, medium);
     }
 
     // The pointer left a reference: the waiting preview is cancelled; an open one closes at once, or after a short grace when the pointer is on its
@@ -124,7 +194,7 @@ public partial class ArchivePage
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (_quotePreviewHover.GraceElapsed()) CloseQuotePreview();
+            if (_quotePreviewHover.GraceElapsed() && _quotePreviewMedia?.IsMediaMenuOpen != true) CloseQuotePreview();
         };
         return timer;
     }
@@ -178,6 +248,17 @@ public partial class ArchivePage
         }
         // Another tab (Posts, Media, References) closes the preview of the one left.
         ArchiveContentTabs.SelectionChanged += (_, e) => { if (ReferenceEquals(e.Source, ArchiveContentTabs)) CloseQuotePreview(); };
+        QuotePreviewPopup.Placement = PlacementMode.Custom;
+        QuotePreviewPopup.CustomPopupPlacementCallback = placement =>
+        {
+            if (_quotePreviewRow is not { } current || TopLevel.GetTopLevel(ReaderContentSurface) is not { } top) return;
+            if (QuotePreviewMediaRules.Place(placement, QuotePreviewMediaRules.SurfaceBounds(ReaderContentSurface, top),
+                ViewportToolTip.OverlayArea(top))) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_quotePreviewRow, current)) CloseQuotePreview();
+            }, DispatcherPriority.Render);
+        };
         Border card = QuotePreviewCard;
         // Keep the entire card hit-testable before its popup joins the resource tree.
         // SetCurrentValue preserves the dynamic theme binding for attachment/theme changes.
@@ -187,6 +268,9 @@ public partial class ArchivePage
         _quotePreviewMedia = new QuotePreviewMedia
         {
             PlaybackGate = PlaybackGate,
+            AllowsMedia = entry => !_ended && _available && !_readerView.HideMedia && _thread?.Summary.Id == entry.Key.Thread
+                && entry.Post is { } post && !PostFilterConceals(post),
+            OpenGalleryAsync = OpenQuotePreviewGalleryAsync,
             FrameSized = size =>
             {
                 if (!QuotePreviewMediaHost.IsVisible) return;
@@ -194,6 +278,9 @@ public partial class ArchivePage
                 card.MaxWidth = Math.Max(QuotePreviewMediaRules.TextOnlyMaxWidth, size.Width + padding.Left + padding.Right + border.Left + border.Right);
             }
         };
+        SidebarQuotePreview.PlacementSurface = ReaderContentSurface;
+        SidebarQuotePreview.Media.AllowsMedia = _ => !_ended && _available && _mediaSidebarShown && !_readerView.HideMedia;
+        SidebarQuotePreview.Media.OpenGalleryAsync = OpenQuotePreviewGalleryAsync;
         QuotePreviewMediaHost.Children.Add(_quotePreviewMedia.View);
         // The preview takes the pointer: it stays open while the pointer is on it, and a click opens the quoted post (as the reference does).
         card.PointerEntered += (_, _) =>
@@ -208,7 +295,8 @@ public partial class ArchivePage
         card.AddHandler(PointerReleasedEvent, (_, e) =>
         {
             // The video's own click (pause, continue) is handled by its player.
-            if (e.Handled || e.InitialPressMouseButton != MouseButton.Left || _quotePreviewRow is not { } row) return;
+            if (e.Handled || e.InitialPressMouseButton != MouseButton.Left || _quotePreviewRow is not { } row
+                || e.Source is Visual source && source.GetSelfAndVisualAncestors().Contains(_quotePreviewMedia.Frame)) return;
             e.Handled = true;
             OpenActions.Start(() => NavigateQuoteAsync(row), "reader.quotePreview.open");
         }, RoutingStrategies.Bubble);
@@ -291,7 +379,8 @@ public partial class ArchivePage
         {
             TransientHover.Replace(this, target, hovered => { if (!hovered) CloseQuotePreview(); },
                 () => QuotePreviewPopup.IsOpen && (QuotePreviewCard.IsPointerOver
-                    || _quotePreviewCloseTimer?.IsEnabled == true && TopLevel.GetTopLevel(target)?.IsPointerOver == true));
+                    || _quotePreviewCloseTimer?.IsEnabled == true && TopLevel.GetTopLevel(target)?.IsPointerOver == true),
+                interactivePreview: QuotePreviewCard, keepWhilePopup: () => _quotePreviewMedia?.IsMediaMenuOpen == true);
         }
         ShowQuoteHighlight(row);
         if (immediate) { ShowQuotePreview(); return; }
@@ -311,12 +400,15 @@ public partial class ArchivePage
     /// <summary>Closes the preview: the delay and the grace stop, its medium's load is cancelled and its picture, GIF and player are given back.</summary>
     internal void CloseQuotePreview()
     {
+        SidebarQuotePreview.Hide();
         _quotePreviewTimer?.Stop();
         TransientHover.Release(this);
         _quotePreviewCloseTimer?.Stop();
         _quotePreviewHover.Reset();
         HideQuoteHighlight();
         _quotePreviewMedia?.Clear();
+        _quotePreviewPrivacyRoot?.Dispose();
+        _quotePreviewPrivacyRoot = null;
         if (QuotePreviewPopup.IsOpen) QuotePreviewPopup.IsOpen = false;
         _quotePreviewRow = null;
         _quotePreviewTarget = null;
@@ -397,16 +489,37 @@ public partial class ArchivePage
 
     // The quoted post's first medium above its text, as large as the reader and the window allow (QuotePreviewMediaRules). A post whose media the
     // view hides, or that a post filter conceals, shows its text only; a medium that is not saved leaves a short note instead of the frame.
+    private async Task OpenQuotePreviewGalleryAsync(GalleryEntry entry, Control origin)
+    {
+        QuotePreviewMedia? media = ReferenceEquals(origin, SidebarQuotePreview.Media.Frame) ? SidebarQuotePreview.Media : _quotePreviewMedia;
+        if (OpenMediaGallery is not { } open || media?.AllowsMedia?.Invoke(entry) != true) return;
+        ArchivedThreadView? thread = _thread;
+        CompiledPostFilters filters = _postFilter.Filters;
+        Func<bool> current = () => ReferenceEquals(_thread, thread) && ReferenceEquals(filters, _postFilter.Filters)
+            && media.AllowsMedia?.Invoke(entry) == true;
+        GallerySelectionGuard = current;
+        CloseQuotePreview();
+        try { await open([entry], entry.EntryKey, origin); }
+        finally { if (ReferenceEquals(GallerySelectionGuard, current)) GallerySelectionGuard = null; }
+    }
+
     private void ShowQuotePreviewMedia(CapturedPost post, Control target)
     {
         Border card = QuotePreviewCard;
         Panel host = QuotePreviewMediaHost;
-        card.MaxWidth = QuotePreviewMediaRules.TextOnlyMaxWidth;
-        card.MaxHeight = QuotePreviewMediaRules.TextOnlyMaxHeight;
-        QuotePreviewPopup.Placement = PlacementMode.Bottom;
         host.IsVisible = false;
         if (_quotePreviewMedia is not { } media) return;
         media.Clear();
+        if (TopLevel.GetTopLevel(target) is not { } top
+            || target.TranslatePoint(_quotePreviewArea.Width > 0 ? _quotePreviewArea.TopLeft : default, top) is not Point origin) return;
+
+        Rect window = ViewportToolTip.OverlayArea(top);
+        Rect surface = QuotePreviewMediaRules.SurfaceBounds(ReaderContentSurface, top);
+        Rect anchor = new(origin, _quotePreviewArea.Width > 0 ? _quotePreviewArea.Size : target.Bounds.Size);
+        double height = Math.Max(0, Math.Floor(QuotePreviewMediaRules.Room(surface, anchor).Height));
+        double width = Math.Max(0, Math.Floor(window.Width - 2 * QuotePreviewMediaRules.WindowMargin));
+        card.MaxWidth = Math.Min(QuotePreviewMediaRules.TextOnlyMaxWidth, width);
+        card.MaxHeight = Math.Min(QuotePreviewMediaRules.TextOnlyMaxHeight, height);
         IReadOnlyList<CapturedAttachment> attachments = post.Attachments ?? Array.Empty<CapturedAttachment>();
         if (attachments.Count == 0 || _thread == null || _readerView.HideMedia || PostFilterConceals(post)) return;
         host.IsVisible = true;
@@ -415,29 +528,21 @@ public partial class ArchivePage
             media.ShowNote(Texts.T("archive.notSaved"));
             return;
         }
-        if (TopLevel.GetTopLevel(target) is not { } top || target.TranslatePoint(_quotePreviewArea.Width > 0 ? _quotePreviewArea.TopLeft : default, top) is not Point origin)
-        {
-            host.IsVisible = false;
-            return;
-        }
-        Size window = top.ClientSize;
-        Size viewport = ReaderContentSurface.Bounds.Size;
-        Rect anchor = new(origin, _quotePreviewArea.Width > 0 ? _quotePreviewArea.Size : target.Bounds.Size);
         Thickness padding = card.Padding, border = card.BorderThickness;
         Size chrome = new(padding.Left + padding.Right + border.Left + border.Right,
             padding.Top + padding.Bottom + border.Top + border.Bottom + QuotePreviewContent.Spacing);
         // The text goes below the medium: measured at the width it gets at least (a wider medium only gives it more room).
         host.IsVisible = false;
-        QuotePreviewContent.Measure(new Size(QuotePreviewMediaRules.TextOnlyMaxWidth - chrome.Width, double.PositiveInfinity));
+        QuotePreviewContent.Measure(new Size(Math.Max(0, card.MaxWidth - chrome.Width), double.PositiveInfinity));
         double text = Math.Max(QuotePreviewContent.DesiredSize.Height, 48);
-        QuotePreviewMediaBox placed = QuotePreviewMediaRules.Box(viewport, window, anchor, text, chrome);
+        QuotePreviewMediaBox placed = QuotePreviewMediaRules.Box(surface, window.Size, anchor, text, chrome);
         if (!placed.HasRoom) return;
         host.IsVisible = true;
-        card.MaxHeight = double.PositiveInfinity; // the width follows the medium's frame (FrameSized)
-        QuotePreviewPopup.Placement = placed.Below ? PlacementMode.Bottom : PlacementMode.Top;
-        ArchiveAttachmentRow row = CreateAttachmentRow(_thread.Summary.Id, first, post.PostId, _mediaRead);
+        card.MaxHeight = height; // The width follows the medium's frame (FrameSized).
+        ArchiveAttachmentRow row = CreateAttachmentRow(_thread.Summary.Id, first, post, _mediaRead);
         media.Autoplay = QuotePreviewVideoAutoplay;
         media.Muted = QuotePreviewVideoMuted;
+        _quotePreviewPrivacyRoot ??= _readerLocalPreview?.AttachTo(media.View);
         media.Show(row, attachments.Count, placed.Box, top.RenderScaling, _inlineVideo.Options);
     }
 
@@ -482,10 +587,10 @@ public partial class ArchivePage
             // The start value must be rendered once before the transition animates away from it.
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
             if (revision != _jumpFlashRevision) return;
-            flash.Transitions = [new DoubleTransition { Property = Visual.OpacityProperty, Duration = ReaderMotion.Highlight }];
+            flash.Transitions = [new DoubleTransition { Property = Visual.OpacityProperty, Duration = ReaderMotion.HighlightDuration }];
             flash.Opacity = 0;
         }
-        await Task.Delay(ReaderMotion.Highlight + TimeSpan.FromMilliseconds(60));
+        await Task.Delay((ReaderMotion.Reduced ? ReaderMotion.Highlight : ReaderMotion.HighlightDuration) + TimeSpan.FromMilliseconds(60));
         if (revision != _jumpFlashRevision) return;
         flash.IsVisible = false;
         flash.Transitions = null;

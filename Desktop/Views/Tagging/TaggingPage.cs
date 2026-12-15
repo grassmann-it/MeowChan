@@ -8,10 +8,12 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -26,28 +28,32 @@ namespace MeowChan;
 /// The tagging page (PT2, PLAN-POWER-TAGGEN §1.3): a thin working page over the tagging queue. It shows the progress, edits the
 /// stamp set, lists the entries with their state (open, finished, skipped) and lets the user reorder, remove and clear them;
 /// "Start tagging" hands over to the gallery (<see cref="StartTagging"/>, the seam of the tagging mode). The queue work itself is
-/// <see cref="TaggingQueueController"/>; this class only shows it. Tab order: start, add and help, filters, overflow, view controls, selection, list.
+/// <see cref="TaggingQueueController"/>; this class only shows it. The header plan sets tab order in reading order.
 /// </summary>
 public sealed partial class TaggingPage : UserControl, IDisposable
 {
     private readonly DesktopSessionHost _host;
     private readonly TaggingQueueController _queueWork;
-    private readonly TextBlock _title = new() { Name = "TaggingTitle", Classes = { "page-title" } };
-    private readonly ActionToolBar _addAndHelp = new() { Name = "TaggingAddAndHelp" };
-    private readonly ActionToolBar _actions = new() { Name = "TaggingActions" };
+    private readonly StackPanel _addAndHelp = HeaderGroup("TaggingAddAndHelp");
+    private readonly StackPanel _actions = HeaderGroup("TaggingActions");
     private readonly TaggingHeader _header;
-    private readonly ActionToolBar _listPresentation = new() { Name = "TaggingListPresentation" };
-    private readonly Border _error = new() { Name = "TaggingError", Classes = { "workspace-error" }, IsVisible = false };
-    private readonly TextBlock _errorText = new() { Name = "TaggingErrorText", TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel _listPresentation = HeaderGroup("TaggingListPresentation");
+    private readonly Grid _listColumn = new() { Name = "TaggingListColumn" };
+    private readonly Border _listInset = new() { ClipToBounds = true };
+    private readonly WorkspaceBanner _error = new() { Name = "TaggingError", ShowSeverityIcon = true, IsVisible = false };
+    private readonly WorkspaceEmptyState _queueWait =
+        WorkspaceEmptyState.Create("TaggingQueueWait", string.Empty, iconRole: "clock");
+    private readonly TextBlock _errorText = new() { Name = "TaggingErrorText", Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _errorSource = new() { Name = "TaggingErrorSource", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _retryLoad = new() { Name = "TaggingRetryLoad", Classes = { "subtle" } };
-    private readonly Grid _progress = new() { Name = "TaggingProgress", ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-        [!Grid.ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.4") };
-    private readonly TextBlock _progressText = (new TextBlock { Name = "TaggingProgressText", Classes = { "tnum" },
-        VerticalAlignment = VerticalAlignment.Center }).MetaText();
+    private readonly Button _retryLoad = new() { Name = "TaggingRetryLoad", HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TaggingProgressDock _progress = new() { Name = "TaggingProgress",
+        [!DockPanel.HorizontalSpacingProperty] = new DynamicResourceExtension("Workspace.Space.4") };
+    private readonly TaggingHeaderCounter _progressText = new TaggingHeaderCounter { Name = "TaggingProgressText", Classes = { "tnum" },
+        VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Left }.MetaText();
     private readonly ProgressBar _bar = new TaggingProgressTrack() { Name = "TaggingProgressBar", Minimum = 0, Maximum = 100,
-        MinWidth = TaggingHeaderSettings.ProgressMinWidth, Height = 4, MinHeight = 0, MaxHeight = 4, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button _start = new TaggingActivationButton() { Name = "TaggingStart", Classes = { "primary" } };
+        MinWidth = TaggingHeaderSettings.ProgressTrackFloor, Height = 4, MinHeight = 0, MaxHeight = 4, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _start = new TaggingActivationButton() { Name = "TaggingStart", Classes = { "primary" },
+        FontWeight = FontWeight.SemiBold, BorderThickness = default };
     private readonly ComboBox _filter = new() { Name = "TaggingFilter", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly HelpButton _help = new() { Name = "TaggingHelp", HelpKey = "help.taggingPage" };
     private readonly Grid _columnHeader = new() { Name = "TaggingColumns", ColumnDefinitions = TaggingQueueRowView.BuildColumns(true), ColumnSpacing = TaggingQueueRowView.ColumnGap, Margin = new Thickness(12, 0, 12, 0),
@@ -56,9 +62,11 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly Border _columnHeaderSurface = new() { Name = "TaggingColumnHeaderSurface", Classes = { "workspace-table-header" } };
     private readonly ListBox _list = new TaggingResultList() { Name = "TaggingList", Classes = { "tagging-table" }, SelectionMode = SelectionMode.Multiple };
     private readonly TextBlock _empty = new() { Name = "TaggingEmpty" };
-    private readonly WorkspaceEmptyState _emptyState = new() { Name = "TaggingEmptyState", IsVisible = false };
+    private readonly WorkspaceEmptyState _emptyState = new()
+        { Name = "TaggingEmptyState", Classes = { "workspace-empty-icon-state" }, IconRole = "tag", IsVisible = false };
     // Empty-state actions side by side, centred; they wrap to a second line on a narrow page instead of running off both edges (like the Media page's).
-    private readonly WrapPanel _emptyActions = new() { Name = "TaggingEmptyActions", ItemSpacing = 8, LineSpacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel _emptyActions = new()
+        { Name = "TaggingEmptyActions", Classes = { "workspace-empty-actions" }, Spacing = WorkspaceMetrics.Space8 };
     private readonly Button _emptyMedia = new() { Name = "TaggingEmptyMedia" };
     private readonly Button _emptyHow = new() { Name = "TaggingEmptyHow", Classes = { "link" } };
     private readonly Button _emptyReviewSkipped = new() { Name = "TaggingEmptyReviewSkipped" };
@@ -69,7 +77,6 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly TaggingThumbnails _thumbnails;
     private readonly IDisposable _keyContext;
     private MediaLibraryUserData? _userData;
-    private bool _compactRows;
     private bool _compactTable;
     // TQ6: the Type and Group columns stand only while the shown rows differ in them (they said the same thing on every row of a typical queue).
     private bool _showKindColumn = true, _showGroupColumn = true;
@@ -77,21 +84,29 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private bool _localizing, _refreshPosted;
     private bool _keyboardStartFocus;
     private string? _startContext;
+    private Action? _pendingStartReturn;
 
     internal TaggingPage(DesktopSessionHost host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        _taggingThreadTitles = new(host.OpenArchiveReaderAsync);
+        QueueActions = [_groupManage, _clearDone, _clear];
+        SelectionActions = [_selTag, _selDone, _selStamp];
+        _panelFit = ReaderSettingsPreferences.Gallery(_host.Config);
         _queueWork = new TaggingQueueController(host);
-        _thumbnails = new TaggingThumbnails(_lifetime.Token)
+        _thumbnails = new TaggingThumbnails(_lifetime.Token, host.ProfileDirectory)
         {
             PosterCacheDirectory = System.IO.Path.Combine(host.ProfileDirectory, "cache", "video-posters-v1")
         };
+        AttachBooruPreviewPolicy();
         Name = "TaggingPage";
         // Every key of the page runs in the "tagging" context, as the commands of its queue list are declared (tagging.remove, media.tile-size.*): a default
         // that a saved binding took away only elsewhere (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "tagging");
         _header = BuildHeader();
         Content = BuildLayout();
+        AttachedToVisualTree += (_, _) => AttachLocalPreviewPrivacy();
+        DetachedFromVisualTree += (_, _) => DetachLocalPreviewPrivacy();
         _start.GotFocus += (_, e) =>
         {
             _keyboardStartFocus = e.NavigationMethod != NavigationMethod.Pointer;
@@ -106,6 +121,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _start.Click += (_, _) => OpenActions.Start(() => StartAsync(null), "tagging.start");
         _filter.SelectionChanged += (_, _) => { if (!_localizing) { Render(); RefreshWorkView(); } };
         InitializeGrid();
+        InitializeQueueDrag(_list);
+        InitializeQueueDrag(_grid);
         InitializeCommands();
         InitializeColumns();
         InitializeGroups();
@@ -132,8 +149,6 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     /// attachment revision key use this index. A missing or ambiguous match leaves the tag count unknown (a dash).
     /// </summary>
     internal Func<IReadOnlyList<MediaLibraryEntry>?>? ReadIndexEntries { get; set; }
-    /// <summary>True when the profile asks for the compact row density (Barebones always does); read whenever the list is shown.</summary>
-    internal Func<bool>? CompactDensity { get; set; }
 
     internal TagQueueSnapshot Queue => _queueWork.Queue;
     internal IReadOnlyList<TaggingQueueRow> Rows => _rows;
@@ -156,60 +171,58 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private TaggingHeader BuildHeader()
     {
         AutomationProperties.SetAutomationId(_bar, "TaggingProgressBar");
-        Grid.SetColumn(_progressText, 1);
-        _progress.Children.Add(_bar);
+        DockPanel.SetDock(_progressText, Dock.Right);
         _progress.Children.Add(_progressText);
-        Grid walk = new() { Name = "TaggingWalk", ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
-            [!Grid.ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
-            Children = { _title, _start, _progress } };
-        _title.VerticalAlignment = VerticalAlignment.Top;
-        Grid.SetColumn(_start, 1);
-        Grid.SetColumn(_progress, 2);
+        _progress.Children.Add(_bar);
+        var walk = new TaggingHeaderPair(_start, _progress, WorkspaceMetrics.Space8, 0,
+            TaggingHeaderSettings.ProgressTrackFloor, firstAuto: true, secondAutoMin: true,
+            secondMaxSpan: TaggingHeaderSettings.ProgressTrackMax - TaggingHeaderSettings.ProgressTrackFloor) { Name = "TaggingWalk" };
+        walk.Initialize();
 
-        _filter.ItemTemplate = new FuncDataTemplate<string>((value, _) => new TrimTipTextBlock { Text = value });
-        ColumnDefinition groupColumn = new(1, GridUnitType.Star) { MinWidth = TaggingHeaderSettings.GroupMinWidth, MaxWidth = TaggingHeaderSettings.GroupMaxWidth };
-        ColumnDefinition filterColumn = new(1, GridUnitType.Star) { MinWidth = TaggingHeaderSettings.FilterMinWidth, MaxWidth = TaggingHeaderSettings.FilterMaxWidth };
-        // Bound the templates during the natural-width probe as well. Otherwise a
-        // long selection can put Semi's chevron outside the arranged grid column.
-        _group.MaxWidth = groupColumn.MaxWidth;
-        _filter.MaxWidth = filterColumn.MaxWidth;
-        Grid filters = new() { Name = "TaggingResultFilters", ColumnDefinitions = new ColumnDefinitions { groupColumn, filterColumn },
-            ColumnSpacing = 8, Children = { _group, _filter } };
-        filters.MinWidth = groupColumn.MinWidth + filterColumn.MinWidth + filters.ColumnSpacing;
-        Grid.SetColumn(_filter, 1);
-        return new TaggingHeader(walk, _addAndHelp, BuildStamp(), filters, _actions, _listPresentation,
-            SetStampCompact, SetViewCompact, TrimStartLabel) { Name = "TaggingHeader" };
+        _filter.SelectionBoxItemTemplate = new FuncDataTemplate<string>((value, _) => new TrimTipTextBlock { Text = value });
+        _group.MaxWidth = TaggingHeaderSettings.GroupMaxWidth;
+        _filter.MaxWidth = TaggingHeaderSettings.FilterMaxWidth;
+        var filters = new TaggingHeaderPair(_group, _filter, WorkspaceMetrics.Space8,
+            TaggingHeaderSettings.GroupMinWidth, TaggingHeaderSettings.FilterMinWidth,
+            firstPreferred: () => _groupNaturalWidth) { Name = "TaggingResultFilters" };
+        filters.Initialize();
+        return new TaggingHeader([walk, _addAndHelp, BuildStamp(), filters, _actions, BuildSelectionBar(), _listPresentation, _selMore],
+            ReadHeaderMetrics, ProjectHeader, InvalidateHeaderMetrics)
+        {
+            Name = "TaggingHeader",
+            HoldProjection = () => OpenSelectionMenu?.IsOpen == true
+        };
     }
 
-    // At fallback widths the resume label yields space to the track and counter.
-    // CommandBindings keeps the full label in the tooltip and accessible name.
-    private void TrimStartLabel(double excess)
-    {
-        if (_start.Content is not StackPanel { Children: [_, TextBlock label] }) return;
-        double limit = excess > 0 ? Math.Max(0, label.DesiredSize.Width - excess) : double.PositiveInfinity;
-        if (label.MaxWidth == limit) return;
-        label.MaxWidth = limit;
-        label.TextTrimming = TextTrimming.CharacterEllipsis;
-        TaggingHeader.InvalidateGroupMeasure(label);
-    }
+    private long _focusWalkInputRevision;
 
     private Grid BuildLayout()
     {
+        void NoteFocusWalkInput()
+        {
+            if (!_rendering) ++_focusWalkInputRevision;
+        }
+        _list.SelectionChanged += (_, _) => NoteFocusWalkInput();
+        _grid.SelectionChanged += (_, _) => NoteFocusWalkInput();
+        AddHandler(PointerPressedEvent, (_, _) => NoteFocusWalkInput(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, (_, _) => NoteFocusWalkInput(), RoutingStrategies.Tunnel, handledEventsToo: true);
+
         _error.Child = new StackPanel { [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"), Children = { _errorText, _errorSource, _retryLoad } };
         AutomationProperties.SetLiveSetting(_errorText, AutomationLiveSetting.Assertive);
         AutomationProperties.SetLiveSetting(_errorSource, AutomationLiveSetting.Polite);
 
         // The first row uses the shared page-title inset (LY-03).
-        StackPanel header = new() { Name = "TaggingSections",
+        StackPanel header = _sectionsHeader = new() { Name = "TaggingSections",
             [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.16"),
-            Margin = new Thickness(12, PageHeader.PageTopOffset, 12, 8) };
+            [!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPageHeading) };
         // A confirmation belongs immediately after its trigger row, before the next major section.
         StackPanel queueControls = new() { Name = "TaggingQueueControls",
             [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
-            Children = { _header, _status, BuildClearConfirmation() } };
+            Children = { _header, BuildTaggingFeedback(), BuildClearConfirmation() } };
+        AutomationProperties.SetAccessibilityView(header, AccessibilityView.Content);
+        AutomationProperties.SetHeadingLevel(header, 1);
         header.Children.Add(queueControls);
         header.Children.Add(_error);
-        SizeChanged += (_, _) => ApplyPanelLayout();
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
 
         _list.ItemTemplate = RowTemplate();
@@ -237,9 +250,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         Panel body = new();
         body.Children.Add(_list);
         body.Children.Add(_grid);
-        body.Children.Add(_emptyState);
-        Grid listArea = new() { Name = "TaggingListArea", RowDefinitions = new RowDefinitions("Auto,*"),
-            Children = { BuildSelectionBar() } };
+        Panel listArea = new() { Name = "TaggingListArea" };
         AutomationProperties.SetAutomationId(listArea, "TaggingListArea");
         AutomationProperties.SetAutomationId(_header, "TaggingHeader");
         AutomationProperties.SetAutomationId(_columnHeader, "TaggingColumns");
@@ -249,27 +260,43 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         table.Children.Add(body);
         Border surface = new() { Name = "TaggingListSurface", Child = table, Classes = { "workspace-section-flush" } };
         AutomationProperties.SetAutomationId(surface, "TaggingListSurface");
-        Grid.SetRow(surface, 1);
+        _queueWait.IsVisible = false;
         listArea.Children.Add(surface);
+        listArea.Children.Add(_queueWait);
 
-        Grid layout = new() { RowDefinitions = new RowDefinitions("Auto,*") };
-        layout.Children.Add(header);
-        Border list = new() { Child = listArea, Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), ClipToBounds = true };
-        list.SizeChanged += (_, e) => UpdateTableLayout(e.NewSize.Width + list.Margin.Left + list.Margin.Right);
-        _panelBody.Children.Add(list);
-        _panelBody.Children.Add(_panelHandle);
-        Grid.SetRow(_panelBody, 1);
-        layout.Children.Add(_panelBody);
-        return layout;
+        Border list = _listInset;
+        list.Child = listArea;
+        bool dockSizeChanged = false;
+        DeferredLayoutUpdate resizeBody = new(() =>
+        {
+            if (_queueWork.Ended) return;
+            if (dockSizeChanged)
+            {
+                dockSizeChanged = false;
+                ApplyPanelLayout();
+            }
+            UpdateTableLayout(list.Bounds.Width + list.Margin.Left + list.Margin.Right);
+        });
+        void RequestDockLayout()
+        {
+            dockSizeChanged = true;
+            resizeBody.Request();
+        }
+        SizeChanged += (_, e) => { if (e.WidthChanged || e.HeightChanged) RequestDockLayout(); };
+        // A side dock narrows the header. Its resulting wrap height only matters to the bottom dock.
+        header.SizeChanged += (_, e) => { if (e.HeightChanged && _panelDockState.WasOnSide != true) RequestDockLayout(); };
+        list.SizeChanged += (_, e) => { if (e.WidthChanged) resizeBody.Request(); };
+        Grid.SetRow(_listColumn, 1);
+        _listColumn.Children.AddRange([list, _emptyState]);
+        _panelBody.Children.AddRange([header, _listColumn, _panelHandle]);
+        return _panelBody;
     }
 
-    // The row template reads the density when the rows are built; a change of density builds it again (ApplyDensity).
     private FuncDataTemplate<TaggingQueueRow> RowTemplate()
     {
-        bool compact = _compactRows;
         bool kind = _showKindColumn, group = _showGroupColumn;
-        return new FuncDataTemplate<TaggingQueueRow>((_, _) => new TaggingQueueRowView(_thumbnails, TagCountOf, compact, ShowPreviewColumn, _compactTable, kind, group,
-            decisionOf: DecisionOf));
+        return new FuncDataTemplate<TaggingQueueRow>((_, _) => new TaggingQueueRowView(_thumbnails, TagCountOf,
+            ShowPreviewColumn, _compactTable, kind, group, decisionOf: DecisionOf) { LoadThreadTitle = ReadTaggingThreadTitleAsync });
     }
 
     /// <summary>The number of own media tags of an entry, or null when the tag store is not known (shown as a dash).</summary>
@@ -280,6 +307,30 @@ public sealed partial class TaggingPage : UserControl, IDisposable
 
     private IReadOnlyList<MediaLibraryEntry>? _resolverSource;
     private TagQueueKeyResolver? _keyResolver;
+
+    internal bool HasLegacyArchiveOccurrences => Queue.Items.Any(item =>
+        item.AttachmentRevisionKey == null && item.PostId != null && item.Position != null);
+
+    internal void ArchiveIndexChanged()
+    {
+        if (!_queueWork.Ended && HasLegacyArchiveOccurrences && !ReferenceEquals(_resolverSource, ReadIndexEntries?.Invoke()))
+        {
+            ReleaseKeyResolver();
+            Render(keepScroll: true);
+        }
+    }
+
+    private void ReleaseKeyResolver()
+    {
+        _keyResolver = null;
+        _resolverSource = null;
+    }
+
+    internal void LeaveWorkspace()
+    {
+        CloseStamp();
+        ReleaseKeyResolver();
+    }
 
     /// <summary>The entry with the attachment revision key of its bound version: the stored one, else the media index's (never guessed).</summary>
     internal TagQueueItem Effective(TagQueueItem item)
@@ -298,26 +349,17 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     /// <summary>The media index entry the page uses for tags: <see cref="TagQueueItem.ToLibraryEntry"/> of <see cref="Effective"/>.</summary>
     internal MediaLibraryEntry EntryOf(TagQueueItem item) => Effective(item).ToLibraryEntry();
 
-    // The profile's density (or Barebones) changed what a row should be: the rows are built again.
-    private void ApplyDensity()
-    {
-        bool compact = WorkViewDensity.Compact(_workView) || CompactDensity?.Invoke() == true;
-        if (compact == _compactRows) return;
-        _compactRows = compact;
-        _list.Classes.Set("compact", compact);
-        _list.ItemTemplate = RowTemplate();
-    }
-
     /// <summary>
-    /// Keeps the table's information columns in the viewport at small widths. The compact geometry trims text with a tooltip and the
-    /// row help text carries every value for keyboard and assistive-technology users; no column is removed.
+    /// Gives filenames and tag counts room at small widths. The row help text retains the group.
     /// </summary>
     private void UpdateTableLayout(double listWidth)
     {
         bool compact = TaggingQueueRowView.UseCompactColumns(listWidth);
         if (compact == _compactTable) return;
         _compactTable = compact;
-        _list.ItemTemplate = RowTemplate();
+        // Replacing ItemTemplate resets the virtualizing panel and discards the keyboard-focused ListBoxItem.
+        // Only the widths change here. Existing and newly realized rows inherit the same column geometry.
+        _list.SetValue(TaggingQueueRowView.CompactColumnsProperty, compact);
         LocalizeColumns();
     }
 
@@ -334,21 +376,27 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     }
 
     /// <summary>Reads the queue file (the page was opened) and shows it. An unreadable file is shown as an error, never emptied.</summary>
-    internal async Task ActivateAsync()
+    internal async Task ActivateAsync(Func<bool>? canFocus = null)
     {
         if (_queueWork.Ended || _queueWork.Loading) return;
+        var focus = TopLevel.GetTopLevel(this)?.FocusManager;
+        var previousFocus = focus?.GetFocusedElement();
         bool first = !_queueWork.Loaded;
-        if (first) ShowStatus(Texts.T("tagging.page.loading"));
+        if (first) ShowQueueLoading(true);
         Task load = _queueWork.LoadAsync();
         UpdateActions();
         await load;
         if (_queueWork.Ended) return;
-        if (first) ShowStatus(null);
+        if (first) ShowQueueLoading(false);
         Show();
         Dispatcher.UIThread.Post(() =>
         {
-            if (!_clearConfirm.IsEffectivelyVisible) FocusOnOpen();
+            // A selection may exist when the page loads. A user who already focused Start still owns the next Space.
+            if (canFocus?.Invoke() != false && !_clearConfirm.IsEffectivelyVisible && !IsKeyboardFocusWithin
+                && (focus?.GetFocusedElement() is not { } current || ReferenceEquals(current, previousFocus)))
+                FocusOnOpen();
         }, DispatcherPriority.Input);
+        await AttachSuggestionAvailabilityAsync();
     }
 
     /// <summary>Retries the queue read without presenting a failed read as an empty queue.</summary>
@@ -356,23 +404,43 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     {
         if (!_queueWork.CanReload) return;
         bool hadFocus = _retryLoad.IsFocused;
-        ShowStatus(Texts.T("tagging.page.loading"));
+        ShowQueueLoading(true);
         _retryLoad.IsEnabled = false;
         UpdateActions();
         await _queueWork.LoadAsync();
         if (_queueWork.Ended) return;
+        ShowQueueLoading(false);
         Show();
-        ShowStatus(null);
         // The banner (and with it the button that had the focus) is gone when the file could be read: the keyboard goes on to the list.
         if (!hadFocus) return;
         if (_queueWork.ErrorText == null) FocusOnOpen();
         else if (_retryLoad.IsEffectivelyEnabled) _retryLoad.Focus(); // still unreadable: the button the keyboard was on stays its place
     }
 
-    /// <summary>Shows the host's last committed queue when it differs from the shown one (another surface added or decided).</summary>
-    internal void Refresh()
+    /// <summary>Shows the host's last committed queue and, on return from the walk, any independently committed tags.</summary>
+    internal void Refresh(bool refreshTags = false) =>
+        OpenActions.Start(() => RefreshQueueAsync(refreshTags), "tagging.queue.refresh");
+
+    private async Task RefreshQueueAsync(bool refreshTags)
     {
-        if (_queueWork.Refresh()) Show();
+        int cursor = Queue.Cursor;
+        bool changed = await _queueWork.RefreshAsync();
+        if (_queueWork.Ended) return;
+        if (changed) Show(keepScroll: Queue.Cursor != cursor);
+        else
+        {
+            if (refreshTags)
+            {
+                MediaLibraryUserData? userData = ReadUserData?.Invoke();
+                if (!ReferenceEquals(userData?.TagSnapshot, _userData?.TagSnapshot))
+                {
+                    _userData = userData;
+                    Render(keepScroll: true);
+                }
+            }
+            UpdateStampUndo();
+            UpdateSuggestionButton(); // The display confidence threshold can change independently of the queue.
+        }
     }
 
     private void OnHostChanged()
@@ -382,7 +450,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             _refreshPosted = false;
-            if (IsEffectivelyVisible) Refresh();
+            if (IsEffectivelyVisible && TopLevel.GetTopLevel(this) is not Window { WindowState: WindowState.Minimized })
+                Refresh(refreshTags: true);
         }, DispatcherPriority.Background);
     }
 
@@ -401,49 +470,140 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     }
 
     // A focus fallback has no effect on the result selection.
-    internal void FocusContent(TagQueueKey? preferred = null)
+    internal bool FocusListPane(NavigationMethod method)
+    {
+        FocusContent(method: method);
+        return ActiveList.IsKeyboardFocusWithin;
+    }
+
+    internal void FocusContent(TagQueueKey? preferred = null, NavigationMethod method = NavigationMethod.Unspecified)
     {
         if (_queueWork.Ended || !IsEffectivelyVisible) return;
         if (_rows.Count == 0 || !ActiveList.IsEffectivelyVisible)
         {
-            _filter.Focus();
+            _filter.Focus(method);
             return;
         }
         TaggingQueueRow row = _rows.FirstOrDefault(result => result.Key == preferred)
             ?? Lead ?? _rows.FirstOrDefault(result => result.Next) ?? _rows[0];
-        ActiveList.ScrollIntoView(row);
-        (ActiveList.ContainerFromItem(row) ?? ActiveList).Focus();
+        ListBox list = ActiveList;
+        if (list.ContainerFromItem(row) == null) list.UpdateLayout();
+        list.ScrollIntoView(row);
+        Control? target = list.ContainerFromItem(row);
+        if (target == null)
+        {
+            list.UpdateLayout();
+            target = list.ContainerFromItem(row);
+        }
+        (target ?? list).Focus(method);
+    }
+
+    internal Action CaptureFocusWalkReturn(Func<bool> isCurrent)
+    {
+        _pendingStartReturn = null;
+        ListBox list = ActiveList;
+        Vector? offset = QueueOffset;
+        var focus = TopLevel.GetTopLevel(this)?.FocusManager;
+        Control? origin = focus?.GetFocusedElement() as Control;
+        TagQueueKey? focusedKey = FocusedResultKey();
+        HashSet<TagQueueKey> selected = SelectedKeys().ToHashSet();
+        TagQueueKey? lead = Lead?.Key;
+        bool CanRestore() => isCurrent() && !_queueWork.Ended && IsEffectivelyVisible;
+
+        void RestoreSelection()
+        {
+            // A decision can hide a selected row during the walk and undo can make it visible again.
+            if (!SelectedKeys().ToHashSet().SetEquals(_rows.Where(row => selected.Contains(row.Key)).Select(row => row.Key)))
+                Render(selected.ToArray(), lead, keepScroll: true);
+        }
+
+        return () =>
+        {
+            if (!CanRestore()) return;
+            long inputRevision = _focusWalkInputRevision;
+            IInputElement? waitingFocus = focus?.GetFocusedElement();
+            bool fromStart = ReferenceEquals(origin, _start);
+            bool Current() => CanRestore() && inputRevision == _focusWalkInputRevision;
+
+            OpenActions.Start(RestoreAsync, "tagging.walk.return");
+
+            async Task RestoreAsync()
+            {
+                // Decisions in the walk can advance the queue revision. Restore against that refreshed
+                // projection, keeping any new page input authoritative while the read and layout settle.
+                await RefreshQueueAsync(refreshTags: true);
+                await Dispatcher.UIThread.InvokeAsync(Restore, DispatcherPriority.Background);
+            }
+
+            void Restore()
+            {
+                if (!Current()) return;
+                if (fromStart && focus?.GetFocusedElement() is { } current && !ReferenceEquals(current, waitingFocus)) return;
+                RestoreSelection();
+                if (ReferenceEquals(list, ActiveList)) RestoreQueueOffset(offset);
+                if (fromStart)
+                {
+                    if (_start.Focus()) return;
+                    // Loading or a queue command can keep Start disabled across the close. Resume after UpdateActions.
+                    if (IsBusy) _pendingStartReturn = Restore;
+                    else FocusContent();
+                    return;
+                }
+                if (focusedKey is { } key && (_rows.FirstOrDefault(row => row.Key == key) ?? Lead) is { } result
+                    && ActiveList.ContainerFromItem(result) is { } container && container.Focus()) return;
+                if (focusedKey == null && origin is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                    && origin.FindAncestorOfType<TaggingPage>() == this && origin.Focus()) return;
+                FocusContent(focusedKey);
+            }
+        };
+    }
+
+    private Vector? QueueOffset => (ActiveList.Scroll as ScrollViewer)?.Offset;
+
+    private void RestoreQueueOffset(Vector? offset)
+    {
+        if (offset is not { } saved || !IsEffectivelyVisible) return;
+        ActiveList.UpdateLayout(); // realize the current extent before restoring a possibly far-away offset
+        if (ActiveList.Scroll is not ScrollViewer scroll) return;
+        scroll.Offset = saved;
+        ActiveList.UpdateLayout(); // materialize the row in the restored viewport before looking up its container
     }
 
     private TagQueueKey? FocusedResultKey() =>
         ResultItem(TopLevel.GetTopLevel(ActiveList)?.FocusManager?.GetFocusedElement())?.DataContext is TaggingQueueRow row ? row.Key : null;
 
     // The queue changed (loaded, refreshed or written): the list, the progress, the stamp and the view placement follow it.
-    private void Show()
+    private void Show(bool keepScroll = false)
     {
         _userData = ReadUserData?.Invoke();
         ApplyTileAppearance();
-        ApplyDensity();
-        Render();
+        Render(keepScroll: keepScroll);
+        PrepareTaggingPreviews();
         RefreshWorkView();
         ApplyPendingSelect();
     }
 
     // The selection that stays over a new set of rows is the shown list's (by key); a change of view hands the old list's keys over.
-    private void Render(TagQueueKey[]? carry = null, TagQueueKey? carryLead = null)
+    private void Render(TagQueueKey[]? carry = null, TagQueueKey? carryLead = null, bool keepScroll = false)
     {
+        Vector? offset = keepScroll ? QueueOffset : null;
         TagQueueSnapshot queue = _queueWork.Queue;
         bool hadResultFocus = ActiveList.IsKeyboardFocusWithin;
         bool hadSelectionFocus = _selectionBar.IsKeyboardFocusWithin || OpenSelectionMenu != null;
+        CloseOpenMenus();
         TagQueueKey? focused = FocusedResultKey();
         TagQueueKey[] selected = carry ?? SelectedKeys();
         TagQueueKey? lead = carry != null ? carryLead : Lead?.Key;
+        bool hadRows = _rows.Count > 0;
         _rendering = true;
         try
         {
             RenderGroups();
             CaptureScope(queue);
             _rows = TaggingQueueView.Rows(queue, Filter, _effectiveScope, _selectedGroupId, _ungroupedSelected);
+            // The async gallery handoff can only narrow the open entries offered by this render.
+            HashSet<TagQueueKey> openKeys = _rows.Where(row => row.Item.State == TagQueueState.Open).Select(row => row.Key).ToHashSet();
+            _visibleOpenScope = item => openKeys.Contains(item.Key);
             UpdateOptionalColumns();
             // Only the shown list is bound: the other one holds no rows (no tiles or rows built behind the scenes).
             // Clear both native selection collections before replacing ItemsSource. Avalonia can retain the old
@@ -462,47 +622,48 @@ public sealed partial class TaggingPage : UserControl, IDisposable
                 TaggingQueueRow? leadRow = lead is { } stands ? _rows.FirstOrDefault(row => row.Key == stands) : null;
                 if (leadRow != null && keep.Contains(leadRow.Key)) ActiveList.SelectedItems?.Add(leadRow);
                 foreach (TaggingQueueRow row in _rows.Where(row => keep.Contains(row.Key) && !ReferenceEquals(row, leadRow))) ActiveList.SelectedItems?.Add(row);
-                if (leadRow != null) ActiveList.ScrollIntoView(leadRow);
+                if (leadRow != null && !keepScroll) ActiveList.ScrollIntoView(leadRow);
             }
         }
         finally { _rendering = false; }
-        string count = TaggingQueueView.ProgressCount(queue, _selectedGroupId, _ungroupedSelected, Scope);
+        TaggingQueueCounts counts = TaggingQueueView.Counts(queue, _selectedGroupId, _ungroupedSelected, Scope);
+        string count = TaggingQueueView.ProgressCount(counts);
         string progressName = Texts.T("tagging.page.progressName");
-        _progressText.Text = count;
+        _progressText.Text = Texts.T("tagging.page.progress.compact", Texts.Number(counts.Reviewed), Texts.Number(counts.Count));
+        _progressText.Reserve(Texts.T("tagging.page.progress.compact", counts.Count, counts.Count));
         AutomationProperties.SetName(_progressText, progressName + " · " + count);
-        // The short sentence says how far the queue is; the open / finished / skipped breakdown is its tooltip and help text.
-        string breakdown = TaggingQueueView.ProgressText(queue, _selectedGroupId, _ungroupedSelected, Scope);
+        string breakdown = TaggingQueueView.ProgressText(counts);
         ToolTip.SetTip(_progressText, breakdown);
         AutomationProperties.SetHelpText(_progressText, breakdown);
-        _bar.Value = TaggingQueueView.Share(queue, _selectedGroupId, _ungroupedSelected, Scope) * 100;
-        string percent = TaggingQueueView.PercentText(queue, _selectedGroupId, _ungroupedSelected, Scope);
+        _bar.Value = counts.Share * 100;
+        string percent = TaggingQueueView.PercentText(counts);
         ToolTip.SetTip(_bar, percent + " · " + breakdown);
         AutomationProperties.SetName(_bar, progressName);
         AutomationProperties.SetHelpText(_bar, count + " · " + percent + " · " + breakdown);
         string filter = TaggingQueueView.FilterText(Filter);
         ToolTip.SetTip(_filter, filter);
         AutomationProperties.SetHelpText(_filter, filter);
-        _header.InvalidateMeasure();
+        _header.InvalidateMetrics();
         bool empty = _rows.Count == 0;
+        if (hadRows != !empty && _panelAtBottom) ApplyPanelLayout();
         _emptyState.IsVisible = empty && _queueWork.Loaded && _queueWork.ErrorText == null;
         _list.IsVisible = !empty && _viewMode == TaggingViewMode.List;
         _grid.IsVisible = !empty && _viewMode == TaggingViewMode.Grid;
         _columnHeader.IsVisible = !empty && _viewMode == TaggingViewMode.List;
         _columnHeaderSurface.IsVisible = _columnHeader.IsVisible;
-        // "Choose columns…" only means something where there are columns: the list view (the work view still decides first, by the
-        // toolbar's own omission of the item; a hidden item takes no width and no group line).
-        _columnsButton.IsVisible = _viewMode == TaggingViewMode.List;
+        _taggingView.Refresh();
         RenderEmptyState(queue);
         RenderStamp();
         _errorText.Text = _queueWork.ErrorText;
         _errorSource.Text = _queueWork.ErrorSource;
+        _errorSource.IsVisible = !string.IsNullOrEmpty(_errorSource.Text);
         _retryLoad.IsVisible = _queueWork.ErrorText != null;
         _retryLoad.IsEnabled = _queueWork.CanReload;
         UpdateActions();
         // Error visibility is work-view gated, so refresh it after the text has been replaced.
         RefreshWorkView();
-        UpdateSelectionBar();
         if (hadResultFocus || hadSelectionFocus && SelectedCount == 0) FocusContent(focused);
+        RestoreQueueOffset(offset);
         RebindPanel();
     }
 
@@ -510,20 +671,33 @@ public sealed partial class TaggingPage : UserControl, IDisposable
 
     private bool CanChange => _queueWork.CanChange;
 
-    private bool CanStart => _queueWork.Loaded && !_queueWork.Busy && !_queueWork.Loading && _queueWork.LoadError == null && !_queueWork.Ended
-        && StartTagging != null && _queueWork.HostReady && TaggingQueueView.Resume(_queueWork.Queue, _selectedGroupId, _ungroupedSelected, _effectiveScope) != null;
+    private Func<TagQueueItem, bool>? _visibleOpenScope;
+
+    private bool CanStart => CanChange && StartTagging != null
+        && TaggingQueueView.Resume(Queue, _selectedGroupId, _ungroupedSelected, _visibleOpenScope) != null;
+
+    private string NoOpenInView => Texts.T(Filter == TaggingQueueFilter.Untagged && _rows.Count == 0
+        ? "tagging.page.filterEmpty.untagged" : "tagging.page.start.noVisibleOpen");
 
     private void UpdateActions()
     {
-        _startContext = TaggingQueueView.LastShown(_queueWork.Queue, _selectedGroupId, _ungroupedSelected, _effectiveScope)?.Description;
+        _startContext = TaggingQueueView.LastShown(_queueWork.Queue, _selectedGroupId, _ungroupedSelected, _visibleOpenScope)?.Description;
         UpdateStart();
         RefreshCommandStates();
         RefreshPanelActions();
+        UpdateStampUndo();
+        UpdateStampPinState();
+        UpdateSelectionBar();
+        if (!IsBusy && _pendingStartReturn is { } restore)
+        {
+            _pendingStartReturn = null;
+            Dispatcher.UIThread.Post(restore, DispatcherPriority.Input);
+        }
     }
 
     private void UpdateStart()
     {
-        string? label = TaggingQueueView.StartLabel(_queueWork.Queue, _selectedGroupId, _ungroupedSelected, _effectiveScope);
+        string? label = TaggingQueueView.StartLabel(_queueWork.Queue, _selectedGroupId, _ungroupedSelected, _visibleOpenScope);
         _start.IsEnabled = label != null && CanStart;
         CommandBindings.ApplyLabeled(_start, "tagging.start", label ?? Texts.T("command.tagging.start"), tip =>
         {
@@ -535,19 +709,29 @@ public sealed partial class TaggingPage : UserControl, IDisposable
                 {
                     (true, _) => Texts.T("tagging.menu.reason.notReady"),
                     (false, TaggingEmptyKind.GroupEmpty) => _empty.Text ?? Texts.T("queue.empty"),
-                    (false, TaggingEmptyKind.FilterNoHits) when Filter == TaggingQueueFilter.Untagged => Texts.T("tagging.page.filterEmpty.untagged"),
+                    (false, _) when Filter != TaggingQueueFilter.All || Scope != null || _selectedGroupId != null || _ungroupedSelected => NoOpenInView,
                     _ => Texts.T(_queueWork.Queue.Count == 0 ? "queue.empty" : "queue.allDone")
                 };
                 tip += " · " + reason;
             }
             return tip;
-        }, keyContext: "tagging");
+        }, keyContext: "tagging", wrapLabel: true);
+        if (_start.Content is IconLabel startLabel) startLabel.Label.TextTrimming = TextTrimming.None;
+        _header.InvalidateMetrics();
+    }
+
+    private void ShowQueueLoading(bool loading)
+    {
+        _queueWait.IsVisible = loading && _rows.Count == 0;
+        if (_queueWait.IsVisible) _queueWait.Sentence!.Text = Texts.T("tagging.page.loading");
+        ShowStatus(loading && !_queueWait.IsVisible ? Texts.T("tagging.page.loading") : null);
     }
 
     private void ShowStatus(string? text)
     {
         _status.Text = text;
         _status.IsVisible = !string.IsNullOrEmpty(text);
+        UpdateTaggingFeedbackVisibility();
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -567,10 +751,10 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _localizing = true;
         try
         {
-            _title.Text = Texts.T("tagging.page.title");
             int filter = Math.Max(0, _filter.SelectedIndex);
             _filter.ItemsSource = Enum.GetValues<TaggingQueueFilter>().Select(TaggingQueueView.FilterText).ToArray();
             _filter.SelectedIndex = filter;
+            if (_sectionsHeader != null) AutomationProperties.SetName(_sectionsHeader, Texts.T("nav.tagging"));
             AutomationProperties.SetName(_filter, Texts.T("tagging.page.filter"));
             AutomationProperties.SetName(_list, Texts.T("tagging.page.listName"));
             LocalizeEmptyStates();
@@ -578,7 +762,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             CommandBindings.EnsureIconBeforeText(_retryLoad, "refresh-cw");
             AutomationProperties.SetName(_retryLoad, Texts.T("action.retry"));
             LocalizeGroups();
-            CommandBindings.Apply(_columnsButton, "tagging.preview-column", iconWithLabel: true);
+            LocalizeColumnTrigger();
             _help.Refresh();
             LocalizeColumns();
             LocalizeCommands();
@@ -586,6 +770,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             LocalizeStamp();
             LocalizeSelection();
             LocalizePanel();
+            _stampUndo.Content = Texts.T("tags.quick.undo");
         }
         finally { _localizing = false; }
     }
@@ -593,7 +778,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private void LocalizeColumns()
     {
         // The same helper as the rows, so header and rows stand on the same columns and the same gap (preview shown or not).
-        _columnHeader.ColumnDefinitions = TaggingQueueRowView.BuildColumns(ShowPreviewColumn, _compactTable, _showKindColumn, _showGroupColumn);
+        bool showGroup = _showGroupColumn && !_compactTable;
+        _columnHeader.ColumnDefinitions = TaggingQueueRowView.BuildColumns(ShowPreviewColumn, _compactTable, _showKindColumn, showGroup);
         _columnHeader.ColumnSpacing = TaggingQueueRowView.ColumnGap;
         _columnHeader.Children.Clear();
         string[] keys = { "", "tagging.page.col.preview", "tagging.page.col.kind", "tagging.page.col.name", "tagging.page.col.source", "tagging.page.col.group", "tagging.page.col.tags", "tagging.page.col.state" };
@@ -608,9 +794,9 @@ public sealed partial class TaggingPage : UserControl, IDisposable
                 TextAlignment = column is 0 or 6 ? TextAlignment.Right : TextAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = column == 0 ? TaggingQueueRowView.NumberMargin(ShowPreviewColumn, _showKindColumn)
-                    : column == 6 ? TaggingQueueRowView.TagsMargin(_showGroupColumn) : default
+                    : column == 6 ? TaggingQueueRowView.TagsMargin(showGroup) : default
             };
-            header.IsVisible = (column != 1 || ShowPreviewColumn) && (column != 2 || _showKindColumn) && (column != 5 || _showGroupColumn);
+            header.IsVisible = (column != 1 || ShowPreviewColumn) && (column != 2 || _showKindColumn) && (column != 5 || showGroup);
             Grid.SetColumn(header, column);
             _columnHeader.Children.Add(header);
         }
@@ -625,30 +811,50 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     public void Dispose()
     {
         if (_queueWork.Ended) return;
-        CloseStamp();
+        LeaveWorkspace();
+        _pendingStartReturn = null;
         _queueWork.End();
+        if (_suggestionAvailability != null) _suggestionAvailability.Changed -= OnSuggestionAvailabilityChanged;
+        DetachLocalPreviewPrivacy();
+        DetachBooruPreviewPolicy();
         _keyContext.Dispose();
         EndTagging();
-        // The page owns both token sources; a waiting follow or load sees the cancellation and leaves them alone.
+        // The page owns the follow delay; an in-flight load disposes its own source.
         _panelFollowDelay?.Cancel();
         _panelFollowDelay?.Dispose();
         _panelFollowDelay = null;
-        _panelLoading?.Cancel();
-        _panelLoading?.Dispose();
-        _panelLoading = null;
+        CancelPanelLoadSource();
+        _panelPointerFocus?.Dispose();
         StopPanel();
         _menuHost?.Dispose();
         _gridMenuHost?.Dispose();
         _tagDialog?.Dispose();
         _tagDialog = null;
         EndColumns();
-        _emptyMoreHost?.Dispose();
+        PopupToggle.Close(_emptyMore);
         _selectionMenuHost?.Dispose();
         _groupManageHost?.Dispose();
         _lifetime.Cancel();
+        _boundaryLifetime?.Dispose();
+        _boundaryLifetime = null;
         _lifetime.Dispose();
         Texts.Changed -= OnLanguageChanged;
         _host.StateChanged -= OnHostChanged;
+        ToolbarCustomization.Changed -= OnToolbarCustomizationChanged;
+        if (_sharedStamp != null) _sharedStamp.Changed -= OnSharedStampChanged;
+    }
+
+    private sealed class TaggingProgressDock : DockPanel
+    {
+        protected override Type StyleKeyOverride => typeof(DockPanel);
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            Size desired = base.MeasureOverride(availableSize);
+            // A remeasure can change the count's width while the dock's arranged bounds stay the same.
+            InvalidateArrange();
+            return desired;
+        }
     }
 
     private sealed class TaggingProgressTrack : ProgressBar

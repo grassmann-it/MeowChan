@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan.DesktopTests;
@@ -13,32 +14,28 @@ public sealed class MediaWorkViewTests
         foreach (WorkView view in WorkViewSetting.All)
             foreach (string id in new[] { "media.search", "media.filter.toggle", "media.sort", "media.toolbar.more" })
                 Assert.Equal(Presence.Required, P(id, view));
-        Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.toolbar.refresh", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.toolbar.refresh", view)));
         Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.toolbar.shuffle", view)));
-        // S3: exporting every match is under More in every view, like the ratings manager; "missing files" is a filter field (below).
+        // S3: exporting every match is under More in every view, and "missing files" is a filter field (below).
         Assert.DoesNotContain(WorkViewPolicy.Entries, entry => entry.Id == "media.toolbar.missing");
         Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.toolbar.export-all", view)));
-        // After AP6 the ratings manager is under More in every view; its command (and so its shortcut) is the catalog's.
-        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.toolbar.manage-ratings", view)));
-        Assert.Equal("media.rating.manage", WorkViewPolicy.Get("media.toolbar.manage-ratings").CommandId);
+        Assert.DoesNotContain(WorkViewPolicy.Entries, entry => entry.Id == "media.toolbar.manage-ratings");
     }
 
     [Fact]
-    public void TheFocusModeIsUnderMoreInBarebonesAndAButtonFromSimpleAndKeepsItsCatalogCommand()
+    public void EveryViewAllowsTheFocusButtonAndKeepsItsCatalogCommand()
     {
-        // M4: Barebones keeps the header calm (⤢ under More), Simple and Advanced show the button; the entry under More forwards to the command.
-        Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.toolbar.focus", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.toolbar.focus", view)));
         Assert.Equal("media.focus-mode", WorkViewPolicy.Get("media.toolbar.focus").CommandId);
         Assert.Equal(WorkViewKind.Action, WorkViewPolicy.Get("media.toolbar.focus").Kind);
-        // It is the first entry under More: before refresh (10) and shuffle (20).
-        Assert.True(WorkViewPolicy.Get("media.toolbar.focus").OverflowOrder < WorkViewPolicy.Get("media.toolbar.refresh").OverflowOrder);
+        Assert.True(WorkViewPolicy.Get("media.toolbar.layout").OverflowOrder < WorkViewPolicy.Get("media.toolbar.focus").OverflowOrder);
     }
 
     [Fact]
     public void FilterFieldsGrowFromBarebonesToAdvanced()
     {
         string[] always = ["media.filter.kind", "media.filter.favorites"];
-        string[] fromSimple = ["media.filter.source", "media.filter.board", "media.filter.rating", "media.filter.tags"];
+        string[] fromSimple = ["media.filter.source", "media.filter.board", "media.filter.rating", "media.filter.label", "media.filter.tags"];
         string[] fromAdvanced = ["media.filter.sound", "media.filter.without-media-tags", "media.filter.tag-mode", "media.filter.missing"];
         Assert.All(always, id => Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Direct, P(id, view))));
         Assert.All(fromSimple, id => Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P(id, view))));
@@ -66,7 +63,9 @@ public sealed class MediaWorkViewTests
             foreach (string id in new[] { "media.selection.status", "media.selection.gallery", "media.selection.clear", "media.selection.more" })
                 Assert.Equal(Presence.Required, P(id, view));
         Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.selection.tag", view)));
-        Assert.Equal([Presence.Overflow, Presence.Overflow, Presence.Direct], WorkViewSetting.All.Select(view => P("media.selection.export", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.selection.compare", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.selection.export", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.selection.contact-sheet", view)));
     }
 
     [Fact]
@@ -94,10 +93,18 @@ public sealed class MediaWorkViewTests
     [Fact]
     public void EveryMediaRowIsRegisteredByThePage()
     {
-        string source = File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../..", "Desktop/Views/Media/MediaPage.WorkView.cs")));
-        string[] unregistered = WorkViewPolicy.Entries.Where(entry => entry.Page == WorkViewPage.Media)
-            .Where(entry => !source.Contains("\"" + entry.Id + "\"", StringComparison.Ordinal)).Select(entry => entry.Id).ToArray();
-        Assert.Empty(unregistered);
+        string directory = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../..", "Desktop/Views/Media"));
+        var constants = Directory.EnumerateFiles(directory, "MediaPage.*.cs")
+            .SelectMany(file => Regex.Matches(File.ReadAllText(file), """\bconst\s+string\s+(\w+)\s*=\s*"(media\.[^"]+)";""").Cast<Match>())
+            .ToDictionary(match => match.Groups[1].Value, match => match.Groups[2].Value, StringComparer.Ordinal);
+        string source = File.ReadAllText(Path.Combine(directory, "MediaPage.WorkView.cs"));
+        string[] registrations = Regex.Matches(source, """\bWorkViewElement\.SetId\(\w+,\s*(?:"([^"]+)"|(\w+))\);""").Cast<Match>()
+            .Select(match => match.Groups[1].Success ? match.Groups[1].Value
+                : constants.GetValueOrDefault(match.Groups[2].Value) ?? match.Groups[2].Value)
+            .Order(StringComparer.Ordinal).ToArray();
+        string[] policies = WorkViewPolicy.Entries.Where(entry => entry.Page == WorkViewPage.Media)
+            .Select(entry => entry.Id).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(policies, registrations);
     }
 
     private static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Downloader;
 using MeowChan.Favorites;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -189,7 +190,8 @@ public sealed class ArchiveCleanupPreviewHostTests
                 CapturePending = capturePending, Source = ThreadSourceStateValue.Archived };
             store.CommitIntent(resource);
             Assert.True(store.CommitMedia(new() { ResourceUrl = url, Generation = 1, MediaIdentifier = "m",
-                DestinationPath = Path.Combine(directory, "m.bin"), DownloadUrl = "https://offline.invalid/m.bin", Status = status, ManualAttempt = manualAttempt }));
+                DestinationPath = Path.Combine(directory, "m.bin"), DownloadUrl = "https://offline.invalid/m.bin",
+                TargetVolume = DownloadVolumeIdentity.Read(root) ?? "fixture-volume", Status = status, ManualAttempt = manualAttempt }));
             if (intent == WorkIntent.Suppressed) Assert.NotNull(store.CommitState(resource with { Intent = intent }));
         }
         await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());

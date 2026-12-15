@@ -16,6 +16,8 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -42,10 +44,10 @@ internal sealed class GalleryFilmstrip : Border
     private readonly Button _forward = new() { Name = "GalleryFilmstripForward" };
     private readonly Button _loadMore = new()
     {
-        Name = "GalleryFilmstripLoadMore", Classes = { "subtle" }, Padding = new Thickness(4),
+        Name = "GalleryFilmstripLoadMore", Classes = { "subtle" }, Padding = new Thickness(WorkspaceMetrics.Space4),
         HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
     };
-    private readonly TextBlock _position = new() { Name = "GalleryFilmstripPosition", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
+    private readonly TextBlock _position = new() { Name = "GalleryFilmstripPosition", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, 0) };
     private readonly Dictionary<int, FilmstripTile> _live = new();
     private ThreadGalleryPositions? _threadPositions;
     private readonly Stack<FilmstripTile> _pool = new();
@@ -81,22 +83,22 @@ internal sealed class GalleryFilmstrip : Border
         Focusable = true;
         IsTabStop = true;
         Height = GalleryFilmstripPlan.BandHeight(_tile);
-        CornerRadius = new CornerRadius(5);
-        BorderThickness = new Thickness(1);
+        this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+        FocusAdorner = null; // focus shows on the current tile only (2.9)
+        this[!BorderThicknessProperty] = new DynamicResourceExtension("Workspace.Media.TileEdgeThickness");
         BorderBrush = Brushes.Transparent;
-        Padding = new Thickness(4, 0);
+        Padding = new Thickness(WorkspaceMetrics.Space4, 0);
         _thumbnails = CreateWindow();
         WorkspaceIcons.MakeSquare(_back, WorkspaceIcons.ChevronLeft, string.Empty);
-        WorkspaceIcons.MakeSquare(_forward, WorkspaceIcons.ChevronLeft, string.Empty);
+        WorkspaceIcons.MakeSquare(_forward, WorkspaceIcons.ChevronRight, string.Empty);
         // The forward arrow is the back arrow mirrored: one drawn shape, not a second icon in the shared table.
-        if (_forward.Content is Control chevron) { chevron.RenderTransformOrigin = RelativePoint.Center; chevron.RenderTransform = new ScaleTransform(-1, 1); }
         // GL5e: 32 dip squares centred on the band, drawn over the ends of the strip: they show only while there is somewhere to scroll
         // and the pointer is over the band or the keyboard is in it, so the strip keeps its width whether they show or not.
         foreach (Button button in new[] { _back, _forward })
         {
             button.Classes.Add("icon-only");
             button.Classes.Add("filmstrip-chevron"); // GL6: the 80 ms Opacity fade of WorkspaceStyles.axaml (none under reduced motion)
-            button.Width = 32; button.Height = 32; button.VerticalAlignment = VerticalAlignment.Center; button.Focusable = false;
+            button.Width = WorkspaceMetrics.InputHeight; button.Height = WorkspaceMetrics.InputHeight; button.VerticalAlignment = VerticalAlignment.Center; button.Focusable = false;
             button.IsVisible = false; button.Opacity = 0; button.IsHitTestVisible = false;
         }
         _back.HorizontalAlignment = HorizontalAlignment.Left;
@@ -107,6 +109,7 @@ internal sealed class GalleryFilmstrip : Border
         PointerFocusReclaim.SetExempt(_loadMore, true);
         AutomationProperties.SetLiveSetting(_loadMore, AutomationLiveSetting.Polite);
         _position.Classes.Add("workspace-meta");
+        _position.Classes.Add("tnum");
         _position.IsVisible = false; // the viewer fills it only while the arrows are away (QW1)
         AutomationProperties.SetAccessibilityView(_position, AccessibilityView.Raw);
         Grid root = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -126,10 +129,11 @@ internal sealed class GalleryFilmstrip : Border
         _strip.PointerPressed += OnPointerPressed;
         _strip.PointerMoved += OnPointerMoved;
         _strip.PointerReleased += OnPointerReleased;
+        _strip.DoubleTapped += OnTileDoubleTapped;
         _strip.PointerCaptureLost += (_, _) => { _pressed = _dragging = false; };
         _strip.PointerExited += (_, _) => SetHovered(-1);
         PointerWheelChanged += OnWheel;
-        // A right-click on a tile asks for that tile's menu (Menu key and Shift+F10 carry no position and stay with the viewer: the shown medium's).
+        // A right-click resolves the hit tile. The keyboard route resolves its focused tile.
         AddHandler(ContextRequestedEvent, OnContextRequested, Avalonia.Interactivity.RoutingStrategies.Bubble);
         TransientHover.Attach(this, hovered =>
         {
@@ -137,11 +141,10 @@ internal sealed class GalleryFilmstrip : Border
             if (!hovered) SetHovered(-1);
             UpdateChevrons();
         });
-        GotFocus += (_, e) => { _keyboardFocus = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional; UpdateFocusVisual(); UpdateChevrons(); };
-        LostFocus += (_, _) => { _keyboardFocus = false; UpdateFocusVisual(); UpdateChevrons(); };
+        GotFocus += (_, e) => { _keyboardFocus = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional; UpdateTileFocus(); UpdateChevrons(); };
+        LostFocus += (_, _) => { _keyboardFocus = false; UpdateTileFocus(); UpdateChevrons(); };
         AttachedToVisualTree += (_, _) => { _retired = false; Texts.Changed += OnTextsChanged; Refresh(); };
         DetachedFromVisualTree += (_, _) => Texts.Changed -= OnTextsChanged;
-        UpdateFocusVisual();
         RefreshTexts();
     }
 
@@ -149,9 +152,79 @@ internal sealed class GalleryFilmstrip : Border
 
     /// <summary>Loads and leases the thumbnail of one entry (null when it has none). Null (the default) reads the shared preview cache.</summary>
     internal Func<GalleryEntry, CancellationToken, ThumbnailDecodeGate, Task<Bitmap?>>? ThumbnailLoader { get; set; }
+    internal Func<GalleryEntry, bool>? AllowsMedia { get; set; }
+
+    private LocalPreviewPolicy? _localPreviewPolicy;
+    private IDisposable? _localPreviewAttachment;
+    private bool _localPreviewActive;
+    private bool _localPreviewConfigured;
+    internal bool HasLocalPreviewSessionItem => _localPreviewPolicy?.Scope.IsConfigured(LocalPreviewArea.GalleryFilmstrip) == true;
+    internal bool LocalPreviewSessionChecked => _localPreviewPolicy?.IsActive == true;
+    internal event Action? LocalPreviewSettingsChanged;
+
+    internal void SetLocalPreviewPolicy(LocalPreviewPolicy policy)
+    {
+        if (ReferenceEquals(_localPreviewPolicy, policy)) return;
+        DetachLocalPreviewPolicy();
+        foreach (FilmstripTile tile in _live.Values) tile.ResetLocalPreview();
+        _localPreviewPolicy = policy;
+        _localPreviewAttachment = policy.AttachTo(this);
+        policy.Scope.Changed += RefreshLocalPreviewPrivacy;
+        RefreshLocalPreviewPrivacy();
+    }
+
+    private void DetachLocalPreviewPolicy()
+    {
+        if (_localPreviewPolicy is { } policy) policy.Scope.Changed -= RefreshLocalPreviewPrivacy;
+        _localPreviewPolicy = null;
+        _localPreviewActive = _localPreviewConfigured = false;
+        _localPreviewAttachment?.Dispose();
+        _localPreviewAttachment = null;
+    }
+
+    internal void ToggleLocalPreviewSession()
+    {
+        if (_localPreviewPolicy is { } policy) policy.Scope.ToggleSession(policy.Area);
+    }
+
+    private void RefreshLocalPreviewPrivacy()
+    {
+        bool active = LocalPreviewSessionChecked;
+        bool configured = HasLocalPreviewSessionItem;
+        if (active != _localPreviewActive)
+        {
+            _localPreviewActive = active;
+            foreach ((int index, FilmstripTile tile) in _live)
+            {
+                if (!active) tile.ResetLocalPreview();
+                else if (EntryAt(index) is { } entry)
+                    BindLocalPreview(tile, index, entry, PreviewTreatmentFor(entry));
+            }
+        }
+        else if (configured == _localPreviewConfigured) return;
+        _localPreviewConfigured = configured;
+        LocalPreviewSettingsChanged?.Invoke();
+    }
+
+    private void BindLocalPreview(FilmstripTile tile, int index, GalleryEntry entry, BooruPreviewTreatment treatment)
+    {
+        if (_localPreviewPolicy is not { } policy || !policy.Protects(treatment))
+        {
+            tile.ResetLocalPreview();
+            return;
+        }
+        BindProtectedTile(policy, tile, index, entry);
+    }
+
+    private void BindProtectedTile(LocalPreviewPolicy policy, FilmstripTile tile, int index, GalleryEntry entry)
+    {
+        if (tile.HasLocalPreviewFor(entry)) return;
+        tile.BindLocalPreview(policy, entry, () => !_retired && IsEffectivelyVisible && _live.GetValueOrDefault(index) == tile
+            && EntryAt(index) == entry && tile.HasPicture && PreviewTreatmentFor(entry) == BooruPreviewTreatment.Show);
+    }
 
     /// <summary>The cache of video posters (the profile's cache directory unless a test supplies another).</summary>
-    internal string PosterCacheDirectory { get; set; } = System.IO.Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1");
+    internal string? PosterCacheDirectory { get; set; }
 
     /// <summary>
     /// Where the flags of a tile come from (the owner reads the favourite list, the rating list and the tag index it already holds; the strip never
@@ -163,11 +236,21 @@ internal sealed class GalleryFilmstrip : Border
         set { if (_flags.Source == value) return; _flags.Source = value; UpdateTileNames(); }
     }
 
+    /// <summary>
+    /// Reads whether an entry is persistently marked for deletion from the published in-memory index (no disk access per tile; honors the content boundary).
+    /// Setting it refreshes only the realized tiles in the visible window.
+    /// </summary>
+    internal Func<GalleryEntry, bool>? RejectSource
+    {
+        get => _flags.RejectSource;
+        set { if (_flags.RejectSource == value) return; _flags.RejectSource = value; if (!_retired) UpdateTileNames(); }
+    }
+
     /// <summary>The user activated a media tile by pointer or keyboard.</summary>
     internal event Action<int>? TileActivated;
     internal event Action? LoadMoreRequested;
     /// <summary>The user right-clicked the tile of an entry (never the "more" tile): the entry's index. The strip opens no menu itself.</summary>
-    internal event Action<int>? TileContextRequested;
+    internal event Action<int, bool>? TileContextRequested;
     /// <summary>The user left the strip with Escape or Enter and wants the picture to take the keyboard back.</summary>
     internal event Action? ExitRequested;
 
@@ -241,6 +324,8 @@ internal sealed class GalleryFilmstrip : Border
         if (_live.TryGetValue(index, out FilmstripTile? tile)) BindTile(tile, index);
     }
 
+    internal TimeSpan? DurationAt(int index) => _durations.TryGetValue(index, out TimeSpan length) ? length : null;
+
     /// <summary>Takes the flag choices (Settings, "Filmstrip shows"); the tiles in view draw again only when what is shown changed.</summary>
     internal void ConfigureFlags(FilmstripFlagSettings settings)
     {
@@ -262,21 +347,37 @@ internal sealed class GalleryFilmstrip : Border
         if (!_retired && _flags.Shown != FilmstripFlagKinds.None) UpdateTileNames();
     }
 
+    /// <summary>
+    /// Persisted deletion marks or the content boundary changed: re-reads badges and accessible names for the realized
+    /// tiles in the visible window only (no archive rebuild, no offscreen work).
+    /// </summary>
+    internal void RefreshRejects()
+    {
+        if (!_retired && _flags.RejectSource != null) UpdateTileNames();
+    }
+
     /// <summary>The flags that are shown now (tests and smokes).</summary>
     internal FilmstripFlagKinds ShownFlags => _flags.Shown;
 
     /// <summary>The badge state of the tile at <paramref name="index"/> with the length known so far and the flags shown now (tests and smokes); default for the "more" tile.</summary>
-    internal MediaBadgeState BadgeStateAt(int index) =>
-        index < 0 || index >= _count || _entries == null ? default
-            : _flags.StateFor(_entries[index], BadgeStateOf(FileName(_entries[index]), _durations.TryGetValue(index, out TimeSpan length) ? length : null));
+    internal MediaBadgeState BadgeStateAt(int index)
+    {
+        if (index < 0 || index >= _count || _entries == null) return default;
+        GalleryEntry entry = _entries[index];
+        MediaBadgeState state = _flags.StateFor(entry, BadgeStateOf(entry, DurationAt(index)));
+        return AllowsMedia?.Invoke(entry) == false ? state with { Rejected = false } : state;
+    }
 
     /// <summary>Marks the shown medium and scrolls it into view (centred, or just into view when the strip itself asked for it).</summary>
     internal void SetCurrent(int index)
     {
         index = index < 0 || index >= _count ? -1 : index;
         bool changed = index != _current;
+        bool followFocus = changed && (IsFocused || _live.TryGetValue(_current, out FilmstripTile? previous) && previous.IsFocused);
+        bool keyboardFocus = _keyboardFocus || WorkspaceFocusInput.IsKeyboard(WorkspaceFocusInput.Current);
         _current = index;
         foreach (FilmstripTile tile in _live.Values) tile.SetCurrent(tile.Index == _current);
+        UpdateTileFocus();
         if (index >= 0 && !_dragging)
         {
             ScrollTo(_fromStrip ? GalleryFilmstripPlan.RevealOffset(_offset, index, Slots, _tile, _viewport, _gap)
@@ -286,8 +387,8 @@ internal sealed class GalleryFilmstrip : Border
         else Refresh();
         _fromStrip = false;
         if (changed) UpdateTileNames();
-        if (_focusLoadedMedia && _live.TryGetValue(index, out FilmstripTile? loaded))
-            loaded.Focus(NavigationMethod.Directional);
+        if ((_focusLoadedMedia || followFocus) && _live.TryGetValue(index, out FilmstripTile? loaded))
+            loaded.Focus(_focusLoadedMedia || keyboardFocus ? NavigationMethod.Directional : NavigationMethod.Pointer);
         _focusLoadedMedia = false;
     }
 
@@ -340,6 +441,7 @@ internal sealed class GalleryFilmstrip : Border
     {
         _retired = true;
         ClearTiles();
+        DetachLocalPreviewPolicy();
         _thumbnails.Dispose();
         _thumbnails = CreateWindow();
         _strip.Children.Remove(_loadMore);
@@ -360,7 +462,8 @@ internal sealed class GalleryFilmstrip : Border
         // Enter on the band itself still returns to the current picture. Native Button
         // activation handles Enter and Space; this also honors a remapped gallery-open gesture.
         if (!MeowChan.Desktop.Commands.ShortcutService.IsCapturing
-            && MeowChan.Desktop.Commands.ShortcutService.Current.Matches(e, "gallery.open"))
+            && (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None
+                || MeowChan.Desktop.Commands.ShortcutService.Current.Matches(e, "gallery.open")))
         {
             if (ReferenceEquals(e.Source, _loadMore)) { RequestMore(); return true; }
             if (e.Source is FilmstripTile tile)
@@ -388,7 +491,26 @@ internal sealed class GalleryFilmstrip : Border
     /// <summary>The entry of a tile (null for the "more" tile or an index outside the list).</summary>
     internal GalleryEntry? EntryAt(int index) => _entries != null && index >= 0 && index < _count && index < _entries.Count ? _entries[index] : null;
 
+    internal bool FocusCurrentTile(NavigationMethod method) =>
+        IsEffectivelyVisible && _live.TryGetValue(_current, out FilmstripTile? tile) && tile.Focus(method);
+
+    internal bool RevealAndFocusCurrentTile(NavigationMethod method)
+    {
+        if (!IsEffectivelyVisible || _current < 0) return false;
+        _followCurrent = true;
+        ScrollTo(GalleryFilmstripPlan.RevealOffset(_offset, _current, Slots, _tile, _viewport, _gap));
+        return FocusCurrentTile(method);
+    }
+
     // ---- pointer ----
+
+    internal bool TryRequestTileContext(object? source)
+    {
+        if (source is not Visual visual || visual.FindAncestorOfType<FilmstripTile>(includeSelf: true) is not { } tile
+            || !this.IsVisualAncestorOf(tile)) return false;
+        TileContextRequested?.Invoke(tile.Index, true);
+        return true;
+    }
 
     private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
@@ -397,11 +519,16 @@ internal sealed class GalleryFilmstrip : Border
         // The pointer is on the tile strip: it is this tile's menu or none (the gap between tiles and the "more" tile never open the shown medium's).
         e.Handled = true;
         int tile = GalleryFilmstripPlan.TileAt(position.X, _offset, _tile, Slots, _gap);
-        if (tile >= 0 && tile < _count) TileContextRequested?.Invoke(tile);
+        if (tile >= 0 && tile < _count) TileContextRequested?.Invoke(tile, false);
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (ContextClick.IsMacControlPress(e, _strip))
+        {
+            ContextClick.RequestOnMacControlPress(e, _strip);
+            return;
+        }
         PointerPoint point = e.GetCurrentPoint(_strip);
         if (!point.Properties.IsLeftButtonPressed) return;
         _pressed = true; _dragging = false;
@@ -429,8 +556,24 @@ internal sealed class GalleryFilmstrip : Border
         _pressed = _dragging = false;
         if (ReferenceEquals(e.Pointer.Captured, _strip)) e.Pointer.Capture(null);
         e.Handled = true;
-        if (click && tile >= 0 && tile < _count && tile == _pressedTile) { _fromStrip = tile != _current; TileActivated?.Invoke(tile); }
+        if (click && tile == _pressedTile) ActivatePointerTile(tile);
         _pressedTile = -1;
+    }
+
+    private void OnTileDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (_dragging) return;
+        int tile = GalleryFilmstripPlan.TileAt(e.GetPosition(_strip).X, _offset, _tile, Slots, _gap);
+        if (tile < 0 || tile >= _count) return;
+        e.Handled = true;
+        ActivatePointerTile(tile);
+    }
+
+    private void ActivatePointerTile(int tile)
+    {
+        if (tile < 0 || tile >= _count) return;
+        _fromStrip = tile != _current;
+        TileActivated?.Invoke(tile);
     }
 
     private void OnWheel(object? sender, PointerWheelEventArgs e)
@@ -445,7 +588,10 @@ internal sealed class GalleryFilmstrip : Border
     private void ScrollByUser(double offset)
     {
         _followCurrent = false;
+        double before = _offset;
         ScrollTo(offset);
+        if (before != _offset && TopLevel.GetTopLevel(this) is MainWindow window)
+            window.ReportWindowMaterialScroll(this, new Vector(_offset - before, 0));
     }
 
     private void SetHovered(int index)
@@ -486,7 +632,9 @@ internal sealed class GalleryFilmstrip : Border
         _strip.Gap = _gap;
         _strip.InvalidateArrange();
         GalleryFilmstripPlan.TileRange decode = GalleryFilmstripPlan.Decode(visible, _preload, _count);
-        _thumbnails.SetWindow(decode, _current >= 0 ? _current : visible.IsEmpty ? 0 : (visible.First + visible.Last) / 2);
+        _thumbnails.SetWindow(decode, _current >= 0 ? _current : visible.IsEmpty ? 0 : (visible.First + visible.Last) / 2, visible);
+        foreach ((int index, FilmstripTile tile) in _live)
+            tile.SetLoading(!tile.HasPicture && _thumbnails.IsPending(index));
         _back.IsEnabled = _offset > 0.5;
         _forward.IsEnabled = _offset < GalleryFilmstripPlan.MaximumOffset(Slots, _tile, _viewport, _gap) - 0.5;
         UpdateChevrons();
@@ -542,16 +690,23 @@ internal sealed class GalleryFilmstrip : Border
     private void Realize(int index)
     {
         FilmstripTile tile = _pool.Count > 0 ? _pool.Pop() : new FilmstripTile();
+        tile.CanReveal = () => !_retired && _live.TryGetValue(index, out FilmstripTile? current) && ReferenceEquals(current, tile)
+            && EntryAt(index) is { } entry && AllowsMedia?.Invoke(entry) != false
+            && PreviewTreatment?.Invoke(entry) == BooruPreviewTreatment.Blur;
         _live[index] = tile;
         int end = _strip.Children.IndexOf(_loadMore);
         _strip.Children.Insert(end >= 0 ? end : _strip.Children.Count, tile);
         BindTile(tile, index);
+        tile.SetKeyboardFocus(_keyboardFocus && IsFocused && tile.IsCurrent);
     }
 
     private void Recycle(int index)
     {
         if (!_live.Remove(index, out FilmstripTile? tile)) return;
         if (index == _hovered) _hovered = -1;
+        // Keep keyboard navigation in the strip before the focused tile can be reused for another entry.
+        if (!_retired && IsEffectivelyVisible && tile.IsKeyboardFocusWithin)
+            Focus(NavigationMethod.Directional);
         _strip.Children.Remove(tile);
         tile.Unbind();
         _pool.Push(tile);
@@ -567,13 +722,33 @@ internal sealed class GalleryFilmstrip : Border
     {
         GalleryEntry entry = _entries![index];
         string name = FileName(entry);
-        MediaBadgeState badges = _flags.StateFor(entry, BadgeStateOf(name, _durations.TryGetValue(index, out TimeSpan length) ? length : null));
+        bool allowed = AllowsMedia?.Invoke(entry) != false;
+        MediaBadgeState badges = _flags.StateFor(entry, BadgeStateOf(entry, DurationAt(index)));
+        if (!allowed) badges = badges with { Rejected = false };
         MediaBadgeOptions options = _flags.Options;
         string label = _threadPositions is not { } positions ? TileName(index + 1, _count, name, badges, options)
             : TileName(positions.NumberAt(index), positions.Count, name, badges, options);
+        BooruPreviewTreatment treatment = PreviewTreatmentFor(entry);
+        tile.SetPreviewTreatment(treatment, resetReveal: true);
+        BindLocalPreview(tile, index, entry, treatment);
+        Bitmap? bitmap = treatment == BooruPreviewTreatment.Hide ? null : _thumbnails.TryGet(index);
         tile.Bind(index, name, label, badges, options, new Size(_tile, _tile), index + 1, _count,
-            _thumbnails.TryGet(index), index == _current);
+            bitmap, index == _current);
     }
+
+    internal Func<GalleryEntry, BooruPreviewTreatment>? PreviewTreatment { get; set; }
+
+    internal void RefreshPreviewTreatment()
+    {
+        UpdateTileNames();
+        _thumbnails.DropRestricted(index => EntryAt(index) is not { } entry || !AllowsPreview(entry));
+        Refresh();
+    }
+
+    private BooruPreviewTreatment PreviewTreatmentFor(GalleryEntry entry) => AllowsMedia?.Invoke(entry) == false
+        ? BooruPreviewTreatment.Hide : PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show;
+
+    private bool AllowsPreview(GalleryEntry entry) => PreviewTreatmentFor(entry) != BooruPreviewTreatment.Hide;
 
     private void UpdateTileNames()
     {
@@ -582,23 +757,47 @@ internal sealed class GalleryFilmstrip : Border
 
     private FilmstripThumbnailWindow<Bitmap> CreateWindow()
     {
-        var window = new FilmstripThumbnailWindow<Bitmap>(LoadAsync, MediaTileThumbnails.Release);
+        var window = new FilmstripThumbnailWindow<Bitmap>(LoadAsync, bitmap =>
+        {
+            PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.GalleryStrip);
+            MediaTileThumbnails.Release(bitmap);
+        });
         window.Loaded += OnThumbnailLoaded;
+        window.Finished += OnThumbnailFinished;
         return window;
     }
 
-    private Task<Bitmap?> LoadAsync(int index, CancellationToken token)
+    private async Task<Bitmap?> LoadAsync(int index, CancellationToken token)
     {
         GalleryEntry? entry = _entries != null && index >= 0 && index < _count ? _entries[index] : null;
-        if (entry == null) return Task.FromResult<Bitmap?>(null);
-        return ThumbnailLoader != null ? ThumbnailLoader(entry, token, _gate)
-            : ArchiveListThumbnails.LoadAsync(new ArchiveAssetRow(entry.Manifest, entry.Asset), PosterCacheDirectory, token, _gate);
+        if (entry == null || !AllowsPreview(entry)) return null;
+        Bitmap? bitmap = await (ThumbnailLoader != null ? ThumbnailLoader(entry, token, _gate)
+            : ArchiveListThumbnails.LoadAsync(new ArchiveAssetRow(entry.Manifest, entry.Asset), PosterCacheDirectory, token, _gate,
+                AllowsMedia != null || PreviewTreatment != null ? () => AllowsPreview(entry) : null, lowPriority: !_live.ContainsKey(index)))
+            .ConfigureAwait(false);
+        if (bitmap == null) return null;
+        if (!token.IsCancellationRequested && PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.GalleryStrip,
+            direct: MediaTileThumbnails.Cache.LeasesOf(bitmap) == 0)) return bitmap;
+        MediaTileThumbnails.Release(bitmap);
+        return null;
     }
 
     private void OnThumbnailLoaded(int index)
     {
         if (_retired || !_live.TryGetValue(index, out FilmstripTile? tile)) return;
-        tile.SetPicture(_thumbnails.TryGet(index));
+        GalleryEntry? entry = EntryAt(index);
+        BooruPreviewTreatment treatment = entry is null ? BooruPreviewTreatment.Hide : PreviewTreatmentFor(entry);
+        tile.SetPreviewTreatment(treatment, resetReveal: false);
+        if (entry is not null) BindLocalPreview(tile, index, entry, treatment);
+        else tile.ResetLocalPreview();
+        tile.SetPicture(treatment == BooruPreviewTreatment.Hide ? null : _thumbnails.TryGet(index));
+        tile.SetLoading(false);
+    }
+
+    private void OnThumbnailFinished(int index)
+    {
+        if (_retired || !_live.TryGetValue(index, out FilmstripTile? tile)) return;
+        tile.SetLoading(false);
     }
 
     // ---- texts and visuals ----
@@ -640,10 +839,10 @@ internal sealed class GalleryFilmstrip : Border
         ToolTip.SetTip(_loadMore, label);
     }
 
-    private void UpdateFocusVisual()
+    private void UpdateTileFocus()
     {
-        if (_keyboardFocus) this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
-        else BorderBrush = Brushes.Transparent;
+        foreach (FilmstripTile tile in _live.Values)
+            tile.SetKeyboardFocus(_keyboardFocus && (tile.IsFocused || IsFocused && tile.IsCurrent));
     }
 
     internal static FilmstripTileKind KindOf(string fileName)
@@ -653,6 +852,11 @@ internal sealed class GalleryFilmstrip : Border
     }
 
     /// <summary>The badges of a tile (MB1b): the kind from the file name and the length when known; a filmstrip tile has no other badge.</summary>
+    internal static MediaBadgeState BadgeStateOf(GalleryEntry entry, TimeSpan? duration = null) =>
+        entry.Asset.PreviewOnly
+            ? new MediaBadgeState(Kind: MediaBadgeKind.Image, PreviewOnly: true)
+            : BadgeStateOf(FileName(entry), duration);
+
     internal static MediaBadgeState BadgeStateOf(string fileName, TimeSpan? duration = null) => KindOf(fileName) switch
     {
         FilmstripTileKind.Video => new MediaBadgeState(Kind: MediaBadgeKind.Video, Duration: duration),
@@ -719,34 +923,48 @@ internal sealed class GalleryFilmstrip : Border
     {
         // GL5e: no frame at rest (the picture fills the whole tile); the frame lives in an overlay of the content, so the tile never loses
         // size to a border: shown = 2 dip accent with a 1 dip control outline inside it, hovered = 1 dip control outline.
-        private readonly Border _inner = new() { CornerRadius = new CornerRadius(4), ClipToBounds = true };
-        private readonly Border _frame = new() { CornerRadius = new CornerRadius(4), IsHitTestVisible = false, BorderBrush = Brushes.Transparent };
-        private readonly Border _frameInner = new() { CornerRadius = new CornerRadius(2), IsHitTestVisible = false, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1) };
+        private readonly Border _inner = new()
+        {
+            ClipToBounds = true,
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
+        };
+        private readonly Border _frame = WorkspaceChips.CreateTileFrame();
+        private readonly Border _hoverFrame = WorkspaceChips.CreateTileHover();
+        private readonly Panel _pixels = new();
+        private readonly TileLoadingSkeleton _loadingSkeleton = new();
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
+        private readonly BooruPreviewPresentation _booruPreview;
+        private readonly Grid _content = new();
+        private LocalPreviewPresentation? _localPreview;
+        private GalleryEntry? _localPreviewEntry;
         private readonly TextBlock _extension = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis }.MetaText();
         // MB1b: the play mark (dense, 32 percent of the tile), the length and the GIF chip come from the shared badge view; it is drawn
         // over the whole tile, takes no hit and no focus and is not in the accessibility tree (the tile's name carries the words).
         private readonly MediaBadgeView _badges = new() { Name = "GalleryFilmstripBadges", Options = MediaBadgeOptions.Filmstrip };
-        private bool _current, _hover;
+        private bool _current, _hover, _focused;
 
         internal int Index { get; set; }
         internal bool HasPicture => _image.Source != null;
         internal bool IsCurrent => _current;
+        internal Func<bool>? CanReveal { get; set; }
 
         internal FilmstripTile()
         {
             Focusable = true;
-            CornerRadius = new CornerRadius(4);
-            _frame.Child = _frameInner;
-            _inner[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
-            _extension[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
-            Grid content = new();
-            content.Children.Add(_extension);
-            content.Children.Add(_image);
-            content.Children.Add(_badges);
-            content.Children.Add(_frame);
-            _inner.Child = content;
+            FocusAdorner = null;
+            this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+            _inner[!BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
+            _extension[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText");
+            _pixels.Children.Add(_loadingSkeleton);
+            _pixels.Children.Add(_extension);
+            _booruPreview = new(_image, () => HasPicture && CanReveal?.Invoke() == true, shortcutContext: "gallery");
+            _pixels.Children.Add(_booruPreview);
+            _pixels.Children.Add(_badges);
+            _content.Children.Add(_pixels);
+            _content.Children.Add(_hoverFrame);
+            _content.Children.Add(_frame);
+            _inner.Child = _content;
             Child = _inner;
             AutomationProperties.SetControlTypeOverride(this, AutomationControlType.ListItem);
             ApplyBorders();
@@ -760,7 +978,7 @@ internal sealed class GalleryFilmstrip : Border
             // The dense play mark sits in the middle: a placeholder's format text moves up out of its way.
             bool video = badges.Kind == MediaBadgeKind.Video;
             _extension.VerticalAlignment = video ? VerticalAlignment.Top : VerticalAlignment.Center;
-            _extension.Margin = video ? new Thickness(4, 4, 4, 0) : default;
+            _extension.Margin = video ? new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0) : default;
             _badges.Apply(badges, tile, options);
             ToolTip.SetTip(this, TipOf(fileName, badges, options));
             AutomationProperties.SetName(this, name);
@@ -771,43 +989,69 @@ internal sealed class GalleryFilmstrip : Border
             ApplyBorders();
         }
 
-        // The file name; with a flag on the tile (favourite, rating, no tags yet) a second line says it in words, like the tile's accessible name.
+        // The file name; with a flag or deletion mark on the tile a second line says it in words, like the tile's accessible name.
         private static string TipOf(string fileName, in MediaBadgeState badges, in MediaBadgeOptions options)
         {
-            if (!badges.Favorite && badges.Rating is not >= 1 && badges.TagCount != 0) return fileName;
+            if (!badges.Rejected && !badges.Favorite && badges.Rating is not >= 1 && badges.TagCount != 0) return fileName;
             // Only the flags, not the kind (the length and "GIF" are chips on the tile already); the sentence is cached per state.
-            string flags = MediaBadgeSentences.Get(new MediaBadgeState(Favorite: badges.Favorite, Rating: badges.Rating, TagCount: badges.TagCount), options);
+            string flags = MediaBadgeSentences.Get(new MediaBadgeState(Favorite: badges.Favorite, Rating: badges.Rating, TagCount: badges.TagCount, Rejected: badges.Rejected), options);
             return flags.Length == 0 ? fileName : fileName + Environment.NewLine + flags;
         }
 
         internal void Unbind()
         {
-            // Never hold a preview the window may have given back.
+            // Never hold a preview the window may have given back, nor a stale mark or accessible text on a recycled tile.
+            _loadingSkeleton.IsLoading = false;
             _image.Source = null;
+            ResetLocalPreview();
+            CanReveal = null;
+            _booruPreview.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
             _badges.Clear();
-            _current = _hover = false;
+            ToolTip.SetTip(this, null);
+            AutomationProperties.SetName(this, string.Empty);
+            _current = _hover = _focused = false;
             ApplyBorders();
         }
 
+        internal void SetLoading(bool loading) => _loadingSkeleton.IsLoading = loading && !HasPicture;
+
         internal void SetPicture(Bitmap? picture)
         {
+            if (picture != null) _loadingSkeleton.IsLoading = false;
             _image.Source = picture;
             _extension.IsVisible = picture == null;
         }
 
+        internal void SetPreviewTreatment(BooruPreviewTreatment treatment, bool resetReveal) =>
+            _booruPreview.SetTreatment(treatment, resetReveal);
+
+        internal bool HasLocalPreviewFor(GalleryEntry entry) => _localPreview is not null && _localPreviewEntry == entry;
+
+        internal void BindLocalPreview(LocalPreviewPolicy policy, GalleryEntry entry, Func<bool> mayReveal)
+        {
+            LocalPreviewBinding binding = new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show, mayReveal);
+            _localPreview = LocalPreviewPresentation.Bind(_localPreview, policy, binding, _pixels, _booruPreview,
+                this, this, hint: BooruPreviewHint.Badge);
+            _localPreviewEntry = entry;
+        }
+
+        internal void ResetLocalPreview()
+        {
+            _localPreview?.Dispose();
+            _localPreview = null;
+            _localPreviewEntry = null;
+        }
+
         internal void SetCurrent(bool current) { if (_current == current) return; _current = current; ApplyBorders(); }
         internal void SetHover(bool hover) { if (_hover == hover) return; _hover = hover; ApplyBorders(); }
+        internal void SetKeyboardFocus(bool focused) { if (_focused == focused) return; _focused = focused; ApplyBorders(); }
 
-        // The shown tile has the 2 dip accent frame and a 1 dip control outline inside it, so it reads in both palettes without colour
-        // alone; a hovered tile gets the control outline as its frame (fill, border and label change together, as elsewhere).
         private void ApplyBorders()
         {
-            _frame.BorderThickness = new Thickness(_current ? 2 : _hover ? 1 : 0);
-            if (_current) _frame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
-            else if (_hover) _frame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
-            else _frame.BorderBrush = Brushes.Transparent;
-            if (_current) _frameInner[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
-            else _frameInner.BorderBrush = Brushes.Transparent;
+            _pixels.Classes.Set("filmstrip-tile-dim", !_current);
+            _frame.Classes.Set("tile-frame-visible", _current || _focused);
+            _frame.Classes.Set("tile-keyboard-focus", _focused);
+            _hoverFrame.Classes.Set("tile-hover-visible", _hover);
         }
     }
 }

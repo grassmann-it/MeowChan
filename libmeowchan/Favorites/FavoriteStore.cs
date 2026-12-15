@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Transfer;
@@ -205,7 +206,7 @@ public sealed partial class FavoriteStore
             throw new IOException("The favorites backup destination is not a file.");
         try { PrivateStoreBatchFiles.EnsureUnmarked(ReadDocument(_path + ".bak").Document.OperationMarker); }
         catch (FileNotFoundException) { }
-        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, cancellationToken);
+        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, cancellationToken, allowEquivalentWindowsAcl: true);
     }
 
     private (Document Document, string Fingerprint) Read()
@@ -246,6 +247,7 @@ public sealed partial class FavoriteStore
         try { stream.ReadExactly(bytes); }
         catch (EndOfStreamException)
         { throw new InvalidDataException("The favorites index changed while reading."); }
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
         // ReadExactly alone would silently accept an initial prefix if the file grew.
         if (stream.ReadByte() != -1 || stream.Length != length)
             throw new InvalidDataException("The favorites index changed while reading.");
@@ -260,6 +262,8 @@ public sealed partial class FavoriteStore
         ArgumentNullException.ThrowIfNull(bytes);
         _ = ParseDocument(bytes);
     }
+
+    internal static IReadOnlyList<FavoriteEntry> ReadProtectionEntries(byte[] bytes) => ParseDocument(bytes).Entries;
 
     private static Document ParseDocument(byte[] bytes)
     {

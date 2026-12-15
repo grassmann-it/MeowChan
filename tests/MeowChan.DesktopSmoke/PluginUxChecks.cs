@@ -35,7 +35,7 @@ internal static class PluginUxChecks
         string root = Path.Combine(Config.GetConfigDirectory(), "plugin-ux");
         PluginUxFixture fixture = await PluginUxFixture.CreateAsync(root);
         SourcesPage sources = MergedSourcesSmoke.Create(fixture.Services, out PluginsPage page);
-        ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? retained = host.Content;
         string language = Texts.Language, mode = window.SessionHost.Config.WorkspaceMode;
         ThemeVariant? theme = Application.Current!.RequestedThemeVariant;
@@ -45,8 +45,7 @@ internal static class PluginUxChecks
         {
             MergedSourcesSmoke.OpenPlugins(window);
             await page.ActivateAsync();
-            Require(page.Selected != null && C<SelectionList>(page, "PluginCards").SelectedItem != null,
-                "The merged catalog did not select its first plugin for passive presentation.");
+            Require(page.Selected == null && page.CurrentDraft == null, "Passive presentation selected a plugin or created an editor.");
             if (Environment.GetEnvironmentVariable("MEOWCHAN_PLUGIN_UX_PRESENTATION") == "1")
             {
                 foreach (string presentationMode in new[] { "Barebones", "Simple", "Advanced" })
@@ -122,9 +121,8 @@ internal static class PluginUxChecks
 
         // A real positionless routed request exercises the page's keyboard-context
         // handler; it is not a claim that an OS sent Shift+F10 or Tab.
-        SelectionListItem item = (SelectionListItem)C<SelectionList>(page, "PluginCards").SelectedItem!;
-        if (!item.IsEffectivelyVisible)
-            await ActivateAsync(C<Button>(page, "PluginBack"));
+        if (!C<Grid>(page, "PluginListPane").IsEffectivelyVisible) await ActivateAsync(C<Button>(page, "PluginBack"));
+        ListBoxItem item = MergedSourcesSmoke.SelectedPluginRow(page);
         item.Focus();
         item.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
         await Program.WaitUntilAsync(() => page.PluginActionMenu?.IsOpen == true);
@@ -143,14 +141,8 @@ internal static class PluginUxChecks
     {
         Expect("Edit an invalid source value, inspect developer details, then save: preserve raw text and focus its local error without executing plugin code.");
         page.Select(PluginUxFixture.SourceKey);
-        // Locate the source scope before its initially closed presenter has
-        // materialized the editor into the visual tree, then open the real header.
-        Expander scope = C<StackPanel>(page, "PluginSettings").Children.OfType<Expander>()
-            .Single(group => group.Content is PluginSettingsEditor settings
-                && ReferenceEquals(settings.Draft, page.CurrentDraft!.Sources[PluginUxFixture.SourceId]));
-        PluginSettingsEditor editor = (PluginSettingsEditor)scope.Content!;
-        if (!scope.IsExpanded) await ToggleAsync(scope);
-        await Program.WaitUntilAsync(() => RootedVisible(editor));
+        PluginSettingsEditor editor = await PluginSettingsFormChecks.OpenManagedScopeAsync(page, SettingScope.Source);
+        Expander scope = editor.GetVisualAncestors().OfType<Expander>().First();
         TextBox limit = (TextBox)editor.FindField("limit")!;
         await RevealAsync(window, limit); limit.Text = "1.5 unfinished ü";
         Require(C<TextBlock>(page, "PluginDraftSummary").IsVisible
@@ -227,8 +219,7 @@ internal static class PluginUxChecks
     {
         Expect("Open Disable for this source, change its stored state independently, and confirm the old action cannot turn into Enable.");
         page.Select(PluginUxFixture.SourceKey);
-        SelectionList list = C<SelectionList>(page, "PluginCards");
-        SelectionListItem sourceItem = (SelectionListItem)list.SelectedItem!;
+        ListBoxItem sourceItem = MergedSourcesSmoke.SelectedPluginRow(page);
         page.OpenPluginActionMenu(PluginUxFixture.SourceKey, sourceItem);
         await Program.WaitUntilAsync(() => page.PluginActionMenu?.IsOpen == true);
         MenuItem disable = page.PluginActionMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Tag, "plugins.disable"));
@@ -248,14 +239,18 @@ internal static class PluginUxChecks
         page.Select(PluginUxFixture.FilterKey);
         Require(!C<Button>(page, "PluginWatches").IsVisible,
             "A pure filter exposes a source/watch action.");
-        SelectionListItem filterItem = (SelectionListItem)list.SelectedItem!;
+        ListBoxItem filterItem = MergedSourcesSmoke.SelectedPluginRow(page);
         // Return to the source before right-clicking the different filter row.
         // The hit-tested routed pointer path must target that row, not Selected.
         page.Select(PluginUxFixture.SourceKey);
+        var cards = C<PluginSelectionList>(page, "PluginCards");
+        string? sourceRowId = cards.Current?.Id;
+        var sourceDraft = page.CurrentDraft;
         await SelectionChecks.PressAsync(window, filterItem, right: true);
         await Program.WaitUntilAsync(() => page.PluginActionMenu?.IsOpen == true);
-        Require(page.Selected?.Key == PluginUxFixture.FilterKey,
-            "Right-clicking another row retained the old source as action target.");
+        Require(cards.Current?.Id == sourceRowId && page.Selected?.Key == PluginUxFixture.SourceKey
+            && C<Border>(page, "PluginDetailCard").IsEffectivelyVisible,
+            "Right-clicking another row changed the selected plugin or its open detail.");
         MenuItem enable = page.PluginActionMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Tag, "plugins.enable"));
         await ActivateAsync(enable);
         await Program.WaitUntilAsync(() => !page.IsBusy);
@@ -263,12 +258,12 @@ internal static class PluginUxChecks
         Require(after.Plugins.Single(p => p.PluginId == PluginUxFixture.FilterPluginId).Enabled
             && !after.Plugins.Single(p => p.PluginId == PluginUxFixture.SourcePluginId).Enabled,
             "Filter Enable targeted a previous source or failed to execute.");
-        Require(page.CurrentDraft == null || !page.CurrentDraft.Dirty,
-            "The filter action unexpectedly modified its settings draft.");
-        page.Select(PluginUxFixture.SourceKey);
-        Require(page.CurrentDraft?.Sources[PluginUxFixture.SourceId].Text("limit") == "1.5 unfinished ü",
-            "A quick action on another plugin discarded the retained source draft.");
-        sourceItem = (SelectionListItem)list.SelectedItem!;
+        Require(cards.Current?.Id == sourceRowId && page.Selected?.Key == PluginUxFixture.SourceKey
+            && C<Border>(page, "PluginDetailCard").IsEffectivelyVisible
+            && ReferenceEquals(page.CurrentDraft, sourceDraft)
+            && page.CurrentDraft?.Sources[PluginUxFixture.SourceId].Text("limit") == "1.5 unfinished ü",
+            "A quick action on another plugin changed the open detail or its retained draft.");
+        sourceItem = MergedSourcesSmoke.SelectedPluginRow(page);
         page.OpenPluginActionMenu(PluginUxFixture.SourceKey, sourceItem);
         await Program.WaitUntilAsync(() => page.PluginActionMenu?.IsOpen == true);
         ContextMenu escapeMenu = page.PluginActionMenu!;
@@ -450,8 +445,8 @@ internal static class PluginUxChecks
             menuToRoot = menu.TransformToVisual(root)?.ToString(), menuTransform = menu.RenderTransform?.Value.ToString(),
             popupTransform = root.Transform?.Value.ToString(),
             rows = rows.Select(row => new { id = row.Item.Tag?.ToString(), bounds = row.Bounds.ToString(), row.Item.IsEffectivelyVisible }).ToArray() }));
-        Require(rows.Length == 5 && rows.All(row => row.Item.IsEffectivelyVisible && Fits(row.Bounds))
-            && Fits(InRoot(menu)), "Popup viewport does not contain all five actual menu rows.");
+        Require(rows.Length == 4 && rows.All(row => row.Item.IsEffectivelyVisible && Fits(row.Bounds))
+            && Fits(InRoot(menu)), "Popup viewport does not contain all four actual menu rows.");
         for (int index = 1; index < rows.Length; index++)
             Require(rows[index].Bounds.Top >= rows[index - 1].Bounds.Bottom - 1,
                 "Actual popup menu rows overlap or are out of order.");

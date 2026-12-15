@@ -1,80 +1,242 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
-                    xmlns:converters="using:Avalonia.Controls.Converters">
-    <converters:PlatformKeyGestureConverter x:Key="Workspace.MenuKeyGestureConverter" />
+                    xmlns:commands="clr-namespace:MeowChan.Desktop.Commands">
+    <commands:MenuShortcutText x:Key="Workspace.MenuKeyGestureConverter" />
 
     <ControlTheme x:Key="{x:Type controls:MenuStateChip}" TargetType="controls:MenuStateChip">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="Template">
             <ControlTemplate>
-                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                        BorderThickness="1" CornerRadius="6">
+                <Border>
                     <Panel>
-                        <Viewbox Width="16" Height="16" StretchDirection="DownOnly"
+                        <Viewbox Name="PART_ChoiceIcon" Width="{DynamicResource Workspace.Size.Icon}" Height="{DynamicResource Workspace.Size.Icon}"
+                                 StretchDirection="DownOnly" IsVisible="{TemplateBinding ShowIcon}"
                                  HorizontalAlignment="Center" VerticalAlignment="Center">
                             <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
                                               Foreground="{TemplateBinding Foreground}" />
                         </Viewbox>
-                        <Ellipse Name="PART_ToggleIconPresenter" Width="8" Height="8"
-                                 HorizontalAlignment="Center" VerticalAlignment="Center"
-                                 Fill="{TemplateBinding Foreground}" IsVisible="{TemplateBinding ShowRadioDot}" />
-                        <Border Name="PART_CheckBar" Width="12" Height="4" CornerRadius="2"
-                                HorizontalAlignment="Center" VerticalAlignment="Center"
-                                Background="{TemplateBinding Foreground}" IsVisible="{TemplateBinding ShowCheckBar}" />
+                        <Border Name="PART_CheckBar" Width="{DynamicResource Workspace.Size.Icon}" Height="{DynamicResource Workspace.Size.Icon}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{TemplateBinding ShowCheck}">
+                            <Path controls:IconRole.Glyph="menu-check" Stroke="{TemplateBinding Foreground}"
+                                  StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" />
+                        </Border>
                     </Panel>
                 </Border>
             </ControlTemplate>
         </Setter>
-        <Style Selector="^:hasicon /template/ Ellipse#PART_ToggleIconPresenter">
-            <Setter Property="Width" Value="4" /><Setter Property="Height" Value="4" />
-            <Setter Property="Margin" Value="2" />
-            <Setter Property="HorizontalAlignment" Value="Right" /><Setter Property="VerticalAlignment" Value="Bottom" />
+        <Style Selector="^:disabled">
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         </Style>
     </ControlTheme>
 
-    <!-- Popup wiring follows Semi 12.1.0.1. Retain its part names, shared size scopes, row states and platform gesture converter. -->
-    <ControlTemplate x:Key="Workspace.PopupMenuItemTemplate" TargetType="MenuItem">
-        <Panel>
-            <Border Name="PART_LayoutRoot" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+    <!-- Adapted from Semi.Avalonia 12.1.0.2 (MIT, Copyright (c) 2022 IRIHI Technology).
+         https://github.com/irihitech/Semi.Avalonia/blob/b9b91a69778afb2ea152a8a9da45a83c4f63fc66/src/Semi.Avalonia/Controls/Menu.axaml
+         See THIRD-PARTY-NOTICES.md for the MIT notice. -->
+    <ControlTheme x:Key="{x:Type MenuItem}" TargetType="MenuItem">
+        <Setter Property="Background" Value="{DynamicResource MenuItemBackground}" />
+        <Setter Property="Foreground" Value="{DynamicResource MenuItemForeground}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" />
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.MenuItem}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <ControlTemplate TargetType="MenuItem">
+                    <Panel>
+                        <Border Name="PART_LayoutRoot" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemLead" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemTrailing" />
+                                </Grid.ColumnDefinitions>
+                                <controls:MenuStateChip Name="PART_IconPresenter" Margin="{DynamicResource Workspace.Inset.MenuIconGap}"
+                                                        Content="{TemplateBinding Icon}" ToggleType="{TemplateBinding ToggleType}"
+                                                        IsChecked="{TemplateBinding IsChecked}" Foreground="{TemplateBinding Foreground}" />
+                                <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="1" VerticalAlignment="Center"
+                                                  RecognizesAccessKey="True" Content="{TemplateBinding Header}"
+                                                  ContentTemplate="{TemplateBinding HeaderTemplate}" />
+                                <Grid Name="PART_Trailing" Grid.Column="2" ColumnDefinitions="Auto,Auto,Auto"
+                                      HorizontalAlignment="Right">
+                                    <TextBlock Name="PART_CurrentValue" HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" Margin="{DynamicResource MenuItemInputGestureTextMargin}"
+                                               MaxWidth="{DynamicResource MenuItemInputGestureTextMaxWidth}" TextTrimming="CharacterEllipsis"
+                                               TextAlignment="Right" FontFeatures="tnum"
+                                               Text="{TemplateBinding Property={x:Static controls:CascadingMenu.CurrentValueProperty}}"
+                                               IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                               FontSize="{DynamicResource Workspace.Type.Small.Size}" Foreground="{DynamicResource Workspace.Muted}" />
+                                    <TextBlock Name="PART_InputGestureText" Grid.Column="1" HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" Margin="{DynamicResource MenuItemInputGestureTextMargin}"
+                                               MaxWidth="{DynamicResource MenuItemInputGestureTextMaxWidth}" TextWrapping="Wrap" TextAlignment="Right"
+                                               IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                               FontSize="{DynamicResource Workspace.Type.Small.Size}" FontFeatures="tnum"
+                                               Foreground="{DynamicResource MenuItemInputGestureTextForeground}">
+                                        <TextBlock.Text>
+                                            <MultiBinding Converter="{StaticResource Workspace.MenuKeyGestureConverter}">
+                                                <TemplateBinding Property="{x:Static commands:MenuShortcutText.TextProperty}" />
+                                                <TemplateBinding Property="InputGesture" />
+                                            </MultiBinding>
+                                        </TextBlock.Text>
+                                    </TextBlock>
+                                    <controls:IconGlyph Name="PART_ExpandIcon" Grid.Column="2" Role="chevron-right"
+                                                        SlotSize="{DynamicResource Workspace.Icon.Slot.Chevron}"
+                                                        Margin="{DynamicResource MenuItemTrailingChevronMargin}" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+                        <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}"
+                               Placement="RightEdgeAlignedTop" VerticalOffset="-4"
+                               ShouldUseOverlayLayer="True" PlacementConstraintAdjustment="FlipX,SlideX,SlideY,ResizeX,ResizeY"
+                               InheritsTransform="True" IsLightDismissEnabled="False" WindowManagerAddShadowHint="False">
+                            <Border Margin="8" Padding="{DynamicResource MenuFlyoutPadding}"
+                                    MinWidth="{DynamicResource MenuFlyoutMinWidth}" MaxWidth="{DynamicResource MenuFlyoutMaxWidth}"
+                                    MinHeight="{DynamicResource MenuFlyoutMinHeight}" MaxHeight="{DynamicResource MenuFlyoutMaxHeight}"
+                                    Background="{DynamicResource MenuFlyoutBackground}" BorderBrush="{DynamicResource Workspace.Elevation.E4.Contour}"
+                                    BorderThickness="{DynamicResource MenuFlyoutBorderThickness}" BoxShadow="{DynamicResource Workspace.Elevation.E4.Shadow}"
+                                    CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">
+                                <ScrollViewer Theme="{DynamicResource MenuScrollViewer}" HorizontalScrollBarVisibility="Disabled"
+                                              CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">
+                                    <ItemsPresenter Name="PART_ItemsPresenter" Grid.IsSharedSizeScope="True" ItemsPanel="{TemplateBinding ItemsPanel}" />
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Panel>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="{DynamicResource MenuItemPointeroverBackground}" />
+        </Style>
+        <Style Selector="^.menu-choice-icon /template/ controls|MenuStateChip#PART_IconPresenter">
+            <Setter Property="ShowChoiceIcon" Value="True" />
+        </Style>
+        <Style Selector="^:not(:selected) /template/ controls|IconGlyph#PART_ExpandIcon">
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        </Style>
+        <Style Selector="^:selected:not(:disabled) /template/ controls|IconGlyph#PART_ExpandIcon">
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        </Style>
+        <Style Selector="^:pressed /template/ Border#PART_LayoutRoot:pointerover">
+            <Setter Property="Background" Value="{DynamicResource MenuItemPressedBackground}" />
+        </Style>
+        <Style Selector="^:disabled">
+            <Setter Property="Cursor" Value="Arrow" />
+        </Style>
+        <Style Selector="^:disabled /template/ controls|MenuStateChip#PART_IconPresenter">
+            <Setter Property="Foreground" Value="{DynamicResource MenuItemDisabledForeground}" />
+        </Style>
+        <Style Selector="^:disabled /template/ ContentPresenter#PART_HeaderPresenter">
+            <Setter Property="Foreground" Value="{DynamicResource MenuItemDisabledForeground}" />
+        </Style>
+        <Style Selector="^:disabled /template/ TextBlock#PART_InputGestureText">
+            <Setter Property="Foreground" Value="{DynamicResource MenuItemDisabledInputGestureTextForeground}" />
+        </Style>
+        <Style Selector="^:disabled /template/ controls|IconGlyph#PART_ExpandIcon">
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        </Style>
+        <Style Selector="^:empty /template/ controls|IconGlyph#PART_ExpandIcon">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^.toolbar-choice /template/ Popup#PART_Popup">
+            <Setter Property="Placement" Value="BottomEdgeAlignedLeft" />
+            <Setter Property="HorizontalOffset" Value="-8" />
+        </Style>
+        <Style Selector="^.toolbar-choice /template/ controls|IconGlyph#PART_ExpandIcon">
+            <Setter Property="Role" Value="chevron-down" />
+        </Style>
+        <Style Selector="^:separator">
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Template">
+                <ControlTemplate><Separator /></ControlTemplate>
+            </Setter>
+        </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="Workspace.TopLevelMenuItem" TargetType="MenuItem">
+        <Setter Property="Background" Value="{DynamicResource MenuItemBackground}" />
+        <Setter Property="Foreground" Value="{DynamicResource MenuItemForeground}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
+        <Setter Property="FocusAdorner" Value="{DynamicResource Workspace.FocusAdorner}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <!--  Narrow padding should be used for mouse input, when non-narrow one should be used for touch input in future.  -->
+        <Setter Property="Padding" Value="{DynamicResource TopLevelMenuItemPadding}" />
+        <Setter Property="MinHeight" Value="{DynamicResource TopLevelMenuItemMinHeight}" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border
+                    Name="PART_LayoutRoot"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
                     CornerRadius="{TemplateBinding CornerRadius}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemLead" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemIGT" />
-                        <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemChevron" />
-                    </Grid.ColumnDefinitions>
-                    <controls:MenuStateChip Name="PART_IconPresenter" Margin="0,0,8,0"
-                                            Content="{TemplateBinding Icon}" ToggleType="{TemplateBinding ToggleType}"
-                                            IsChecked="{TemplateBinding IsChecked}" />
-                    <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="1" VerticalAlignment="Center"
-                                      RecognizesAccessKey="True" Content="{TemplateBinding Header}"
-                                      ContentTemplate="{TemplateBinding HeaderTemplate}" />
-                    <TextBlock Name="PART_InputGestureText" Grid.Column="2" HorizontalAlignment="Right"
-                               VerticalAlignment="Center" Margin="{DynamicResource MenuItemInputGestureTextMargin}"
-                               Foreground="{DynamicResource MenuItemInputGestureTextForeground}"
-                               Text="{TemplateBinding InputGesture, Converter={StaticResource Workspace.MenuKeyGestureConverter}}" />
-                    <PathIcon Name="PART_ExpandIcon" Grid.Column="3" Theme="{DynamicResource InnerPathIcon}"
-                              VerticalAlignment="Center" Margin="{DynamicResource MenuItemExpandIconMargin}"
-                              Data="{DynamicResource MenuItemExpandIconGlyph}"
-                              Foreground="{DynamicResource MenuItemExpandIconForeground}" />
-                </Grid>
-            </Border>
-            <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}"
-                   Placement="RightEdgeAlignedTop" HorizontalOffset="-8" VerticalOffset="-4"
-                   InheritsTransform="True" IsLightDismissEnabled="False" WindowManagerAddShadowHint="False">
-                <Border Margin="8" Padding="{DynamicResource MenuFlyoutPadding}"
-                        MinWidth="{DynamicResource MenuFlyoutMinWidth}" MaxWidth="{DynamicResource MenuFlyoutMaxWidth}"
-                        MinHeight="{DynamicResource MenuFlyoutMinHeight}" MaxHeight="{DynamicResource MenuFlyoutMaxHeight}"
-                        Background="{DynamicResource MenuFlyoutBackground}" BorderBrush="{DynamicResource MenuFlyoutBorderBrush}"
-                        BorderThickness="{DynamicResource MenuFlyoutBorderThickness}" BoxShadow="{DynamicResource MenuFlyoutBorderBoxShadow}"
-                        CornerRadius="{DynamicResource MenuFlyoutCornerRadius}">
-                    <ScrollViewer Theme="{DynamicResource MenuScrollViewer}" CornerRadius="{DynamicResource MenuFlyoutCornerRadius}">
-                        <ItemsPresenter Name="PART_ItemsPresenter" Grid.IsSharedSizeScope="True" ItemsPanel="{TemplateBinding ItemsPanel}" />
-                    </ScrollViewer>
+                    <Panel>
+                        <ContentPresenter
+                            Name="PART_HeaderPresenter"
+                            Margin="{TemplateBinding Padding}"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Center"
+                            Content="{TemplateBinding Header}"
+                            ContentTemplate="{TemplateBinding HeaderTemplate}"
+                            RecognizesAccessKey="True" />
+                        <Popup
+                            Name="PART_Popup"
+                            MinWidth="{Binding $parent[MenuItem].Bounds.Width}"
+                            InheritsTransform="True"
+                            IsLightDismissEnabled="True"
+                            IsOpen="{TemplateBinding IsSubMenuOpen,Mode=TwoWay}"
+                            OverlayInputPassThroughElement="{Binding $parent[Menu]}"
+                            Placement="Custom" CustomPopupPlacementCallback="{x:Static controls:MenuLayout.PlaceInWindow}"
+                            ShouldUseOverlayLayer="True"
+                            WindowManagerAddShadowHint="False">
+                            <Border
+                                MinWidth="{DynamicResource MenuFlyoutMinWidth}"
+                                MinHeight="{DynamicResource MenuFlyoutMinHeight}"
+                                MaxWidth="{DynamicResource MenuFlyoutMaxWidth}"
+                                MaxHeight="{DynamicResource MenuFlyoutMaxHeight}"
+                                Margin="8"
+                                Padding="{DynamicResource MenuFlyoutPadding}"
+                                HorizontalAlignment="Stretch"
+                                Background="{DynamicResource MenuFlyoutBackground}"
+                                BorderBrush="{DynamicResource Workspace.Elevation.E4.Contour}"
+                                BorderThickness="{DynamicResource MenuFlyoutBorderThickness}"
+                                BoxShadow="{DynamicResource Workspace.Elevation.E4.Shadow}"
+                                CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">
+                                <ScrollViewer Theme="{DynamicResource MenuScrollViewer}" HorizontalScrollBarVisibility="Disabled"
+                                              IsScrollChainingEnabled="False" CornerRadius="{DynamicResource Workspace.Shape.Radius.Overlay}">
+                                    <ItemsPresenter
+                                        Name="PART_ItemsPresenter"
+                                        Grid.IsSharedSizeScope="True"
+                                        ItemsPanel="{TemplateBinding ItemsPanel}" />
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Panel>
                 </Border>
-            </Popup>
-        </Panel>
-    </ControlTemplate>
+            </ControlTemplate>
+        </Setter>
+
+        <Style Selector="^:selected">
+            <Style Selector="^ /template/ Border#PART_LayoutRoot">
+                <Setter Property="Background" Value="{DynamicResource MenuItemPointeroverBackground}" />
+            </Style>
+            <Style Selector="^ /template/ ContentPresenter#PART_HeaderPresenter">
+                <Setter Property="Foreground" Value="{DynamicResource MenuItemPointeroverForeground}" />
+            </Style>
+        </Style>
+
+        <!--  Listen for PART_LayoutRoot:pointerover, so it will not be triggered when subitem is pressed  -->
+        <Style Selector="^:pressed /template/ Border#PART_LayoutRoot:pointerover">
+            <Setter Property="Background" Value="{DynamicResource MenuItemPressedBackground}" />
+        </Style>
+
+        <Style Selector="^:disabled">
+            <Setter Property="Cursor" Value="Arrow" />
+            <Style Selector="^ /template/ ContentPresenter#PART_HeaderPresenter">
+                <Setter Property="Foreground" Value="{DynamicResource MenuItemDisabledForeground}" />
+            </Style>
+        </Style>
+    </ControlTheme>
 </ResourceDictionary>

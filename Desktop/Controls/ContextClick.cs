@@ -12,8 +12,10 @@ internal static class ContextClick
     // Avalonia's headless backend can send a Cocoa-style Ctrl+left when exercising the macOS route.
     internal static bool? MacOSForTests { get; set; }
 
+    internal static bool IsMacOS => MacOSForTests ?? OperatingSystem.IsMacOS();
+
     internal static bool IsMacControlPress(PointerPressedEventArgs e, Visual origin) =>
-        (MacOSForTests ?? OperatingSystem.IsMacOS()) && e.Pointer.Type == PointerType.Mouse
+        IsMacOS && e.Pointer.Type == PointerType.Mouse
         && (e.KeyModifiers & KeyModifiers.Control) != 0
         && e.GetCurrentPoint(origin).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed;
 

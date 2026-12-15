@@ -49,7 +49,12 @@ public partial class ArchivePage
     internal Func<TagContext, QuickTagPopoverOptions>? TagPopoverOptions { get; set; }
     /// <summary>Copies a saved file's path to the clipboard and says so; supplied by the shell.</summary>
     internal Func<string, Task>? CopyFilePathAsync { get; set; }
+    internal Func<GalleryEntry, Task>? CopyOriginalFileAsync { get; set; }
+    internal Func<GalleryEntry, Task>? OpenMediaPostSourceAsync { get; set; }
+    internal Func<GalleryEntry, Task>? CopyMediaPostSourceAsync { get; set; }
     internal Func<GalleryEntry, Task>? OpenMediaExternallyAsync { get; set; }
+    /// <summary>Opens the local similarity results for the chosen archive/reader medium (supplied by the shell).</summary>
+    internal Action<GalleryEntry>? FindSimilarMediaRequested { get; set; }
     private readonly Dictionary<FavoriteAssetKey, string> _favoriteErrors = new();
     internal void ClearFavoriteError(FavoriteAssetKey key)
     {
@@ -59,17 +64,28 @@ public partial class ArchivePage
     private void ConfigureArchiveMediaFavorites()
     {
         if (_thread == null) return;
-        foreach (ArchiveAssetRow row in _assets)
+        // Normal reads initialize the delegates before publishing the rows.
+        if (_assets is not ArchiveAssetInventory) InitializeArchiveMediaFavorites(_thread.Summary, _assets, CancellationToken.None);
+        RefreshRealizedArchiveFavorites();
+        RefreshMediaSidebarDecisions();
+    }
+
+    private void InitializeArchiveMediaFavorites(ArchiveThreadSummary summary, IReadOnlyList<ArchiveAssetRow> rows, CancellationToken token)
+    {
+        Func<bool> available = () => _available && !_ended && ToggleArchiveFavoriteAsync != null && ArchiveFavoritesUnreadable?.Invoke() != true;
+        Func<FavoriteStarHold> hold = () => ArchiveFavoritesUnreadable?.Invoke() == true ? FavoriteStarHold.Unreadable : FavoriteStarHold.None;
+        foreach (ArchiveAssetRow row in rows)
         {
-            GalleryEntry entry = ArchiveFavoriteEntry(_thread.Summary, row);
-            row.FavoriteAvailable = () => _available && !_ended && ToggleArchiveFavoriteAsync != null && ArchiveFavoritesUnreadable?.Invoke() != true;
-            row.FavoriteHold = () => ArchiveFavoritesUnreadable?.Invoke() == true ? FavoriteStarHold.Unreadable : FavoriteStarHold.None;
+            token.ThrowIfCancellationRequested();
+            if (row.FavoriteEntry != null) continue;
+            GalleryEntry entry = ArchiveFavoriteEntry(summary, row);
+            row.FavoriteEntry = entry;
+            row.FavoriteAvailable = available;
+            row.FavoriteHold = hold;
             row.IsFavorite = () => IsArchiveFavorite?.Invoke(entry) == true;
             row.ToggleFavoriteAsync = () => ToggleArchiveMediaFavoriteAsync(entry);
             row.FavoriteError = () => _favoriteErrors.GetValueOrDefault(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset));
         }
-        RefreshArchiveFavoriteControls();
-        RefreshMediaSidebarDecisions();
     }
 
     private static GalleryEntry ArchiveFavoriteEntry(ArchiveThreadSummary summary, ArchiveAssetRow row) =>
@@ -86,6 +102,7 @@ public partial class ArchivePage
             MediaReadAttempt attempt = read.Attempt;
             Task<IReadOnlyList<ArchiveAssetRow>> ready = attempt.Ready.Task;
             if (!ready.IsCompletedSuccessfully) return null;
+            if (row.DisplayEntry is { IsDifferentSavedVersion: true } displayed) return displayed;
             if (!ReferenceEquals(attempt, resolvedAttempt))
             {
                 entry = FindMatchingAsset(summary.Id, postId, row.Attachment, ready.Result) is { } match
@@ -111,19 +128,24 @@ public partial class ArchivePage
         if (ToggleArchiveFavoriteAsync == null) return;
         FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
         _favoriteErrors.Remove(key);
-        RefreshArchiveFavoriteControls();
+        RefreshRealizedArchiveFavorites();
         try { await (selected is { } target && SetArchiveFavoriteAsync is { } set ? set(entry, target) : ToggleArchiveFavoriteAsync(entry)); }
         catch (Exception error)
         {
             _favoriteErrors[key] = error.Message;
-            RefreshArchiveFavoriteControls();
+            RefreshRealizedArchiveFavorites();
             throw;
         }
-        if (_archiveFavoritesOnly) RenderMedia();
-        else RefreshArchiveFavoriteControls();
+        RefreshArchiveFavoriteControls();
     }
 
     internal void RefreshArchiveFavoriteControls()
+    {
+        RefreshRealizedArchiveFavorites();
+        if (_archiveFavoritesOnly) RenderMedia();
+    }
+
+    private void RefreshRealizedArchiveFavorites()
     {
         Control reader = ArchiveReaderPane;
         foreach (ArchiveAttachmentView view in reader.GetVisualDescendants().OfType<ArchiveAttachmentView>()) view.RefreshFavorite();
@@ -226,6 +248,43 @@ public partial class ArchivePage
             _mediaMenuPresenter.Invalidate();
     }
 
+    private async Task OpenThreadListMediumAsync(ArchiveAttachmentRow row, Control origin)
+    {
+        if (row.DisplayEntry is not { } entry || OpenMediaGallery is not { } open) return;
+        bool Current() => ArchiveListAcceptsQuickInput() && !_obscuredByGallery
+            && origin.IsAttachedToVisualTree() && origin.IsEffectivelyVisible
+            && (origin is not ArchiveAttachmentView view || ReferenceEquals(view.DataContext, row))
+            && ReferenceEquals(row.DisplayEntry, entry);
+        if (!Current()) return;
+        Func<bool> guard = Current;
+        GallerySelectionGuard = guard;
+        try { await open([entry], entry.EntryKey, origin); }
+        finally { if (ReferenceEquals(GallerySelectionGuard, guard)) GallerySelectionGuard = null; }
+    }
+
+    private void ShowThreadListMediumMenu(ArchiveAttachmentView view, ArchiveAttachmentRow row, bool keyboard)
+    {
+        GalleryEntry? entry = row.DisplayEntry;
+        bool Current() => ArchiveListAcceptsQuickInput() && view.IsAttachedToVisualTree() && view.IsEffectivelyVisible
+            && ReferenceEquals(view.DataContext, row) && ReferenceEquals(row.DisplayEntry, entry);
+        Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+        if (entry != null)
+        {
+            if (OpenMediaGallery != null) handlers[MediaMenuAction.Open] = () => OpenThreadListMediumAsync(row, view);
+            MediaSurfaceMenu.AddFileName(handlers, view, entry);
+            if (CopyFilePathAsync != null) handlers[MediaMenuAction.CopyPath] = () => CopyFilePathAsync(entry.Asset.Path);
+            if (OpenMediaExternallyAsync != null && MediaFileActions.DefaultProgramBlockedReason(entry.Asset.Path) == null)
+                handlers[MediaMenuAction.OpenExternal] = () => OpenMediaExternallyAsync(entry);
+            if (_openFolder != null && Path.GetDirectoryName(entry.Asset.Path) != null)
+                handlers[MediaMenuAction.ShowInFolder] = MediaSurfaceMenu.Action(() => TryShowMediaInFolder(entry.Asset));
+        }
+        ContextMenu menu = MediaSurfaceMenu.Build(MediaMenuSurface.ArchiveThreadPreview,
+            entry == null ? null : MediaMenuTarget.Of(entry), Current, handlers,
+            out MediaMenuSession session, present: entry != null);
+        if (keyboard) menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+        _mediaMenuPresenter.Show(menu, session, view, attachToOrigin: true);
+    }
+
     private void OnArchiveMediaContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (e.Handled || _ended || !_available || e.Source is not Control source) return;
@@ -243,6 +302,12 @@ public partial class ArchivePage
         }
         ArchiveAttachmentView? attachmentView = ancestors.OfType<ArchiveAttachmentView>().FirstOrDefault();
         ArchiveAttachmentRow? attachment = attachmentView?.DataContext as ArchiveAttachmentRow;
+        if (attachmentView != null && attachment is { Compact: true } && ancestors.Contains(ArchiveThreads))
+        {
+            e.Handled = true;
+            ShowThreadListMediumMenu(attachmentView, attachment, keyboard: !e.TryGetPosition(source, out _));
+            return;
+        }
         ArchiveAssetRow? asset = ancestors.Select(control => control.DataContext).OfType<ArchiveAssetRow>().FirstOrDefault();
         Control? origin = attachmentView;
         if (asset != null) origin = ancestors.First(control => control.DataContext is ArchiveAssetRow);
@@ -314,7 +379,7 @@ public partial class ArchivePage
     private bool TryRouteArchiveMediaShortcut(Control owner, KeyEventArgs e)
     {
         if (e.Handled || CommandRouter.IsNativeInput(e.Source, e.Key) || IsReaderDialogOpen) return false;
-        string[] ids = { "favorites.toggle", "media.tags.edit", "media.queue.add", "media.export-original", "media.show-in-folder", "media.copy-path", "media.details", "gallery.show-in-thread" };
+        string[] ids = { "favorites.toggle", "media.tags.edit", "media.queue.add", PhotoSimilarityMenu.CommandId, "media.export-original", "media.show-in-folder", "media.copy-path", "media.details", "gallery.show-in-thread" };
         if (!ids.Any(id => CommandBindings.Matches(e, id))) return false;
         Control[] ancestors = (e.Source as Avalonia.Visual)?.GetSelfAndVisualAncestors().OfType<Control>().ToArray() ?? Array.Empty<Control>();
         if (CommandBindings.Matches(e, "media.tags.edit") && IsMediaSidebarSource(e.Source) && _mediaSidebar is { } sidebar
@@ -324,11 +389,12 @@ public partial class ArchivePage
             OpenActions.Start(sidebar.EditTagsAsync, "media.tags.edit");
             return true;
         }
-        // The same medium R and M / U / F act on (ReaderMediumAt). With the post card focused, only the tag key and Q reach the post's medium: the other
+        // The same medium R and M / U / F act on (ReaderMediumAt). With the post card focused, only the tag key, Q and Find similar reach the post's medium: the other
         // gestures are the post's own there (copy link, export, folder, T, I).
         bool queue = CommandBindings.Matches(e, "media.queue.add");
+        bool similar = CommandBindings.Matches(e, PhotoSimilarityMenu.CommandId);
         if (e.Source is not Control source
-            || ReaderMediumAt(ancestors, source, selectedPost: queue || CommandBindings.Matches(e, "media.tags.edit")) is not { } medium) return false;
+            || ReaderMediumAt(ancestors, source, selectedPost: queue || similar || CommandBindings.Matches(e, "media.tags.edit")) is not { } medium) return false;
         // A medium is there but the page is loading: the key is the medium's and waits for nothing (a key without a medium is left to the post).
         if (_busy) { e.Handled = true; return true; }
         (ArchiveAssetRow? asset, ArchiveAttachmentRow? attachment, string? postId, Control origin) = medium;
@@ -349,7 +415,7 @@ public partial class ArchivePage
         // Q (KB-04): the Media page's and the gallery's key, on the medium the focus stands for. Several selected files of the Media tab go together
         // (the selection bar's "Add to tagging queue"), as on the Media page; otherwise the menu's own entry runs under its gates.
         Control mediaList = _mediaTiles ? ArchiveMediaTiles : ArchiveMediaGrid;
-        ArchiveAssetRow[]? several = !queue || mediaList.IsEffectivelyVisible && ancestors.Contains(mediaList)
+        ArchiveAssetRow[]? several = !(queue || similar) || mediaList.IsEffectivelyVisible && ancestors.Contains(mediaList)
             ? SeveralSelectedWith(asset, attachment) : null;
         if (queue && several != null)
         {
@@ -360,10 +426,9 @@ public partial class ArchivePage
         MediaMenuSurface surface = attachment != null ? MediaMenuSurface.ArchiveInline
             : ancestors.Any(control => control.Name == "ArchiveMediaTiles") ? MediaMenuSurface.ArchiveTiles : MediaMenuSurface.ArchiveTable;
         ContextMenu menu = BuildArchiveMediaMenu(asset, attachment, origin, postId, surface, several).Menu;
-        bool routed = CommandBindings.RouteMenuAction(menu, e);
-        // A key that found its medium but not the queue's way (a Danbooru medium, no wiring) says why, as the tagging keys do: never silence.
-        if (routed && queue && menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "media.queue.add")) is { IsEnabled: false })
-            Message(TagQueueActions.BlockedReason(saved: true, BooruMediaIdentity.IsBooruThread(_selectedThread!)) ?? MediaMenuReasons.Unavailable);
+        bool routed = CommandBindings.RouteMenuAction(menu, e, queue
+            ? _ => Message(TagQueueActions.BlockedReason(saved: true, BooruMediaIdentity.IsBooruThread(_selectedThread!)) ?? MediaMenuReasons.Unavailable)
+            : reason => Message(reason));
         return routed;
     }
 
@@ -423,7 +488,13 @@ public partial class ArchivePage
         if (_mediaSidebar is not { } sidebar || !IsMediaSidebarSource(origin)) return null;
         Control[] path = origin.GetSelfAndVisualAncestors().OfType<Control>().ToArray();
         bool displayed = !path.Contains(sidebar.Strip) || SidebarStripContext(path) is { Shown: true };
-        return sidebar.CaptureImageActionGuard(target, displayed);
+        var verify = sidebar.CaptureImageActionGuard(target, displayed);
+        if (!displayed || ArchiveMediaTab.IsSelected) return verify;
+
+        var shown = _displayedSidebarMedium;
+        // The picture can remain on the old post until the selection-follow interval elapses.
+        return async token => shown is { } current && IsSelectedSidebarMedium(current)
+            && await verify(token) && IsSelectedSidebarMedium(current);
     }
 
     // The playback group of a video that plays in the reader: Play / Pause, Mute / Unmute, Repeat on / off, with the bindings' shortcuts.
@@ -447,10 +518,12 @@ public partial class ArchivePage
         GalleryEntry[] galleryEntries = BuildVisibleGalleryEntries(thread, assets, visible);
         GalleryEntry[] entries = GallerySelection.Build(thread, assets.Select(row => row.Manifest).DistinctBy(manifest => manifest.Directory),
             true, includeOtherMedia: true).Entries.ToArray();
-        GalleryEntry[] candidates = asset == null ? Array.Empty<GalleryEntry>() : entries.Where(item => item.Key == new GalleryAssetKey(threadId, asset.Manifest.Directory, asset.Asset.AssetId)
+        GalleryEntry[] candidates = attachment?.DisplayEntry is { IsDifferentSavedVersion: true } display ? [display]
+            : asset == null ? Array.Empty<GalleryEntry>() : entries.Where(item => item.Key == new GalleryAssetKey(threadId, asset.Manifest.Directory, asset.Asset.AssetId)
             && (postId == null || item.Post?.PostId == postId)
             && (attachment == null || item.Attachment?.Position == attachment.Attachment.Position)).ToArray();
         GalleryEntry? entry = candidates.FirstOrDefault();
+        if (entry?.IsDifferentSavedVersion == true) entry = entry with { ThreadUrl = thread.Summary.Url };
         // A saved file shared by several post bindings has several tag targets and several posts: never pick one silently.
         MediaTagSubject[] tagSubjects = candidates.Select(item => MediaTagSubjects.Of(item)).OfType<MediaTagSubject>().Distinct().ToArray();
         bool ambiguousTagTarget = tagSubjects.Length > 1;
@@ -485,7 +558,7 @@ public partial class ArchivePage
         if (!PopoverCurrent()) return;
         if (selection is { Length: > 1 })
         {
-            await TagMediaSelectionAsync(thread, selection, subject.Entries, origin, initialFocus);
+            await TagMediaSelectionAsync(thread, selection, subject.Entries, origin, initialFocus, token: sidebarToken);
             return;
         }
         GalleryEntry? target = subject.Target;
@@ -502,8 +575,9 @@ public partial class ArchivePage
         if (TagPopoverAsync is { } openPopover)
         {
             using CancellationTokenSource? popoverWrites = sidebarToken.CanBeCanceled ? new() : null;
-            Task editing = openPopover(editTarget, origin, QuickTagPopoverContext.ContextOf(editTarget, subject.GalleryEntries, thread.Summary.Title),
-                PopoverCurrent, new RateAndTagRequest(initialFocus, subject.TagsBlocked, FocusAfterRateAndTag, sidebarToken));
+            Task editing = openPopover(editTarget, origin, QuickTagPopoverContext.ContextOf(editTarget, subject.GalleryEntries, ReaderTitleOf(thread)),
+                PopoverCurrent, new RateAndTagRequest(initialFocus, subject.TagsBlocked, FocusAfterRateAndTag, sidebarToken,
+                    ColorLabelCurrent: sidebarToken.CanBeCanceled ? PopoverCurrent : null));
             // The host shows the popover before awaiting its result. Its writes end at Closed, while Advanced still uses the sidebar target's lifetime.
             if (QuickTagPopover.Current is { } popover && ReferenceEquals(popover.Anchor, origin))
             {
@@ -526,14 +600,14 @@ public partial class ArchivePage
     /// it came from closed): the Media tab's selected tile or its list while that tab is shown, else the selected post's card or the posts list. Then ↑/↓
     /// move through the posts and R opens the popover again at once (Tom, 16.11.2026: after closing it the arrows did nothing).
     /// </summary>
-    internal bool FocusAfterRateAndTag()
+    internal bool FocusAfterRateAndTag(NavigationMethod method = NavigationMethod.Unspecified)
     {
         if (_ended || !ArchiveReaderPane.IsEffectivelyVisible) return false;
-        if (ArchiveMediaTab.IsSelected) return FocusSelectedMedia();
+        if (ArchiveMediaTab.IsSelected) return FocusSelectedMedia(method);
         ListBox posts = ArchivePosts;
         if (!posts.IsEffectivelyVisible) return false;
-        if (posts.SelectedItem is { } item && posts.ContainerFromItem(item) is Control card && card.Focus()) return true;
-        return posts.Focus();
+        if (posts.SelectedItem is { } item && posts.ContainerFromItem(item) is Control card && card.Focus(method)) return true;
+        return posts.Focus(method);
     }
 
     /// <summary>
@@ -558,7 +632,17 @@ public partial class ArchivePage
             catch (Exception error) when (error is not OutOfMemoryException) { /* the scan's own error is shown by the page; the refusal below says the rest */ }
             if (_ended || !_available || !ReferenceEquals(_thread, thread)) return;
         }
-        if (FocusedMediaForRateAndTag() != null || ReaderPostsInBackground && SelectedMediaRow() != null)
+        // Preserve the key's normal target. Only use the dock when it has verified that same attachment.
+        var focusedMedium = FocusedMediaForRateAndTag();
+        var target = focusedMedium?.Attachment ?? (focusedMedium == null ? SelectedPostRateAndTagMedium()?.Attachment : null);
+        if (_mediaSidebarShown && _mediaSidebar is { CanExposeStageSections: true } dock
+            && _displayedSidebarMedium is { } shown && ReferenceEquals(shown.Thread, thread)
+            && ReferenceEquals(shown.Attachment, target))
+        {
+            await dock.EditTagsFromShortcutAsync();
+            return;
+        }
+        if (focusedMedium != null || ReaderPostsInBackground && SelectedMediaRow() != null)
         {
             await OpenRateAndTagForFocusAsync(initialFocus: QuickTagInitialFocus.TagInput, ArchiveEditRatingButton);
             return;
@@ -741,8 +825,8 @@ public partial class ArchivePage
         // A post's medium (a thumbnail in a post, the media sidebar, a thumbnail of its strip) that the Media tab does not list (its "Favorites only", rating
         // filter or "Latest versions" scope hides it) opens where a click on it opens: the thread's gallery at exactly that medium (audit 16.11.2026: the entry
         // was refused as "not in the gallery sequence" for a file the post shows, and a click on the same file opened it).
-        GalleryEntryKey? readerKey = attachment != null && asset != null && postId != null
-            ? new GalleryEntryKey(new GalleryAssetKey(threadId, asset.Manifest.Directory, asset.Asset.AssetId), postId, attachment.Attachment.Position) : null;
+        GalleryEntryKey? readerKey = attachment != null && target != null && postId != null
+            ? new GalleryEntryKey(target.Key, postId, attachment.Attachment.Position) : null;
         // Every precondition is stated once: the facts are made from it and its handler runs under it (MediaMenuHandlers.When), so no entry is an enabled no-op.
         bool CanOpenInSequence() => galleryTarget != null && OpenMediaGallery != null;
         bool CanOpenInThread() => galleryTarget == null && readerKey != null && OpenGallery != null;
@@ -757,26 +841,32 @@ public partial class ArchivePage
         bool CanShowInThread() => target?.Post != null && !severalPosts;
         MediaMenuFacts facts = new(surface, target == null ? null : severalPosts ? MediaMenuTarget.OfFile(target) : MediaMenuTarget.Of(target))
         {
-            Present = target != null,
+            Present = MediaFileActions.IsPresent(target),
             GalleryWired = galleryTarget != null ? OpenMediaGallery != null : readerKey == null || OpenGallery != null,
             InGallerySequence = galleryTarget != null || readerKey != null,
+            FavoriteBlocked = CanFavorite() ? null : MediaMenuReasons.Unavailable,
             Favorite = favorite == null ? MediaMenuFavorite.Unknown : favorite == true ? MediaMenuFavorite.On : MediaMenuFavorite.Off,
-            FavoriteWired = CanFavorite(),
+            FavoriteWired = ToggleArchiveFavoriteAsync != null,
             RatingWired = SetMediaRatingAsync != null && target != null && CanChangeMediaRating?.Invoke(FavoriteAssetKey.From(threadId, target.Asset)) != false,
             RatingBlocked = _mediaRatingError,
             TagsWired = EditArchiveMediaTagsAsync != null || TagPopoverAsync != null,
             TagsBlocked = tagsBlocked,
             TagsBlockedExplained = true,
-            QueueWired = CanQueue(),
+            QueueWired = AddToTagQueue != null,
             QueueBlocked = TagQueueActions.BlockedReason(target != null, BooruMediaIdentity.IsBooruThread(threadId)),
             // Q resolves the medium of the focused control (ReaderMediumAt); an attachment without a saved file has none, so the entry shows no hint.
             QueueKeyReachesTarget = target != null,
-            FolderWired = CanShowInFolder(),
-            CopyPathWired = CanCopyPath(),
+            FolderWired = target == null ? _openFolder != null : CanShowInFolder(),
+            CopyPathWired = CopyFilePathAsync != null,
+            CopyFileWired = CopyOriginalFileAsync != null,
             HasFileNames = fileNames.All(name => !string.IsNullOrWhiteSpace(name)),
             OpenExternalWired = OpenMediaExternallyAsync != null,
             OpenExternalBlocked = selection is { Length: > 1 } ? MediaMenuReasons.SeveralSelected : MediaFileActions.DefaultProgramBlockedReason(target?.Asset.Path),
             Posts = severalPosts ? MediaMenuPostScope.Several : postIds.Length == 1 ? MediaMenuPostScope.Single : MediaMenuPostScope.None,
+            ProviderMedia = !severalPosts && PostMenuText.HasKnownAnchor(threadId) && postId != null,
+            ProviderPostKnown = target != null && PostMenuText.Link(target) != null,
+            ProviderWired = OpenMediaPostSourceAsync != null,
+            ProviderCopyWired = CopyMediaPostSourceAsync != null,
             ShowInThreadWired = postIds.Length != 1 || CanShowInThread() // one post: the entry is on exactly when its handler can run
         };
         MediaMenuModel model = MediaMenuComposition.Compose(facts);
@@ -786,6 +876,7 @@ public partial class ArchivePage
         ArchiveAssetRow? shownSaved = SavedMediaSidebarRow;
         MediaMenuSession session = new(surface, model.Target, () => !_ended && _available && !IsFilenameSearchOpen
             && ReferenceEquals(_thread, thread) && _selectedThread == threadId
+            && (attachment == null || origin is not ArchiveAttachmentView view || ReferenceEquals(view.DataContext, attachment))
             && (menuSidebar == null || _mediaSidebarShown && _displayedSidebarMedium == shownSidebar && ReferenceEquals(SavedMediaSidebarRow, shownSaved)));
         // The popover has its own lifetime. The sidebar editor also tracks the displayed medium.
         Task Run(Func<Task> action) => RunArchiveMenuActionAsync(action, session, reportError);
@@ -819,21 +910,17 @@ public partial class ArchivePage
                 TryShowMediaInFolder(target!.Asset);
                 return Task.CompletedTask;
             }),
+            [MediaMenuAction.CopyFile] = () => CopyOriginalFileAsync!(target!),
+            [MediaMenuAction.OpenProviderPost] = () => OpenMediaPostSourceAsync!(target!),
+            [MediaMenuAction.CopyProviderPost] = () => CopyMediaPostSourceAsync!(target!),
             [MediaMenuAction.CopyPath] = When(MediaMenuAction.CopyPath, CanCopyPath, () => CopyFilePathAsync!(target!.Asset.Path)),
             [MediaMenuAction.CopyFileName] = () => MenuClipboard.CopyAsync(origin, string.Join(Environment.NewLine, fileNames), reportError),
             [MediaMenuAction.OpenExternal] = When(MediaMenuAction.OpenExternal, () => target != null && OpenMediaExternallyAsync != null,
                 () => OpenMediaExternallyAsync!(target!)),
-            [MediaMenuAction.Details] = () =>
-            {
-                string details = target == null ? attachment?.Label + Environment.NewLine + MediaMenuReasons.NotSaved
-                    : (target.Asset.OriginalFileName ?? target.Asset.Path) + Environment.NewLine + target.Asset.Path + Environment.NewLine
-                        + MediaProvenanceText.LocalSize(target.Asset.Length) + Environment.NewLine + Texts.T("archive.media.sha256", target.Asset.Sha256)
-                        + Environment.NewLine + (severalPosts ? string.Empty : MediaProvenanceText.Details(target.AttachmentResolution?.Binding) + Environment.NewLine)
-                        + threadId.Source + " /" + threadId.Board + "/ " + threadId.Thread
-                        + Environment.NewLine + (severalPosts ? Texts.T("media.menu.details.posts", string.Join(", ", postIds))
-                            : target.Post?.PostId ?? Texts.T("gallery.noPost"));
-                return ShowArchiveMetadataAsync(CommandCatalog.Label("media.details"), details);
-            },
+            [MediaMenuAction.Details] = () => ShowArchiveMetadataAsync(
+                CommandCatalog.Label("media.details"),
+                MediaDetailsGroups(threadId, target?.Asset, severalPosts ? null : target?.AttachmentResolution?.Binding,
+                    target?.Post?.PostId, severalPosts ? postIds : null, attachment?.Label, includePath: true)),
             [MediaMenuAction.ShowInThread] = When(MediaMenuAction.ShowInThread, CanShowInThread, async () =>
             {
                 if (_thread?.Summary.Id != threadId) await LoadThreadAsync(threadId);
@@ -842,14 +929,13 @@ public partial class ArchivePage
             })
         };
         List<Control> context = new();
-        if (surface is MediaMenuSurface.ArchiveTiles or MediaMenuSurface.ArchiveTable && ManageMediaRatingsAsync != null)
+        (bool similarAvailable, string? similarReason) = PhotoSimilarityMenu.Evaluate(target, selection is { Length: > 1 }, FindSimilarMediaRequested != null);
+        context.Add(MediaMenuBuilder.ContextCommandItem(session, PhotoSimilarityMenu.CommandId, async () =>
         {
-            const string manageCommand = "media.rating.manage";
-            MenuItem manage = MediaMenuBuilder.ContextCommandItem(session, manageCommand,
-                ManageSelectedMediaRatingsAsync, () => ManageMediaRatingsAsync != null, Run, null, CommandCatalog.Label(manageCommand));
-            AutomationProperties.SetAutomationId(manage, "ArchiveManageRatingsMenu");
-            context.Add(manage);
-        }
+            if (verify != null && (!await verify(default) || !session.IsCurrent)) return;
+            if (target != null) FindSimilarMediaRequested?.Invoke(target);
+        }, () => similarAvailable && FindSimilarMediaRequested != null && (!frameMenu || menuSidebar!.CanUseMediaActions), Run,
+            similarReason ?? MediaMenuReasons.Unavailable, CommandCatalog.Label(PhotoSimilarityMenu.CommandId)));
         if (_mediaSidebar is { } sidebar && ReferenceEquals(origin, sidebar.FrameArea)
             && sidebar.ExpandedTagsMenuItem(session, Run) is { } tags) context.Add(tags);
         if (surface is MediaMenuSurface.ArchiveTiles or MediaMenuSurface.ArchiveTable && asset?.Asset.Sha256 is { Length: 64 } hash)
@@ -861,9 +947,12 @@ public partial class ArchivePage
         {
             // The common section above acts on the file the menu opened on (and "open in gallery" starts at it); everything below
             // acts on the whole selection, frozen now, exactly like the media page.
-            context.Add(MediaMenuBuilder.Note(Texts.T("media.menu.note.selection", selection.Length)));
+            MenuItem count = MediaMenuBuilder.Note(Texts.T("media.menu.note.selection", selection.Length));
+            count.Tag = "media.selection.heading";
+            count.Classes.Add("menu-group-label");
+            context.Add(count);
             string unavailable = Texts.T("media.selection.reason.unavailable");
-            // Keep the menu selection actions in the same order as the selection bar. The tag action uses the same
+            // The tag action uses the same
             // frozen rows/entries and opens the same quick-tag session as the visible button; it must not fall back
             // to the single file's Rate-and-tag action.
             static string Icon(string commandId) => CommandCatalog.Get(commandId).Icon;
@@ -873,17 +962,27 @@ public partial class ArchivePage
                 () => AddToTagQueue != null && !_mediaSelectionBusy, Run, unavailable, Icon("media.queue.add")));
             context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.gallery", () => OpenMediaSelectionGalleryAsync(thread, selection, entries, origin),
                 () => OpenMediaGallery != null, Run, unavailable, Icon("gallery.open")));
-            context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.export", () => ExportMediaSelectionAsync(thread, selection, origin),
-                () => true, Run, icon: Icon("media.export-original")));
+            context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.export", Texts.T("selection.export"),
+                () => ExportMediaSelectionAsync(thread, selection, origin), () => true, Run, icon: Icon("media.export-original")));
             context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.clear", () => { ClearMediaSelection(); return Task.CompletedTask; },
                 () => true, Run, icon: "x"));
         }
-        string? original = MediaSourceMenu.Original(target?.Asset ?? asset?.Asset)
-            ?? MediaSourceMenu.Original(attachment?.Attachment ?? (severalPosts ? null : target?.Attachment));
-        MediaSourceMenuData source = new(original, MediaSourceMenu.OwnTags(_privateTags, tagEntry == null ? null : MediaTagSubjects.Of(tagEntry)));
-        ContextMenu menu = MediaMenuBuilder.Build(session, model, handlers, Run, context, text => Message(text), PlaybackMenuItems(playback, session, Run),
+        var sourceAsset = target?.Asset ?? asset?.Asset;
+        var sourceAttachment = attachment?.Attachment ?? (severalPosts ? null : target?.Attachment);
+        string? original = MediaSourceMenu.Original(sourceAsset) ?? MediaSourceMenu.Original(sourceAttachment);
+        MediaSourceMenuData source = new(original, MediaSourceMenu.OwnTags(_privateTags, tagEntry == null ? null : MediaTagSubjects.Of(tagEntry)),
+            MediaSourceMenu.Md5(sourceAsset, sourceAttachment));
+        List<Control>? leading;
+        if (_mediaSidebar?.StageBar is { } stageBar && IsMediaSidebarSource(origin))
+        {
+            leading = stageBar.OverflowItems(() => session.IsCurrent);
+            ReaderPlaybackMenu.AddStageVideoMenu(leading, playback, _mediaSidebar.SidebarVideoSettings, () => session.IsCurrent);
+        }
+        else leading = PlaybackMenuItems(playback, session, Run);
+        ContextMenu menu = MediaMenuBuilder.Build(session, model, handlers, Run, context, text => Message(text), leading,
             sourceItems: MediaSourceMenu.Build(source, () => session.IsCurrent, origin, reportError,
-                blocked: selection is { Length: > 1 } ? MediaMenuReasons.SeveralSelected : null));
+                blocked: selection is { Length: > 1 } ? MediaMenuReasons.SeveralSelected : null),
+            variant: frameMenu ? MediaMenuVariant.Stage : MediaMenuVariant.Standard);
         return (menu, session);
     }
 
@@ -893,5 +992,73 @@ public partial class ArchivePage
         try { if (!IsFilenameSearchOpen && session.IsCurrent) await action(); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error) { reportError(error.Message); }
+    }
+
+    private (bool Available, string? Reason) EvaluateArchiveSelectionSimilar(int count)
+    {
+        if (_ended || !_available || _busy || IsReaderDialogOpen || IsFilenameSearchOpen || _thread == null || _selectedThread == null)
+            return (false, MediaMenuReasons.Unavailable);
+        if (SelectedMediaRow() is not { } row) return (false, MediaMenuReasons.Unavailable);
+        return PhotoSimilarityMenu.Evaluate(ArchiveFavoriteEntry(_thread.Summary, row), count > 1, FindSimilarMediaRequested != null);
+    }
+
+    private (GalleryEntry? Target, bool Available, string? Reason) ResolveCurrentArchiveFindSimilar()
+    {
+        if (_ended || !_available || _busy || IsReaderDialogOpen || IsFilenameSearchOpen || _thread == null || _selectedThread is not { } threadId)
+            return (null, false, MediaMenuReasons.Unavailable);
+        if (ArchiveMediaTab.IsSelected)
+        {
+            if (SelectedMediaRow() is not { } row) return (null, false, MediaMenuReasons.Unavailable);
+            ArchiveMediaSubject subject = ResolveArchiveMediaSubject(row, null, null);
+            (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(subject.Target, SelectedMediaCount > 1, FindSimilarMediaRequested != null);
+            return (subject.Target, available, reason);
+        }
+        if (_mediaSidebarShown && _displayedSidebarMedium is { } shown && ReferenceEquals(_thread, shown.Thread))
+        {
+            ArchiveAssetRow? asset = FindMatchingAsset(threadId, shown.Post.Id, shown.Attachment.Attachment, _assets);
+            ArchiveMediaSubject subject = ResolveArchiveMediaSubject(asset, shown.Attachment, shown.Post.Id);
+            (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(subject.Target, several: false, FindSimilarMediaRequested != null);
+            return (subject.Target, available && (_mediaSidebar?.CanUseMediaActions != false), reason ?? MediaMenuReasons.Unavailable);
+        }
+        if (SelectedPostRateAndTagMedium() is { } medium)
+        {
+            ArchiveMediaSubject subject = ResolveArchiveMediaSubject(medium.Asset, medium.Attachment, medium.PostId);
+            (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(subject.Target, several: false, FindSimilarMediaRequested != null);
+            return (subject.Target, available, reason);
+        }
+        return (null, false, RateAndTagRefusal());
+    }
+
+    internal bool CanFindSimilarCurrentMedium()
+    {
+        if (_ended || !_available || _busy || IsReaderDialogOpen || IsFilenameSearchOpen || _thread == null || _selectedThread is not { } threadId
+            || FindSimilarMediaRequested == null) return false;
+        if (ArchiveMediaTab.IsSelected) return EvaluateArchiveSelectionSimilar(SelectedMediaCount).Available;
+        if (_mediaSidebarShown && _displayedSidebarMedium is { } shown && ReferenceEquals(_thread, shown.Thread))
+        {
+            if (_mediaSidebar?.CanUseMediaActions == false) return false;
+            ArchiveAssetRow? asset = FindMatchingAsset(threadId, shown.Post.Id, shown.Attachment.Attachment, _assets);
+            return asset != null && PhotoSimilarityMenu.Evaluate(ArchiveFavoriteEntry(_thread.Summary, asset), several: false, wired: true).Available;
+        }
+        if (SelectedPostRateAndTagMedium() is { } postMedium)
+            return PhotoSimilarityMenu.Evaluate(ArchiveFavoriteEntry(_thread.Summary, postMedium.Asset), several: false, wired: true).Available;
+        return false;
+    }
+
+    internal void FindSimilarCurrentMedium()
+    {
+        (GalleryEntry? target, bool available, string? reason) = ResolveCurrentArchiveFindSimilar();
+        if (available && target != null) FindSimilarMediaRequested?.Invoke(target);
+        else if (!string.IsNullOrWhiteSpace(reason)) Message(reason);
+    }
+
+    private void OnFindSimilarMediaClick(object? sender, RoutedEventArgs e)
+    {
+        if (_ended || !_available || _busy || IsReaderDialogOpen || _thread == null || _selectedThread == null) return;
+        if (SelectedMediaRow() is not { } row) return;
+        ArchiveMediaSubject subject = ResolveArchiveMediaSubject(row, null, null);
+        (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(subject.Target, SelectedMediaCount > 1, FindSimilarMediaRequested != null);
+        if (available && subject.Target != null) FindSimilarMediaRequested?.Invoke(subject.Target);
+        else if (!string.IsNullOrWhiteSpace(reason)) Message(reason);
     }
 }

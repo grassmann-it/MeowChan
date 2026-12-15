@@ -53,7 +53,7 @@ public sealed class SessionPersistenceTests
             created.Add(thread);
             return thread;
         };
-        DownloadQueue queue = new DownloadQueue(1, InitialBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, InitialBandwidth);
         await using Registry registry = CreateRegistry(provider, directory.Path, store, queue: queue);
         int settingsCommits = 0;
 
@@ -531,6 +531,7 @@ public sealed class SessionPersistenceTests
         ProcessStartInfo start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             UseShellExecute = false,
+            WorkingDirectory = directory.Path,
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
@@ -653,7 +654,10 @@ public sealed class SessionPersistenceTests
         Assert.Single(registry.Boards);
         Assert.Equal(1, store.LoadCalls);
         Assert.DoesNotContain(registry.Threads, thread => thread.ThreadId == "789");
-        Assert.All(registry.Threads, thread => Assert.Equal(Path.Combine(savedRoot, "stub", "g", thread.ThreadId), thread.DownloadDirectory));
+        Assert.Equal(Path.Combine(savedRoot, "stub", "g", "123"),
+            registry.Threads.Single(thread => thread.ThreadId == "123").DownloadDirectory);
+        Assert.Equal(Path.Combine(defaultRoot, "stub", "g", "456"),
+            registry.Threads.Single(thread => thread.ThreadId == "456").DownloadDirectory);
         Assert.Equal(Path.Combine(savedRoot, "stub", "g"), registry.GetDownloadDirectory(provider.Board));
         Assert.Equal(1, created.Where(thread => thread.ThreadId == "123").Sum(thread => thread.Starts));
         Assert.Equal(0, created.Where(thread => thread.ThreadId == "789").Sum(thread => thread.Starts));
@@ -663,7 +667,7 @@ public sealed class SessionPersistenceTests
             Assert.Contains(ThreadUrl, snapshot.ThreadUrls);
             Assert.Contains(snapshot.SuppressedThreadUrls, url => url.StartsWith(SuppressedThreadUrl, StringComparison.Ordinal));
         });
-        Assert.Equal(savedRoot, store.Current.DownloadDirectories[OtherThreadUrl]);
+        Assert.Equal(defaultRoot, store.Current.DownloadDirectories[OtherThreadUrl]);
     }
 
     [Fact]
@@ -1010,7 +1014,7 @@ public sealed class SessionPersistenceTests
     }
 
     [Fact]
-    public async Task ChangedRootAppliesToNewWatchesWhileExistingBoardDescendantsKeepAssignedRoot()
+    public async Task ChangedRootAppliesToNewWatchesAndDiscoveriesFromAnExistingBoard()
     {
         using TempDirectory directory = new TempDirectory();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
@@ -1018,7 +1022,10 @@ public sealed class SessionPersistenceTests
         string oldRoot = Path.Combine(directory.Path, "first-root");
         string newRoot = Path.Combine(directory.Path, "second-root");
         SessionStore store = new SessionStore(directory.Path, lease);
-        await using Registry registry = CreateRegistry(provider, oldRoot, store);
+        WorkStateStore work = new(directory.Path, lease);
+        await using DownloadQueue queue = new(1, InitialBandwidth);
+        await using Registry registry = new([provider], queue, oldRoot,
+            TimeSpan.FromMinutes(1), 60, sessionStore: store, workStore: work);
         await registry.StartAsync(lease);
         await registry.AddAsync(BoardUrl);
         IThread existing = (await registry.AddAsync(ThreadUrl)).Thread!;
@@ -1033,13 +1040,14 @@ public sealed class SessionPersistenceTests
         SessionSnapshot durable = (await new SessionStore(directory.Path, lease).LoadAsync()).Snapshot;
 
         Assert.Equal(Path.Combine(oldRoot, "stub", "g", "123"), existing.DownloadDirectory);
-        Assert.Equal(Path.Combine(oldRoot, "stub", "g", "789"), descendant.DownloadDirectory);
+        Assert.Equal(Path.Combine(newRoot, "stub", "g", "789"), descendant.DownloadDirectory);
         Assert.Equal(Path.Combine(newRoot, "stub", "g", "456"), direct.DownloadDirectory);
         Assert.Equal(Path.Combine(oldRoot, "stub", "g"), registry.GetDownloadDirectory(provider.Board));
         Assert.Equal(oldRoot, durable.DownloadDirectories[BoardUrl]);
         Assert.Equal(oldRoot, durable.DownloadDirectories[ThreadUrl]);
-        Assert.Equal(oldRoot, durable.DownloadDirectories[SuppressedThreadUrl]);
+        Assert.Equal(newRoot, durable.DownloadDirectories[SuppressedThreadUrl]);
         Assert.Equal(newRoot, durable.DownloadDirectories[OtherThreadUrl]);
+        Assert.Equal(newRoot, work.LoadResources().Single(resource => resource.Url == SuppressedThreadUrl).OutputRoot);
     }
 
     [Fact]
@@ -1070,7 +1078,7 @@ public sealed class SessionPersistenceTests
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
         ScriptedSessionStore store = new ScriptedSessionStore();
-        DownloadQueue queue = new DownloadQueue(1, InitialBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, InitialBandwidth);
         string nextRoot = Path.Combine(directory.Path, "uncommitted-root");
         await using Registry registry = CreateRegistry(provider, directory.Path, store, persistSession: false, queue: queue);
         await registry.AddAsync(ThreadUrl);
@@ -1087,12 +1095,29 @@ public sealed class SessionPersistenceTests
     }
 
     [Fact]
+    public async Task SessionStartsUnlimitedAndCanReapplyUnlimitedAfterUsingALimit()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard provider = new();
+        await using DownloadQueue queue = new(1, 0);
+        await using Registry registry = CreateRegistry(provider, directory.Path, new ScriptedSessionStore(), queue: queue);
+        await registry.RestoreAsync();
+        Assert.Equal(0L, queue.MaxBandwidthBytesPerSecond);
+
+        await registry.ApplyOptionsAsync(Options(directory.Path, 1, InitialBandwidth), persistSession: false);
+        Assert.Equal(InitialBandwidth, queue.MaxBandwidthBytesPerSecond);
+
+        await registry.ApplyOptionsAsync(Options(directory.Path, 1, 0), persistSession: false);
+        Assert.Equal(0L, queue.MaxBandwidthBytesPerSecond);
+    }
+
+    [Fact]
     public async Task FailedEnabledSessionSaveDoesNotCommitSettingsOrApplyLiveOptions()
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
         ScriptedSessionStore store = new ScriptedSessionStore();
-        DownloadQueue queue = new DownloadQueue(1, InitialBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, InitialBandwidth);
         SessionOptions configuration = Options(directory.Path, 1, InitialBandwidth);
         SessionOptions candidate = Options(Path.Combine(directory.Path, "uncommitted-settings-root"), 3, InitialBandwidth * 2);
         await using Registry registry = CreateRegistry(provider, directory.Path, store, queue: queue);
@@ -1133,7 +1158,7 @@ public sealed class SessionPersistenceTests
             SuppressedThreadUrls = [SuppressedThreadUrl],
             DownloadDirectories = new Dictionary<string, string> { [OtherThreadUrl] = previousRoot }
         });
-        DownloadQueue queue = new DownloadQueue(1, InitialBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, InitialBandwidth);
         await using Registry registry = CreateRegistry(provider, directory.Path, store, persistSession: false, queue: queue);
         await registry.AddAsync(ThreadUrl);
         int settingsCommits = 0;
@@ -1166,7 +1191,7 @@ public sealed class SessionPersistenceTests
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
         ScriptedSessionStore store = new ScriptedSessionStore(new SessionSnapshot { ThreadUrls = [OtherThreadUrl] });
-        DownloadQueue queue = new DownloadQueue(1, InitialBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, InitialBandwidth);
         await using Registry registry = CreateRegistry(provider, directory.Path, store, persistSession: false, queue: queue);
         await registry.AddAsync(ThreadUrl);
         int previousSaves = store.SaveCalls;
@@ -1274,8 +1299,18 @@ public sealed class SessionPersistenceTests
 
     private static Registry CreateRegistry(StubImageBoard provider, string root, ISessionStore store,
         bool persistSession = true, DownloadQueue? queue = null)
-        => new Registry([provider], queue ?? new DownloadQueue(1, InitialBandwidth), root,
-            TimeSpan.FromMinutes(1), 60, sessionStore: store, persistSession: persistSession);
+    {
+        DownloadQueue? created = null;
+        try
+        {
+            Registry registry = new([provider], queue ?? (created = new(1, InitialBandwidth)), root,
+                TimeSpan.FromMinutes(1), 60, sessionStore: store, persistSession: persistSession);
+            // Stopping the registry drains the queue. The factory still owns it if construction fails.
+            created = null;
+            return registry;
+        }
+        finally { created?.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+    }
 
     private static async Task<int> WaitForCrashAcknowledgementAsync(Process child, string marker)
     {

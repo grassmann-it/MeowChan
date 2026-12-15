@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MeowChan.Gallery;
 
 namespace MeowChan.Desktop.Legal;
 
@@ -21,15 +22,17 @@ public sealed class OfflineLegalCatalog
         public override string ToString() => $"{Name} · {Version} · {License}";
     }
 
+    public sealed record LoadError(string? Key, string? Detail = null);
+
     private static readonly Regex PackageRow = new(
         @"^\| \[(?<name>[^]]+)\]\((?<source>[^)]+)\) \| (?<version>[^|]+) \| (?<license>[^|]+) \| (?<copyright>[^|]+) \|$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public IReadOnlyList<Entry> Entries { get; }
     public string Notices { get; }
-    public string? Error { get; }
+    public LoadError? Error { get; }
 
-    private OfflineLegalCatalog(IReadOnlyList<Entry> entries, string notices, string? error)
+    private OfflineLegalCatalog(IReadOnlyList<Entry> entries, string notices, LoadError? error)
     {
         Entries = entries;
         Notices = notices;
@@ -42,7 +45,7 @@ public sealed class OfflineLegalCatalog
         {
             // Git checkouts and Windows packages can use CRLF. Section boundaries
             // are Markdown lines, independent of the host's newline convention.
-            string notices = File.ReadAllText(Path.Combine(directory, "THIRD-PARTY-NOTICES.md"))
+            string notices = GalleryDiskReadStream.ReadAllText(Path.Combine(directory, "THIRD-PARTY-NOTICES.md"))
                 .ReplaceLineEndings("\n");
             var entries = new List<Entry>();
             string ownLicense = ReadOptional(directory, "LICENSE");
@@ -63,7 +66,10 @@ public sealed class OfflineLegalCatalog
                 line.StartsWith("| .NET runtime (", StringComparison.Ordinal));
             if (runtimeRow != null)
             {
-                string[] cells = runtimeRow.Split('|');
+                string[] cells = runtimeRow.TrimEnd('\r').Split('|');
+                if (cells.Length < 5 || string.IsNullOrWhiteSpace(cells[1]) || string.IsNullOrWhiteSpace(cells[2])
+                    || string.IsNullOrWhiteSpace(cells[3]) || string.IsNullOrWhiteSpace(cells[4]))
+                    return new OfflineLegalCatalog(Array.Empty<Entry>(), "", new LoadError("about.licenseIncompleteRuntimeRow"));
                 entries.Add(new Entry(cells[1].Trim(), cells[2].Trim(), cells[3].Trim(), cells[4].Trim(),
                     "THIRD-PARTY-NOTICES.md · Microsoft.NETCore.App.Runtime",
                     Section(notices, ".NET runtime — MIT") + "\n\n" + Section(notices, ".NET runtime — upstream third-party notices")));
@@ -108,14 +114,15 @@ public sealed class OfflineLegalCatalog
                 entries.Add(new Entry("VLC native component notices (Windows/macOS)", "3.0.24", "Various; see component texts",
                     "VideoLAN and component contributors", "docs/native-video-licenses.txt · docs/native-video-source-manifest.json",
                     ReadOptional(directory, "docs/native-video-licenses.txt")));
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                AddLinuxRuntime(entries, directory);
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
+                && AddLinuxRuntime(entries, directory) is { } linuxError)
+                return new OfflineLegalCatalog(Array.Empty<Entry>(), "", linuxError);
             return new OfflineLegalCatalog(entries.AsReadOnly(), notices, null);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException
-            or InvalidOperationException or ArgumentException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException
+            or JsonException or InvalidOperationException or ArgumentException)
         {
-            return new OfflineLegalCatalog(Array.Empty<Entry>(), "", exception.Message);
+            return new OfflineLegalCatalog(Array.Empty<Entry>(), "", new LoadError(null, exception.Message));
         }
     }
 
@@ -135,10 +142,10 @@ public sealed class OfflineLegalCatalog
     private static string ReadOptional(string root, string relative)
     {
         string path = Path.Combine(root, relative);
-        return File.Exists(path) ? File.ReadAllText(path) : $"Local document missing: {relative}";
+        return File.Exists(path) ? GalleryDiskReadStream.ReadAllText(path) : $"Local document missing: {relative}";
     }
 
-    private static void AddLinuxRuntime(List<Entry> entries, string directory)
+    private static LoadError? AddLinuxRuntime(List<Entry> entries, string directory)
     {
         const string modeFile = "linux-video-runtime.json";
         string modePath = Path.Combine(directory, modeFile);
@@ -148,22 +155,22 @@ public sealed class OfflineLegalCatalog
             entries.Add(new Entry("Linux LibVLC package mode", "Not recorded", "See package inventory",
                 "VideoLAN and distribution contributors", modeFile,
                 "This local build has no Linux package mode file. Bundled native components cannot be inferred.\n\n" + guidance));
-            return;
+            return null;
         }
-        using JsonDocument mode = JsonDocument.Parse(File.ReadAllText(modePath));
+        using JsonDocument mode = JsonDocument.Parse(GalleryDiskReadStream.ReadAllText(modePath));
         string? value = mode.RootElement.TryGetProperty("Mode", out JsonElement property) ? property.GetString() : null;
         if (value == "system")
         {
             entries.Add(new Entry("Linux LibVLC (host required)", "Host-installed VLC 3", "Host distribution terms",
                 "VideoLAN and host distribution contributors", "linux-video-runtime.json · docs/native-video-linux-sources.md",
                 "This package does not ship a native VLC tree or its distribution copyright inventory. Install compatible VLC 3 and consult the host distribution's license files.\n\n" + guidance));
-            return;
+            return null;
         }
         if (value != "bundled")
         {
             entries.Add(new Entry("Linux LibVLC package mode", "Invalid package metadata", "See package inventory",
                 "VideoLAN and distribution contributors", modeFile, "Unknown Linux package mode: " + value));
-            return;
+            return null;
         }
 
         string inventoryPath = Path.Combine(directory, "linux-video-runtime-inventory.json");
@@ -173,16 +180,27 @@ public sealed class OfflineLegalCatalog
             entries.Add(new Entry("Linux LibVLC (bundled)", "Inventory missing", "Per-component distribution licenses",
                 "VideoLAN, Ubuntu and component contributors", "linux-video-runtime-inventory.json · linux-video-licenses/",
                 "Bundled VLC license inventory or full local texts are missing from this package.\n\n" + guidance));
-            return;
+            return null;
         }
 
-        using JsonDocument inventory = JsonDocument.Parse(File.ReadAllText(inventoryPath));
-        string version = inventory.RootElement.TryGetProperty("vlc_version", out JsonElement vlcVersion)
-            ? vlcVersion.GetString() ?? "See inventory" : "See inventory";
+        string inventoryText = GalleryDiskReadStream.ReadAllText(inventoryPath);
+        using JsonDocument inventory = JsonDocument.Parse(inventoryText);
+        if (inventory.RootElement.ValueKind != JsonValueKind.Object)
+            return new LoadError("about.licenseIncompleteLinuxInventory");
+        string version = "See inventory";
+        if (inventory.RootElement.TryGetProperty("vlc_version", out JsonElement vlcVersion)
+            && vlcVersion.ValueKind != JsonValueKind.Null)
+        {
+            if (vlcVersion.ValueKind != JsonValueKind.String)
+                return new LoadError("about.licenseIncompleteLinuxInventory");
+            string? parsedVersion = vlcVersion.GetString()?.Trim();
+            if (!string.IsNullOrEmpty(parsedVersion))
+                version = parsedVersion;
+        }
         entries.Add(new Entry("Linux LibVLC (bundled)", version, "Per-component distribution licenses",
             "VideoLAN, Ubuntu and component contributors",
             "linux-video-runtime-inventory.json · docs/native-video-linux-sources.md · matching same-release source companion",
-            guidance + "\n\n" + File.ReadAllText(inventoryPath)));
+            guidance + "\n\n" + inventoryText));
 
         // Packaging copies Debian copyright records and common license texts.
         // Bound file count/size, reject symlinks, and never follow paths outside
@@ -203,15 +221,19 @@ public sealed class OfflineLegalCatalog
             if (file.LinkTarget != null || file.Length > maxFileBytes || (total += file.Length) > maxTotalBytes)
                 throw new InvalidDataException("Linux license inventory is not a bounded set of regular local files.");
             string relative = Path.GetRelativePath(licensesRoot, path).Replace('\\', '/');
-            content.Add(relative, File.ReadAllText(path));
+            content.Add(relative, GalleryDiskReadStream.ReadAllText(path));
         }
         if (inventory.RootElement.TryGetProperty("packages", out JsonElement packages))
+        {
+            if (packages.ValueKind != JsonValueKind.Array)
+                return new LoadError("about.licenseIncompleteLinuxInventory");
             foreach (JsonElement package in packages.EnumerateArray())
             {
-                string name = package.GetProperty("package").GetString()!;
-                string packageVersion = package.GetProperty("version").GetString()!;
-                string source = package.GetProperty("source").GetString()!;
-                string sourceVersion = package.GetProperty("source_version").GetString()!;
+                if (!TryReadRequiredString(package, "package", out string name)
+                    || !TryReadRequiredString(package, "version", out string packageVersion)
+                    || !TryReadRequiredString(package, "source", out string source)
+                    || !TryReadRequiredString(package, "source_version", out string sourceVersion))
+                    return new LoadError("about.licenseIncompleteLinuxInventory");
                 string relative = name.Replace(':', '_') + ".copyright";
                 string fullText = content.TryGetValue(relative, out string? valueText)
                     ? valueText : "Local copyright record missing: " + relative;
@@ -220,10 +242,29 @@ public sealed class OfflineLegalCatalog
                     $"linux-video-licenses/{relative} · {source} {sourceVersion} · matching same-release source companion",
                     fullText));
             }
+        }
         foreach (KeyValuePair<string, string> file in content.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             if (!file.Key.EndsWith(".copyright", StringComparison.Ordinal))
                 entries.Add(new Entry("Linux license text: " + file.Key, "packaged", "See full text",
                     "See full text", "linux-video-licenses/" + file.Key, file.Value));
+        return null;
+    }
+
+    private static bool TryReadRequiredString(JsonElement element, string propertyName, out string value)
+    {
+        if (element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty(propertyName, out JsonElement property)
+            && property.ValueKind == JsonValueKind.String)
+        {
+            string? text = property.GetString()?.Trim();
+            if (!string.IsNullOrEmpty(text))
+            {
+                value = text;
+                return true;
+            }
+        }
+        value = "";
+        return false;
     }
 
     private static string SectionsFor(string name, string notices)
@@ -234,6 +275,7 @@ public sealed class OfflineLegalCatalog
             var n when n.StartsWith("Irihi.Ursa", StringComparison.Ordinal) => ["Ursa for Avalonia — MIT"],
             var n when n.StartsWith("Irihi.Avalonia.Shared", StringComparison.Ordinal) => ["Irihi Avalonia Shared — MIT"],
             "Avalonia.Fonts.Inter" => ["Inter fonts — SIL Open Font License 1.1", "Avalonia — MIT"],
+            "Avalonia.Labs.Notifications" => ["Avalonia.Labs.Notifications — MIT"],
             var n when n.StartsWith("Avalonia.Angle", StringComparison.Ordinal) => ["ANGLE Windows native assets — BSD license"],
             var n when n.StartsWith("Avalonia", StringComparison.Ordinal) => ["Avalonia — MIT", "Avalonia — upstream third-party notices"],
             var n when n.StartsWith("HarfBuzzSharp", StringComparison.Ordinal) || n.StartsWith("SkiaSharp", StringComparison.Ordinal)

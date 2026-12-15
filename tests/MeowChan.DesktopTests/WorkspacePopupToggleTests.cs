@@ -39,23 +39,34 @@ namespace MeowChan.DesktopTests;
 public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
 {
     [Theory]
-    [InlineData("RulesMoreButton")]
+    [InlineData("SourcesMoreButton")]
     [InlineData("DiagnosticMoreButton")]
     [InlineData("SettingsMoreButton")]
     [InlineData("PluginsMoreButton")]
-    public void WorkspaceMoreClosesOnTheSecondPointerClickAndEscape(string id) => OnUi(async () =>
+    public void WorkspaceMoreSupportsItsKeyboardRouteAndClosesOnTheSecondPointerClickAndEscape(string id) => OnUi(async () =>
     {
+        using TempDirectory? temp = id == "PluginsMoreButton" ? new() : null;
         await using RulesPage rules = new() { IsAvailable = true };
-        DiagnosticsPage diagnostics = new();
+        using DiagnosticsPage diagnostics = new();
         SettingsEditor settings = new(new Config());
         using PluginsPage plugins = new();
+        List<string> openedSourceRules = [];
+        SourcesPage sources = new(_ => false, openedSourceRules.Add, _ => { }, () => { }, () => { });
+        const string sourceId = "keyboard-fixture";
+        ProviderDescriptor source = new(sourceId, "Keyboard fixture source", new Uri("https://keyboard.example.test/"),
+            ProviderCapabilities.ThreadWatch, ["keyboard.example.test"], null, true);
+        sources.Refresh([source], new DesktopSessionView([], [], [], DesktopSessionState.Ready, null), true);
+        sources.ApplyWorkView(WorkView.Barebones, true);
+        sources.SelectSource(sourceId);
         rules.ApplyWorkView(WorkView.Barebones, true);
         rules.EditScope(MediaRuleScope.Global);
         diagnostics.ApplyWorkView(WorkView.Barebones);
         plugins.ApplyWorkView(WorkView.Barebones, true);
+        if (temp != null) plugins.Attach(await TwoSourcePluginAsync(temp.Path));
         Control page = id switch
         {
             "RulesMoreButton" => rules,
+            "SourcesMoreButton" => sources,
             "DiagnosticMoreButton" => diagnostics,
             "SettingsMoreButton" => settings,
             _ => plugins
@@ -64,18 +75,147 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         try
         {
             Button opener = Find<Button>(window, id);
-            VerifyPopup(window, opener, () => MenuFor(window, opener) != null);
+            VerifyPopup(window, opener, () => MenuFor(window, opener) != null, focusable: true);
+
+            Assert.True(opener.IsTabStop && opener.Focus(NavigationMethod.Tab));
+            PressAtFocus(window, Key.Space);
+            ContextMenu menu = Assert.IsType<ContextMenu>(MenuFor(window, opener));
+            Assert.True(menu.IsOpen);
+            if (id == "PluginsMoreButton")
+            {
+                Assert.False(plugins.FindControl<Button>("PluginsRefresh")!.IsEffectivelyVisible);
+                Assert.False(plugins.FindControl<Button>("PluginsFolder")!.IsEffectivelyVisible);
+                const string repairId = "plugins.repair.review";
+                string[] commands = ["plugins.list.filter", "plugins.list.selection", "plugins.refresh", "plugins.folder"];
+                Assert.Equal(commands.Append(repairId), menu.Items.OfType<MenuItem>().Select(item => AutomationProperties.GetAutomationId(item)));
+                foreach (string command in commands)
+                {
+                    MenuItem item = Find<MenuItem>(menu, command);
+                    Assert.True(item.IsEffectivelyVisible);
+                    Assert.Equal(CommandCatalog.Get(command).Icon, MenuIcons.KeyOf(item));
+                }
+                MenuItem repair = Find<MenuItem>(menu, repairId);
+                Assert.True(repair.IsEffectivelyVisible && repair.IsEffectivelyEnabled);
+                Control icon = Assert.IsAssignableFrom<Control>(repair.Icon);
+                Assert.True(icon.IsAttachedToVisualTree() && icon.IsEffectivelyVisible);
+                Assert.Equal("check", MenuIcons.KeyOf(icon));
+                Assert.True(repair.Focus(NavigationMethod.Directional));
+                PressAtFocus(window, Key.Enter);
+                Assert.False(menu.IsOpen);
+                await BooruTestSupport.WaitAsync(() => window.OwnedWindows.Any(dialog => dialog.IsVisible), "the bundled repair review");
+                Window review = Assert.Single(window.OwnedWindows, dialog => dialog.IsVisible);
+                Assert.Equal(Texts.T(repairId), review.Title);
+                review.Close();
+                await BooruTestSupport.WaitAsync(() => !plugins.IsBusy, "the plugin page after closing the repair review");
+            }
+            else if (id == "DiagnosticMoreButton")
+            {
+                MenuItem[] actions = menu.GetVisualDescendants().OfType<MenuItem>()
+                    .Where(item => item.IsEffectivelyVisible).ToArray();
+                Assert.Collection(actions,
+                    item => Assert.Equal("diagnostics.copy", CommandBindings.ActionId(item)),
+                    item => Assert.Equal("diagnostics.retry-filtered", CommandBindings.ActionId(item)));
+                // There is no selected diagnostic or retryable target in this fixture.
+                Assert.All(actions, item => Assert.False(item.IsEffectivelyEnabled));
+            }
+            else if (id == "SettingsMoreButton")
+            {
+                Assert.True(Find<MenuItem>(menu, "settings.transfer.export").IsFocused);
+            }
+            else
+            {
+                MenuItem item = Find<MenuItem>(menu, "rules.edit-scope");
+                Assert.True(item.Focus(NavigationMethod.Directional));
+                PressAtFocus(window, Key.Enter);
+                Assert.Equal(sourceId, Assert.Single(openedSourceRules));
+            }
+            if (menu.IsOpen) PressAtFocus(window, Key.Escape);
+            Assert.False(menu.IsOpen);
         }
         finally
         {
             window.Close();
             diagnostics.EndLifetime();
+            sources.EndLifetime();
             settings.EndLifetime();
         }
     });
 
     [Fact]
-    public void RulesTemplatesKeepTheirCheckedMenuEntryAndCanBeHiddenAgain() => OnUi(async () =>
+    public void CompactPluginsMenuKeepsFilterChoicesAndSelectionAcrossResize() => OnUi(() =>
+    {
+        using PluginsPage page = new();
+        Window window = Show(page, width: 1280);
+        try
+        {
+            var type = page.FindControl<ComboBox>("PluginCategory")!;
+            var status = page.FindControl<ComboBox>("PluginListFilter")!;
+            var search = page.FindControl<SearchBox>("PluginListSearch")!;
+            var select = page.FindControl<Button>("PluginListSelect")!;
+            var more = page.FindControl<Button>("PluginsMoreButton")!;
+            search.Text = "fixture";
+            Assert.True(status.Focus(NavigationMethod.Tab));
+
+            Resize(800);
+            Assert.All(new Control[] { type, status, select }, control => Assert.False(control.IsEffectivelyVisible));
+            Assert.Same(more, window.FocusManager!.GetFocusedElement());
+
+            ContextMenu menu = OpenMore();
+            MenuItem imageFilters = Choose(menu, "plugins.list.type", (int)SourcesPluginsFilter.AllPlugins, (int)SourcesPluginsFilter.ImageFilters);
+            imageFilters.Command!.Execute(null);
+            Assert.Equal(SourcesPluginsFilter.ImageFilters, page.Filter);
+            Assert.False(menu.IsOpen);
+
+            menu = OpenMore();
+            MenuItem active = Choose(menu, "plugins.list.status", 0, (int)PluginListFilter.Active);
+            active.Command!.Execute(null);
+            Assert.Equal((int)PluginListFilter.Active, status.SelectedIndex);
+            Assert.False(menu.IsOpen);
+
+            menu = OpenMore();
+            MenuItem selectItems = Find<MenuItem>(menu, "plugins.list.selection");
+            Assert.Equal(Texts.T("plugins.list.selection"), AutomationProperties.GetName(selectItems));
+            selectItems.Command!.Execute(null);
+            menu.Close();
+            menu = OpenMore();
+            Assert.Equal(Texts.T("plugins.list.done"), AutomationProperties.GetName(Find<MenuItem>(menu, "plugins.list.selection")));
+            Assert.True(Find<MenuItem>(menu, "plugins.list.selectMatches").IsEnabled);
+            menu.Close();
+
+            Resize(1920);
+            Assert.All(new Control[] { type, status, select }, control => Assert.True(control.IsEffectivelyVisible));
+            Assert.Equal(Texts.T("plugins.list.done"), AutomationProperties.GetName(select));
+            Assert.Equal(SourcesPluginsFilter.ImageFilters, page.Filter);
+            Assert.Equal((int)PluginListFilter.Active, status.SelectedIndex);
+            Assert.Equal("fixture", search.Text);
+
+            ContextMenu OpenMore()
+            {
+                Click(window, more);
+                return Assert.IsType<ContextMenu>(page.PluginSurfaceMenu);
+            }
+
+            void Resize(int width)
+            {
+                BooruReviewTestPlatform.Resize(window, width);
+                Layout(window);
+                Assert.Equal(width, window.ClientSize.Width, precision: 1);
+            }
+
+            static MenuItem Choose(ContextMenu root, string group, int selected, int target)
+            {
+                var choices = Find<MenuItem>(root, group).Items.OfType<MenuItem>().ToArray();
+                Assert.Equal(group + "." + selected, AutomationProperties.GetAutomationId(Assert.Single(choices, item => item.IsChecked)));
+                Assert.All(choices, item => Assert.Equal(MenuItemToggleType.Radio, item.ToggleType));
+                return Assert.Single(choices, item => AutomationProperties.GetAutomationId(item) == group + "." + target);
+            }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void RulesTemplatesUseTheOnlyToolbarSlotWithPointerAndKeyboardAndCanBeHiddenAgain() => OnUi(async () =>
     {
         await using RulesPage page = new() { IsAvailable = true };
         page.ApplyWorkView(WorkView.Barebones, true);
@@ -84,15 +224,19 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         try
         {
             Button opener = Find<Button>(window, "RulesMoreButton");
-            foreach (bool wasOpen in new[] { false, true, false })
-            {
-                Click(window, opener);
-                ContextMenu menu = Assert.IsType<ContextMenu>(MenuFor(window, opener));
-                MenuItem templates = Assert.Single(menu.Items.OfType<MenuItem>(),
-                    item => AutomationProperties.GetAutomationId(item) == "rules.templates");
-                Assert.Equal(wasOpen, templates.IsChecked);
-                Click(Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(templates)), templates);
-            }
+            Border templates = Assert.IsType<Border>(page.FindControl<Border>("RuleTemplatesCard"));
+            Assert.False(templates.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("templates.title"), AutomationProperties.GetName(opener));
+            Assert.True(opener.Focusable && opener.IsTabStop);
+
+            Click(window, opener);
+            Assert.True(templates.IsEffectivelyVisible);
+            Assert.Null(MenuFor(window, opener));
+
+            Assert.True(opener.Focus(NavigationMethod.Tab));
+            PressAtFocus(window, Key.Space);
+            Assert.False(templates.IsEffectivelyVisible);
+            Assert.Null(MenuFor(window, opener));
         }
         finally { window.Close(); }
     });
@@ -100,7 +244,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     [Fact]
     public void DiagnosticsFilterTogglePreservesTheQueryAndReturnsToResults() => OnUi(() =>
     {
-        DiagnosticsPage page = new();
+        using DiagnosticsPage page = new();
         page.ApplyWorkView(WorkView.Barebones);
         Window window = Show(page);
         try
@@ -178,7 +322,16 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         try
         {
             Button opener = Find<Button>(window, "SettingsMoreButton");
-            Assert.False(opener.Focusable);
+            Assert.True(opener.Focusable && opener.IsTabStop);
+            editor.FocusSearch();
+            for (int step = 0; step < 4 && !opener.IsFocused; step++) PressAtFocus(window, Key.Tab);
+            Assert.True(opener.IsFocused);
+            PressAtFocus(window, Key.Enter);
+            ContextMenu tabMenu = Assert.IsType<ContextMenu>(MenuFor(window, opener));
+            Assert.Contains(":focus-visible", Find<MenuItem>(tabMenu, "settings.transfer.export").Classes);
+            PressAtFocus(window, Key.Escape);
+            Assert.False(tabMenu.IsOpen);
+            Assert.True(opener.IsFocused);
             editor.FocusSearch();
             PressCommand(window, SettingsEditor.MoreActionsCommandId);
             ContextMenu menu = Assert.IsType<ContextMenu>(MenuFor(window, opener));
@@ -203,7 +356,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             PressAtFocus(window, Key.Enter);
             Assert.False(cancel.IsEffectivelyVisible);
             Assert.True(editor.IsKeyboardFocusWithin);
-            Assert.False(opener.IsKeyboardFocusWithin);
+            Assert.True(opener.IsFocused);
         }
         finally { window.Close(); editor.EndLifetime(); }
         return Task.CompletedTask;
@@ -218,17 +371,34 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
         await session.StartAsync();
         using TaggingPage page = new(session);
-        Window window = Show(page, 1440);
+        Window window = Show(page, 1920);
+        ToolbarLayoutSet originalLayouts = ToolbarCustomization.Current;
         try
         {
             await page.ActivateAsync();
             Layout(window);
-            ToggleButton more = Assert.IsAssignableFrom<ToggleButton>(page.Actions.More);
-            Click(window, more);
             Button groupOpener = page.GroupManageButton;
-            VerifyPopup(window, groupOpener, () => groupOpener.ContextMenu?.IsOpen == true,
-                logRoute: output.WriteLine, reopenParent: () => Click(window, more));
-            more.IsChecked = false;
+            Assert.True(groupOpener.IsEffectivelyVisible);
+            VerifyPopup(window, groupOpener, () => groupOpener.ContextMenu?.IsOpen == true, logRoute: output.WriteLine);
+
+            ToolbarCustomization.Load(originalLayouts.With("TaggingActions", ToolbarLayout.Default with
+            {
+                Items = [new("tagging.toolbar.groups", ToolbarPlacement.Menu, false)]
+            }).Format());
+            Layout(window);
+            Button more = page.SelectionMoreButton;
+            Assert.False(groupOpener.IsEffectivelyVisible);
+            Assert.True(page.IsQueueOverflowed(groupOpener));
+            VerifyPopup(window, more, () => page.OpenSelectionMenu?.IsOpen == true, logRoute: output.WriteLine, focusable: true);
+            Click(window, more);
+            ContextMenu overflow = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+            MenuItem cascade = Assert.Single(overflow.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.toolbar.groups"));
+            Assert.True(cascade.Focus());
+            PressAtFocus(window, Key.Right);
+            Layout(window);
+            Assert.True(cascade.IsSubMenuOpen);
+            Assert.Contains(cascade.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.group.new"));
+            overflow.Close();
             Layout(window);
 
             ComboBox groups = Find<ComboBox>(window, "tagging.group");
@@ -239,13 +409,41 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(create.Focus());
             PressCommand(window, "menu.context-open");
             Assert.False(menu.IsOpen);
+
+            ComboBox filter = page.FilterBox;
+            Assert.True(filter.Focus());
+            filter.IsDropDownOpen = true;
+            Layout(window);
+            PressCommand(window, TaggingPage.StampCommandId);
+            Assert.True(filter.IsDropDownOpen);
+            Assert.False(page.StampOpen);
+            filter.IsDropDownOpen = false;
+            Layout(window);
+
+            foreach (ComboBox combo in new[] { filter, groups })
+            {
+                Assert.True(combo.Focus());
+                using (ShortcutService.BeginCapture())
+                    PressCommand(window, TaggingPage.StampCommandId);
+                Assert.False(page.StampOpen);
+                PressCommand(window, TaggingPage.StampCommandId);
+                Assert.True(page.StampOpen);
+                Assert.True(page.StampInput.IsFocused);
+                PressAtFocus(window, Key.Escape);
+                Assert.False(page.StampOpen);
+            }
+
             foreach (string id in new[] { "tagging.stamp", "TaggingEmptyHow", "TaggingHelp" })
             {
                 Button opener = Find<Button>(window, id);
                 VerifyPopup(window, opener, () => opener.Flyout is { IsOpen: true } flyout && ReferenceEquals(flyout.Target, opener));
             }
         }
-        finally { window.Close(); }
+        finally
+        {
+            window.Close();
+            ToolbarCustomization.Load(originalLayouts.Format());
+        }
     });
 
     [Theory]
@@ -271,27 +469,30 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Button more = Find<Button>(window, "GalleryMore");
             bool layoutOnBar = width == 1280;
             Assert.Equal(layoutOnBar, layout.IsEffectivelyVisible);
-            Assert.False(layout.Focusable);
+            Assert.True(layout.Focusable);
             if (layoutOnBar)
             {
-                VerifyPopup(window, layout, () => viewer.IsLayoutMenuOpen, returnFocus: viewer);
+                VerifyPopup(window, layout, () => viewer.IsLayoutMenuOpen, returnFocus: layout, focusable: true,
+                    alternateReturnFocus: viewer);
             }
-            VerifyPopup(window, more, () => viewer.IsOverflowOpen, returnFocus: viewer);
+            VerifyPopup(window, more, () => viewer.IsOverflowOpen, returnFocus: viewer, focusable: true);
 
             Button layoutOpener = layoutOnBar ? layout : more;
             PressCommand(window, GalleryLayoutMenu.OpenCommandId);
-            Assert.Equal(layoutOnBar, viewer.IsLayoutMenuOpen);
-            Assert.Equal(!layoutOnBar, viewer.IsOverflowOpen);
-            Assert.Equal(!layoutOnBar, viewer.LayoutSection.IsEffectivelyVisible);
+            Assert.True(viewer.IsLayoutMenuOpen);
+            Assert.False(viewer.IsOverflowOpen);
+            Assert.Same(layoutOpener, viewer.LayoutFlyout.Target);
             Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(layoutOpener));
             PressCommand(window, GalleryLayoutMenu.OpenCommandId);
             Assert.False(viewer.IsLayoutMenuOpen);
             Assert.False(viewer.IsOverflowOpen);
             Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(layoutOpener));
-            Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
+            Assert.Same(layoutOpener, window.FocusManager?.GetFocusedElement());
 
+            Assert.True(viewer.Focus(NavigationMethod.Tab));
             PressAtFocus(window, Key.F10, RawInputModifiers.Shift);
             ContextMenu media = Assert.IsType<ContextMenu>(viewer.MediaMenu);
+            PopupContentAssertions.Rendered(media, "Gallery media context menu");
             Assert.True(media.IsOpen);
             MenuItem openMore = Find<MenuItem>(media, "gallery.overflow.label");
             Assert.Equal(Texts.T("gallery.overflow.label"), AutomationProperties.GetName(openMore));
@@ -301,12 +502,33 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             PressAtFocus(window, Key.Enter);
             Assert.False(media.IsOpen);
             Assert.True(viewer.IsOverflowOpen);
+            ToggleButton fit = Find<ToggleButton>(viewer.OverflowMenuContent, "gallery.fit");
+            Assert.True(fit.IsEffectivelyEnabled);
+            Assert.Same(fit, window.FocusManager?.GetFocusedElement());
+            Assert.True(viewer.OverflowMenuContent.IsKeyboardFocusWithin);
+
+            ToggleButton widthFit = Find<ToggleButton>(viewer.OverflowMenuContent, "gallery.fit-width");
+            PressAtFocus(window, Key.Down);
+            Assert.Same(widthFit, window.FocusManager?.GetFocusedElement());
+            PressAtFocus(window, Key.Enter);
+            Assert.True(viewer.IsOverflowOpen);
+            Assert.True(widthFit.IsChecked);
+            Assert.False(fit.IsChecked);
+
+            PressAtFocus(window, Key.Down);
+            Assert.Same(Find<ToggleButton>(viewer.OverflowMenuContent, "gallery.fit-height"), window.FocusManager?.GetFocusedElement());
+            PressAtFocus(window, Key.Down);
+            var fill = Find<ToggleButton>(viewer.OverflowMenuContent, "gallery.fit-fill");
+            Assert.Same(fill, window.FocusManager?.GetFocusedElement());
+            PressAtFocus(window, Key.Enter);
+            Assert.True(viewer.IsOverflowOpen);
+            Assert.True(fill.IsChecked);
+            Assert.False(widthFit.IsChecked);
+
+            PressAtFocus(window, Key.Down);
             Button zoom = Find<Button>(viewer.OverflowMenuContent, "gallery.zoom-in");
             Assert.True(zoom.IsEffectivelyEnabled);
-            var focused = window.FocusManager?.GetFocusedElement() as Control;
-            Assert.True(ReferenceEquals(zoom, focused),
-                $"Expected gallery.zoom-in at {width} DIP, got {(focused == null ? "<none>" : AutomationProperties.GetAutomationId(focused) ?? focused.Name ?? focused.GetType().Name)}.");
-            Assert.True(viewer.OverflowMenuContent.IsKeyboardFocusWithin);
+            Assert.Same(zoom, window.FocusManager?.GetFocusedElement());
             PressAtFocus(window, Key.Escape);
             Assert.False(viewer.IsOverflowOpen);
             Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
@@ -331,19 +553,19 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             viewer.ShowTagPanel(new UnavailableGalleryTags(entry));
             Layout(window);
             Button opener = Find<Button>(window, "GalleryThreadTagsToggle");
-            Assert.False(opener.Focusable);
+            Assert.True(opener.Focusable && opener.IsTabStop);
             Click(window, opener);
-            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("tags.quick.dock.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Click(window, opener);
-            Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("tags.quick.dock.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             PressCommand(window, "tags.quick.thread-section");
-            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("tags.quick.dock.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             viewer.TagSurface!.FocusField();
             PressCommand(window, "tags.quick.thread-section");
-            Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("tags.quick.dock.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Click(window, opener);
             Press(window, Key.Escape);
-            Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("tags.quick.dock.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Assert.True(viewer.IsTagPanelOpen);
         }
         finally { window.Close(); }
@@ -436,7 +658,125 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void GallerySuggestionMoreIsReachableByTabAndStillTogglesOnClick() => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        PrivateTagStore store = new(profile.Path, lease);
+        store.Define("draftable");
+        GalleryEntry entry = ImageEntry(temp.Path);
+        await using GalleryViewer viewer = new();
+        Window window = Show(viewer, 1280);
+        try
+        {
+            await viewer.ShowAsync(entry, [entry], 1, CancellationToken.None);
+            viewer.ShowTagPanel(new StoreGalleryTags(entry, store));
+            Layout(window);
+            QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+            Button more = surface.MoreButton;
+            surface.FocusField();
+            Assert.True(surface.Input.IsKeyboardFocusWithin);
+
+            for (int step = 0; step < 20 && !more.IsFocused; step++) PressAtFocus(window, Key.Tab);
+            Assert.True(more.IsFocused);
+            PressAtFocus(window, Key.Enter);
+            await BooruTestSupport.WaitAsync(() => surface.Input.IsDropDownOpen, "the gallery More suggestions");
+            Assert.True(surface.Input.IsKeyboardFocusWithin);
+            Click(window, more);
+            Assert.False(surface.Input.HasSuggestionList);
+            Assert.True(surface.Input.IsKeyboardFocusWithin);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void EscapeAndTheSectionShortcutStayWithAComposingThreadTagField() => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        PrivateTagStore store = new(profile.Path, lease);
+        store.Define("draftable");
+        GalleryEntry entry = ImageEntry(temp.Path);
+        await using GalleryViewer viewer = new();
+        Window window = Show(viewer, 1280);
+        try
+        {
+            await viewer.ShowAsync(entry, [entry], 1, CancellationToken.None);
+            viewer.ShowTagPanel(new StoreGalleryTags(entry, store));
+            Layout(window);
+            Button opener = Find<Button>(window, "GalleryThreadTagsToggle");
+            var disclosure = Assert.IsAssignableFrom<IExpandCollapseProvider>(ControlAutomationPeer.CreatePeerForElement(opener));
+            Assert.True(opener.Focusable && opener.IsTabStop);
+            Assert.Equal(ExpandCollapseState.Collapsed, disclosure.ExpandCollapseState);
+            Click(window, opener);
+            Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
+            Assert.StartsWith(Texts.T("tags.quick.dock.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
+            IdentitySuggestionBox field = Assert.Single(viewer.GetVisualDescendants().OfType<IdentitySuggestionBox>(),
+                box => box.Name == "GalleryTagPanelThreadInput");
+            Assert.True(field.IsEffectivelyVisible && field.IsEffectivelyEnabled && field.IsKeyboardFocusWithin,
+                $"The thread tag field is editable and focused: visible={field.IsEffectivelyVisible}, enabled={field.IsEffectivelyEnabled}, " +
+                $"focused={field.IsKeyboardFocusWithin}.");
+            TextBox editor = Assert.Single(field.GetVisualDescendants().OfType<TextBox>());
+            Assert.True(editor.Focus());
+            field.Text = "draft";
+            await BooruTestSupport.WaitAsync(() => field.IsDropDownOpen, "the thread tag suggestions");
+            TextPresenter presenter = Assert.Single(field.GetVisualDescendants().OfType<TextPresenter>());
+            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "candidate");
+            Assert.True(field.IsComposing);
+            PressAtFocus(window, Key.Tab);
+            Assert.True(field.IsKeyboardFocusWithin && field.IsDropDownOpen);
+            Assert.Equal("draft", field.Text);
+            PressCommand(window, "tags.quick.thread-section");
+            Assert.StartsWith(Texts.T("tags.quick.dock.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
+            Assert.True(viewer.IsTagPanelOpen && field.IsKeyboardFocusWithin);
+
+            bool? escapeHandledAtEditor = null;
+            editor.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                if (e.Key != Key.Escape || !field.IsComposing) return;
+                escapeHandledAtEditor = e.Handled;
+                presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, null);
+            }, RoutingStrategies.Bubble, handledEventsToo: true);
+            PressAtFocus(window, Key.Escape);
+            Assert.False(escapeHandledAtEditor);
+            Assert.False(field.IsComposing);
+            Assert.True(field.IsDropDownOpen);
+            Assert.True(viewer.IsTagPanelOpen, "Escape belongs to the composition: the tag panel stays open.");
+            Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
+            Assert.True(field.IsEffectivelyVisible && editor.IsFocused);
+            Assert.Equal("draft", field.Text);
+            Assert.Equal("draft", editor.Text);
+
+            PressAtFocus(window, Key.Escape);
+            Assert.Equal("draft", field.Text);
+            Assert.False(field.HasSuggestionList);
+            PressAtFocus(window, Key.Escape);
+            Assert.Equal(string.Empty, field.Text);
+            Assert.True(editor.IsFocused);
+            Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
+            QuickTagSurface surface = viewer.TagSurface!;
+            surface.Input.Text = "media draft";
+            surface.FocusField();
+            Layout(window);
+            if (surface.Input.HasSuggestionList) PressAtFocus(window, Key.Escape);
+            PressAtFocus(window, Key.Escape);
+            Assert.Equal(string.Empty, surface.Input.Text);
+            Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
+            field.Focus();
+            Layout(window);
+            for (int press = 0; press < 3 && disclosure.ExpandCollapseState == ExpandCollapseState.Expanded; press++)
+                PressAtFocus(window, Key.Escape); // a suggestion list, if one opened, closes first
+            Assert.StartsWith(Texts.T("tags.quick.dock.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
+            Assert.Equal(ExpandCollapseState.Collapsed, disclosure.ExpandCollapseState);
+            Assert.True(viewer.IsTagPanelOpen, "Without a composition Escape folds only the thread section.");
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void ThreadSectionShortcutOpensThePanelAndExpandsTheDockWithTheTitleAsName() => OnUi(async () =>
     {
         using TempDirectory temp = new();
         using TempDirectory profile = new();
@@ -448,42 +788,94 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         try
         {
             await viewer.ShowAsync(entry, [entry], 1, CancellationToken.None);
+            viewer.SetInteractionAvailable(true);
+            viewer.SetMediaTags([]);
+            StoreGalleryTags owner = new(entry, store);
+            viewer.TagsRequested += _ => viewer.ShowTagPanel(owner);
+            Layout(window);
+            Assert.False(viewer.IsTagPanelOpen);
+            Assert.False(viewer.ThreadDockExpanded);
+            Assert.True(viewer.Focus());
+            PressCommand(window, "tags.quick.thread-section");
+            Layout(window);
+            Assert.True(viewer.IsTagPanelOpen);
+            Assert.True(viewer.ThreadDockExpanded);
+            GalleryThreadDock dock = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadDock>());
+            Assert.True(dock.IsExpanded);
+            Assert.Equal(Texts.T("gallery.thread"), AutomationProperties.GetName(dock.Header));
+            GalleryThreadTagSection section = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadTagSection>());
+            Assert.Equal(entry.Key.Thread, section.Model?.Thread);
+            Assert.True(section.Input.IsKeyboardFocusWithin);
+            Assert.False(viewer.TagSurface!.Input.IsKeyboardFocusWithin);
+
+            Click(window, dock.Header);
+            viewer.CloseTagPanel();
+            Layout(window);
+            Assert.False(viewer.IsTagPanelOpen);
+            Assert.False(viewer.ThreadDockExpanded);
+            viewer.Focus();
+            PressCommand(window, "media.tags.edit");
+            Layout(window);
+            Assert.True(viewer.IsTagPanelOpen);
+            GalleryThreadDock mediaDock = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadDock>());
+            Assert.False(mediaDock.IsExpanded);
+            Assert.Equal(entry.EntryKey, viewer.TagPanelController?.Entry.EntryKey);
+            Assert.True(viewer.TagSurface!.Input.IsKeyboardFocusWithin);
+            Assert.False(viewer.GetVisualDescendants().OfType<GalleryThreadTagSection>().Any(s => s.Input.IsKeyboardFocusWithin));
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void GalleryThreadDockKeepsDraftWithinThreadAndDropsPendingCommitOnThreadChange() => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        PrivateTagStore store = new(profile.Path, lease);
+        TagId existing = store.Define("existing").Tag;
+        store.Define("draftable");
+        GalleryEntry entry = ImageEntry(temp.Path);
+        store.SetThread(existing, entry.Key.Thread, true);
+        GalleryEntry sameThread = entry with { Key = entry.Key with { AssetId = "second" } };
+        GalleryEntry otherThread = entry with { Key = entry.Key with { Thread = entry.Key.Thread with { Thread = "43" } } };
+        await using GalleryViewer viewer = new();
+        Window window = Show(viewer, 1280);
+        try
+        {
+            await viewer.ShowAsync(entry, [entry, sameThread, otherThread], 1, CancellationToken.None);
             viewer.ShowTagPanel(new StoreGalleryTags(entry, store));
             Layout(window);
-            Button opener = Find<Button>(window, "GalleryThreadTagsToggle");
-            var disclosure = Assert.IsAssignableFrom<IExpandCollapseProvider>(ControlAutomationPeer.CreatePeerForElement(opener));
-            Assert.False(opener.Focusable);
-            Assert.Equal(ExpandCollapseState.Collapsed, disclosure.ExpandCollapseState);
-            Click(window, opener);
-            Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
-            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
-            IdentitySuggestionBox field = Assert.Single(viewer.GetVisualDescendants().OfType<IdentitySuggestionBox>(),
-                box => box.Name == "GalleryTagPanelThreadInput");
-            Assert.True(field.IsEffectivelyVisible && field.IsEffectivelyEnabled && field.IsKeyboardFocusWithin,
-                $"The thread tag field is editable and focused: visible={field.IsEffectivelyVisible}, enabled={field.IsEffectivelyEnabled}, " +
-                $"focused={field.IsKeyboardFocusWithin}.");
+            Click(window, Find<Button>(window, "GalleryThreadTagsToggle"));
+            GalleryThreadTagSection section = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadTagSection>());
+            GalleryThreadTagModel original = Assert.IsType<GalleryThreadTagModel>(section.Model);
+            IdentitySuggestionBox field = section.Input;
+            TextBox editor = Assert.Single(field.GetVisualDescendants().OfType<TextBox>());
+            Assert.True(editor.Focus());
             field.Text = "draft";
-            Layout(window);
-            TextPresenter presenter = Assert.Single(field.GetVisualDescendants().OfType<TextPresenter>());
-            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "candidate");
 
-            PressAtFocus(window, Key.Escape);
-            Assert.True(viewer.IsTagPanelOpen, "Escape belongs to the composition: the tag panel stays open.");
-            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
-            Assert.True(field.IsEffectivelyVisible && field.IsKeyboardFocusWithin);
+            viewer.RetargetTagPanel(sameThread);
+            Assert.Same(original, section.Model);
             Assert.Equal("draft", field.Text);
-            PressCommand(window, "tags.quick.thread-section");
-            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
-            Assert.True(viewer.IsTagPanelOpen && field.IsKeyboardFocusWithin);
+            await BooruTestSupport.WaitAsync(() => field.HighlightedCandidate?.Value == "draftable", "the highlighted thread tag");
+            editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = editor });
+            Assert.Equal("draftable", field.AcceptedCandidate?.Value);
 
-            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, null);
-            field.Text = string.Empty;
-            Layout(window);
-            for (int press = 0; press < 3 && AutomationProperties.GetItemStatus(opener) == Texts.T("shortcuts.group.expanded"); press++)
-                PressAtFocus(window, Key.Escape); // a suggestion list, if one opened, closes first
-            Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
-            Assert.Equal(ExpandCollapseState.Collapsed, disclosure.ExpandCollapseState);
-            Assert.True(viewer.IsTagPanelOpen, "Without a composition Escape folds only the thread section.");
+            viewer.RetargetTagPanel(otherThread);
+            GalleryThreadTagModel rebound = Assert.IsType<GalleryThreadTagModel>(section.Model);
+            Assert.Equal(otherThread.Key.Thread, rebound.Thread);
+            Assert.Equal(string.Empty, field.Text);
+            Assert.Null(field.AcceptedCandidate);
+            Layout(window); // Drains the accepted suggestion's queued commit.
+            await original.AddAsync("stale-draft");
+            await original.RemoveAsync(existing);
+            viewer.CloseTagPanel();
+            await rebound.AddAsync("closed-draft");
+
+            PrivateTagStoreSnapshot after = store.ReadSnapshot();
+            Assert.Equal(existing, Assert.Single(after.TagsOf(entry.Key.Thread)).Id);
+            Assert.Empty(after.TagsOf(otherThread.Key.Thread));
+            Assert.DoesNotContain(after.Tags, tag => tag.Name.Display is "stale-draft" or "closed-draft");
         }
         finally { window.Close(); }
     });
@@ -536,15 +928,31 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Click(window, watches);
             Assert.True(MenuOpen(), State());
 
-            // The press that dismisses the chooser is not the Actions button's own: its click opens the other menu.
-            Click(window, more);
+            ContextMenu chooser = plugins.PluginActionMenu!;
+            Point actions = more.TranslatePoint(new Rect(more.Bounds.Size).Center, window)!.Value;
+            window.MouseMove(actions);
+            window.MouseDown(actions, MouseButton.Left);
+            Layout(window);
+            Assert.False(chooser.IsOpen, State());
+            Assert.Same(more, window.FocusManager?.GetFocusedElement());
+            Assert.True(more.IsPressed, "Actions must keep the dismissing press until release. " + State());
+            window.MouseUp(actions, MouseButton.Left);
+            Layout(window);
             Assert.True(MenuOpen() && ReferenceEquals(plugins.PluginActionMenu!.PlacementTarget, more), State());
             PressAtFocus(window, Key.Escape);
             Assert.False(MenuOpen(), State());
+            Assert.True(more.IsFocused, State());
+            PressAtFocus(window, Key.Tab, RawInputModifiers.Shift);
+            Assert.True(watches.IsFocused);
+            PressAtFocus(window, Key.Enter);
+            Assert.Same(watches, plugins.PluginActionMenu!.PlacementTarget);
+            PressAtFocus(window, Key.Escape);
+            Assert.False(MenuOpen(), State());
+            Assert.True(watches.IsFocused, State());
 
-            void VerifyThreeClicks(Button opener, Action? verifyMenu = null)
+            void VerifyThreeClicks(Button opener, Action? verifyMenu = null, bool focusable = true)
             {
-                Assert.False(opener.Focusable);
+                Assert.Equal(focusable, opener.Focusable);
                 Assert.False(MenuOpen());
                 SourcesPluginsFilter filter = plugins.Filter;
                 Rect Bounds() => new(opener.TranslatePoint(default, window)!.Value, opener.Bounds.Size);
@@ -581,6 +989,58 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
                 }
                 finally { opener.RemoveHandler(Button.ClickEvent, CountClick); }
             }
+        }
+        finally
+        {
+            window.Close();
+            sources.EndLifetime();
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PluginDetailMoreIsReachableByTabAndEscapeReturnsFocus(bool sourceDetails) => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        PluginManagementServices services = await TwoSourcePluginAsync(Path.Combine(temp.Path, "plugin-fixture"));
+        SourcesPage sources = new();
+        PluginsPage plugins = sources.PluginManagement;
+        plugins.Attach(services);
+        sources.ApplyWorkView(WorkView.Barebones, true);
+        plugins.ApplyWorkView(WorkView.Barebones, true);
+        Window window = Show(sources, 1280);
+        try
+        {
+            await sources.ActivateAsync();
+            if (sourceDetails)
+                sources.SelectSource(TwoSourcePluginSource + "-a");
+            else
+            {
+                plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
+                plugins.Select(TwoSourcePluginKey);
+            }
+            Layout(window);
+            Button opener = Find<Button>(window, sourceDetails ? "SourcePluginMore" : "PluginMoreActions");
+            Assert.True(opener.IsEffectivelyVisible && opener.IsEffectivelyEnabled && opener.IsTabStop);
+            plugins.FocusListOrFilter();
+            Layout(window);
+            Assert.False(opener.IsFocused);
+            for (int step = 0; step < 40 && !opener.IsFocused; step++) PressAtFocus(window, Key.Tab);
+            Assert.True(opener.IsFocused);
+
+            PressAtFocus(window, Key.Enter);
+            ContextMenu menu = Assert.IsType<ContextMenu>(plugins.PluginActionMenu);
+            Assert.True(menu.IsOpen);
+            Assert.Same(opener, menu.PlacementTarget);
+            Assert.True(Assert.Single(menu.Items.OfType<MenuItem>(), item =>
+                AutomationProperties.GetAutomationId(item) == "plugins.show-developer-tools").IsEnabled);
+            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
+
+            PressAtFocus(window, Key.Escape);
+            Assert.False(menu.IsOpen);
+            Assert.True(opener.IsFocused);
+            Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
         }
         finally
         {
@@ -632,10 +1092,13 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.False(replacement.IsOpen);
 
             Button watches = Find<Button>(window, "PluginWatches");
-            Assert.False(watches.Focusable);
+            Assert.True(watches.Focusable && watches.IsTabStop);
             List<string> opened = [];
             plugins.OpenSourceWatches = opened.Add;
-            await plugins.ExecuteSelectedPluginActionAsync("plugins.watches");
+            TextBlock heading = Assert.IsType<TextBlock>(plugins.FindControl<TextBlock>("PluginHeading"));
+            heading.Focusable = true;
+            Assert.True(heading.Focus());
+            await plugins.ExecutePluginShortcutAsync("plugins.watches");
             Assert.Equal(TwoSourcePluginSource + "-c", Assert.Single(opened));
         }
         finally
@@ -643,6 +1106,350 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             window.Close();
             page.EndLifetime();
         }
+    });
+
+    [Fact]
+    public void RowContextMenuForAnotherPluginWhileDetailIsOpenDoesNotReportWatchesAsTargetChanged() => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        PluginManagementServices services = await TwoSourcePluginAsync(temp.Path, includeOneSource: true);
+        SourcesPage page = new();
+        PluginsPage plugins = page.PluginManagement;
+        List<string> opened = [];
+        plugins.OpenSourceWatches = opened.Add;
+        plugins.Attach(services);
+        plugins.ApplyWorkView(WorkView.Advanced, true);
+        Window window = Show(page, 1280);
+        try
+        {
+            await page.ActivateAsync();
+            plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
+            plugins.Select(TwoSourcePluginKey);
+            Layout(window);
+            Assert.Equal(TwoSourcePluginKey, plugins.Selected?.Key);
+
+            PluginSelectionList list = Assert.IsType<PluginSelectionList>(plugins.FindControl<PluginSelectionList>("PluginCards"));
+            Assert.True(list.IsEffectivelyVisible);
+            ListBoxItem rowB = Assert.IsType<ListBoxItem>(list.Realized("plugin:toggle.one-source"));
+            Point point = rowB.TranslatePoint(new Rect(rowB.Bounds.Size).Center, window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Right);
+            window.MouseUp(point, MouseButton.Right);
+            Layout(window);
+
+            ContextMenu menu = Assert.IsType<ContextMenu>(plugins.PluginActionMenu);
+            Assert.True(menu.IsOpen);
+            Assert.Same(rowB, menu.PlacementTarget);
+            Assert.Equal(TwoSourcePluginKey, plugins.Selected?.Key);
+            MenuItem watches = Assert.Single(menu.Items.OfType<MenuItem>(),
+                item => AutomationProperties.GetAutomationId(item) == "plugins.watches");
+            Assert.True(watches.IsEnabled);
+
+            string targetChanged = Texts.T("plugins.reason.targetChanged");
+            Assert.DoesNotContain(targetChanged, AutomationProperties.GetHelpText(menu) ?? string.Empty, StringComparison.Ordinal);
+            foreach (MenuItem item in menu.Items.OfType<MenuItem>())
+            {
+                Assert.DoesNotContain(targetChanged, item.Header?.ToString() ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain(targetChanged, AutomationProperties.GetName(item) ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain(targetChanged, AutomationProperties.GetHelpText(item) ?? string.Empty, StringComparison.Ordinal);
+            }
+
+            Assert.NotNull(watches.Command);
+            watches.Command!.Execute(watches.CommandParameter);
+            Layout(window);
+            Assert.Equal(TwoSourcePluginSource + "-c", Assert.Single(opened));
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
+
+    [Theory]
+    [InlineData(850d, false, false)]
+    [InlineData(900d, false, false)]
+    [InlineData(901d, true, true)]
+    [InlineData(1100d, true, true)]
+    public void MergedPluginsBackFollowsTheVisibleListAndReturnsToTheOwningSource(
+        double width, bool sourceListVisible, bool pluginListVisible) => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        SourcesPage sources = new();
+        PluginsPage plugins = sources.PluginManagement;
+        plugins.Attach(await TwoSourcePluginAsync(temp.Path, includeOneSource: true));
+        Window window = Show(sources, width);
+        try
+        {
+            string sourceA = TwoSourcePluginSource + "-a", sourceC = TwoSourcePluginSource + "-c";
+            var sourceCards = sources.FindControl<PluginSelectionList>("SourceCards")!;
+            var pluginCards = plugins.FindControl<PluginSelectionList>("PluginCards")!;
+            var sourceBack = sources.FindControl<Button>("SourceBackButton")!;
+            var pluginBack = plugins.FindControl<Button>("PluginBack")!;
+            var sourceHeading = sources.FindControl<TextBlock>("SourceHeading")!;
+            var pluginHeading = plugins.FindControl<TextBlock>("PluginHeading")!;
+            await sources.ActivateAsync();
+            sources.SelectSource(sourceA);
+            Layout(window);
+            Assert.Equal(sourceListVisible, sourceCards.IsEffectivelyVisible);
+            Assert.Equal(sourceListVisible, plugins.FindControl<Grid>("PluginListTools")!.IsEffectivelyVisible);
+            Assert.Equal(!sourceListVisible, sourceBack.IsEffectivelyVisible);
+            Assert.True(sourceHeading.Focus());
+            PressAtFocus(window, Key.Escape);
+            Assert.Equal(sourceListVisible, sourceHeading.IsEffectivelyVisible);
+            Assert.Equal(sourceA, sourceCards.Current?.Id);
+            Assert.True(sourceListVisible ? sourceHeading.IsFocused : sourceCards.Realized(sourceA)?.IsFocused == true);
+
+            if (sourceListVisible)
+            {
+                var other = Assert.IsType<ListBoxItem>(sourceCards.Realized(sourceC));
+                Assert.True(sources.OpenSourceContextMenu(other, sourceC));
+                Assert.Equal(sourceA, sourceCards.Current?.Id);
+                Assert.Equal("Fixture source a", sourceHeading.Text);
+                ContextMenu menu = other.ContextMenu!;
+                MenuItem details = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "plugins.details"));
+                Assert.True(details.Command!.CanExecute(details.CommandParameter));
+                details.Command!.Execute(details.CommandParameter);
+                Layout(window);
+                Assert.Equal(OneSourcePluginKey, plugins.Selected?.Key);
+                Assert.True(pluginBack.IsEffectivelyVisible);
+                Assert.True(sourceCards.IsEffectivelyVisible);
+                Click(window, pluginBack);
+                Layout(window);
+                Assert.Equal(sourceC, sourceCards.Current?.Id);
+                Assert.True(sourceCards.Realized(sourceC)?.IsFocused == true);
+                Assert.Equal("Fixture source c", sourceHeading.Text);
+            }
+
+            await sources.ShowPlugin(sourceA, "toggle.two-sources");
+            Layout(window);
+            Assert.True(plugins.ShowingSourcePluginDetails && pluginBack.IsEffectivelyVisible && pluginHeading.IsFocused);
+            Assert.Equal(Texts.T("sources.backToSource"), AutomationProperties.GetName(pluginBack));
+            Assert.False(sourceHeading.IsEffectivelyVisible);
+            PressAtFocus(window, Key.Escape);
+            Assert.True(sourceHeading.IsEffectivelyVisible && !plugins.ShowingSourcePluginDetails);
+            Assert.Equal(sourceA, sourceCards.Current?.Id);
+            Assert.True(sourceListVisible ? sourceCards.Realized(sourceA)?.IsFocused == true : sourceHeading.IsFocused);
+
+            plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
+            plugins.Select(TwoSourcePluginKey);
+            Layout(window);
+            string? pluginRowId = pluginCards.Current?.Id;
+            Assert.NotNull(pluginRowId);
+            Assert.Equal(pluginListVisible, pluginCards.IsEffectivelyVisible);
+            Assert.Equal(!pluginListVisible, pluginBack.IsEffectivelyVisible);
+            pluginHeading.Focusable = true;
+            Assert.True(pluginHeading.Focus());
+            PressAtFocus(window, Key.Escape);
+            Assert.Equal(pluginListVisible, pluginHeading.IsEffectivelyVisible);
+            Assert.Equal(TwoSourcePluginKey, plugins.Selected?.Key);
+            Assert.Equal(pluginRowId, pluginCards.Current?.Id);
+            Assert.True(pluginListVisible ? pluginHeading.IsFocused : pluginCards.Realized(pluginRowId)?.IsFocused == true);
+        }
+        finally
+        {
+            window.Close();
+            sources.EndLifetime();
+        }
+    });
+
+    [Fact]
+    public void SourcesPageOverviewKeepsEveryIssueReachableAcrossFiltersAndLayouts() => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        SourcesPage sources = new();
+        PluginsPage plugins = sources.PluginManagement;
+        Window window = Show(sources, width: 1414);
+        try
+        {
+            var panel = sources.FindControl<Border>("SourceOverviewPanel")!;
+            var attention = sources.FindControl<TextBlock>("SourceOverviewAttention")!;
+            var status = sources.FindControl<TextBlock>("SourceOverviewStatus")!;
+            var activeActions = sources.FindControl<StackPanel>("SourceOverviewActions")!;
+            var inactiveActions = sources.FindControl<StackPanel>("SourceOverviewInactiveActions")!;
+            var inactive = sources.FindControl<Expander>("SourceOverviewInactive")!;
+            var disclosure = sources.FindControl<ToggleButton>("SourceOverviewDisclosure")!;
+            var heading = sources.FindControl<TextBlock>("SourceHeading")!;
+            var list = sources.FindControl<PluginSelectionList>("SourceCards")!;
+            var search = plugins.FindControl<TextBox>("PluginListSearch")!;
+            const string firstId = TwoSourcePluginSource + "-a", healthyId = "healthy-fixture";
+            var session = new DesktopSessionView([], [], [], DesktopSessionState.Ready, null);
+
+            sources.Refresh([], session, true);
+            Layout(window);
+            Assert.False(panel.IsEffectivelyVisible);
+            Assert.True(sources.FindControl<Button>("SourcesEmptyAdd")!.IsEffectivelyVisible);
+
+            ProviderDescriptor healthy = new(healthyId, "Healthy fixture source", new Uri("https://healthy.example.test/"),
+                ProviderCapabilities.ThreadWatch, ["healthy.example.test"], null, true);
+            sources.Refresh([healthy], session, true);
+            Layout(window);
+            Assert.Equal(Texts.T("sources.overview.allGood", 1, 1), attention.Text);
+            Assert.Empty(activeActions.Children);
+
+            // Both plugins have a collision on source A. Only the plugin with B, D, E and F is switched on.
+            var services = await TwoSourcePluginAsync(temp.Path, includeOneSource: true, ambiguousSource: true, addActiveIssues: true);
+            plugins.Attach(services);
+            await sources.ActivateAsync();
+            Layout(window);
+            Assert.True(panel.IsEffectivelyVisible && list.IsEffectivelyVisible);
+            Assert.False(heading.IsEffectivelyVisible);
+            Assert.InRange(list.Bounds.Width, 359, 360);
+            // f83a77f0e removed the 820 dip cap so the overview/detail pane uses the remaining window width.
+            Assert.True(panel.Bounds.Width > 820, $"Expected overview pane to use window width (> 820 dip), got {panel.Bounds.Width}.");
+            string[] activeIds = SourceIds("b", "d", "e", "f"), inactiveIds = SourceIds("a", "c");
+            string[] issueIds = activeIds.Concat(inactiveIds).Order(StringComparer.Ordinal).ToArray();
+            var problemRows = list.Matches.Where(row => row.Warning).ToArray();
+            Assert.Equal(issueIds, problemRows.Select(row => row.Id).Order(StringComparer.Ordinal));
+            Assert.All(problemRows, row => Assert.Equal(activeIds.Contains(row.Id), row.Enabled ?? row.Active));
+            Assert.Contains(Texts.Count("sources.overview.attentionActive", 4), status.Text);
+            Assert.EndsWith(" · 0 with a failed last fetch", attention.Text);
+            AssertIssueRows(activeActions, activeIds);
+            AssertIssueRows(inactiveActions, inactiveIds);
+            Assert.False(inactive.IsExpanded);
+
+            var profile = await services.ProfileStore.ReadAsync();
+            string enabledId = Assert.Single(profile.Plugins, plugin => plugin.Enabled).PluginId;
+            await services.ProfileStore.SetEnabledAsync(enabledId, false, profile.Revision);
+            await plugins.RefreshAsync();
+            Layout(window);
+            Assert.Equal(Texts.Count("sources.overview.attentionOff", 6), status.Text);
+            Assert.EndsWith(" · 0 with a failed last fetch", attention.Text);
+            Assert.Equal(attention.Text, sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text);
+            Assert.Empty(activeActions.Children);
+            AssertIssueRows(inactiveActions, issueIds);
+
+            var disabledProfile = await services.ProfileStore.ReadAsync();
+            await services.ProfileStore.SetEnabledAsync(enabledId, true, disabledProfile.Revision);
+            await plugins.RefreshAsync();
+            Layout(window);
+            AssertIssueRows(activeActions, activeIds);
+
+            Assert.True(search.Focus());
+            window.KeyTextInput(firstId);
+            Layout(window);
+            Assert.Equal(firstId, Assert.Single(list.Matches).Id);
+            AssertIssueRows(activeActions, activeIds);
+
+            var header = Assert.Single(inactive.GetVisualDescendants().OfType<ToggleButton>());
+            Assert.True(header.Focus());
+            PressAtFocus(window, Key.Enter);
+            Assert.True(inactive.IsExpanded);
+            Button action = Assert.Single(inactiveActions.GetVisualDescendants().OfType<Button>(), button => Equals(button.Tag, firstId));
+            Assert.Equal(Texts.T("sources.overview.conflict"), AutomationProperties.GetHelpText(action));
+            Assert.Contains(CommandCatalog.Label("plugins.details"), AutomationProperties.GetName(action));
+            Assert.True(action.Focus());
+            PressAtFocus(window, Key.Enter);
+            Assert.Equal("Fixture source a", heading.Text);
+            Assert.True(heading.IsFocused && list.IsEffectivelyVisible);
+            Assert.False(panel.IsEffectivelyVisible);
+            Assert.True(sources.FindControl<WorkspaceBanner>("SourceAttentionBanner")!.IsEffectivelyVisible);
+
+            Click(window, sources.FindControl<Button>("SourceShowOverview")!);
+            Assert.True(panel.IsEffectivelyVisible);
+            Assert.Equal(firstId, search.Text);
+            Assert.True(list.Realized(firstId)?.IsFocused == true);
+
+            Assert.True(search.Focus());
+            search.SelectAll();
+            window.KeyTextInput("no-source-matches-this");
+            Layout(window);
+            Assert.True(panel.IsEffectivelyVisible && search.IsFocused);
+            Assert.Empty(list.Matches);
+            Assert.True(sources.FindControl<TextBlock>("SourcesListNoMatches")!.IsEffectivelyVisible);
+
+            window.Width = 800;
+            Layout(window);
+            Assert.Equal(8, sources.FindControl<Grid>("SourcesSplit")!.RowSpacing);
+            Assert.False(sources.FindControl<TextBlock>("SourceOverviewTitle")!.IsVisible);
+            Assert.False(attention.IsVisible);
+            Assert.True(disclosure.IsEffectivelyVisible);
+            Assert.False(activeActions.IsEffectivelyVisible);
+            Assert.True(disclosure.Focus());
+            PressAtFocus(window, Key.Space);
+            Assert.True(activeActions.IsEffectivelyVisible);
+            Click(window, plugins.FindControl<Button>("PluginListReset")!);
+            Assert.Equal(7, list.Matches.Count);
+            Click(window, list.Realized(firstId)!);
+            Assert.True(heading.IsFocused);
+            Assert.False(list.IsEffectivelyVisible);
+            PressAtFocus(window, Key.Escape);
+            Assert.True(list.IsEffectivelyVisible && list.Realized(firstId)?.IsFocused == true);
+            Assert.True(disclosure.IsEffectivelyVisible);
+            Assert.False(heading.IsEffectivelyVisible);
+
+            void AssertIssueRows(StackPanel panel, string[] ids)
+            {
+                Assert.Equal(ids.Length, panel.Children.Count);
+                Assert.Equal(ids, panel.Children.Select(SourceIdOf).Order(StringComparer.Ordinal));
+
+                string SourceIdOf(Control child)
+                {
+                    var row = Assert.IsAssignableFrom<Panel>(Assert.IsType<Border>(child).Child);
+                    string? name = Assert.IsType<TextBlock>(row.Children[0]).Text;
+                    string sourceId = Assert.Single(problemRows, problem => problem.Name == name).Id;
+                    Assert.All(row.Children.OfType<Button>(), action => Assert.Equal(sourceId, action.Tag));
+                    return sourceId;
+                }
+            }
+        }
+        finally
+        {
+            window.Close();
+            sources.EndLifetime();
+        }
+
+        static string[] SourceIds(params string[] suffixes) => suffixes.Select(suffix => TwoSourcePluginSource + "-" + suffix).ToArray();
+    });
+
+    [Fact]
+    public void PluginSelectionKeepsItsSwitchInBoundsAndUsesOneKeyboardStop() => OnUi(() =>
+    {
+        var list = new PluginSelectionList { Width = 360 };
+        var first = new PluginListRow("first", "first", PluginListGroup.Chans, "Eine außergewöhnlich lange Quellenbezeichnung",
+            "", "Экспериментальный", false, false, false, false);
+        var second = first with { Id = "second", Group = PluginListGroup.Boorus, Name = "Second", Status = "", Details = "Signature needs review", Warning = true };
+        var before = new Button { Content = "Before" };
+        var after = new Button { Content = "After" };
+        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { before, list, after } };
+        Grid.SetRow(list, 1);
+        Grid.SetRow(after, 2);
+        Window window = Show(grid);
+        try
+        {
+            string? toggled = null;
+            list.ToggleRequested += (row, _) => toggled = row.Id;
+            list.Present([first, second], searching: false);
+            Layout(window);
+            var row = Assert.IsType<ListBoxItem>(list.Realized(first.Id));
+            var other = Assert.IsType<ListBoxItem>(list.Realized(second.Id));
+            ToggleSwitch Switch(ListBoxItem item) => Assert.Single(item.GetVisualDescendants().OfType<ToggleSwitch>());
+            double Right(ToggleSwitch toggle) => toggle.TranslatePoint(default, list)!.Value.X + toggle.Bounds.Width;
+            Assert.InRange(Switch(row).Bounds.Width, 39, 41);
+            Assert.InRange(Right(Switch(row)), 320, 359);
+            Assert.Equal(Right(Switch(row)), Right(Switch(other)), 1);
+            Assert.Contains(second.Details, AutomationProperties.GetName(other), StringComparison.Ordinal);
+            Assert.Equal(second.Details, ToolTip.GetTip(Assert.Single(other.GetVisualDescendants().OfType<Panel>(),
+                panel => panel.MaxWidth == 150)));
+
+            Assert.True(before.Focus());
+            PressAtFocus(window, Key.Tab);
+            Assert.True(list.IsKeyboardFocusWithin);
+            PressAtFocus(window, Key.Home);
+            Assert.True(list.Current?.IsGroup);
+            PressAtFocus(window, Key.Left);
+            Assert.Null(list.Realized(first.Id));
+            PressAtFocus(window, Key.Right);
+            PressAtFocus(window, Key.Down);
+            Assert.True(list.Realized(first.Id)?.IsFocused == true);
+            Assert.Equal(first.Id, list.Current?.Id);
+            PressAtFocus(window, Key.Space);
+            Assert.Equal(first.Id, toggled);
+            PressAtFocus(window, Key.Tab);
+            Assert.True(after.IsFocused);
+            return Task.CompletedTask;
+        }
+        finally { window.Close(); }
     });
 
     [Theory]
@@ -715,13 +1522,11 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(plugins.ShowingSourcePluginDetails);
             Button opener = Find<Button>(window, "PluginMoreActions");
             Assert.True(opener.IsEffectivelyEnabled);
-            Assert.False(opener.Focusable);
+            Assert.True(opener.Focusable);
 
             var scroll = Find<ScrollViewer>(window, "PluginDetailsPane");
-            var footer = Find<Border>(window, "PluginDraftFooter");
-            var reasons = Find<SelectableTextBlock>(window, "PluginDraftReasons");
-            // Padding audit §2, rank 11: the standard card footer gives 12 dip after the divider.
-            Assert.Equal(12, footer.Padding.Top);
+            // No draft: the footer stays out of the card (it used to show two disabled buttons and "No changed draft").
+            Assert.False(Find<Border>(window, "PluginDraftFooter").IsEffectivelyVisible);
             try
             {
                 await BooruTestSupport.WaitAsync(() =>
@@ -736,28 +1541,9 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             catch (TimeoutException error)
             {
                 throw new TimeoutException($"{error.Message}. Button={opener.Bounds.Size} at {opener.TranslatePoint(default, scroll)}, "
-                    + $"viewport={scroll.Viewport}, offset={scroll.Offset}, footer={footer.Bounds.Size}, reasons={reasons.Bounds.Size}.", error);
+                    + $"viewport={scroll.Viewport}, offset={scroll.Offset}.", error);
             }
 
-            var save = Find<Button>(window, "PluginSave");
-            var discard = Find<Button>(window, "PluginDiscard");
-            Assert.False(string.IsNullOrWhiteSpace(reasons.Text));
-            double pinnedY = footer.TranslatePoint(default, window)!.Value.Y;
-            foreach (double offset in new[] { 0d, scroll.ScrollBarMaximum.Y })
-            {
-                scroll.Offset = new Vector(0, offset);
-                Layout(window);
-                Assert.Equal(offset, scroll.Offset.Y, 1);
-                Assert.Equal(pinnedY, footer.TranslatePoint(default, window)!.Value.Y, 1);
-                foreach (Control control in new Control[] { save, discard, reasons })
-                {
-                    Assert.True(control.IsEffectivelyVisible && control.Bounds.Height > 0);
-                    Point top = control.TranslatePoint(default, window)!.Value;
-                    Point bodyEnd = scroll.TranslatePoint(new Point(0, scroll.Bounds.Height), window)!.Value;
-                    Assert.True(top.Y >= bodyEnd.Y - 1 && top.Y + control.Bounds.Height <= window.ClientSize.Height + 1,
-                        $"{control.Name} at {top} with height {control.Bounds.Height}, body ends at {bodyEnd}");
-                }
-            }
             opener.BringIntoView();
             Layout(window);
             Click(window, opener);
@@ -777,10 +1563,10 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     private const string TwoSourcePluginSource = "toggle-source";
 
     // Passive catalog data over the real profile store: nothing is compiled, described or started.
-    private static async Task<PluginManagementServices> TwoSourcePluginAsync(string root, bool includeOneSource = false)
+    private static async Task<PluginManagementServices> TwoSourcePluginAsync(string root, bool includeOneSource = false,
+        bool ambiguousSource = false, bool addActiveIssues = false)
     {
         Directory.CreateDirectory(root);
-        PluginProfileStore store = new(root);
         SettingsSchema empty = new("1", Array.Empty<SettingDefinition>());
         SourceDescription Source(string suffix)
         {
@@ -793,12 +1579,15 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         PluginDescription description = new("toggle.two-sources", "Two fixture sources", "1.0.0", SdkContract.Version,
             "Reads two fixture sites.", new[] { Source("a"), Source("b") }, Array.Empty<FilterDescription>(), empty,
             Array.Empty<InformationEntry>());
+        PluginProfileStore store = new(root, pluginId => !addActiveIssues || pluginId == description.PluginId);
         List<PluginCandidateObservation> observations = [];
         List<PluginInstallationCandidate> installations = [];
-        Add(TwoSourcePluginKey, description, 'a');
+        Add(TwoSourcePluginKey, addActiveIssues
+            ? description with { Sources = [.. description.Sources, Source("d"), Source("e"), Source("f")] }
+            : description, 'a');
         if (includeOneSource)
             Add(OneSourcePluginKey, description with {
-                PluginId = "toggle.one-source", Name = "One fixture source", Sources = [Source("c")]
+                PluginId = "toggle.one-source", Name = "One fixture source", Sources = ambiguousSource ? [Source("a"), Source("c")] : [Source("c")]
             }, 'b');
         await store.ApplyStartupAsync(observations, 0);
         return new(store, new UnusedCompiler(), new FixedInventory(installations.ToArray()),
@@ -851,12 +1640,18 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             unavailableReason = null;
             return QuickTagTarget.For(QuickTagSurfaceTests.Single(store, QuickTagSurfaceTests.Entry("a", 'a')));
         }
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason) =>
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
             OpenTarget(Entries[0], out unavailableReason);
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => new(thread,
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) => new(thread,
             () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
-            (_, _) => throw new NotSupportedException(), (_, _, _, _) => throw new NotSupportedException());
+            (name, token) =>
+            {
+                PrivateTagCommit tag = store.Define(name, token: token);
+                return Task.FromResult(store.SetThread(tag.Tag, thread, true, token: token));
+            },
+            (tag, token) => Task.FromResult(store.SetThread(tag, thread, false, token: token)), writeToken);
         public void OpenAdvanced(GalleryEntry selected) => throw new NotSupportedException();
     }
 
@@ -877,10 +1672,13 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             unavailableReason = "No tag store";
             return null;
         }
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason) =>
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
             OpenTarget(Entries[0], out unavailableReason);
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) => new(thread,
+            () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Unavailable, null, "No tag store"),
+            (_, _) => throw new NotSupportedException(), (_, _) => throw new NotSupportedException(), writeToken);
         public void OpenAdvanced(GalleryEntry selected) => throw new NotSupportedException();
     }
 
@@ -888,6 +1686,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         TransientPopupPolicy.Install();
+        WorkspaceFocusInput.Install();
         BooruComponentDispatcher.Wait(test());
     });
 
@@ -901,24 +1700,33 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     }
 
     private static void VerifyPopup(Window window, Button opener, Func<bool> isOpen,
-        Action<string>? logRoute = null, Action? reopenParent = null, Control? returnFocus = null)
+        Action<string>? logRoute = null, Action? reopenParent = null, Control? returnFocus = null, bool focusable = false,
+        Control? alternateReturnFocus = null)
     {
-        Assert.False(opener.Focusable);
+        Assert.Equal(focusable, opener.Focusable);
         Assert.False(isOpen());
         Click(TopLevel.GetTopLevel(opener) ?? window, opener);
         Assert.True(isOpen());
+        PopupContentAssertions.Opened<Control>(window, opener);
         Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
         string route = TracePopupClick(window, opener);
         logRoute?.Invoke(route);
         Assert.False(isOpen(), route);
-        if (returnFocus != null) Assert.Same(returnFocus, window.FocusManager?.GetFocusedElement());
+        AssertReturnFocus();
         if (!opener.IsAttachedToVisualTree()) reopenParent?.Invoke();
         Click(TopLevel.GetTopLevel(opener) ?? window, opener);
         Assert.True(isOpen());
         PressAtFocus(window, Key.Escape);
         Assert.False(isOpen());
         Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
-        if (returnFocus != null) Assert.Same(returnFocus, window.FocusManager?.GetFocusedElement());
+        AssertReturnFocus();
+
+        void AssertReturnFocus()
+        {
+            IInputElement? focused = window.FocusManager?.GetFocusedElement();
+            if (returnFocus != null && (alternateReturnFocus == null || !ReferenceEquals(alternateReturnFocus, focused)))
+                Assert.Same(returnFocus, focused);
+        }
     }
 
     private static string TracePopupClick(Window window, Button opener)

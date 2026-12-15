@@ -76,12 +76,16 @@ public sealed class DesktopUpgradeIntegrationTests
                 Assert.NotNull(view);
                 IReadOnlyList<CapturedPost> migratedPosts = view.GetPosts();
                 // Preserve every original receipt field, array and value. The additive nullable
-                // integrity fields and the provider size hint are absent in the pinned 0.9 DTO.
+                // dimension, integrity and provider size-hint fields are absent in the pinned 0.9 DTO.
                 JsonArray expectedPosts = JsonNode.Parse(old.GetProperty("Posts").GetRawText())!.AsArray();
                 foreach (JsonNode? post in expectedPosts)
                     foreach (JsonNode? node in post!["Attachments"]!.AsArray())
                     {
                         JsonObject attachment = node!.AsObject();
+                        Assert.False(attachment.ContainsKey(nameof(CapturedAttachment.Width)));
+                        Assert.False(attachment.ContainsKey(nameof(CapturedAttachment.Height)));
+                        attachment.Add(nameof(CapturedAttachment.Width), null);
+                        attachment.Add(nameof(CapturedAttachment.Height), null);
                         Assert.False(attachment.ContainsKey(nameof(CapturedAttachment.ExpectedSha256)));
                         Assert.False(attachment.ContainsKey(nameof(CapturedAttachment.AttachmentRevisionKey)));
                         attachment.Add(nameof(CapturedAttachment.ExpectedSha256), null);
@@ -93,6 +97,8 @@ public sealed class DesktopUpgradeIntegrationTests
                     }
                 Assert.All(migratedPosts.SelectMany(post => post.Attachments ?? Array.Empty<CapturedAttachment>()), attachment =>
                 {
+                    Assert.Null(attachment.Width);
+                    Assert.Null(attachment.Height);
                     Assert.Null(attachment.ExpectedSha256);
                     Assert.Null(attachment.AttachmentRevisionKey);
                     Assert.Null(attachment.ExpectedSha1);

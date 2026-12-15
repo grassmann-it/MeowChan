@@ -9,19 +9,22 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
-internal sealed record ArchivePermanentDeletionPlan(ArchiveDeletionPlan Catalog, ArchiveFilesPlan Files, int RatingCount = 0);
+internal sealed record ArchivePermanentDeletionPlan(ArchiveDeletionPlan Catalog, ArchiveFilesPlan Files, int RatingCount = 0, int ColorLabelCount = 0);
 
 internal sealed record ArchivePermanentDeletionResult(IReadOnlyList<ResourceId> DeletedThreads,
     IReadOnlyList<string> Errors, ArchiveFilesResult? Files, IReadOnlyList<ResourceId>? RatingCleanupThreads = null,
-    IReadOnlyList<ResourceId>? TagCleanupThreads = null);
+    IReadOnlyList<ResourceId>? TagCleanupThreads = null, IReadOnlyList<ResourceId>? GalleryMetadataCleanupThreads = null);
 
 internal sealed partial class DesktopSessionHost
 {
     // Observation only: the accepted command still owns admission after physical deletion.
     internal Action<ProfileAdmissionToken>? AfterArchiveDeletionFilesForTests { get; set; }
+
+    internal Action? BeforeGalleryMetadataCleanupForTests { get; set; }
 
     internal Task<ArchivePermanentDeletionPlan> PrepareArchiveDeletionAsync(
         IReadOnlyCollection<ResourceId> ids, CancellationToken token = default)
@@ -38,11 +41,12 @@ internal sealed partial class DesktopSessionHost
         {
             EnsureReady();
             ArchiveDeletionPlan catalog = await _content.Catalog.PrepareDeletionAsync(ids, token).ConfigureAwait(false);
-            int ratingCount = ValidateMediaRatingsForDeletion(catalog.Threads.Select(thread => thread.Summary.Id).ToArray());
+            (int ratingCount, int colorLabelCount) = ReadMediaAnnotationsForDeletion(catalog.Threads.Select(thread => thread.Summary.Id).ToArray());
+            ArchiveDeletionStorage storage = await ReadArchiveDeletionStorageAsync(catalog, token).ConfigureAwait(false);
             ArchiveFilesPlan files = await ArchiveDeletionFiles.PrepareAsync(
-                catalog.Threads.SelectMany(thread => thread.MediaDirectories), ProfileDirectory, token)
+                catalog.Threads.SelectMany(thread => thread.MediaDirectories), ProfileDirectory, token, storage)
                 .ConfigureAwait(false);
-            return new ArchivePermanentDeletionPlan(catalog, files, ratingCount);
+            return new ArchivePermanentDeletionPlan(catalog, files, ratingCount, colorLabelCount);
         }
         finally { _commands.Release(); }
     }
@@ -59,10 +63,20 @@ internal sealed partial class DesktopSessionHost
         try
         {
             EnsureReady();
-            ValidateMediaRatingsForDeletion(plan.Catalog.Threads.Select(thread => thread.Summary.Id).ToArray());
+            string[] selectedDirectories = plan.Catalog.Threads.SelectMany(thread => thread.MediaDirectories).ToArray();
+            IDisposable directoryUse;
+            try { directoryUse = LegacyTrashStore.ReserveDirectories(_profileLease, selectedDirectories, retainPurgedNames: true); }
+            catch (LegacyTrashDirectoryReservedException error)
+            {
+                return new ArchivePermanentDeletionResult([], [error.IsLegacyReservation
+                    ? Texts.T("archive.delete.recycleReservation") : error.Message], null);
+            }
+            using var protectedSelection = directoryUse;
+            ReadMediaAnnotationsForDeletion(plan.Catalog.Threads.Select(thread => thread.Summary.Id).ToArray());
             List<string> errors = new();
             IReadOnlyList<ResourceId>? ratingCleanupThreads = null;
             IReadOnlyList<ResourceId>? tagCleanupThreads = null;
+            IReadOnlyList<ResourceId>? galleryMetadataCleanupThreads = null;
             List<ResourceId> deleted = new();
             HashSet<string> evictedPosters = new(StringComparer.Ordinal);
             ArchiveFilesResult? files = null;
@@ -78,17 +92,35 @@ internal sealed partial class DesktopSessionHost
                     return new ArchivePermanentDeletionResult(Array.Empty<ResourceId>(),
                         new[] { "The archive changed after confirmation. Review the deletion again." }, null);
 
+                ArchiveDeletionStorage storage = await ReadArchiveDeletionStorageAsync(fresh, token).ConfigureAwait(false);
+                var plannedFiles = plan.Files.Directories.ToDictionary(directory => DeletionPath(directory.Directory), DeletionPathComparer);
+                void VerifyLocations(ArchiveDeletedThread thread)
+                {
+                    foreach (string directory in thread.MediaDirectories)
+                    {
+                        if (!plannedFiles.TryGetValue(DeletionPath(directory), out ArchiveDirectoryPlan? directoryPlan))
+                            throw new InvalidDataException("A media directory was not in the confirmed plan.");
+                        ArchiveDeletionFiles.VerifyLocation(directoryPlan, ProfileDirectory, storage);
+                    }
+                }
+
                 HashSet<string> shared = fresh.SharedMediaDirectories.Select(DeletionPath).ToHashSet(DeletionPathComparer);
                 ArchiveDeletedThread[] eligible = fresh.Threads.Where(thread =>
                     !thread.MediaDirectories.Any(directory => shared.Contains(DeletionPath(directory)))).ToArray();
                 foreach (ArchiveDeletedThread thread in fresh.Threads.Except(eligible))
-                    errors.Add($"{thread.Summary.Title}: A media directory is also owned by another archived thread.");
+                    errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: A media directory is also owned by another archived thread.");
 
                 List<ArchiveDeletedThread> quiesced = new();
                 foreach (ArchiveDeletedThread thread in eligible)
                 {
                     token.ThrowIfCancellationRequested();
                     ResourceId id = thread.Summary.Id;
+                    try { VerifyLocations(thread); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+                    {
+                        errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: {error.Message}");
+                        continue;
+                    }
                     try
                     {
                         await _registry.SuppressArchivedThreadAdmittedAsync(id, thread.Summary.Url, admission, token).ConfigureAwait(false);
@@ -105,7 +137,7 @@ internal sealed partial class DesktopSessionHost
                         quiesced.Add(thread);
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
-                    { errors.Add($"{thread.Summary.Title}: Could not stop its watch: {exception.Message}"); }
+                    { errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: Could not stop its watch: {exception.Message}"); }
                 }
 
                 HashSet<string> unquiescedDirectories = eligible.Except(quiesced)
@@ -119,7 +151,7 @@ internal sealed partial class DesktopSessionHost
                     {
                         quiesced.Remove(thread);
                         unquiescedDirectories.UnionWith(thread.MediaDirectories.Select(DeletionPath));
-                        errors.Add($"{thread.Summary.Title}: Its media directory is also owned by a thread whose watch could not be stopped.");
+                        errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: Its media directory is also owned by a thread whose watch could not be stopped.");
                     }
                 }
 
@@ -128,7 +160,7 @@ internal sealed partial class DesktopSessionHost
                 ArchiveFilesPlan eligibleFiles = new(plan.Files.ProfileDirectory,
                     Array.AsReadOnly(plan.Files.Directories.Where(directory =>
                         eligibleDirectories.Contains(DeletionPath(directory.Directory), DeletionPathComparer)).ToArray()));
-                files = await ArchiveDeletionFiles.DeleteAsync(eligibleFiles, token).ConfigureAwait(false);
+                files = await ArchiveDeletionFiles.DeleteAsync(eligibleFiles, token, storage).ConfigureAwait(false);
                 AfterArchiveDeletionFilesForTests?.Invoke(admission);
                 Dictionary<string, ArchiveDirectoryResult> fileResults = files.Directories.ToDictionary(
                     directory => DeletionPath(directory.Directory), DeletionPathComparer);
@@ -147,13 +179,14 @@ internal sealed partial class DesktopSessionHost
                     if (failed.Length > 0)
                     {
                         foreach (string directory in failed)
-                            errors.Add($"{thread.Summary.Title}: {directory}: " +
+                            errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: {directory}: " +
                                 (fileResults.TryGetValue(DeletionPath(directory), out ArchiveDirectoryResult? result)
                                     ? result.Error : "Media directory was not in the confirmed plan."));
                         continue;
                     }
                     try
                     {
+                        VerifyLocations(thread);
                         IReadOnlyList<ArchiveDeletedThread> removed = await _content.Catalog.DeleteThreadsAdmittedAsync(
                             admission, new[] { thread.Summary.Id }, token).ConfigureAwait(false);
                         if (removed.Count == 1)
@@ -167,10 +200,10 @@ internal sealed partial class DesktopSessionHost
                                 try { EvictVideoPoster(hash); }
                                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                     or InvalidDataException)
-                                { errors.Add($"{thread.Summary.Title}: Could not remove cached video poster: {exception.Message}"); }
+                                { errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: Could not remove cached video poster: {exception.Message}"); }
                             }
                         }
-                        else errors.Add($"{thread.Summary.Title}: The catalog record changed before removal.");
+                        else errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: The catalog record changed before removal.");
                     }
                     catch (OperationCanceledException) when (token.IsCancellationRequested && deleted.Count > 0)
                     {
@@ -178,11 +211,11 @@ internal sealed partial class DesktopSessionHost
                         break;
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
-                    { errors.Add($"{thread.Summary.Title}: {exception.Message}"); }
+                    { errors.Add($"{ThreadTitlePresentation.Display(thread.Summary.Id, thread.Summary.Title)}: {exception.Message}"); }
                 }
                 if (deleted.Count > 0)
                 {
-                    try { CleanupMediaRatings(deleted); }
+                    try { CleanupMediaRatings(deleted, CancellationToken.None); }
                     catch (Exception exception) when (exception is not OutOfMemoryException)
                     {
                         ratingCleanupThreads = Array.AsReadOnly(deleted.ToArray());
@@ -196,18 +229,23 @@ internal sealed partial class DesktopSessionHost
                             LoadFavoritesIfNeeded();
                             // These catalog deletions are already committed. Finish their
                             // metadata cleanup and return the actual result despite cancellation.
-                            _favoritesStore!.RemoveThreadsAdmitted(deleted, admission);
+                            _favoritesStore!.RemoveThreadsAdmitted(deleted, admission, CancellationToken.None);
                             FavoriteEntry[] retained = _favoriteEntries!.Where(entry =>
                                 !deleted.Contains(entry.Key.Thread)).ToArray();
                             _favoriteEntries = Array.AsReadOnly(retained);
-                            _favoriteKeys = retained.Select(entry => entry.Key).ToHashSet();
                             PublishFavoriteIndex();
                         }
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     { errors.Add($"The archive was deleted, but favorites could not be updated: {exception.Message}"); }
+                    try { await CleanupDeletedGalleryMetadataAsync(deleted, admission, CancellationToken.None).ConfigureAwait(false); }
+                    catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+                    {
+                        galleryMetadataCleanupThreads = Array.AsReadOnly(deleted.ToArray());
+                        errors.Add(Texts.T("archive.delete.galleryMetadataCleanupFailed", exception.Message));
+                    }
                     // Own tags of a permanently deleted thread go with it, like favorites and ratings.
-                    try { CleanupPrivateTags(deleted, admission); }
+                    try { CleanupPrivateTags(deleted, admission, CancellationToken.None); }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
                         // Visible and retryable: the deleted threads' assignments stay until a retry succeeds.
@@ -217,7 +255,7 @@ internal sealed partial class DesktopSessionHost
                 }
                 SignalChanged();
                 return new ArchivePermanentDeletionResult(Array.AsReadOnly(deleted.ToArray()),
-                    Array.AsReadOnly(errors.ToArray()), files, ratingCleanupThreads, tagCleanupThreads);
+                    Array.AsReadOnly(errors.ToArray()), files, ratingCleanupThreads, tagCleanupThreads, galleryMetadataCleanupThreads);
             }
             finally
             {
@@ -226,6 +264,91 @@ internal sealed partial class DesktopSessionHost
             }
         }
         finally { _commands.Release(); }
+    }
+
+    internal Task<int> RetryGalleryMetadataCleanupAsync(IReadOnlyCollection<ResourceId> frozenIds, CancellationToken token = default)
+    {
+        ResourceId[] frozen = frozenIds.Distinct().ToArray();
+        return RunInteractiveWithAdmissionAsync(nameof(RetryGalleryMetadataCleanupAsync), "profile", async admission =>
+        {
+            await _commands.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                EnsureReady();
+                return await CleanupDeletedGalleryMetadataAsync(frozen, admission, token).ConfigureAwait(false);
+            }
+            finally { _commands.Release(); }
+        });
+    }
+
+    private Task<int> CleanupDeletedGalleryMetadataAsync(
+        IReadOnlyCollection<ResourceId> ids, ProfileAdmissionToken admission, CancellationToken token) =>
+        Task.Run(() => _profileLease.RunStoreWrite(admission, () =>
+        {
+            var absent = _content.Catalog.ReadAbsentThreads(ids, token);
+            BeforeGalleryMetadataCleanupForTests?.Invoke();
+            token.ThrowIfCancellationRequested();
+            GalleryFileMetadata.RemoveDeletedThreadsAdmitted(absent, admission);
+            return ids.Count - absent.Count;
+        }), token);
+
+    private async Task<ArchiveDeletionStorage> ReadArchiveDeletionStorageAsync(ArchiveDeletionPlan catalog, CancellationToken token)
+    {
+        var registered = await _content.Catalog.ReadDeletionDirectoryRegistrationsAsync(
+            catalog.Threads.Select(thread => thread.Summary.Id).ToArray(), token).ConfigureAwait(false);
+        HashSet<string> materialized = new(DeletionPathComparer);
+        HashSet<string> previouslyWatched = new(DeletionPathComparer);
+        Dictionary<string, HashSet<string>> volumes = new(DeletionPathComparer);
+        if (_registry.StorageRelocationWorkStore is { } work)
+        {
+            WorkStateAccess access = WorkStateAccess.For(work);
+            foreach (ArchiveDeletedThread thread in catalog.Threads)
+            {
+                token.ThrowIfCancellationRequested();
+                string url = thread.Summary.Url;
+                var directories = thread.MediaDirectories.Select(DeletionPath).ToHashSet(DeletionPathComparer);
+                WorkResource? resource = access.FindResource(url);
+                // Older versions pruned without retaining a storage receipt.
+                // A newly confirmed root cannot stand in for that missing evidence.
+                if (resource is { IsThread: true, Generation: > 1 }) previouslyWatched.UnionWith(directories);
+                foreach (ArchivedMediaStorage saved in work.ReadArchivedMediaStorage(url, thread.Summary.Id, token))
+                {
+                    if (!directories.Contains(saved.Directory)) continue;
+                    materialized.Add(saved.Directory);
+                    if (saved.Volume != null) AddVolume(saved.Directory, saved.Volume);
+                }
+                IReadOnlyList<MediaWork> current = resource != null ? work.LoadMedia(url, resource.Generation) : [];
+                // Removing a watch advances its generation. Completed receipts
+                // still describe archived bytes and the original target volume.
+                foreach (MediaWork media in current.Concat(work.ReadCompletedArchiveReceipts(url, token)))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!Path.IsPathFullyQualified(media.DestinationPath)
+                        || media.AttachmentReferences.Any(reference => reference.Resource != thread.Summary.Id)
+                        || Path.GetDirectoryName(media.DestinationPath) is not { } parent) continue;
+                    string target = DeletionPath(parent);
+                    if (media.Status == MediaWorkStatus.Succeeded || media.CommittedAssetId != null)
+                    {
+                        if (directories.Contains(target)) materialized.Add(target);
+                        if (media.LegacyPath is { } legacy && Path.IsPathFullyQualified(legacy)
+                            && Path.GetDirectoryName(legacy) is { } legacyParent && directories.Contains(DeletionPath(legacyParent)))
+                            materialized.Add(DeletionPath(legacyParent));
+                    }
+                    if (media.Status != MediaWorkStatus.Succeeded || !directories.Contains(target)
+                        || media.TargetVolume is not { Length: > 0 } volume) continue;
+                    AddVolume(target, volume);
+                }
+            }
+        }
+        Config settings = Volatile.Read(ref _confirmedConfig) ?? Config;
+        return new(settings.CanonicalDownloadPath, settings.ConfirmedDownloadRoot, registered, materialized, volumes, previouslyWatched);
+
+        void AddVolume(string target, string volume)
+        {
+            if (!volumes.TryGetValue(target, out HashSet<string>? known))
+                volumes.Add(target, known = new(StringComparer.Ordinal));
+            known.Add(volume);
+        }
     }
 
     private static readonly StringComparer DeletionPathComparer = OperatingSystem.IsWindows()

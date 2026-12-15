@@ -1,12 +1,13 @@
 # Bundled Untested language previews
 
-These **AI-authored translation previews** ship as embedded assembly resources and
-are available in the normal language chooser without profile-file installation.
+These **AI-authored translation previews** ship as compressed embedded assembly
+resources and are available in the normal language chooser without profile-file installation.
 They have not received qualified human linguistic review. English and German
 remain supported built-ins. The saved language is not changed automatically.
 
-Every `Packs/<code>.json` is embedded by one wildcard in `MeowChan.csproj` and
-discovered by `Texts.BundledPackCodes()` from its resource name: **the file name is
+The build validates each `Packs/<code>.json` against the English catalog and embeds
+it as an individual gzip resource. The chooser reads an index of codes and names.
+The application opens a bundled catalog when it is selected. **The file name is
 the language code**, so adding a pack needs no code change. The file's `"code"` must
 be exactly that name in .NET's canonical spelling (`pt-BR`, not `pt-br` or `pt_BR`;
 `zh-Hans`, not `zh-CN`), and `"nativeName"` must be exactly the chooser name below
@@ -129,9 +130,11 @@ restart, so they need the same qualified review as the approval texts above.
 
 Select the desired language in Settings → Interface and save normally. Merely
 loading these bundles does not save settings, restart downloads, write a pack or
-change the process numeric culture. `Texts.Initialize` reads their manifest
-resources, not executable-relative files; embedding is intended to work for normal
-and single-file builds. Actual published-platform verification remains separate.
+change the process numeric culture. `Texts.Initialize` reads only the bundled
+index of codes and names from manifest resources, not executable-relative files;
+selecting a bundled language decompresses and parses that one pack on demand, and
+other bundled packs stay unparsed. Embedding is intended to work for normal and
+single-file builds. Actual published-platform verification remains separate.
 
 Optional custom JSON files still load from the active profile's `LanguagePacks`
 directory, next to `settings.json` (including custom `MEOWCHAN_PROFILE` selection).

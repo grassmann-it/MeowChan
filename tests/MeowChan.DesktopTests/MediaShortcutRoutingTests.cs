@@ -16,6 +16,63 @@ public sealed class MediaShortcutRoutingCollection;
 public sealed class MediaShortcutRoutingTests
 {
     [Fact]
+    public void RouteMenuActionIgnoresRowsThatOnlyBorrowACommand()
+    {
+        BooruComponentDispatcher.Run(() =>
+        {
+            int copied = 0;
+            MenuItem path = CommandBindings.CreateMenuItem("media.copy-path", () => copied++);
+            MenuItem digest = CommandBindings.CreateMenuItem("post.copy-link",
+                () => throw new System.InvalidOperationException(), showShortcut: false);
+            var parent = new MenuItem { ItemsSource = new[] { path, digest } };
+            var menu = new ContextMenu { ItemsSource = new[] { parent } };
+            KeyGesture gesture = Assert.IsType<KeyGesture>(path.InputGesture);
+            KeyEventArgs KeyPress() => Press(new Border(), gesture.Key, gesture.KeyModifiers);
+            Assert.True(CommandBindings.RouteMenuAction(menu, KeyPress()));
+            Assert.Equal(1, copied);
+
+            parent.IsEnabled = false;
+            Assert.False(CommandBindings.RouteMenuAction(menu, KeyPress()));
+            parent.IsEnabled = true;
+            path.IsVisible = false;
+            Assert.False(CommandBindings.RouteMenuAction(menu, KeyPress()));
+            path.IsVisible = true;
+
+            path.IsEnabled = false;
+            Avalonia.Automation.AutomationProperties.SetHelpText(path, "blocked for this target");
+            string? feedback = null;
+            var press = KeyPress();
+            Assert.True(CommandBindings.RouteMenuAction(menu, press, reason => feedback = reason));
+            Assert.True(press.Handled);
+            Assert.Equal("blocked for this target", feedback);
+            Assert.Equal(1, copied);
+        });
+    }
+
+    [Theory]
+    [InlineData("media.copy-path", true)]
+    [InlineData("media.similar.find", true)]
+    [InlineData("media.show-in-folder", false)]
+    [InlineData("gallery.show-in-thread", false)]
+    [InlineData("favorites.toggle", false)]
+    [InlineData("media.queue.add", false)]
+    [InlineData("media.export-original", false)]
+    [InlineData("media.details", false)]
+    public void ReaderMediumKeysReachTheirDirectOrGroupedCommand(string command, bool nested)
+    {
+        BooruComponentDispatcher.Run(() =>
+        {
+            int calls = 0;
+            MenuItem action = CommandBindings.CreateMenuItem(command, () => calls++);
+            MenuItem atTop = nested ? new MenuItem { ItemsSource = new[] { action } } : action;
+            var menu = new ContextMenu { ItemsSource = new[] { atTop } };
+            KeyGesture key = Assert.IsType<KeyGesture>(action.InputGesture);
+            Assert.True(CommandBindings.RouteMenuAction(menu, Press(new Border(), key.Key, key.KeyModifiers)));
+            Assert.Equal(1, calls);
+        });
+    }
+
+    [Fact]
     public void OnlyActualUnfocusedWindowInputMayUseGalleryFallback()
     {
         // No native window is opened: this predicate reads identity only.

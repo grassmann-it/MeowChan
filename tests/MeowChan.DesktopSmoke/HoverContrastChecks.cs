@@ -36,11 +36,11 @@ internal static class HoverContrastChecks
         string originalMode = window.SessionHost.Config.WorkspaceMode;
         double originalWidth = window.Width;
         List<string> failures = new();
-        MouseDevice mouse = new();
+        using MouseDevice mouse = new();
         try
         {
             await PresentationChecks.SwitchModeAsync(window, "Advanced");
-            foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            foreach (ThemeVariant theme in ThemePresetChecks.ExtraEvidence ? ThemePresetChecks.WorkspaceVariants : new[] { ThemeVariant.Light, ThemeVariant.Dark })
             {
                 string tag = theme.ToString().ToLowerInvariant();
                 Application.Current.RequestedThemeVariant = theme;
@@ -65,7 +65,7 @@ internal static class HoverContrastChecks
         }
         if (failures.Count > 0) throw new InvalidOperationException("Hover contrast: " + string.Join("; ", failures));
         Console.WriteLine("SMOKE hover contrast: footer navigation (hover, selected, selected+hover), work-view selector and drop-down, Tools menu, "
-            + "columns context menu, a settings drop-down and the settings switches (off and on) passed rendered text 4.5:1 and state boundaries 3:1 in Light and Dark.");
+            + "columns context menu, a settings drop-down and the settings switches (off and on) passed rendered text 4.5:1 and state boundaries 3:1 in both tested themes.");
     }
 
     private static async Task FooterAsync(MainWindow window, MouseDevice mouse, string tag, List<string> failures)
@@ -279,40 +279,31 @@ internal static class HoverContrastChecks
 
     private static async Task ContextMenuAsync(MainWindow window, MouseDevice mouse, string tag, List<string> failures)
     {
-        // An empty list shows the empty-state guide instead of Search, Columns and Copy URLs (4b79032e), so the columns menu
-        // needs one passive, network-free row to exist at all.
         await using SyntheticShellRows synthetic = await SyntheticShellRows.CreateAsync(window,
             [SnapshotFixtures.Thread(990001, "990001", "Hover contrast fixture", completed: 3, known: 5)]);
-        Button columns = window.FindControl<Button>("DownloadsColumnsButton")!;
-        ActionToolBar actions = window.FindControl<ActionToolBar>("WorkspaceListActions")!;
+        DataGrid grid = window.FindControl<DataGrid>("ThreadsDataGrid")!;
+        grid.SelectedIndex = 0;
         window.UpdateLayout();
-        bool overflow = actions.OverflowHost?.Children.Contains(columns) == true;
-        if (overflow) actions.More!.IsChecked = true;
-        try
+        ContextMenu menu = grid.ContextMenu ?? throw new InvalidOperationException("The downloads row context menu is missing.");
+        menu.Open(grid);
+        MenuItem[] items = [];
+        await Program.WaitUntilAsync(() =>
         {
-            await Program.WaitUntilAsync(() => columns.IsEffectivelyVisible && columns.IsEffectivelyEnabled);
-            SmokeActionClick.Execute(columns);
-            ContextMenu menu = columns.ContextMenu ?? throw new InvalidOperationException("The columns context menu is missing.");
-            MenuItem[] items = Array.Empty<MenuItem>();
-            await Program.WaitUntilAsync(() =>
+            items = menu.Items.OfType<MenuItem>().Where(item => item.IsEffectivelyVisible && item.Bounds.Height > 0).ToArray();
+            return menu.IsOpen && items.Length >= 2;
+        });
+        Exception? failureBeforeCleanup = null;
+        try { await ProbeMenuAsync(window, mouse, items, $"smoke-hover-{tag}-context-menu.png", tag, "context menu", failures); }
+        catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
+        finally
+        {
+            await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
             {
-                items = menu.Items.OfType<MenuItem>().Where(item => item.IsEffectivelyVisible && item.Bounds.Height > 0).ToArray();
-                return menu.IsOpen && items.Length >= 2;
-            });
-            Exception? failureBeforeCleanup = null;
-            try { await ProbeMenuAsync(window, mouse, items, $"smoke-hover-{tag}-context-menu.png", tag, "context menu", failures); }
-            catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
-            finally
-            {
-                await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
-                {
-                    Leave(window, mouse);
-                    menu.Close();
-                    await Program.WaitUntilAsync(() => !menu.IsOpen);
-                }, exception => Console.Error.WriteLine("SMOKE cleanup failed in HoverContrastChecks: " + exception));
-            }
+                Leave(window, mouse);
+                menu.Close();
+                await Program.WaitUntilAsync(() => !menu.IsOpen);
+            }, exception => Console.Error.WriteLine("SMOKE cleanup failed in HoverContrastChecks: " + exception));
         }
-        finally { if (overflow) actions.More!.IsChecked = false; }
     }
 
     private static async Task ProbeMenuAsync(MainWindow window, MouseDevice mouse, MenuItem[] items, string file, string tag, string scene,

@@ -55,21 +55,37 @@ internal static class GalleryMediaTagChecks
             // On the toolbar the live count is the button's accessible name and tooltip; its visible text stays "Tags" (GalleryViewer.UpdateTagsButton).
             Require(Equals(Avalonia.Automation.AutomationProperties.GetName(tags), Texts.T("tags.media.button")), "Initial tags button label is wrong: " + Avalonia.Automation.AutomationProperties.GetName(tags));
 
-            // AP6: Ctrl+T belongs to the thread's tags (Archive, large reader); the gallery's media tags are Ctrl+Shift+T.
+            // Ctrl+T / ⌘T opens the gallery tag panel directly into the expanded thread-tags section; Ctrl+Shift+T / ⌘⇧T opens media tags with the thread dock collapsed.
             Require(CommandCatalog.ShortcutDisplay("media.tags.edit") == (OperatingSystem.IsMacOS() ? "⇧⌘T" : "Ctrl+Shift+T"),
                 "Media tags did not move to Ctrl+Shift+T: " + CommandCatalog.ShortcutDisplay("media.tags.edit"));
+            Require(CommandCatalog.ShortcutDisplay(QuickTagCommands.ThreadSection) == (OperatingSystem.IsMacOS() ? "⌘T" : "Ctrl+T"),
+                "Thread tags section did not stay on Ctrl+T: " + CommandCatalog.ShortcutDisplay(QuickTagCommands.ThreadSection));
             KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            await ResetGalleryTagEntryStateAsync(viewer);
             viewer.Focus();
-            KeyEventArgs oldKey = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.T, KeyModifiers = primary };
-            viewer.RaiseEvent(oldKey);
+            KeyEventArgs threadKey = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.T, KeyModifiers = primary };
+            viewer.RaiseEvent(threadKey);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            Require(window.GalleryMediaTagWindow == null && !oldKey.Handled, "Ctrl+T opened the media tags in the gallery; it is the thread-tags key.");
-            // The row opens the shell's dialog, so it is only checked for its presence and label here (the media-ratings smoke opens the dialog).
-            Require(viewer.ManageRatingsButton.Tag != null && viewer.ManageRatingsButton.IsEnabled
-                && ToolTip.GetTip(viewer.ManageRatingsButton)?.ToString()?.StartsWith(CommandCatalog.Label("media.rating.manage"), StringComparison.Ordinal) == true,
-                "The gallery menu does not offer the saved-ratings manager next to the rating.");
+            Require(threadKey.Handled && window.GalleryMediaTagWindow == null,
+                "Ctrl+T did not handle the gallery thread-section entry without opening the media dialog.");
+            Require(viewer.IsTagPanelOpen && viewer.TagSurface != null
+                && viewer.SidePanel.Segment == GallerySidePanelSegment.Tags
+                && viewer.ThreadDockExpanded,
+                "Ctrl+T did not open the tag panel with the thread dock expanded.");
+            GalleryThreadDock threadDock = viewer.TagSurface!.GetVisualDescendants().OfType<GalleryThreadDock>().Single();
+            GalleryThreadTagSection threadSection = threadDock.GetVisualDescendants().OfType<GalleryThreadTagSection>().Single();
+            Require(threadDock.IsExpanded && threadSection.Model?.Thread == bound.Key.Thread,
+                "Ctrl+T did not target the shown entry's thread in the expanded thread dock.");
+            await UntilAsync(() => threadSection.Input.IsKeyboardFocusWithin);
+            Require(!viewer.TagSurface!.Input.IsKeyboardFocusWithin,
+                "Ctrl+T left focus on the media tag input instead of the thread tag input.");
+            await ResetGalleryTagEntryStateAsync(viewer);
+            Require(viewer.GetVisualDescendants().OfType<Button>().All(button => button.Name != "GalleryManageRatings"),
+                "The gallery offers library-wide ratings maintenance.");
+            viewer.Focus();
             KeyEventArgs newKey = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.T, KeyModifiers = primary | KeyModifiers.Shift };
             viewer.RaiseEvent(newKey);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             Require(newKey.Handled, "Ctrl+Shift+T did not reach the gallery's media tags.");
             // TP2: the gallery opens the tag panel next to the picture; the full dialog is behind "Advanced...".
             Require(viewer.IsTagPanelOpen && viewer.TagSurface != null && window.GalleryMediaTagWindow == null,
@@ -78,11 +94,29 @@ internal static class GalleryMediaTagChecks
             // and the Tags segment brings the panel back for the same medium.
             Require(viewer.SidePanel.Segment == MeowChan.Desktop.Controls.GallerySidePanelSegment.Tags && viewer.SidePanel.TagsButton.IsChecked == true
                 && !viewer.TagSurface!.CloseButton.IsVisible, "The tag panel is not the Tags segment of the side panel.");
+            GalleryThreadDock mediaEntryDock = viewer.TagSurface!.GetVisualDescendants().OfType<GalleryThreadDock>().Single();
+            Require(!mediaEntryDock.IsExpanded && viewer.TagPanelController?.Entry.EntryKey == bound.EntryKey
+                && viewer.TagSurface.TargetLabel == GalleryTagPanelCommands.LabelOf(bound),
+                "Ctrl+Shift+T did not target the shown medium with the thread dock collapsed.");
+            await UntilAsync(() => viewer.TagSurface!.Input.IsKeyboardFocusWithin);
+            Require(!mediaEntryDock.GetVisualDescendants().OfType<GalleryThreadTagSection>().Any(section => section.Input.IsKeyboardFocusWithin),
+                "Ctrl+Shift+T focused the thread tag input instead of the media tag input.");
             // The live counter, both segment buttons and the close button share the header row.
             double panelWidth = viewer.PanelWidth;
+            QuickTagSurface inspector = viewer.TagSurface!;
+            Button editTags = inspector.AdvancedButton;
+            TextBlock editLabel = inspector.FooterTextOf(editTags) ?? throw new InvalidOperationException("The inspector has no Edit tags label.");
             foreach (string counterLanguage in new[] { "en", "de" })
             {
                 Texts.SetLanguage(counterLanguage);
+                // The panel rewrites its texts and accessible names with the language change itself, before any capture below
+                // (ui-ne3: a German panel used to show the English field label and suggestion texts until the next frame).
+                Require(editLabel.Text == Texts.T("gallery.post.tags.edit") && AutomationProperties.GetName(editTags) == editLabel.Text
+                    && inspector.Input.PlaceholderText == Texts.T("tags.input.several")
+                    && inspector.MoreButton.Content?.ToString() == Texts.T("tags.quick.moreShort")
+                    && AutomationProperties.GetName(inspector.MoreButton) == Texts.T("tags.quick.moreName")
+                    && inspector.SuggestionsHeading.Text == Texts.T("tags.quick.suggestions"),
+                    $"The tag panel kept texts or accessible names of the previous language after the switch to {counterLanguage}.");
                 foreach (int width in new[] { 280, 360, 480 })
                 {
                     viewer.PanelWidth = width;
@@ -96,23 +130,48 @@ internal static class GalleryMediaTagChecks
                     Require(position.Width > 0 && Math.Abs(post.Left) <= 1
                         && post.Right <= tagsTab.Left
                         && position.Left >= tagsTab.Right + 7.5
-                        && Math.Abs(position.Center.X - (tagsTab.Right + close.Left) / 2) <= 0.5
+                        && Math.Abs(position.Right - (close.Left - MediaSidebarHeader.HeaderGap)) <= 0.5
                         && Math.Abs(close.Right - panel.Bounds.Width) <= 1
                         && new[] { post, tagsTab, close }.All(control => control.Height == 32 && Math.Abs(control.Center.Y - position.Center.Y) <= 1),
                         $"The gallery header is misaligned (counter {position}, Post {post}, Tags {tagsTab}, Close {close}).");
+                    if (counterLanguage == "de" && width == 280)
+                    {
+                        TextBlock hint = inspector.Input.GetVisualDescendants().OfType<TextBlock>()
+                            .Single(text => text.Name == "PART_Placeholder" && text.IsEffectivelyVisible);
+                        ScrollViewer viewport = hint.FindAncestorOfType<ScrollViewer>()!;
+                        Require(hint.Text == Texts.T("tags.input.several") && hint.Bounds.Width > 0
+                            && hint.TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis
+                            && hint.TextLayout.TextLines is [{ } line] && line.Width <= viewport.Viewport.Width + 1,
+                            "The German quick-tag hint is not a single line fitted to the 280 DIP panel.");
+                    }
                     Console.WriteLine($"SMOKE gallery counter metrics: language={counterLanguage}, width={width}, counter={position}, visible={counter.Label.Text}, announced={AutomationProperties.GetName(counter)}");
                     Program.CaptureWindow(window, $"smoke-gallery-counter-header-{counterLanguage}-{width}.png");
                 }
+                await UntilAsync(() => editLabel.Text == Texts.T("gallery.post.tags.edit"));
+                Require(editLabel.IsEffectivelyVisible && AutomationProperties.GetName(editTags) == editLabel.Text,
+                    $"The inspector's Edit tags button must announce its visible label in {counterLanguage}.");
+                Require(AutomationProperties.GetHelpText(editTags) == Texts.T("tags.quick.advancedHelp"),
+                    $"The inspector's Edit tags button must retain its help text in {counterLanguage}.");
             }
             MediaPositionPill sharedPill = viewer.SidePanel.Position;
             viewer.PanelWidth = panelWidth;
             Texts.SetLanguage("en");
+            window.UpdateLayout();
+            string? tagsPosition = sharedPill.Label.Text;
             viewer.SidePanel.PostButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => !viewer.IsTagPanelOpen && viewer.SidePanel.Segment == MeowChan.Desktop.Controls.GallerySidePanelSegment.Post);
             Require(viewer.CaptureState().ContextOpen && viewer.SidePanel.PostButton.IsChecked == true, "The Post segment did not take the side panel over.");
-            Require(ReferenceEquals(sharedPill, viewer.SidePanel.Position) && sharedPill.IsEffectivelyVisible
-                && sharedPill.Label.Text == Texts.T("tags.quick.gallery.positionShort", 1, 2),
-                "The Post tab did not keep the same position pill as Tags.");
+            window.UpdateLayout();
+            Require(ReferenceEquals(sharedPill, viewer.SidePanel.Position), "The Post tab replaced the position pill.");
+            Require(sharedPill.IsEffectivelyVisible, "The position pill is hidden in the Post tab.");
+            CheckPositionPill(sharedPill, 1, 2, allowBare: panelWidth <= Config.GalleryPanelWidthMinimum);
+            Require(tagsPosition == sharedPill.Label.Text, "Switching from Tags to Post changed the visible position text.");
+            // The language change can still be publishing the localized file facts.
+            await viewer.MediaDetailsTask.WaitAsync(TimeSpan.FromSeconds(15));
+            window.UpdateLayout();
+            var fileSection = viewer.SidePanel.PostSlot.GetVisualDescendants().OfType<MediaInfoSection>()
+                .Single(section => section.Kind == MediaInfoSectionKind.File);
+            if (!fileSection.Expanded) fileSection.Header.IsChecked = true;
             window.UpdateLayout();
             var where = viewer.SidePanel.PostSlot.GetVisualDescendants().OfType<SelectableTextBlock>().Single(line => line.Name == "GalleryPostWhere");
             Require(where.TextAlignment == Avalonia.Media.TextAlignment.Left, "The Post metadata is not left-aligned.");
@@ -149,7 +208,8 @@ internal static class GalleryMediaTagChecks
             window.UpdateLayout();
             CheckPositionPill(viewer.SidePanel.Position, 2, 2, allowBare: false);
             Console.WriteLine($"SMOKE gallery counter navigation: visible={viewer.SidePanel.Position.Label.Text}, announced={AutomationProperties.GetName(viewer.SidePanel.Position)}");
-            // Rate from the stars and keep the same keys available for text on the bound medium's tag field.
+            // A digit produced by the keyboard layout is text. In an empty editor the
+            // other Shift+number gestures rate the medium, just as on the stars.
             viewer.TagSurface.Execute(new MeowChan.Desktop.Controls.QuickTagKeyRoute(MeowChan.Desktop.Controls.QuickTagKeyAction.Previous));
             await UntilAsync(() => viewer.TagPanelController!.Entry.EntryKey == bound.EntryKey && marking.Input.IsEffectivelyEnabled);
             MeowChan.Desktop.Controls.GalleryDecisionRow decisions = viewer.DecisionRow ?? throw new InvalidOperationException("The tag panel has no favorite and rating row.");
@@ -168,8 +228,17 @@ internal static class GalleryMediaTagChecks
                     RoutedEvent = InputElement.KeyDownEvent, Key = Key.D1, KeyModifiers = KeyModifiers.Shift, KeySymbol = symbol
                 };
                 editor.RaiseEvent(firstCharacter);
-                Require(!firstCharacter.Handled && decisions.View.Rating == null && string.IsNullOrEmpty(marking.Input.Text),
-                    "The empty gallery tag field consumed Shift+D1 with symbol " + (symbol ?? "(none)") + ".");
+                Require(string.IsNullOrEmpty(marking.Input.Text) && editor.IsKeyboardFocusWithin,
+                    "Shift+D1 changed the tag draft or moved focus.");
+                if (symbol == "1")
+                {
+                    Require(!firstCharacter.Handled && decisions.View.Rating == null, "The editor consumed a typed digit as a rating.");
+                    continue;
+                }
+                Require(firstCharacter.Handled, "Shift+D1 did not reach the rating with symbol " + (symbol ?? "(none)") + ".");
+                await UntilAsync(() => decisions.View.Rating == 1 && marking.Status.Text == Texts.T("gallery.decision.status.ratingSaved", 1));
+                Require(marking.Execute(new QuickTagKeyRoute(QuickTagKeyAction.Undo)), "Could not undo the keyboard rating.");
+                await UntilAsync(() => decisions.View.Rating == null);
             }
             await CheckTagPanelCompositionAsync(viewer, marking, editor, primary);
             Require(decisions.FocusRating(), "The stars did not take focus after editing.");
@@ -178,17 +247,21 @@ internal static class GalleryMediaTagChecks
             // The row shows the rating a moment before the decision's sentence reaches the status line, so wait for both.
             await UntilAsync(() => decisions.View.Rating == 4 && marking.Status.Text == Texts.T("gallery.decision.status.ratingSaved", 4));
             Require(rate.Handled && decisions.StarButtons[3].IsChecked == true && marking.Status.Text == Texts.T("gallery.decision.status.ratingSaved", 4)
-                && string.IsNullOrEmpty(marking.Input.Text), "Shift+4 on the stars did not rate the shown medium: " + marking.Status.Text);
+                && !viewer.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Name == "GalleryRatingSaved" && text.IsEffectivelyVisible)
+                && string.IsNullOrEmpty(marking.Input.Text), "Shift+4 should confirm the saved rating only in the inspector: " + marking.Status.Text);
             Program.CaptureWindow(window, "smoke-gallery-decision-row.png");
             Require(marking.Execute(new MeowChan.Desktop.Controls.QuickTagKeyRoute(MeowChan.Desktop.Controls.QuickTagKeyAction.Undo)), "The undo key did not reach the decision stack.");
             await UntilAsync(() => decisions.View.Rating == null);
             Require(decisions.StarButtons.All(star => star.IsChecked != true), "The undo left a star checked.");
-            viewer.TagSurface!.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // Undo republishes the file facts. The advanced editor deliberately
+            // ignores requests while that read still owns the previous target.
+            await UntilAsync(() => marking.CanEditTarget?.Invoke() == true && marking.AdvancedButton.IsEffectivelyEnabled);
+            marking.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => window.GalleryMediaTagWindow?.IsVisible == true);
             MediaTagDialog dialog = window.GalleryMediaTagWindow!;
             Require(dialog.Session.Target == target, "Dialog is not bound to the shown media version.");
             Require(Rows(dialog).SequenceEqual(new[] { "#Other", "existing-" }), "Existing tags are not offered: " + string.Join("|", Rows(dialog)));
-            Require(dialog.Surface.Summary.Text == Texts.T("tags.dialog.summary", 0, 1), "Empty summary missing: " + dialog.Surface.Summary.Text);
+            Require(dialog.Surface.Summary.Text == Texts.T("tags.dialog.summaryAssigned", 0), "Empty summary missing: " + dialog.Surface.Summary.Text);
             Require(dialog.Input.IsKeyboardFocusWithin, "The tag field must have the focus when the dialog opens.");
 
             // New tag by Enter, then an existing tag by Space on its list row.
@@ -248,6 +321,7 @@ internal static class GalleryMediaTagChecks
             var escape = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
             dialog.Input.RaiseEvent(escape);
             await UntilAsync(() => window.GalleryMediaTagWindow == null);
+            await viewer.MediaDetailsTask.WaitAsync(Deadline);
             Require(escape.Handled && Equals(Avalonia.Automation.AutomationProperties.GetName(tags), Texts.T("tags.media.buttonCount", 1)), "Closing did not update the gallery button: " + Avalonia.Automation.AutomationProperties.GetName(tags));
 
             PrivateTagStoreSnapshot stored = window.SessionHost.GetPrivateTagSnapshot().Snapshot!;
@@ -416,7 +490,7 @@ internal static class GalleryMediaTagChecks
                 // Execute the actual menu command, then retire its popup as a native click does.
                 edit.Command!.Execute(null);
                 page.ArchiveMediaMenu.Close();
-                await UntilAsync(() => shell.ArchiveTagPopover is { IsOpen: true });
+                await UntilAsync(() => shell.ArchiveTagPopover is { IsOpen: true, Surface.Session.Ready: true });
                 QuickTagPopover popover = shell.ArchiveTagPopover!;
                 Require(popover.Surface != null && ReferenceEquals(popover.Anchor, origin) && shell.GalleryMediaTagWindow == null,
                     "The archive tag popover is not anchored at the tile or a dialog opened instead.");
@@ -426,7 +500,7 @@ internal static class GalleryMediaTagChecks
             {
                 QuickTagPopover popover = await OpenPopoverAsync(origin);
                 popover.Surface!.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await UntilAsync(() => shell.GalleryMediaTagWindow?.IsVisible == true);
+                await UntilAsync(() => shell.GalleryMediaTagWindow is { IsVisible: true, Session.Snapshot: not null });
                 MediaTagDialog dialog = shell.GalleryMediaTagWindow!;
                 Require(dialog.Session.Target == target && shell.OwnedWindows.Contains(dialog),
                     "Archive tag dialog is not owned by the shell or targets the wrong media version.");
@@ -493,9 +567,9 @@ internal static class GalleryMediaTagChecks
             Require(looseEdit.IsEnabled && looseEdit.Command!.CanExecute(null), "A loose archive file must offer media tags as a local file.");
             looseEdit.Command!.Execute(null);
             page.ArchiveMediaMenu.Close();
-            await UntilAsync(() => shell.ArchiveTagPopover is { IsOpen: true });
+            await UntilAsync(() => shell.ArchiveTagPopover is { IsOpen: true, Surface.Session.Ready: true });
             shell.ArchiveTagPopover!.Surface!.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await UntilAsync(() => shell.GalleryMediaTagWindow?.IsVisible == true);
+            await UntilAsync(() => shell.GalleryMediaTagWindow is { IsVisible: true, Session.Snapshot: not null });
             MediaTagDialog looseDialog = shell.GalleryMediaTagWindow!;
             Require(looseDialog.Session.IsLocal && looseDialog.Session.Target == null, "The loose file must get a local, not a bound or guessed target.");
             looseDialog.Input.Text = "loose_archive";
@@ -684,6 +758,19 @@ internal static class GalleryMediaTagChecks
             if (DateTime.UtcNow >= deadline) throw new TimeoutException("Gallery media tag UI event deadline.");
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         }
+    }
+
+    private static async Task ResetGalleryTagEntryStateAsync(GalleryViewer viewer)
+    {
+        if (viewer.IsTagPanelOpen && viewer.TagSurface?.GetVisualDescendants().OfType<GalleryThreadDock>().FirstOrDefault() is { IsExpanded: true } dock)
+            dock.Header.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (viewer.IsTagPanelOpen) viewer.CloseTagPanel();
+        if (viewer.CaptureState().ContextOpen)
+            viewer.SidePanel.CloseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        viewer.ThreadDockExpanded = false;
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Require(!viewer.IsTagPanelOpen && !viewer.CaptureState().ContextOpen && !viewer.ThreadDockExpanded,
+            "Gallery did not start from a closed side-panel and collapsed thread-dock state.");
     }
 
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }

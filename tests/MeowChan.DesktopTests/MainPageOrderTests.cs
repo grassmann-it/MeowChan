@@ -45,7 +45,7 @@ public sealed class MainPageOrderTests
     }
 
     [Fact]
-    public void TheMainPagesFormThreeGroupsInTheAgreedOrderAndTheFooterSetsThemApartWithSeparators()
+    public void TheMainPagesKeepTheirGroupOrderInAContinuousFooterRow()
     {
         Assert.Equal(new[] { "navigation.downloads", "navigation.archive", "navigation.media", "navigation.tagging", "navigation.booru", "navigation.rules",
             "navigation.sources", "navigation.status" }, OrderedIds);
@@ -55,16 +55,10 @@ public sealed class MainPageOrderTests
         // Diagnostics and Statistics are segments of Status, no main pages and no digits (Primary+9 is free).
         Assert.All(MainPageOrder.StatusSegmentCommandIds, id => Assert.Null(MainPageOrder.Digit(id)));
         XElement footer = Assert.Single(Markup().Descendants(), e => Name(e) == "WorkspaceNavigationButtons");
-        string[] separators = { "FooterSeparatorWork", "FooterSeparatorSetUp", "FooterSeparatorObserve" };
-        var expected = new List<string>();
-        for (int group = 0; group < MainPageOrder.Groups.Count; group++)
-        {
-            expected.AddRange(MainPageOrder.Groups[group].Select(id => MainPageOrder.ControlStem(id) + "NavigationButton"));
-            expected.Add(separators[group]);
-        }
-        expected.AddRange(new[] { "ToolsNavigationButton", "SettingsNavigationButton" });
-        Assert.Equal(expected, footer.Elements().Select(Name).OfType<string>());
-        Assert.All(separators, name => Assert.Equal("Border", Assert.Single(footer.Elements(), e => Name(e) == name).Name.LocalName));
+        string[] expected = OrderedIds.Select(id => MainPageOrder.ControlStem(id) + "NavigationButton")
+            .Concat(["ToolsNavigationButton", "SettingsNavigationButton"]).ToArray();
+        Assert.All(footer.Elements(), element => Assert.Equal("WorkspaceNavigationTab", element.Name.LocalName));
+        Assert.Equal(expected, footer.Elements().Select(Name));
     }
 
     [Fact]
@@ -91,7 +85,7 @@ public sealed class MainPageOrderTests
         Assert.Equal("ManualImportMenuItem", Name(menu.Elements().First())); // the tool entries insert themselves in front of it (MainWindow.MenuToolsAnchor)
         // Tools, then the application's own entries, then Exit.
         string[] rest = menu.Elements().Select(e => e.Name.LocalName == "Separator" ? "|" : Name(e) ?? "?").SkipWhile(item => item != "ManualImportMenuItem").ToArray();
-        Assert.Equal(new[] { "ManualImportMenuItem", "ReaderGroupsMenuItem", "|", "PauseMenuItem", "SettingsMenuItem", "ShortcutHelpMenuItem", "AboutMenuItem", "|", "ExitMenuItem" }, rest);
+        Assert.Equal(new[] { "ManualImportMenuItem", "ReaderGroupsMenuItem", "|", "PauseMenuItem", "SettingsMenuItem", "ShortcutHelpMenuItem", "UserGuideMenuItem", "AboutMenuItem", "|", "ExitMenuItem" }, rest);
     }
 
     [Fact]

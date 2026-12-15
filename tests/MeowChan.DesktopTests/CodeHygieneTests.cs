@@ -28,7 +28,7 @@ public sealed class CodeHygieneTests
     [InlineData("Desktop/Shell/MainWindow.Profiles.cs", "OpenActions.Start(OpenNewProfileDialogAsync, \"profile.new\")")]
     [InlineData("Desktop/Shell/MainWindow.Profiles.cs", "OpenActions.Start(OpenSwitchProfileDialogAsync, \"profile.switch\")")]
     [InlineData("Desktop/Shell/MainWindow.ReaderGroups.cs", "OpenActions.Start(() => OpenReaderGroupsAsync(), \"readerGroups.open\")")]
-    [InlineData("Desktop/Shell/MainWindow.ManualImport.cs", "OpenActions.Start(OpenManualImportDialogCheckedAsync, \"import.manual.open\")")]
+    [InlineData("Desktop/Shell/MainWindow.ManualImport.cs", "OpenActions.Start(() => OpenManualImportDialogCheckedAsync(fromDrop), \"import.manual.open\")")]
     [InlineData("Desktop/Shell/MainWindow.TagQueue.cs", "OpenActions.Start(() => OpenTagQueueGalleryAsync(), \"media.queue.open\")")]
     [InlineData("Desktop/Views/Archive/ArchivePage.SavedSearches.cs", "OpenActions.Start(() => OpenSavedSearchesAsync(saveCurrent), \"archive.savedSearches.menu\")")]
     [InlineData("Desktop/Views/Media/MediaPage.Panel.cs", "OpenActions.Start(OpenPanelMediaAsync, \"media.panel.open\")")]

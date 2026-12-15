@@ -17,18 +17,20 @@ public partial class MainWindow
     {
         if (!ReferenceEquals(_gallery, owner) || _isClosing) return;
         CloseGalleryLayoutToast();
-        string modeName = Texts.T(mode == GalleryChromeMode.Tag ? "gallery.mode.tag" : "gallery.mode.view");
+        string modeKey = mode == GalleryChromeMode.Tag ? "gallery.mode.tag" : "gallery.mode.view";
         FeedbackToastContent? content = null;
-        content = ShowTransientActionNotification(Texts.T("gallery.layout.button"), Texts.T("gallery.layout.resetDone", modeName), ToastDuration.Action,
+        content = ShowTransientActionNotification(() => (Texts.T("gallery.layout.button"),
+            Texts.T("gallery.layout.resetDone", Texts.T(modeKey))),
+            TimeSpan.FromSeconds(_config.GetFeedbackLimitOptions().Clamped().ToastActionSeconds),
             [
-                new FeedbackToastAction(Texts.T("watch.undo"), () =>
+                new FeedbackToastAction(() => Texts.T("watch.undo"), () =>
                 {
                     // Only while nothing else was chosen for the mode since: an undo must not overwrite a newer choice.
                     if (ReferenceEquals(_gallery, owner) && !_isClosing && owner.LayoutChoice(mode) == GalleryLayoutChoice.Default)
                         owner.ChangeLayoutChoice(mode, previous);
                     return Task.CompletedTask;
                 })
-            ], () => { if (ReferenceEquals(_galleryLayoutToast, content)) _galleryLayoutToast = null; });
+            ], () => { if (ReferenceEquals(_galleryLayoutToast, content)) _galleryLayoutToast = null; }, operation: "gallery.layout.undo");
         _galleryLayoutToast = content;
     }
 
@@ -36,6 +38,6 @@ public partial class MainWindow
     {
         FeedbackToastContent? content = _galleryLayoutToast;
         _galleryLayoutToast = null;
-        if (content != null) _notificationManager.Close(content);
+        if (content != null) WorkspaceToasts.Close(content);
     }
 }

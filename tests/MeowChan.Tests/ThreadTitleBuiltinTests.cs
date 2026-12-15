@@ -33,7 +33,7 @@ public sealed class ThreadTitleBuiltinTests
             BaseThread thread = Thread(eightKun, client);
             Assert.Equal("", thread.SourceTitle);
             await BindAsync(runtime, thread, profile.Path, capture);
-            DownloadQueue queue = new(1, 1048576);
+            await using DownloadQueue queue = new(1, 1048576);
             try
             {
                 await thread.checkThreadAsync(queue);
@@ -64,7 +64,7 @@ public sealed class ThreadTitleBuiltinTests
             Assert.Equal(title, restored.Title);
             Assert.Equal(title, restored.SourceTitle);
             Assert.Equal(capture, restored.GetSnapshot(new()).Content!.CaptureEnabled);
-            DownloadQueue queue = new(1, 1048576);
+            await using DownloadQueue queue = new(1, 1048576);
             try { await Assert.ThrowsAsync<HttpRequestException>(() => restored.checkThreadAsync(queue)); }
             finally { await queue.StopAllAsync(); }
             Assert.Equal(title, restored.Title);
@@ -86,7 +86,7 @@ public sealed class ThreadTitleBuiltinTests
         await runtime.InitializeAsync();
         BaseThread thread = Thread(eightKun, client);
         await BindAsync(runtime, thread, profile.Path, capture);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         try
         {
             // A second observation must not promote the previous display getter into source metadata.
@@ -136,7 +136,7 @@ public sealed class ThreadTitleBuiltinTests
         using Transport transport = new() { Posts = [new { no = 124, sub = "Reply subject", com = "Reply" }] };
         using HttpClient client = new(transport);
         BaseThread thread = Thread(eightKun, client);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         try
         {
             await thread.checkThreadAsync(queue);

@@ -1,3 +1,4 @@
+using MeowChan.Desktop;
 using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
@@ -17,9 +18,14 @@ internal sealed record NewSourceWaveLiveSelection(string SourceId, string Plugin
     internal ResourceId Resource => new(SourceId, BoardId, ThreadId);
     internal static readonly string[] SourceIds = ["2ch", "leftypol", "uboachan", "zzzchan", "sushichan"];
 
+    internal static string ExpectedPluginId(string sourceId) =>
+        ChanSourceFamilies.Replaced.TryGetValue("meowchan.source." + sourceId, out var family)
+            ? family.Family
+            : "meowchan.source." + sourceId;
+
     internal void Validate()
     {
-        if (!SourceIds.Contains(SourceId, StringComparer.Ordinal) || PluginId != "meowchan.source." + SourceId
+        if (!SourceIds.Contains(SourceId, StringComparer.Ordinal) || PluginId != ExpectedPluginId(SourceId)
             || string.IsNullOrWhiteSpace(BoardId) || string.IsNullOrWhiteSpace(ThreadId) || string.IsNullOrWhiteSpace(PostId)
             || string.IsNullOrWhiteSpace(MediaId) || Position < 0 || ProviderExpectedSize < 0
             || PriorObservedOriginalBytes is <= 0 or > NewSourceWaveLiveTransport.MaximumOriginalBytes

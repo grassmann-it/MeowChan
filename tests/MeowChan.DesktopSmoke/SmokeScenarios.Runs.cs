@@ -1,6 +1,8 @@
 using Avalonia;
 using MeowChan;
+using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Theming;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopSmoke;
@@ -45,6 +47,7 @@ internal static partial class SmokeScenarios
     internal static Task RunReaderAlternativeAsync(string id, MainWindow window) => id switch
     {
         "video-lifecycle" => VideoLifecycleChecks.RunAsync(),
+        "dock-video-opening" => VideoGalleryChecks.RunAsync(window),
         "window-minimum" => WindowMinimumChecks.RunAsync(window),
         "reader-sidebar-header" => ReaderMediaSidebarChecks.RunAsync(window, headerOnly: true),
         "reader-owned-navigation" or "reader-gallery-roundtrip" or "reader-list-gallery-return"
@@ -57,6 +60,10 @@ internal static partial class SmokeScenarios
     // by their parent's checks.
     internal static readonly IReadOnlyDictionary<string, SmokeRun> Runs = new Dictionary<string, SmokeRun>(StringComparer.Ordinal)
     {
+        ["ui-render-matrix"] = new(SmokeStage.Ready, _ => throw new InvalidOperationException(UiRenderMatrixUnavailable))
+        {
+            Precondition = () => UiRenderMatrixUnavailable
+        },
         ["startup-first-frame"] = new(SmokeStage.BeforeVisible, mainWindow => StartupFirstFrameChecks.RunAsync(mainWindow))
         {
             App = AppBuilder.Configure<StartupFirstFrameSmokeApp>,
@@ -66,10 +73,50 @@ internal static partial class SmokeScenarios
             Measure = (entryTimestamp, entryUtc) => new StartupFirstFrameMeasurement(entryTimestamp, entryUtc),
             NativeTray = true
         },
+        ["startup-plugin-repair"] = new(SmokeStage.Ready, StartupPluginRepairChecks.RunAsync)
+        {
+            Seed = StartupPluginRepairChecks.SeedAsync,
+            Precondition = () => OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
+                ? null : "startup repair uses the private Linux Xvfb runner.",
+            Configure = config =>
+            {
+                config.Language = "de";
+                config.Theme = Environment.GetEnvironmentVariable("MEOWCHAN_REPAIR_UX_THEME") ?? "Light";
+                config.DownloadsPaused = true;
+                config.ShowWarningNotifications = false;
+                config.WorkspaceMode = "Advanced";
+            }
+        },
         ["startup-preview"] = new(SmokeStage.BeforeSession, mainWindow => StartupPreviewChecks.RunAsync(mainWindow))
         {
             App = AppBuilder.Configure<StartupPreviewSmokeApp>,
             Seed = profile => { StartupPreviewChecks.Prepare(profile); return Task.CompletedTask; }
+        },
+        ["downloads-warmstart"] = new(SmokeStage.BeforeSession, DownloadsWarmstartChecks.RunAsync)
+        {
+            App = AppBuilder.Configure<DownloadsWarmstartSmokeApp>,
+            Seed = DownloadsWarmstartChecks.SeedAsync
+        },
+        ["download-search-startup-truth"] = new(SmokeStage.BeforeSession, DownloadSearchStartupTruthChecks.RunAsync)
+        {
+            App = AppBuilder.Configure<StartupPreviewSmokeApp>,
+            Seed = profile => { DownloadSearchStartupTruthChecks.Prepare(profile); return Task.CompletedTask; }
+        },
+        ["early-rules-sources"] = new(SmokeStage.BeforeSession, window =>
+        {
+            var app = (EarlyShellNavigationSmokeApp)Avalonia.Application.Current!;
+            app.PreCatalogBarrier.Release.TrySetResult();
+            return EarlyRulesSourcesChecks.RunHeldAsync(window, app.PostCatalogBarrier);
+        })
+        {
+            App = AppBuilder.Configure<EarlyShellNavigationSmokeApp>,
+            Seed = profile => { EarlyRulesSourcesChecks.Seed(profile); return Task.CompletedTask; }
+        },
+        ["early-settings-status"] = new(SmokeStage.BeforeSession, EarlySettingsStatusChecks.RunAsync),
+        ["early-shell-navigation"] = new(SmokeStage.BeforeSession, mainWindow => EarlyShellNavigationChecks.RunAsync(mainWindow))
+        {
+            App = AppBuilder.Configure<EarlyShellNavigationSmokeApp>,
+            Seed = profile => { EarlyShellNavigationChecks.Prepare(profile); return Task.CompletedTask; }
         },
         ["interrupted-startup"] = new(SmokeStage.BeforeSession,
             mainWindow => InterruptedStartupChecks.RunAsync(mainWindow, condition => Program.WaitUntilAsync(condition)))
@@ -97,6 +144,13 @@ internal static partial class SmokeScenarios
             await MediaPageChecks.RunAsync(mainWindow);
         }),
         ["media-panel-selection"] = new(SmokeStage.Ready, mainWindow => MediaPageChecks.RunPanelSelectionAsync(mainWindow)),
+        ["media-workspace-focus"] = new(SmokeStage.Ready, MediaPageChecks.RunWorkspaceKeyboardFocusAsync)
+        {
+            Seed = profile => MediaPageChecks.SeedAsync(profile),
+            Configure = config => { config.WorkspaceMode = "Simple"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; },
+            Precondition = () => OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
+                ? null : "Media workspace focus requires private Linux Xvfb for XTest input."
+        },
         ["gallery-exif-orientation"] = new(SmokeStage.Ready, mainWindow => GalleryExifOrientationChecks.RunAsync(mainWindow))
         {
             Seed = ExifOrientationFixture.SeedAsync,
@@ -118,19 +172,28 @@ internal static partial class SmokeScenarios
             Configure = config => { config.WorkspaceMode = Environment.GetEnvironmentVariable("MEOWCHAN_GALLERY_NARROW_VIEW") ?? "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
         },
         ["theme-colors"] = new(SmokeStage.Ready, mainWindow => ThemeColorsChecks.RunAsync(mainWindow)),
+        ["theme-palettes"] = new(SmokeStage.Ready, ThemePresetChecks.RunAsync)
+        {
+            Configure = config => { config.WorkspaceMode = "Advanced"; config.Language = "en"; },
+            AfterClose = ThemePresetChecks.VerifyAfterClose
+        },
         ["tagging-page"] = new(SmokeStage.Ready, mainWindow => TaggingPageChecks.RunAsync(mainWindow))
         {
             Seed = TaggingPageChecks.SeedAsync,
             Configure = config => { config.Theme = "Light"; config.WorkViewSwitchNoticeSeconds = 0; }
         },
         ["gallery-media-tags"] = new(SmokeStage.Ready, mainWindow => GalleryMediaTagChecks.RunAsync(mainWindow)),
+        ["gallery-tag-sidebar"] = new(SmokeStage.Ready, mainWindow => GalleryTagSidebarChecks.RunAsync(mainWindow)),
         ["reader-live"] = new(SmokeStage.Ready, mainWindow => ReaderLiveChecks.RunAsync(mainWindow)),
         ["tagging-mode"] = new(SmokeStage.Ready, mainWindow => TaggingModeChecks.RunAsync(mainWindow)),
         ["tagging-cards"] = new(SmokeStage.Ready, mainWindow => TaggingCardsChecks.RunAsync(mainWindow)),
         ["local-media-tags"] = new(SmokeStage.Ready, mainWindow => LocalMediaTagChecks.RunAsync(mainWindow)),
+        ["night-media-tools"] = new(SmokeStage.Ready, mainWindow => MediaPageChecks.NightMediaToolsAsync(mainWindow)),
+        ["media-performers"] = new(SmokeStage.Ready, mainWindow => MediaPageChecks.PerformersAsync(mainWindow)),
         ["manual-import"] = new(SmokeStage.Ready, mainWindow => ManualImportChecks.RunAsync(mainWindow)),
         ["profile-switch"] = new(SmokeStage.Ready, mainWindow => ProfileSwitchChecks.RunAsync(mainWindow)),
         ["folder-source"] = new(SmokeStage.Ready, mainWindow => FolderSourceChecks.RunAsync(mainWindow)),
+        ["media-comparison-content"] = new(SmokeStage.Ready, BooruMediaChecks.RunComparisonContentAsync),
         ["booru-media"] = new(SmokeStage.Ready, mainWindow => BooruMediaChecks.RunAsync(mainWindow)),
         ["private-tags"] = new(SmokeStage.Ready, mainWindow => PrivateTagBarChecks.RunAsync(mainWindow)),
         ["reader-find"] = new(SmokeStage.Ready, mainWindow => ReaderThreadFindChecks.RunAsync(mainWindow)),
@@ -159,6 +222,9 @@ internal static partial class SmokeScenarios
         }),
         ["html-export-labels"] = new(SmokeStage.Ready, mainWindow => HtmlExportButtonLabelChecks.RunAsync(mainWindow)),
         ["gif-playback-core"] = new(SmokeStage.Ready, mainWindow => GifPlaybackChecks.RunPlaybackAsync(mainWindow)),
+        ["gallery-apng"] = new(SmokeStage.Ready, mainWindow => GalleryPlaybackFeatureChecks.RunApngNativeAsync(mainWindow)),
+        ["tile-hover-preview"] = new(SmokeStage.Ready, mainWindow => TileHoverPreviewNativeChecks.RunAsync(mainWindow)),
+        ["reader-hover-video"] = new(SmokeStage.Ready, mainWindow => ReaderHoverVideoChecks.RunAsync(mainWindow)),
         ["gif-successors"] = new(SmokeStage.Ready, mainWindow => GifPlaybackChecks.RunSuccessorsAsync(mainWindow)),
         ["gif-verified-failures"] = new(SmokeStage.Ready, mainWindow => GifPlaybackChecks.RunVerifiedFailuresAsync(mainWindow)),
         ["gif-reader-association"] = new(SmokeStage.Ready, mainWindow => GifPlaybackChecks.RunReaderAssociationAsync(mainWindow)),
@@ -182,6 +248,18 @@ internal static partial class SmokeScenarios
         ["clipboard-monitor"] = new(SmokeStage.Ready, mainWindow => ClipboardMonitorChecks.RunAsync(mainWindow)),
         ["download-safety"] = new(SmokeStage.Ready, mainWindow => DownloadSafetyLimitChecks.RunAsync(mainWindow)),
         ["booru-workbench"] = new(SmokeStage.Ready, mainWindow => BooruWorkbenchChecks.RunAsync(mainWindow)),
+        ["downloads-booru-watchers"] = new(SmokeStage.Ready, mainWindow => DownloadsBooruWatcherChecks.RunAsync(mainWindow)),
+        ["booru-search-toolbar"] = new(SmokeStage.Ready, mainWindow => BooruWorkbenchChecks.RunSearchToolbarAsync(mainWindow))
+        {
+            Configure = config =>
+            {
+                config.WorkspaceMode = "Advanced";
+                ThemeAccentPreset pink = ThemeAccentPresets.Find("pink")!;
+                config.ThemeOverrides = config.ThemeOverrides
+                    .WithRole(ThemeTokenTheme.Light, ThemeUserColors.Accent, pink.For(ThemeTokenTheme.Light)!.Value)
+                    .WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, pink.For(ThemeTokenTheme.Dark)!.Value);
+            }
+        },
         ["booru-composition"] = new(SmokeStage.Ready, mainWindow => BooruCompositionChecks.RunAsync(mainWindow)),
         ["booru-busy-fallback"] = new(SmokeStage.Ready, mainWindow => BooruBusyFallbackChecks.RunAsync(mainWindow)),
         ["board-language-refresh"] = new(SmokeStage.Ready, mainWindow => BoardAdmissionLanguageRefreshChecks.RunAsync(mainWindow)),
@@ -217,6 +295,7 @@ internal static partial class SmokeScenarios
         ["gallery-playback-features"] = new(SmokeStage.Ready, mainWindow => GalleryPlaybackFeatureChecks.RunAsync(mainWindow)),
         ["gallery-mute"] = new(SmokeStage.Ready, mainWindow => GalleryMutePersistenceChecks.RunAsync(mainWindow)) { Seed = SeedTwoVideosAsync },
         ["media-interaction"] = new(SmokeStage.Ready, mainWindow => MediaInteractionChecks.RunAsync(mainWindow)) { Seed = SeedTwoVideosAsync },
+        ["media-original-drop"] = new(SmokeStage.Ready, mainWindow => MediaOriginalDropChecks.RunAsync(mainWindow)) { Seed = ExifOrientationFixture.SeedAsync },
         ["native-ime"] = new(SmokeStage.Ready, mainWindow => NativeImeChecks.RunAsync(mainWindow)),
         ["gallery-integrity-gui"] = new(SmokeStage.Ready, mainWindow => GalleryIntegrityChecks.RunAsync(mainWindow)),
         ["smoke-alpha2-copy"] = new(SmokeStage.Ready, mainWindow => Alpha2CopyChecks.RunAsync(mainWindow)),
@@ -242,6 +321,12 @@ internal static partial class SmokeScenarios
             Configure = MediaScaleBenchmark.Configure,
             Seed = MediaScaleBenchmark.SeedAsync
         },
+        ["settings-navigation-benchmark"] = new(SmokeStage.Ready, SettingsNavigationBenchmark.RunAsync)
+        {
+            Configure = SettingsNavigationBenchmark.Configure,
+            Seed = SettingsNavigationBenchmark.SeedAsync,
+            Precondition = SettingsNavigationBenchmark.Precondition
+        },
         ["media-ratings"] = new(SmokeStage.Ready, mainWindow => MediaRatingChecks.RunAsync(mainWindow))
         {
             Configure = config => config.WorkspaceMode = Environment.GetEnvironmentVariable("MEOWCHAN_RATINGS_MODE") ?? "Advanced",
@@ -259,10 +344,19 @@ internal static partial class SmokeScenarios
             await FooterNavigationChecks.RunAsync(mainWindow);
             await BrandNavigationChecks.RunAsync(mainWindow);
             await PageTitleOffsetChecks.RunAsync(mainWindow);
-        }),
+        })
+        {
+            // This scenario exercises navigation after the disposable profile has made its content choice.
+            Seed = profile => File.WriteAllTextAsync(Path.Combine(profile, BooruContentProfileStore.FileName),
+                """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"general","globalBlacklist":"","sourceBlacklists":[]}}""")
+        },
         ["statistics"] = new(SmokeStage.AfterCommandRefresh, mainWindow => StatisticsChecks.RunAsync(mainWindow))
         {
             Configure = config => { config.WorkspaceMode = "Advanced"; config.StatsSampleIntervalMs = StatisticsChecks.SampleIntervalMs; }
+        },
+        ["statistics-source-errors"] = new(SmokeStage.AfterCommandRefresh, StatusSourceCaptures.RunAsync)
+        {
+            Configure = config => { config.WorkspaceMode = "Advanced"; config.StatsSampleIntervalMs = Config.StatsSampleIntervalMsMaximum; }
         },
         ["status-deep-links"] = new(SmokeStage.AfterCommandRefresh, mainWindow => StatusDeepLinkChecks.RunAsync(mainWindow)),
         ["context-menus-header"] = new(SmokeStage.AfterCommandRefresh, mainWindow => ContextMenusHeaderChecks.RunAsync(mainWindow))
@@ -314,18 +408,33 @@ internal static partial class SmokeScenarios
         }),
         ["diagnostic-feedback"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DiagnosticsFeedbackChecks.RunAsync(mainWindow)),
         ["normal-core"] = new(SmokeStage.NormalHead, ShellPresentationChecks.CheckFullscreenFooterAsync),
+        ["fullscreen-header"] = new(SmokeStage.Ready, async window =>
+        {
+            await SmokeNavigation.GoToAsync(window, MainWindow.WorkspacePage.Settings);
+            await ShellPresentationChecks.CheckFullscreenFooterAsync(window);
+        }),
         ["normal-board-admission"] = new(SmokeStage.AfterCommandRefresh, mainWindow => BoardAdmissionChecks.RunAsync(mainWindow)),
         ["normal-grid"] = new(SmokeStage.AfterCommandRefresh, mainWindow => GridChecks.RunAsync(mainWindow)),
         ["normal-settings-page"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsPageChecks.RunAsync(mainWindow)),
         ["normal-diagnostics"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DiagnosticsChecks.RunAsync(mainWindow)),
         ["sources-page"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SourcesChecks.RunAsync(mainWindow)),
+        ["plugin-page-scale"] = new(SmokeStage.AfterCommandRefresh, PluginPageScaleChecks.RunAsync),
+        ["plugin-catalog-watch"] = new(SmokeStage.AfterCommandRefresh, PluginCatalogWatchChecks.RunAsync),
+        ["plugin-shortcut-target"] = new(SmokeStage.AfterCommandRefresh, PluginPageReviewChecks.CheckShortcutTargetAsync),
+        ["source-family-confirmation"] = new(SmokeStage.AfterCommandRefresh, PluginPageReviewChecks.CheckFamilyConfirmationAsync),
+        ["plugin-discard-snapshot"] = new(SmokeStage.AfterCommandRefresh, PluginManagementChecks.CheckDiscardSnapshotAsync),
         ["pause-controls"] = new(SmokeStage.AfterCommandRefresh, mainWindow => PauseChecks.RunAsync(mainWindow)),
         ["rules-page"] = new(SmokeStage.AfterCommandRefresh, mainWindow => RulesPageChecks.RunAsync(mainWindow)),
         ["page-header-help"] = new(SmokeStage.AfterCommandRefresh, mainWindow => PageHeaderHelpChecks.RunAsync(mainWindow))
         {
             Configure = config => config.WorkspaceMode = "Barebones"
         },
-        ["settings-core"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsChecks.RunAsync(mainWindow)),
+        ["settings-core"] = new(SmokeStage.AfterCommandRefresh, SettingsChecks.RunCoreAsync),
+        ["booru-settings"] = new(SmokeStage.Ready, ShellPresentationChecks.CheckBooruSettingsAsync),
+        ["settings-fields-en-1"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsChecks.RunFieldValidationAsync(mainWindow, "en", secondHalf: false)),
+        ["settings-fields-en-2"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsChecks.RunFieldValidationAsync(mainWindow, "en", secondHalf: true)),
+        ["settings-fields-de-1"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsChecks.RunFieldValidationAsync(mainWindow, "de", secondHalf: false)),
+        ["settings-fields-de-2"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsChecks.RunFieldValidationAsync(mainWindow, "de", secondHalf: true)),
         ["page-refresh"] = new(SmokeStage.AfterCommandRefresh, async mainWindow =>
         {
             await DiagnosticsChecks.RunAsync(mainWindow);
@@ -341,6 +450,50 @@ internal static partial class SmokeScenarios
         ["action-dynamic"] = new(SmokeStage.AfterCommandRefresh, mainWindow => ActionToolBarDynamicChecks.RunAsync(mainWindow)),
         ["action-overflow"] = new(SmokeStage.AfterCommandRefresh, mainWindow => ActionToolBarPresentationChecks.RunAsync(mainWindow)),
         ["download-search"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DownloadSearchChecks.RunAsync(mainWindow)),
+        ["downloads-inspector"] = new(SmokeStage.AfterCommandRefresh, async mainWindow =>
+        {
+            await DownloadsInspectorChecks.RunAsync(mainWindow);
+            await BooruWorkbenchChecks.CapturePrefixedTabsAsync(mainWindow);
+        })
+        {
+            App = AppBuilder.Configure<ShowcaseSmokeApp>,
+            Seed = ShowcaseData.SeedDownloadsInspectorAsync,
+            Configure = config =>
+            {
+                config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+            }
+        },
+        ["downloads-inspector-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsInspectorScaleChecks.RunAsync)
+        {
+            App = AppBuilder.Configure<ShowcaseSmokeApp>,
+            Seed = DownloadsInspectorScaleChecks.SeedAsync,
+            Configure = config =>
+            {
+                config.InspectorStartupTab = InspectorDetailTab.Posts;
+                config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
+            }
+        },
+        ["downloads-bottom-dock-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsBottomDockScaleChecks.RunAsync)
+        {
+            App = AppBuilder.Configure<ShowcaseSmokeApp>,
+            Seed = DownloadsBottomDockScaleChecks.SeedAsync,
+            Configure = config =>
+            {
+                config.InspectorStartupTab = InspectorDetailTab.Media;
+                config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
+            }
+        },
+        ["details-action-row"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DetailsActionRowChecks.RunAsync(mainWindow)),
+        ["storage-confirmation-surfaces"] = new(SmokeStage.AfterCommandRefresh, mainWindow => StorageConfirmationSurfaceChecks.RunAsync(mainWindow)),
+        ["settings-groups-reset"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsGroupsResetChecks.RunAsync(mainWindow)),
+        ["plugin-page-v120"] = new(SmokeStage.AfterCommandRefresh, mainWindow => PluginPageV120Checks.RunAsync(mainWindow)),
+        ["downloads-intake"] = new(SmokeStage.AfterCommandRefresh, async mainWindow =>
+        {
+            await DownloadsFeedbackChecks.RunAsync(mainWindow);
+            await ClipboardChecks.RunAsync(mainWindow, captureIntakeMenu: true);
+            await UrlDropChecks.RunAsync(mainWindow);
+            await SourceOnboardingSmokeChecks.RunDownloadsIntakeAsync(mainWindow);
+        }),
         ["settings-footer"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsPageChecks.RunFooterOverlapDiagnosticAsync(mainWindow)),
         ["ui-refinement"] = new(SmokeStage.AfterCommandRefresh, async mainWindow =>
         {

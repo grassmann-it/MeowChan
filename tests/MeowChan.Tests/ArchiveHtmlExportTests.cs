@@ -1,10 +1,13 @@
 using System.Security.Cryptography;
+using System.Text;
 using MeowChan.Archive;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Rules;
 using MeowChan.Storage;
+using MeowChan.Tests.Tags;
+using MeowChan.Tests.GoalFixtures;
 
 namespace MeowChan.Tests;
 
@@ -51,6 +54,62 @@ public sealed class ArchiveHtmlExportTests
         Assert.Equal(Bytes, await File.ReadAllBytesAsync(Assert.Single(Directory.GetFiles(Path.Combine(moved, "media")))));
         Assert.True(File.Exists(Path.Combine(moved, "style.css")));
         Assert.Empty(Directory.GetDirectories(directory.Path, ".meowchan-export-*"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HtmlExportOmitsPersonDetailsForAnExportedOriginal(bool collection)
+    {
+        await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
+        using TempDirectory output = new();
+        string destination = Path.Combine(output.Path, "export");
+        MediaPersonTransferFixture.Assign(fixture);
+
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.ProfilePath);
+        if (collection)
+            await ArchiveCollectionHtmlExporter.ExportAsync(reader, [fixture.ThreadId], destination);
+        else
+            await ArchiveHtmlExporter.ExportAsync(reader, fixture.ThreadId, destination);
+
+        bool copiedAssignedOriginal = false;
+        foreach (string file in Directory.GetFiles(destination, "*", SearchOption.AllDirectories))
+        {
+            byte[] content = await File.ReadAllBytesAsync(file);
+            copiedAssignedOriginal |= content.AsSpan().SequenceEqual(fixture.StrictBytes.Span);
+            MediaPersonTransferFixture.AssertNoPersonDetails(Path.GetRelativePath(destination, file));
+            MediaPersonTransferFixture.AssertNoPersonDetails(Encoding.UTF8.GetString(content));
+        }
+        Assert.True(copiedAssignedOriginal);
+    }
+
+    [Fact]
+    public async Task ParkedArchiveOriginalIsOmittedEvenWhenAnIdenticalFileOccupiesItsOldName()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        string directory = await SaveAsync(temp.Path);
+        await catalog.CaptureAsync(Snapshot(directory));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        var before = await reader.OpenMediaManifestAsync(directory);
+        var asset = Assert.Single(before.GetPage());
+        var reservation = LegacyTrashMediaAccessTests.Reserve(lease, asset.Path, Bytes, LegacyTrashPhase.Parked);
+        string stage = Path.Combine(temp.Path, "held-original");
+        File.Move(asset.Path, stage);
+        await File.WriteAllBytesAsync(asset.Path, Bytes);
+
+        var parked = await ArchiveHtmlExporter.ExportAsync(reader, Id, Path.Combine(temp.Path, "parked-export"));
+        Assert.Equal(0, parked.FileCount);
+        Assert.Contains(parked.Omissions, omission => omission.Reason == ArchiveExportOmissionReason.Unavailable);
+        await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => before.OpenVerifiedReadAsync(asset.AssetId));
+
+        File.Delete(asset.Path);
+        File.Move(stage, asset.Path);
+        new LegacyTrashStore(lease).Remove(reservation);
+        var restored = await ArchiveHtmlExporter.ExportAsync(reader, Id, Path.Combine(temp.Path, "restored-export"));
+        Assert.Equal(1, restored.FileCount);
     }
 
     [Fact]
@@ -200,7 +259,8 @@ public sealed class ArchiveHtmlExportTests
         string profile = Path.Combine(directory.Path, "profile");
         using ProfileLease lease = ProfileLease.Acquire(profile);
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
-        await catalog.CaptureAsync(Snapshot(profile));
+        string media = await SaveAsync(profile);
+        await catalog.CaptureAsync(Snapshot(media));
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
         string destination = Path.Combine(directory.Path, "meowchan-test");
         ArchiveHtmlExportResult first = await ArchiveHtmlExporter.ExportAsync(reader, Id, destination, new(false));
@@ -210,11 +270,13 @@ public sealed class ArchiveHtmlExportTests
         Assert.True((await history.RecordPublishedAsync(first)).HistoryRecorded);
         ExportHistoryStore reopened = new(profile, lease);
         Assert.Single(await reopened.ListVerifiedAsync(Id));
-        await catalog.CaptureAsync(Snapshot(profile) with { Posts = new[] { new CapturedPost("125", 2, PostFieldPresence.All, Html: "later") } });
+        await catalog.CaptureAsync(Snapshot(media) with { Posts = new[] { new CapturedPost("125", 2, PostFieldPresence.All, Html: "later") } });
         ArchiveHtmlExportResult next = await ArchiveHtmlExporter.UpdateAsync(reader, Id, destination,
-            first.Metadata.ExportId, first.Metadata.Generation, new(false));
+            first.Metadata.ExportId, first.Metadata.Generation);
         Assert.Equal(2, next.Metadata!.Generation);
         Assert.Equal(first.Metadata.ExportId, next.Metadata.ExportId);
+        Assert.False(next.Metadata.Options.IncludeMedia);
+        Assert.Equal(0, next.FileCount);
         Assert.Contains("later", await File.ReadAllTextAsync(next.IndexPath));
         Assert.Null(next.BackupDirectory);
         await Assert.ThrowsAsync<IOException>(() => ArchiveHtmlExporter.UpdateAsync(reader, Id, destination,
@@ -354,13 +416,18 @@ public sealed class ArchiveHtmlExportTests
         await Assert.ThrowsAsync<InvalidDataException>(() => ArchiveHtmlExporter.InspectAsync(legacy, Id));
         ArchiveExportInspection adopted = await ArchiveExportLegacy.AssociateAsync(reader, Id, legacy);
         Assert.True(adopted.Metadata.AdoptedLegacy);
+        Assert.False(adopted.Metadata.Options.IncludeMedia);
         Assert.Null(adopted.Metadata.LastCapturedAt);
         Assert.Null(adopted.Metadata.CaptureRevision);
         Assert.Null(adopted.Metadata.PostCount);
         await Assert.ThrowsAsync<IOException>(() => ArchiveHtmlExporter.UpdateAsync(reader, Id, legacy,
             adopted.Metadata.ExportId, 1, new(false)));
+        // Previously adopted markers wrote true without a historical media selection.
+        await File.WriteAllTextAsync(Path.Combine(legacy, ArchiveExportMetadataFile.Name),
+            System.Text.Json.JsonSerializer.Serialize(adopted.Metadata with { Options = new(true) }));
         ArchiveHtmlExportResult updated = await ArchiveHtmlExporter.UpdateAsync(reader, Id, legacy,
-            adopted.Metadata.ExportId, 1, new(false), confirmPreserveBackup: true);
+            adopted.Metadata.ExportId, 1, confirmPreserveBackup: true);
+        Assert.False(updated.Metadata!.Options.IncludeMedia);
         Assert.Contains("old text", await File.ReadAllTextAsync(Path.Combine(updated.BackupDirectory!, "index.html")));
     }
 
@@ -382,6 +449,203 @@ public sealed class ArchiveHtmlExportTests
         Assert.Equal(0, less.FileCount);
         Assert.NotNull(less.BackupDirectory);
         Assert.Single(Directory.GetFiles(Path.Combine(less.BackupDirectory!, "media")));
+    }
+
+    [Fact]
+    public void HasMissingMediaPathsEvaluatesMediaInventoriesByOrdinalPath()
+    {
+        static ArchiveExportFile Entry(string path) => new(path, 1, "0");
+
+        CountingEnumerable<ArchiveExportFile> emptyNext = new(Array.Empty<ArchiveExportFile>());
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(Array.Empty<ArchiveExportFile>(), emptyNext, out int emptyLookups));
+        Assert.Equal(0, emptyNext.Enumerated);
+        Assert.Equal(0, emptyLookups);
+
+        CountingEnumerable<ArchiveExportFile> populatedNext = new([Entry("media/a.png")]);
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(Array.Empty<ArchiveExportFile>(), populatedNext, out int emptyOldLookups));
+        Assert.Equal(0, populatedNext.Enumerated);
+        Assert.Equal(0, emptyOldLookups);
+
+        Assert.True(ArchiveExportReplacement.HasMissingMediaPaths([Entry("media/a.png")], Array.Empty<ArchiveExportFile>(), out int missingFromEmptyLookups));
+        Assert.Equal(1, missingFromEmptyLookups);
+
+        ArchiveExportFile[] identical = [Entry("index.html"), Entry("media/a.png"), Entry("media/b.webm")];
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(identical, identical, out int identicalLookups));
+        Assert.Equal(2, identicalLookups);
+
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(
+            [Entry("media/a.png"), Entry("media/b.webm"), Entry("index.html")],
+            [Entry("style.css"), Entry("media/b.webm"), Entry("media/a.png")],
+            out int reorderedLookups));
+        Assert.Equal(2, reorderedLookups);
+
+        CountingEnumerable<ArchiveExportFile> incompleteCurrent = new([Entry("media/a.png"), Entry("media/b.webm"), Entry("media/c.jpg")]);
+        CountingEnumerable<ArchiveExportFile> incompleteNext = new([Entry("media/a.png"), Entry("media/c.jpg")]);
+        Assert.True(ArchiveExportReplacement.HasMissingMediaPaths(incompleteCurrent, incompleteNext, out int incompleteLookups));
+        Assert.Equal(2, incompleteCurrent.Enumerated);
+        Assert.Equal(2, incompleteNext.Enumerated);
+        Assert.Equal(2, incompleteLookups);
+
+        Assert.True(ArchiveExportReplacement.HasMissingMediaPaths([Entry("media/a.png")], [Entry("media/A.png")], out int caseLookups));
+        Assert.Equal(1, caseLookups);
+        Assert.True(ArchiveExportReplacement.HasMissingMediaPaths([Entry("media/a.png")], [Entry("MEDIA/a.png")], out int prefixCaseLookups));
+        Assert.Equal(1, prefixCaseLookups);
+
+        CountingEnumerable<ArchiveExportFile> nonMediaNext = new([Entry("index.html")]);
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(
+            [Entry("index.html"), Entry("style.css"), Entry("threads/1.html")],
+            nonMediaNext,
+            out int nonMediaLookups));
+        Assert.Equal(0, nonMediaNext.Enumerated);
+        Assert.Equal(0, nonMediaLookups);
+
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(
+            [Entry("index.html"), Entry("style.css"), Entry("media/a.png")],
+            [Entry("index.html"), Entry("media/a.png")],
+            out int mixedNonMediaLookups));
+        Assert.Equal(1, mixedNonMediaLookups);
+    }
+
+    [Theory]
+    [InlineData(1_000)]
+    [InlineData(10_000)]
+    public void HasMissingMediaPathsUsesLinearPassInsteadOfQuadraticScan(int count)
+    {
+        ArchiveExportFile[] current = Enumerable.Range(0, count)
+            .Select(index => new ArchiveExportFile($"media/{index:D5}.bin", 1, "0"))
+            .ToArray();
+        ArchiveExportFile[] next = Enumerable.Range(0, count)
+            .Select(index => new ArchiveExportFile($"media/{index:D5}.bin", 1, "0"))
+            .ToArray();
+
+        long referenceComparisons = 0;
+        bool referenceMissing = current.Any(old =>
+            old.Path.StartsWith("media/", StringComparison.Ordinal) &&
+            !next.Any(file =>
+            {
+                referenceComparisons++;
+                return string.Equals(file.Path, old.Path, StringComparison.Ordinal);
+            }));
+
+        CountingEnumerable<ArchiveExportFile> countedCurrent = new(current);
+        CountingEnumerable<ArchiveExportFile> countedNext = new(next);
+        bool helperMissing = ArchiveExportReplacement.HasMissingMediaPaths(countedCurrent, countedNext, out int lookupCount);
+
+        Assert.False(referenceMissing);
+        Assert.Equal(referenceMissing, helperMissing);
+        Assert.Equal((long)count * (count + 1) / 2, referenceComparisons);
+        Assert.Equal(count, countedCurrent.Enumerated);
+        Assert.Equal(count, countedNext.Enumerated);
+        Assert.Equal(count, lookupCount);
+
+        ArchiveExportFile[] missingFirstNext = next[1..];
+        bool referenceMissingFirst = current.Any(old =>
+            old.Path.StartsWith("media/", StringComparison.Ordinal) &&
+            !missingFirstNext.Any(file => file.Path == old.Path));
+        CountingEnumerable<ArchiveExportFile> countedMissingCurrent = new(current);
+        CountingEnumerable<ArchiveExportFile> countedMissingNext = new(missingFirstNext);
+        bool helperMissingFirst = ArchiveExportReplacement.HasMissingMediaPaths(countedMissingCurrent, countedMissingNext, out int missingLookups);
+
+        Assert.True(referenceMissingFirst);
+        Assert.Equal(referenceMissingFirst, helperMissingFirst);
+        Assert.Equal(1, countedMissingCurrent.Enumerated);
+        Assert.Equal(count - 1, countedMissingNext.Enumerated);
+        Assert.Equal(1, missingLookups);
+
+        ArchiveExportFile[] nonMediaCurrent = Enumerable.Range(0, count)
+            .Select(index => new ArchiveExportFile($"pages/{index:D5}.html", 1, "0"))
+            .ToArray();
+        bool referenceNonMedia = nonMediaCurrent.Any(old =>
+            old.Path.StartsWith("media/", StringComparison.Ordinal) &&
+            !next.Any(file => file.Path == old.Path));
+        CountingEnumerable<ArchiveExportFile> countedNonMediaCurrent = new(nonMediaCurrent);
+        CountingEnumerable<ArchiveExportFile> countedUnusedNext = new(next);
+        bool helperNonMedia = ArchiveExportReplacement.HasMissingMediaPaths(countedNonMediaCurrent, countedUnusedNext, out int nonMediaLookups);
+
+        Assert.False(referenceNonMedia);
+        Assert.Equal(referenceNonMedia, helperNonMedia);
+        Assert.Equal(count, countedNonMediaCurrent.Enumerated);
+        Assert.Equal(0, countedUnusedNext.Enumerated);
+        Assert.Equal(0, nonMediaLookups);
+    }
+
+    private sealed class CountingEnumerable<T>(IEnumerable<T> items) : IEnumerable<T>
+    {
+        public int Enumerated { get; private set; }
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            foreach (T item in items)
+            {
+                Enumerated++;
+                yield return item;
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public async Task ReplacementKeepsBackupWhenOnePostLosesItsLinkToTheSameImage()
+    {
+        using TempDirectory directory = new();
+        string profile = Path.Combine(directory.Path, "profile");
+        string media = Path.Combine(directory.Path, "originals");
+        byte[] png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(media, ("first.png", "one", png), ("second.png", "two", png));
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        string firstPost = Id.Thread!, secondPost = "124";
+        await catalog.CapturePreservingRevisionsAsync(Snapshot(media) with
+        {
+            Posts =
+            [
+                new(firstPost, 0, PostFieldPresence.Attachments, Attachments: [new(0, "one", ExpectedSize: png.Length)]),
+                new(secondPost, 1, PostFieldPresence.Attachments, Attachments: [new(0, "two", ExpectedSize: png.Length)])
+            ]
+        });
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        string destination = Path.Combine(directory.Path, "export");
+        ArchiveHtmlExportResult initial = await ArchiveHtmlExporter.ExportAsync(reader, Id, destination);
+        Assert.Equal(2, initial.PostCount);
+        Assert.Equal(1, initial.FileCount);
+        ArchiveHtmlExportResult unchanged = await ArchiveHtmlExporter.UpdateAsync(reader, Id, destination,
+            initial.Metadata!.ExportId, initial.Metadata.Generation);
+        Assert.Null(unchanged.BackupDirectory);
+        ArchiveExportInspection before = await ArchiveHtmlExporter.InspectAsync(destination, Id);
+        byte[] oldPage = await File.ReadAllBytesAsync(initial.IndexPath);
+        string oldHtml = await File.ReadAllTextAsync(initial.IndexPath);
+        string link = "<a class=\"thumb\" href=\"media/" + Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant() + ".png\"";
+        Assert.Contains(link, Article(oldHtml, firstPost));
+        Assert.Contains(link, Article(oldHtml, secondPost));
+
+        MediaRuleStore rules = new(profile, lease);
+        await rules.LoadAsync();
+        await rules.SaveAsync([new MediaRule(MediaRuleScope.Global, types: new MediaTypeSelection(MediaTypeSelectionMode.Selected))]);
+        await catalog.GetOrCreateDecisionAsync(new CandidateMetadata(new CandidateKey(Id, "one"),
+            new Uri("https://offline.invalid/first.png"), Path.Combine(media, "first.png"), png.Length, extension: ".png"), rules);
+        IOException confirmation = await Assert.ThrowsAsync<IOException>(() => ArchiveHtmlExporter.UpdateAsync(
+            reader, Id, destination, before.Metadata.ExportId, before.Metadata.Generation, expectedObservedFingerprint: before.ObservedFingerprint));
+        Assert.Contains("Confirm keeping its backup", confirmation.Message);
+        Assert.Equal(oldPage, await File.ReadAllBytesAsync(initial.IndexPath));
+
+        ArchiveHtmlExportResult updated = await ArchiveHtmlExporter.UpdateAsync(reader, Id, destination,
+            before.Metadata.ExportId, before.Metadata.Generation, confirmPreserveBackup: true,
+            expectedObservedFingerprint: before.ObservedFingerprint);
+        string backup = Assert.IsType<string>(updated.BackupDirectory);
+        Assert.Equal(oldPage, await File.ReadAllBytesAsync(Path.Combine(backup, "index.html")));
+        Assert.Equal(initial.PostCount, updated.PostCount);
+        Assert.Equal(initial.FileCount, updated.FileCount);
+        Assert.Equal(new ArchiveExportOmission(firstPost, "one", ArchiveExportOmissionReason.ExcludedByRule), Assert.Single(updated.Omissions));
+        string newHtml = await File.ReadAllTextAsync(updated.IndexPath);
+        Assert.DoesNotContain(link, Article(newHtml, firstPost));
+        Assert.Contains(link, Article(newHtml, secondPost));
+        Assert.Equal(png, await File.ReadAllBytesAsync(Assert.Single(Directory.GetFiles(Path.Combine(destination, "media")))));
+        Assert.Equal(png, await File.ReadAllBytesAsync(Assert.Single(Directory.GetFiles(Path.Combine(backup, "media")))));
+
+        static string Article(string html, string postId) =>
+            html.Split("<article id=\"" + ArchiveHtmlExporter.PostAnchor(postId) + "\"")[1].Split("</article>")[0];
     }
 
     [Fact]
@@ -754,6 +1018,51 @@ public sealed class ArchiveHtmlExportTests
         Assert.Empty(ArchiveText.PlainTextWithMarks(samples[6]).Marks);
         Assert.Empty(ArchiveText.PlainTextWithMarks(samples[4]).Marks.Where(mark => mark.Kind == ArchiveTextMarkKind.Link));
         Assert.Equal("c", ArchiveText.PlainTextWithMarks(samples[4]).Text[^1..]);
+    }
+
+    [Fact]
+    public void PlainTextWithMarksPreservesNestedSpansAndSameKindFormatting()
+    {
+        // An unmarked nested <span> (such as a quote span) must not prematurely close an outer spoiler span.
+        (string nestedSpanText, IReadOnlyList<ArchiveTextMark> nestedSpanMarks) =
+            ArchiveText.PlainTextWithMarks("<span class=\"spoiler\">before <span class=\"quote\">&gt;quoted</span> after</span>");
+        Assert.Equal("before >quoted after", nestedSpanText);
+        ArchiveTextMark fullSpoiler = Assert.Single(nestedSpanMarks);
+        Assert.Equal(ArchiveTextMarkKind.Spoiler, fullSpoiler.Kind);
+        Assert.Equal("before >quoted after", nestedSpanText.Substring(fullSpoiler.Start, fullSpoiler.Length));
+        Assert.Equal("<span class=\"spoiler\" tabindex=\"0\">before &gt;quoted after</span>",
+            ArchiveHtmlExporter.BodyHtml(nestedSpanText, nestedSpanMarks));
+
+        // An outer unmarked <span> wrapping a spoiler leaves the spoiler bounds intact.
+        (string wrappedText, IReadOnlyList<ArchiveTextMark> wrappedMarks) =
+            ArchiveText.PlainTextWithMarks("<span class=\"quote\"><span class=\"spoiler\">secret</span></span> tail");
+        Assert.Equal("secret tail", wrappedText);
+        ArchiveTextMark wrappedSpoiler = Assert.Single(wrappedMarks);
+        Assert.Equal(ArchiveTextMarkKind.Spoiler, wrappedSpoiler.Kind);
+        Assert.Equal("secret", wrappedText.Substring(wrappedSpoiler.Start, wrappedSpoiler.Length));
+
+        // Nested same-kind tags (<pre><code>...</code></pre> or <span class="spoiler"><s>...</s></span>) keep outer spans intact.
+        (string nestedCodeText, IReadOnlyList<ArchiveTextMark> nestedCodeMarks) =
+            ArchiveText.PlainTextWithMarks("<pre>prefix <code>inner</code> suffix</pre>");
+        Assert.Equal("prefix inner suffix", nestedCodeText);
+        ArchiveTextMark fullCode = Assert.Single(nestedCodeMarks);
+        Assert.Equal(ArchiveTextMarkKind.Code, fullCode.Kind);
+        Assert.Equal("prefix inner suffix", nestedCodeText.Substring(fullCode.Start, fullCode.Length));
+
+        (string nestedSpoilerText, IReadOnlyList<ArchiveTextMark> nestedSpoilerMarks) =
+            ArchiveText.PlainTextWithMarks("<span class=\"spoiler\">a <s>b</s> c</span>");
+        Assert.Equal("a b c", nestedSpoilerText);
+        ArchiveTextMark outerSpoiler = Assert.Single(nestedSpoilerMarks);
+        Assert.Equal(ArchiveTextMarkKind.Spoiler, outerSpoiler.Kind);
+        Assert.Equal("a b c", nestedSpoilerText.Substring(outerSpoiler.Start, outerSpoiler.Length));
+
+        // Unclosed nested unmarked tags still close the outer spoiler cleanly at the end of the post.
+        (string unclosedText, IReadOnlyList<ArchiveTextMark> unclosedMarks) =
+            ArchiveText.PlainTextWithMarks("<span class=\"spoiler\">secret <span class=\"quote\">unclosed");
+        Assert.Equal("secret unclosed", unclosedText);
+        ArchiveTextMark unclosedSpoiler = Assert.Single(unclosedMarks);
+        Assert.Equal(ArchiveTextMarkKind.Spoiler, unclosedSpoiler.Kind);
+        Assert.Equal("secret unclosed", unclosedText.Substring(unclosedSpoiler.Start, unclosedSpoiler.Length));
     }
 
     private sealed class InlineProgress(Action<ArchiveHtmlExportProgress> report) : IProgress<ArchiveHtmlExportProgress>

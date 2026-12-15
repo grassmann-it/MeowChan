@@ -1,6 +1,7 @@
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Updates;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
@@ -109,17 +110,78 @@ public sealed class ProfileSwitchTests
         Assert.Throws<ArgumentException>(() => ProcessProfileLauncher.CreateStartInfo("relative", executable, null, null));
     }
 
-    [Fact]
-    public void AnAppImageIsRestartedThroughItsImage()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnInheritedAppImageDoesNotReplaceTheCurrentInstallation(bool dotnet, bool extracted)
     {
+        if (!OperatingSystem.IsLinux()) return;
         using TempDirectory temp = new();
-        string image = Path.Combine(temp.Path, "MeowChan.AppImage");
+        string image = Path.Combine(temp.Path, "Other.AppImage");
         File.WriteAllText(image, "");
-        string folder = Path.Combine(temp.Path, "p");
-        var info = ProcessProfileLauncher.CreateStartInfo(folder, "/tmp/.mount_x/usr/lib/meowchan/MeowChan", null, image);
-        Assert.Equal(image, info.FileName);
-        Assert.Equal(new[] { "--profile", folder }, info.ArgumentList);
+        string appDir = extracted ? "/tmp/appimage_extracted_aabb" : "/tmp/.mount_other";
+        string[] mounts = extracted ? [] : [AppImageMount(appDir, image)];
+        string executable = Path.Combine(temp.Path, dotnet ? "dotnet" : "MeowChan");
+        string assembly = Path.Combine(temp.Path, "MeowChan.dll");
+        string profile = Path.Combine(temp.Path, "other profile");
+        string media = Path.Combine(temp.Path, "source media");
+
+        var info = ProcessProfileLauncher.CreateStartInfo(profile, executable, assembly, image, media, appDir,
+            mounts, parentExecutable: extracted ? image : null);
+
+        Assert.Equal(executable, info.FileName);
+        string[] arguments = ["--profile", profile, "--media-folder", media];
+        Assert.Equal(dotnet ? [assembly, .. arguments] : arguments, info.ArgumentList.ToArray());
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCurrentAppImageRelaunchesWithItsOriginalRuntimeMode(bool extracted)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using TempDirectory temp = new();
+        string image = Path.Combine(temp.Path, "My MeowChan.AppImage");
+        File.WriteAllText(image, "");
+        string appDir = extracted ? "/tmp/appimage_extracted_aabb" : "/tmp/.mount_MeowChan";
+        string executable = Path.Combine(appDir, "usr/lib/meowchan/MeowChan");
+        string profile = Path.Combine(temp.Path, "other profile");
+        string media = Path.Combine(temp.Path, "source media");
+        string[] mounts = extracted ? [] : [AppImageMount(appDir, image)];
+
+        var info = ProcessProfileLauncher.CreateStartInfo(profile, executable, null, image, media, appDir,
+            mounts, parentExecutable: extracted ? image : null);
+
+        Assert.Equal(image, info.FileName);
+        string[] arguments = ["--profile", profile, "--media-folder", media];
+        Assert.Equal(extracted ? ["--appimage-extract-and-run", .. arguments] : arguments, info.ArgumentList.ToArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MatchingAppDirAloneDoesNotProveTheImage(bool extracted)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using TempDirectory temp = new();
+        string ownImage = Path.Combine(temp.Path, "MeowChan.AppImage");
+        string otherImage = Path.Combine(temp.Path, "Other.AppImage");
+        File.WriteAllText(otherImage, "");
+        string appDir = extracted ? "/tmp/appimage_extracted_aabb" : "/tmp/.mount_MeowChan";
+        string executable = Path.Combine(appDir, "usr/lib/meowchan/MeowChan");
+        string[] mounts = extracted ? [] : [AppImageMount(appDir, ownImage)];
+
+        var info = ProcessProfileLauncher.CreateStartInfo(temp.Path, executable, null, otherImage,
+            appDir: appDir, mountInfo: mounts, parentExecutable: extracted ? ownImage : null);
+
+        Assert.Equal(executable, info.FileName);
+        Assert.Equal(new[] { "--profile", temp.Path }, info.ArgumentList);
+    }
+
+    private static string AppImageMount(string appDir, string image) =>
+        $@"19 1 0:7 / {appDir} ro,nosuid,nodev - fuse {image.Replace(" ", @"\040")} rw";
 
     [Fact]
     public void FoldersAreClassifiedWithoutWritingAnything()
@@ -157,6 +219,26 @@ public sealed class ProfileSwitchTests
     }
 
     [Fact]
+    public void ATemporarySessionSuggestsPersistentDownloadsAndListsOnlyTheNewProfile()
+    {
+        using Fixture fixture = new();
+        string temporaryDownloads = Path.Combine(fixture.Current, "downloads");
+        ProfileSwitchService service = new(fixture.Registry, fixture.Launcher, fixture.Current, temporaryDownloads,
+            () => 1, temporarySession: true);
+        string target = fixture.In("profiles", "cats");
+        string downloads = service.SuggestDownloadFolder("cats");
+
+        Assert.Equal(Path.GetDirectoryName(Config.GetDefaultDownloadPath()), Path.GetDirectoryName(downloads));
+        Assert.False(ProfileOpenPolicy.Overlaps(fixture.Current, downloads));
+        Assert.Null(service.Validate("Cats", target, downloads));
+        ProfileActionResult result = service.Create(new NewProfileRequest("Cats", target, downloads, "de"));
+        Assert.Equal(ProfileActionStatus.Started, result.Status);
+        Assert.Null(result.ListNoteKey);
+        Assert.Equal(target, Assert.Single(service.ReadList().Entries).Path);
+        Assert.Equal(downloads, Config.LoadConfig(target).DownloadPath);
+    }
+
+    [Fact]
     public void ANewProfileGetsItsOwnDownloadFolderLanguageAndIdAndIsListedWithTheCurrentOne()
     {
         using Fixture fixture = new();
@@ -184,6 +266,33 @@ public sealed class ProfileSwitchTests
     }
 
     [Fact]
+    public async Task AProfileCreatedByTheManagerKeepsBundledSourceDefaultsWhenSetupIsSkipped()
+    {
+        using Fixture fixture = new();
+        string profile = fixture.In("cats"), downloads = fixture.In("cats-downloads");
+        Assert.Equal(ProfileActionStatus.Started, fixture.Service().Create(new("Cats", profile, downloads, null)).Status);
+        string started = Assert.Single(fixture.Launcher.Started);
+        Assert.Equal(ProfileOrigin.ExistingValid, Config.LoadConfig(started).Origin);
+        Assert.True(new ChanSiteSwitches(started).UsesBundledDefaults);
+        using DesktopPluginFixtures transport = new() { RejectAll = true };
+        await using DesktopSessionHost host = new(started, providers: null, pluginTransportFactory: transport.Client,
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await host.StartAsync();
+
+        Assert.True(host.Config.FirstRunSetupPending);
+        var sources = host.GetBundledSources();
+        foreach (string sourceId in new[] { "kohlchan", "zzzchan", "aibooru", "safebooruorg", "gelbooru", "konachan", "yandere" })
+            Assert.Contains(sources, source => source.SourceId == sourceId);
+        Assert.All(sources, source => Assert.Equal(source.SourceId != "gelbooru", source.IsEnabledNow));
+
+        Directory.CreateDirectory(downloads);
+        Assert.True((await host.CompleteFirstRunSetupAsync(new(downloads, host.Config.BandwidthLimiter,
+            host.Config.MaxParallelDownloads, SourceChoices: null))).Persisted);
+        Assert.False(Config.LoadConfig(started).FirstRunSetupPending);
+        Assert.All(host.GetBundledSources(), source => Assert.Equal(source.SourceId != "gelbooru", source.IsEnabledNow));
+    }
+
+    [Fact]
     public void AnExistingProfileFolderIsOpenedAsItIs()
     {
         using Fixture fixture = new();
@@ -198,6 +307,7 @@ public sealed class ProfileSwitchTests
         ProfileActionResult result = fixture.Service().Create(new NewProfileRequest("Old", folder, "", null));
         Assert.Equal(ProfileActionStatus.Started, result.Status);
         Assert.Equal(before, File.ReadAllBytes(Path.Combine(folder, "settings.json")));
+        Assert.False(File.Exists(Path.Combine(folder, ChanSiteSwitches.FileName)));
         Assert.Null(ProfileInstanceIdentity.TryRead(folder));
         Assert.Contains(fixture.Registry.Read().Entries, entry => entry.Path == folder && entry.Name == "Old");
     }
@@ -249,6 +359,38 @@ public sealed class ProfileSwitchTests
         Assert.Empty(fixture.Launcher.Started);
         Assert.Equal(ProfileActionStatus.Started, service.Open(other).Status);
         Assert.Equal(new[] { other }, fixture.Launcher.Started);
+    }
+
+    [Fact]
+    public void UpgradedProfileIsCurrentUnderItsOldPathAndReplacesTheDuplicateListEntry()
+    {
+        using Fixture fixture = new();
+        string source = fixture.In("previous");
+        Directory.CreateDirectory(source);
+        File.WriteAllText(Path.Combine(source, "settings.json"), "{}");
+        string downloads = fixture.In("previous-downloads");
+        Directory.CreateDirectory(downloads);
+        fixture.Registry.Register(source, "My old profile", null, null, fixture.Limit);
+
+        using ProfileLease upgraded = ProfileUpgrade.Open(source, downloads);
+        ProfileUpgrade.Complete(upgraded, [downloads]);
+        string working = upgraded.ProfileDirectory;
+        Assert.NotEqual(source, working);
+        var service = new ProfileSwitchService(fixture.Registry, fixture.Launcher, working, downloads, () => fixture.Limit);
+
+        Assert.True(service.IsCurrent(source));
+        Assert.Equal(ProfileActionStatus.Current, service.Open(source).Status);
+        Assert.Equal(ProfileForgetOutcome.NotListed, service.TryForget(source));
+        Assert.Equal(ProfileActionStatus.InUse, fixture.Service().Open(source).Status);
+        Assert.Equal(ProfileRowStatus.InUse, ProfileRowProbe.Probe(source));
+        Assert.Contains(working, fixture.Service().KnownProfileFolders());
+        Assert.Empty(fixture.Launcher.Started);
+
+        fixture.Registry.Register(working, "profile", null, null, fixture.Limit);
+        Assert.Equal(ProfileRegistryChange.Updated, service.RecordCurrent(ProfileInstanceIdentity.TryRead(working)?.Id));
+        ProfileRegistryEntry entry = Assert.Single(fixture.Registry.Read().Entries);
+        Assert.Equal(working, entry.Path);
+        Assert.Equal("My old profile", entry.Name);
     }
 
     [Fact]

@@ -160,10 +160,10 @@ public sealed class NavJumpsTests
         // The same thread re-read in place (live follow, a list page: resetPage false) keeps the way back.
         string load = Body("Desktop/Views/Archive/ArchivePage.axaml.cs", "private async Task LoadThreadAsync(ResourceId id, bool resetPage, ArchivedThreadView? preparedThread,");
         int guard = load.IndexOf("if (resetPage || _selectedThread != id)", StringComparison.Ordinal);
-        int clear = load.IndexOf("_history.Clear();", StringComparison.Ordinal);
+        int clear = load.IndexOf("ClearQuoteHistory();", StringComparison.Ordinal);
         Assert.True(guard >= 0 && clear > guard, "The history is cleared under the thread-change guard.");
         Assert.True(clear < load.IndexOf("_selectedThread = id;", StringComparison.Ordinal), "The guard reads the thread shown before the load.");
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(load, @"_history\.Clear\(\)").Count);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(load, @"ClearQuoteHistory\(\)").Count);
     }
 
     [Fact]
@@ -196,7 +196,7 @@ public sealed class NavJumpsTests
         Assert.Contains("\"reader.history-back\" => (_gallery == null || _gallerySuspended) && _archivePage?.CanGoHistoryBack == true", canRun);
         // The other two already wait for the gallery: its own return is offered only while it is suspended, Media's only without one.
         Assert.Contains("\"gallery.return\" => _archivePage?.CanReturnToGallery == true", canRun);
-        Assert.Contains("_gallery == null", Member(MediaReturnFile, "private bool CanReturnToMedia"));
+        Assert.Contains("_gallery == null", Member(MediaReturnFile, "private bool CanReturnToMedia =>"));
         // F1's help lists the back commands by the same answer.
         Assert.Contains("foreach (string id in BackCommands) if (CanRunBack(id))", Source("Desktop/Shell/MainWindow.Fullscreen.cs"));
     }
@@ -208,20 +208,21 @@ public sealed class NavJumpsTests
     {
         string jump = Body(TaggingFile, "private async Task ShowTaggingEntryInThreadAsync");
         int navigate = jump.IndexOf("NavigateWorkspace(WorkspacePage.Archive", StringComparison.Ordinal);
-        int point = jump.IndexOf("_mediaReturn = new TaggingPageReturn(item.Key);", StringComparison.Ordinal);
+        int point = jump.IndexOf("_mediaReturn = new TaggingPageReturn(item.Key, restoreQueuePlace)", StringComparison.Ordinal);
         Assert.True(navigate >= 0 && point > navigate, "The return point is set once the archive is shown.");
         Assert.True(jump.IndexOf("UpdateMediaReturn();", StringComparison.Ordinal) > point);
-        Assert.Contains("ArchivePage.MediaReturn = ReturnToMedia;", jump);
+        Assert.Contains("_archivePage.MediaReturn = () => ReturnToMedia(restorePlace: true);", Source("Desktop/Shell/MainWindow.Navigation.cs"));
         Assert.True(jump.IndexOf("ShowThreadPostInLargeReaderAsync(item.Thread, item.PostId, request)", StringComparison.Ordinal) > point);
 
         string ret = Body(MediaReturnFile, "private void ReturnToMedia");
         int close = ret.IndexOf("CloseLargeReader(restoreOrigin: false)", StringComparison.Ordinal);
-        Assert.True(close >= 0 && close < ret.IndexOf("ReturnToTaggingPage(tagging.Key)", StringComparison.Ordinal));
+        Assert.True(close >= 0 && close < ret.IndexOf("ReturnToTaggingPage(tagging.Key,", StringComparison.Ordinal));
         Assert.True(close < ret.IndexOf("NavigateWorkspace(WorkspacePage.Media)", StringComparison.Ordinal));
         // One command, one gesture slot: the Back gesture reaches it as media.return, innermost first.
         Assert.Contains("{ \"reader.history-back\", \"gallery.return\", \"media.return\" }", Source(MediaReturnFile));
-        Assert.Contains("_mediaReturn is TaggingPageReturn ? _taggingPage != null : _mediaPage != null", Member(MediaReturnFile, "private bool CanReturnToMedia"));
-        Assert.Contains("_mediaReturn is TaggingPageReturn ? \"command.media.return.tagging\" : null", Member(MediaReturnFile, "private void UpdateMediaReturn"));
+        Assert.Contains("_mediaReturn is TaggingPageReturn ? _taggingPage != null : _mediaPage != null", Member(MediaReturnFile, "private bool CanReturnToMedia =>"));
+        Assert.Contains("_mediaReturn is TaggingPageReturn ? \"nav.tagging\" : \"nav.media\"", Member(MediaReturnFile, "private void UpdateMediaReturn"));
+        Assert.Contains("default: if (CanReturnToMediaPostDock) CloseLargeReader(); else ReturnToMedia(); break;", Body(MediaReturnFile, "private void RunBack"));
         // The way back selects the jumped row on the Tagging page.
         string tagging = Body("Desktop/Shell/MainWindow.TagQueue.cs", "private void ReturnToTaggingPage");
         Assert.Contains("_taggingPage.SelectKey(key)", tagging);
@@ -232,19 +233,37 @@ public sealed class NavJumpsTests
         () => new MeowChan.ArchivePage(_ => Task.FromResult<ArchiveReader>(null!), (_, _) => Task.CompletedTask, _ => { }), page =>
         {
             Button back = page.FindControl<Button>("ArchiveMediaReturn")!;
-            page.ShowMediaReturn(true, "command.media.return.tagging");
+            page.ShowMediaReturn(true, "nav.tagging");
             Assert.True(back.IsVisible);
-            Assert.Equal("Back to Tagging", page.MediaReturnLabel);
-            Assert.Equal("Back to Tagging", AutomationProperties.GetName(back));
+            Assert.Equal("Tagging", page.MediaReturnLabel);
+            Assert.Equal("Tagging", AutomationProperties.GetName(back));
             page.ShowMediaReturn(false);
             Assert.False(back.IsVisible);
-            Assert.Equal("Back to media", page.MediaReturnLabel);
-            Assert.Equal("Back to media", AutomationProperties.GetName(back));
+            Assert.Equal("Media", page.MediaReturnLabel);
+            Assert.Equal("Media", AutomationProperties.GetName(back));
         }));
 
     // ---- texts: twelve languages ----
 
     private static readonly string[] NewKeys = { "archive.showInThread.missing", "archive.showInThread.postMissing", "command.media.return.tagging" };
+
+    [Fact]
+    public void TheReaderOriginLabelsUseThePageNamesInAllTwelveLanguages()
+    {
+        string[] labels = ["nav.media", "nav.tagging"];
+        foreach (string key in labels)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.English[key]));
+            Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.German[key]));
+        }
+        string[] files = Directory.GetFiles(Path.Combine(Root(), "Desktop/Localization/Packs"), "*.json");
+        Assert.Equal(10, files.Length);
+        foreach (string file in files)
+        {
+            using JsonDocument pack = JsonDocument.Parse(File.ReadAllText(file));
+            Assert.All(labels, key => Assert.False(string.IsNullOrWhiteSpace(pack.RootElement.GetProperty("strings").GetProperty(key).GetString())));
+        }
+    }
 
     [Fact]
     public void EveryNewTextExistsInTwelveLanguages()

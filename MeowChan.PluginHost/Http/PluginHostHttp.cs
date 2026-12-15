@@ -1,3 +1,5 @@
+using System.Buffers;
+using MeowChan.Boards.Base;
 using System.Net;
 using System.IO.Compression;
 using System.Net.Http.Headers;
@@ -30,9 +32,34 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
     {
         _borrowedTransport = transport;
         _booru = new BooruMetadataHttp(transport, policy, sources, maximumCooldownProvider);
-        _transport = new HttpClient(new HistoryTransport(transport)) { Timeout = Timeout.InfiniteTimeSpan }; _policy = policy;
+        _transport = CreateHistoryClient(transport);
+        _policy = policy;
         _sources = sources.ToDictionary(source => source.SourceId, StringComparer.Ordinal);
     }
+    private static HttpClient CreateHistoryClient(HttpClient transport)
+    {
+        HistoryTransport? handler = new(transport);
+        try
+        {
+            HttpClient client = new(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
+            handler = null;
+            return client;
+        }
+        finally { handler?.Dispose(); }
+    }
+
+    private HttpClient CreatePolicyClient(string sourceId)
+    {
+        RequestPolicyHandler? handler = new(_transport, sourceId, _policy);
+        try
+        {
+            HttpClient client = new(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
+            handler = null;
+            return client;
+        }
+        finally { handler?.Dispose(); }
+    }
+
     public Task<HostHttpResult> SendAsync(HostHttpRequest request, CancellationToken cancellationToken = default)
         => SendCoreAsync(request, null, cancellationToken);
 
@@ -89,7 +116,7 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         {
             if (!_clients.TryGetValue(request.SourceId, out client!))
             {
-                client = new HttpClient(new RequestPolicyHandler(_transport, request.SourceId, _policy)) { Timeout = Timeout.InfiniteTimeSpan };
+                client = CreatePolicyClient(request.SourceId);
                 if (_borrowedTransport.DefaultRequestHeaders.UserAgent.Count == 0)
                     client.DefaultRequestHeaders.UserAgent.ParseAdd("MeowChan");
                 _clients.Add(request.SourceId, client);
@@ -103,32 +130,19 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
             for (int redirect = 0; redirect <= 5; redirect++)
             {
                 responseFailureStatus = null;
-                HostHttpRequest hop = request with { Url = uri };
+                HostHttpRequest hop = SameAuthority(uri, request.Url) ? request with { Url = uri } : WithoutConditions(request, uri);
                 issues = SdkValidation.ValidateHttpRequest(hop, source);
                 if (issues.Count > 0) return Failure("http-redirect", "Redirect destination is outside the declared metadata hosts.");
-                using HttpRequestMessage message = new(request.Method == HostHttpMethod.Head ? HttpMethod.Head : HttpMethod.Get, uri);
-                message.Options.Set(RequestPolicyHandler.DeferWhenWaitingKey, true);
-                message.Options.Set(CallerCancellationKey, cancellationToken);
-                // Capture this operation, not whichever AsyncLocal happens to be current
-                // when the policy reports progress on a correlated service continuation.
-                if (MetadataHistory.Current is MetadataHistory history)
-                    message.Options.Set(RequestPolicyHandler.ObserverKey, history.ReportProgress);
-                if (request.Headers != null)
-                    foreach ((string key, string value) in request.Headers) message.Headers.TryAddWithoutValidation(key, value);
-                // The shared transport does not decompress, so advertise exactly what ReadDecodedBodyAsync decodes
-                // (bounded); without this header servers send chan catalogs and thread JSON uncompressed.
-                if (message.Headers.AcceptEncoding.Count == 0)
-                {
-                    message.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("gzip"));
-                    message.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("deflate"));
-                    message.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("br"));
-                }
-                if (request.Validators?.EntityTag is string entityTag) message.Headers.TryAddWithoutValidation("If-None-Match", entityTag);
-                if (request.Validators?.LastModified is DateTimeOffset modified) message.Headers.IfModifiedSince = modified;
-                using HttpResponseMessage response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                // A deferred redirect would lose the hop when the caller retries the original URL.
+                // Keep following hops in the normal admission queue so each still observes provider limits.
+                using HttpResponseMessage response = await SendHopAsync(client, hop, operation, deferWhenWaiting: redirect == 0,
+                    cancellationToken).ConfigureAwait(false);
                 if ((int)response.StatusCode is >= 400 and <= 599) responseFailureStatus = response.StatusCode;
                 Uri actual = response.RequestMessage?.RequestUri ?? uri;
                 if (actual != uri) return Failure("http-transport", "The supplied metadata transport followed a redirect automatically.", responseStatus: responseFailureStatus);
+                if (BrowserChallengeException.IsChallenge(response))
+                    return Failure(BrowserChallengeException.Code, BrowserChallengeException.Description,
+                        new BrowserChallengeException(response.StatusCode));
                 int status = (int)response.StatusCode;
                 if (status is 301 or 302 or 303 or 307 or 308)
                 {
@@ -146,23 +160,54 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 if (request.Method != HostHttpMethod.Head && status != 304)
                 {
                     bodyDeadline.CancelAfter(TimeSpan.FromSeconds(30));
-                    if (response.Content.Headers.ContentLength > SdkLimits.MaximumMetadataBytes)
+                    long? contentLength = response.Content.Headers.ContentLength;
+                    if (contentLength > SdkLimits.MaximumMetadataBytes)
                         return Failure("metadata-too-large", "Metadata body exceeds 8 MiB.", responseStatus: responseFailureStatus);
-                    await using Stream body = await ReadDecodedBodyAsync(response.Content, bodyDeadline.Token).ConfigureAwait(false);
-                    using MemoryStream buffer = new();
-                    byte[] chunk = new byte[65536];
-                    int count;
-                    while ((count = await body.ReadAsync(chunk, bodyDeadline.Token).ConfigureAwait(false)) != 0)
+                    ICollection<string> encodings = response.Content.Headers.ContentEncoding;
+                    bool isIdentity = encodings.Count <= 2 && PooledMetadataBuffer.HasIdentityEncoding(encodings);
+                    await using Stream body = isIdentity
+                        ? await response.Content.ReadAsStreamAsync(bodyDeadline.Token).ConfigureAwait(false)
+                        : await ReadDecodedBodyAsync(response.Content, bodyDeadline.Token).ConfigureAwait(false);
+                    if (isIdentity)
                     {
-                        if (buffer.Length + count > SdkLimits.MaximumMetadataBytes) return Failure("metadata-too-large", "Decompressed metadata body exceeds 8 MiB.", responseStatus: responseFailureStatus);
-                        await buffer.WriteAsync(chunk.AsMemory(0, count), bodyDeadline.Token).ConfigureAwait(false);
+                        byte[]? identity = await PooledMetadataBuffer.ReadIdentityAsync(body, contentLength,
+                            SdkLimits.MaximumMetadataBytes, bodyDeadline.Token).ConfigureAwait(false);
+                        if (identity == null)
+                            return Failure("metadata-too-large", "Decompressed metadata body exceeds 8 MiB.", responseStatus: responseFailureStatus);
+                        bytes = identity;
                     }
-                    bytes = buffer.ToArray();
+                    else
+                    {
+                        using PooledMetadataBuffer buffer = new(SdkLimits.MaximumMetadataBytes);
+                        byte[] chunk = ArrayPool<byte>.Shared.Rent(PooledMetadataBuffer.ChunkSize);
+                        try
+                        {
+                            int count;
+                            while ((count = await body.ReadAsync(chunk.AsMemory(0, PooledMetadataBuffer.ChunkSize), bodyDeadline.Token).ConfigureAwait(false)) != 0)
+                            {
+                                if (!buffer.TryAppend(chunk.AsSpan(0, count)))
+                                    return Failure("metadata-too-large", "Decompressed metadata body exceeds 8 MiB.", responseStatus: responseFailureStatus);
+                            }
+                        }
+                        finally { ArrayPool<byte>.Shared.Return(chunk); }
+                        bytes = buffer.ToArray();
+                    }
                 }
                 SourceValidators validators = new(response.Headers.ETag?.ToString(), response.Content.Headers.LastModified);
-                HostHttpResult result = new HostHttpResponse(status, uri, headers, bytes, validators);
+                SourceValidators? effective = validators;
+                if (status == 304)
+                {
+                    // A 304 confirms only the conditions this hop sent. Another authority never saw them.
+                    if (PluginRequestHeaders.IsConditional(request) && !PluginRequestHeaders.IsConditional(hop))
+                        return Failure("http-redirect", "A redirected authority answered 304 without the original validators.");
+                    effective = NotModifiedValidators(validators, hop.Validators);
+                }
+                HostHttpResult result = new HostHttpResponse(status, uri, headers, bytes, effective);
                 issues = SdkValidation.ValidateHttpResult(request, result, source);
-                return issues.Count == 0 ? result : Failure("http-response", issues[0].Message, responseStatus: responseFailureStatus);
+                if (issues.Count != 0) return Failure("http-response", issues[0].Message, responseStatus: responseFailureStatus);
+                observation?.RecordCatalogResponse(request, uri, status, bytes, validators, cancellationToken);
+                observation?.RecordBodyEvidence(request, uri, status, headers, bytes);
+                return result;
             }
             return Failure("http-redirect", "Redirect limit exceeded.");
         }
@@ -185,6 +230,56 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         catch (InvalidDataException exception) { return Failure("http-encoding", exception.Message, exception, responseFailureStatus); }
         catch (IOException exception) { return Failure("http-network", exception.Message, exception, responseFailureStatus); }
     }
+    private static bool SameAuthority(Uri left, Uri right)
+        => string.Equals(left.Scheme, right.Scheme, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(left.IdnHost, right.IdnHost, StringComparison.OrdinalIgnoreCase) && left.Port == right.Port;
+
+    // Validators belong to the authority that issued them; a cross-authority redirect is fetched unconditionally.
+    private static HostHttpRequest WithoutConditions(HostHttpRequest request, Uri uri)
+    {
+        IReadOnlyDictionary<string, string>? headers = request.Headers;
+        if (headers is not null)
+        {
+            Dictionary<string, string> kept = new(StringComparer.OrdinalIgnoreCase);
+            foreach ((string name, string value) in headers)
+                if (!name.Equals("If-None-Match", StringComparison.OrdinalIgnoreCase)
+                    && !name.Equals("If-Modified-Since", StringComparison.OrdinalIgnoreCase))
+                    kept[name] = value;
+            headers = kept;
+        }
+        return request with { Url = uri, Headers = headers, Validators = null };
+    }
+
+    // Merge a headerless or partial 304 field by field with the validators the hop sent.
+    // Without any validator the result carries none instead of an empty object.
+    private static SourceValidators? NotModifiedValidators(SourceValidators response, SourceValidators? sent)
+    {
+        SourceValidators merged = new(response.EntityTag ?? sent?.EntityTag, response.LastModified ?? sent?.LastModified,
+            response.Revision ?? sent?.Revision);
+        return merged.EntityTag is null && merged.LastModified is null && merged.Revision is null ? null : merged;
+    }
+
+    private static async Task<HttpResponseMessage> SendHopAsync(HttpClient client, HostHttpRequest request,
+        Contracts.PluginOperationContext? operation, bool deferWhenWaiting, CancellationToken cancellationToken)
+    {
+        HttpMethod method = request.Method == HostHttpMethod.Head ? HttpMethod.Head : HttpMethod.Get;
+        using HttpRequestMessage message = new(method, request.Url);
+        message.Options.Set(RequestPolicyHandler.DeferWhenWaitingKey, deferWhenWaiting);
+        if (operation != null)
+            message.Options.Set(RequestPolicyHandler.DeferredWatchKey, (operation.ResourceId, operation.Generation));
+        message.Options.Set(CallerCancellationKey, cancellationToken);
+        // Retain the correlated operation when the policy reports progress.
+        if (MetadataHistory.Current is MetadataHistory history)
+            message.Options.Set(RequestPolicyHandler.ObserverKey, history.ReportProgress);
+        PluginRequestHeaders.Apply(message, request);
+
+        // The shared transport leaves decoding to ReadDecodedBodyAsync.
+        message.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("gzip"));
+        message.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("deflate"));
+        message.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("br"));
+        return await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+    }
+
     // Observe the actual transport, not advisory policy reasons (which also occur after retries).
     private sealed class HistoryTransport(HttpClient transport) : HttpMessageHandler
     {
@@ -195,7 +290,11 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
             try
             {
                 using HttpRequestMessage forwarded = new(request.Method, request.RequestUri);
-                foreach (var header in request.Headers) forwarded.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                foreach (var header in request.Headers)
+                    if (!header.Key.Equals("If-None-Match", StringComparison.OrdinalIgnoreCase))
+                        forwarded.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                foreach (EntityTagHeaderValue tag in request.Headers.IfNoneMatch)
+                    forwarded.Headers.IfNoneMatch.Add(tag);
                 // The forwarded copy must keep the source the policy handler attached for the metering handler below.
                 if (request.Options.TryGetValue(MeteringHandler.SourceKey, out string? meteredSource)) forwarded.Options.Set(MeteringHandler.SourceKey, meteredSource);
                 HttpResponseMessage response = await transport.SendAsync(forwarded, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
@@ -297,8 +396,7 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 ResumedScope.Value = previousScope;
             }
         }
-        private readonly MetadataHistory? _previous = Slot.Value;
-        private readonly bool _ambient;
+        private readonly Action? _restoreAmbient;
         private CancellationToken _operationLifetime;
         private Contracts.PluginOperationContext? _boundOperation;
         private readonly object _progressLock = new();
@@ -307,6 +405,35 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         private long _requestSequence;
         private int _activeRequests;
         private FailureReceipt? _completedFailure;
+        private CatalogReceipt? _completedCatalog;
+        private CatalogRequest? _catalogRequest;
+        private int _catalogRequestCount;
+        // P-098 shadow pilot: digest of the single metadata 200 of this source result (only when expected).
+        private bool _bodyEvidenceExpected;
+        private int _bodyRequestCount;
+        private Sources.UnchangedBodyEvidence? _completedBody;
+
+        internal void ExpectBodyEvidence() => _bodyEvidenceExpected = true;
+
+        /// <summary>The body digest of the operation's only request, if it was one completed 200 GET; otherwise null.</summary>
+        internal Sources.UnchangedBodyEvidence? CompletedBodyEvidence()
+        {
+            lock (_progressLock)
+                return _disposed == 0 && _activeRequests == 0 && _bodyRequestCount == 1 ? _completedBody : null;
+        }
+        private sealed record CatalogRequest(string Source, Uri Endpoint, SourceValidators? Validators, TimeProvider Clock);
+        internal sealed record CatalogReceipt(ObservedCatalogPages? Pages, DateTimeOffset ObservedAtUtc,
+            SourceValidators Validators, bool Unchanged);
+
+        internal void ExpectNumberedCatalog(string source, Uri endpoint, SourceValidators? validators, TimeProvider clock) =>
+            _catalogRequest = new(source, endpoint, validators, clock);
+
+        internal CatalogReceipt? CompletedCatalog()
+        {
+            lock (_progressLock)
+                return _disposed == 0 && _activeRequests == 0 && _catalogRequestCount == 1 ? _completedCatalog : null;
+        }
+
         internal static MetadataHistory? Current => Slot.Value is MetadataHistory history
             && Volatile.Read(ref history._disposed) == 0 ? history : null;
         // Preserve the actual parameterless constructor used by existing internal callers.
@@ -315,8 +442,12 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         private MetadataHistory(Action<RequestPolicyProgress>? observer, bool ambient)
         {
             _observer = observer;
-            _ambient = ambient;
-            if (ambient) Slot.Value = this;
+            if (ambient)
+            {
+                MetadataHistory? previous = Slot.Value;
+                _restoreAmbient = () => Slot.Value = previous;
+                Slot.Value = this;
+            }
         }
         internal void ReportProgress(RequestPolicyProgress progress)
         {
@@ -347,6 +478,10 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
             lock (_progressLock)
             {
                 _completedFailure = null;
+                _completedCatalog = null;
+                _catalogRequestCount = 0;
+                _completedBody = null;
+                _bodyRequestCount = 0;
                 ++_requestSequence; // A prior catalog page cannot lend its echo to this result.
             }
         }
@@ -357,6 +492,10 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
             {
                 if (_disposed != 0) return null;
                 _completedFailure = null;
+                _completedCatalog = null;
+                _completedBody = null;
+                if (_catalogRequest != null) _catalogRequestCount++;
+                if (_bodyEvidenceExpected) _bodyRequestCount++;
                 return new RequestObservation(this, ++_requestSequence, _activeRequests++ == 0);
             }
         }
@@ -399,7 +538,30 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         internal sealed class RequestObservation(MetadataHistory owner, long sequence, bool exclusive) : IDisposable
         {
             private FailureReceipt? _failure;
+            private CatalogReceipt? _catalog;
+            private Sources.UnchangedBodyEvidence? _body;
             private bool _disposed;
+
+            internal void RecordBodyEvidence(HostHttpRequest request, Uri actual, int status,
+                IReadOnlyDictionary<string, string> headers, byte[] bytes)
+            {
+                if (!exclusive || !owner._bodyEvidenceExpected || request.Method != HostHttpMethod.Get || status != 200) return;
+                _body = Sources.UnchangedBodyEvidence.From(actual, status, headers, bytes);
+            }
+
+            internal void RecordCatalogResponse(HostHttpRequest request, Uri actual, int status, byte[] bytes,
+                SourceValidators validators, CancellationToken token)
+            {
+                if (!exclusive || owner._catalogRequest is not { } expected || request.SourceId != expected.Source
+                    || request.Method != HostHttpMethod.Get || request.Url != expected.Endpoint || actual != expected.Endpoint
+                    || status is not (200 or 304)) return;
+                DateTimeOffset observed = expected.Clock.GetUtcNow();
+                if (status == 200)
+                    _catalog = new(NumberedCatalogPages.Read(bytes, observed, token), observed, validators, Unchanged: false);
+                else if (expected.Validators is { } previous && (previous.EntityTag != null || previous.LastModified != null)
+                    && request.Validators is { } sent && sent.EntityTag == previous.EntityTag && sent.LastModified == previous.LastModified)
+                    _catalog = new(null, observed, validators, Unchanged: true);
+            }
             internal void RecordReturnedFailure(FailureDetail detail, Exception? evidence, HttpStatusCode? responseStatus)
             {
                 FailureInfo facts = FailureDiagnostics.FromException(evidence
@@ -421,7 +583,11 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                     _disposed = true;
                     owner._activeRequests--;
                     if (owner._disposed == 0 && exclusive && sequence == owner._requestSequence && owner._activeRequests == 0)
+                    {
                         owner._completedFailure = _failure;
+                        owner._completedCatalog = _catalog;
+                        owner._completedBody = _body;
+                    }
                 }
             }
         }
@@ -445,6 +611,7 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 // A retained operation/callback must not keep the watch observer alive.
                 _observer = null;
                 _completedFailure = null;
+                _completedCatalog = null;
                 booruJob = _booruJob;
                 _booruJob = null;
             }
@@ -453,7 +620,7 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 lock (OperationsLock)
                     if (Operations.TryGetValue(operation, out MetadataHistory? bound) && ReferenceEquals(bound, this))
                         Operations.Remove(operation);
-            if (_ambient) Slot.Value = _previous;
+            _restoreAmbient?.Invoke();
         }
     }
 
@@ -464,35 +631,23 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         {
             if (content.Headers.ContentEncoding.Count > 2) throw new InvalidDataException("Too many content encodings.");
             foreach (string encoding in content.Headers.ContentEncoding.Reverse())
-                body = encoding.ToLowerInvariant() switch
-                {
-                    "gzip" => new GZipStream(body, CompressionMode.Decompress),
-                    "deflate" => new DeflateStream(body, CompressionMode.Decompress),
-                    "br" => new BrotliStream(body, CompressionMode.Decompress),
-                    "identity" => body,
-                    _ => throw new InvalidDataException("Unsupported metadata content encoding.")
-                };
+                body = WrapDecoder(encoding, body);
             return body;
         }
         catch { await body.DisposeAsync().ConfigureAwait(false); throw; }
     }
+    // Each wrapper owns the inner stream. The caller owns the returned outer stream.
+    private static Stream WrapDecoder(string encoding, Stream body) => encoding.ToLowerInvariant() switch
+    {
+        "gzip" => new GZipStream(body, CompressionMode.Decompress),
+        "deflate" => new DeflateStream(body, CompressionMode.Decompress),
+        "br" => new BrotliStream(body, CompressionMode.Decompress),
+        "identity" => body,
+        _ => throw new InvalidDataException("Unsupported metadata content encoding.")
+    };
+
     public void Dispose() { lock (_sync) { foreach (HttpClient client in _clients.Values) client.Dispose(); _clients.Clear(); _booru.Dispose(); _transport.Dispose(); } }
 
     /// <summary>Creates a transport with visible response bytes and no invisible redirects/retries.</summary>
-    public static HttpClient CreateTransport() => new(new MeteringHandler(new HttpClientHandler
-    {
-        AllowAutoRedirect = false,
-        // The shared transport must not silently attach profile/browser credentials to
-        // public provider metadata. BooruHostHttp also rejects explicit credential
-        // headers before the handler is entered.
-        UseCookies = false,
-        UseDefaultCredentials = false,
-        Credentials = null,
-        // Keep wire bytes observable for the Booru path. PluginHostHttp performs
-        // explicit bounded decoding for ordinary metadata and advertises
-        // Accept-Encoding itself; OriginalMedia requests advertise identity and
-        // therefore keep their payload bytes unchanged.
-        AutomaticDecompression = DecompressionMethods.None
-    // Wire bytes of every metadata, original-media and booru request are counted per source at this one point.
-    })) { Timeout = Timeout.InfiniteTimeSpan };
+    public static HttpClient CreateTransport() => ProviderHttpClientFactory.CreatePluginTransport();
 }

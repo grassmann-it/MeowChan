@@ -87,8 +87,8 @@ internal static class TrayHostChecks
     {
         TrayIcon icon = TrayIcon.GetIcons(Application.Current!)!.Single();
         IoStatsHub hub = window.SessionHost.IoStats;
-        if (hub.SamplingMode != IoStatsVisibility.None)
-            throw new InvalidOperationException("A sampling timer runs while the window is hidden and idle: " + hub.SamplingMode + ".");
+        if (hub.SamplingMode != IoStatsVisibility.HiddenWindow)
+            throw new InvalidOperationException("The hidden window is not keeping its graph history: " + hub.SamplingMode + ".");
 
         Config original = window.SessionHost.Config.Clone();
         Config candidate = original.Clone();
@@ -146,8 +146,9 @@ internal static class TrayHostChecks
     {
         List<string> expected = [CommandLabel("app.show")];
         if (statisticsEntry != null) expected.Add(statisticsEntry);
-        expected.AddRange([CommandLabel("location.open-folder"), CommandLabel("watch.import-clipboard"), pause, "",
-            CommandLabel("navigation.status"), CommandLabel("navigation.settings"), "", CommandLabel("app.quit")]);
+        expected.AddRange([CommandLabel("location.open-folder"), CommandLabel("watch.import-clipboard"), pause, ""]);
+        if (statisticsEntry is null) expected.Add(CommandLabel("navigation.status"));
+        expected.AddRange([CommandLabel("navigation.settings"), "", CommandLabel("app.quit")]);
 
         using DBusConnection connection = new(DBusAddress.Session!);
         await connection.ConnectAsync();

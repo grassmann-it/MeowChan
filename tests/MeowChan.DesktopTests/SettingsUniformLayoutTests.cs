@@ -19,11 +19,17 @@ public sealed class SettingsUniformLayoutTests
     // whole width, the hidden compatibility binding, the footer of the page). A new input outside a row must be a deliberate addition here.
     private static readonly string[] OutsideARow =
     [
-        "SettingsMoreButton", "ResetInterfaceButton", "ResetReadingMediaButton", "ResetDownloadsButton", "ResetWorkerBudgetsButton", "ResetUpdatesButton",
-        "ResetNotificationsButton", "ResetBehaviorButton", "GalleryAutoHideControlsInput", "DownloadPathInput", "BrowseButton", "CheckDestinationButton",
+        // The Reader return button is contextual navigation in the page header.
+        "SettingsReaderReturn", "SettingsMoreButton", "ResetInterfaceButton", "ResetReadingMediaButton", "ResetDownloadsButton", "ResetWorkerBudgetsButton", "ResetUpdatesButton",
+        "ResetNotificationsButton", "ResetBehaviorButton", "ResetBooruAccountsButton", "GalleryAutoHideControlsInput",
         "ProfileFolderOpenButton", "CancelDestinationCheckButton", "CancelSettingsButton", "SaveSettingsButton",
-        // P9: the export filename template is a wide field (label, hint, input, live preview, inline error).
-        "ExportFilenameTemplateInput",
+        // Per-group draft-only reset buttons inside Downloads ("Advanced: storage & performance") and Storage & limits' ten groups.
+        "DownloadsPerformanceGroupResetButton",
+        "LimitsCatalogsGroupResetButton", "LimitsListsGroupResetButton", "LimitsPreviewsGroupResetButton",
+        "LimitsMascotGroupResetButton",
+        "LimitsImportGroupResetButton", "LimitsFolderSourcesGroupResetButton", "LimitsArchiveIndexGroupResetButton",
+        "LimitsLocalTaggerGroupResetButton", "LimitsQuickTagGroupResetButton", "LimitsBackgroundPolicyGroupResetButton",
+        "LimitsWorkerBudgetsGroupResetButton",
     ];
 
     private static readonly string[] InputKinds =
@@ -38,26 +44,31 @@ public sealed class SettingsUniformLayoutTests
         XElement more = Named("SettingsMoreButton");
         XElement form = Named("SettingsFormLayout");
         XElement column = Named("SettingsContentColumn");
+        XElement sectionHeaders = Named("SettingsSectionHeaders");
         XElement scroll = Named("SettingsScrollViewer");
-        // One real column owns both rows: no independently measured header grid can drift over the sidebar.
+        // One column owns the search, the pinned section header and the scrolling form.
         Assert.Same(form, column.Parent);
         Assert.Same(column, actions.Parent);
+        Assert.Same(column, sectionHeaders.Parent);
         Assert.Same(column, scroll.Parent);
         Assert.Same(actions, search.Parent);
         Assert.Same(actions, more.Parent);
         Assert.Same(Named("SettingsHeader"), title.Parent);
+        XElement plainHeading = Assert.Single(title.Elements());
+        Assert.Contains("page-title", ((string?)plainHeading.Attribute("Classes") ?? "").Split(' '));
+        Assert.Equal("{Binding SettingsSaveHint}", (string?)plainHeading.Attribute("ToolTip.Tip"));
+        Assert.Equal("{Binding SettingsSaveHint}", (string?)Named("SaveSettingsButton").Attribute("AutomationProperties.HelpText"));
         Assert.Equal("176,*", (string?)form.Attribute("ColumnDefinitions"));
         Assert.Equal("1", (string?)column.Attribute("Grid.Column"));
-        Assert.Equal("Auto,*", (string?)column.Attribute("RowDefinitions"));
+        Assert.Equal("Auto,Auto,*", (string?)column.Attribute("RowDefinitions"));
         Assert.Null(actions.Attribute("Grid.Row"));
-        Assert.Equal("1", (string?)scroll.Attribute("Grid.Row"));
+        Assert.Equal("1", (string?)sectionHeaders.Attribute("Grid.Row"));
+        Assert.Equal("2", (string?)scroll.Attribute("Grid.Row"));
         Assert.Equal("{x:Static local:SettingsHeaderLayout.SearchActionsMargin}", (string?)actions.Attribute("Margin"));
         Assert.Equal(10d, SettingsHeaderLayout.ContentInset);
         Assert.Equal(new Avalonia.Thickness(SettingsHeaderLayout.ContentInset, 0, SettingsHeaderLayout.ContentInset, 12), SettingsHeaderLayout.SearchActionsMargin);
-        Assert.Equal("{x:Static local:SettingsHeaderLayout.ResetStatusMargin}", (string?)Named("SettingsResetStatus").Attribute("Margin"));
-        Assert.Equal(new Avalonia.Thickness(0, 0, SettingsHeaderLayout.ContentInset, 0), SettingsHeaderLayout.ResetStatusMargin);
         // The content's own inset (its width is the column less both insets) is the same constant as the header's margin.
-        Assert.Contains("double width = Math.Max(0, sharedWidth - 20 - (categories ? 192 : 0));", Source("SettingsEditor.axaml.cs"));
+        Assert.Contains("sharedWidth - navigationWidth - navigationGap - 2 * SettingsHeaderLayout.ContentInset", Source("SettingsEditor.axaml.cs"));
         Assert.Equal(20d, 2 * SettingsHeaderLayout.ContentInset);
         Assert.Equal("*,Auto", (string?)actions.Attribute("ColumnDefinitions"));
         Assert.Null(search.Attribute("MaxWidth"));
@@ -109,10 +120,31 @@ public sealed class SettingsUniformLayoutTests
             Assert.True(row.Parent is { } parent && parent.Name.LocalName == "Border" && HasClass(parent, "settings-divider"), "A row needs its divider border" + where);
             Assert.Equal("*,280", (string?)row.Attribute("ColumnDefinitions"));
             XElement[] cells = row.Elements().ToArray();
-            Assert.True(cells.Length == 2, "A row is a label cell and one control" + where);
-            Assert.True(cells[0].Name.LocalName == "StackPanel" && HasClass(cells[0], "settings-label"), "The first cell is the label cell" + where);
+            Assert.Equal(cells.Length == 3 ? "Auto,Auto,Auto" : "Auto,Auto", (string?)row.Attribute("RowDefinitions"));
+            Assert.InRange(cells.Length, 2, 3);
+            if (cells.Length == 3)
+            {
+                Assert.Equal("2", (string?)cells[2].Attribute("Grid.Row"));
+                Assert.Equal("2", (string?)cells[2].Attribute("Grid.ColumnSpan"));
+            }
+            XElement label = cells[0];
+            Assert.True(HasClass(label, "settings-label") && ((string?)label.Attribute("Grid.Column") is null or "0"),
+                "The first column is the label cell" + where);
+            if (label.Name.LocalName == "TextBlock")
+            {
+                // A lone field label can occupy the cell directly. It still names its input.
+                Assert.True(HasClass(label, "workspace-field-label") && label.Attribute("Text") != null && Name(label) != null,
+                    "A direct field label needs visible text and a name" + where);
+                string binding = "{Binding ElementName=" + Name(label) + "}";
+                Assert.Contains(cells[1].DescendantsAndSelf(),
+                    control => (string?)control.Attribute("AutomationProperties.LabeledBy") == binding);
+            }
+            else
+            {
+                Assert.Equal("StackPanel", label.Name.LocalName);
+            }
             Assert.Equal("1", (string?)cells[1].Attribute("Grid.Column"));
-            Assert.DoesNotContain(cells[0].Descendants(), e => InputKinds.Contains(e.Name.LocalName) && e.Name.LocalName != "Button" && !IsHelp(e));
+            Assert.DoesNotContain(label.Descendants(), e => InputKinds.Contains(e.Name.LocalName) && e.Name.LocalName != "Button" && !IsHelp(e));
         }
     }
 
@@ -134,10 +166,9 @@ public sealed class SettingsUniformLayoutTests
     public void TheWideFieldsAreTheDocumentedExceptionOfTheRowColumn()
     {
         XElement[] wide = Markup().Descendants().Where(e => HasClass(e, "settings-wide")).ToArray();
-        Assert.Equal(3, wide.Length);
-        Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "DownloadPathInput"));
-        Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "ExportFilenameTemplateInput"));
-        Assert.Contains(wide, e => e.Descendants().Any(d => Name(d) == "ProfileFolderOpenButton"));
+        Assert.Contains(Assert.Single(wide).Descendants(), field => Name(field) == "ProfileFolderOpenButton");
+        foreach (string input in new[] { "DownloadPathInput", "GalleryFrameDirectoryInput", "ExportFilenameTemplateInput" })
+            Assert.Single(Named(input).Ancestors(), e => HasClass(e, "settings-row"));
     }
 
     [Fact]
@@ -166,23 +197,30 @@ public sealed class SettingsUniformLayoutTests
     }
 
     [Fact]
-    public void EverySectionHeaderIsOneRowWithTheHeadingAndItsResetButton()
+    public void SectionHeadersShareOneRowAndEditableSectionsHaveAResetButton()
     {
         XElement[] headers = Markup().Descendants().Where(e => HasClass(e, "settings-section-header")).ToArray();
-        Assert.Equal(7, headers.Length);
+        Assert.Equal(9, headers.Length);
         foreach (XElement header in headers)
         {
+            Assert.Same(Named("SettingsSectionHeaders"), header.Parent);
             Assert.Equal("Grid", header.Name.LocalName);
             Assert.Equal("*,Auto", (string?)header.Attribute("ColumnDefinitions"));
             XElement[] parts = header.Elements().ToArray();
+            // The heading (or its label panel with the help button) sits in the first column.
+            Assert.Contains(parts[0].DescendantsAndSelf(), e => e.Name.LocalName == "TextBlock" && HasClass(e, "section-title"));
+            if ((string?)header.Attribute("Tag") == "settings.workviews")
+            {
+                Assert.Same(Named("SettingsWorkViewsHeading"), Assert.Single(parts));
+                continue;
+            }
             Assert.Equal(2, parts.Length);
             XElement reset = parts[1];
             Assert.Equal("Button", reset.Name.LocalName);
+            Assert.Equal((string?)header.Attribute("Tag"), (string?)reset.Attribute("Tag"));
             Assert.StartsWith("Reset", Name(reset), StringComparison.Ordinal);
             Assert.Equal("1", (string?)reset.Attribute("Grid.Column"));
             Assert.Contains("subtle", ((string?)reset.Attribute("Classes") ?? "").Split(' '));
-            // The heading (or its label panel with the help button) sits in the first column.
-            Assert.Contains(parts[0].DescendantsAndSelf(), e => e.Name.LocalName == "TextBlock" && HasClass(e, "section-title"));
         }
         // The "Reset" buttons are still the ones the reset code and the search knows by name, and still get their icon in code.
         string code = Source("SettingsEditor.axaml.cs");
@@ -190,10 +228,33 @@ public sealed class SettingsUniformLayoutTests
     }
 
     [Fact]
+    public void EachLimitsTopicContainsItsOwnReset()
+    {
+        (string Topic, string Reset)[] expected =
+        [
+            ("catalogs", "limits-catalogs"), ("lists", "limits-lists"), ("previews", "limits-previews"),
+            ("mascotLimits", "limits-mascot"), ("import", "limits-import"), ("folderLimits", "limits-folder-sources"),
+            ("archiveIndex", "limits-archive-index"), ("localTagger", "limits-local-tagger"), ("quickTag", "limits-quick-tag")
+        ];
+        foreach (var (topic, resetId) in expected)
+        {
+            XElement group = Assert.Single(Named("SettingsLimitsBody").Descendants(),
+                node => (string?)node.Attribute("Tag") == "settings.topic." + topic);
+            Assert.Equal("StackPanel", group.Name.LocalName);
+            XElement heading = Assert.Single(group.Elements().First().DescendantsAndSelf(), node => HasClass(node, "settings-subheading"));
+            Assert.Equal("TextBlock", heading.Name.LocalName);
+            XElement button = Assert.Single(group.Descendants(),
+                node => (string?)node.Attribute("Tag") == "settings.group-reset." + resetId);
+            Assert.EndsWith("GroupResetButton", Name(button), StringComparison.Ordinal);
+            Assert.True(HasClass(button, "subtle"));
+        }
+    }
+
+    [Fact]
     public void ConditionalRowsAreMarkedAndIndentedUnderTheirParent()
     {
         XElement[] rows = Markup().Descendants().Where(e => e.Attribute(Desktop + "SettingsConditional.When") != null).ToArray();
-        Assert.Equal(10, rows.Length);
+        Assert.Equal(15, rows.Length);
         foreach (XElement row in rows)
         {
             Assert.Equal("Border", row.Name.LocalName);
@@ -205,6 +266,16 @@ public sealed class SettingsUniformLayoutTests
         Assert.Contains(rows, r => r.Descendants().Any(d => Name(d) == "HeaderTaglineFixedIdInput"));
         // So are the minutes between two changes of "New every N minutes".
         Assert.Contains(rows, r => r.Descendants().Any(d => Name(d) == "HeaderTaglineIntervalMinutesInput"));
+        foreach (string interval in new[] { "Start", "Minimum", "Maximum" })
+        {
+            XElement row = Assert.Single(rows, r => r.Descendants().Any(d => Name(d) == "AdaptiveRecheck" + interval + "SecondsInput"));
+            Assert.Equal("{Binding AdaptiveRecheckEnabled}", (string?)row.Attribute(Desktop + "SettingsConditional.When"));
+        }
+        foreach (string bound in new[] { "Start", "End" })
+        {
+            XElement row = Assert.Single(rows, r => r.Descendants().Any(d => Name(d) == "SystemNotificationQuietHours" + bound + "Input"));
+            Assert.Equal("{Binding SystemNotificationQuietHoursEnabled}", (string?)row.Attribute(Desktop + "SettingsConditional.When"));
+        }
         // The two slideshow sub-rows are one level deeper.
         Assert.Equal(2, rows.Count(r => HasClass(r, "settings-conditional-nested")));
         XElement style = Markup().Descendants().Single(e => e.Name.LocalName == "Style" && (string?)e.Attribute("Selector") == "Border.settings-conditional");
@@ -239,7 +310,7 @@ public sealed class SettingsUniformLayoutTests
         foreach (Match m in Regex.Matches(markup, @"(?:Spacing|ColumnSpacing|RowSpacing)=""(?<v>[0-9.]+)"""))
             Assert.True(double.Parse(m.Groups["v"].Value, System.Globalization.CultureInfo.InvariantCulture) % 4 == 0, "Off the 4/8 dip grid: " + m.Value);
         Assert.Matches(@"ColumnSpacing=""\{StaticResource Workspace\.Space\.24\}""", markup);
-        Assert.Equal("280", MeowChan.Desktop.SettingsRowFactory.ControlColumnWidth);
+        Assert.Equal(280d, MeowChan.Desktop.SettingsRowFactory.ControlColumnWidth);
     }
 
     private static bool IsHelp(XElement e) => e.Name.LocalName == "HelpButton";

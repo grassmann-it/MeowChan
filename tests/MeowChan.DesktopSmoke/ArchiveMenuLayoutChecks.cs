@@ -41,7 +41,7 @@ internal static class ArchiveMenuLayoutChecks
                         string scene = $"{language}-{theme.ToString().ToLowerInvariant()}-{(cards ? "cards" : "table")}-first";
                         Console.WriteLine("SMOKE archive menu opening " + scene);
                         string layout = cards ? "List" : "Table";
-                        SmokeActionClick.Execute(page.FindControl<Button>(cards ? "ArchiveLayoutList" : "ArchiveLayoutTable")!);
+                        SmokeActionClick.SetArchiveView(page, layout);
                         Control list = cards ? page.FindControl<ListBox>("ArchiveThreads")! : table;
                         await Program.WaitUntilAsync(() => !page.IsBusy && list.IsEffectivelyVisible
                             && window.SessionHost.Config.GetLayoutProfile(window.SessionHost.Config.WorkspaceMode).ArchiveThreadLayout == layout);
@@ -89,7 +89,7 @@ internal static class ArchiveMenuLayoutChecks
                 window.Width = originalWidth;
                 Application.Current.RequestedThemeVariant = originalTheme;
                 Texts.SetLanguage(originalLanguage);
-                SmokeActionClick.Execute(page.FindControl<Button>("ArchiveLayoutTable")!);
+                SmokeActionClick.SetArchiveView(page, "Table");
                 await Program.WaitUntilAsync(() => !page.IsBusy && table.IsEffectivelyVisible
                     && window.SessionHost.Config.GetLayoutProfile(window.SessionHost.Config.WorkspaceMode).ArchiveThreadLayout == "Table");
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in ArchiveMenuLayoutChecks: " + exception));

@@ -117,6 +117,7 @@ internal static class ProfileRowProbe
     {
         try
         {
+            folder = ProfileUpgrade.WorkingDirectoryFor(folder);
             if (!Directory.Exists(folder)) return ProfileRowStatus.Missing;
             return ProfileLease.IsInUse(folder) ? ProfileRowStatus.InUse : ProfileRowStatus.Ready;
         }

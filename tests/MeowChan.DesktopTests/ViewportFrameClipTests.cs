@@ -17,6 +17,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.PluginSdk;
@@ -89,12 +90,16 @@ public sealed class ViewportFrameClipTests
     }
 
     [Theory]
-    [InlineData(false, 1, 280)]
-    [InlineData(false, 2, 1920)]
-    [InlineData(true, 1, 1920)]
-    [InlineData(true, 2, 280)]
-    public void BooruTileFocusStaysInsideTheViewportWhileScrolling(bool bottom, double scale, double viewportWidth) =>
-        InBooruPlatform(() => CheckBooru(BooruResultView.Grid, bottom ? BooruDecoration.FocusBottom : BooruDecoration.FocusTop, scale, viewportWidth));
+    [InlineData(false, 1, 280, false, false)]
+    [InlineData(false, 2, 1920, false, false)]
+    [InlineData(true, 1, 1920, false, false)]
+    [InlineData(true, 2, 280, false, false)]
+    [InlineData(false, 1, 280, true, false)]
+    [InlineData(true, 2, 280, true, true)]
+    [InlineData(false, 1, 280, false, true)]
+    public void BooruTileFocusStaysInsideTheViewportWhileScrolling(bool bottom, double scale, double viewportWidth, bool light, bool highContrast) =>
+        InBooruPlatform(() => CheckBooru(BooruResultView.Grid, bottom ? BooruDecoration.FocusBottom : BooruDecoration.FocusTop,
+            scale, viewportWidth, light, highContrast));
 
     [Theory]
     [InlineData(1, 1920)]
@@ -113,7 +118,7 @@ public sealed class ViewportFrameClipTests
     });
 
     private static void CheckBooru(BooruResultView mode, BooruDecoration decoration = BooruDecoration.Frame,
-        double scale = 1, double? viewportWidth = null)
+        double scale = 1, double? viewportWidth = null, bool light = false, bool highContrast = false)
     {
         BooruUiHarness ports = new();
         BooruPostView[] posts = Enumerable.Range(1, BooruPagerLimits.Default.PostsPerPage)
@@ -123,6 +128,9 @@ public sealed class ViewportFrameClipTests
         using BooruWorkbenchModel model = new(ports.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
         view.SetResultView(mode, save: false);
+        // A 1920-DIP viewport fits the default page into two medium rows. Large tiles give the tooltip test an offscreen row.
+        if (decoration == BooruDecoration.RatingTip && viewportWidth == 1920)
+            Assert.True(view.ChooseTileSize(MediaTileSize.Large));
         InWindow(view, window =>
         {
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
@@ -142,15 +150,22 @@ public sealed class ViewportFrameClipTests
                 Assert.Equal(width, viewport.Bounds.Width);
             }
 
+            if (decoration == BooruDecoration.RatingTip)
+            {
+                // Allow the rating tip to wrap in the 280 DIP viewport at 200% scale.
+                const double tooltipReserve = 96;
+                double tallestTile = view.TilePanel!.Children.Max(tile => tile.Bounds.Height);
+                scroll.MaxHeight = Math.Max(scroll.MaxHeight, tallestTile + tooltipReserve);
+                Layout(window);
+            }
+
             if (decoration is BooruDecoration.FocusTop or BooruDecoration.FocusBottom)
             {
                 Control first = Find<Border>(view, "BooruResult:1");
                 Control second = Find<Border>(view, "BooruResult:2");
                 // The first tile of the row below the second tile: the footer is no longer inside the scroll content,
                 // so the last row cannot be scrolled past the viewport top.
-                int columns = view.TilePanel!.Columns;
-                int lowerRow = (1 / columns + 1) * columns + 1;
-                Control clipped = Find<Border>(view, "BooruResult:" + lowerRow);
+                Control clipped = view.TilePanel!.Children.First(tile => tile.Bounds.Top > second.Bounds.Top);
                 CheckBooruTileFocus(window, scroll, viewport, first, second, clipped, decoration == BooruDecoration.FocusBottom);
                 return;
             }
@@ -183,7 +198,7 @@ public sealed class ViewportFrameClipTests
                 CheckRatingTipTooTall(window, scroll, viewport, Target());
             else
                 CheckFrame(window, viewport, Target, offset => scroll.Offset = new Vector(0, offset), Select, edge);
-        }, scale, viewportWidth is { } requested ? Math.Max(400, requested + 96) : 1040);
+        }, scale, viewportWidth is { } requested ? Math.Max(400, requested + 96) : 1040, light, highContrast);
     }
 
     private static void CheckMedia(string directory, double scale)
@@ -231,7 +246,13 @@ public sealed class ViewportFrameClipTests
                     page.MediaTilesPreference = !table;
                     Layout(window);
                     if (table) CheckTable(window, Find<DataGrid>(window, "ArchiveMediaGrid"));
-                    else CheckList(window, Find<ListBox>(window, "ArchiveMediaTiles"));
+                    else
+                    {
+                        // Keep the viewport fixed while the fixture selects and clears a tile.
+                        using var selectionVisibility = Find<Control>(window, "ArchiveMediaSelectionStrip")
+                            .SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation);
+                        CheckList(window, Find<ListBox>(window, "ArchiveMediaTiles"));
+                    }
                 }, scale);
                 return;
             }
@@ -331,6 +352,7 @@ public sealed class ViewportFrameClipTests
 
     private static void CheckList(Window window, ListBox list)
     {
+        list.SelectedIndex = -1;
         Layout(window);
         ScrollViewer scroll = Find<ScrollViewer>(list, "PART_ScrollViewer");
         Control viewport = Viewport(scroll);
@@ -340,8 +362,7 @@ public sealed class ViewportFrameClipTests
         {
             list.SelectedItem = entry;
             Assert.Same(entry, list.SelectedItem);
-        }, Edge.Top, insetFocus: true);
-        Assert.Same(entry, list.SelectedItem);
+        }, Edge.Top, clearSelectionForFocus: () => list.SelectedIndex = -1);
 
         window.FocusManager!.Focus(null);
         scroll.Offset = default;
@@ -351,13 +372,22 @@ public sealed class ViewportFrameClipTests
         Rect area = Bounds(viewport, window);
         Assert.True(area.Contains(bounds), $"The whole item {bounds} must be visible inside {area}.");
         Assert.False(item.IsFocused);
-        Assert.True(item.IsSelected);
-        using SKBitmap selected = Render(window);
+        Assert.False(item.IsSelected);
+        using SKBitmap idle = Render(window);
         Assert.True(item.Focus(NavigationMethod.Tab));
         using SKBitmap focused = Render(window);
         Assert.Equal(bounds, Bounds(item, window));
-        Assert.Same(entry, list.SelectedItem);
-        CheckInsetFocusEdges(window, selected, focused, bounds, area);
+        Assert.False(item.IsSelected);
+        CheckInsetFocusEdges(window, idle, focused, InsetFocusBounds(window, item), area, clipped: null);
+    }
+
+    private static Rect InsetFocusBounds(Window window, Control target)
+    {
+        if (target.FindAncestorOfType<ListBox>()?.Classes.Contains("media-tile-grid") != true)
+            return Bounds(target, window);
+        Border ring = Assert.Single(target.GetVisualDescendants().OfType<Border>(),
+            border => border.Classes.Contains("tile-selection-ring") && border.Classes.Contains("tile-grid-outline"));
+        return Bounds(ring, window);
     }
 
     private static void CheckTable(Window window, DataGrid grid)
@@ -382,7 +412,7 @@ public sealed class ViewportFrameClipTests
     }
 
     private static void CheckFrame(Window window, Control viewport, Func<Control> target, Action<double> scroll,
-        Action select, Edge edge, Control? focus = null, bool insetFocus = false)
+        Action select, Edge edge, Control? focus = null, Action? clearSelectionForFocus = null)
     {
         Rect area = Bounds(viewport, window);
         Rect start = Bounds(target(), window);
@@ -411,25 +441,32 @@ public sealed class ViewportFrameClipTests
         AssertPartial(item, area, edge);
         Assert.Equal(partiallyVisible, item);
         Control focusTarget = focus ?? target();
+        string context = FrameContext(window, focusTarget, viewport);
         Assert.False(focusTarget.IsKeyboardFocusWithin);
         using SKBitmap selected = Render(window);
 
-        Assert.True(focusTarget.Focus(NavigationMethod.Tab));
+        // The selection bar can already use the focus color. Exercise the focus stroke on an unselected item.
+        clearSelectionForFocus?.Invoke();
+        Assert.True(focusTarget.Focus(NavigationMethod.Tab), context);
         Layout(window);
         scroll(offset); // Keyboard focus may first bring the item fully into view.
         using SKBitmap focused = Render(window);
-        Assert.True(focusTarget.IsKeyboardFocusWithin);
+        Assert.True(focusTarget.IsKeyboardFocusWithin, context);
         Assert.Equal(item, Bounds(target(), window));
         Assert.Equal(area, Bounds(viewport, window));
 
         Rect visible = item.Intersect(area);
         double scale = window.RenderScaling;
         int selectionPixels = ChangedPixels(idle, selected, visible, scale);
-        int focusPixels = ChangedPixels(selected, focused, visible, scale);
+        SKBitmap beforeFocus = clearSelectionForFocus == null ? selected : idle;
+        int focusPixels = ChangedPixels(beforeFocus, focused, visible, scale);
         Assert.True(Math.Max(selectionPixels, focusPixels) >= Math.Min(visible.Width, visible.Height) * scale,
-            $"Only {selectionPixels} selection pixels and {focusPixels} focus pixels changed inside {visible}.");
-        if (insetFocus)
-            CheckInsetFocusEdges(window, selected, focused, item, area);
+            $"Only {selectionPixels} selection pixels and {focusPixels} focus pixels changed inside {visible}. {context}");
+        if (clearSelectionForFocus != null)
+        {
+            Assert.False(Assert.IsType<ListBoxItem>(focusTarget).IsSelected);
+            CheckInsetFocusEdges(window, idle, focused, InsetFocusBounds(window, focusTarget), area);
+        }
         Rect nearby = item.Inflate(4);
         Rect outside = edge switch
         {
@@ -439,29 +476,30 @@ public sealed class ViewportFrameClipTests
             _ => throw new ArgumentOutOfRangeException(nameof(edge))
         };
         int escapedSelection = ChangedPixels(idle, selected, outside, scale);
-        int escapedFocus = ChangedPixels(selected, focused, outside, scale);
+        int escapedFocus = ChangedPixels(beforeFocus, focused, outside, scale);
         Assert.True(escapedSelection == 0 && escapedFocus == 0,
-            $"{escapedSelection} selection pixels and {escapedFocus} focus pixels escaped at the {edge} edge into {outside} (viewport {area}, item {item}).");
+            $"{escapedSelection} selection pixels and {escapedFocus} focus pixels escaped at the {edge} edge into {outside} (viewport {area}, item {item}). {context}");
     }
+
+    private static string FrameContext(Window window, Control target, Control viewport) =>
+        $"{window.ActualThemeVariant}/{window.RenderScaling}×, {target.GetType().Name}/{target.Name} {Bounds(target, window)}, "
+        + $"{viewport.GetType().Name}/{viewport.Name} {Bounds(viewport, window)}, clip {viewport.ClipToBounds}, geometry {viewport.Clip}";
 
     private static void CheckInsetFocusEdges(Window window, SKBitmap before, SKBitmap after, Rect item, Rect viewport, Edge? clipped = Edge.Top)
     {
-        Application app = Application.Current!;
-        Assert.True(app.TryFindResource("Workspace.Accent", window.ActualThemeVariant, out object? accent), "The theme must supply the accent brush.");
-        Assert.True(app.TryFindResource("Workspace.Background", window.ActualThemeVariant, out object? background), "The theme must supply the contrast brush.");
-        SKColor outer = BrushColor(accent);
-        SKColor inner = BrushColor(background);
+        Assert.True(window.TryFindResource(WorkspaceTokens.FocusRing, window.ActualThemeVariant, out object? brush), WorkspaceTokens.FocusRing);
+        SKColor stroke = BrushColor(brush);
         double scale = window.RenderScaling;
         foreach (Edge edge in new[] { Edge.Top, Edge.Bottom, Edge.Left, Edge.Right })
         {
             const double corner = 5;
-            const double strokes = 3;
+            const double samplingDepth = 3;
             Rect band = edge switch
             {
-                Edge.Top => new Rect(item.Left + corner, item.Top, item.Width - 2 * corner, strokes),
-                Edge.Bottom => new Rect(item.Left + corner, item.Bottom - strokes, item.Width - 2 * corner, strokes),
-                Edge.Left => new Rect(item.Left, item.Top + corner, strokes, item.Height - 2 * corner),
-                Edge.Right => new Rect(item.Right - strokes, item.Top + corner, strokes, item.Height - 2 * corner),
+                Edge.Top => new Rect(item.Left + corner, item.Top, item.Width - 2 * corner, samplingDepth),
+                Edge.Bottom => new Rect(item.Left + corner, item.Bottom - samplingDepth, item.Width - 2 * corner, samplingDepth),
+                Edge.Left => new Rect(item.Left, item.Top + corner, samplingDepth, item.Height - 2 * corner),
+                Edge.Right => new Rect(item.Right - samplingDepth, item.Top + corner, samplingDepth, item.Height - 2 * corner),
                 _ => throw new ArgumentOutOfRangeException(nameof(edge))
             };
             Rect visible = band.Intersect(viewport);
@@ -472,10 +510,9 @@ public sealed class ViewportFrameClipTests
             }
 
             double minimum = Math.Max(visible.Width, visible.Height) * scale / 2;
-            int accentPixels = CountPixels(after, visible, scale, (x, y) => after.GetPixel(x, y) == outer);
-            int contrastChanges = CountPixels(after, visible, scale, (x, y) => after.GetPixel(x, y) == inner && before.GetPixel(x, y) != inner);
-            Assert.True(accentPixels >= minimum && contrastChanges >= minimum,
-                $"The {edge} focus strokes need at least {minimum} pixels each in {visible} at {scale:P0}. Found {accentPixels} accent and {contrastChanges} new contrast pixels.");
+            int focusPixels = CountPixels(after, visible, scale, (x, y) => after.GetPixel(x, y) == stroke && before.GetPixel(x, y) != stroke);
+            Assert.True(focusPixels >= minimum,
+                $"The {edge} focus stroke needs at least {minimum} new focus-ring pixels in {visible} at {scale:P0}. Found {focusPixels}.");
         }
     }
 
@@ -496,6 +533,12 @@ public sealed class ViewportFrameClipTests
         window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
         Assert.Same(second, window.FocusManager!.GetFocusedElement());
         using SKBitmap full = Render(window);
+        WorkspaceFocusRing ring = Assert.Single(window.GetVisualDescendants().OfType<WorkspaceFocusRing>(),
+            adorner => adorner.Classes.Contains("workspace-inset-focus-ring") && adorner.IsEffectivelyVisible);
+        Assert.Equal(1d, ring.Opacity);
+        Thickness focusThickness = Assert.IsType<Thickness>(window.FindResource(window.ActualThemeVariant, "Workspace.FocusRing.InsetThickness"));
+        Assert.Equal(new Thickness(2), focusThickness);
+        Assert.Equal(focusThickness, ring.BorderThickness);
         Rect start = Bounds(second, window);
         Assert.True(area.Contains(start), $"The tile {start} must begin inside {area}.");
         CheckInsetFocusEdges(window, idle, full, start, area, clipped: null);
@@ -509,7 +552,7 @@ public sealed class ViewportFrameClipTests
         Edge edge = bottom ? Edge.Bottom : Edge.Top;
         AssertPartial(item, area, edge);
         Assert.True(first.Focus(NavigationMethod.Pointer));
-        Assert.True(clipped.Focus(NavigationMethod.Tab));
+        Assert.True(clipped.Focus(NavigationMethod.Tab), FrameContext(window, clipped, viewport));
         Layout(window);
         scroll.Offset = new Vector(0, offset);
         using SKBitmap focused = Render(window);
@@ -518,7 +561,8 @@ public sealed class ViewportFrameClipTests
         CheckInsetFocusEdges(window, clippedIdle, focused, item, area, edge);
         Rect outside = bottom ? new Rect(item.Left, area.Bottom, item.Width, item.Bottom - area.Bottom + 4)
             : new Rect(item.Left, item.Top - 4, item.Width, area.Top - item.Top + 4);
-        Assert.Equal(0, ChangedPixels(clippedIdle, focused, outside, window.RenderScaling));
+        int escaped = ChangedPixels(clippedIdle, focused, outside, window.RenderScaling);
+        Assert.True(escaped == 0, $"{escaped} focus pixels escaped into {outside}. {FrameContext(window, clipped, viewport)}");
     }
 
     private static void CheckRatingTip(Window window, ScrollViewer scroll, Control viewport, Control tile)
@@ -558,6 +602,8 @@ public sealed class ViewportFrameClipTests
         Point bottomRight = window.PointToClient(tip.PointToScreen(new Point(tip.Bounds.Width, tip.Bounds.Height)));
         Rect bounds = new(topLeft, bottomRight);
         Assert.True(area.Contains(bounds), $"The Booru rating tooltip {bounds} covered neighboring UI outside {area}.");
+        Rect anchor = Bounds(tile, window);
+        Assert.True(bounds.Bottom <= anchor.Top - 6 || bounds.Top >= anchor.Bottom + 6, $"Tooltip {bounds}, tile {anchor}");
     }
 
     private static void CheckRatingTipTooTall(Window window, ScrollViewer scroll, Control viewport, Control tile)
@@ -615,17 +661,26 @@ public sealed class ViewportFrameClipTests
         return SKBitmap.Decode(png);
     }
 
-    private static void InWindow(Control content, Action<Window> exercise, double scale = 1, double width = 1040)
+    private static void InWindow(Control content, Action<Window> exercise, double scale = 1, double width = 1040,
+        bool light = false, bool highContrast = false)
     {
         Border toolbar = new() { Height = 32, Classes = { "workspace-section" } };
         Border navigation = new() { Height = 48, Classes = { "workspace-section" } };
         Grid layout = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { toolbar, content, navigation } };
         Grid.SetRow(content, 1);
         Grid.SetRow(navigation, 2);
-        Window window = new() { Content = layout, Width = width, Height = 650, RequestedThemeVariant = ThemeVariant.Dark,
+        Window window = new() { Content = layout, Width = width, Height = 650, RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark,
             Classes = { MotionPolicy.OffClass } };
         try
         {
+            if (highContrast)
+            {
+                var host = new ThemeRuntimeHost(window.Resources,
+                    ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
+                Assert.True(host.TryApplyConfiguration(null, ThemeColorOverrides.Empty, PersonalDesignOverrides.Empty,
+                    new SystemDesignSignals(HighContrast: true), out _));
+                window.Classes.Add(ThemeRuntime.HighContrastClass);
+            }
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             window.SetRenderScaling(scale);

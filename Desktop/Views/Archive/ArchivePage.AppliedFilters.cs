@@ -9,6 +9,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -52,7 +53,7 @@ public partial class ArchivePage
         if (spec.HasPosts.HasValue) tags.Add(("posts", null, Texts.T(spec.HasPosts.Value ? "archive.withPosts" : "archive.withoutPosts")));
         if (spec.WorkFilter != MeowChan.Archive.ArchiveWorkFilter.All) tags.Add(("work", null, Texts.T(new[] { "gallery.allWork", "gallery.watching", "gallery.followup", "gallery.intervention", "gallery.completed", "gallery.stopped" }[WorkIndex(spec.WorkFilter)])));
         if (spec.DateRange is { } date) tags.Add(("date", null, Texts.T("archive.dateChip",
-            date.StartDate?.ToString("d", Texts.Culture) ?? "…", date.EndDate?.ToString("d", Texts.Culture) ?? "…", date.TimeZoneId)));
+            TimestampText.Date(date.StartDate) ?? "…", TimestampText.Date(date.EndDate) ?? "…", date.TimeZoneId)));
         if (spec.Tags is { } ownTags)
         {
             // A tag that no longer exists stays visible as such, so it can be removed deliberately.
@@ -67,8 +68,10 @@ public partial class ArchivePage
     // the sort stays), so the chips and the link always agree on what is cleared.
     private readonly Button _appliedResetAll = new()
     {
-        Name = "ArchiveAppliedResetAll", Classes = { "link" }, MinHeight = 24, Padding = new Avalonia.Thickness(8, 2),
-        BorderThickness = new Avalonia.Thickness(0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        Name = "ArchiveAppliedResetAll", Classes = { "link" },
+        Padding = new Avalonia.Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space2),
+        BorderThickness = new Avalonia.Thickness(0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        Cursor = PointerCursors.Hand
     };
     private bool _appliedResetAllWired;
     private int _appliedFilterCount;
@@ -79,10 +82,11 @@ public partial class ArchivePage
         if (!_appliedResetAllWired)
         {
             _appliedResetAllWired = true;
+            _appliedResetAll[!MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.Chip");
             _appliedResetAll.Click += (_, e) => OnResetArchiveFiltersClick(_appliedResetAll, e);
         }
         _appliedFilterCount = 0;
-        if (_appliedSearch == null) { UpdateArchiveFilterToggle(); SyncSearchPanelGaps(); return; }
+        if (_appliedSearch == null) { UpdateArchiveFilterToggle(); UpdateStripHeaderContext(); SyncSearchPanelGaps(); return; }
         var tags = AppliedFilterLabels(_appliedSearch.Spec, TagFilterName);
         _appliedFilterCount = tags.Count;
         if (tags.Count > 0)
@@ -107,13 +111,14 @@ public partial class ArchivePage
             panel.Children.Add(_appliedResetAll);
         }
         UpdateArchiveFilterToggle();
+        UpdateStripHeaderContext();
         SyncSearchPanelGaps();
     }
     /// <summary>The search panel's rows carry no gap of their own; a row that shows something gets its 8 dip above it.</summary>
     private void SyncSearchPanelGaps()
     {
-        ArchiveAppliedFilters.Margin = ArchiveAppliedFilters.Children.Count > 0 ? new Thickness(0, 8, 0, 0) : default;
-        ArchiveSearchErrorHost.Margin = ArchiveSearchError.IsVisible || ArchiveRetrySearch.IsVisible ? new Thickness(0, 8, 0, 0) : default;
+        ArchiveAppliedFilters.Margin = ArchiveAppliedFilters.IsVisible && ArchiveAppliedFilters.Children.Count > 0 ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
+        ArchiveSearchErrorHost.Margin = ArchiveSearchError.IsVisible || ArchiveRetrySearch.IsVisible ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
     }
     private static string CanonicalField(ArchiveSearchSpec spec, string field) => ArchiveSearchSpecJson.Serialize(field switch
     {

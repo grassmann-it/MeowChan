@@ -176,7 +176,9 @@ internal static class SourceFilterWaveChecks
                     "Experimental explanation does not distinguish activation from mismatch permission.");
                 Require(C<TextBlock>(modal, "ActivationConfirmLabel").Text == Texts.T(permission ? "activation.confirm" : "activation.strictConfirm"),
                     "Experimental confirm does not state the actual permission action.");
-                foreach (string name in new[] { "ActivationHeading", "ActivationExplanation", "ActivationScope", "ActivationConfirmLabel" })
+                Require(modal.Title == Texts.T("activation.title", target.SourceName) && modal.FindControl<TextBlock>("ActivationHeading") == null,
+                    "Activation caption omitted the source or duplicated its title in the body.");
+                foreach (string name in new[] { "ActivationExplanation", "ActivationScope", "ActivationConfirmLabel" })
                 {
                     TextBlock label = C<TextBlock>(modal, name);
                     Require(label.TextLayout.Width <= label.Bounds.Width + 1 && label.TextLayout.Height <= label.Bounds.Height + 1,

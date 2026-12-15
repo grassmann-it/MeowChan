@@ -279,6 +279,22 @@ public sealed class ThemeConfiguratorTests : IDisposable
     }
 
     [Fact]
+    public async Task ASessionHostedColorCommitKeepsThePublishedColors()
+    {
+        Config committed = new();
+        ThemeColorOverrides draft = ThemeColorOverrides.Empty.WithRole(ThemeTokenTheme.Light, ThemeUserColors.Accent, C("#1C5C36"));
+        ThemeColorOverrides published = draft.WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, C("#4CC38A"));
+        await ThemeColorsCommit.CommitAsync(committed, draft, candidate =>
+        {
+            Assert.Equal(draft, candidate.ThemeOverrides);
+            committed.ThemeOverrides = published;
+            return Task.CompletedTask;
+        }, applyPublishesConfig: true);
+
+        Assert.Equal(published, committed.ThemeOverrides);
+    }
+
+    [Fact]
     public async Task AFailingSettingsPathLeavesTheCommittedProfileAlone()
     {
         var committed = new Config();
@@ -313,7 +329,8 @@ public sealed class ThemeConfiguratorTests : IDisposable
         model.SetRole(ThemeTokenTheme.Dark, ThemeUserColors.Text, model.Preview(ThemeTokenTheme.Dark).Palette.Colors["Workspace.Panel"]);
         ThemeRoleView weak = model.Role(ThemeTokenTheme.Dark, ThemeUserColors.Text);
         Assert.Matches(@"^1,\d : 1 – zu schwach für Text$", ThemeColorsText.Contrast(weak));
-        Assert.Equal("Übernehmen geht noch nicht: In „Dunkel“ ist die Farbe „Text“ zu schwach für Text.", ThemeColorsText.BlockText(model.Block));
+        Assert.Matches(@"^Übernehmen geht noch nicht: In „Dunkel“ hat „Text“ auf „Hintergrund“ nur 1,\d : 1, Text braucht aber 4,5 : 1\.$",
+            ThemeColorsText.BlockText(model.Block)!);
         Assert.Equal("4,8", ThemeColorsText.Ratio(4.87));
         Assert.Null(ThemeColorsText.BlockText(null));
     }
@@ -348,12 +365,15 @@ public sealed class ThemeConfiguratorTests : IDisposable
             foreach (string placeholder in new[] { "{0}", "{1}" })
                 Assert.Equal(english.Contains(placeholder), text.Contains(placeholder));
         }
-        Assert.Equal(59, ThemeColorsCatalog.Entries.Length); // Current catalog includes the live-preview reset hint and the rating-star colour (26.11.2026).
     }
 
     [Fact]
     public void TheGermanAndEnglishPackTextsDifferAndEveryRoleAndPresetHasAName()
     {
+        string[] keys = ThemeColorsCatalog.Entries.Select(entry => entry.Key).ToArray();
+        Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
+        foreach (string key in new[] { "theme.sepia", "settings.reader.palette", "settings.reader.palette.hint", "settings.reader.palette.app" })
+            Assert.Contains(key, keys);
         foreach (ThemeUserColor role in ThemeUserColors.All)
             Assert.Contains(ThemeColorsCatalog.Entries, entry => entry.Key == "theme.color." + role.Id);
         foreach (ThemeAccentPreset preset in ThemeAccentPresets.All)

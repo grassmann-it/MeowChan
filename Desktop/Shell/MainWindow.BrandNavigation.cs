@@ -15,11 +15,6 @@ public partial class MainWindow
     {
         RefreshReadingResumeLabels();
         RefreshPostBookmarkLabels();
-        foreach (string id in MainPageOrder.CommandIds)
-            CommandBindings.Apply(WorkspaceControl<Button>(MainPageOrder.ControlStem(id) + "NavigationButton"), id, iconWithLabel: true);
-        CommandBindings.Apply(WorkspaceControl<Button>("SettingsNavigationButton"), "navigation.settings", iconWithLabel: true);
-        CommandBindings.Apply(WorkspaceControl<Button>("ToolsNavigationButton"), "navigation.tools-menu", iconWithLabel: true);
-
         CommandBindings.Apply(WorkspaceControl<MenuItem>("SettingsMenuItem"), "navigation.settings");
         CommandBindings.Apply(WorkspaceControl<MenuItem>("AboutMenuItem"), "navigation.about");
 

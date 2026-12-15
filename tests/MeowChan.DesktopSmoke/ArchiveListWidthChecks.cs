@@ -39,7 +39,7 @@ internal static class ArchiveListWidthChecks
             Grid listPane = page.FindControl<Grid>("ArchiveListPane")!;
             Grid reader = page.FindControl<Grid>("ArchiveSplit")!;
             string placeholder = Texts.T("archive.searchHint");
-            Require(placeholder == "Search local posts and titles…", "The English placeholder changed: " + placeholder);
+            Require(placeholder == "Search archive…", "The English placeholder changed: " + placeholder);
             await Program.WaitUntilAsync(() => { host.UpdateLayout(); return search.IsEffectivelyVisible && search.Bounds.Width > 0; });
             TextBlock shown = search.GetVisualDescendants().OfType<TextBlock>().First(text => text.Text == placeholder);
             FormattedText measured = new(placeholder, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,

@@ -34,8 +34,11 @@ internal static class ArchiveMediaBadges
 
     /// <summary>The badges of a saved-media tile: favourite, kind, the length when known, and a file that is missing.</summary>
     internal static MediaBadgeState ForAsset(ArchiveAssetRow row, bool missing = false, TimeSpan? duration = null) =>
-        new(Favorite: IsFavorite(row.FavoriteAvailable, row.IsFavorite), Kind: KindOf(row.Asset.OriginalFileName ?? row.Asset.Path), Duration: duration,
-            Missing: missing || row.Manifest.Status == MediaManifestStatus.Missing);
+        new(Favorite: IsFavorite(row.FavoriteAvailable, row.IsFavorite),
+            Kind: row.Asset.PreviewOnly ? MediaBadgeKind.Image : KindOf(row.Asset.OriginalFileName ?? row.Asset.Path),
+            Duration: row.Asset.PreviewOnly ? null : duration,
+            Missing: missing || row.Manifest.Status == MediaManifestStatus.Missing,
+            PreviewOnly: row.Asset.PreviewOnly);
 
     /// <summary>
     /// The badges of a thread-list row or a reader post's attachment. Neither carries a favourite badge: a compact list row has no file
@@ -44,7 +47,10 @@ internal static class ArchiveMediaBadges
     /// page, the tagging tiles and the gallery filmstrip (<see cref="ForAsset"/> and their own views).
     /// </summary>
     internal static MediaBadgeState ForAttachment(ArchiveAttachmentRow row, bool missing = false, TimeSpan? duration = null) =>
-        new(Kind: KindOf(row.Shown.OriginalFileName), Duration: duration, Missing: missing);
+        new(Kind: row.IsPreviewOnly ? MediaBadgeKind.Image : KindOf(row.Shown.OriginalFileName),
+            Duration: row.IsPreviewOnly ? null : duration,
+            Missing: missing,
+            PreviewOnly: row.IsPreviewOnly);
 
     /// <summary>A load that failed because the file is not (or no longer) there, as opposed to one that is merely not decodable.</summary>
     internal static bool IsMissingFile(Exception? error)

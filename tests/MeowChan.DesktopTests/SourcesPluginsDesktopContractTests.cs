@@ -29,7 +29,8 @@ public sealed class SourcesPluginsDesktopContractTests
         Assert.Same(source.Root, host.Parent);
         XElement slot = Assert.Single(host.Elements());
         Assert.Equal(host.Name.Namespace + "PluginsPage.SourceContent", slot.Name);
-        Assert.Same(slot, Named(source, "SourcesScroll", "ScrollViewer").Parent);
+        Assert.Same(slot, Named(source, "SourcesSplit", "Grid").Parent);
+        Assert.Same(Named(source, "SourceDetailsPanel", "Border"), Named(source, "SourcesScroll", "ScrollViewer").Parent);
         Assert.DoesNotContain(source.Descendants(), e => (string?)e.Attribute(X + "Name") == "PluginApproveSdkTransition");
         Assert.DoesNotContain(management.Descendants(), e => (string?)e.Attribute(X + "Name") == "SourceAllowProviderMismatch");
         XElement contentHost = Named(management, "SourceContentHost", "ContentControl");
@@ -42,6 +43,7 @@ public sealed class SourcesPluginsDesktopContractTests
 
     [Theory]
     [InlineData(Sources, "SourceAllowProviderMismatch", "CheckBox", "OnSourceMediaPermissionClick")]
+    [InlineData(Sources, "SourceAccountButton", "Button", "OnSourceAccountClick")]
     [InlineData(Sources, "SourcePluginEnabled", "Button", "OnSourcePluginEnabledClick")]
     [InlineData(Sources, "SourcePluginCandidate", "Button", "OnSourcePluginCandidateClick")]
     [InlineData(Sources, "SourcePluginSdk", "Button", "OnSourcePluginSdkClick")]
@@ -67,8 +69,10 @@ public sealed class SourcesPluginsDesktopContractTests
         Match compatibility = Regex.Match(shortcuts,
             @"if \(CommandBindings.Matches\(e, ""navigation\.plugins""\)\)\s*\{(?<body>[\s\S]*?)return;\s*\}");
         Assert.True(compatibility.Success, "The saved plugin-shortcut route is missing.");
-        Assert.Contains("NavigateWorkspace(WorkspacePage.Sources)", compatibility.Groups["body"].Value);
-        Assert.Contains("ActivateAsync(SourcesPluginsFilter.AllPlugins)", compatibility.Groups["body"].Value);
+        Assert.Contains("NavigateWorkspace(WorkspacePage.Sources, sourcesFilter: SourcesPluginsFilter.AllPlugins)", compatibility.Groups["body"].Value);
+        string navigation = Read("Desktop/Shell/MainWindow.Navigation.cs");
+        Assert.Contains("OpenActions.Start(() => sourcesFilter is { } filter ? sources.ActivateAsync(filter) : sources.ActivateAsync(), \"sources.navigate\");", navigation);
+        Assert.Contains("OpenActions.Start(() => pendingFilter is { } filter ? sources.ActivateAsync(filter) : sources.ActivateAsync(), \"sources.promote\");", navigation);
         string source = Read("Desktop/Views/Sources/SourcesPage.axaml.cs");
         Assert.Contains("IsBusy || SourcePluginManagement.IsDiscardConfirmationOpen", source);
         Assert.Contains("SourcePluginManagement.SetFilter(SourcesPluginsFilter.Sources);", source);
@@ -83,10 +87,33 @@ public sealed class SourcesPluginsDesktopContractTests
         Assert.Contains("if (_ended || _busy || IsDiscardConfirmationOpen) return;", management);
         Assert.Contains("if (_busy || IsDiscardConfirmationOpen) return;", management);
         Assert.Contains("SourceOverviewRequested?.Invoke(this, EventArgs.Empty);", management);
-        XElement cards = Named(Markup(Sources), "SourceCards", "PluginSelectionList");
-        Assert.Equal("OnSourceSelectionChanged", (string?)cards.Attribute("SelectionChanged"));
-        Assert.Equal("OnSourceListKeyDown", (string?)cards.Attribute("KeyDown"));
-        Assert.Contains("SelectionListItem selected", sourceLayers); // no stale StackPanel/Button list assumption
+        Assert.Contains("SourceList.Opened += row => SelectSource(row.Id);", sourceLayers);
+        Assert.Contains("SourceList.AddHandler(KeyDownEvent, OnSourceListKeyDown, RoutingStrategies.Tunnel)", sourceLayers);
+    }
+
+    [Theory]
+    [InlineData(Sources, "SourceCards", "SourcesListPane")]
+    [InlineData(Management, "PluginCards", "PluginListPane")]
+    public void BothListsUseTheirOwnBoundedVirtualizingViewport(string path, string name, string paneName)
+    {
+        var markup = Markup(path);
+        var pane = Named(markup, paneName, "Grid");
+        var list = Named(markup, name, "PluginSelectionList");
+        Assert.Same(pane, list.Parent);
+        if (pane.Attribute("RowDefinitions") is { } rows)
+        {
+            Assert.Equal("*", rows.Value.Split(',')[1]);
+            Assert.Equal("1", (string?)list.Attribute("Grid.Row"));
+        }
+        else
+        {
+            Assert.Equal("PluginListPane", paneName);
+            Assert.Null(list.Attribute("Grid.Row"));
+        }
+        Assert.DoesNotContain(list.Ancestors(), element => element.Name.LocalName is "ScrollViewer" or "StackPanel");
+        var implementation = Read("Desktop/Plugins/PluginSelectionList.cs");
+        Assert.Contains("new VirtualizingStackPanel()", implementation);
+        Assert.Contains("ItemsSource = _visible", implementation);
     }
 
     [Fact]
@@ -205,7 +232,9 @@ public sealed class SourcesPluginsDesktopContractTests
         Assert.Contains("if (!busy && !_busy && _testStatusKey == null)", combined); // do not erase a plugin operation's result
         string source = Read("Desktop/Views/Sources/SourcesPage.axaml.cs");
         Assert.Contains("internal bool IsBusy => _busy || SourcePluginManagement.IsBusy;", source);
-        Assert.Contains("this.FindControl<TextBlock>(\"SourceWatchSummary\")!.Text = row.Summary;", source);
+        Assert.Contains("watchSummary.Text = loadingWatches ? Texts.T(\"reader.sidebar.loading\") : row.Summary;", source);
+        Assert.Contains("watchSummary.IsVisible = loadingWatches || row.Stats == null;", source);
+        Assert.Contains("SourceStats.IsVisible = !loadingWatches && row.Stats != null;", source);
         Assert.Contains("row.Descriptor.CaptureAvailable", source);
     }
 

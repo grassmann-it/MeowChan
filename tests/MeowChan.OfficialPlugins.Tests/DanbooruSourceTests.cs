@@ -10,9 +10,46 @@ namespace MeowChan.OfficialPlugins.Tests;
 public sealed class DanbooruSourceTests
 {
     private static readonly DanbooruPlugin Plugin = new();
-    private static readonly SourceDescription Source = Plugin.Describe().Sources.Single();
+    private static readonly SourceDescription Source = Plugin.Describe().Sources.Single(source => source.SourceId == "danbooru");
     private static readonly BooruPostId Seven = new("danbooru", "7");
     private const string SearchBase = "https://danbooru.donmai.us/posts.json?tags=";
+
+    [Theory]
+    [InlineData("cdn.donmai.us", true)]
+    [InlineData("other.example", false)]
+    public async Task UgoiraUsesOnlyAnOfferedNonOriginalVideoVariant(string host, bool playable)
+    {
+        BooruPost post = await PostFrom($$$"""
+            "file_ext":"zip","file_url":"https://cdn.donmai.us/original.zip",
+            "large_file_url":"https://cdn.donmai.us/poster.jpg",
+            "media_asset":{"variants":[
+                {"type":"original","file_ext":"webm","url":"https://cdn.donmai.us/original.webm"},
+                {"type":"720x720","file_ext":"webm","url":"https://{{{host}}}/sample.webm","width":720,"height":480}
+            ]}
+            """);
+        BooruMediaVariant sample = Assert.Single(post.Media!, item => item.Role == BooruMediaRole.Sample);
+        Assert.Equal(playable ? "/sample.webm" : "/poster.jpg", sample.Url!.AbsolutePath);
+        Assert.Equal(playable ? 720 : null, sample.Width);
+        if (playable)
+            Assert.Equal("/poster.jpg", Assert.Single(post.Media!, item => item.Role == BooruMediaRole.Preview).Url!.AbsolutePath);
+        Assert.Equal(".zip", Assert.Single(post.Media!, item => item.Role == BooruMediaRole.Original).Extension);
+    }
+
+    [Theory]
+    [InlineData("cdn.aibooru.download", true)]
+    [InlineData("cdn.donmai.us", false)]
+    public async Task AIBooruChecksOfferedVideoVariantsAgainstItsOwnCdn(string host, bool playable)
+    {
+        var http = Returning(Json($$$"""
+            {"id":42,"file_ext":"zip","file_url":"//cdn.aibooru.download/original.zip",
+             "preview_file_url":"//cdn.aibooru.download/preview.jpg",
+             "media_asset":{"variants":[{"type":"720x720","file_ext":"mp4","url":"//{{{host}}}/sample.mp4"}]}}
+            """));
+        var result = Assert.IsType<BooruPostSnapshot>(
+            await Plugin.ReadPostAsync(new(new("aibooru", "42")), Context(http)));
+        BooruMediaVariant? sample = result.Post.Media!.SingleOrDefault(item => item.Role == BooruMediaRole.Sample);
+        Assert.Equal(playable ? new Uri("https://cdn.aibooru.download/sample.mp4") : null, sample?.Url);
+    }
 
     // ---- description -------------------------------------------------------------------------------
 
@@ -32,8 +69,7 @@ public sealed class DanbooruSourceTests
         Assert.Empty(description.Settings.Fields);
         InformationEntry information = Assert.Single(description.Information);
         Assert.Equal(InformationKind.Text, information.Kind);
-        Assert.Contains("read-only", information.Value);
-        Assert.Contains("API key", information.Value);
+        Assert.Contains("Read-only access with an optional account managed by MeowChan", information.Value);
         Assert.Contains("source tags", information.Value);
         Assert.Contains("media queue", information.Value);
 
@@ -47,6 +83,10 @@ public sealed class DanbooruSourceTests
         Assert.Empty(Source.Routes);
         Assert.Equal("1", Source.Settings.Version);
         Assert.Empty(Source.Settings.Fields);
+        BooruAccountDescriptor account = Assert.IsType<BooruAccountDescriptor>(Source.Account);
+        Assert.Equal(BooruAccountAccess.Optional, account.Access);
+        Assert.Equal(BooruAccountScheme.Basic, account.Scheme);
+        Assert.Contains(account.Fields, field => field is { Kind: BooruAccountFieldKind.ApiKey, Required: true });
         Assert.Equal(new[]
         {
             new HttpHostDeclaration("danbooru.donmai.us", HttpHostPurpose.Metadata),
@@ -146,9 +186,10 @@ public sealed class DanbooruSourceTests
     [Fact]
     public async Task ValidPostIdsAreAcceptedWithoutNormalizing()
     {
+        const string missing = """{"success":false,"error":"ActiveRecord::RecordNotFound","message":"That record was not found."}""";
         foreach (string postId in new[] { "1", "10", "999999999999999999" })
         {
-            RecordingHttp http = Returning(Json("{}", status: 404));
+            RecordingHttp http = Returning(Json(missing, status: 404));
             Assert.IsType<BooruPostNotFound>(await Plugin.ReadPostAsync(new BooruPostRequest(new BooruPostId("danbooru", postId)), Context(http)));
             Assert.Equal($"https://danbooru.donmai.us/posts/{postId}.json", Assert.Single(http.Requests).Url.AbsoluteUri);
         }
@@ -367,13 +408,12 @@ public sealed class DanbooruSourceTests
     {
         RecordingHttp http = Returning(Json("[]"));
         BooruSearchRequest request = new("danbooru", "cat", 1, 20, cursor);
-        // A canonical SDK cursor, but longer than any Danbooru post id (18 digits).
-        Assert.Empty(SdkValidation.ValidateBooruSearchRequest(request, Source));
+        // Longer than the SDK post id cap (18 digits): the SDK request validation already rejects it, and the plugin still fails closed.
+        Assert.Contains(SdkValidation.ValidateBooruSearchRequest(request, Source), issue => issue.Code == "invalid_cursor");
         BooruSearchFailure failure = Assert.IsType<BooruSearchFailure>(await Plugin.SearchPostsAsync(request, Context(http)));
-        Assert.Equal("invalid-cursor", failure.Failure.Code);
-        Assert.Equal("The cursor is not a Danbooru post id.", failure.Failure.Message);
+        Assert.Equal("invalid-request", failure.Failure.Code);
         Assert.DoesNotContain(cursor, JsonSerializer.Serialize(failure));
-        Assert.Empty(SdkValidation.ValidateBooruSearchResult(request, failure, Source));
+        Assert.Empty(SdkValidation.ValidateBooruSearchResult(request with { BeforePostId = "5" }, failure, Source));
         Assert.Empty(http.Requests);
     }
 
@@ -401,7 +441,7 @@ public sealed class DanbooruSourceTests
         Assert.Equal("unexpected-order", Assert.IsType<BooruSearchFailure>((await Search(Json(Fixture("search-cursor.json")), "cat", 1, 2, "999")).Result).Failure.Code);
         Assert.Equal("unexpected-order", Assert.IsType<BooruSearchFailure>((await Search(Json("[{\"id\":5},{\"id\":4}]"), "cat", 1, 2, "4")).Result).Failure.Code);
         Assert.IsType<BooruSearchSnapshot>((await Search(Json("[{\"id\":5},{\"id\":4}]"), "cat", 1, 2, "6")).Result);
-        Assert.IsType<BooruSearchSnapshot>((await Search(Json("[{\"id\":9223372036854775807}]"), "cat", 1, 2)).Result);
+        Assert.IsType<BooruSearchSnapshot>((await Search(Json("[{\"id\":999999999999999999}]"), "cat", 1, 2)).Result);
     }
 
     [Fact]
@@ -476,11 +516,13 @@ public sealed class DanbooruSourceTests
     }
 
     [Fact]
-    public async Task PostUnknownFieldsFixtureIgnoresEverythingItDoesNotRead()
+    public async Task PostUnknownFieldsFixtureIgnoresUnrelatedFieldsButReportsIncompleteTags()
     {
         BooruPost post = await PostFixture("post-unknown-fields.json", "6001");
         Assert.Equal(BooruRating.Sensitive, post.Rating);
-        Assert.Equal(BooruFieldPresence.Rating | BooruFieldPresence.Media, post.Fields);
+        Assert.Equal(BooruFieldPresence.Rating | BooruFieldPresence.Media | BooruFieldPresence.Tags, post.Fields);
+        Assert.True(post.TagsIncomplete);
+        Assert.Empty(post.Tags!);
         BooruMediaVariant original = Assert.Single(post.Media!);
         Assert.Equal(new Uri("https://cdn.donmai.us/original/66/00/example6001.gif"), original.Url);
         Assert.Equal(".gif", original.Extension);
@@ -545,7 +587,7 @@ public sealed class DanbooruSourceTests
         // Search and Read validate each result internally; run every fixture through both entry points.
         string[] bodies = Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures", "danbooru"))
             .Where(path => !path.EndsWith(".md", StringComparison.Ordinal)).Select(File.ReadAllText).ToArray();
-        Assert.Equal(17, bodies.Length);
+        Assert.Equal(18, bodies.Length);
         foreach (string body in bodies)
         {
             await Search(Json(body), "q", 1, 3);
@@ -637,12 +679,13 @@ public sealed class DanbooruSourceTests
     {
         BooruPost post = await PostFrom(
             "\"tag_string_meta\":\"Meta_One\",\"tag_string_general\":\"B_Tag a_tag\",\"tag_string_character\":\"char\",\"tag_string_copyright\":\"copy\",\"tag_string_artist\":\"art\"," +
-            "\"tag_string\":\"ignored_when_categories_exist\"");
+            "\"tag_string\":\"Meta_One a_tag additional\"");
         // Order: artist, copyright, character, general, meta, then the provider's order inside each field.
         Assert.Equal(new BooruTag[]
         {
             new("art", BooruTagCategory.Artist), new("copy", BooruTagCategory.Copyright), new("char", BooruTagCategory.Character),
-            new("B_Tag", BooruTagCategory.General), new("a_tag", BooruTagCategory.General), new("Meta_One", BooruTagCategory.Meta)
+            new("B_Tag", BooruTagCategory.General), new("a_tag", BooruTagCategory.General), new("Meta_One", BooruTagCategory.Meta),
+            new("additional", BooruTagCategory.Unknown)
         }, post.Tags);
     }
 
@@ -654,19 +697,22 @@ public sealed class DanbooruSourceTests
     }
 
     [Fact]
-    public async Task TagFlagFollowsPresenceEvenForEmptyOrNullFields()
+    public async Task TagFlagDistinguishesKnownEmptyTagsFromMissingEvidence()
     {
-        Assert.False((await PostFrom("\"score\":1")).Fields.HasFlag(BooruFieldPresence.Tags));
-        Assert.Null((await PostFrom("\"score\":1")).Tags);
-        foreach (string field in new[] { "\"tag_string\":\"\"", "\"tag_string_meta\":\"\"", "\"tag_string_general\":null", "\"tag_string\":null" })
+        foreach (string field in new[] { "\"score\":1", "\"tag_string_general\":null", "\"tag_string\":null" })
+        {
+            BooruPost post = await PostFrom(field);
+            Assert.False(post.Fields.HasFlag(BooruFieldPresence.Tags), field);
+            Assert.Null(post.Tags);
+        }
+        foreach (string field in new[] { "\"tag_string\":\"\"", "\"tag_string_meta\":\"\"" })
         {
             BooruPost post = await PostFrom(field);
             Assert.True(post.Fields.HasFlag(BooruFieldPresence.Tags), field);
             Assert.Empty(post.Tags!);
         }
-        // tag_string is only a fallback when none of the five category fields exists.
-        BooruPost mixed = await PostFrom("\"tag_string_general\":\"\",\"tag_string\":\"fallback\"");
-        Assert.Empty(mixed.Tags!);
+        BooruPost mixed = await PostFrom("\"tag_string_general\":\"\",\"tag_string\":\"excluded_tag\"");
+        Assert.Equal(new BooruTag("excluded_tag", BooruTagCategory.Unknown), Assert.Single(mixed.Tags!));
         Assert.Equal("malformed", await MalformedCode("{\"id\":7,\"tag_string_general\":5}"));
     }
 
@@ -871,10 +917,12 @@ public sealed class DanbooruSourceTests
     }
 
     [Fact]
-    public async Task ContentTypeIsNotCheckedForErrorStatuses()
+    public async Task ContentTypeIsNotCheckedForNonAbsenceErrorStatuses()
     {
         Assert.Equal("access-denied", Assert.IsType<BooruSearchFailure>((await Search(Json("<html/>", 403, "text/html"))).Result).Failure.Code);
-        Assert.IsType<BooruPostNotFound>((await Read(Json("<html/>", 404, "text/html"), Seven)).Result);
+        BooruPostFailure htmlNotFound = Assert.IsType<BooruPostFailure>((await Read(Json("<html><body>404 Not Found</body></html>", 404, "text/html"), Seven)).Result);
+        Assert.Equal("http-404", htmlNotFound.Failure.Code);
+        Assert.Equal(404, htmlNotFound.Failure.HttpStatusCode);
     }
 
     // ---- status mapping ----------------------------------------------------------------------------
@@ -920,14 +968,30 @@ public sealed class DanbooruSourceTests
         Assert.Equal(Seven, failure.Post);
     }
 
-    [Fact]
-    public async Task PostNotFoundIsOnlyAVerified404()
+    [Theory]
+    [InlineData("""{"success":false,"error":"ActiveRecord::RecordNotFound","message":"That record was not found."}""")]
+    [InlineData("""{"success":false,"message":"That record was not found."}""")]
+    public async Task PostNotFoundRequiresProviderAbsenceSignal(string body)
     {
-        BooruPostNotFound notFound = Assert.IsType<BooruPostNotFound>((await Read(Json("{\"success\":false}", 404), Seven)).Result);
+        BooruPostNotFound notFound = Assert.IsType<BooruPostNotFound>((await Read(Json(body, 404), Seven)).Result);
         Assert.Equal(404, notFound.HttpStatusCode);
         Assert.Equal(Seven, notFound.Post);
         Assert.IsNotType<BooruPostNotFound>((await Read(Json("{}", 410), Seven)).Result);
         Assert.IsNotType<BooruPostNotFound>((await Read(Json("{}", 500), Seven)).Result);
+    }
+
+    [Theory]
+    [InlineData("<html><body>404 Not Found</body></html>", "text/html")]
+    [InlineData("{}", "application/json")]
+    [InlineData("""{"success":false}""", "application/json")]
+    [InlineData("""{"success":false,"error":"ActionController::RoutingError","message":"No route matches"}""", "application/json")]
+    [InlineData("""{"id":7}""", "application/json")]
+    public async Task Ambiguous404OnSinglePostIsAHttp404FailureNotConfirmedAbsence(string body, string contentType)
+    {
+        BooruPostFailure failure = Assert.IsType<BooruPostFailure>((await Read(Json(body, 404, contentType), Seven)).Result);
+        Assert.Equal("http-404", failure.Failure.Code);
+        Assert.Equal(404, failure.Failure.HttpStatusCode);
+        Assert.Equal(Seven, failure.Post);
     }
 
     [Theory]
@@ -1107,6 +1171,129 @@ public sealed class DanbooruSourceTests
         using CancellationTokenSource latePost = new();
         RecordingHttp inFlightPost = new(_ => { latePost.Cancel(); return Json("{\"id\":7}"); });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Plugin.ReadPostAsync(new BooruPostRequest(Seven), Context(inFlightPost), latePost.Token));
+    }
+
+    [Fact]
+    public async Task AIBooruSearchPostAndCursorUseOnlyTheirOwnOriginAndIdentity()
+    {
+        SourceDescription source = Plugin.Describe().Sources.Single(value => value.SourceId == "aibooru");
+        Assert.Equal("AIBooru", source.Name);
+        Assert.Equal(new Uri("https://aibooru.online/"), source.BaseUri);
+        Assert.Equal(PostOrderKind.DecimalPostId, source.PostOrder);
+        Assert.Equal(BooruAccountAccess.Optional, source.Account?.Access);
+        Assert.Equal(BooruAccountScheme.Basic, source.Account?.Scheme);
+        Assert.Equal(BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher,
+            source.Account?.Operations);
+        Assert.Equal(new[]
+        {
+            new HttpHostDeclaration("aibooru.online", HttpHostPurpose.Metadata),
+            new HttpHostDeclaration("cdn.aibooru.download", HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia)
+        }, source.HttpHosts);
+        Assert.Empty(SdkValidation.ValidateBooruProfile(source));
+
+        const string postJson = """
+            {"id":42,"rating":"g","tag_string_artist":"artist_name","tag_string_general":"cat",
+             "file_url":"//cdn.aibooru.download/original.png","large_file_url":"//cdn.aibooru.download/sample.jpg",
+             "preview_file_url":"https://cdn.aibooru.download/preview.jpg","file_ext":"png","file_size":128,
+             "md5":"0123456789abcdef0123456789abcdef"}
+            """;
+        RecordingHttp http = new(sent =>
+        {
+            string body = sent.Url.AbsolutePath != "/posts.json" ? postJson
+                : sent.Url.Query.Contains("page=b42", StringComparison.Ordinal) ? """[{"id":41,"rating":"g"}]"""
+                : "[" + postJson + "]";
+            return Json(body) with { FinalUri = sent.Url };
+        });
+        BooruSearchRequest request = new("aibooru", "cat rating:g", 1, 1);
+        var first = Assert.IsType<BooruSearchSnapshot>(await Plugin.SearchPostsAsync(request, Context(http)));
+        Assert.Empty(SdkValidation.ValidateBooruSearchResult(request, first, source));
+        Assert.False(first.Page.IsEnd);
+        Assert.Equal("42", first.Page.NextBeforePostId);
+        BooruPost post = Assert.Single(first.Page.Posts);
+        Assert.Equal(new BooruPostId("aibooru", "42"), post.Id);
+        Assert.Equal(new Uri("https://aibooru.online/posts/42"), post.PostUrl);
+        Assert.Equal((BooruRating.General, "g"), (post.Rating, post.RawRating));
+        Assert.Equal(new[] { BooruMediaRole.Original, BooruMediaRole.Sample, BooruMediaRole.Preview },
+            post.Media!.Select(media => media.Role));
+        Assert.Equal(new[] { "https://cdn.aibooru.download/original.png", "https://cdn.aibooru.download/sample.jpg",
+            "https://cdn.aibooru.download/preview.jpg" }, post.Media!.Select(media => media.Url!.AbsoluteUri));
+        Assert.Equal(128L, post.Media![0].ExpectedSize);
+
+        BooruSearchRequest nextRequest = request with { BeforePostId = first.Page.NextBeforePostId };
+        var next = Assert.IsType<BooruSearchSnapshot>(await Plugin.SearchPostsAsync(nextRequest, Context(http)));
+        Assert.Empty(SdkValidation.ValidateBooruSearchResult(nextRequest, next, source));
+        Assert.Equal(new BooruPostId("aibooru", "41"), Assert.Single(next.Page.Posts).Id);
+
+        BooruPostRequest exact = new(post.Id);
+        var read = Assert.IsType<BooruPostSnapshot>(await Plugin.ReadPostAsync(exact, Context(http)));
+        Assert.Empty(SdkValidation.ValidateBooruPostResult(exact, read, source));
+        Assert.Equal(post.Id, read.Post.Id);
+        Assert.Collection(http.Requests,
+            sent => Assert.Equal("https://aibooru.online/posts.json?tags=cat%20rating%3Ag&page=1&limit=1", sent.Url.AbsoluteUri),
+            sent => Assert.Equal("https://aibooru.online/posts.json?tags=cat%20rating%3Ag&page=b42&limit=1", sent.Url.AbsoluteUri),
+            sent => Assert.Equal("https://aibooru.online/posts/42.json", sent.Url.AbsoluteUri));
+        Assert.All(http.Requests, sent =>
+        {
+            Assert.Equal("aibooru", sent.SourceId);
+            Assert.Equal(HostHttpMethod.Get, sent.Method);
+            Assert.Equal("Accept", Assert.Single(sent.Headers!).Key);
+        });
+    }
+
+    [Theory]
+    [InlineData("//cdn.donmai.us/a.jpg")]
+    [InlineData("//cdn.aibooru.download.evil.test/a.jpg")]
+    [InlineData("//cdn.aibooru.download./a.jpg")]
+    [InlineData("//cdn.aibooru.download:8443/a.jpg")]
+    [InlineData("//@cdn.aibooru.download/a.jpg")]
+    [InlineData("//cdn.aibooru.download/a.jpg#fragment")]
+    [InlineData("///cdn.aibooru.download/a.jpg")]
+    [InlineData("http://cdn.aibooru.download/a.jpg")]
+    [InlineData("/a.jpg")]
+    public async Task AIBooruRejectsMediaOutsideItsExactHttpsAllowlist(string url)
+    {
+        var http = Returning(Json(JsonSerializer.Serialize(new
+        {
+            id = 42, rating = "g", file_url = url, large_file_url = url, preview_file_url = url
+        })));
+        var result = Assert.IsType<BooruPostSnapshot>(
+            await Plugin.ReadPostAsync(new(new("aibooru", "42")), Context(http)));
+        Assert.NotEmpty(result.Post.Media!);
+        Assert.All(result.Post.Media!, variant => Assert.Null(variant.Url));
+        Assert.Single(http.Requests);
+    }
+
+    [Theory]
+    [InlineData("g", BooruRating.General)]
+    [InlineData("s", BooruRating.Sensitive)]
+    [InlineData("q", BooruRating.Questionable)]
+    [InlineData("e", BooruRating.Explicit)]
+    [InlineData("safe", BooruRating.Unknown)]
+    [InlineData("general", BooruRating.Unknown)]
+    [InlineData("g,s", BooruRating.Unknown)]
+    [InlineData(null, BooruRating.Unknown)]
+    public async Task AIBooruPreservesRawRatingAndMapsOnlyExactCodes(string? raw, BooruRating expected)
+    {
+        var http = Returning(Json(JsonSerializer.Serialize(new { id = 42, rating = raw })));
+        var result = Assert.IsType<BooruPostSnapshot>(
+            await Plugin.ReadPostAsync(new(new("aibooru", "42")), Context(http)));
+        Assert.Equal(expected, result.Post.Rating);
+        Assert.Equal(raw, result.Post.RawRating);
+    }
+
+    [Fact]
+    public async Task AIBooruRejectsAmbiguousRatingsWrongPostAndNonAdvancingCursor()
+    {
+        var post = new BooruPostRequest(new("aibooru", "42"));
+        var http = Returning(Json("""{"id":42,"rating":"e","rating":"g"}"""));
+        Assert.Equal("malformed", Assert.IsType<BooruPostFailure>(
+            await Plugin.ReadPostAsync(post, Context(http))).Failure.Code);
+        http = Returning(Json("""{"id":43,"rating":"g"}"""));
+        Assert.Equal("wrong-post", Assert.IsType<BooruPostFailure>(
+            await Plugin.ReadPostAsync(post, Context(http))).Failure.Code);
+        http = Returning(Json("""[{"id":42,"rating":"g"}]"""));
+        Assert.Equal("unexpected-order", Assert.IsType<BooruSearchFailure>(await Plugin.SearchPostsAsync(
+            new("aibooru", "rating:g", 1, 1, "42"), Context(http))).Failure.Code);
     }
 
     // ---- helpers -----------------------------------------------------------------------------------

@@ -144,9 +144,7 @@ public sealed class NativeTransferPreviewLocalizationTests : IDisposable
 
     private static IReadOnlyDictionary<string, string> ReadBundledStrings(string language)
     {
-        string resourceName = "MeowChan.Desktop.Localization.Packs." + language + ".json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException("Missing embedded preview language: " + language);
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument document = JsonDocument.Parse(stream);
         Assert.Equal(language, document.RootElement.GetProperty("code").GetString());
         return document.RootElement.GetProperty("strings").EnumerateObject()
@@ -185,7 +183,11 @@ public sealed class NativeTransferPreviewLocalizationTests : IDisposable
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["transfer.preview.source"] = ["{0}"],
-            ["transfer.preview.summary"] = ["{0}", "{1}", "{2}", "{3:N0}"],
+            ["transfer.preview.lastSuccessful"] = ["{0}"],
+            ["transfer.preview.readingFile"] = ["{0}"],
+            ["transfer.preview.rejectedFile"] = ["{0}"],
+            ["transfer.preview.errorFile"] = ["{0}", "{1}"],
+            ["transfer.preview.summaryWithSize"] = ["{0}", "{1}", "{2}", "{3}"],
             ["transfer.preview.thread"] = ["{0}", "{1}", "{2}", "{3}", "{4}", "{5}", "{6}"],
             ["transfer.preview.originals"] = ["{0}", "{1}", "{2}", "{3}", "{4}", "{5}"],
             ["transfer.preview.previews"] = ["{0}", "{1}", "{2}", "{3}", "{4}", "{5}"],

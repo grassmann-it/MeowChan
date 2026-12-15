@@ -22,10 +22,11 @@ public partial class ArchivePage
     private string? _threadFavoriteLoadLanguage;
     private int _threadFavoriteBinding;
     private HashSet<ResourceId> _threadFavoriteIds = new();
-    private readonly HashSet<ResourceId> _threadFavoritePending = new();
+    private readonly Dictionary<ResourceId, int> _threadFavoritePending = new();
     private readonly Dictionary<ResourceId, string> _threadFavoriteErrors = new();
     private string? _threadFavoriteLoadError;
     private ArchiveThreadRow? _detailThreadFavoriteRow;
+    private ThreadFavoriteAction? _inspectorThreadFavorite;
     private CommandRouter? _threadFavoriteCommands;
 
     private void InitializeThreadFavoriteCommands()
@@ -41,26 +42,32 @@ public partial class ArchivePage
         {
             _threadFavoriteCommands?.Dispose();
             _threadFavoriteCommands = new(pane);
-            _threadFavoriteCommands.Register(new("thread.favorite-toggle", pane,
+            _threadFavoriteCommands.RegisterOwned(new("thread.favorite-toggle", pane,
                 () => pane.IsEffectivelyVisible && !IsReaderDialogOpen,
-                () => _thread?.Summary.Id is ResourceId id && CanToggleThreadFavorite(id),
-                () => { if (_thread?.Summary.Id is ResourceId id) _ = ToggleThreadFavoriteAsync(id); }, Priority: 100));
+                () => _thread != null && CanRequestThreadFavorite(),
+                () => { if (_thread?.Summary.Id is ResourceId id) _ = RequestReaderThreadFavoriteAsync(id); }, Priority: 100));
         };
         pane.DetachedFromVisualTree += (_, _) =>
         { _threadFavoriteCommands?.Dispose(); _threadFavoriteCommands = null; };
-        pane.KeyDown += (_, e) => _threadFavoriteCommands?.Route(e);
+        pane.KeyDown += (_, e) =>
+        {
+            using var context = EffectiveShortcutBindings.EnterKeyContext("reader");
+            _threadFavoriteCommands?.Route(e);
+        };
     }
 
     private async void OnThreadFavoriteKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || _ended || sender is not Control surface || IsReaderDialogOpen
-            || !MainWindow.IsListCommandSource(e.Source, surface) || !MatchesArchiveCommand(e, "thread.favorite-toggle")) return;
+        if (e.Handled || _ended || ShortcutService.IsCapturing || sender is not Control surface || IsReaderDialogOpen
+            || !MainWindow.IsListCommandSource(e.Source, surface)) return;
         bool posts = ReferenceEquals(surface, ArchivePosts);
+        if (!ShortcutService.Current.Matches(e, "thread.favorite-toggle", posts ? "reader" : "archive")) return;
         ResourceId? id = posts ? ReaderShowsPosts ? _thread?.Summary.Id : null
-            : _largeReader ? null : ArchiveLead?.Summary.Id;
-        if (id == null || !CanToggleThreadFavorite(id)) return;
+            : ThreadListAcceptsInput ? ArchiveLead?.Summary.Id : null;
+        if (id == null || !(posts ? CanRequestThreadFavorite() : CanToggleThreadFavorite(id))) return;
         e.Handled = true;
-        await ToggleThreadFavoriteAsync(id);
+        if (posts) await RequestReaderThreadFavoriteAsync(id);
+        else await ToggleThreadFavoriteAsync(id);
     }
 
     internal void AttachThreadFavorites(DesktopSessionHost host)
@@ -111,8 +118,11 @@ public partial class ArchivePage
         else ClearOperationError("thread-favorites-load");
     }
 
-    private bool CanToggleThreadFavorite(ResourceId id) => _available && !_ended && !_busy
-        && _threadFavoriteSnapshot != null && _setThreadFavorite != null && !_threadFavoritePending.Contains(id);
+    private bool CanRequestThreadFavorite() => _available && !_ended && !_busy
+        && _threadFavoriteSnapshot != null && _setThreadFavorite != null;
+
+    private bool CanToggleThreadFavorite(ResourceId id) => CanRequestThreadFavorite()
+        && !_threadFavoritePending.ContainsKey(id);
 
     private void UpdateThreadFavoriteRow(ArchiveThreadRow row) => row.SetThreadFavorite(
         _threadFavoriteSnapshot == null ? null : _threadFavoriteIds.Contains(row.Summary.Id),
@@ -124,42 +134,83 @@ public partial class ArchivePage
         if (_ended) return;
         ReloadThreadFavorites();
         foreach (ArchiveThreadRow row in ArchiveVisibleRows) UpdateThreadFavoriteRow(row);
-        ArchiveThreadFavoriteButton? button = this.FindControl<ArchiveThreadFavoriteButton>("ArchiveCurrentThreadFavorite");
-        if (button == null) return;
+        UpdateReaderThreadFavorite();
+        UpdateInspectorThreadFavorite();
+    }
+
+    internal void RefreshPublishedThreadFavorites()
+    {
+        if (_loadThreadFavorites != null && !ReferenceEquals(_loadThreadFavorites(), _lastThreadFavoriteLoad))
+            UpdateThreadFavoriteActions();
+    }
+
+    private void UpdateReaderThreadFavorite()
+    {
         ResourceId? id = _thread?.Summary.Id;
-        if (id == null) { _detailThreadFavoriteRow = null; button.DataContext = null; return; }
-        if (_detailThreadFavoriteRow?.Summary.Id != id)
+        ArchiveReaderTitleFavorite.IsVisible = id != null;
+        if (id == null) _detailThreadFavoriteRow = null;
+        else if (_detailThreadFavoriteRow?.Summary.Id != id)
         {
             _detailThreadFavoriteRow = new ArchiveThreadRow(_thread!.Summary)
             { ToggleThreadFavoriteAsync = () => ToggleThreadFavoriteAsync(id) };
-            button.DataContext = _detailThreadFavoriteRow;
         }
-        UpdateThreadFavoriteRow(_detailThreadFavoriteRow);
+        ArchiveCurrentThreadFavorite.DataContext = ArchiveReaderTitleFavorite.DataContext = _detailThreadFavoriteRow;
+        if (_detailThreadFavoriteRow != null) UpdateThreadFavoriteRow(_detailThreadFavoriteRow);
     }
 
-    private async Task ToggleThreadFavoriteAsync(ResourceId id)
+    internal void BindInspectorThreadFavorite(ThreadFavoriteAction? action)
+    {
+        _inspectorThreadFavorite = action;
+        UpdateInspectorThreadFavorite();
+    }
+
+    private void UpdateInspectorThreadFavorite()
+    {
+        if (_inspectorThreadFavorite is not { } action) return;
+        action.SetState(_threadFavoriteSnapshot == null ? null : _threadFavoriteIds.Contains(action.Id),
+            CanToggleThreadFavorite(action.Id), _threadFavoriteErrors.GetValueOrDefault(action.Id) ?? _threadFavoriteLoadError);
+    }
+
+    private Task RequestReaderThreadFavoriteAsync(ResourceId id)
+    {
+        if (!_threadFavoritePending.TryGetValue(id, out int queued)) return ToggleThreadFavoriteAsync(id);
+        // The persisted mark is readable while the previous command still publishes its projection.
+        // Keep each Reader shortcut and let the existing host command finish before sending the next one.
+        _threadFavoritePending[id] = queued + 1;
+        return Task.CompletedTask;
+    }
+
+    internal async Task ToggleThreadFavoriteAsync(ResourceId id)
     {
         ReloadThreadFavorites();
         if (!CanToggleThreadFavorite(id)) return;
         int binding = _threadFavoriteBinding;
         var setFavorite = _setThreadFavorite!;
-        bool favorite = !_threadFavoriteIds.Contains(id);
-        _threadFavoritePending.Add(id);
+        _threadFavoritePending.Add(id, 0);
         _threadFavoriteErrors.Remove(id);
         ClearOperationError("thread-favorites-save");
         UpdateThreadFavoriteActions();
         try
         {
-            ThreadFavoriteCommit committed = await setFavorite(id, favorite, _lifetime.Token);
-            if (_ended || binding != _threadFavoriteBinding) return;
-            // Independent thread commands may finish their dispatcher continuations out of order.
-            // An older acknowledgement must not hide a newer successfully committed mark.
-            if (_threadFavoriteSnapshot == null || committed.Snapshot.Revision >= _threadFavoriteSnapshot.Revision)
+            while (true)
             {
-                _threadFavoriteSnapshot = committed.Snapshot;
-                _threadFavoriteIds = committed.Snapshot.Threads.ToHashSet();
+                bool favorite = !_threadFavoriteIds.Contains(id);
+                ThreadFavoriteCommit committed = await setFavorite(id, favorite, _lifetime.Token);
+                if (_ended || binding != _threadFavoriteBinding) return;
+                // Independent thread commands may finish their dispatcher continuations out of order.
+                // An older acknowledgement must not hide a newer successfully committed mark.
+                if (_threadFavoriteSnapshot == null || committed.Snapshot.Revision >= _threadFavoriteSnapshot.Revision)
+                {
+                    _threadFavoriteSnapshot = committed.Snapshot;
+                    _threadFavoriteIds = committed.Snapshot.Threads.ToHashSet();
+                }
+                _threadFavoriteLoadError = null;
+                if (_threadFavoritePending[id] == 0) break;
+                // Also take newer host publications before deriving the next mark.
+                ReloadThreadFavorites();
+                if (_threadFavoriteSnapshot == null) break;
+                _threadFavoritePending[id]--;
             }
-            _threadFavoriteLoadError = null;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error)

@@ -54,6 +54,64 @@ public sealed class BoardAdmissionFileTests
     }
 
     [Fact]
+    public void SavingOneBoardPreservesRulesFromTheRestoredPrimary()
+    {
+        const string restoredBoard = "https://stub.test/restored/";
+        const string removedBoard = "https://stub.test/old/";
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        string path = Path.Combine(directory.Path, BoardAdmissionStore.FileName);
+        var stale = new BoardAdmissionStore(directory.Path, lease);
+        stale.Save(removedBoard, new([new(ThreadTextField.Title, ThreadTextAction.Exclude, "old")]));
+
+        string restored = """
+            {"SchemaVersion":1,"Boards":{"https://stub.test/restored/":{"Rules":[{"Field":0,"Action":0,"Contains":"restored"}],"Exceptions":{"https://stub.test/restored/thread/42":1},"WatcherName":"Restored watcher","WatcherIntervalMinutes":12}}}
+            """;
+        File.WriteAllText(path, restored);
+        stale.Save(Board, new([new(ThreadTextField.Title, ThreadTextAction.Exclude, "new")]));
+
+        var reopened = new BoardAdmissionStore(directory.Path, lease);
+        foreach (BoardAdmissionStore store in new[] { stale, reopened })
+        {
+            BoardAdmissionPolicy preserved = store.Get(restoredBoard);
+            Assert.Equal(new ThreadTextRule(ThreadTextField.Title, ThreadTextAction.Include, "restored"), Assert.Single(preserved.Rules));
+            Assert.Equal(ThreadAdmissionException.Exclude, preserved.Exceptions["https://stub.test/restored/thread/42"]);
+            Assert.Equal("Restored watcher", preserved.WatcherName);
+            Assert.Equal(12, preserved.WatcherIntervalMinutes);
+            Assert.Equal("new", Assert.Single(store.Get(Board).Rules).Contains);
+            Assert.Empty(store.Get(removedBoard).Rules);
+        }
+        Assert.Equal(restored, File.ReadAllText(path + ".bak"));
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("{}")]
+    [InlineData("""{"SchemaVersion":1,"Boards":{"https://stub.test/g/":{"Rules":[{"Field":0,"Action":0,"Contains":""}],"Exceptions":{}}}}""")]
+    public void DamagedBackupDoesNotHideValidPrimaryAndIsKeptWhenSaving(string damaged)
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        string path = Path.Combine(directory.Path, BoardAdmissionStore.FileName);
+        string backup = path + ".bak";
+        var writer = new BoardAdmissionStore(directory.Path, lease);
+        writer.Save(Board, new([new(ThreadTextField.Title, ThreadTextAction.Exclude, "primary")]));
+        string primary = File.ReadAllText(path);
+        File.WriteAllText(backup, damaged);
+
+        var store = new BoardAdmissionStore(directory.Path, lease);
+        Assert.Null(store.LoadWarning);
+        Assert.Equal("primary", Assert.Single(store.Get(Board).Rules).Contains);
+        Assert.Equal(damaged, File.ReadAllText(backup));
+        Assert.False(File.Exists(backup + ".bad"));
+
+        store.Save(Board, BoardAdmissionPolicy.All);
+        Assert.Equal(primary, File.ReadAllText(backup));
+        Assert.Equal(damaged, File.ReadAllText(backup + ".bad"));
+        Assert.Empty(new BoardAdmissionStore(directory.Path, lease).Get(Board).Rules);
+    }
+
+    [Fact]
     public void BoardRuleReadAndWriteUseTheSameConfiguredByteLimit()
     {
         using TempDirectory directory = new();

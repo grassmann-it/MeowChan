@@ -53,7 +53,7 @@ internal static class DialogGallery
     {
         bool minimum = Regex.IsMatch(label, @"(^|[\s/_-])min(imum)?(\b|$)", RegexOptions.IgnoreCase);
         string name = Regex.Replace(label, @"[\s/_-]+min(imum)?\b", "", RegexOptions.IgnoreCase);
-        name = Regex.Replace(name, @"-(en|de)(?=-|$)", "");
+        name = Regex.Replace(name, @"-(en|de|cs|es|fr|it|ja|ko|pl|pt-BR|ru|zh-Hans)(?=-|$)", "", RegexOptions.IgnoreCase);
         name = Regex.Replace(name.Replace('/', ' '), @"\s+normal\b", "", RegexOptions.IgnoreCase).Trim();
         Record(root, name, minimum ? "minimum size" : "default size", note);
     }
@@ -81,6 +81,8 @@ internal static class DialogGallery
     {
         if (!Active) return;
         if (visual is Control control) control.UpdateLayout();
+        foreach (ControlTextFitFinding finding in ControlTextFitCheck.Inspect(visual))
+            Finding(name, $"{finding.HostKind} '{finding.HostName}' truncated text \"{finding.Text}\": {finding.Reason}");
         TopLevel? top = TopLevel.GetTopLevel(visual as Control);
         double scale = top?.RenderScaling ?? 1;
         double width = visual.Bounds.Width, height = visual.Bounds.Height;
@@ -122,10 +124,16 @@ internal static class DialogGallery
             + "figure{margin:0;background:#fff;border:1px solid #d4d4d8;border-radius:6px;padding:8px}figure.dark{background:#27272a;color:#e4e4e7;border-color:#3f3f46}"
             + "img{max-width:100%;height:auto;display:block;margin:0 auto;border:1px solid #8883}figcaption{font-size:12px;margin-top:6px;line-height:1.4}"
             + "code{font-size:11px}.gap{color:#b91c1c}nav a{margin-right:10px}.filters{margin:12px 0}</style></head><body>");
-        html.AppendLine("<h1>MeowChan dialog gallery</h1><p>" + E(runLabel) + " &mdash; " + Shots.Count + " images, Light/Dark x EN/DE, fixture profiles only. "
+        string[] themes = Shots.Select(shot => shot.Theme).Distinct().Order().ToArray();
+        string[] languages = Shots.Select(shot => shot.Language).Distinct().Order().ToArray();
+        string themeSummary = themes.Length > 0 ? string.Join("/", themes) : "Light/Dark";
+        string languageSummary = languages.Length > 0 ? string.Join("/", languages.Select(lang => lang.ToUpperInvariant())) : "EN/DE";
+        html.AppendLine("<h1>MeowChan dialog gallery</h1><p>" + E(runLabel) + " &mdash; " + Shots.Count + " images, "
+            + E(themeSummary) + " x " + E(languageSummary) + ", fixture profiles only. "
             + "Click an image for the original.</p>");
         html.AppendLine("<div class=\"filters\">Show: <select id=\"theme\"><option value=\"\">all themes</option><option>Light</option><option>Dark</option></select> "
-            + "<select id=\"lang\"><option value=\"\">all languages</option><option>en</option><option>de</option></select> "
+            + "<select id=\"lang\"><option value=\"\">all languages</option>"
+            + string.Join("", (languages.Length > 0 ? languages : ["en", "de"]).Select(lang => "<option>" + E(lang) + "</option>")) + "</select> "
             + "<select id=\"size\"><option value=\"\">all sizes</option><option>default size</option><option>minimum size</option></select></div>");
         string[] groups = Shots.Select(shot => shot.Group).Distinct().ToArray();
         html.AppendLine("<nav>" + string.Join("", groups.Select(group => "<a href=\"#g-" + Slug(group) + "\">" + E(group) + "</a>")) + "</nav>");

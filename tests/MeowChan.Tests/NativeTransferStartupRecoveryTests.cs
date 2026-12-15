@@ -25,7 +25,7 @@ public sealed class NativeTransferStartupRecoveryTests
         using var lease = ProfileLease.Acquire(directory.Path);
         await using var catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
         await Seed(catalog, merge, state, receipt);
-        byte[] before = SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath));
+        byte[] before = SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath));
         string[] files = Directory.GetFiles(directory.Path, "*", SearchOption.AllDirectories).Order().ToArray();
         if (state == "Committed" && receipt)
             await catalog.EnsureNativeMediaRecoveryClearAsync();
@@ -35,7 +35,7 @@ public sealed class NativeTransferStartupRecoveryTests
             Assert.Equal("Native media transfer reconciliation is required.", error.Message);
             Assert.Null(error.InnerException);
         }
-        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath)));
+        Assert.Equal(before, SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath)));
         Assert.Equal(files, Directory.GetFiles(directory.Path, "*", SearchOption.AllDirectories).Order().ToArray());
     }
 
@@ -86,13 +86,13 @@ public sealed class NativeTransferStartupRecoveryTests
         using var lease = ProfileLease.Acquire(directory.Path);
         await using var catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
         if (blocked) await Seed(catalog, merge, "Preparing", false);
-        byte[] before = SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath));
+        byte[] before = SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath));
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => catalog.EnsureNativeMediaRecoveryClearAsync(cancellation.Token));
         Assert.Equal(cancellation.Token, error.CancellationToken);
-        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath)));
+        Assert.Equal(before, SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath)));
         // A cancelled check neither clears a real blocker nor manufactures one.
         if (blocked) await AssertBlocked(catalog);
         else await catalog.EnsureNativeMediaRecoveryClearAsync();
@@ -112,9 +112,9 @@ public sealed class NativeTransferStartupRecoveryTests
         await Seed(catalog, !blockedMerge, "Committed", true);
         await catalog.EnsureNativeMediaRecoveryClearAsync();
         await Seed(catalog, blockedMerge, state, false);
-        byte[] before = SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath));
+        byte[] before = SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath));
         await AssertBlocked(catalog);
-        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath)));
+        Assert.Equal(before, SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath)));
     }
 
     [Theory]
@@ -146,9 +146,9 @@ public sealed class NativeTransferStartupRecoveryTests
         string changed = exact.ToUpperInvariant();
         Assert.NotEqual(exact, changed);
         await ChangeReceipt(catalog, merge, field, changed);
-        byte[] before = SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath));
+        byte[] before = SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath));
         await AssertBlocked(catalog);
-        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath)));
+        Assert.Equal(before, SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath)));
         await ChangeReceipt(catalog, merge, field, exact);
         await catalog.EnsureNativeMediaRecoveryClearAsync();
     }
@@ -167,9 +167,9 @@ public sealed class NativeTransferStartupRecoveryTests
         await Seed(catalog, merge, "Committed", true);
         await catalog.EnsureNativeMediaRecoveryClearAsync();
         await ChangeReceipt(catalog, merge, field, 99);
-        byte[] before = SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath));
+        byte[] before = SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath));
         await AssertBlocked(catalog);
-        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath)));
+        Assert.Equal(before, SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath)));
         // Restoring just this field proves that the selected mismatch was causal.
         await ChangeReceipt(catalog, merge, field, original);
         await catalog.EnsureNativeMediaRecoveryClearAsync();
@@ -183,10 +183,10 @@ public sealed class NativeTransferStartupRecoveryTests
         await using var catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
         await Seed(catalog, true, "Committed", true);
         await DeleteOperation(catalog, true);
-        byte[] before = SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath));
+        byte[] before = SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath));
         await catalog.EnsureNativeMediaRecoveryClearAsync();
         await catalog.EnsureNativeMediaRecoveryClearAsync();
-        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath)));
+        Assert.Equal(before, SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath)));
         await catalog.ReadAsync(c =>
         {
             using var command = ArchiveSql.Command(c, null, """
@@ -223,9 +223,9 @@ public sealed class NativeTransferStartupRecoveryTests
             command.Parameters.AddWithValue("$op", Operation);
             return command.ExecuteNonQuery();
         }));
-        byte[] before = SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath));
+        byte[] before = SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath));
         await AssertBlocked(catalog);
-        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(catalog.DatabasePath)));
+        Assert.Equal(before, SHA256.HashData(TestFileSnapshot.Read(catalog.DatabasePath)));
         Assert.Equal(1, await catalog.WriteAsync((c, tx) =>
         {
             using var command = ArchiveSql.Command(c, tx, $"UPDATE {table} SET plan_version=1 WHERE operation_id=$op");

@@ -52,11 +52,11 @@ internal static class PluginSettingsFormChecks
 
     internal static async Task<PluginSettingsEditor> OpenManagedScopeAsync(PluginsPage page, SettingScope scope)
     {
-        // A closed presenter owns its editor logically before adding it to the visual tree.
-        // Find the existing scope, open its actual header, then require the visual editor.
-        Expander group = page.FindControl<StackPanel>("PluginSettings")!.Children.OfType<Expander>()
-            .Single(candidate => candidate.Content is PluginSettingsEditor editor && editor.Draft.Scope == scope);
-        PluginSettingsEditor expected = (PluginSettingsEditor)group.Content!;
+        page.FindControl<Expander>("PluginSettingsExpander")!.IsExpanded = true;
+        Expander[] groups = page.FindControl<StackPanel>("PluginSettings")!.Children.OfType<Expander>().ToArray();
+        PluginSettingsDraft draft = scope == SettingScope.Plugin ? page.CurrentDraft!.Plugin : page.CurrentDraft!.Sources.Values.Single();
+        int index = page.CurrentDraft!.Plugin.Schema.Fields.Count > 0 || page.CurrentDraft.Plugin.UnmappedValues.Count > 0 ? 1 : 0;
+        Expander group = scope == SettingScope.Plugin ? groups[0] : groups[index];
         if (!group.IsExpanded)
         {
             group.ApplyTemplate();
@@ -69,8 +69,9 @@ internal static class PluginSettingsFormChecks
             header.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = header, Key = Key.Space });
             header.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Source = header, Key = Key.Space });
         }
-        await Program.WaitUntilAsync(() => group.IsExpanded && expected.IsAttachedToVisualTree() && expected.IsEffectivelyVisible);
-        return page.GetVisualDescendants().OfType<PluginSettingsEditor>().Single(editor => ReferenceEquals(editor, expected));
+        await Program.WaitUntilAsync(() => group.IsExpanded && group.Content is PluginSettingsEditor { IsEffectivelyVisible: true } editor
+            && editor.IsAttachedToVisualTree());
+        return page.GetVisualDescendants().OfType<PluginSettingsEditor>().Single(editor => ReferenceEquals(editor.Draft, draft));
     }
 
     internal static async Task RunAdapterAsync(ContentControl host)

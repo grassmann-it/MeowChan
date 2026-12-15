@@ -135,14 +135,18 @@ public sealed class TaggingModeKeyRouteTests : IDisposable
         Assert.True(mode > 0 && mode < panel && panel < playback);
         Assert.Contains("_chrome.Child = WithDockTransport(WithTaggingStrip(toolbar));", viewer); // GL2: the docked video bar wraps the strip
         Assert.Contains("AddTaggingHelp();", viewer);
-        Assert.Contains("|| _tagging != null,", Source("Desktop", "GalleryViewer.Overlay.cs")); // never auto-hidden while the mode runs
+        string overlay = Source("Desktop", "GalleryViewer.Overlay.cs");
+        Assert.Contains("WorkHoldsFooter => IsTagMode || _contextOpen;", overlay);
+        Assert.Contains("WorkHoldsFooter || IsFavoriteConfirmOpen", overlay);
         string tags = Source("Desktop", "GalleryViewer.TagPanel.cs");
         Assert.Contains("if (_tagging != null) CoupleTaggingPanel(surface, controller);", tags);
-        Assert.Contains("UncoupleTaggingPanel(surface);", tags);
+        Assert.Contains("UncoupleTaggingPanel(surface, keepUndo);", tags);
         string strip = Source("Desktop", "GalleryViewer.TaggingMode.cs");
-        // Inside the tag panel only an empty field's Enter finishes; chips keep Space and Backspace.
-        Assert.Contains("if (surface?.IsKeyboardFocusWithin == true)", strip);
-        Assert.Contains("string.IsNullOrEmpty(surface.Input.Text)", strip);
+        // The shared focus policy runs before the card, rating and navigation handlers.
+        int scope = viewer.IndexOf("TagKeyScope.Classify(", StringComparison.Ordinal);
+        Assert.True(scope > 0 && scope < mode);
+        Assert.Contains("if (TagScopeActive && tagLayer != TagKeyLayer.Picture)", viewer);
+        Assert.Contains("case TagKeyScope.Skip: DecideFromTaggingStrip(TagQueueState.Skipped);", strip);
         // A quick second key never decides a medium that is not shown yet.
         Assert.Contains("_navigationPending", strip);
         Assert.Contains("surface.StampApplied += OnTaggingStampApplied;", strip);
@@ -150,7 +154,7 @@ public sealed class TaggingModeKeyRouteTests : IDisposable
         // footer button and the stamp card all go through TaggingStampAsync; the event covers the panel's own routes).
         Assert.Contains("private void OnTaggingStampApplied(QuickTagStampResult result)", strip);
         Assert.Contains("result.FinishesMedium(surface.Session.Target)", strip);
-        Assert.Contains("!result.Attempted && ReferenceEquals(surface, _tagSurface) && result.FinishesMedium(surface.Session.Target)", strip);
+        Assert.Contains("await surface.ApplyStampAsync(reportAlreadyComplete: true)", strip);
         Assert.DoesNotContain("private void OnTaggingStampApplied() =>", strip);
         Assert.DoesNotContain("QuickTagStatusKind.StampComplete) TaggingDecide", strip); // no stale status decides
         Assert.Contains("case TaggingCardKind.Stamp: await TaggingStampAsync(); break;", Source("Desktop", "GalleryViewer.Cards.cs"));
@@ -160,10 +164,10 @@ public sealed class TaggingModeKeyRouteTests : IDisposable
     public void TheWindowStartsTheModeFromTheQueueShowsTheQueuePositionAndKeepsTheResumePoint()
     {
         string queue = Source("Desktop", "Shell", "MainWindow.TagQueue.cs");
-        Assert.Contains("await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey);", queue);
+        Assert.Contains("await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey, group?.Name, groupId, ungrouped, isCurrent, returnToQueue);", queue);
         Assert.Contains("TaggingWalk.Pair(walk, entries)", queue);
-        Assert.Contains("StartGalleryTagging(tagging, entries);", queue);
-        Assert.Contains("_session.SetTagQueueCursorAsync(position)", queue);
+        // The tagging-mode native smoke checks the startup focus and visible queue position.
+        Assert.Contains("_session.SetTagQueueOpenCursorAsync(key, item => _session.AllowsLocalMediaThread(item.Thread))", queue);
         string gallery = Source("Desktop", "Shell", "MainWindow.Gallery.cs");
         Assert.Contains("EndGalleryTagging(persist: true);", gallery);
         // PT5 host glue: one stamp for every panel of the window, kept in the settings.

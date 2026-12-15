@@ -16,8 +16,10 @@ public partial class PluginsPage
 
     private void UpdateAddAction()
     {
-        SetAction("PluginsAdd", "plugins.unavailable", _services != null);
-        SetAction("PluginsEmptyAdd", "plugins.unavailable", _services != null); // the empty state's copy of the same action
+        string reason = !IsLiveInventoryReady ? "plugins.early.waitLiveInventory" : "plugins.unavailable";
+        bool canAdd = IsLiveInventoryReady && _services != null;
+        SetAction("PluginsAdd", reason, canAdd);
+        SetAction("PluginsEmptyAdd", reason, canAdd); // the empty state's copy of the same action
     }
 
     private async void OnAddClick(object? sender, RoutedEventArgs e) => await AddPluginAsync();
@@ -26,6 +28,7 @@ public partial class PluginsPage
     internal async Task AddPluginAsync()
     {
         if (_ended || _busy || _services == null) return;
+        if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
         string? path;
         try { path = PickPluginFile != null ? await PickPluginFile() : await PickPluginFileCoreAsync(); }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -50,6 +53,7 @@ public partial class PluginsPage
     internal async Task ImportPluginFileAsync(string path)
     {
         if (_ended || _busy || _services == null) return;
+        if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
         string directory = _services.PluginDirectory;
         PluginFileImportResult? result = null;
         (long generation, CancellationToken token) = BeginOperation();

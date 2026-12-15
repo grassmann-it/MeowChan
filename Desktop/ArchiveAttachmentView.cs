@@ -9,9 +9,14 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Diagnostics;
+using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
@@ -25,10 +30,8 @@ public sealed class ArchiveAttachmentView : UserControl
     /// </summary>
     private sealed class AttachmentColumn : Panel
     {
-        private const double Spacing = 4;
+        private const double Spacing = WorkspaceMetrics.Space4;
         internal Control Lead = null!, Frame = null!, Trail = null!;
-        /// <summary>Compact list rows: the picture is centred in the slot the owner gives (a uniform slot for portrait and landscape).</summary>
-        internal bool CenterFrame;
         /// <summary>The inline video's row (R10: transport at the frame's width, error, live region) under the frame; null until a video plays here.</summary>
         internal ReaderInlineVideoRow? Video;
 
@@ -40,6 +43,7 @@ public sealed class ArchiveAttachmentView : UserControl
         protected override Size MeasureOverride(Size availableSize)
         {
             Frame.Measure(new Size(availableSize.Width, double.PositiveInfinity));
+            if (!Lead.IsVisible) return Frame.DesiredSize;
             double width = MediaSlotGeometry.BlockWidth(Frame.DesiredSize.Width, availableSize.Width);
             bool video = Video?.IsVisible == true;
             // The video's bar is exactly as wide as the picture's frame (never wider); its error line may use the block's width.
@@ -54,14 +58,19 @@ public sealed class ArchiveAttachmentView : UserControl
 
         protected override Size ArrangeOverride(Size finalSize)
         {
+            if (!Lead.IsVisible)
+            {
+                Frame.Arrange(new Rect(finalSize));
+                return finalSize;
+            }
             double width = Math.Min(finalSize.Width, DesiredSize.Width), y = 0;
             Lead.Arrange(new Rect(0, y, width, Lead.DesiredSize.Height)); y += Lead.DesiredSize.Height + Spacing;
             double frameWidth = Math.Min(width, Frame.DesiredSize.Width);
-            Frame.Arrange(new Rect(CenterFrame ? Math.Max(0, (width - frameWidth) / 2) : 0, y, frameWidth, Frame.DesiredSize.Height)); y += Frame.DesiredSize.Height + Spacing;
+            Frame.Arrange(new Rect(0, y, frameWidth, Frame.DesiredSize.Height)); y += Frame.DesiredSize.Height + Spacing;
             if (Video?.IsVisible == true)
             {
                 Video.FrameWidth = Frame.DesiredSize.Width;
-                Video.Arrange(new Rect(CenterFrame ? Math.Max(0, (width - frameWidth) / 2) : 0, y, CenterFrame ? frameWidth : width, Video.DesiredSize.Height));
+                Video.Arrange(new Rect(0, y, width, Video.DesiredSize.Height));
                 y += Video.DesiredSize.Height + Spacing;
             }
             if (Trail.IsVisible) Trail.Arrange(new Rect(0, y, width, Trail.DesiredSize.Height));
@@ -73,6 +82,8 @@ public sealed class ArchiveAttachmentView : UserControl
     private readonly LetterboxPanel _preview = new() { MarksOnSlot = true };
     // The frame's aspect fixes the picture geometry even when a higher-resolution decode has a different pixel rounding.
     private readonly Image _image = new() { Stretch = Stretch.Fill, IsVisible = false };
+    private LocalPreviewPresentation? _localPreview;
+    private GalleryEntry? _localPreviewEntry;
     private readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false,
         VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }.MetaText();
     private readonly Button _retry = new() { HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
@@ -82,14 +93,19 @@ public sealed class ArchiveAttachmentView : UserControl
     // click target at any size and carries the words (MediaBadgeText.Describe).
     private readonly MediaBadgeView _badges = new() { Name = "ArchiveMediaBadges", Options = MediaBadgeOptions.Archive };
     private bool _missing;
+    private bool _inTrash;
     // Imageboard file line above the preview: "name.ext (size)" when the capture knows the size.
-    // It takes the block's width and wraps to two lines, then trims (one trimmed line in a compact list row): a long name never widens the block beyond the picture.
-    // Narrow-window sweep (16.11.2026): a reader post's name cut after its second line shows the whole name as its tooltip (TrimTipTextBlock);
-    // a compact row keeps its tooltip at all times (AlwaysTip).
+    // It wraps to two lines and keeps the full name in a tooltip when trimmed.
     private readonly TrimTipTextBlock _label = new TrimTipTextBlock { TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
-        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) }.MetaText();
+        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0), Classes = { "tnum" } }.MetaText();
     // A quiet slot surface only while no thumbnail is shown (loading, missing, unsupported).
-    private readonly Border _placeholder = new() { CornerRadius = new CornerRadius(5), IsHitTestVisible = false };
+    private readonly Border _placeholder = new()
+    {
+        IsHitTestVisible = false,
+        [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control")
+    };
+    private readonly SavedMediaIntegrityBadge _integrity = new("ArchiveAttachmentIntegrity", "Reader.Muted")
+        { Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0) };
     private readonly TextBlock _provenance = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false }.MetaText();
     // Let Avalonia produce the native Enter Click. Only its action changes; pointer
     // clicks continue to obey the preview preference, and observers see one Click.
@@ -112,12 +128,19 @@ public sealed class ArchiveAttachmentView : UserControl
     }
     private readonly Button _button;
     // The accent edge of an enlarged (focused) picture: the look the media sidebar shares (ReaderFocusedMedia).
-    private readonly Border _edge = ReaderFocusedMedia.CreateFrameEdge();
+    private readonly Border _edge = ReaderFocusedMedia.CreateFrameEdge("Reader.Link");
     private Bitmap? _enlarged;
     private int _enlargedWidth;
     private CancellationTokenSource? _enlarging;
     private int _enlargeRequest;
-    private readonly ArchiveFavoriteButton _favorite = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ArchiveFavoriteButton _favorite = new()
+    {
+        Classes = { "reader-favorite" },
+        TintToken = "Reader.Favorite",
+        Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space2),
+        HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Center
+    };
 
     /// <summary>Bounded placeholder/loaded-preview height retained for the existing reader geometry contract.</summary>
     internal static double PreviewHeight(double width, double maximumHeight, Avalonia.PixelSize? loadedSize)
@@ -137,6 +160,12 @@ public sealed class ArchiveAttachmentView : UserControl
     public static void SetLoadingSuspended(Control control, bool value) => control.SetValue(LoadingSuspendedProperty, value);
     internal static long LoadsSkippedWhileSuspended;
 
+    internal static readonly AttachedProperty<int> ThreadListPreviewSizeProperty =
+        AvaloniaProperty.RegisterAttached<ArchiveAttachmentView, Control, int>("ThreadListPreviewSize", Config.ArchiveThreadPreviewSizeDefault, inherits: true);
+
+    internal const double ThreadStripPreviewAspect = 4d / 3;
+    private readonly bool _threadStripPreview;
+
     /// <summary>
     /// Inherited: the reader's hover preview. An attachment in its subtree offers the enlarged preview while the pointer rests on it,
     /// when the option is on; without one (lists, gallery strips) nothing happens on hover.
@@ -154,12 +183,21 @@ public sealed class ArchiveAttachmentView : UserControl
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == LocalPreviewPolicy.ActiveProperty && _button != null)
+            RefreshLocalPreview();
         if (change.Property == LoadingSuspendedProperty)
         {
-            if (change.NewValue is true) CancelPendingLoad();
-            else if (_visible) _ = LoadAsync();
+            if (change.NewValue is true)
+            {
+                GetValue(HoverEnlargeProperty)?.Leave(this);
+                if (_loading != null) ClearPreviewStatus();
+                CancelPendingLoad();
+            }
+            else if (_visible) OpenActions.Start(LoadAsync, "reader.preview.resume");
         }
         if (change.Property == IsVisibleProperty && change.NewValue is false) SetViewportVisible(false);
+        if (change.Property == ThreadListPreviewSizeProperty && DataContext is ArchiveAttachmentRow { Compact: true })
+            RefreshThreadListPreview();
         // The focused card (the list's selected item) and the enlargement percentage arrive by inheritance from the post list.
         if (change.Property == ReaderPostLayout.FocusedProperty || change.Property == ReaderPostLayout.FocusScalePercentProperty)
             RefreshFocus();
@@ -177,7 +215,12 @@ public sealed class ArchiveAttachmentView : UserControl
             RefreshInlineVideo(); UpdateButtonName(DataContext as ArchiveAttachmentRow);
             RestoreExpanded();
         }
-        if (change.Property == ReaderPostLayout.FocusedProperty && _column != null) ScheduleInlineAutoplay();
+        if (change.Property == ReaderPostLayout.FocusedProperty && _column != null)
+        {
+            if (change.NewValue is false && _inlineVideo is { } slot)
+                OpenActions.Start(slot.RetireForHostAsync, "reader.video.selection-left");
+            ScheduleInlineAutoplay();
+        }
     }
 
     // The choice "Clicking a medium" changed: a post that no longer opens media in place puts its image back and offers no video.
@@ -197,7 +240,15 @@ public sealed class ArchiveAttachmentView : UserControl
     // Without either the legacy limits stay exactly as they were (no height override).
     private void ApplyFrameLimits(ArchiveAttachmentRow? row, bool large)
     {
+        int previewSize = GetValue(ThreadListPreviewSizeProperty);
+        _slot.SquareSize = row?.Compact == true && !_threadStripPreview ? previewSize : 0;
         _slot.HeightLimitAtMaximumWidth = double.NaN;
+        if (_threadStripPreview)
+        {
+            _slot.MaximumWidthOverride = previewSize;
+            _slot.MaximumHeightOverride = previewSize / ThreadStripPreviewAspect;
+            return;
+        }
         double factor = FocusFactor();
         double visible = factor > 1 || _expanded ? VisibleFrameHeight() : double.NaN;
         double width = row?.ThumbnailWidth > 0 ? row.ThumbnailWidth : MediaFramePanel.MaximumWidth(large);
@@ -299,7 +350,7 @@ public sealed class ArchiveAttachmentView : UserControl
         ArchiveAttachmentRow? row = DataContext as ArchiveAttachmentRow;
         ApplyFrameLimits(row, row?.LargePreview == true);
         _slot.InvalidateMeasure();
-        if (WantsEnlarged) _ = EnlargeAsync();
+        if (WantsEnlarged) OpenActions.Start(EnlargeAsync, "reader.preview.enlarge");
         else DropEnlarged();
     }
 
@@ -322,6 +373,7 @@ public sealed class ArchiveAttachmentView : UserControl
     internal void ActivateMedium()
     {
         if (DataContext is not ArchiveAttachmentRow row) return;
+        if (row.OpenListPreview is { } openList) { openList(this); return; }
         if (_galleryKeyActivation) { row.OpenPreview?.Invoke(); return; }
         ReaderInlineVideoOptions options = GetValue(InlineVideoProperty)?.Options ?? default;
         // The sidebar is assumed to be shown here; whether it took the tile is answered by the page (TileActivation), else the gallery opens.
@@ -330,7 +382,7 @@ public sealed class ArchiveAttachmentView : UserControl
             case ReaderMediaClickRules.Outcome.PlayInPost:
                 GetValue(HoverEnlargeProperty)?.Leave(this);
                 ReaderInlineVideoSlot slot = EnsureInlineVideo();
-                _ = slot.IsLive ? slot.ToggleAsync() : slot.PlayAsync();
+                OpenActions.Start(() => slot.IsLive ? slot.ToggleAsync() : slot.PlayAsync(), "reader.video.activate");
                 return;
             case ReaderMediaClickRules.Outcome.ExpandInPost:
                 SetExpanded(!_expanded);
@@ -345,7 +397,7 @@ public sealed class ArchiveAttachmentView : UserControl
     internal void ToggleInlineVideoByKey()
     {
         GetValue(HoverEnlargeProperty)?.Leave(this);
-        if (InlineVideoForKeys() is { } slot) _ = slot.IsLive ? slot.ToggleAsync() : slot.PlayAsync();
+        if (InlineVideoForKeys() is { } slot) OpenActions.Start(() => slot.IsLive ? slot.ToggleAsync() : slot.PlayAsync(), "reader.video.key");
     }
 
     // The focused card's picture is decoded again at its larger size, only for this card and only when the ordinary decode is smaller.
@@ -373,12 +425,17 @@ public sealed class ArchiveAttachmentView : UserControl
             if (request != _enlargeRequest || enlarging.IsCancellationRequested || !_visible || !WantsEnlarged)
             { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
             if (bitmap == null) return;
+            if (!TryShow(bitmap))
+            {
+                MediaTileThumbnails.Release(bitmap);
+                return;
+            }
             Bitmap? previous = _enlarged;
             _enlarged = bitmap; _enlargedWidth = bounds.MaximumWidth;
             _image.Source = bitmap;
-            if (previous != null) MediaTileThumbnails.Release(previous);
+            if (previous != null) ReleaseShown(previous);
         }
-        catch (Exception)
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
             enlarging.Cancel();
             if (pending != null) await DisposeLateAsync(pending);
@@ -404,7 +461,7 @@ public sealed class ArchiveAttachmentView : UserControl
         ++_enlargeRequest;
         if (_enlarged == null) return;
         _image.Source = _bitmap;
-        MediaTileThumbnails.Release(_enlarged);
+        ReleaseShown(_enlarged);
         _enlarged = null; _enlargedWidth = 0;
     }
 
@@ -413,13 +470,26 @@ public sealed class ArchiveAttachmentView : UserControl
     private Bitmap? _bitmap;
     private bool _visible;
     private bool _wasEffectivelyVisible;
+    private bool? _placeholderCompact;
     private int _request;
     internal TimeSpan LoadTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
-    public ArchiveAttachmentView()
+    public ArchiveAttachmentView() : this(threadStripPreview: false) { }
+
+    internal ArchiveAttachmentView(bool threadStripPreview)
     {
+        _threadStripPreview = threadStripPreview;
+        if (threadStripPreview)
+        {
+            _preview.ClipToBounds = true;
+            _image.StretchDirection = StretchDirection.DownOnly;
+        }
         Avalonia.Automation.AutomationProperties.SetAutomationId(_image, "ReaderAttachmentPreview");
-        _placeholder[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Raised");
+        _label[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
+        _provenance[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
+        _placeholder.BorderThickness = new Thickness(1);
+        _placeholder[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control");
+        ApplyPlaceholderSurface(compact: false);
         _placeholder.Bind(IsVisibleProperty, _status.GetObservable(IsVisibleProperty));
         // Flat: no raised box around the thumbnail. Semi's hover/pressed tint and the shared focus adorner remain the interaction
         // feedback of the native button; the button is the frame, so both run around the drawn picture and nothing else.
@@ -432,10 +502,11 @@ public sealed class ArchiveAttachmentView : UserControl
         // A double click always opens the gallery, whatever "Clicking a medium" is set to.
         _button.DoubleTapped += (_, e) =>
         {
-            if (DataContext is not ArchiveAttachmentRow { OpenPreview: { } open }) return;
+            if (DataContext is not ArchiveAttachmentRow row) return;
             e.Handled = true;
             if (_expanded) SetExpanded(false);
-            open();
+            if (row.OpenListPreview is { } openList) openList(this);
+            else row.OpenPreview?.Invoke();
         };
         // The file name is a click target of the same medium: it does what a click on the thumbnail does (a double click opens the gallery).
         ConfigureFileNameClick();
@@ -445,7 +516,7 @@ public sealed class ArchiveAttachmentView : UserControl
         {
             if (!_visible || GetLoadingSuspended(this) || DataContext is not ArchiveAttachmentRow row) return;
             row.RetryMediaRead?.Invoke();
-            _ = LoadAsync();
+            OpenActions.Start(LoadAsync, "reader.preview.retry");
         };
         _slot.Children.Add(_button); _slot.Children.Add(status); _slot.Children.Add(_badges); _slot.Children.Add(_edge);
         _slot.SizeChanged += (_, e) =>
@@ -457,25 +528,58 @@ public sealed class ArchiveAttachmentView : UserControl
         {
             if (DataContext is ArchiveAttachmentRow row && FocusFactor() <= 1 && !_expanded) GetValue(HoverEnlargeProperty)?.Enter(this, row, _button);
         };
-        _button.PointerExited += (_, _) => GetValue(HoverEnlargeProperty)?.Leave(this);
         _button.AddHandler(PointerPressedEvent, (_, _) => GetValue(HoverEnlargeProperty)?.Leave(this), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         _button.AddHandler(PointerWheelChangedEvent, (_, _) => GetValue(HoverEnlargeProperty)?.Leave(this), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         // The file line and the star share one row above the thumbnail (the star used to take a row of its own and
         // pushed the picture down); the thumbnail below it is the click target for the preview. The row is as wide as the picture.
-        Grid fileLine = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 0 };
-        Grid.SetColumn(_favorite, 1);
-        fileLine.Children.Add(_label); fileLine.Children.Add(_favorite);
+        Grid fileLine = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), MinHeight = 0 };
+        Grid.SetColumn(_integrity, 1);
+        Grid.SetColumn(_favorite, 2);
+        fileLine.Children.Add(_label);
+        fileLine.Children.Add(_integrity);
+        fileLine.Children.Add(_favorite);
         _column = new AttachmentColumn { Lead = fileLine, Frame = _slot, Trail = _provenance,
             Children = { fileLine, _slot, _provenance } };
         Content = _column;
-        DataContextChanged += (_, _) => { _missing = false; _expanded = false; WatchAspect(DataContext as ArchiveAttachmentRow); Reset(); UpdateLabel(); RefreshInlineVideo(); RestoreExpanded(); if (_visible) _ = LoadAsync(); };
-        EffectiveViewportChanged += (_, e) =>
+        Rect? lastViewport = null;
+        EventHandler<EffectiveViewportChangedEventArgs> viewportChanged = (_, e) =>
+        {
+            lastViewport = e.EffectiveViewport;
+            ApplyViewport(e.EffectiveViewport);
+        };
+        DataContextChanged += (_, _) =>
+        {
+            _missing = _inTrash = false;
+            _expanded = false;
+            WatchAspect(VisualRoot == null ? null : DataContext as ArchiveAttachmentRow);
+            if (_visible) SetViewportVisible(false); else Reset();
+            // The recycled attachment still has the old row's viewport until
+            // its new position has been arranged, even if its size is unchanged.
+            lastViewport = null;
+            EffectiveViewportChanged -= viewportChanged;
+            EffectiveViewportChanged += viewportChanged;
+            if (_threadStripPreview && VisualRoot != null)
+                Dispatcher.UIThread.Post(RefreshViewport, DispatcherPriority.Loaded);
+            UpdateLabel();
+            RefreshInlineVideo();
+            RestoreExpanded();
+        };
+        void ApplyViewport(Rect viewport)
         {
             Rect bounds = new(Bounds.Size);
-            bool intersects = bounds.Intersects(e.EffectiveViewport) && IsEffectivelyVisible;
+            bool intersects = _windowVisible && IsEffectivelyVisible && bounds.Intersects(viewport);
             SetViewportVisible(intersects);
-            _inlineVideo?.ApplyViewport(intersects, intersects && e.EffectiveViewport.Contains(bounds));
-        };
+            _inlineVideo?.ApplyViewport(intersects, intersects && viewport.Contains(bounds));
+        }
+        EffectiveViewportChanged += viewportChanged;
+        DetachedFromVisualTree += (_, _) => lastViewport = null;
+        ThumbnailViewport.TrackWindow(this, shown =>
+        {
+            _windowVisible = shown;
+            if (!shown) SetViewportVisible(false);
+            else if (lastViewport is { } viewport) ApplyViewport(viewport);
+            else RefreshViewport();
+        });
         AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(RefreshViewport, DispatcherPriority.Loaded);
         SizeChanged += (_, _) => RefreshViewport();
         // Ancestor visibility can change without resizing this reserved slot.
@@ -488,7 +592,8 @@ public sealed class ArchiveAttachmentView : UserControl
         }
         void SubscribeLayout(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
         {
-            if (subscribed) return;
+            // Mounted thread rows get visibility from the viewport and window/ancestor events.
+            if (subscribed || DataContext is ArchiveAttachmentRow { Compact: true }) return;
             this.LayoutUpdated += OnVisibilityLayoutUpdated;
             subscribed = true;
         }
@@ -499,10 +604,32 @@ public sealed class ArchiveAttachmentView : UserControl
             subscribed = false;
         }
         this.AttachedToVisualTree += SubscribeLayout;
-        AttachedToVisualTree += (_, _) => { MeowChan.Desktop.Commands.ShortcutService.Changed += UpdateLabel; UpdateLabel(); };
-        DetachedFromVisualTree += (_, _) => MeowChan.Desktop.Commands.ShortcutService.Changed -= UpdateLabel;
+        TopLevel? scaleOwner = null;
+        void OnPreviewScaleChanged(object? sender, EventArgs e)
+        {
+            if (_visible && DataContext is ArchiveAttachmentRow { Compact: true, LoadSized: not null })
+                RefreshThreadListPreview();
+        }
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (DataContext is ArchiveAttachmentRow { Compact: true })
+            {
+                scaleOwner = TopLevel.GetTopLevel(this);
+                if (scaleOwner != null) scaleOwner.ScalingChanged += OnPreviewScaleChanged;
+            }
+            WatchAspect(DataContext as ArchiveAttachmentRow);
+            MeowChan.Desktop.Commands.ShortcutService.Changed += UpdateLabel;
+            UpdateLabel();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (scaleOwner != null) scaleOwner.ScalingChanged -= OnPreviewScaleChanged;
+            scaleOwner = null;
+            WatchAspect(null);
+            MeowChan.Desktop.Commands.ShortcutService.Changed -= UpdateLabel;
+        };
         this.DetachedFromVisualTree += UnsubscribeLayout;
-        DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); _autoplay?.Stop(); _ = _inlineVideo?.ReleaseAsync(); };
+        DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); _autoplay?.Stop(); if (_inlineVideo is { } slot) OpenActions.Start(slot.ReleaseAsync, "reader.video.detach"); };
     }
 
     // The file name beside the thumbnail: a click is the thumbnail's click (ActivateMedium), a double click its double click. Pointer only: the thumbnail
@@ -511,6 +638,16 @@ public sealed class ArchiveAttachmentView : UserControl
     {
         _label.Cursor = PointerCursors.Hand;
         _label.Background = Avalonia.Media.Brushes.Transparent; // the whole box of the name presses, not only its glyphs
+        _label.PointerEntered += (_, _) =>
+        {
+            _label.TextDecorations = TextDecorations.Underline;
+            _label[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Link");
+        };
+        _label.PointerExited += (_, _) =>
+        {
+            _label.TextDecorations = null;
+            _label[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
+        };
         _label.Tapped += (_, e) =>
         {
             if (DataContext is not ArchiveAttachmentRow || e.Handled) return;
@@ -533,9 +670,40 @@ public sealed class ArchiveAttachmentView : UserControl
     // A size the reader learns while the row is shown (header read, preload) reserves the frame at once, before the pixels arrive.
     private void WatchAspect(ArchiveAttachmentRow? row)
     {
-        if (_aspectSource != null) _aspectSource.KnownAspectChanged -= OnKnownAspectChanged;
+        if (_aspectSource != null)
+        {
+            _aspectSource.KnownAspectChanged -= OnKnownAspectChanged;
+            _aspectSource.SavedVersionChanged -= OnSavedVersionChanged;
+            _aspectSource.DisplayIntegrityChanged -= OnDisplayIntegrityChanged;
+        }
         _aspectSource = row;
-        if (row != null) row.KnownAspectChanged += OnKnownAspectChanged;
+        if (row != null)
+        {
+            row.KnownAspectChanged += OnKnownAspectChanged;
+            row.SavedVersionChanged += OnSavedVersionChanged;
+            row.DisplayIntegrityChanged += OnDisplayIntegrityChanged;
+        }
+    }
+
+    private void OnSavedVersionChanged()
+    {
+        Reset();
+        UpdateLabel();
+        RefreshInlineVideo();
+        if (_visible) OpenActions.Start(LoadAsync, "reader.preview.version");
+    }
+
+    private void OnDisplayIntegrityChanged()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(OnDisplayIntegrityChanged);
+            return;
+        }
+        if (DataContext is not ArchiveAttachmentRow row || !ReferenceEquals(row, _aspectSource)) return;
+        UpdateIntegrity(row);
+        UpdateButtonName(row);
+        if (row.IsDifferentSavedVersion && InlineVideoOffered) _status.IsVisible = false;
     }
 
     private void OnKnownAspectChanged()
@@ -547,14 +715,51 @@ public sealed class ArchiveAttachmentView : UserControl
     /// <summary>The inline video of this attachment (smoke seam); null until it was offered once.</summary>
     internal ReaderInlineVideoSlot? InlineVideo => _inlineVideo;
 
-    private bool InlineVideoOffered => ReaderInlineVideoRules.CanOfferInPost(GetValue(InlineVideoProperty)?.Options ?? default, DataContext as ArchiveAttachmentRow);
+    private bool InlineVideoOffered => (DataContext as ArchiveAttachmentRow)?.IsPreviewOnly != true
+        && ReaderInlineVideoRules.CanOfferInPost(GetValue(InlineVideoProperty)?.Options ?? default, DataContext as ArchiveAttachmentRow);
+
+    private bool LocalVideoMayShow => LocalPreviewPolicy.Get(this)?.IsActive != true
+        || _bitmap != null && _localPreview?.IsPictureExposed == true;
+
+    private void RefreshLocalPreview()
+    {
+        LocalPreviewPolicy? privacy = LocalPreviewPolicy.Get(this);
+        LocalPreviewBinding? binding = privacy != null && _bitmap != null && DataContext is ArchiveAttachmentRow row
+            ? new(LocalPreviewIdentity.FromEntry(_localPreviewEntry), BooruPreviewTreatment.Show,
+                () => _visible && ReferenceEquals(DataContext, row) && !row.Shown.IsDeleted
+                    && row.AllowsHoverPreview?.Invoke() != false && !GetLoadingSuspended(this))
+            : null;
+        if (_localPreview is not null) _localPreview.PictureExposureChanged -= OnLocalExposureChanged;
+        _localPreview = LocalPreviewPresentation.Bind(_localPreview, privacy, binding, _preview, _image, _button, _button,
+            BooruPreviewHint.Badge);
+        if (_localPreview is not null) _localPreview.PictureExposureChanged += OnLocalExposureChanged;
+        _preview.PictureHost = _localPreview?.PictureHost;
+        if (privacy != null || _inlineVideo != null) OnLocalExposureChanged();
+    }
+
+    private void OnLocalExposureChanged()
+    {
+        bool exposed = LocalVideoMayShow;
+        if (!exposed)
+        {
+            _autoplay?.Stop();
+            GetValue(HoverEnlargeProperty)?.Leave(this);
+            _inlineVideo?.Player?.DismissScrubPreview();
+        }
+        _inlineVideo?.SetLocalPreviewExposure(exposed);
+        if (exposed && _inlineVideo != null) ScheduleInlineAutoplay();
+    }
 
     private ReaderInlineVideoSlot EnsureInlineVideo()
     {
         if (_inlineVideo != null) return _inlineVideo;
-        // Posts keep their own thumbnail button as the idle click target (hover preview, media menu); the slot's activator appears
-        // only over a paused older video, whose picture covers that button.
-        ReaderInlineVideoSlot slot = _inlineVideo = new ReaderInlineVideoSlot(_slot, activatorWhenIdle: false);
+        // Posts use their thumbnail button as the initial click target (hover preview and media menu).
+        // After playback is retired, the slot offers Play over the poster.
+        ReaderInlineVideoSlot slot = _inlineVideo = new ReaderInlineVideoSlot(_slot, activatorWhenIdle: false)
+        {
+            HostHidden = () => _autoplay?.Stop()
+        };
+        slot.SetLocalPreviewExposure(LocalVideoMayShow);
         _column.Video = slot.Row;
         _column.Children.Add(slot.Row);
         slot.Row.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) _column.InvalidateMeasure(); };
@@ -568,9 +773,22 @@ public sealed class ArchiveAttachmentView : UserControl
         if (_inlineVideo == null && !InlineVideoOffered) return;
         ReaderInlineVideoSlot slot = EnsureInlineVideo();
         ArchiveAttachmentRow? row = DataContext as ArchiveAttachmentRow;
+        slot.SetLocalPreviewExposure(LocalVideoMayShow);
         bool offered = InlineVideoOffered;
-        slot.Offer(offered ? GetValue(InlineVideoProperty) : null, offered ? ReaderInlineVideoSlot.KeyOf(row!.Attachment) : null,
-            row?.ResolveEntry, row?.Attachment.OriginalFileName ?? row?.Attachment.MediaId ?? string.Empty, row?.OpenPreview);
+        slot.Offer(offered ? GetValue(InlineVideoProperty) : null, offered ? row!.PlaybackKey : null,
+            row?.ResolveEntry is { } resolve ? token => ResolveShownVideoAsync(resolve, token) : null,
+            row?.Attachment.OriginalFileName ?? row?.Attachment.MediaId ?? string.Empty, row?.OpenPreview);
+    }
+
+    private async Task<GalleryEntry?> ResolveShownVideoAsync(Func<CancellationToken, Task<GalleryEntry?>> resolve,
+        CancellationToken token)
+    {
+        GalleryEntry? shown = _localPreviewEntry;
+        GalleryEntry? entry = await resolve(token);
+        if (LocalPreviewPolicy.Get(this) != null && (!LocalVideoMayShow || shown is null
+            || !ReferenceEquals(shown, _localPreviewEntry) || LocalPreviewIdentity.FromEntry(shown) != LocalPreviewIdentity.FromEntry(entry)))
+            return null;
+        return entry;
     }
 
     /// <summary>The inline video of this attachment for the reader's video keys: its slot when the video can play here, else none.</summary>
@@ -590,6 +808,7 @@ public sealed class ArchiveAttachmentView : UserControl
         if (!GetValue(ReaderPostLayout.FocusedProperty) || GetValue(InlineVideoProperty) is not { AutoplayInPosts: true } controller
             || !ReaderInlineVideoRules.ShouldAutoplay(controller.Options, _visible, presentedElsewhere: false) || !InlineVideoOffered
             || !IsFirstVideoOfPost()) return;
+        if (!EnsureInlineVideo().CanAutoplay) return;
         _autoplay ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ReaderInlineVideoRules.AutoplayDelayMs) };
         _autoplay.Tick -= OnAutoplayTick;
         _autoplay.Tick += OnAutoplayTick;
@@ -601,7 +820,7 @@ public sealed class ArchiveAttachmentView : UserControl
         _autoplay?.Stop();
         if (GetValue(ReaderPostLayout.FocusedProperty) && _visible && InlineVideoOffered && _inlineVideo?.IsLive != true
             && GetValue(InlineVideoProperty) is { AutoplayInPosts: true })
-            _ = EnsureInlineVideo().PlayAsync(muted: true);
+            OpenActions.Start(() => EnsureInlineVideo().AutoplayAsync(muted: true), "reader.video.autoplay");
     }
 
     private bool IsFirstVideoOfPost() =>
@@ -625,39 +844,50 @@ public sealed class ArchiveAttachmentView : UserControl
     private void UpdateBadges(ArchiveAttachmentRow? row)
     {
         if (row == null) { _badges.Clear(); return; }
-        _badges.Apply(ArchiveMediaBadges.ForAttachment(row, _missing), _slot.PictureSize);
+        _badges.Apply(ArchiveMediaBadges.ForAttachment(row, _missing) with { Rejected = _inTrash }, _slot.PictureSize);
     }
 
     internal Image Thumbnail => _image;
     internal Button PreviewButton => _button;
     internal string? PreviewStatus => _status.IsVisible ? _status.Text : null;
 
+    private void ApplyPlaceholderSurface(bool compact)
+    {
+        if (_placeholderCompact == compact) return;
+        _placeholderCompact = compact;
+        _status[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(compact ? "Workspace.Text" : "Reader.Text");
+        _placeholder[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(compact ? "Workspace.LoadingPlaceholder" : "Reader.Code");
+        _placeholder[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(compact ? "Workspace.CardEdge" : "Reader.Edge");
+    }
+
     private void UpdateLabel()
     {
         ArchiveAttachmentRow? row = DataContext as ArchiveAttachmentRow;
+        bool compact = row?.Compact == true;
+        ApplyPlaceholderSurface(compact);
         _favorite.Configure(row);
         bool large = row?.LargePreview == true;
+        _column.Lead.IsVisible = !compact;
+        _preview.PictureUsesSlot = compact;
+        _image.Stretch = _threadStripPreview ? Stretch.UniformToFill : compact ? Stretch.Uniform : Stretch.Fill;
         ApplyFrameLimits(row, large);
         SetFrame(large, row?.KnownAspect);
-        _slot.InvalidateMeasure();
+        if (!compact) _slot.InvalidateMeasure();
         _label.Text = row?.FileLine ?? string.Empty;
-        // A compact list row keeps the file line to one trimmed line (the full text is its tooltip); reader posts wrap it to two.
-        bool compact = row?.Compact == true;
-        _label.TextWrapping = compact ? TextWrapping.NoWrap : TextWrapping.Wrap;
-        _label.MaxLines = compact ? 1 : 2;
-        _label.AlwaysTip = compact;
-        ToolTip.SetTip(_label, compact ? _label.Text : null);
-        _column.CenterFrame = compact;
-        // The thread list never wires the file favourite (the thread's own star is on the right): no dead, always disabled star there,
-        // the file line takes the full width. Reader posts keep it.
-        _favorite.IsVisible = !compact;
-        _column.InvalidateArrange();
-        _provenance.Text = MediaProvenanceText.Summary(row?.Binding);
-        _provenance.IsVisible = !string.IsNullOrEmpty(_provenance.Text);
+        bool mismatch = UpdateIntegrity(row);
+        _provenance.Text = MediaProvenanceText.Summary(mismatch ? null : row?.Binding, row?.IsPreviewOnly == true);
+        _provenance.IsVisible = !compact && !string.IsNullOrEmpty(_provenance.Text);
         UpdateBadges(row);
-        _status.Text = Texts.T("archive.loadingThumbnail");
-        ToolTip.SetTip(_button, row?.Label ?? string.Empty);
+        if (row?.IsDifferentSavedVersion == true && InlineVideoOffered) _status.IsVisible = false;
+        ToolTip.SetTip(_button, compact ? ArchiveMediaBadges.Append(row!.FileLine, _provenance.Text ?? string.Empty, "\n") : row?.Label);
         UpdateButtonName(row);
+    }
+
+    private bool UpdateIntegrity(ArchiveAttachmentRow? row)
+    {
+        bool mismatch = row?.Binding?.Acceptance.Kind == MediaAcceptanceKind.ExplicitProviderMismatch;
+        _integrity.Describe(row?.IsDifferentSavedVersion == true, mismatch ? MediaProvenanceText.Summary(row?.Binding) : null);
+        return mismatch;
     }
 
     // R10: with inline video on, the thumbnail of a video is its play control and says so.
@@ -666,6 +896,10 @@ public sealed class ArchiveAttachmentView : UserControl
         bool inline = row != null && InlineVideoOffered;
         // MB1b: what the badges show (video or GIF, file missing; the favourite state is the file-line star's own name) is part of the button's name and help, as one short sentence.
         string badges = row == null ? string.Empty : MediaBadgeSentences.Get(_badges.State, _badges.Options);
+        if (row?.IsDifferentSavedVersion == true)
+            badges = ArchiveMediaBadges.Append(badges, Texts.T("archive.savedVersionMismatch"), "\n");
+        if (row?.Compact == true)
+            badges = ArchiveMediaBadges.Append(badges, _provenance.Text ?? string.Empty, "\n");
         Avalonia.Automation.AutomationProperties.SetName(_button, ArchiveMediaBadges.Append(inline
             ? Texts.T("reader.video.play", row!.Shown.OriginalFileName ?? row.Shown.MediaId ?? Texts.T("reader.video.unnamed"))
             : row?.Label ?? string.Empty, badges, "\n"));
@@ -677,9 +911,11 @@ public sealed class ArchiveAttachmentView : UserControl
     // preview that was scrolled out (pixels released) or a recycled container keeps the geometry and the list does not jump again.
     private void SetFrame(bool large, double? aspect)
     {
+        _preview.Aspect = _threadStripPreview || _slot.SquareSize > 0 ? null : aspect;
+        if (_threadStripPreview) aspect = ThreadStripPreviewAspect;
         if (_slot.Large == large && _slot.Aspect == aspect) return;
         _slot.Large = large; _slot.Aspect = aspect;
-        _preview.Aspect = aspect;
+        if (_slot.SquareSize > 0) return;
         // MediaFramePanel is nested in AttachmentColumn. Invalidation of the child
         // alone does not make every Avalonia panel remeasure its parent on all
         // backends, so a late header aspect must invalidate the block itself too.
@@ -689,9 +925,11 @@ public sealed class ArchiveAttachmentView : UserControl
         InvalidateMeasure();
     }
 
+    private bool _windowVisible;
+
     private void RefreshViewport()
     {
-        if (VisualRoot == null || !IsEffectivelyVisible || Bounds.Width <= 0 || Bounds.Height <= 0)
+        if (!_windowVisible || VisualRoot == null || !IsEffectivelyVisible || Bounds.Width <= 0 || Bounds.Height <= 0)
         { SetViewportVisible(false); return; }
         ScrollViewer? scroll = this.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault();
         Point? position = scroll == null ? null : this.TranslatePoint(default, scroll);
@@ -703,7 +941,7 @@ public sealed class ArchiveAttachmentView : UserControl
     {
         if (_visible == visible) return;
         _visible = visible;
-        if (visible) { UpdateLabel(); _ = LoadAsync(); }
+        if (visible) { UpdateLabel(); OpenActions.Start(LoadAsync, "reader.preview.load"); }
         else
         {
             Reset();
@@ -712,9 +950,18 @@ public sealed class ArchiveAttachmentView : UserControl
         }
     }
 
+    private void RefreshThreadListPreview()
+    {
+        Reset();
+        UpdateLabel();
+        if (_visible) OpenActions.Start(LoadAsync, "reader.preview.scale");
+    }
+
     private async Task LoadAsync()
     {
-        if (!_visible || !IsEffectivelyVisible || _bitmap != null || DataContext is not ArchiveAttachmentRow { LoadThumbnail: not null } row) return;
+        if (!_visible || !IsEffectivelyVisible || _bitmap != null || DataContext is not ArchiveAttachmentRow row) return;
+        var loadSized = row.Compact ? row.LoadSized : null;
+        if (loadSized == null && row.LoadThumbnail == null) return;
         if (GetLoadingSuspended(this))
         {
             Interlocked.Increment(ref LoadsSkippedWhileSuspended);
@@ -730,6 +977,7 @@ public sealed class ArchiveAttachmentView : UserControl
         }
         _reloadAfterDrain = false;
         ClearPreviewStatus();
+        _status.Text = Texts.T("archive.loadingThumbnail");
         int request = _request;
         using CancellationTokenSource loading = new();
         _loading = loading;
@@ -738,37 +986,54 @@ public sealed class ArchiveAttachmentView : UserControl
         using var measurement = PerformanceDiagnostics.Measure("gallery.thumbnail.load", loadId);
         try
         {
-            pending = row.LoadThumbnail(loading.Token);
+            using (ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest))
+            {
+                if (loadSized == null) pending = row.LoadThumbnail!(loading.Token);
+                else
+                {
+                    double scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+                    int edge = (int)Math.Ceiling(GetValue(ThreadListPreviewSizeProperty) * scaling);
+                    pending = loadSized(edge, edge, loading.Token);
+                }
+            }
             Bitmap? bitmap = await pending.WaitAsync(LoadTimeout, loading.Token);
             if (request != _request || loading.IsCancellationRequested || !_visible)
             { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
-            _missing = false;
+            if (bitmap != null && !TryShow(bitmap))
+            {
+                MediaTileThumbnails.Release(bitmap);
+                bitmap = null;
+            }
+            _missing = _inTrash = false;
             UpdateLabel();
             // A reserved size this picture agrees with stays exact (no fractional move); only a different picture changes the frame.
             if (bitmap != null && ReaderPreviewReservation.Settle(row.KnownAspect, bitmap.PixelSize.Width, bitmap.PixelSize.Height) is { } aspect)
             { row.KnownAspect = aspect; SetFrame(row.LargePreview, aspect); }
             _bitmap = bitmap;
+            _localPreviewEntry = row.DisplayEntry;
+            if (LocalPreviewPolicy.Get(this) != null) RefreshLocalPreview();
             _image.Source = bitmap;
             _image.IsVisible = bitmap != null;
-            if (bitmap != null && WantsEnlarged) _ = EnlargeAsync();
-            _status.IsVisible = bitmap == null;
-            bool video = MeowChan.Gallery.SavedMediaTypes.Classify(row.Shown.OriginalFileName ?? string.Empty)
+            if (bitmap != null && WantsEnlarged) OpenActions.Start(EnlargeAsync, "reader.preview.enlarge");
+            bool video = !row.IsPreviewOnly && MeowChan.Gallery.SavedMediaTypes.Classify(row.Shown.OriginalFileName ?? string.Empty)
                 == MeowChan.Gallery.SavedMediaKind.Video;
+            _status.IsVisible = bitmap == null && !(video && row.IsDifferentSavedVersion && InlineVideoOffered);
             _status.Text = Texts.T(video ? "reader.video" : "archive.inlineUnsupported");
-            if (bitmap == null && video && row.RetryMediaRead != null) ShowRetry();
+            if (_status.IsVisible && video && row.RetryMediaRead != null) ShowRetry();
         }
         catch (OperationCanceledException) when (loading.IsCancellationRequested)
         {
             PerformanceDiagnostics.Record("gallery.thumbnail", "canceled", loadId);
             if (pending != null) await DisposeLateAsync(pending);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             loading.Cancel();
             if (request == _request && _visible)
             {
                 // A file that is gone is a safety fact the badges show (a failure to decode is not).
-                _missing = ArchiveMediaBadges.IsMissingFile(exception);
+                _inTrash = exception is ArchiveAttachmentNotSavedException { Key: "mediaTrash.inTrash" };
+                _missing = !_inTrash && ArchiveMediaBadges.IsMissingFile(exception);
                 UpdateLabel();
                 // Report the timeout now; draining a noncancelable codec can take longer.
                 _status.Text = exception switch
@@ -779,7 +1044,8 @@ public sealed class ArchiveAttachmentView : UserControl
                     _ => Texts.T("archive.previewLoadFailedDetail", exception.Message)
                 };
                 _status.IsVisible = true;
-                if (row.RetryMediaRead != null && exception is not ArchiveAttachmentNotSavedException) ShowRetry();
+                if (row.RetryMediaRead != null && (exception is not ArchiveAttachmentNotSavedException
+                    || exception is ArchiveAttachmentNotSavedException { Key: "archive.previewMediaReadFailed" })) ShowRetry();
             }
             if (pending != null) await DisposeLateAsync(pending);
         }
@@ -810,11 +1076,29 @@ public sealed class ArchiveAttachmentView : UserControl
         ++_request;
         CancelPendingLoad();
         _image.Source = null; _image.IsVisible = false;
+        if (_localPreview is { } preview)
+        {
+            preview.PictureExposureChanged -= OnLocalExposureChanged;
+            preview.Dispose();
+            _localPreview = null;
+            _preview.PictureHost = null;
+        }
+        _localPreviewEntry = null;
         CancelEnlarging(); ++_enlargeRequest;
-        if (_enlarged != null) MediaTileThumbnails.Release(_enlarged); _enlarged = null; _enlargedWidth = 0;
-        if (_bitmap != null) MediaTileThumbnails.Release(_bitmap); _bitmap = null;
+        if (_enlarged != null) ReleaseShown(_enlarged); _enlarged = null; _enlargedWidth = 0;
+        if (_bitmap != null) ReleaseShown(_bitmap); _bitmap = null;
+        if (LocalPreviewPolicy.Get(this) != null) _inlineVideo?.SetLocalPreviewExposure(false);
         GetValue(HoverEnlargeProperty)?.Leave(this);
         ClearPreviewStatus();
+    }
+
+    private static bool TryShow(Bitmap bitmap) => PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.ReaderInline,
+        direct: PreviewPixelBudget.IsDirect(bitmap));
+
+    private static void ReleaseShown(Bitmap bitmap)
+    {
+        PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.ReaderInline);
+        MediaTileThumbnails.Release(bitmap);
     }
 
     private void ClearPreviewStatus()

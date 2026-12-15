@@ -47,7 +47,9 @@ public sealed class GalleryVideoPlayerScrubTests
         Assert.Contains("internal event Action<TimeSpan?>? DurationChanged;", source);
         Assert.Contains("_length = 0; DurationChanged?.Invoke(null); UpdateTime(0);", source);
         Assert.Contains("DurationChanged?.Invoke(TimeSpan.FromMilliseconds(args.Length));", source);
-        Assert.Contains("player.LengthChanged += (_, args) => Post(generation, () =>", source);
+        Assert.Contains("void OnLengthChanged(object? sender, MediaPlayerLengthChangedEventArgs args) => PostPlayer(() =>", source);
+        Assert.Contains("h => ownedPlayer.LengthChanged += h, h => ownedPlayer.LengthChanged -= h, OnLengthChanged", source);
+        Assert.Contains("void PostPlayer(Action update) => Post(generation, () => { if (CurrentPlayer()) update(); });", source);
     }
 
     [Fact]
@@ -56,6 +58,23 @@ public sealed class GalleryVideoPlayerScrubTests
         Assert.Equal("0:00", GalleryVideoPlayer.FormatVideoTime(0));
         Assert.Equal("1:05", GalleryVideoPlayer.FormatVideoTime(65_000));
         Assert.Equal("1:01:05", GalleryVideoPlayer.FormatVideoTime(3_665_000));
+    }
+
+    [Fact]
+    public void ScrubPreviewUsesTabularHighContrastTimeRoundedImageFrameAndTokenSpacing()
+    {
+        string source = ReadDesktopSource("GalleryVideoPlayer.Scrub.cs");
+        Assert.Contains("Classes = { \"workspace-meta\", \"tnum\" }", source);
+        Assert.Contains("FontWeight = FontWeight.SemiBold", source);
+        Assert.Contains("[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(\"Workspace.Text\")", source);
+        Assert.Contains("ClipToBounds = true", source);
+        Assert.Contains("[!Border.CornerRadiusProperty] = new DynamicResourceExtension(\"Workspace.Shape.Radius.Control\")", source);
+        Assert.Contains("[!Border.BackgroundProperty] = new DynamicResourceExtension(\"Workspace.Elevation.E0\")", source);
+        Assert.Contains("Child = _scrubImage", source);
+        Assert.Contains("content[!StackPanel.SpacingProperty] = new DynamicResourceExtension(\"Workspace.Space.4\")", source);
+        Assert.Contains("_scrubPreviewFrame.Padding = new Thickness(WorkspaceMetrics.Space8);", source);
+        Assert.DoesNotContain("Workspace.Inset.Chip", source);
+        Assert.DoesNotContain("Workspace.Muted", source);
     }
 
     private static string ReadDesktopSource(string name, [CallerFilePath] string testPath = "") =>

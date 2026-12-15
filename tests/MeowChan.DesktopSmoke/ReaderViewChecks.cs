@@ -1,7 +1,9 @@
+using Avalonia.Controls.Primitives;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -18,7 +20,7 @@ using Texts = MeowChan.Desktop.Localization.Texts;
 namespace MeowChan.DesktopSmoke;
 
 // Reader foundation (plan P0) in a private profile with a detached reader: the settings popover (formerly the "View" menu), "Hide media" and "Only posts
-// with media" over a 120-post thread, continuous scrolling and Up/Down in the shown order, a find hit in a hidden post that reveals it,
+// with media" over a 120-post thread, continuous scrolling and Up/Down in the shown order, search within the current view and an explicit reveal,
 // the reading mark and new posts, and a test classifier/ordering for the placeholder and the indentation.
 internal static class ReaderViewChecks
 {
@@ -228,8 +230,10 @@ internal static class ReaderViewChecks
             Require(source.BuiltCount == beforeHover, $"Hovering distant quote {target} built {source.BuiltCount - beforeHover} rows.");
             page.CloseQuotePreview();
         }
+        Require(!first.RepliesExpanded, "The opening post expanded before the preference was enabled.");
         page.ReaderExpandRepliesPreference = true;
-        await Program.WaitUntilAsync(() => first is { RepliesExpanded: true, RepliesLoaded: true });
+        await Program.WaitUntilAsync(() => ReferenceEquals(list.SelectedItem, first)
+            && first is { RepliesExpanded: true, RepliesLoaded: true });
         Require(first.Replies.Count == 1, "The selected post did not open its captured reply.");
         await page.SetRepliesExpandedAsync(first, false);
 
@@ -591,23 +595,19 @@ internal static class ReaderViewChecks
                 "reader.quick-settings" }),
             "The View menu lists other options: " + string.Join(", ", page.ReaderViewOptionIds));
         Button open = page.FindControl<Button>("ReaderSettingsOpen")!;
-        Require(open.Content as string == Texts.T("reader.settings.button"), "The settings button has no label.");
-        // RL1: the former View menu is the settings popover. Its session rows are the three view switches (the post filters action and the
-        // live switch follow when the page offers them); the display options are the popover's setting rows, "Larger images for posts
-        // without text" on by default (Config.ReaderTextlessLargeImages, R6), every session switch off.
-        QuickSettingsSurface popover = await ReaderSettingsProbe.OpenAsync(page);
-        Require(popover.SessionCommandIds.Take(3).SequenceEqual(new[] { "reader.view.media-only", "reader.view.hide-media", "reader.view.conversation" }),
-            "The popover lists other session rows: " + string.Join(", ", popover.SessionCommandIds));
-        Require(new[] { "reader.view.media-only", "reader.view.hide-media", "reader.view.conversation" }
-                .All(command => ReaderSettingsProbe.Switch(popover, command) is { IsChecked: not true, IsEnabled: true, IsEffectivelyVisible: true }),
-            "The session switches are not off and enabled by default.");
-        Require(popover.EditorOf(SettingsFieldId.ReaderTextlessLargeImages) is CheckBox { IsChecked: true }
-                && popover.EditorOf(SettingsFieldId.ReaderFocusedMediaEnlarge) is CheckBox { IsChecked: not true },
-            "The display options are not in their default state in the popover.");
+        Require(AutomationProperties.GetName(open) == Texts.T("view.name"), "View has the wrong accessible label.");
+        ViewFlyout view = await ReaderSettingsProbe.OpenAsync(page);
+        Require(new[] { "reader.view.hide-media", "reader.view.media-only", "reader.view.conversation" }
+                .All(id => view.EditorOf(id) == null), "Session filters leaked into View.");
+        Require(view.EditorOf(SettingsFieldId.ReaderSpoilers + ":Hide") is ToggleButton { IsChecked: true }
+                && view.EditorOf(SettingsFieldId.ReaderExpandReplies + ":" + Config.ReaderRepliesFocus) is ToggleButton { IsChecked: true }
+                && view.EditorOf(SettingsFieldId.ReaderExpandReplies + ":" + Config.ReaderRepliesAlways) is ToggleButton { IsChecked: false }
+                && view.EditorOf(SettingsFieldId.ReaderExpandReplies + ":" + Config.ReaderRepliesOff) is ToggleButton { IsChecked: false },
+            "The display options are not in their default state in View.");
         await ReaderSettingsProbe.CloseAsync(page);
         // R2: the media rules are in the Thread menu, not among the view options.
         MenuItem[] threadItems = page.BuildReaderThreadMenu().Items.OfType<MenuItem>().ToArray();
-        Require(threadItems.Select(item => item.Tag).SequenceEqual(ArchivePage.ReaderThreadMenuIds.Cast<object>())
+        Require(threadItems.Select(item => item.Tag).SequenceEqual(ReaderThreadMenuChecks.ExpectedMenuIds().Cast<object>())
             && threadItems.Single(item => Equals(item.Tag, "rules.edit-scope")).Header as string == Texts.T("rules.thisThread"),
             "The Thread menu does not list the thread actions with the media rules.");
 
@@ -621,7 +621,7 @@ internal static class ReaderViewChecks
         string hiddenLine = Texts.Count("reader.view.mediaHidden", 1, 1);
         Require(Containers(fixture).Any(item => item.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.Text == hiddenLine)),
             "No visible 'Media hidden' line: " + hiddenLine);
-        Require(ReaderSettingsProbe.Switch(await ReaderSettingsProbe.OpenAsync(page), "reader.view.hide-media").IsChecked == true, "The popover did not check Hide media.");
+        Require(page.ReaderView.HideMedia, "The session did not check Hide media.");
         Require(page.IsReaderSettingsMarked, "The gear carries no dot while Hide media is on.");
         await ReaderSettingsProbe.CloseAsync(page);
         await CaptureThemesAsync(fixture, "media-hidden");
@@ -649,18 +649,43 @@ internal static class ReaderViewChecks
         await page.NavigateReaderAsync(-1, 0);
         Require(Selected(fixture) == "598" && fixture.List.SelectedIndex == 49, "Up did not return to the previous shown post.");
 
-        // A find hit in a hidden post reveals it; Hide again hides it.
-        page.FindControl<Button>("ReaderFindOpen")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await page.ThreadFindTask;
-        Task previous = page.ThreadFindTask;
-        page.FindControl<TextBox>("ReaderFindQuery")!.Text = "needle";
-        await Program.WaitUntilAsync(() => !ReferenceEquals(previous, page.ThreadFindTask));
-        await page.ThreadFindTask;
-        page.FindControl<Button>("ReaderFindNext")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Program.WaitUntilAsync(() => Selected(fixture) == "537", () => "find selected " + Selected(fixture));
+        // Find searches the current view. An explicit jump is the separate path that can reveal a hidden post.
+        Button find = page.FindControl<Button>("ReaderFindOpen")!;
+        TextBox query = page.FindControl<TextBox>("ReaderFindQuery")!;
+        TextBlock position = page.FindControl<TextBlock>("ReaderFindPosition")!;
+        Button next = page.FindControl<Button>("ReaderFindNext")!;
+        Button previous = page.FindControl<Button>("ReaderFindPrevious")!;
+        SmokeActionClick.Execute(find);
+        query.Text = "needle"; // occurs only in hidden post 537
+        await Program.WaitUntilAsync(() => position.Text == Texts.T("reader.sidebar.position", 0, 0),
+            () => "hidden find position: " + position.Text);
+        Require(!next.IsEnabled && !previous.IsEnabled, "Find offered navigation for a concealed post.");
+        PressFindEnter();
+        Require(Selected(fixture) == "598" && page.Projection is { Count: 60, HiddenCount: 60 } hidden && hidden.IsHidden("537"),
+            "Find selected or revealed a concealed post.");
+
+        query.Text = "Reader view post 538.";
+        await Program.WaitUntilAsync(() => next.IsEnabled && position.Text == Texts.T("reader.sidebar.position", 0, 1),
+            () => "visible find position: " + position.Text);
+        PressFindEnter();
+        await Program.WaitUntilAsync(() => Selected(fixture) == "538", () => "visible find selected " + Selected(fixture));
+        Require(position.Text == Texts.T("reader.sidebar.position", 1, 1) && query.IsFocused
+            && page.Projection is { Count: 60, HiddenCount: 60 }, "Find did not preserve the view and query focus after the visible hit.");
+        SmokeActionClick.Execute(find);
+
+        await page.FocusPostAsync("537");
+        await Program.WaitUntilAsync(() => Selected(fixture) == "537", () => "explicit jump selected " + Selected(fixture));
         ArchivePostRow revealed = fixture.Rows.Single(row => row.Id == "537");
-        Require(revealed.IsRevealed && page.Projection is { Count: 61, HiddenCount: 59 }, "The find hit was not revealed.");
-        page.FindControl<Button>("ReaderFindOpen")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(revealed.IsRevealed && page.Projection is { Count: 61, HiddenCount: 59 }, "The explicit jump did not reveal the post.");
+
+        void PressFindEnter()
+        {
+            Require(query.IsFocused, "The find query does not have keyboard focus.");
+            var key = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+            query.RaiseEvent(key);
+            Require(key.Handled, "The reader did not handle Enter in the find query.");
+        }
+
         ListBoxItem? Revealed() => Containers(fixture).SingleOrDefault(item => item.DataContext is ArchivePostRow { Id: "537" });
         await Program.WaitUntilAsync(() =>
         {

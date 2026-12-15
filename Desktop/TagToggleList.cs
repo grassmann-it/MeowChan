@@ -73,7 +73,7 @@ internal sealed class TagToggleRow : INotifyPropertyChanged
     internal string CountText => IsHeader || !Many ? string.Empty : Texts.T("tags.dialog.carriers", Carriers, Total);
 
     /// <summary>How often the tag is used (threads plus distinct media files, as in the tag field's suggestions).</summary>
-    internal string UsesText => IsHeader ? string.Empty : Uses.ToString(Texts.Culture);
+    internal string UsesText => IsHeader ? Texts.T("tags.dialog.usesHeading") : Uses.ToString(Texts.Culture);
 
     internal string AccessibleName => Tag is null ? Label : StateName + ", "
         + (Uses > 0 ? Texts.Count("tags.dialog.usesName", Uses) : Texts.T("tags.dialog.unusedName"));
@@ -156,14 +156,14 @@ internal sealed class TagToggleList
 
     internal TagToggleRow? RowOf(TagId tag) => _byId.TryGetValue(tag, out TagToggleRow? row) && Rows.Contains(row) ? row : null;
 
-    /// <summary>Tags on every file, and tags on only some of them.</summary>
+    /// <summary>Shown tags on every file, and shown tags on only some of them.</summary>
     internal (int All, int Some) Counts()
     {
         int all = 0, some = 0;
-        foreach (int carriers in Coverage.Carriers.Values)
+        foreach (TagToggleRow row in Rows)
         {
-            if (carriers <= 0) continue;
-            if (carriers >= Coverage.Total) all++; else some++;
+            if (row.State == TagToggleState.All) all++;
+            else if (row.State == TagToggleState.Some) some++;
         }
         return (all, some);
     }

@@ -87,4 +87,24 @@ public sealed class AtomicJsonFileDanglingLinkTests
 
     private static string[] Sidecars(string directory) =>
         Directory.EnumerateFileSystemEntries(directory, FileName + ".dangling-link-*").ToArray();
+
+    [Fact]
+    public void DurableReplaceFlushesAfterRenameAndPropagatesFlushFailure()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory temp = new();
+        string path = Path.Combine(temp.Path, FileName);
+        File.WriteAllText(path, "{}");
+        byte[] replacement = "{\"generation\":1}"u8.ToArray();
+        IOException failure = new("fixture flush failed");
+        Assert.Same(failure, Assert.Throws<IOException>(() => AtomicJsonFile.ReplaceUnderLease(path, replacement,
+            checkAuthority: null, cancellationToken: default, flushDirectory: true, beforeDirectoryFlushForTests: () =>
+            {
+                Assert.Equal(replacement, File.ReadAllBytes(path));
+                throw failure;
+            })));
+        AtomicJsonFile.ReplaceUnderLease(path, replacement, checkAuthority: null, cancellationToken: default, flushDirectory: true);
+        Assert.Equal(replacement, File.ReadAllBytes(path));
+        Assert.Empty(Directory.EnumerateFiles(temp.Path, "*.tmp"));
+    }
 }

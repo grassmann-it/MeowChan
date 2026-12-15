@@ -47,17 +47,20 @@ internal sealed class NativeTransferImportDialog : Window
     private bool _closed, _pickerPending, _readPending, _applyPending;
     private string? _fileName;
     private Task? _cleanupTask;
+    private readonly LocalPreviewPolicy? _localPreview;
+    private MediaConflictsDialog? _conflictsDialog;
 
     internal NativeTransferImportDialog(NativeTransferImportSession session, Func<Task<string?>> chooseFile,
-        Func<string, string>? label = null)
+        Func<string, string>? label = null, LocalPreviewPolicy? localPreview = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _chooseFile = chooseFile ?? throw new ArgumentNullException(nameof(chooseFile));
         _label = label ?? (key => Texts.T(key));
+        _localPreview = localPreview;
         _display = session.Current;
         Name = "NativeTransferImportDialog";
-        // Modals plan MD2: a modal assistant on the list step; the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.L, modal: true);
+        // Modals plan MD2: a modal form step (M, no maximize: the content is a short summary); the title stands in the title bar only.
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
 
@@ -74,6 +77,7 @@ internal sealed class NativeTransferImportDialog : Window
         // I1b: the secondary tools carry a catalog icon before their text (Apply, Cancel and Close stay text).
         MeowChan.Desktop.Controls.IconButtons.WithText(_choose, "folder"); MeowChan.Desktop.Controls.IconButtons.WithText(_recheck, "refresh-cw"); MeowChan.Desktop.Controls.IconButtons.WithText(_conflicts, "sliders");
         _cancel.IsEnabled = false;
+        _cancel.IsVisible = false;
         _apply.IsEnabled = false;
         _notice.Classes.Add("workspace-help");
         _error.Classes.Add("workspace-error");
@@ -83,28 +87,46 @@ internal sealed class NativeTransferImportDialog : Window
         _source.Classes.Add("workspace-meta");
         _state.Classes.Add("workspace-meta");
         _summary.Classes.Add("workspace-meta");
-        // Header: the chosen source (the title is in the title bar); error strip: the local read/plan/apply error;
-        // body: the New/Merge scope (frozen once a file is chosen), inventory, plan/result and privacy notice;
-        // footer: the polite state line above the unchanged action order Choose/Cancel/Apply/Recheck/Conflicts with
-        // Close right-most. The scope stays in the body so the minimum-size window still leaves the plan readable.
-        StackPanel header = new() { Spacing = 12 };
-        header.Children.Add(_source);
-        StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
-        body.Children.Add(_scopeLabel);
-        body.Children.Add(_scope);
-        body.Children.Add(_summary);
-        body.Children.Add(_details);
+        // Body (R15 cards): the source with the file choice right beside it and the New/Merge scope (frozen once a file is chosen);
+        // the inventory and the plan or result; the privacy notice as calm help text. Error strip: the local read/plan/apply error;
+        // footer: the current state above, Recheck and Conflicts at the left, Close (or Cancel while running) and Apply at the right.
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12 };
+        _scopeLabel.Classes.Add("workspace-field-label");
+        AutomationProperties.SetLabeledBy(_scope, _scopeLabel);
+        Grid sourceRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        _source.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_choose, 1);
+        sourceRow.Children.Add(_source); sourceRow.Children.Add(_choose);
+        StackPanel sourceBody = new() { Spacing = WorkspaceMetrics.Space12 };
+        sourceBody.Children.Add(sourceRow);
+        sourceBody.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _scopeLabel, _scope } });
+        body.Children.Add(DialogSections.Section(null, sourceBody));
+        Control inventory = DialogSections.Section(null, new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { _summary, _details } });
+        void RefreshInventoryCard() => inventory.IsVisible = !string.IsNullOrEmpty(_summary.Text) || !string.IsNullOrEmpty(_details.Text);
+        _summary.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) RefreshInventoryCard(); };
+        _details.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) RefreshInventoryCard(); };
+        RefreshInventoryCard();
+        body.Children.Add(inventory);
         body.Children.Add(_notice);
 
-        Border footer = DialogFooter.Build(_close, new Control[] { _choose, _cancel, _apply, _recheck, _conflicts }, _state, statusAbove: true);
-        DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
+        _apply.Classes.Add("primary");
+        Border footer = DialogFooter.Build(_apply, [_cancel, _close], _state, statusAbove: true, leading: [_recheck, _conflicts]);
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error)), modal: true);
 
+        Opened += (_, _) => _choose.Focus();
+        Closing += (_, args) =>
+        {
+            if (args.CloseReason != WindowCloseReason.WindowClosing || !_applyPending) return;
+            args.Cancel = true;
+            if (_cancel.IsEnabled) OnCancel();
+        };
         Closed += (_, _) => _ = TerminateAsync();
         // Escape first cancels a running read or apply, then closes.
         DialogEscape.Attach(this, () =>
         {
             if (!CanCancel()) return false;
-            OnCancel(); return true;
+            if (_cancel.IsEnabled) OnCancel();
+            return true;
         });
         Texts.Changed += OnLanguageChanged;
         IsLanguageSubscribedForTests = true;
@@ -127,6 +149,7 @@ internal sealed class NativeTransferImportDialog : Window
     internal bool IsLanguageSubscribedForTests { get; private set; }
     internal int SessionDisposalCountForTests { get; private set; }
     internal NativeTransferImportSnapshot DisplayForTests => _display;
+    internal event Action<NativeTransferImportResult>? ImportCompleted;
 
     internal Task ChooseForTestsAsync() => OnChooseAsync();
     internal Task OpenConflictsForTestsAsync() => OnOpenConflictsAsync();
@@ -302,7 +325,12 @@ internal sealed class NativeTransferImportDialog : Window
             // task. Do not wait for completion before exposing that state.
             Render(_session.Current);
             NativeTransferImportSnapshot result = await pending;
-            if (!_closed && operation == _operation) Render(result);
+            if (!_closed && operation == _operation)
+            {
+                Render(result);
+                if (result.State == NativeTransferImportState.Completed && result.Result is { } applied)
+                    ImportCompleted?.Invoke(applied);
+            }
         }
         catch (Exception)
         {
@@ -353,9 +381,10 @@ internal sealed class NativeTransferImportDialog : Window
         // staged generation. Changing it after inspection would otherwise make
         // the visible plan and the Apply request disagree.
         _scope.IsEnabled = !_pickerPending && !_readPending && !_applyPending && _fileName == null;
-        _cancel.IsEnabled = IsChoosing
+        bool canCancel = IsChoosing
             || _readPending && _display.State == NativeTransferImportState.Reading
             || _applyPending && _display.State == NativeTransferImportState.Applying;
+        DialogFooter.SwapRunningExit(_close, _cancel, canCancel);
         _apply.IsEnabled = !_pickerPending && !_readPending && !_applyPending
             && _display.State == NativeTransferImportState.Ready;
         // Re-check re-reads the same selected file against the current target. It never applies, and it is
@@ -368,12 +397,20 @@ internal sealed class NativeTransferImportDialog : Window
     // Conflicts are archive state, not import state: the list is available whenever the dialog is open.
     private async Task OnOpenConflictsAsync()
     {
-        if (_closed) return;
+        if (_closed || _conflictsDialog != null) return;
         MediaConflictsDialog dialog = new(_session.ListMediaConflictsAsync, _session.DecideMediaConflictAsync,
-            _session.PreviewMediaReclaimAsync, _session.ReclaimMediaAsync);
-        if (ConflictsShowForTests is { } show) await show(dialog);
-        else await dialog.ShowDialog(this);
+            _session.PreviewMediaReclaimAsync, _session.ReclaimMediaAsync, _session.MediaConflictsPageSize,
+            _localPreview, _session.AllowsMediaConflictPreview);
+        _conflictsDialog = dialog;
+        try
+        {
+            if (ConflictsShowForTests is { } show) await show(dialog);
+            else await dialog.ShowDialog(this);
+        }
+        finally { _conflictsDialog = null; }
     }
+
+    internal void RefreshBooruConflictPreview() => _conflictsDialog?.RefreshBooruPreviewPrivacy();
 
     private async Task OnRecheckAsync()
     {
@@ -430,8 +467,8 @@ internal sealed class NativeTransferImportDialog : Window
         }
 
         _summary.Text = string.Join(Environment.NewLine,
-            Label("transfer.import.summary", inventory.Threads.Length, inventory.Posts,
-                inventory.UniquePayloads, inventory.UniquePayloadBytes),
+            Label("transfer.import.summaryWithSize", inventory.Threads.Length, inventory.Posts,
+                inventory.UniquePayloads, SizeText.Format(inventory.UniquePayloadBytes)),
             Counts("transfer.import.originals", inventory.CurrentOriginals),
             Counts("transfer.import.previews", inventory.CurrentPreviews),
             Counts("transfer.import.retained", inventory.RetainedBindings),

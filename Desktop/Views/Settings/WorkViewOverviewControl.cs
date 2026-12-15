@@ -5,18 +5,22 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan.Desktop.Views.Settings;
@@ -68,23 +72,29 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         if (IsOverviewLoaded) return;
         _description = Wrap("");
         _description.Classes.Add("workspace-help");
+        _description.MaxWidth = 720;
+        _description.HorizontalAlignment = HorizontalAlignment.Left;
         _pageLabel = Wrap("");
-        _pages = new ComboBox { Name = "WorkViewOverviewPageFilter", MinWidth = 0, MaxWidth = 220,
-            HorizontalAlignment = HorizontalAlignment.Stretch };
+        _pageLabel.Classes.Add("workspace-field-label");
+        // Polish 05.12.: a fixed 220 under its label. Stretch with MaxWidth 220 centred the box in its wider star column, 80 dip right of "Page".
+        _pages = new ComboBox { Name = "WorkViewOverviewPageFilter", MinWidth = 0, Width = 220,
+            HorizontalAlignment = HorizontalAlignment.Left };
         _filter = new TextBox { Name = "WorkViewOverviewTextFilter", MinWidth = 0, Text = _textFilter,
             HorizontalAlignment = HorizontalAlignment.Stretch };
         _pages.SelectionChanged += OnPageChanged;
         _filter.TextChanged += OnTextChanged;
-        var pageField = new StackPanel { Spacing = 4, Children = { _pageLabel, _pages } };
-        var fields = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,Auto"), ColumnSpacing = 8 };
+        var pageField = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _pageLabel, _pages } };
+        var fields = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         fields.Children.Add(pageField);
         // A visible label, not only a placeholder which disappears while searching.
         _textLabel = Wrap("");
         _textLabel.Name = "WorkViewOverviewTextLabel";
-        var textField = new StackPanel { Spacing = 4, Children = { _textLabel, _filter } };
+        _textLabel.Classes.Add("workspace-field-label");
+        var textField = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _textLabel, _filter } };
         Grid.SetColumn(textField, 1); fields.Children.Add(textField);
         _clearFilters = new Button { Name = "WorkViewOverviewClearFilters", MinWidth = 0,
             VerticalAlignment = VerticalAlignment.Bottom };
+        _clearFilters.Classes.Add("subtle");
         _clearFilters.Click += OnClearFilters;
         Grid.SetColumn(_clearFilters, 2); fields.Children.Add(_clearFilters);
 
@@ -105,12 +115,13 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
             Setters =
             {
                 new Setter(AutomationProperties.NameProperty, new Binding(nameof(WorkViewOverview.Row.AccessibleName))),
-                new Setter(DataGridRow.HeaderProperty, new Binding(nameof(WorkViewOverview.Row.Label)))
+                new Setter(DataGridRow.HeaderProperty, new Binding(nameof(WorkViewOverview.Row.Label))),
+                new Setter(MinHeightProperty, new DynamicResourceExtension(DesignTokenKeys.LayoutRowHeightActive))
             }
         });
         _table.Columns.Add(new DataGridTemplateColumn
         {
-            Width = new DataGridLength(2, DataGridLengthUnitType.Star), MinWidth = 0,
+            Width = new DataGridLength(2, DataGridLengthUnitType.Star), MinWidth = 220,
             Header = T("workview.overview.element"), HeaderTemplate = HeaderTemplate(),
             CellTemplate = new FuncDataTemplate<WorkViewOverview.Row>((row, _) => row == null ? null : new OverviewCell(this, row, null), supportsRecycling: false)
         });
@@ -119,7 +130,7 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
             var column = new DataGridTemplateColumn
             {
                 Header = WorkViewOverview.ViewLabel(view), HeaderTemplate = HeaderTemplate(),
-                Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 0,
+                Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 76,
                 CellTemplate = new FuncDataTemplate<WorkViewOverview.Row>((row, _) => row == null ? null : new OverviewCell(this, row, view), supportsRecycling: false)
             };
             _headers.Add(view, column);
@@ -127,8 +138,10 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         }
         _status = Wrap("");
         _status.Name = "WorkViewOverviewStatus";
+        _status.Classes.Add("workspace-meta");
+        _status.Classes.Add("tnum");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Off); // live only while the result is empty (UpdateStatus)
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 8 };
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
         layout.Children.Add(_description);
         Grid.SetRow(fields, 1); layout.Children.Add(fields);
         Grid.SetRow(_table, 2); layout.Children.Add(_table);
@@ -234,14 +247,17 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         finally { _updating = false; }
         _description!.Text = T("workview.overview.description");
         _pageLabel!.Text = T("workview.overview.page");
-        _textLabel!.Text = T("workview.overview.filter");
+        string filterLabel = T("workview.overview.filter");
+        _textLabel!.Text = filterLabel;
         _table.Columns[0].Header = T("workview.overview.element");
         AutomationProperties.SetName(this, T("settings.section.workViews"));
         AutomationProperties.SetName(_pages, T("workview.overview.page"));
-        AutomationProperties.SetName(_filter!, T("workview.overview.filter"));
+        AutomationProperties.SetName(_filter!, filterLabel);
+        ToolTip.SetTip(_filter!, filterLabel + " · " + ShortcutGesture.Parse("Primary+F").Display(EffectiveShortcutBindings.CurrentPlatform));
         // Reuse the existing generic filter-reset wording; no new catalog entry or raw UI text.
         string clearLabel = Texts.T("diagnostics.clearFilters");
-        _clearFilters!.Content = Wrap(clearLabel);
+        _clearFilters!.Content = clearLabel;
+        CommandBindings.EnsureIconBeforeText(_clearFilters, "rotate-ccw");
         AutomationProperties.SetName(_clearFilters, clearLabel);
         AutomationProperties.SetName(_table, T("settings.section.workViews"));
         _view = new DataGridCollectionView(_rows) { Filter = item => MatchesFilter((WorkViewOverview.Row)item) };
@@ -295,7 +311,10 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
 
     private void OnClearFilters(object? sender, RoutedEventArgs e)
     {
-        if (!_disposed) SetDifferenceFilter(null);
+        if (_disposed) return;
+        bool returnFocus = _clearFilters?.IsKeyboardFocusWithin == true;
+        SetDifferenceFilter(null);
+        if (returnFocus) _filter?.Focus(NavigationMethod.Tab);
     }
 
     private void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
@@ -305,11 +324,24 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_disposed || e.Handled) return;
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
+            && _filter is { IsKeyboardFocusWithin: true }
+            && (_textFilter.Length != 0 || !string.IsNullOrEmpty(_filter.Text))
+            && !IsComposing(_filter))
+        {
+            SetTextFilter("");
+            e.Handled = true;
+            return;
+        }
         KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (_disposed || e.Key != Key.F || e.KeyModifiers != primary) return;
+        if (e.Key != Key.F || e.KeyModifiers != primary) return;
         EnsureLoaded();
         _filter!.Focus(); _filter.SelectAll(); e.Handled = true;
     }
+
+    private static bool IsComposing(TextBox box) => box.GetVisualDescendants().OfType<TextPresenter>()
+        .Any(presenter => !string.IsNullOrEmpty(presenter.PreeditText));
 
     protected override Size MeasureOverride(Size availableSize) => base.MeasureOverride(new Size(availableSize.Width,
         double.IsInfinity(availableSize.Height) ? 480 : availableSize.Height));
@@ -353,7 +385,7 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         internal OverviewCell(WorkViewOverviewControl owner, WorkViewOverview.Row row, WorkView? view)
         {
             _owner = owner; _row = row; _view = view;
-            TextWrapping = TextWrapping.Wrap; Margin = new Thickness(4); MinWidth = 0;
+            TextWrapping = TextWrapping.Wrap; Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4); MinWidth = 0;
             AttachedToVisualTree += (_, _) => { _owner._cells.Add(this); Refresh(); };
             DetachedFromVisualTree += (_, _) => _owner._cells.Remove(this);
             Refresh();
@@ -363,7 +395,7 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         {
             bool active = _view == _owner._activeView;
             Text = _view.HasValue ? _row.Cell(_view.Value) : _row.ElementText;
-            FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal; // Design weights only (Regular/Medium/SemiBold): no Bold
+            FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal; // Design weights only (Regular/SemiBold): no Medium, no Bold
             string name = _view.HasValue ? _row.CellName(_view.Value, active) : _row.AccessibleName;
             AutomationProperties.SetName(this, name);
             // DataGrid's actual cell peer also needs the name, not only its TextBlock child.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Commit-bound identity of the AP04 release candidate (1.1.0).
+"""Commit-bound identity of the AP04 release candidate.
 
 A candidate is one exact commit of a clean worktree plus the checksums of what was built or
 packaged from it. Nothing here builds, downloads or runs product code:
@@ -25,6 +25,7 @@ import re
 import stat
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 SCHEMA = 'meowchan.ap04-candidate.v1'
 PACKAGE_SCHEMA = 'meowchan.linux-packages.v1'
@@ -41,7 +42,7 @@ def require(value, message):
 
 
 def git(root, *args):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT='0', GIT_NO_LAZY_FETCH='1')
+    env = dict(os.environ, GIT_TERMINAL_PROMPT='0', GIT_NO_LAZY_FETCH='1', GIT_NO_REPLACE_OBJECTS='1')
     return subprocess.check_output(['git', *args], cwd=root, env=env, text=True, timeout=60, stderr=subprocess.PIPE)
 
 
@@ -53,11 +54,18 @@ def digest_file(path):
     return value.hexdigest()
 
 
-def product_version(root):
-    text = (Path(root) / 'Directory.Build.props').read_text(encoding='utf-8')
-    found = re.findall(r'<Version>([^<]+)</Version>', text)
+def product_version(root, commit):
+    require(SHA1.fullmatch(commit), 'full candidate SHA required')
+    text = git(root, 'show', f'{commit}^{{commit}}:Directory.Build.props')
+    try:
+        found = ET.fromstring(text).findall('.//Version')
+    except ET.ParseError as error:
+        raise ValueError(f'invalid Directory.Build.props: {error}') from error
     require(len(found) == 1, 'Directory.Build.props has no single <Version>')
-    return found[0].strip()
+    version = (found[0].text or '').strip()
+    require(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?', version),
+            'Directory.Build.props has an invalid product version')
+    return version
 
 
 def worktree_state(root):
@@ -237,7 +245,7 @@ def package_set(directory, commit, version, rid='linux-x64', sha256sums=None):
 
 def identity(root, expected_sha, package_dir=None, rid='linux-x64', sha256sums=None):
     state = require_frozen(root, expected_sha)
-    version = product_version(root)
+    version = product_version(root, state['commit'])
     candidate = {'schema': SCHEMA, 'commit': state['commit'], 'tree': state['tree'], 'branch': state['branch'],
                  'version': version, 'clean': True, 'ignored_at_identity': ignored_entries(root), 'trees': {}, 'package': None}
     if package_dir:
@@ -265,8 +273,9 @@ def verify(root, candidate):
     """Problems since the candidate was recorded; empty means the same commit, still clean, bytes unchanged."""
     problems = []
     try:
-        require_frozen(root, candidate['commit'])
-    except ValueError as error:
+        state = require_frozen(root, candidate['commit'])
+        require(product_version(root, state['commit']) == candidate['version'], 'candidate version differs from the frozen source')
+    except (ValueError, subprocess.SubprocessError) as error:
         problems.append(str(error))
     for label, tree in (candidate.get('trees') or {}).items():
         try:

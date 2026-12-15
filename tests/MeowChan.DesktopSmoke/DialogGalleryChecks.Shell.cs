@@ -92,6 +92,7 @@ internal static partial class DialogGalleryChecks
     {
         Config config = owner.SessionHost.Config;
         bool information = config.ShowInformationNotifications, warning = config.ShowWarningNotifications, error = config.ShowErrorNotifications;
+        ToastLevel libraryLevel = config.LibraryToastLevel;
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
         MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", instance)!;
         MethodInfo publishAction = typeof(MainWindow).GetMethod("ShowActionNotification", instance)!;
@@ -99,6 +100,7 @@ internal static partial class DialogGalleryChecks
         try
         {
             config.ShowInformationNotifications = config.ShowWarningNotifications = config.ShowErrorNotifications = true;
+            config.LibraryToastLevel = ToastLevel.All;
             // The session feedback store records only warnings and errors (SessionFeedbackStore.Record): information, success and
             // action toasts carry no Entry. Each toast is therefore found by its own message text, and the recorded kinds
             // are additionally pinned to their gallery operation.
@@ -160,6 +162,7 @@ internal static partial class DialogGalleryChecks
         finally
         {
             config.ShowInformationNotifications = information; config.ShowWarningNotifications = warning; config.ShowErrorNotifications = error;
+            config.LibraryToastLevel = libraryLevel;
         }
     }
 
@@ -197,15 +200,16 @@ internal static partial class DialogGalleryChecks
         // The offer panel filled with its production strings; the clipboard is never read.
         Border panel = owner.FindControl<Border>("ClipboardSuggestionPanel")!;
         TextBlock title = owner.FindControl<TextBlock>("ClipboardSuggestionTitle")!;
-        TextBox urls = owner.FindControl<TextBox>("ClipboardSuggestionUrls")!;
+        ListBox urls = owner.FindControl<ListBox>("ClipboardSuggestionUrls")!;
         Button accept = owner.FindControl<Button>("ClipboardSuggestionAccept")!, dismiss = owner.FindControl<Button>("ClipboardSuggestionDismiss")!;
-        (bool visible, string? titleText, string? urlText, bool urlVisible, object? acceptContent, object? dismissContent, bool acceptVisible) =
-            (panel.IsVisible, title.Text, urls.Text, urls.IsVisible, accept.Content, dismiss.Content, accept.IsVisible);
+        (bool visible, string? titleText, System.Collections.IEnumerable? urlItems, bool urlVisible, object? acceptContent, object? dismissContent, bool acceptVisible, bool acceptEnabled) =
+            (panel.IsVisible, title.Text, urls.ItemsSource, urls.IsVisible, accept.Content, dismiss.Content, accept.IsVisible, accept.IsEnabled);
         try
         {
+            owner.EnsureClipboardSuggestionUrlTemplate();
             title.Text = Texts.T("clipboard.monitor.found", 2);
-            urls.Text = "https://boards.4chan.org/g/thread/7400" + Environment.NewLine + "https://boards.4chan.org/g/thread/7401";
-            urls.IsVisible = true; accept.IsVisible = true;
+            urls.ItemsSource = new[] { "https://boards.4chan.org/g/thread/7400", "https://boards.4chan.org/g/thread/7401" };
+            urls.IsVisible = true; accept.IsVisible = true; accept.IsEnabled = true;
             accept.Content = Texts.T("clipboard.monitor.accept"); dismiss.Content = Texts.T("clipboard.monitor.dismiss");
             panel.IsVisible = true;
             await DialogFrameChecks.Settle();
@@ -213,8 +217,8 @@ internal static partial class DialogGalleryChecks
         }
         finally
         {
-            panel.IsVisible = visible; title.Text = titleText; urls.Text = urlText; urls.IsVisible = urlVisible;
-            accept.Content = acceptContent; dismiss.Content = dismissContent; accept.IsVisible = acceptVisible;
+            panel.IsVisible = visible; title.Text = titleText; urls.ItemsSource = urlItems; urls.IsVisible = urlVisible;
+            accept.Content = acceptContent; dismiss.Content = dismissContent; accept.IsVisible = acceptVisible; accept.IsEnabled = acceptEnabled;
             await DialogFrameChecks.Settle();
         }
     }
@@ -249,22 +253,19 @@ internal static partial class DialogGalleryChecks
         finally { host.Close(); }
     }
 
-    private static readonly byte[] SmallPng = Convert.FromBase64String(
-        "iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII=");
-
     private static async Task ManualImportAsync(MainWindow owner)
     {
         string source = TemporaryWorkspacePaths.CreateDirectory("meowchan-gallery-import-");
         try
         {
-            await File.WriteAllBytesAsync(Path.Combine(source, "holiday-01.png"), SmallPng);
-            await File.WriteAllBytesAsync(Path.Combine(source, "holiday-02.png"), [.. SmallPng, 0x42]);
+            await File.WriteAllBytesAsync(Path.Combine(source, "holiday-01.png"), ReviewFixtureData.Image(11, 3));
+            await File.WriteAllBytesAsync(Path.Combine(source, "holiday-02.png"), ReviewFixtureData.Image(12, 4));
             await File.WriteAllTextAsync(Path.Combine(source, "notes.txt"), "not media");
             owner.OpenManualImportDialog([source]);
             await Program.WaitUntilAsync(() => owner.ManualImportWindow is { IsVisible: true } dialog && dialog.Session.Stage == ManualImportStage.Ready,
                 () => "import dialog not ready: " + owner.ManualImportWindow?.Session.Stage);
             ManualImportDialog import = owner.ManualImportWindow!;
-            await RecordWindowAsync(import, "manual-import-dialog", "checked fixture folder, nothing copied");
+            await RecordWindowAsync(import, "manual-import-dialog", "destination, selected fixture folder and checked files");
             import.Close();
             await Program.WaitUntilAsync(() => owner.ManualImportWindow == null);
         }
@@ -343,8 +344,23 @@ internal static partial class DialogGalleryChecks
                 await Program.WaitUntilAsync(() => dialog.IsVisible && dialog.OwnedWindows.Count == 0, () => "prompt did not close");
                 await dialog.ExecuteCommandAsync("reader-groups.save");
                 await Program.WaitUntilAsync(() => !dialog.CanExecute("reader-groups.save"), () => "group was not saved");
-                await DialogFrameChecks.Settle();
-                await RecordWindowAsync(dialog, "reader-groups-dialog", "one saved group with two ordered members");
+                await Program.WaitUntilAsync(() => host.AcceptedCommandCount == 0 && dialog.CanExecute("reader-groups.read"));
+                // Reserve the same admission key as the read command's member lookup, without racing a background query.
+                const string method = nameof(DesktopSessionHost.ResolveReaderGroupMembersAsync);
+                var accepted = (HashSet<(string Action, string Target)>)typeof(DesktopSessionHost)
+                    .GetField("_acceptedCommands", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
+                object admission = typeof(DesktopSessionHost).GetField("_admission", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
+                lock (admission) Require(accepted.Add((method, "profile")), "member lookup fixture was already busy");
+                try { await dialog.ExecuteCommandAsync("reader-groups.read"); }
+                finally { lock (admission) accepted.Remove((method, "profile")); }
+
+                string summary = Texts.T("readerGroups.readFailed") + " " + Texts.T("queue.error.busy");
+                TextBlock error = dialog.FindControl<TextBlock>("GroupError")!;
+                Require(dialog.IsVisible && error.Text == summary && !error.Text.Contains(method, StringComparison.Ordinal),
+                    "reader groups: the busy refusal did not show a localized summary.");
+                await RecordWindowAsync(dialog, "reader-groups-dialog", "busy refusal while opening a saved group");
+                string raw = "DesktopSessionBusyException: " + new DesktopSessionBusyException(method).Message;
+                await DialogFrameChecks.VerifyErrorDetailsAsync(dialog, "reader groups busy", raw);
             }
             finally
             {

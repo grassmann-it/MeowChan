@@ -151,7 +151,7 @@ public sealed class BooruTransportRetentionRegressionTests
                 profile.Path, stub, () => binding.Binding, paused: false);
             // The Ready continuation must have subscribed and finished; otherwise it could add a second attempt.
             await WaitAsync(() => Field<Task>(session, "_booruStart").IsCompleted
-                && Field<BooruProviderBinding?>(session, "_booruBinding") != null, "the Ready continuation of the Booru start");
+                && Field<BooruProviderBinding[]>(session, "_booruBindings").Contains(binding.Binding), "the Ready continuation of the Booru start");
             Assert.Empty(TransportOwners(host));
 
             List<BooruSessionComposition> failed = new();
@@ -256,10 +256,15 @@ public sealed class BooruTransportRetentionRegressionTests
         Assert.Equal(post.Preview, await response.Content.ReadAsByteArrayAsync());
     }
 
-    // The production handler that OnBooruAvailabilityChanged schedules on the thread pool, awaited deterministically.
-    private static Task EnsureComposedAsync(DesktopSessionHost host, BooruProviderBinding binding) =>
-        (Task)typeof(DesktopSessionHost).GetMethod("EnsureBooruComposedAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(host, new object[] { binding })!;
+    private static async Task EnsureComposedAsync(DesktopSessionHost host, BooruProviderBinding binding)
+    {
+        // Join the refresh queued by the notification before probing a repeated (or post-shutdown) call.
+        Task refresh;
+        lock (Field<object>(host, "_booruSync")) refresh = Field<Task>(host, "_booruRefresh");
+        await refresh;
+        await (Task)typeof(DesktopSessionHost).GetMethod("EnsureBooruComposedAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(host, new object[] { binding, false })!;
+    }
 
     private static bool LifecycleIdle(BooruSessionComposition composition) =>
         Field<SemaphoreSlim>(composition, "_lifecycle").CurrentCount == 1;

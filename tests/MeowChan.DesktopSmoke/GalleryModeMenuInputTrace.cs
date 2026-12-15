@@ -34,11 +34,6 @@ internal static partial class GalleryPlaybackFeatureChecks
                 target.AddHandler(InputElement.PointerReleasedEvent, Released, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
             }
             mode.PropertyChanged += Changed;
-            if (mode is ComboBox selector)
-            {
-                selector.DropDownOpened += Opened;
-                selector.DropDownClosed += Closed;
-            }
         }
         private void Pressed(object? sender, PointerPressedEventArgs e)
         {
@@ -52,11 +47,14 @@ internal static partial class GalleryPlaybackFeatureChecks
         }
         private void Changed(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property == ComboBox.IsDropDownOpenProperty || e.Property == Visual.IsVisibleProperty
+            if (e.Property == MenuItem.IsSubMenuOpenProperty && _mode is MenuItem item)
+            {
+                if (item.IsSubMenuOpen) _opened++;
+                else _closed++;
+            }
+            if (e.Property == MenuItem.IsSubMenuOpenProperty || e.Property == Visual.IsVisibleProperty
                 || e.Property == Visual.BoundsProperty) Record("property-" + e.Property.Name);
         }
-        private void Opened(object? sender, EventArgs args) { _opened++; Record("opened"); }
-        private void Closed(object? sender, EventArgs args) { _closed++; Record("closed"); }
         internal void Record(string phase, Control? sender = null, PointerEventArgs? pointer = null)
         {
             if (pointer?.Pointer.Captured is Control { Name: "GalleryViewport" }) ViewportCaptured = true;
@@ -81,7 +79,7 @@ internal static partial class GalleryPlaybackFeatureChecks
                 phase, elapsedMs = _clock.ElapsedMilliseconds, sender = Label(sender),
                 routing = pointer?.Route.ToString(), source = Label(pointer?.Source), handled = pointer?.Handled,
                 pointerId = pointer?.Pointer.Id, capture = Label(pointer?.Pointer.Captured),
-                opened = _opened, closed = _closed, IsDropDownOpen = (_mode as ComboBox)?.IsDropDownOpen,
+                opened = _opened, closed = _closed, IsSubMenuOpen = (_mode as MenuItem)?.IsSubMenuOpen,
                 pressed = _mode.Classes.Contains(":pressed"),
                 bounds = _mode.Bounds.ToString(), requestedScreen = _requested.ToString(), currentCenterScreen = center,
                 _mode.IsArrangeValid, _mode.IsEffectivelyVisible, _mode.IsEffectivelyEnabled,
@@ -120,11 +118,6 @@ internal static partial class GalleryPlaybackFeatureChecks
                 target.RemoveHandler(InputElement.PointerReleasedEvent, Released);
             }
             _mode.PropertyChanged -= Changed;
-            if (_mode is ComboBox selector)
-            {
-                selector.DropDownOpened -= Opened;
-                selector.DropDownClosed -= Closed;
-            }
         }
         [StructLayout(LayoutKind.Sequential)] private struct WinPoint { internal int X, Y; }
         [DllImport("user32.dll")] private static extern nint WindowFromPoint(WinPoint point);

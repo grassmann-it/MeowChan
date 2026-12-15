@@ -2,14 +2,16 @@
 
 Product default stays on `Image`/`TranslateTransform`. This is a separate executable,
 with no product menu, profile, network access, player, persistence, rating owner or
-decoder change. B really uses the themed Ursa 2.2.0 `ImageViewerPresenter`; A uses
+decoder change. B uses the themed Ursa `ImageViewerPresenter`; A uses
 the production image/explicit-size/translation approach and `GalleryGeometry`.
 `GalleryImageDecoder.cs` is compiled by link from the working copy, including
 `OpenVerifiedReadAsync`, its serialized gate, 64 MiB/80M budgets and cancellation.
 The only sample shim is the decoder's EN/DE language lookup.
 
-Ursa's published package repository commit is
-`00fef728ce87cc8cbc9085f3162867daa1d57490`. Its real API is `Source: IImage`,
+The current build uses the central desktop package versions. The historical W20
+baseline (`source-freeze.json`) used Ursa 2.2.0 at upstream commit
+`00fef728ce87cc8cbc9085f3162867daa1d57490`; its results are not a rerun on 2.3.1.
+The presenter API used here is `Source: IImage`,
 `Zoom`, `OffsetX/Y`, `Min/MaxZoom`, `FitToView()`. Zoom is in image-DIP units;
 physical 100% therefore sets `Zoom = 1 / RenderScaling` for these 96 DPI fixtures.
 The B adapter supplies automatic Fit on resize and pan clamps. Native Ursa drag,

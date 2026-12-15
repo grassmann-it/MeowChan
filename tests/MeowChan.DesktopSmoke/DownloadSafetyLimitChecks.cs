@@ -64,12 +64,13 @@ internal static class DownloadSafetyLimitChecks
                 && Config.LoadConfig(profile).ParallelDownloadsSafetyLimit == 64,
                 "Real settings save did not persist/apply requested90/cap64.");
             Require(cap.Value == 64 && cap.Text == "64", "Post-save reset lost the cap.");
-            TextBlock counts = shell.FindControl<TextBlock>("WorkspaceCounts")!;
+            Button statistics = shell.FindControl<Button>("TitleBarActiveDownloads")!;
+            var count = shell.FindControl<MeowChan.Desktop.Controls.TitleBarCount>("TitleBarDownloadCount")!;
             string details = Texts.T("downloads.protectionDetails", 90, 64);
-            await Program.WaitUntilAsync(() => AutomationProperties.GetName(counts)?.Contains(details, StringComparison.Ordinal) == true);
-            Require((ToolTip.GetTip(counts)?.ToString() ?? "").Contains(details, StringComparison.Ordinal)
-                && counts.Text!.Contains(Texts.T("downloads.protectionShort", 64), StringComparison.Ordinal),
-                "Footer does not explain effective media transfers separately from watched threads.");
+            await Program.WaitUntilAsync(() => AutomationProperties.GetName(statistics)?.Contains(details, StringComparison.Ordinal) == true);
+            Require(statistics.IsEffectivelyVisible && (ToolTip.GetTip(statistics)?.ToString() ?? "").Contains(details, StringComparison.Ordinal)
+                && count.Text == "0",
+                "The title bar must explain the effective limit in its tooltip and report zero active downloads.");
             Program.CaptureWindow(shell, "smoke-download-safety-limit.png");
             await CloseAsync(shell);
             await shell.DisposeAsync();

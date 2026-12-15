@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -70,7 +71,8 @@ internal sealed partial class GalleryViewer
 
     private void ShowStripButtons(bool visible)
     {
-        foreach (Control button in _taggingActions.Children) button.IsVisible = visible;
+        _taggingActions.IsVisible = visible;
+        _taggingBack.IsVisible = _taggingSkip.IsVisible = _taggingDone.IsVisible = _taggingStamp.IsVisible = visible;
         _taggingFavorite.IsVisible = visible && _taggingOwner is IGalleryDecisionOwner;
     }
 
@@ -83,16 +85,34 @@ internal sealed partial class GalleryViewer
         {
             int number = i + 1;
             TaggingCardAction action = _cards[i];
-            Button button = new() { Name = "GalleryTaggingCard" + number, Classes = { "card-action" }, HorizontalAlignment = HorizontalAlignment.Stretch };
+            // Equal columns size to the picture dock. The label wraps when the dock shares the window with Tags.
+            Button button = new()
+            {
+                Name = "GalleryTaggingCard" + number, Classes = { "card-action" },
+                HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0
+            };
             button.Classes.Set("primary", action.Kind == TaggingCardKind.Done);
             ToolTip.SetShowOnDisabled(button, action.Kind == TaggingCardKind.Back);
             _cardsGrid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
             Grid.SetColumn(button, i);
+            button.SizeChanged += (_, e) => FitCardCaption(button, e.NewSize.Width);
             button.Click += (_, _) => _ = ApplyCardAsync(action);
             _cardButtons.Add(button);
             _cardsGrid.Children.Add(button);
         }
         PresentCards();
+    }
+
+    private static void FitCardCaption(Button button, double width)
+    {
+        if (width <= 0 || button.Content is not StackPanel { Children: [Grid caption, _] }) return;
+        // At five cards beside a wide editor, padding and the icon alone can
+        // consume an entire column. Leave the key and a bounded caption visible.
+        bool narrow = width < 80;
+        caption.Children[0].IsVisible = !narrow;
+        caption.ColumnSpacing = narrow ? 0 : WorkspaceMetrics.Space4;
+        if (narrow) button.Padding = new Thickness(WorkspaceMetrics.Space4);
+        else button.ClearValue(Button.PaddingProperty);
     }
 
     // Labels, names and keys from the current language and the effective shortcuts (also after a language or shortcut change).
@@ -104,7 +124,8 @@ internal sealed partial class GalleryViewer
             TaggingCardAction action = _cards[i];
             bool back = action.Kind == TaggingCardKind.Back;
             TextBlock label = new() { Text = action.Label(),
-                TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
+                TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold,
+                MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis };
             Control icon = CommandBindings.ButtonIcon(action.Icon, 16, label, byKey: true);
             Grid caption = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 4, Children = { icon, label } };
             Grid.SetColumn(label, 1);
@@ -115,6 +136,7 @@ internal sealed partial class GalleryViewer
             AutomationProperties.SetAccessibilityView(keycap, AccessibilityView.Raw);
             button.Content = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center, Children = { caption, keycap } };
+            FitCardCaption(button, button.Bounds.Width);
             AutomationProperties.SetAcceleratorKey(button, shortcut ?? string.Empty);
             if (!back)
             {
@@ -188,6 +210,7 @@ internal sealed partial class GalleryViewer
     private bool RouteCardKey(KeyEventArgs e)
     {
         if (_tagging == null) return false;
+        using var context = EffectiveShortcutBindings.EnterKeyContext(TagKeyScope.WalkContext);
         if (CommandBindings.Matches(e, TaggingCardCommands.Toggle))
         {
             e.Handled = true;
@@ -258,10 +281,11 @@ internal sealed partial class GalleryViewer
             return;
         }
         IReadOnlyList<GalleryEntry> targets = controller.DecisionTargets(); // read now: paging meanwhile never redirects the write
+        CancellationToken token = controller.WriteToken;
         GalleryDecisionStatus status = action.Kind == TaggingCardKind.Favorite
-            ? await decisions.SetFavoriteAsync(targets, true)
-            : await decisions.SetRatingAsync(targets, action.Rating);
-        if (!ReferenceEquals(walk, _tagging) || _terminalRetirement) return;
+            ? await decisions.SetFavoriteAsync(targets, true, token)
+            : await decisions.SetRatingAsync(targets, action.Rating, token);
+        if (token.IsCancellationRequested || !ReferenceEquals(walk, _tagging) || _terminalRetirement) return;
         RefreshDecisionRow();
         bool saved = status.Kind is GalleryDecisionStatusKind.FavoriteSaved or GalleryDecisionStatusKind.RatingSaved;
         // The medium was changed meanwhile (paged away during the write): the decision stays a favorite or rating, nothing else is decided.

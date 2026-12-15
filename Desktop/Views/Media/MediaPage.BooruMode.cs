@@ -30,6 +30,7 @@ public sealed partial class MediaPage
     private readonly ToggleButton _booruMode = new() { Name = "MediaBooruMode" };
     private readonly MediaTagSidebar _tagSidebar = new() { IsVisible = false, Margin = new Thickness(12, 0, 0, 8), VerticalAlignment = VerticalAlignment.Stretch };
     private readonly MediaSourceTagIndexCache _sourceTagCache = new();
+    private readonly MediaSourceTagIndexCache _sourceArtistCache = new(artistsOnly: true);
     private MediaTagCountIndex? _tagCountIndex;
     private CancellationTokenSource? _tagCounting;
     private bool _booruModeOn;
@@ -60,6 +61,7 @@ public sealed partial class MediaPage
         _tagSidebar.ShowOnly = term => ShowOnlyTagListTerm(term);
         _tagSidebar.CopyName = name => _ = CopyTagNameAsync(name);
         _tagSidebar.SortChanged = _ => SaveBooruMode();
+        _tagSidebar.CloseRequested += () => ApplyLayoutChoice(MediaLayoutMenu.TagListId);
         _booruMode.IsCheckedChanged += (_, _) =>
         {
             if (!_booruModeSyncing) SetBooruMode(_booruMode.IsChecked == true);
@@ -69,17 +71,9 @@ public sealed partial class MediaPage
 
     private void LocalizeBooruMode()
     {
-        string tip = Texts.T("media.tagList.tip", PlatformKeyNames.Alt());
-        if (_booruMode.Content is null)
-        {
-            _tagsLabelContent.SetIcon(WorkspaceIcons.Create(WorkspaceIcons.TagList));
-            _booruMode.Content = _tagsLabelContent;
-        }
-        _booruMode.Classes.Set("subtle", true);
-        Avalonia.Automation.AutomationProperties.SetName(_booruMode, Texts.T("media.tagList"));
-        ToolTip.SetTip(_booruMode, tip);
-        Avalonia.Automation.AutomationProperties.SetHelpText(_booruMode, tip);
+        _booruMode.Content ??= _tagsLabelContent;
         _tagSidebar.Localize();
+        UpdateTagListDragHeader();
         ReapplyToolbarLabels();
     }
 
@@ -149,7 +143,7 @@ public sealed partial class MediaPage
         IReadOnlyList<MediaLibraryEntry> shown = _shown;
         MediaLibraryUserData data = _userData;
         Func<BooruCatalogSnapshot?>? readBooru = _providerEntries > 0 ? ReadBooruCatalog : null;
-        CancellationTokenSource counting = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationTokenSource counting = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _tagCounting = counting;
         TagCountRuns++;
         // "Counting…" only when the count takes a moment: a quick one must not make the line flicker.
@@ -170,7 +164,8 @@ public sealed partial class MediaPage
                     try { sourceTags = cache.For(readBooru()); }
                     catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException) { }
                 PrivateTagStoreSnapshot? tags = data.TagSnapshot;
-                Func<MediaLibraryEntry, IEnumerable<Guid>>? ownTags = tags == null ? null : entry => data.TagsOf(entry);
+                // The index outlives this work item, so bind only the tag data, not the task's closure.
+                Func<MediaLibraryEntry, IEnumerable<Guid>>? ownTags = tags == null ? null : data.TagsOf;
                 // The names of the own tags by id, made once per count (the snapshot's own lookup is a scan per tag).
                 Dictionary<Guid, string> names = new();
                 foreach (PrivateTagDefinition tag in tags?.Tags ?? []) names.TryAdd(tag.Id.Value, tag.Name.Display);
@@ -216,7 +211,7 @@ public sealed partial class MediaPage
             if (held?.Exclude == exclude) return null;
             if (identity.Field == MediaFilterField.Tag)
                 refusal = held != null ? ToggleTagFilter(Guid.Parse(identity.Value)) : TryIncludeOrExclude(Guid.Parse(identity.Value), include: !exclude);
-            else refusal = SourceTagRefusal(identity with { Exclude = exclude }) ?? AddFilterTerm(identity with { Exclude = exclude });
+            else refusal = TagListTermRefusal(identity with { Exclude = exclude }) ?? AddFilterTerm(identity with { Exclude = exclude });
         }
         if (refusal != null)
         {
@@ -233,7 +228,7 @@ public sealed partial class MediaPage
         _filterRetry.IsVisible = false;
     }
 
-    /// <summary>Retries only the local data source used by queue:/booru:; other filter refusals stay explanatory only.</summary>
+    /// <summary>Retries the local data source needed by a queue or source-tag filter.</summary>
     private void RetryFilterData()
     {
         if (_lifetime.IsCancellationRequested || _filterErrorKey is not ("media.filter.error.queue" or "media.filter.error.sourceTags")) return;
@@ -247,15 +242,19 @@ public sealed partial class MediaPage
         }
 
         _sourceTagCache.Clear();
-        _booruCatalogWarm = false;
+        _sourceArtistCache.Clear();
+        _booruMenuCatalog = null;
         Present();
     }
 
-    // Source tags share the configured tags-per-list limit of the own tags (Settings, "Tags per filter list").
-    private string? SourceTagRefusal(MediaFilterTerm term, IReadOnlyList<MediaFilterTerm>? terms = null)
+    // Source tags, source artists and private kinds use the configured limit for each field and polarity.
+    private string? TagListTermRefusal(MediaFilterTerm term, IReadOnlyList<MediaFilterTerm>? terms = null)
     {
-        if (term.Field != MediaFilterField.SourceTag) return null;
-        int same = (terms ?? _terms).Count(other => other.Field == MediaFilterField.SourceTag && other.Exclude == term.Exclude && other.Value != term.Value);
+        bool sourceTerm = term.Field is MediaFilterField.SourceTag or MediaFilterField.SourceCategory;
+        if (!sourceTerm && term.Field != MediaFilterField.Kind) return null;
+        int same = (terms ?? _terms).Count(other => other.Exclude == term.Exclude
+            && (sourceTerm ? other.Field is MediaFilterField.SourceTag or MediaFilterField.SourceCategory : other.Field == MediaFilterField.Kind)
+            && MediaFilterTermSet.Identity(other) != MediaFilterTermSet.Identity(term));
         return same >= ArchiveTagFilterTagsPerListPreference ? Texts.T("coreLimits.tags.tooMany", ArchiveTagFilterTagsPerListPreference) : null;
     }
 

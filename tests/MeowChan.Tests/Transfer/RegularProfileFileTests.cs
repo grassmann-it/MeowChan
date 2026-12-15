@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using MeowChan.Persistence;
 
@@ -5,6 +6,30 @@ namespace MeowChan.Tests.Transfer;
 
 public sealed class RegularProfileFileTests
 {
+    [Theory]
+    [InlineData(false, Architecture.X64, 0xA0800)]
+    [InlineData(false, Architecture.Arm64, 0x88800)]
+    [InlineData(true, Architecture.X64, 0x1000104)]
+    [InlineData(true, Architecture.Arm64, 0x1000104)]
+    public void UnixReadFlagsMatchTheSupportedPlatform(bool macOS, Architecture architecture, int expected)
+        => Assert.Equal(expected, RegularProfileFile.GetUnixReadFlags(macOS, architecture));
+
+    [Fact]
+    public void LinuxOpenReadRetainsNoFollowOnTheRegularFileHandle()
+    {
+        if (!OperatingSystem.IsLinux() || !Directory.Exists("/proc/self/fdinfo")) return;
+        using TempDirectory folder = new();
+        string path = Path.Combine(folder.Path, "profile.txt");
+        File.WriteAllBytes(path, [42]);
+        using FileStream file = RegularProfileFile.OpenRead(path);
+        string fd = file.SafeFileHandle.DangerousGetHandle().ToInt32().ToString(CultureInfo.InvariantCulture);
+        string flags = File.ReadLines(Path.Combine("/proc/self/fdinfo", fd)).Single(line => line.StartsWith("flags:", StringComparison.Ordinal));
+        int status = Convert.ToInt32(flags["flags:".Length..].Trim(), 8);
+        int noFollow = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x8000 : 0x20000;
+        Assert.Equal(noFollow, status & noFollow);
+        Assert.Equal(42, file.ReadByte());
+    }
+
     [Fact]
     public void MissingIsDistinctFromAZeroLengthRegularFile()
     {
@@ -29,6 +54,106 @@ public sealed class RegularProfileFileTests
         IOException error = Assert.Throws<IOException>(() => RegularProfileFile.OpenRead(path));
         Assert.DoesNotContain(directory.Path, error.ToString());
         Assert.DoesNotContain("renamed-profile", error.ToString());
+    }
+
+    [Fact]
+    public void WindowsPathNotFoundIsAReadFailureAndFileNotFoundIsAbsence()
+    {
+        Assert.Equal(unchecked((int)0x80070003),
+            Assert.IsType<IOException>(RegularProfileFile.WindowsOpenError(3)).HResult); // ERROR_PATH_NOT_FOUND
+        Assert.IsType<FileNotFoundException>(RegularProfileFile.WindowsOpenError(2)); // ERROR_FILE_NOT_FOUND
+        Assert.IsType<UnauthorizedAccessException>(RegularProfileFile.WindowsOpenError(5)); // ERROR_ACCESS_DENIED
+    }
+
+    [Theory]
+    [InlineData(32)] // ERROR_SHARING_VIOLATION
+    [InlineData(206)] // ERROR_FILENAME_EXCED_RANGE
+    public void WindowsReadFailurePreservesItsNumericCause(int code)
+    {
+        IOException error = Assert.IsType<IOException>(RegularProfileFile.WindowsOpenError(code));
+        Assert.Equal(unchecked((int)0x80070000) | code, error.HResult);
+        Assert.Null(error.InnerException);
+    }
+
+    [Fact]
+    public void WindowsNativeReadSpellingNormalizesDriveAndUncPathsBeforePrefixing()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string folder = new('d', 200);
+        string name = new('n', 56);
+        string local = $@"C:\{folder}\{name}";
+        Assert.Equal(260, local.Length);
+        Assert.Equal($@"\\?\{local}", RegularProfileFile.WindowsReadPath($"C:/{folder}/discard/../{name}"));
+        Assert.Equal($@"\\?\{local}", RegularProfileFile.WindowsReadPath(local));
+        Assert.Equal(local[..^1], RegularProfileFile.WindowsReadPath(local[..^1]));
+        Assert.Equal($@"\\?\UNC\server\share\{folder}\{name}",
+            RegularProfileFile.WindowsReadPath($"//server/share/{folder}/./{name}"));
+        Assert.Equal(@"C:\file", RegularProfileFile.WindowsReadPath($@"C:\{folder}\{folder}\..\..\file"));
+    }
+
+    [Fact]
+    public void WindowsNativeReadSpellingPrefixesRelativePathsResolvingBeyondMaxPath()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string relative = Path.Combine(new string('d', 150), new string('n', 107));
+        Assert.True(relative.Length < 260);
+        string full = Path.GetFullPath(relative);
+        Assert.True(full.Length >= 260);
+        string expected = full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
+        Assert.Equal(expected, RegularProfileFile.WindowsReadPath(relative));
+    }
+
+    [Fact]
+    public void WindowsLongDirectoryIdentityRoundTripsBeyondMaxPath()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        string deep = Directory.CreateDirectory(
+            Path.Combine(folder.Path, new string('d', 140), new string('p', 120))).FullName;
+        Assert.True(deep.Length >= 260);
+
+        ProfileDirectoryIdentity captured = ProfileDirectoryIdentity.Capture(deep);
+        using var opened = ProfileDirectoryIdentity.OpenDirectory(deep);
+        Assert.False(opened.IsInvalid);
+        captured.EnsureMatches(opened);
+        (string physical, ProfileDirectoryIdentity resolved) = ProfileDirectoryIdentity.ResolvePhysicalDirectory(deep);
+        Assert.True(physical.Length >= 260);
+        Assert.True(captured.SameDirectory(resolved));
+    }
+
+    [Theory]
+    [InlineData(@"\\?\C:\")]
+    [InlineData(@"\\?\UnC\server\share\")]
+    [InlineData(@"\\.\C:\")]
+    [InlineData(@"\??\C:\")]
+    public void WindowsNativeReadSpellingLeavesExistingNamespacesAlone(string prefix)
+    {
+        string path = prefix + new string('d', 200) + @"\as-written\..\" + new string('n', 80);
+        Assert.Equal(path, RegularProfileFile.WindowsReadPath(path));
+    }
+
+    [Fact]
+    public void WindowsLongReadAndNameProbeObserveTheSameHandleIdentity()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        string directory = Directory.CreateDirectory(Path.Combine(folder.Path, new string('d', 160))).FullName;
+        string path = Path.Combine(directory, new string('n', 100));
+        Assert.True(path.Length >= 260);
+        File.WriteAllBytes(path, [1, 2, 3]);
+        using (FileStream opened = RegularProfileFile.OpenRead(path))
+        {
+            Assert.Equal(1, opened.ReadByte());
+            RegularProfileFileIdentity? identity = RegularProfileFile.TryGetIdentity(opened);
+            Assert.NotNull(identity);
+            Assert.Equal(identity, RegularProfileFile.TryGetIdentity(path));
+        }
+
+        using FileStream writer = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        IOException error = Assert.Throws<IOException>(() => RegularProfileFile.OpenRead(path));
+        Assert.Equal(unchecked((int)0x80070020), error.HResult);
+        Assert.DoesNotContain(path, error.ToString());
+        Assert.Null(error.InnerException);
     }
 
     [Fact]

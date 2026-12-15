@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
@@ -12,8 +13,10 @@ using Avalonia.Threading;
 using Avalonia.Media;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
+using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
 
@@ -25,7 +28,7 @@ public sealed class ArchiveMediaTileView : UserControl
     private bool _missing;
     private ArchiveTileAppearance _appearance;
     private readonly TextBlock _rating = new TextBlock().CaptionText();
-    private readonly TextBlock _status = new TextBlock { MaxLines = 2, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis }.CaptionText();
+    private readonly TextBlock _status = new TextBlock { MaxLines = 2, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Classes = { "tnum" } }.CaptionText();
     private readonly TextBlock _message = new TextBlock { MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap }.CaptionText();
     private Bitmap? _bitmap;
     private CancellationTokenSource? _loading;
@@ -34,7 +37,7 @@ public sealed class ArchiveMediaTileView : UserControl
     private Rect _viewport;
     private readonly List<Visual> _visibilityAncestors = new();
     private static readonly Func<ArchiveAssetRow, CancellationToken, Task<Bitmap?>> DefaultThumbnailDecoder =
-        static (row, token) => DecodeAsync(row, token, System.IO.Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1"));
+        static (row, token) => DecodeAsync(row, token, posterCacheDirectory: null);
     internal Func<ArchiveAssetRow, CancellationToken, Task<Bitmap?>> ThumbnailDecoder { get; set; } = DefaultThumbnailDecoder;
 
     // Saved-media tiles show the same local video poster as the reader's post
@@ -49,6 +52,8 @@ public sealed class ArchiveMediaTileView : UserControl
             Avalonia.Interactivity.RoutingStrategies.Bubble);
     /// <summary>The rating caption under the title opens "Rate and tag" on click.</summary>
     internal TextBlock RatingCaption => _rating;
+    /// <summary>The preview status caption inside the picture slot (loading, unavailable or failure text).</summary>
+    internal TextBlock PreviewMessage => _message;
     /// <summary>
     /// The tile size of the surface a tile stands on: set it on the tile list (the reader's Media tab) and every tile in it, realized or made later,
     /// follows (the value is inherited down the tree). Medium is the tile as it always was.
@@ -60,6 +65,7 @@ public sealed class ArchiveMediaTileView : UserControl
     /// <summary>The measures this tile has now (smokes and tests).</summary>
     internal ArchiveTileAppearance Appearance => _appearance;
     internal bool HasThumbnail => _bitmap != null;
+    internal TileLoadingSkeleton LoadingSkeleton => _tile.LoadingSkeleton;
     /// <summary>The shared badge view over the shown picture (tests and smokes read its state and plan).</summary>
     internal MediaBadgeView Badges => _tile.Badges;
     /// <summary>The badge sentence in the tile's name (empty when the tile has no badge).</summary>
@@ -67,11 +73,11 @@ public sealed class ArchiveMediaTileView : UserControl
     /// <summary>Where the picture is drawn, in the preview's coordinates (the picture's own mark sits on it; badge, star and check mark are on the slot corners).</summary>
     internal Rect PictureBounds => _tile.PictureBounds;
     internal static bool UsesVideoPoster(ArchiveAssetRow row) =>
-        MeowChan.Gallery.SavedMediaTypes.Classify(row.Asset.OriginalFileName ?? row.Asset.Path) == MeowChan.Gallery.SavedMediaKind.Video;
+        MeowChan.Gallery.SavedMediaTypes.Classify(row.Asset.PreviewFileName) == MeowChan.Gallery.SavedMediaKind.Video;
     /// <summary>I7: GIF, video or other file by the saved name (no file is read); empty for still images. The badges name GIF and video themselves; only "other file" is added to the tile's name.</summary>
     internal static string KindLabel(ArchiveAssetRow row)
     {
-        string name = row.Asset.OriginalFileName ?? row.Asset.Path;
+        string name = row.Asset.PreviewFileName;
         return MeowChan.Gallery.SavedMediaTypes.Classify(name) switch
         {
             MeowChan.Gallery.SavedMediaKind.Image => string.Equals(System.IO.Path.GetExtension(name), ".gif", StringComparison.OrdinalIgnoreCase)
@@ -82,18 +88,44 @@ public sealed class ArchiveMediaTileView : UserControl
     }
     internal static string UnavailableKey(ArchiveAssetRow row) =>
         UsesVideoPoster(row) ? "archive.tileVideoPosterUnavailable" : "archive.tilePreviewUnavailable";
-    internal static Task<Bitmap?> DecodeAsync(ArchiveAssetRow row, CancellationToken token, string posterCacheDirectory) =>
+    internal static string FailureKey(ArchiveAssetRow row, Exception exception)
+    {
+        if (ArchiveMediaBadges.IsMissingFile(exception)) return "media.badge.missing";
+        bool tooLarge = false, invalidData = false;
+        int depth = 0;
+        for (Exception? current = exception; current != null && depth < 8; depth++, current = current.InnerException)
+        {
+            if (current is UnauthorizedAccessException) return "error.cause.access";
+            if (current is ArchivePage.ThumbnailVerificationException) return "archive.previewLoadFailed";
+            if (current is GalleryPreviewTooLargeException) tooLarge = true;
+            else if (current is InvalidDataException)
+            {
+                if (IsTooLargeMessage(current.Message)) tooLarge = true;
+                else invalidData = true;
+            }
+        }
+        if (tooLarge) return "archive.tooLarge";
+        if (invalidData && MeowChan.Gallery.SavedMediaTypes.Classify(row.Asset.PreviewFileName) == MeowChan.Gallery.SavedMediaKind.Image)
+            return "archive.invalidImage";
+        return "archive.previewLoadFailed";
+    }
+    private static bool IsTooLargeMessage(string message) =>
+        string.Equals(message, Texts.T("archive.tooLarge"), StringComparison.Ordinal)
+        || string.Equals(message, Texts.T("gallery.image.error.pixelLimit"), StringComparison.Ordinal)
+        || string.Equals(message, Texts.T("gallery.image.error.fileLimit"), StringComparison.Ordinal);
+    internal static Task<Bitmap?> DecodeAsync(ArchiveAssetRow row, CancellationToken token, string? posterCacheDirectory) =>
         UsesVideoPoster(row)
             ? MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory, PosterWidth, PosterHeight,
                 MediaTileThumbnails.PosterKey(row.Asset, PosterWidth, PosterHeight), token)
-            : ArchivePage.DecodeThumbnailAsync(row, token);
+            : ArchivePage.DecodeThumbnailAsync(row, token, verifiedFiles: MediaTileThumbnails.Verified,
+                persistTile: true, distinguishVerificationFailure: true); // P-041/P-042
 
     public ArchiveMediaTileView()
     {
         MediaBadgeView badges = new() { Name = "ArchiveMediaBadges", Options = MediaBadgeOptions.ArchiveTile, IsTabStop = false };
-        MediaTileView grid = _tile = new(_message, _favorite, badges, "ArchiveMediaSelected")
+        MediaTileView grid = _tile = new(_message, _favorite, badges, "ArchiveMediaSelected", selectionRing: true)
         {
-            Margin = new Thickness(8), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = 4
+            Margin = new Thickness(WorkspaceMetrics.Space4), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = WorkspaceMetrics.Space4
         };
         grid.Children.Add(_rating); Grid.SetRow(_rating, 2);
         WireRatingCaption();
@@ -105,7 +137,8 @@ public sealed class ArchiveMediaTileView : UserControl
             Reset(); RefreshFavorite(); RefreshRating();
             ArchiveAssetRow? row = DataContext as ArchiveAssetRow;
             _tile.Title.Text = row?.Name; _status.Text = row?.TileSummary;
-            ToolTip.SetTip(_status, row == null ? null : row.ExactSize + Environment.NewLine + row.VersionDetail);
+            if (LocalPreviewPolicy.Get(this) != null) BindLocalThumbnail();
+            ToolTip.SetTip(_status, row == null ? null : row.Size + Environment.NewLine + row.VersionDetail);
             UpdateDescription();
             if (_visible && IsEffectivelyVisible) _ = LoadAsync();
         };
@@ -138,6 +171,16 @@ public sealed class ArchiveMediaTileView : UserControl
     {
         base.OnPropertyChanged(change);
         if (change.Property == TileSizeProperty) ApplyAppearance(ArchiveTileMetrics.For(change.GetNewValue<MediaTileSize>()));
+        else if (change.Property == LocalPreviewPolicy.ActiveProperty && _tile is not null) BindLocalThumbnail();
+    }
+
+    private void BindLocalThumbnail()
+    {
+        _tile.BindLocalThumbnail(LocalPreviewPolicy.Get(this) != null && DataContext is ArchiveAssetRow { Thread: { } thread } row
+            ? new(new LocalPreviewIdentity(new GalleryAssetKey(thread, row.Manifest.Directory, row.Asset.AssetId),
+                new(row.Asset.Sha256, row.Asset.Length)), BooruPreviewTreatment.Show,
+                () => _visible && ReferenceEquals(DataContext, row) && _bitmap != null)
+            : null);
     }
 
     // The tile keeps its parts and its aspect at every size: only the cell, the picture slot and the longest side of the picture change, so the
@@ -146,13 +189,19 @@ public sealed class ArchiveMediaTileView : UserControl
     {
         if (appearance == _appearance) return;
         _appearance = appearance;
-        MaxWidth = appearance.CellWidth;
-        Height = appearance.CellHeight;
-        _tile.SetPreviewSize(appearance.PictureWidth, appearance.PreviewHeight);
+        _tile.SetPreviewSize(appearance.PictureWidth, appearance.PreviewHeight, stretchWidth: true);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (double.IsFinite(availableSize.Width))
+            _tile.SetPreviewSize(0, MediaTileMetrics.ImageHeight(availableSize.Width - WorkspaceMetrics.Space8), stretchWidth: true);
+        return base.MeasureOverride(availableSize);
     }
 
     private void OnAncestorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
+        if (e.Property == Window.WindowStateProperty) { RefreshVisibility(); return; }
         if (e.Property != IsVisibleProperty) return;
         if (sender is Visual { IsVisible: false }) { _visible = false; Reset(); }
         else Dispatcher.UIThread.Post(RefreshVisibility, DispatcherPriority.Loaded);
@@ -161,6 +210,7 @@ public sealed class ArchiveMediaTileView : UserControl
     private void RefreshVisibility()
     {
         bool visible = _visibilityAncestors.Count > 0 && IsEffectivelyVisible
+            && TopLevel.GetTopLevel(this) is not Window { WindowState: WindowState.Minimized }
             && new Rect(Bounds.Size).Intersects(_viewport);
         if (_visible == visible) return;
         _visible = visible;
@@ -194,6 +244,16 @@ public sealed class ArchiveMediaTileView : UserControl
         try { caption.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand); }
         catch (InvalidOperationException) { }
         AutomationProperties.SetControlTypeOverride(caption, Avalonia.Automation.Peers.AutomationControlType.Button);
+        caption.PointerEntered += (_, _) =>
+        {
+            caption.TextDecorations = TextDecorations.Underline;
+            caption[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Accent");
+        };
+        caption.PointerExited += (_, _) =>
+        {
+            caption.TextDecorations = null;
+            caption.ClearValue(TextBlock.ForegroundProperty);
+        };
         caption.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(caption).Properties.IsLeftButtonPressed || DataContext is not ArchiveAssetRow) return;
@@ -224,6 +284,12 @@ public sealed class ArchiveMediaTileView : UserControl
         string? key = ReferenceEquals(decode, DefaultThumbnailDecoder) && !UsesVideoPoster(row) ? MediaTileThumbnails.ByteKey(row.Asset) : null;
         if (key != null && MediaTileThumbnails.Cache.TryAcquire(key) is { } kept)
         {
+            if (!PreviewPixelBudget.Shared.TryShow(kept, PreviewOwner.ArchiveGrid))
+            {
+                MediaTileThumbnails.Release(kept);
+                _message.Text = Texts.T("archive.previewUnavailable");
+                return;
+            }
             _bitmap = kept; _missing = false;
             _tile.Thumbnail = kept;
             _message.Text = string.Empty;
@@ -233,6 +299,7 @@ public sealed class ArchiveMediaTileView : UserControl
         }
         using CancellationTokenSource loading = new();
         _loading = loading;
+        _tile.SetLoading(true);
         _message.Text = Texts.T("archive.loadingThumbnail");
         UpdateDescription();
         try
@@ -241,11 +308,17 @@ public sealed class ArchiveMediaTileView : UserControl
             Bitmap? bitmap;
             try { bitmap = await Task.Run(() => decode(row, loading.Token), loading.Token); }
             finally { ThumbnailGate.Release(); }
-            if (key != null && bitmap != null) bitmap = MediaTileThumbnails.Cache.Add(key, bitmap);
             if (request != _request || !_visible || !IsEffectivelyVisible || !ReferenceEquals(DataContext, row) || loading.IsCancellationRequested)
             { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
+            if (key != null && bitmap != null) bitmap = MediaTileThumbnails.Cache.Keep(key, bitmap);
+            if (bitmap != null && !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.ArchiveGrid,
+                direct: MediaTileThumbnails.Cache.LeasesOf(bitmap) == 0))
+            {
+                MediaTileThumbnails.Release(bitmap);
+                bitmap = null;
+            }
             _bitmap = bitmap; _missing = false;
-            _tile.Thumbnail = bitmap;
+            _tile.ShowThumbnail(bitmap, arrivedAsync: true);
             // The tile has no path line below it, unlike the preview pane, so name only what is missing.
             _message.Text = bitmap == null ? Texts.T(UnavailableKey(row)) : string.Empty;
             UpdateBadges(row);
@@ -257,21 +330,31 @@ public sealed class ArchiveMediaTileView : UserControl
             if (request != _request) return;
             // A file that is gone is a safety fact the badges show (a failure to decode is not).
             _missing = ArchiveMediaBadges.IsMissingFile(exception);
-            _message.Text = exception.Message;
+            _message.Text = Texts.T(FailureKey(row, exception));
             UpdateBadges(row);
             UpdateDescription();
         }
-        finally { if (ReferenceEquals(_loading, loading)) _loading = null; }
+        finally
+        {
+            if (ReferenceEquals(_loading, loading))
+            {
+                _loading = null;
+                _tile.SetLoading(false);
+            }
+        }
     }
 
     private void UpdateDescription()
     {
         ArchiveAssetRow? row = DataContext as ArchiveAssetRow;
         // GIF and video are said by the badges' sentence ("Video", "Animated image"); only "file" (neither a picture nor a video) is added here.
-        string kind = row != null && MeowChan.Gallery.SavedMediaTypes.Classify(row.Asset.OriginalFileName ?? row.Asset.Path)
+        string kind = row != null && MeowChan.Gallery.SavedMediaTypes.Classify(row.Asset.PreviewFileName)
             is not (MeowChan.Gallery.SavedMediaKind.Image or MeowChan.Gallery.SavedMediaKind.Video) ? KindLabel(row) : string.Empty;
         string badges = BadgeDescription;
-        string description = string.Join(Environment.NewLine, new[] { _tile.Title.Text, kind, badges, _status.Text, _rating.Text, _message.Text }.Where(part => !string.IsNullOrEmpty(part)));
+        // "File missing" is already said by the badges' sentence when the missing badge is active; do not repeat it in the name or tooltip.
+        string message = Badges.State.Missing && string.Equals(_message.Text, Texts.T("media.badge.missing"), StringComparison.Ordinal)
+            ? string.Empty : _message.Text ?? string.Empty;
+        string description = string.Join(Environment.NewLine, new[] { _tile.Title.Text, kind, badges, _status.Text, _rating.Text, message }.Where(part => !string.IsNullOrEmpty(part)));
         ToolTip.SetTip(this, description);
         AutomationProperties.SetName(this, description);
         AutomationProperties.SetHelpText(this, badges);
@@ -281,7 +364,14 @@ public sealed class ArchiveMediaTileView : UserControl
     {
         ++_request;
         _loading?.Cancel(); _loading = null;
-        _tile.Thumbnail = null; if (_bitmap != null) MediaTileThumbnails.Release(_bitmap); _bitmap = null;
+        _tile.SetLoading(false);
+        _tile.Thumbnail = null;
+        if (_bitmap is { } bitmap)
+        {
+            PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.ArchiveGrid);
+            MediaTileThumbnails.Release(bitmap);
+        }
+        _bitmap = null;
         _message.Text = string.Empty;
         UpdateDescription();
     }

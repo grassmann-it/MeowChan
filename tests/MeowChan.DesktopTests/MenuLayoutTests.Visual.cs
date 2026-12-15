@@ -7,8 +7,9 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
-using Ellipse = Avalonia.Controls.Shapes.Ellipse;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -18,12 +19,76 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Avalonia global state")]
 public sealed partial class MenuIconLayoutTests
 {
+    [Fact]
+    public void AThreadTagsToggleRendersItsCatalogMaskAndThenTheCheckInTheSubmenu() => OnUi(() =>
+    {
+        Button anchor = new() { Content = "Menu" };
+        var choices = new ContextMenuBuilder().Check("thread.tags", false, () => { });
+        using var host = new ContextMenuHost(anchor, () =>
+            new ContextMenuBuilder().Submenu("tags", "Tags", choices.ToModel(), icon: "tag"));
+        WithWindow(anchor, window =>
+        {
+            Assert.True(anchor.Focus(NavigationMethod.Tab));
+            SendMenuKey(anchor, Key.F10, KeyModifiers.Shift);
+            ContextMenu menu = Assert.IsType<ContextMenu>(host.OpenMenu);
+            try
+            {
+                MenuItem submenu = Item(menu, "tags");
+                Assert.True(submenu.Focus(NavigationMethod.Directional));
+                SendMenuKey(submenu, Key.Right);
+                Assert.True(submenu.IsSubMenuOpen);
+                ContextGestures.Settle(window);
+                MenuItem action = Item(submenu, "thread.tags");
+                MenuStateChip chip = IconSlot(action);
+                AssertMask(action, Assert.IsType<Border>(chip.Content), "tag");
+                Assert.True(Part<Viewbox>(chip, "PART_ChoiceIcon").IsEffectivelyVisible);
+                action.IsChecked = true;
+                ContextGestures.Settle(window);
+                Assert.True(Part<Border>(chip, "PART_CheckBar").IsEffectivelyVisible);
+            }
+            finally { host.Close(); }
+        });
+    });
+
+    [Fact]
+    public void TheMenuMaskUsesTheRowForegroundForNormalDangerAndDisabledActions() => OnUi(() =>
+    {
+        Button anchor = new() { Content = "Menu" };
+        WithWindow(anchor, window =>
+        {
+            ContextMenu menu = new ContextMenuBuilder()
+                .Item("normal", "Open collection", () => { }, icon: "folder")
+                .Item("danger", "Delete collection", () => { }, icon: "x-circle", dangerous: true)
+                .Item("disabled", "Delete locked collection", () => { }, available: false, icon: "x-circle", dangerous: true)
+                .Build()!;
+            menu.Open(anchor);
+            try
+            {
+                ContextGestures.Settle(window);
+                Verify("normal", "folder", "MenuItemForeground");
+                Verify("danger", "x-circle", "Workspace.Error");
+                Verify("disabled", "x-circle", "MenuItemDisabledForeground");
+            }
+            finally { menu.Close(); }
+
+            void Verify(string id, string key, string resource)
+            {
+                MenuItem item = Item(menu, id);
+                Border mask = Assert.IsType<Border>(IconSlot(item).Content);
+                AssertMask(item, mask, key);
+                Assert.Equal(ResourceBrush(item, resource), BrushColor(mask.Background));
+            }
+        });
+    });
+
     [Theory]
     [InlineData("de", "Bedienelemente beim Öffnen der Galerie über das aktuell ausgewählte Medium legen")]
     [InlineData("ja", "ギャラリーで現在選択しているメディアの上に操作ボタンを表示する")]
@@ -112,8 +177,104 @@ public sealed partial class MenuIconLayoutTests
     });
 
     [Fact]
+    public void IconAndCheckShareTheLeadingColumnInMenuToggles() => OnUi(() =>
+    {
+        Button anchor = new() { Content = "Menu", HorizontalAlignment = HorizontalAlignment.Center };
+        using ContextMenuHost host = new(anchor, () => new ContextMenuBuilder()
+            .GroupHeading("view.heading", "View")
+            .Radio("view", "list", "List", true, () => { }, icon: "list", showChoiceIcon: true)
+            .Radio("view", "grid", "Grid", false, () => { }, icon: "grid", showChoiceIcon: true)
+            .Check("details", "Show details", false, () => { }, icon: "info", showChoiceIcon: true)
+            .Item("command", "Command", () => { }, icon: "list"));
+        WithWindow(anchor, _ =>
+        {
+            Assert.True(anchor.Focus(NavigationMethod.Tab));
+            SendMenuKey(anchor, Key.F10, KeyModifiers.Shift);
+            ContextMenu menu = Assert.IsType<ContextMenu>(host.OpenMenu);
+            Assert.False(Item(menu, "view.heading").IsEnabled);
+            Assert.Single(menu.Items.OfType<MenuItem>(), row => row.IsChecked);
+            MenuItem command = Item(menu, "command");
+            Control commandIcon = Part<Viewbox>(IconSlot(command), "PART_ChoiceIcon");
+            MenuItem details = Item(menu, "details");
+
+            AssertSlot(Item(menu, "list"));
+            AssertSlot(Item(menu, "grid"));
+            AssertSlot(details);
+            details.IsChecked = true;
+            Settle(details);
+            AssertSlot(details);
+
+            void AssertSlot(MenuItem row)
+            {
+                MenuStateChip chip = IconSlot(row);
+                Assert.InRange(chip.Bounds.Width, MenuLayout.ChipColumn - 0.75, MenuLayout.ChipColumn + 0.75);
+                var iconPart = Part<Viewbox>(chip, "PART_ChoiceIcon");
+                var checkPart = Part<Border>(chip, "PART_CheckBar");
+                Assert.Equal(!row.IsChecked, iconPart.IsEffectivelyVisible);
+                Assert.Equal(row.IsChecked, checkPart.IsEffectivelyVisible);
+                AssertAt(RelativeBounds(commandIcon, command).Left, row.IsChecked ? checkPart : iconPart, row);
+                AssertAt(RelativeBounds(LabelOf(command), command).Left, LabelOf(row), row);
+                var peer = Assert.IsAssignableFrom<AutomationPeer>(ControlAutomationPeer.CreatePeerForElement(row));
+                Assert.Equal(row.IsChecked ? ToggleState.On : ToggleState.Off, peer.GetProvider<IToggleProvider>()!.ToggleState);
+            }
+            host.Close();
+        });
+    });
+
+    [Fact]
     public void GalleryMenusKeepTheirMarksIconsAndFocusAcrossAllBundledLanguages() => OnUi(() =>
         BooruComponentDispatcher.Wait(ExerciseGalleryAsync()));
+
+    [Theory]
+    [InlineData("de")]
+    [InlineData("en")]
+    [InlineData("ru")]
+    public void TagLayoutReasonsWrapInsideTheViewFlyout(string language) => OnUi(() =>
+    {
+        ShortcutBindingsSection was = ShortcutService.CurrentSection;
+        try
+        {
+            ShortcutService.Publish(new ShortcutBindingsSection());
+            Texts.SetLanguage(language);
+            BooruComponentDispatcher.Wait(CheckAsync());
+        }
+        finally { ShortcutService.Publish(was); }
+
+        async Task CheckAsync()
+        {
+            using TempDirectory temp = new();
+            using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+            IGalleryTagPanelOwner owner = GalleryRatingKeyTests.LayoutOwner(new PrivateTagStore(temp.Path, lease));
+            await using GalleryViewer viewer = new()
+            {
+                DecodeImageAsync = (_, _, _) => Task.FromResult<(Bitmap, GalleryImageInfo)>(
+                    (new RenderTargetBitmap(new PixelSize(64, 96)), new(64, 96, "PNG", false)))
+            };
+            viewer.ApplyWorkView(WorkView.Advanced);
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false));
+            WithWindow(viewer, _ =>
+            {
+                BooruComponentDispatcher.Wait(viewer.ShowAsync(owner.Entries[0], owner.Entries, 1, CancellationToken.None));
+                viewer.StartFreeTagMode(owner);
+                viewer.CloseTagPanel();
+                Settle(viewer);
+
+                Assert.True(viewer.SetLayoutMenuOpen(true));
+                ViewFlyout view = viewer.GalleryView;
+                Settle(view.Surface);
+                string[] showRows = [GalleryLayoutMenu.FilmstripId, GalleryLayoutMenu.ToolsId, GalleryLayoutMenu.InfoId, GalleryLayoutMenu.HintsId];
+                Assert.Equal(showRows, view.Model.Groups[0].Rows.SelectMany(row => row.Options).Select(row => row.Id));
+                Assert.All(showRows, id => Assert.IsType<ToggleSwitch>(view.EditorOf(id)));
+                var tools = Assert.IsType<ToggleSwitch>(view.EditorOf(GalleryLayoutMenu.ToolsId));
+                Assert.False(tools.IsEffectivelyEnabled);
+                TextBlock subtitle = Assert.Single(view.Surface.GetVisualDescendants().OfType<TextBlock>(),
+                    block => block.Text == Texts.T("gallery.layout.whyTag"));
+                Assert.Equal(TextWrapping.Wrap, subtitle.TextWrapping);
+                Assert.InRange(RelativeBounds(subtitle, view.Surface).Right, 0, view.Surface.Bounds.Width + 1);
+                Assert.True(viewer.SetLayoutMenuOpen(false));
+            });
+        }
+    });
 
     [Fact]
     public void LayoutFlyoutTrimsLongLabelsAndKeepsTheShortcutWholeAt150Percent() => OnUi(() =>
@@ -173,79 +334,52 @@ public sealed partial class MenuIconLayoutTests
         {
             string[] languages = ["en", "de", "cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"];
             Button more = viewer.OverflowButton;
-            Assert.False(more.Focusable);
+            Assert.True(more.Focusable && more.IsTabStop);
             BooruResultActionsTests.Click(more);
             Assert.True(viewer.IsOverflowOpen);
             Assert.Contains(viewer.OverflowMenuContent, Assert.IsAssignableFrom<Visual>(Focused(more)).GetVisualAncestors());
 
-            ToggleButton repeat = ById<ToggleButton>(viewer.OverflowMenuContent, "video.loop");
-            var entry = Assert.IsType<GalleryViewer.OverflowItem>(repeat.Tag);
-            Assert.Equal("repeat", entry.IconKey);
-            Control repeatIcon = AssertFlyout(repeat, "repeat", isChecked: false);
-            Assert.True(repeat.Focus(NavigationMethod.Directional));
-            Press(repeat, Key.Space);
-            Assert.True(viewer.IsOverflowOpen);
-            Assert.True(repeat.IsFocused);
-            Assert.Same(repeatIcon, AssertFlyout(repeat, "repeat", isChecked: true));
-            foreach (string language in languages)
-            {
-                Texts.SetLanguage(language);
-                Settle(repeat);
-                string label = GalleryPlaybackCatalog.Get("viewer.playback.repeat");
-                Assert.Equal(language, Texts.Language);
-                Assert.Equal(label, entry.Label.Text);
-                Assert.Equal(label, AutomationProperties.GetName(repeat));
-                Assert.Equal(CommandCatalog.ShortcutDisplay("video.loop"), entry.Gesture.Text);
-                AssertShortcut(repeat, entry.Label, entry.Gesture);
-                var viewport = Assert.IsType<ScrollContentPresenter>(viewer.OverflowMenuContent.FindAncestorOfType<ScrollContentPresenter>());
-                foreach (Button row in viewer.OverflowItems.Where(row => row.IsEffectivelyVisible))
-                    if (row.Tag is GalleryViewer.OverflowItem item && item.Gesture.Text is { Length: > 0 })
-                        Assert.True(RelativeBounds(item.Gesture, viewport).Right <= viewport.Bounds.Width + 1, item.Id);
-                Assert.Same(repeatIcon, AssertFlyout(repeat, "repeat", isChecked: true));
-            }
-            Press(repeat, Key.Escape);
-            Assert.False(viewer.IsOverflowOpen);
-            Assert.Same(viewer, Focused(viewer));
-
-            Assert.False(viewer.LayoutButton.Focusable);
+            viewer.SetOverflowOpen(false);
+            Assert.True(viewer.LayoutButton.Focusable && viewer.LayoutButton.IsTabStop);
             WorkspacePopupToggleTests.PressCommand(window, GalleryLayoutMenu.OpenCommandId);
             Assert.True(viewer.IsLayoutMenuOpen);
-            LayoutMenuPanel panel = viewer.LayoutMenuRows;
-            var filmstrip = Assert.IsType<ToggleButton>(panel.ButtonOf(GalleryLayoutMenu.FilmstripId));
+            ViewFlyout view = viewer.GalleryView;
+            ToggleSwitch repeat = Assert.IsType<ToggleSwitch>(view.EditorOf("gallery.view.repeat"));
+            ToggleSwitch filmstrip = Assert.IsType<ToggleSwitch>(view.EditorOf(GalleryLayoutMenu.FilmstripId));
+            Assert.True(repeat.Focus(NavigationMethod.Directional));
+            Press(repeat, Key.Space);
+            Assert.True(repeat.IsChecked);
+            Assert.True(view.IsOpen && repeat.IsFocused);
+
             foreach (string language in languages)
             {
                 Texts.SetLanguage(language);
-                Settle(filmstrip);
-                Assert.Same(filmstrip, panel.ButtonOf(GalleryLayoutMenu.FilmstripId));
-                var model = panel.Model!.Find(GalleryLayoutMenu.FilmstripId)!;
+                Settle(view.Surface);
+                Assert.Same(repeat, view.EditorOf("gallery.view.repeat"));
+                Assert.Equal(Texts.T("viewer.playback.repeat"), AutomationProperties.GetName(repeat));
                 Assert.Equal(Texts.T("gallery.layout.filmstrip"), AutomationProperties.GetName(filmstrip));
-                Assert.Equal("film", model.ActionIcon);
-                Assert.True(filmstrip.IsFocused);
-                Control filmIcon = AssertFlyout(filmstrip, "film", model.Checked);
+                Assert.Equal(Texts.T("view.reset"), AutomationProperties.GetName(view.EditorOf(GalleryLayoutMenu.ResetId)!));
+                Assert.True(repeat.IsFocused);
+                Assert.True(filmstrip.Focus(NavigationMethod.Directional));
+                bool shown = filmstrip.IsChecked == true;
                 Press(filmstrip, Key.Space);
-                Assert.True(viewer.IsLayoutMenuOpen);
-                Assert.True(filmstrip.IsFocused);
-                Assert.Same(filmIcon, AssertFlyout(filmstrip, "film", !model.Checked));
-                Button dock = Assert.IsType<ToggleButton>(panel.ButtonOf(GalleryLayoutMenu.FilmstripTopId));
-                Assert.Null(IconSlot(dock).Content);
-                if (!filmstrip.IsChecked.GetValueOrDefault())
-                {
-                    Assert.False(dock.IsEffectivelyEnabled);
-                    Assert.Contains(Texts.T("gallery.layout.whyFilmstripOff"), Assert.IsType<string>(ToolTip.GetTip(dock)));
-                }
+                Assert.Equal(!shown, filmstrip.IsChecked);
+                Assert.True(view.IsOpen && filmstrip.IsFocused);
+                var dock = Assert.IsType<ToggleButton>(view.EditorOf(GalleryLayoutMenu.FilmstripTopId));
+                Assert.Equal(!shown, dock.IsEffectivelyEnabled);
+                if (shown) Assert.Contains(Texts.T("gallery.layout.whyFilmstripOff"), Assert.IsType<string>(ToolTip.GetTip(dock)));
                 Press(filmstrip, Key.Down);
-                Assert.Equal(filmstrip.IsChecked == true ? dock : panel.ButtonOf(GalleryLayoutMenu.ToolsId), Focused(filmstrip));
-                Press((Control)Focused(filmstrip)!, Key.Home);
+                Assert.Same(view.EditorOf(GalleryLayoutMenu.ToolsId), Focused(filmstrip));
+                Assert.True(repeat.Focus(NavigationMethod.Directional));
             }
-            Press(filmstrip, Key.Escape);
+            Press(repeat, Key.Escape);
             Assert.False(viewer.IsLayoutMenuOpen);
-            Assert.Same(viewer, Focused(viewer));
+            Assert.Same(viewer.LayoutButton, Focused(viewer));
 
             viewer.ApplyWorkView(WorkView.Barebones);
             Settle(viewer);
-            Assert.Same(viewer, Focused(viewer));
-            WorkspacePopupToggleTests.PressCommand(window, GalleryLayoutMenu.OpenCommandId);
-            Assert.True(viewer.IsOverflowOpen);
+            viewer.SetOverflowOpen(true);
+            Settle(viewer.OverflowMenuContent);
             var slideshow = ById<ToggleButton>(viewer.OverflowMenuContent, "gallery.slideshow-toggle");
             var slideshowEntry = Assert.IsType<GalleryViewer.OverflowItem>(slideshow.Tag);
             AssertMask(slideshow, Assert.IsType<Border>(slideshowEntry.Icon.Content), "play");
@@ -257,10 +391,15 @@ public sealed partial class MenuIconLayoutTests
     private static Border AssertFlyout(ToggleButton row, string key, bool isChecked)
     {
         Assert.Equal(isChecked, row.IsChecked);
-        MenuStateChip chip = AssertChip(row, isChecked, hasIcon: true);
+        MenuStateChip chip = AssertChip(row, isChecked);
         Border icon = Assert.IsType<Border>(chip.Content);
-        AssertMask(row, icon, key);
-        AssertAt(20, icon, row);
+        Assert.Equal(key, MenuIcons.KeyOf(icon));
+        if (chip.ToggleType == MenuItemToggleType.None)
+        {
+            Assert.True(Part<Viewbox>(chip, "PART_ChoiceIcon").IsVisualAncestorOf(icon));
+            AssertMask(row, icon, key);
+            AssertAt(20, icon, row);
+        }
         return icon;
     }
 
@@ -272,24 +411,13 @@ public sealed partial class MenuIconLayoutTests
         Assert.Equal(kind, row.ToggleType);
         Assert.Equal(isChecked, row.IsChecked);
         Assert.Equal(key, MenuIcons.KeyOf(row));
-        var chip = AssertChip(row, isChecked, key != null);
-        if (key != null)
-        {
-            var icon = Assert.IsType<Border>(row.Icon);
-            Assert.Contains(icon, row.GetVisualDescendants());
-            AssertMask(row, icon, key);
-            AssertAt(20, icon, row);
-        }
+        AssertChip(row, isChecked, key != null);
         AssertAt(48, LabelOf(row), row);
-        Assert.Equal(isChecked && kind == MenuItemToggleType.Radio,
-            Assert.Single(chip.GetVisualDescendants().OfType<Ellipse>()).IsEffectivelyVisible);
-        Assert.Equal(isChecked && kind == MenuItemToggleType.CheckBox && key == null,
-            Part<Border>(row, "PART_CheckBar").IsEffectivelyVisible);
         var peer = Assert.IsAssignableFrom<AutomationPeer>(ControlAutomationPeer.CreatePeerForElement(row));
         Assert.Equal(isChecked ? ToggleState.On : ToggleState.Off, peer.GetProvider<IToggleProvider>()!.ToggleState);
     }
 
-    private static MenuStateChip AssertChip(Control row, bool isChecked, bool hasIcon)
+    private static MenuStateChip AssertChip(Control row, bool isChecked, bool hasIcon = true)
     {
         var chip = IconSlot(row);
         Assert.True(chip.IsEffectivelyVisible);
@@ -297,29 +425,10 @@ public sealed partial class MenuIconLayoutTests
         Assert.InRange(chip.Bounds.Width, 23.25, 24.75);
         Assert.InRange(chip.Bounds.Height, 23.25, 24.75);
         Assert.Equal(isChecked, chip.IsChecked);
-        if (isChecked)
-        {
-            Assert.IsAssignableFrom<ISolidColorBrush>(chip.Background);
-            if (row.IsEffectivelyEnabled)
-                Assert.Equal(ResourceBrush(row, "Workspace.AccentSurface"), BrushColor(chip.Background));
-            else
-            {
-                Assert.Equal(ResourceBrush(row, "Workspace.Muted"), BrushColor(chip.BorderBrush));
-                Assert.Equal(ResourceBrush(row, "Workspace.Muted"), BrushColor(chip.Background));
-                Assert.Equal(ResourceBrush(row, "Workspace.Muted"), BrushColor(chip.Foreground));
-            }
-        }
-        else
-        {
-            Assert.Null(chip.Background);
-            if (hasIcon) Assert.Null(chip.BorderBrush);
-            else
-            {
-                string outline = row is MenuItem { ToggleType: MenuItemToggleType.CheckBox, IsEffectivelyEnabled: true }
-                    ? "Workspace.ControlBorder" : "Workspace.Muted";
-                Assert.Equal(ResourceBrush(row, outline), BrushColor(chip.BorderBrush));
-            }
-        }
+        Assert.Equal(hasIcon && chip.ToggleType == MenuItemToggleType.None, Part<Viewbox>(chip, "PART_ChoiceIcon").IsEffectivelyVisible);
+        Assert.Equal(isChecked && chip.ToggleType != MenuItemToggleType.None, Part<Border>(chip, "PART_CheckBar").IsEffectivelyVisible);
+        Assert.Null(chip.Background);
+        Assert.Null(chip.BorderBrush);
         return chip;
     }
 
@@ -369,7 +478,7 @@ public sealed partial class MenuIconLayoutTests
     private static Rect RelativeBounds(Control part, Control row) =>
         new(part.TranslatePoint(default, row)!.Value, part.Bounds.Size);
 
-    private static T Part<T>(MenuItem row, string name) where T : Control =>
+    private static T Part<T>(Control row, string name) where T : Control =>
         Assert.Single(row.GetVisualDescendants().OfType<T>(), child => child.Name == name);
 
     private static TextBlock LabelOf(MenuItem row) => Assert.IsAssignableFrom<TextBlock>(Part<ContentPresenter>(row, "PART_HeaderPresenter").Child);

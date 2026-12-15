@@ -172,7 +172,7 @@ internal sealed class B9Provider(TimeProvider clock) : HttpMessageHandler
                 && long.TryParse(wire.Path["/posts/".Length..^".json".Length], out long postId))
                 return _posts.TryGetValue(postId, out B9Post? post)
                     ? (HttpStatusCode.OK, post.ToJson().ToJsonString())
-                    : (HttpStatusCode.NotFound, "{\"success\":false}");
+                    : (HttpStatusCode.NotFound, "{\"success\":false,\"error\":\"ActiveRecord::RecordNotFound\",\"message\":\"That record was not found.\"}");
             return (HttpStatusCode.NotFound, "{}");
         }
     }
@@ -324,7 +324,7 @@ internal sealed class InProcessDanbooruWorker(IBooruSourcePlugin plugin, IPlugin
     private static readonly Lazy<IBooruSourcePlugin> Shared = new(LoadPlugin, LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly SettingsSnapshot Empty = new("1", []);
     private static readonly PluginConfiguration Configuration = new("b9", Empty,
-        new Dictionary<string, SettingsSnapshot> { ["danbooru"] = Empty });
+        new Dictionary<string, SettingsSnapshot> { ["danbooru"] = Empty, ["aibooru"] = Empty });
 
     internal static IBooruSourcePlugin Plugin => Shared.Value;
 
@@ -448,6 +448,8 @@ internal sealed class B9World : IDisposable
 
     public void Dispose()
     {
+        Provider.Dispose();
+        Cdn.Dispose();
         try { Directory.Delete(Root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 }

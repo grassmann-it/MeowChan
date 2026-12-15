@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -13,9 +16,13 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Tags;
 
@@ -25,8 +32,26 @@ namespace MeowChan.Desktop;
 internal sealed record MediaLibraryTileRow(MediaLibraryTile Tile, int Index, Func<MediaLibraryEntry, MediaLibraryEntryState>? StateOf = null)
 {
     private MediaLibraryEntryState? _state;
+    internal bool TryGetCachedState(out MediaLibraryEntryState? state)
+    {
+        state = Volatile.Read(ref _state);
+        return state != null;
+    }
+
+    internal static MediaLibraryTileRow WithCarriedState(MediaLibraryTile tile, int index,
+        Func<MediaLibraryEntry, MediaLibraryEntryState>? stateOf, MediaLibraryEntryState? carriedState) =>
+        new(tile, index, stateOf) { _state = carriedState };
     /// <summary>The profile's own state of the shown occurrence, read lazily: only tiles that are actually shown look it up.</summary>
-    public MediaLibraryEntryState? State => StateOf == null || Entry.Presence != MediaLibraryPresence.Present ? null : _state ??= StateOf(Entry);
+    public MediaLibraryEntryState? State
+    {
+        get
+        {
+            if (StateOf == null || Entry.Presence != MediaLibraryPresence.Present) return null;
+            if (Volatile.Read(ref _state) is { } current) return current;
+            MediaLibraryEntryState computed = StateOf(Entry);
+            return Interlocked.CompareExchange(ref _state, computed, null) ?? computed;
+        }
+    }
     public string StateDescription => State is { } state ? MediaLibraryStateText.Description(state) : string.Empty;
 
     /// <summary>The occurrence the tile shows; gallery, thumbnail and "show in thread" use it.</summary>
@@ -37,10 +62,12 @@ internal sealed record MediaLibraryTileRow(MediaLibraryTile Tile, int Index, Fun
     public bool IsImported => Entry.ImportItemId != null;
     /// <summary>True for a file of a read-only folder source.</summary>
     public bool IsFolderFile => Entry.FolderItemId != null;
-    public string ThreadLabel => IsProviderMedium ? Texts.T("booru.media.tile.post", Entry.BooruPostId!)
+    public string ThreadLabel => GetThreadLabel();
+    internal string GetThreadLabel(string? loadedTitle = null) => Entry.BooruIdentity is { } post ? BooruText.SavedPostLabel(post)
+        : Entry.BooruPostId is { } postId ? Texts.T("booru.tabs.post", postId)
         : IsImported ? Texts.T("import.media.tile", Entry.ThreadTitle)
         : IsFolderFile ? Texts.T("folderSource.media.board", Entry.ThreadTitle)
-        : Texts.T("media.tile.thread", string.IsNullOrWhiteSpace(Entry.ThreadTitle) ? "#" + Entry.Thread.Thread : Entry.ThreadTitle);
+        : Texts.T("media.tile.thread", ThreadTitlePresentation.ForEntry(Entry, loadedTitle));
     public string Detail => Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing")
         : Entry.Unassigned && !IsProviderMedium && !IsImported && !IsFolderFile ? Texts.T("media.tile.unassigned")
         : Entry.Length is long length ? SizeText.Format(length) : string.Empty;
@@ -86,8 +113,12 @@ internal sealed partial class MediaLibraryTileView : UserControl
     // Four loads at a time: with the file check remembered per session a load is mostly decoding, which spreads over the cores.
     private static readonly SemaphoreSlim ThumbnailGate = new(4, 4);
     private readonly MediaTileView _tile;
-    private readonly TextBlock _placeholder = new TextBlock { TextWrapping = TextWrapping.Wrap,
-        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center }.CaptionText();
+    private readonly TextBlock _placeholder = new TextBlock
+    {
+        TextWrapping = TextWrapping.Wrap,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center,
+        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText")
+    }.CaptionText();
     private readonly TextBlock _thread = new TextBlock { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis }.CaptionText();
     // The thread acts like a meta tag: its label filters the page to that thread.
     private readonly Button _threadLink = new() { Name = "MediaTileThread", Padding = new Thickness(0), Classes = { "link" },
@@ -97,7 +128,12 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private readonly TextBlock _duplicates = new TextBlock { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis }.CaptionText();
     private readonly Button _duplicatesLink = new() { Name = "MediaTileDuplicates", Padding = new Thickness(0), Classes = { "link" }, IsVisible = false,
         Focusable = false, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Left };
-    private readonly MediaBadgeView _badges = new() { Name = "MediaTileBadges", Options = MediaBadgeOptions.MediaPage, IsTabStop = false };
+    private readonly MediaBadgeView _badges = new() { Name = "MediaTileBadges", Options = MediaBadgeOptions.MediaPage, IsTabStop = false, FixedSlot = true };
+    private readonly SavedMediaIntegrityBadge _savedIntegrity = new("MediaTileSavedMediaIntegrity")
+        { Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0) };
+    private readonly WrapPanel _footer;
+    private readonly TagRow _tags;
+    private readonly bool _deferHiddenCaptionRows;
     private string _sentence = string.Empty;
     private readonly ToggleButton _favoriteToggle = WorkspaceChips.CreateFavoriteToggle("MediaTileFavoriteToggle");
     private readonly TextBlock _favorite = new TextBlock { Name = "MediaTileFavorite", MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false }.CaptionText();
@@ -111,16 +147,38 @@ internal sealed partial class MediaLibraryTileView : UserControl
         Focusable = false, IsTabStop = false, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
     private Bitmap? _bitmap;
     private MediaTileAppearance _appearance = MediaTileMetrics.Standard;
+    private MediaTileCaption _appliedCaption;
+    private bool _stretchToCell;
     /// <summary>True while the tile shows a verified thumbnail or video poster.</summary>
     internal bool HasThumbnail => _bitmap != null;
+    internal TileLoadingSkeleton LoadingSkeleton => _tile.LoadingSkeleton;
     /// <summary>Where the picture is drawn, in the preview's coordinates.</summary>
     internal Rect PictureBounds => _tile.PictureBounds;
     private CancellationTokenSource? _loading;
     private int _request;
     private bool _visible;
+    private bool _thumbnailSuppressed;
+    private bool _sourcePresented, _detailsPresented;
+    private string? _lastDescription, _lastHelpText;
+    private readonly ThreadTitleSlot _threadTitle;
+    private string? _loadedThreadTitle;
+    private bool _wasHiddenForBoundRow;
+    private WindowThumbnailResume? _resumeOwner;
+    private readonly Action _resetThumbnailViewport;
+
+    private Func<Bitmap?>? _readHoverThumbnail;
+    internal TileHoverPreview? HoverPreview { get; set; }
+    private LocalPreviewPresentation? _localThumbnail;
+    private MediaLibraryTileRow? _localThumbnailRow;
+    private Control? _previousPictureHost;
 
     /// <summary>Set by the page: loads a verified thumbnail (image, or the local video poster) for a tile, or null when none can be shown.</summary>
     internal Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? ThumbnailLoader { get; set; }
+    /// <summary>Null means the live permission is busy when the dispatcher asks without waiting.</summary>
+    internal Func<MediaLibraryTile, bool, bool?>? ThumbnailAllowed { get; set; }
+    internal Func<MediaLibraryTile, BooruPreviewTreatment>? ThumbnailTreatment { get; set; }
+    internal BooruPreviewTreatment CurrentThumbnailTreatment => DataContext is MediaLibraryTileRow row
+        ? ThumbnailTreatment?.Invoke(row.Tile) ?? BooruPreviewTreatment.Show : BooruPreviewTreatment.Hide;
     /// <summary>Set by the page: a kept image preview leased to this tile, or null. Videos always use the verified asynchronous loader.</summary>
     internal Func<MediaLibraryTile, Bitmap?>? ThumbnailCached { get; set; }
     /// <summary>Set by the page: takes back a bitmap that came from the page's cache instead of disposing it (other tiles may show it).</summary>
@@ -138,6 +196,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     internal bool ThumbnailWasCached { get; private set; }
     /// <summary>Set by the page: shows only the media of the tile's thread.</summary>
     internal Action<MediaLibraryEntry>? ThreadFilter { get; set; }
+    internal Func<MediaLibraryEntry, CancellationToken, Task<string?>>? ThreadTitleLoader { get; set; }
     /// <summary>Set by the page: shows only the media that carry this own tag.</summary>
     internal Action<Guid>? TagFilter { get; set; }
     /// <summary>Set by the page: hides the media that carry this own tag (Shift+click or the tag's context menu).</summary>
@@ -150,8 +209,37 @@ internal sealed partial class MediaLibraryTileView : UserControl
     internal Func<bool>? CanToggleFavorite { get; set; }
     /// <summary>Set by the page: whether the shown occurrence is in the tagging queue (MP1). Null: no queue mark.</summary>
     internal Func<MediaLibraryEntry, bool>? InTagQueue { get; set; }
+    /// <summary>Set by the page: whether the shown occurrence is persistently marked for deletion (Q3-C, in-memory index, no file I/O). Null: no mark.</summary>
+    internal Func<MediaLibraryEntry, bool>? IsRejected
+    {
+        get => _isRejected;
+        set
+        {
+            _rejectRow = null; // another source answers now: the known answer is not its
+            _isRejected = value;
+        }
+    }
+    private Func<MediaLibraryEntry, bool>? _isRejected;
+    // Q3-C (Astra review UIX-13): the deletion-mark answer belongs to the bound row. It is asked at a bind and again when the page reports a
+    // change (RefreshRejectBadge: a mark, its revision or the content boundary). A refresh of anything else (the queue, a caption part, the
+    // language) keeps it, so an unchanged refresh asks nothing: the page's query projects the entry's identity once per ask, and every realized
+    // tile used to pay for it on every refresh. A tile that left the tree may have missed the page's report (it reaches realized containers only)
+    // and asks again when it returns.
+    private MediaLibraryTileRow? _rejectRow;
+    private bool _rejected;
     /// <summary>The shared badge view over the shown picture (tests and smokes read its state and plan).</summary>
     internal MediaBadgeView Badges => _badges;
+    /// <summary>True in the Media page's filling grid: the tile and its preview use the whole cell, so half of the configured gap on each side is the exact visual gap.</summary>
+    internal bool StretchToCell
+    {
+        get => _stretchToCell;
+        set
+        {
+            if (_stretchToCell == value) return;
+            _stretchToCell = value;
+            ApplyAppearance();
+        }
+    }
     /// <summary>The badge sentence in the tile's name (every fact of the medium, also the ones the Layout menu hides; empty when there is none).</summary>
     internal string BadgeDescription => _sentence;
     /// <summary>The favourite toggle (tests and smokes).</summary>
@@ -176,31 +264,62 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private void ApplyAppearance()
     {
         MediaTileAppearance a = _appearance;
-        MaxWidth = a.CellWidth; Height = a.CellHeight;
-        _tile.SetPreviewSize(a.PictureWidth, a.PreviewHeight);
+        MaxWidth = StretchToCell ? double.PositiveInfinity : a.CellWidth;
+        Height = StretchToCell ? double.NaN : a.CellHeight;
+        _tile.Margin = new Thickness(a.Gap / 2);
+        _tile.SetPreviewSize(a.PictureWidth, a.PreviewHeight, StretchToCell);
         _tile.Title.IsVisible = a.Shows(MediaTileCaption.Name);
+        _savedIntegrity.Describe(_tile.Title.IsVisible && (DataContext as MediaLibraryTileRow)?.Entry.IsDifferentSavedVersion == true);
         _threadLink.IsVisible = a.Shows(MediaTileCaption.Source);
-        Present(); // the badges and the tile's name follow; the preview and its bitmap stay
+        _footer.IsVisible = _tags.IsVisible = a.Shows(MediaTileCaption.Details);
+        // A hidden child still attaches and resolves styles along with its whole subtree.
+        // The raster mounts optional rows when first used and keeps them for layout toggles.
+        if ((!_deferHiddenCaptionRows || _threadLink.IsVisible) && _threadLink.Parent is null)
+            _tile.Children.Add(_threadLink);
+        if ((!_deferHiddenCaptionRows || _footer.IsVisible) && _footer.Parent is null)
+        {
+            _tile.Children.Add(_footer);
+            _tile.Children.Add(_tags);
+        }
+        // A gap-only change is pure layout: the badge view replans from the new slot, but text, tooltips and the accessible sentence stay untouched.
+        if (_appliedCaption == a.Caption) return;
+        _appliedCaption = a.Caption;
+        if (DataContext is MediaLibraryTileRow) Present(); // the badges and the tile's name follow; the preview and its bitmap stay
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (StretchToCell && double.IsFinite(availableSize.Width))
+            _tile.SetPreviewSize(0, MediaTileMetrics.ImageHeight(availableSize.Width - _appearance.Gap), stretchWidth: true);
+        return base.MeasureOverride(availableSize);
     }
 
     /// <summary>Taller than an archive cell: preview, name, thread, footer and the favorite/tag row plus margins. The page's panel uses it as cell height.</summary>
-    internal const double TileHeight = MediaTileMetrics.MediumPreviewHeight + MediaTileMetrics.BaseBelowPreview;
+    internal const double TileHeight = MediaTileMetrics.MediumPreviewHeight + MediaTileMetrics.BaseBelowPreview - MediaTileMetrics.DetailsLine;
 
-    public MediaLibraryTileView()
+    public MediaLibraryTileView() : this(MediaTileMetrics.Standard, stretchToCell: false) { }
+
+    internal MediaLibraryTileView(MediaTileAppearance appearance, bool stretchToCell)
     {
-        MaxWidth = _appearance.CellWidth; Height = _appearance.CellHeight;
+        _appearance = appearance;
+        _stretchToCell = stretchToCell;
+        _deferHiddenCaptionRows = stretchToCell;
+        Height = stretchToCell ? double.NaN : _appearance.CellHeight;
         AutomationProperties.SetAutomationId(_placeholder, "MediaTilePreviewStatus");
+        _favoriteToggle.IsVisible = false;
         _favoriteToggle.Focusable = false;
         AutomationProperties.SetAutomationId(_favoriteToggle, "MediaTileFavoriteToggle");
         _favoriteToggle.IsTabStop = false;
         // The toggle shares the favourite badge's top-left corner in Media.
         MediaTileView grid = _tile = new(_placeholder, _favoriteToggle, _badges, "MediaTileSelected",
-            favoriteAtTopLeft: true)
+            favoriteAtTopLeft: true, canRevealBooruPreview: () =>
+                DataContext is MediaLibraryTileRow row && _bitmap is not null && CurrentThumbnailTreatment == BooruPreviewTreatment.Blur
+                && (ThumbnailAllowed is not { } allowed || allowed(row.Tile, false) == true), selectionRing: true, titleBadge: _savedIntegrity)
         {
-            Margin = new Thickness(WorkspaceMetrics.Space8), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"), RowSpacing = 2
+            Margin = new Thickness(_appearance.Gap / 2), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space2
         };
         AutomationProperties.SetAutomationId(grid, "MediaLibraryTileContent");
-        grid.SetPreviewSize(_appearance.PictureWidth, _appearance.PreviewHeight);
+        grid.SetPreviewSize(_appearance.PictureWidth, _appearance.PreviewHeight, StretchToCell);
         _favoriteToggle.Click += async (_, e) =>
         {
             e.Handled = true; // The tile itself is not activated by its star.
@@ -215,7 +334,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         };
         _threadLink.Content = _thread;
         _threadLink.Click += (_, e) => { e.Handled = true; if (DataContext is MediaLibraryTileRow row) ThreadFilter?.Invoke(row.Entry); };
-        grid.Children.Add(_threadLink); Grid.SetRow(_threadLink, 2);
+        Grid.SetRow(_threadLink, 2);
         _duplicatesLink.Content = _duplicates;
         _duplicatesLink.Click += (_, e) => { e.Handled = true; if (DataContext is MediaLibraryTileRow row) ShowOccurrences?.Invoke(row.Tile); };
         // The hint is a link button: with the theme's minimum height and border it centers its text lower than the plain size
@@ -225,9 +344,9 @@ internal sealed partial class MediaLibraryTileView : UserControl
         // A link, not a chip: no frame (the theme's button outline made it look like a boxed chip of its own).
         _threadLink.MinHeight = 0; _threadLink.BorderThickness = new Thickness(0);
         foreach (Control part in new Control[] { _duplicatesLink, _detail }) part.VerticalAlignment = VerticalAlignment.Center;
-        WrapPanel footer = new() { ItemSpacing = 8, LineSpacing = 0, Children = { _duplicatesLink, _detail } };
-        grid.Children.Add(footer); Grid.SetRow(footer, 3);
-        TagRow tags = new() { Name = "MediaTileTags", ClipToBounds = true, Children = { _favorite } };
+        WrapPanel footer = _footer = new() { Name = "MediaTileDetails", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = 0, Children = { _duplicatesLink, _detail } };
+        Grid.SetRow(footer, 3);
+        TagRow tags = _tags = new() { Name = "MediaTileTags", ClipToBounds = true, Children = { _favorite } };
         for (int index = 0; index < _tagChips.Length; index++)
         {
             Avalonia.Controls.Shapes.Path mark = WorkspaceChips.CreateThreadMark();
@@ -252,13 +371,14 @@ internal sealed partial class MediaLibraryTileView : UserControl
             };
             tags.Children.Add(chip);
         }
-        _moreTagsLink.Content = _moreTags;
+        _moreTagsLink.Content = WorkspaceIcons.WithMenuChevron(_moreTags);
         tags.Children.Add(_moreTagsLink);
         _favorite.VerticalAlignment = VerticalAlignment.Center;
-        grid.Children.Add(tags); Grid.SetRow(tags, 4);
+        Grid.SetRow(tags, 4);
         foreach (TextBlock text in new[] { _thread, _detail, _duplicates, _favorite, _moreTags }) text.Classes.Add("workspace-meta");
         Content = grid;
         InitializeAffordances(); // the "+N" link, the badge zones, the chips' menus (MediaLibraryTileView.Affordances.cs)
+        ApplyAppearance(); // the dense default hides the optional rows before the first bind
         AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (e.Source is Visual hit && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
@@ -266,67 +386,313 @@ internal sealed partial class MediaLibraryTileView : UserControl
                     .Any(node => node is Button || ReferenceEquals(node, _badges)))
                 this.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer);
         }, RoutingStrategies.Tunnel);
-        DataContextChanged += (_, _) => { Reset(); Present(); if (_visible) _ = LoadAsync(); };
-        EffectiveViewportChanged += (_, e) =>
+        _tile.PictureSlot.PointerMoved += OnPicturePointerMoved;
+        _threadTitle = new(PresentLoadedThreadTitle);
+        DataContextChanged += (_, _) => OnRowChanged();
+        PropertyChanged += (_, change) =>
         {
-            bool visible = IsEffectivelyVisible && new Rect(Bounds.Size).Intersects(e.EffectiveViewport);
+            if (change.Property == LocalPreviewPolicy.ActiveProperty) RefreshLocalPreviewPrivacy();
+        };
+        _resetThumbnailViewport = ThumbnailViewport.Track(this, visible =>
+        {
+            visible &= !_thumbnailSuppressed;
             if (visible == _visible) return;
             _visible = visible;
-            if (visible) _ = LoadAsync(); else Reset();
-        };
-        DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); };
+            _threadTitle.SetVisible(visible);
+            if (visible)
+            {
+                if (_wasHiddenForBoundRow && DataContext is MediaLibraryTileRow)
+                {
+                    _wasHiddenForBoundRow = false;
+                    EnqueueWindowResume();
+                }
+                else StartLoad();
+            }
+            else
+            {
+                if (DataContext is MediaLibraryTileRow) _wasHiddenForBoundRow = true;
+                CancelWindowResume();
+                Reset();
+            }
+        }, resumeAfterInput: true);
     }
+
+    private void StartLoad() => _ = LoadAsync();
+
+    private void EnqueueWindowResume()
+    {
+        if (TopLevel.GetTopLevel(this) is { } top) WindowResumes.GetOrCreateValue(top).Enqueue(this);
+        else StartLoad();
+    }
+
+    private void CancelWindowResume()
+    {
+        _resumeOwner?.Remove(this);
+        _resumeOwner = null;
+    }
+
+    private static readonly ConditionalWeakTable<TopLevel, WindowThumbnailResume> WindowResumes = new();
+
+    // Coalesces thumbnail restoration per window on taskbar/page restore so input runs first without a per-tile burst.
+    private sealed class WindowThumbnailResume
+    {
+        private readonly List<MediaLibraryTileView> _tiles = new();
+        private bool _posted;
+
+        internal void Enqueue(MediaLibraryTileView tile)
+        {
+            if (ReferenceEquals(tile._resumeOwner, this)) return;
+            tile._resumeOwner = this;
+            _tiles.Add(tile);
+            if (_posted) return;
+            _posted = true;
+            Dispatcher.UIThread.Post(Flush, DispatcherPriority.Background);
+        }
+
+        internal void Remove(MediaLibraryTileView tile)
+        {
+            if (!ReferenceEquals(tile._resumeOwner, this)) return;
+            tile._resumeOwner = null;
+            _tiles.Remove(tile);
+        }
+
+        private void Flush()
+        {
+            _posted = false;
+            if (_tiles.Count == 0) return;
+            using var phase = PerformanceDiagnostics.Measure("media.tile.restore");
+            MediaLibraryTileView[] pending = _tiles.ToArray();
+            _tiles.Clear();
+            for (int i = 0; i < pending.Length; i++)
+            {
+                MediaLibraryTileView tile = pending[i];
+                if (ReferenceEquals(tile._resumeOwner, this)) tile._resumeOwner = null;
+                if (tile._visible && tile._bitmap == null && tile._loading == null && tile.DataContext is MediaLibraryTileRow)
+                    tile.StartLoad();
+            }
+        }
+    }
+
+    internal void ResetThumbnailViewport() => _resetThumbnailViewport();
+
+    internal void SetThumbnailSuppressed(bool suppressed)
+    {
+        if (_thumbnailSuppressed == suppressed) return;
+        _thumbnailSuppressed = suppressed;
+        ResetThumbnailViewport();
+    }
+
+    // P-058: the row the tile was last bound to. A container that is bound straight from one row to another of the same occurrence (a kept
+    // row after a re-present, or a recycled container that lands on the same medium) keeps its preview and its lease instead of giving the
+    // lease back and leasing the same bitmap again; anything else starts over as before.
+    private MediaLibraryTileRow? _boundRow;
+
+    /// <summary>How often this tile was bound to another row (tests).</summary>
+    internal int RebindCount { get; private set; }
+    /// <summary>How often a rebind kept the shown preview and its lease because the new row shows the same occurrence (tests).</summary>
+    internal int KeptThumbnailRebinds { get; private set; }
+
+    private void OnRowChanged()
+    {
+        using var bindPhase = PerformanceDiagnostics.Measure("media.tile.bind");
+        MediaLibraryTileRow? before = _boundRow, next = DataContext as MediaLibraryTileRow;
+        _boundRow = next;
+        RefreshThreadTitle();
+        _wasHiddenForBoundRow = false;
+        CancelWindowResume();
+        RebindCount++;
+        if (_bitmap != null && _loading == null && before != null && next != null && SameThumbnailSource(before.Entry, next.Entry)
+            && next.Entry.Presence == MediaLibraryPresence.Present && StillAllowed(next))
+        {
+            KeptThumbnailRebinds++;
+            RefreshThumbnailTreatment(resetReveal: false);
+            Present();
+            return;
+        }
+        Reset(); RefreshThumbnailTreatment(); Present(); if (_visible) _ = LoadAsync();
+    }
+
+    private static bool SameThumbnailSource(MediaLibraryEntry left, MediaLibraryEntry right) =>
+        ReferenceEquals(left, right)
+        || (left.Directory == right.Directory && left.AssetId == right.AssetId
+            && left.Sha256 == right.Sha256 && left.Variant == right.Variant
+            && left.Length == right.Length && left.FolderItemId == right.FolderItemId
+            && left.ManagedImageId == right.ManagedImageId && left.Kind == right.Kind);
+
+    // The live permission for a kept preview; "busy" (null) does not keep it, the normal load path asks again.
+    private bool StillAllowed(MediaLibraryTileRow row)
+    {
+        try { return ThumbnailAllowed is not { } allowed || allowed(row.Tile, false) == true; }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+        { return false; }
+    }
+
+    private void OnPicturePointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_bitmap != null && _localThumbnail is null && _tile.PresentedThumbnailTreatment == BooruPreviewTreatment.Show
+            && HoverPreview is { Enabled: true } hover)
+            hover.Track(_tile.PictureSlot, e, _readHoverThumbnail ??= ReadHoverThumbnail);
+    }
+
+    private Bitmap? ReadHoverThumbnail()
+    {
+        if (!_visible || _bitmap == null || _localThumbnail is not null || DataContext is not MediaLibraryTileRow row) return null;
+        try
+        {
+            return CurrentThumbnailTreatment == BooruPreviewTreatment.Show
+                && (ThumbnailAllowed == null || ThumbnailAllowed(row.Tile, false) == true) ? _bitmap : null;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+        { return null; }
+    }
+
+    private bool ThumbnailMetadataExposed => LocalPreviewPolicy.Get(this)?.IsActive != true
+        || _localThumbnail?.IsPictureExposed == true;
 
     private void Present()
     {
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
-        _tile.Title.Text = row?.Name;
-        _thread.Text = row?.ThreadLabel;
-        string threadHint = row == null ? string.Empty : Texts.T("media.filter.threadHint", row.ThreadLabel);
-        ToolTip.SetTip(_threadLink, threadHint);
-        AutomationProperties.SetName(_threadLink, threadHint);
-        _detail.Text = row?.DetailWithState;
-        string duplicates = row?.Duplicates ?? string.Empty;
-        _duplicates.Text = duplicates;
-        _duplicatesLink.IsVisible = duplicates.Length > 0;
-        _favorite.Text = row?.FavoriteLabelShown;
-        _favorite.IsVisible = !string.IsNullOrEmpty(_favorite.Text);
-        PresentTags(row);
-        string duplicatesHint = row == null || duplicates.Length == 0 ? string.Empty : Texts.T("media.tile.duplicatesHint", row.Tile.Occurrences.Count);
-        ToolTip.SetTip(_duplicatesLink, duplicatesHint);
-        AutomationProperties.SetName(_duplicatesLink, duplicatesHint);
+        _tile.Title.Text = row is null ? null : ThumbnailMetadataExposed ? row.Name : ProtectedTileName(row);
+        _savedIntegrity.Describe(ThumbnailMetadataExposed && _tile.Title.IsVisible && row?.Entry.IsDifferentSavedVersion == true);
+        string? thread = PresentThreadLabel(row);
+        string? duplicates = null;
+        if (_appearance.Shows(MediaTileCaption.Details))
+        {
+            _detailsPresented = true;
+            _detail.Text = row == null ? null : ThumbnailMetadataExposed ? row.DetailWithState : row.Detail;
+            duplicates = ThumbnailMetadataExposed ? row?.Duplicates ?? string.Empty : string.Empty;
+            _duplicates.Text = duplicates;
+            _duplicatesLink.IsVisible = duplicates.Length > 0;
+            _favorite.Text = ThumbnailMetadataExposed ? row?.FavoriteLabelShown : null;
+            _favorite.IsVisible = !string.IsNullOrEmpty(_favorite.Text);
+            PresentTags(ThumbnailMetadataExposed ? row : null);
+            string duplicatesHint = row == null || duplicates.Length == 0 ? string.Empty : Texts.T("media.tile.duplicatesHint", row.Tile.Occurrences.Count);
+            ToolTip.SetTip(_duplicatesLink, duplicatesHint);
+            AutomationProperties.SetName(_duplicatesLink, duplicatesHint);
+        }
+        else if (_detailsPresented)
+        {
+            _detailsPresented = false;
+            _detail.Text = null;
+            _duplicates.Text = string.Empty;
+            _duplicatesLink.IsVisible = false;
+            _favorite.Text = null;
+            _favorite.IsVisible = false;
+            PresentTags(null);
+            ToolTip.SetTip(_duplicatesLink, string.Empty);
+            AutomationProperties.SetName(_duplicatesLink, string.Empty);
+        }
         _placeholder.Text = row?.Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing") : string.Empty;
         PresentCorners(row);
         UpdateBadges(row);
-        UpdateName(row);
+        UpdateName(row, thread, duplicates);
+    }
+
+    private string? PresentThreadLabel(MediaLibraryTileRow? row)
+    {
+        string? thread = ThumbnailMetadataExposed ? row?.GetThreadLabel(_loadedThreadTitle) : null;
+        if (_appearance.Shows(MediaTileCaption.Source))
+        {
+            _sourcePresented = true;
+            _thread.Text = thread;
+            string? threadHint = thread is null ? null : Texts.T("media.filter.threadHint", thread);
+            ToolTip.SetTip(_threadLink, threadHint);
+            AutomationProperties.SetName(_threadLink, threadHint);
+        }
+        else if (_sourcePresented)
+        {
+            _sourcePresented = false;
+            _thread.Text = null;
+            ToolTip.SetTip(_threadLink, null);
+            AutomationProperties.SetName(_threadLink, null);
+        }
+        return thread;
+    }
+
+    internal void RefreshThreadTitle()
+    {
+        var read = ThreadTitleLoader;
+        _threadTitle.Bind(DataContext is MediaLibraryTileRow { Entry: { SourceKind: MediaSourceKind.Imageboard } entry }
+            && string.IsNullOrWhiteSpace(entry.ThreadTitle) && read != null ? token => read(entry, token) : null);
+    }
+
+    private void PresentLoadedThreadTitle(string? title)
+    {
+        if (_loadedThreadTitle == title) return;
+        _loadedThreadTitle = title;
+        MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
+        UpdateName(row, PresentThreadLabel(row));
     }
 
     // The tile's name (screen reader and tooltip): every fact of the row, shown on the tile or not. GIF and video are said by the badge sentence;
     // only "file" (neither a picture nor a video) is added here.
-    private void UpdateName(MediaLibraryTileRow? row)
+    private void UpdateName(MediaLibraryTileRow? row, string? thread = null, string? duplicates = null)
     {
-        string description = row == null ? string.Empty : string.Join(Environment.NewLine, new[] { row.Name,
-            MediaLibraryFilterEngine.KindOf(row.Entry) == MediaLibraryKindFilter.Other ? Texts.T("media.tile.kind.other") : string.Empty,
-            _sentence, row.ThreadLabel, row.Duplicates, row.FavoriteLabel, row.Detail, row.StateDescription }.Where(part => part.Length > 0));
-        ToolTip.SetTip(this, description);
-        AutomationProperties.SetName(this, description);
-        AutomationProperties.SetHelpText(this, _sentence);
+        string? description;
+        if (row == null) description = null;
+        else if (!ThumbnailMetadataExposed) description = ProtectedTileName(row);
+        else
+        {
+            StringBuilder builder = new();
+            AppendPart(builder, row.Name);
+            if (MediaLibraryFilterEngine.KindOf(row.Entry) == MediaLibraryKindFilter.Other)
+                AppendPart(builder, Texts.T("media.tile.kind.other"));
+            AppendPart(builder, _sentence);
+            AppendPart(builder, thread ?? row.GetThreadLabel(_loadedThreadTitle));
+            AppendPart(builder, duplicates ?? row.Duplicates);
+            AppendPart(builder, row.FavoriteLabel);
+            AppendPart(builder, row.Detail);
+            AppendPart(builder, row.StateDescription);
+            description = builder.ToString();
+        }
+        if (!string.Equals(_lastDescription, description, StringComparison.Ordinal))
+        {
+            _lastDescription = description;
+            ToolTip.SetTip(this, description);
+            AutomationProperties.SetName(this, description);
+        }
+        string? help = ThumbnailMetadataExposed ? _sentence : null;
+        if (!string.Equals(_lastHelpText, help, StringComparison.Ordinal))
+        {
+            _lastHelpText = help;
+            AutomationProperties.SetHelpText(this, help);
+        }
+
+        static void AppendPart(StringBuilder builder, string? part)
+        {
+            if (string.IsNullOrEmpty(part)) return;
+            if (builder.Length > 0) builder.Append(Environment.NewLine);
+            builder.Append(part);
+        }
     }
+
+    private static string ProtectedTileName(MediaLibraryTileRow row) =>
+        row.KindLabel is { Length: > 0 } kind ? kind : Texts.T("import.kind.image");
 
     // The badges follow the row. The view is told the picture's size; the letterbox panel repeats that on every layout. Nothing is allocated when
     // the state did not change (the view compares, the sentence is cached). The sentence names every fact, also the ones the Layout menu's caption
     // parts hide from the picture.
     private void UpdateBadges(MediaLibraryTileRow? row)
     {
-        if (row == null) { Badges.Clear(); _sentence = string.Empty; return; }
-        MediaBadgeState full = MediaLibraryBadges.ForRow(row, InTagQueue?.Invoke(row.Entry) == true);
+        if (row == null || !ThumbnailMetadataExposed) { Badges.Clear(); _sentence = string.Empty; _rejectRow = null; return; }
+        MediaBadgeState full = MediaLibraryBadges.ForRow(row, InTagQueue?.Invoke(row.Entry) == true, RejectedNow(row));
         _sentence = MediaBadgeSentences.Get(full, Badges.Options);
         _tile.ShowBadges(MediaLibraryBadges.Visible(full, _appearance));
     }
 
+    // The known deletion-mark answer of the bound row; asked again only when the row, the source or the page's report says so.
+    private bool RejectedNow(MediaLibraryTileRow row)
+    {
+        if (_isRejected is not { } isRejected) return false;
+        if (!ReferenceEquals(_rejectRow, row)) _rejected = isRejected(row.Entry);
+        _rejectRow = row;
+        return _rejected;
+    }
+
     /// <summary>
     /// MP1: refreshes the queue badge for the occurrence and puts it into the tile's name. Cheap (one set lookup, nothing built when the state
-    /// is the same): the page calls it on the realized tiles when the queue changed, without rebuilding them.
+    /// is the same): the page calls it on the realized tiles when the queue changed, without rebuilding them. The deletion mark keeps its known
+    /// answer (see <see cref="RefreshRejectBadge"/>).
     /// </summary>
     internal void RefreshQueueBadge()
     {
@@ -336,10 +702,35 @@ internal sealed partial class MediaLibraryTileView : UserControl
         if (!ReferenceEquals(before, _sentence)) UpdateName(row);
     }
 
+    /// <summary>
+    /// Q3-C: asks the deletion mark again for the shown occurrence and puts it into the tile's badge and accessible name without rebuilding
+    /// rows or reading files. The page calls it for the realized tiles when a mark, its revision or the content boundary changed.
+    /// </summary>
+    internal void RefreshRejectBadge()
+    {
+        _rejectRow = null; // the page reports a change: the known answer is void
+        RefreshQueueBadge();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        // Back in the tree with a row but without a known answer (it left as voided): ask now, before anything shows the old mark.
+        if (_rejectRow == null && _isRejected != null && DataContext is MediaLibraryTileRow) RefreshQueueBadge();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _rejectRow = null;
+        CancelWindowResume();
+        ResetLocalPreviewPrivacy();
+        base.OnDetachedFromVisualTree(e);
+    }
+
     /// <summary>Sets the favourite toggle (the badges are set by <see cref="UpdateBadges"/>).</summary>
     private void PresentCorners(MediaLibraryTileRow? row)
     {
-        bool canFavorite = FavoriteToggle != null && CanToggleFavorite?.Invoke() != false && row is { Tile.IsGroup: false, State.Favorite: not MediaLibraryFlag.Unknown };
+        bool canFavorite = ThumbnailMetadataExposed && FavoriteToggle != null && CanToggleFavorite?.Invoke() != false && row is { Tile.IsGroup: false, State.Favorite: not MediaLibraryFlag.Unknown };
         bool marked = canFavorite && row!.State!.Favorite == MediaLibraryFlag.Yes;
         _favoriteToggle.IsVisible = canFavorite;
         _favoriteToggle.IsChecked = marked;
@@ -390,36 +781,47 @@ internal sealed partial class MediaLibraryTileView : UserControl
     /// </summary>
     private sealed class TagRow : Panel
     {
-        private const double Spacing = 8;
+        private const double Spacing = WorkspaceMetrics.Space4;
 
         // The "+N" link keeps its width like the favourite; only the tag chips share what is left.
         private static bool IsChip(Control child) => child is Button button && !button.Classes.Contains("link");
 
         protected override Size MeasureOverride(Size availableSize)
         {
-            Control[] visible = Children.Where(child => child.IsVisible).ToArray();
-            double left = Math.Max(0, availableSize.Width - Spacing * Math.Max(0, visible.Length - 1)), height = 0;
-            foreach (Control child in visible.Where(child => !IsChip(child)))
+            int visible = 0, chips = 0;
+            foreach (Control child in Children)
             {
+                if (!child.IsVisible) continue;
+                visible++;
+                if (IsChip(child)) chips++;
+            }
+            double gaps = Spacing * Math.Max(0, visible - 1);
+            double left = Math.Max(0, availableSize.Width - gaps), height = 0, width = gaps;
+            foreach (Control child in Children)
+            {
+                if (!child.IsVisible || IsChip(child)) continue;
                 child.Measure(new Size(left, availableSize.Height));
                 left = Math.Max(0, left - child.DesiredSize.Width);
+                width += child.DesiredSize.Width;
+                height = Math.Max(height, child.DesiredSize.Height);
             }
-            Button[] chips = visible.Where(IsChip).Cast<Button>().ToArray();
-            for (int index = 0; index < chips.Length; index++)
+            foreach (Control child in Children)
             {
-                chips[index].Measure(new Size(left / (chips.Length - index), availableSize.Height));
-                left = Math.Max(0, left - chips[index].DesiredSize.Width);
+                if (!child.IsVisible || !IsChip(child)) continue;
+                child.Measure(new Size(left / chips--, availableSize.Height));
+                left = Math.Max(0, left - child.DesiredSize.Width);
+                width += child.DesiredSize.Width;
+                height = Math.Max(height, child.DesiredSize.Height);
             }
-            foreach (Control child in visible) height = Math.Max(height, child.DesiredSize.Height);
-            double width = visible.Sum(child => child.DesiredSize.Width) + Spacing * Math.Max(0, visible.Length - 1);
             return new Size(double.IsInfinity(availableSize.Width) ? width : Math.Min(width, availableSize.Width), height);
         }
 
         protected override Size ArrangeOverride(Size finalSize)
         {
             double x = 0;
-            foreach (Control child in Children.Where(child => child.IsVisible))
+            foreach (Control child in Children)
             {
+                if (!child.IsVisible) continue;
                 child.Arrange(new Rect(x, 0, child.DesiredSize.Width, finalSize.Height));
                 x += child.DesiredSize.Width + Spacing;
             }
@@ -431,30 +833,62 @@ internal sealed partial class MediaLibraryTileView : UserControl
     {
         if (DataContext is not MediaLibraryTileRow { Entry.Presence: MediaLibraryPresence.Present } row
             || ThumbnailLoader is not { } loader || _loading != null || _bitmap != null) return;
+        bool? allowed = Permission(waitForProfile: false);
+        if (allowed == false) return;
+        RefreshThumbnailTreatment(resetReveal: false);
+        if (CurrentThumbnailTreatment == BooruPreviewTreatment.Hide) return;
         int request = _request;
-        if ((ThumbnailHandover?.Invoke(row.Tile) ?? ThumbnailCached?.Invoke(row.Tile)) is { } cached)
+        if (allowed == true && (ThumbnailHandover?.Invoke(row.Tile) ?? ThumbnailCached?.Invoke(row.Tile)) is { } cached)
         {
+            if (!TryShowThumbnail(cached))
+            {
+                Discard(cached);
+                _placeholder.Text = Texts.T("archive.previewUnavailable");
+                return;
+            }
+            ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
+            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailPresent);
             _bitmap = cached;
             _tile.Thumbnail = cached;
             _placeholder.Text = string.Empty;
             ThumbnailWasCached = true;
+            PerformanceDiagnostics.Record("media.tile.thumbnail", "cache");
             return;
         }
-        using CancellationTokenSource loading = new();
-        _loading = loading;
-        _placeholder.Text = Texts.T("archive.loadingThumbnail");
-        Interlocked.Increment(ref _pendingLoads);
+        using CancellationTokenSource loading = BeginThumbnailRequest();
+        Bitmap? bitmap = null;
         try
         {
             await ThumbnailGate.WaitAsync(loading.Token);
-            Bitmap? bitmap;
-            try { bitmap = await Task.Run(() => loader(row.Tile, loading.Token), loading.Token); }
+            try
+            {
+                bitmap = await Task.Run(() => Permission(waitForProfile: true) == true
+                    ? loader(row.Tile, loading.Token) : Task.FromResult<Bitmap?>(null), loading.Token);
+            }
             finally { ThumbnailGate.Release(); }
-            if (request != _request || !_visible || !ReferenceEquals(DataContext, row)) { Discard(bitmap); return; }
-            _bitmap = bitmap;
+            if (!IsCurrent()) return;
+            // A configuration or catalog write can begin during decoding. Keep
+            // the candidate offscreen while waiting, then check live permission
+            // again on the dispatcher before assigning it to the tile.
+            while (bitmap != null)
+            {
+                allowed = Permission(waitForProfile: false);
+                if (allowed == false) return;
+                if (allowed == true) break;
+                bool permitted = await Task.Run(() => Permission(waitForProfile: true) == true, loading.Token);
+                if (!permitted || !IsCurrent()) return;
+            }
+            RefreshThumbnailTreatment(resetReveal: false);
+            if (CurrentThumbnailTreatment == BooruPreviewTreatment.Hide) return;
+            if (bitmap != null && TryShowThumbnail(bitmap))
+            {
+                _bitmap = bitmap;
+                bitmap = null;
+            }
             ThumbnailWasCached = false;
-            _tile.Thumbnail = bitmap;
-            _placeholder.Text = bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
+            _tile.ShowThumbnail(_bitmap, arrivedAsync: true);
+            if (_bitmap != null) PerformanceDiagnostics.Record("media.tile.thumbnail", "decoded");
+            _placeholder.Text = _bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
         }
         catch (OperationCanceledException) { }
         catch (Exception error)
@@ -464,15 +898,109 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }
         finally
         {
+            Discard(bitmap);
             Interlocked.Decrement(ref _pendingLoads);
-            if (ReferenceEquals(_loading, loading)) _loading = null;
+            if (ReferenceEquals(_loading, loading))
+            {
+                _loading = null;
+                _tile.SetLoading(false);
+            }
         }
+
+        bool IsCurrent() => request == _request && _visible && ReferenceEquals(DataContext, row);
+        bool? Permission(bool waitForProfile) =>
+            ThumbnailAllowed is { } check ? check(row.Tile, waitForProfile) : true;
+    }
+
+    private CancellationTokenSource BeginThumbnailRequest()
+    {
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest);
+        CancellationTokenSource loading = new();
+        _loading = loading;
+        _tile.SetLoading(true);
+        _placeholder.Text = string.Empty;
+        Interlocked.Increment(ref _pendingLoads);
+        return loading;
     }
 
     private void Discard(Bitmap? bitmap)
     {
         if (bitmap == null) return;
         if (ThumbnailRelease is { } release) release(bitmap); else bitmap.Dispose();
+    }
+
+    private static bool TryShowThumbnail(Bitmap bitmap) => PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.MediaGrid,
+        direct: MediaTileThumbnails.Cache.LeasesOf(bitmap) == 0);
+
+    internal void RefreshThumbnailTreatment(bool resetReveal = true)
+    {
+        bool wasHidden = _tile.PresentedThumbnailTreatment == BooruPreviewTreatment.Hide;
+        // An unbound container has already released its picture and needs no privacy overlay.
+        BooruPreviewTreatment treatment = DataContext is MediaLibraryTileRow ? CurrentThumbnailTreatment : BooruPreviewTreatment.Show;
+        if (treatment != BooruPreviewTreatment.Show)
+        {
+            HoverPreview?.Clear(_tile.PictureSlot);
+            ResetLocalPreviewPrivacy();
+        }
+        _tile.SetPreviewTreatment(treatment, resetReveal);
+        BindLocalPreviewPrivacy(treatment);
+        if (treatment == BooruPreviewTreatment.Hide)
+        {
+            if (_bitmap != null || _loading != null) Reset();
+        }
+        else if (wasHidden && resetReveal && _visible) StartLoad();
+    }
+
+    // A grouped thumbnail may have taken a poster or warm handover from a second occurrence.
+    // Until the loader reports its source, keep that thumbnail's reveal within its own slot.
+    internal static GalleryAssetKey? LocalPreviewAsset(MediaLibraryTile tile) =>
+        tile.Occurrences.Count == 1 && tile.Entry is { Directory: { } directory, AssetId: { } assetId } entry
+            ? new GalleryAssetKey(entry.Thread, directory, assetId) : null;
+
+    internal void RefreshLocalPreviewPrivacy()
+    {
+        BooruPreviewTreatment treatment = CurrentThumbnailTreatment;
+        if (_localThumbnail is not null && treatment != BooruPreviewTreatment.Show)
+            RefreshThumbnailTreatment();
+        else BindLocalPreviewPrivacy(treatment);
+        Present();
+    }
+
+    private void BindLocalPreviewPrivacy(BooruPreviewTreatment treatment)
+    {
+        if (LocalPreviewPolicy.Get(this) is not { IsActive: true } policy
+            || !_visible || DataContext is not MediaLibraryTileRow row || treatment != BooruPreviewTreatment.Show)
+        {
+            ResetLocalPreviewPrivacy();
+            return;
+        }
+        if (ReferenceEquals(_localThumbnailRow, row)) return;
+        ResetLocalPreviewPrivacy();
+        if (this.FindAncestorOfType<ListBoxItem>() is not { } focusHost) return;
+        LetterboxPanel slot = (LetterboxPanel)_tile.PictureSlot;
+        _previousPictureHost = slot.PictureHost;
+        Control picture = _previousPictureHost ?? slot.Children.OfType<Image>().First();
+        LocalPreviewIdentity identity = new(LocalPreviewAsset(row.Tile),
+            row.Entry is { Sha256: { } sha, Length: { } length } ? new LocalPreviewVersion(sha, length) : null);
+        LocalPreviewBinding binding = new(identity, BooruPreviewTreatment.Show,
+            () => _visible && _bitmap != null && ReferenceEquals(DataContext, row)
+                && CurrentThumbnailTreatment == BooruPreviewTreatment.Show && StillAllowed(row));
+        _localThumbnail = LocalPreviewPresentation.Bind(null, policy, binding, slot, picture, slot, focusHost,
+            hint: BooruPreviewHint.Badge);
+        if (_localThumbnail != null) _localThumbnail.PictureExposureChanged += Present;
+        _localThumbnailRow = row;
+        slot.PictureHost = _localThumbnail?.PictureHost ?? _previousPictureHost;
+    }
+
+    private void ResetLocalPreviewPrivacy()
+    {
+        if (_localThumbnail is not { } preview) return;
+        _localThumbnail = null;
+        _localThumbnailRow = null;
+        preview.PictureExposureChanged -= Present;
+        preview.Dispose();
+        ((LetterboxPanel)_tile.PictureSlot).PictureHost = _previousPictureHost;
+        _previousPictureHost = null;
     }
 
     /// <summary>
@@ -482,16 +1010,27 @@ internal sealed partial class MediaLibraryTileView : UserControl
     internal (MediaLibraryTile Tile, Bitmap Bitmap)? TakeShownThumbnail()
     {
         if (_bitmap is not { } bitmap || DataContext is not MediaLibraryTileRow row) return null;
-        _bitmap = null; // not discarded: the lease moves to the caller
+        PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.MediaGrid);
+        _bitmap = null; // not discarded: the lease moves to the caller after Reset closes the hover
         Reset();
         return (row.Tile, bitmap);
     }
 
     private void Reset()
     {
+        HoverPreview?.Clear(_tile.PictureSlot);
         ++_request;
         _loading?.Cancel(); _loading = null;
-        _tile.Thumbnail = null; Discard(_bitmap); _bitmap = null; ThumbnailWasCached = false;
+        _tile.SetLoading(false);
+        _tile.Thumbnail = null;
+        ResetLocalPreviewPrivacy();
+        if (_bitmap is { } bitmap)
+        {
+            PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.MediaGrid);
+            Discard(bitmap);
+        }
+        _bitmap = null;
+        ThumbnailWasCached = false;
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
         _placeholder.Text = row?.Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing") : string.Empty;
     }

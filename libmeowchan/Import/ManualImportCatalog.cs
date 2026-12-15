@@ -8,7 +8,9 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using MeowChan.Gallery;
+using MeowChan.Http;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using MeowChan.Tags;
 
 namespace MeowChan.Import;
@@ -59,6 +61,9 @@ internal sealed record ManualImportBatch(Guid Id, string Name, DateTimeOffset Cr
     ManualImportBatchState State, string Directory, string? SourceLabel, bool OtherFiles, bool Cancelled,
     IReadOnlyList<string> Tags, bool TagsApplied, IReadOnlyList<ManualImportItem> Items)
 {
+    /// <summary>The destination volume captured before a guarded copy was admitted.</summary>
+    internal string? TargetVolume { get; init; }
+
     internal ResourceId Thread => ManualImportIdentity.Thread(Id);
     internal int Count(ManualImportItemState state) => Items.Count(item => item.State == state);
     internal ManualImportItem? Find(Guid item) => Items.FirstOrDefault(candidate => candidate.Id == item);
@@ -137,7 +142,8 @@ internal sealed class ManualImportException : Exception
 internal sealed class ManualImportCatalogStore
 {
     internal const string FileName = "local-imports.json";
-    internal const int CurrentVersion = 1;
+    internal const int CurrentVersion = 2;
+    private const int LegacyVersion = 1;
     /// <summary>Technical ceiling for reading and for the configurable write limit.</summary>
     internal const int MaximumDocumentBytes = 128 * 1024 * 1024;
     internal const int DefaultDocumentLimitBytes = 32 * 1024 * 1024;
@@ -159,6 +165,7 @@ internal sealed class ManualImportCatalogStore
 
     private readonly object _sync = new();
     private readonly ProfileLease _lease;
+    internal string ProfileDirectory => _lease.ProfileDirectory;
     private readonly string _path;
     private long _documentLimitBytes = DefaultDocumentLimitBytes;
     private int _maximumTotalItems = DefaultMaximumTotalItems;
@@ -271,6 +278,53 @@ internal sealed class ManualImportCatalogStore
         });
     }
 
+    // The relocation caller holds the profile write lock through publication of these exact bytes.
+    internal Action? PrepareStorageDirectorySwitch(IReadOnlySet<Guid> selected, string source, string destination,
+        string? targetVolume, bool recovering, out Guid[] retained, out string? recoveryIssue)
+    {
+        retained = [];
+        recoveryIssue = null;
+        lock (_sync)
+        {
+            ManualImportCatalogSnapshot current = ReadLocked(CancellationToken.None);
+            var affected = current.Batches.Where(batch => selected.Contains(batch.Id) && batch.State == ManualImportBatchState.Completed).ToArray();
+            var fromSource = affected.Where(batch => StorageRelocationPaths.Equal(batch.Directory, source)).ToArray();
+            // Older versions could publish the new directory with the source volume still attached.
+            var rebind = affected.Where(batch => recovering && StorageRelocationPaths.Equal(batch.Directory, destination)
+                && batch.TargetVolume != null && batch.TargetVolume != targetVolume);
+            ManualImportBatch[] changed = [..fromSource, ..rebind];
+            if (changed.Length == 0) return null;
+            if (targetVolume == null && changed.Any(batch => batch.TargetVolume != null))
+            {
+                const string unavailable = "The destination volume for the bound import catalog could not be verified.";
+                if (!recovering) throw new StorageRelocationFileException(StorageRelocationIssueCode.DeviceChanged, destination, unavailable);
+                retained = fromSource.Select(batch => batch.Id).ToArray();
+                recoveryIssue = unavailable;
+                return null;
+            }
+            HashSet<Guid> changedIds = changed.Select(batch => batch.Id).ToHashSet();
+            ManualImportCatalogSnapshot next = new(checked(current.Revision + 1), current.Batches.Select(batch =>
+                changedIds.Contains(batch.Id)
+                    ? batch with { Directory = destination, TargetVolume = batch.TargetVolume == null ? null : targetVolume }
+                    : batch));
+            Validate(next);
+            byte[] bytes = Serialize(next);
+            if (bytes.Length > DocumentLimitBytes)
+            {
+                var limit = new ManualImportException(ManualImportError.CatalogTooLarge);
+                if (!recovering) throw limit;
+                retained = fromSource.Select(batch => batch.Id).ToArray();
+                recoveryIssue = limit.Message;
+                return null;
+            }
+            CheckBackup();
+            return () =>
+            {
+                lock (_sync) Publish(next, bytes, CancellationToken.None);
+            };
+        }
+    }
+
     private ManualImportCatalogSnapshot ReadLocked(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -327,12 +381,17 @@ internal sealed class ManualImportCatalogStore
         if (bytes.Length > DocumentLimitBytes) throw new ManualImportException(ManualImportError.CatalogTooLarge);
         // The previous version becomes the backup; a backup written by a newer program is never replaced.
         CheckBackup();
+        Publish(snapshot, bytes, token);
+    }
+
+    private void Publish(ManualImportCatalogSnapshot snapshot, byte[] bytes, CancellationToken token)
+    {
         // What is on disk now (read just before under the same lock) is what the backup will hold after the replace.
         byte[]? replacedDigest = _cachedDigest;
         ForgetCache();
         _validatedBackupDigest = null;
         string json = Encoding.UTF8.GetString(bytes);
-        try { AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token); }
+        try { AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // Distinguish an already published write from a failure before the replacement; never apply twice.
@@ -383,20 +442,22 @@ internal sealed class ManualImportCatalogStore
         catch (ManualImportException error) when (error.Error == ManualImportError.CatalogDamaged) { /* A damaged backup may be replaced. */ }
     }
 
-    // ---- Wire format (version 1) ----
+    // ---- Wire format ----
 
     private static readonly string[] RootFields = { "Version", "Revision", "Batches" };
     private static readonly string[] BatchFields = { "Id", "Name", "CreatedAtUtc", "CompletedAtUtc", "State", "Directory", "SourceLabel",
         "OtherFiles", "Cancelled", "Tags", "TagsApplied", "Items" };
+    private static readonly string[] BoundBatchFields = [.. BatchFields, "TargetVolume"];
     private static readonly string[] ItemFields = { "Id", "State", "Sha256", "Length", "Name", "Kind", "Extension", "AssetId", "Failure" };
 
     internal static byte[] Serialize(ManualImportCatalogSnapshot snapshot)
     {
+        bool hasVolumeBindings = snapshot.Batches.Any(batch => batch.TargetVolume != null);
         using MemoryStream stream = new();
         using (Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = true }))
         {
             writer.WriteStartObject();
-            writer.WriteNumber("Version", CurrentVersion);
+            writer.WriteNumber("Version", hasVolumeBindings ? CurrentVersion : LegacyVersion);
             writer.WriteNumber("Revision", snapshot.Revision);
             writer.WriteStartArray("Batches");
             foreach (ManualImportBatch batch in snapshot.Batches)
@@ -409,6 +470,7 @@ internal sealed class ManualImportCatalogStore
                 else writer.WriteNull("CompletedAtUtc");
                 writer.WriteString("State", batch.State.ToString());
                 writer.WriteString("Directory", batch.Directory);
+                if (hasVolumeBindings) writer.WriteString("TargetVolume", batch.TargetVolume);
                 if (batch.SourceLabel != null) writer.WriteString("SourceLabel", batch.SourceLabel); else writer.WriteNull("SourceLabel");
                 writer.WriteBoolean("OtherFiles", batch.OtherFiles);
                 writer.WriteBoolean("Cancelled", batch.Cancelled);
@@ -479,6 +541,7 @@ internal sealed class ManualImportCatalogStore
             if (stream.Length > MaximumDocumentBytes) throw new ManualImportException(ManualImportError.CatalogDamaged);
             byte[] bytes = new byte[checked((int)stream.Length)];
             stream.ReadExactly(bytes);
+            if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
             return bytes;
         }
         catch (FileNotFoundException) { return null; }
@@ -496,13 +559,13 @@ internal sealed class ManualImportCatalogStore
                 || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int schema))
                 throw Damaged();
             if (schema > CurrentVersion) { newer = true; return null; }
-            if (schema != CurrentVersion) throw Damaged();
+            if (schema != LegacyVersion && schema != CurrentVersion) throw Damaged();
             Dictionary<string, JsonElement> fields = Fields(root, RootFields);
             long revision = Long(fields["Revision"]);
             if (revision < 0) throw Damaged();
             JsonElement batches = fields["Batches"];
             if (batches.ValueKind != JsonValueKind.Array || batches.GetArrayLength() > MaximumBatchesCeiling) throw Damaged();
-            ManualImportCatalogSnapshot snapshot = new(revision, batches.EnumerateArray().Select(ParseBatch).ToArray());
+            ManualImportCatalogSnapshot snapshot = new(revision, batches.EnumerateArray().Select(batch => ParseBatch(batch, schema)).ToArray());
             Validate(snapshot);
             return snapshot;
         }
@@ -511,9 +574,10 @@ internal sealed class ManualImportCatalogStore
         { throw new ManualImportException(ManualImportError.CatalogDamaged, error); }
     }
 
-    private static ManualImportBatch ParseBatch(JsonElement element)
+    private static ManualImportBatch ParseBatch(JsonElement element, int schema)
     {
-        Dictionary<string, JsonElement> fields = Fields(element, BatchFields);
+        bool hasVolumeBindings = schema == CurrentVersion;
+        Dictionary<string, JsonElement> fields = Fields(element, hasVolumeBindings ? BoundBatchFields : BatchFields);
         JsonElement tags = fields["Tags"], items = fields["Items"];
         if (tags.ValueKind != JsonValueKind.Array || items.ValueKind != JsonValueKind.Array || items.GetArrayLength() > MaximumItemsPerBatch)
             throw Damaged();
@@ -521,7 +585,8 @@ internal sealed class ManualImportCatalogStore
             fields["CompletedAtUtc"].ValueKind == JsonValueKind.Null ? null : Instant(fields["CompletedAtUtc"]),
             State<ManualImportBatchState>(fields["State"]), Text(fields["Directory"]), OptionalText(fields["SourceLabel"]),
             Bool(fields["OtherFiles"]), Bool(fields["Cancelled"]), tags.EnumerateArray().Select(Text).ToArray(),
-            Bool(fields["TagsApplied"]), items.EnumerateArray().Select(ParseItem).ToArray());
+            Bool(fields["TagsApplied"]), items.EnumerateArray().Select(ParseItem).ToArray())
+        { TargetVolume = hasVolumeBindings ? OptionalText(fields["TargetVolume"]) : null };
     }
 
     private static ManualImportItem ParseItem(JsonElement element)
@@ -590,6 +655,7 @@ internal sealed class ManualImportCatalogStore
                 || (batch.State == ManualImportBatchState.Completed) != (batch.CompletedAtUtc != null)
                 || batch.CompletedAtUtc is { } completed && (completed.Offset != TimeSpan.Zero || completed < batch.CreatedAtUtc)
                 || !ValidDirectory(batch.Directory)
+                || batch.TargetVolume != null && !ValidName(batch.TargetVolume, 128)
                 || batch.SourceLabel != null && (!ValidName(batch.SourceLabel, MaximumNameLength) || batch.SourceLabel.IndexOfAny(new[] { '/', '\\' }) >= 0)
                 || batch.Tags == null || batch.Tags.Count > MaximumTagsCeiling || batch.Items == null || batch.Items.Count > MaximumItemsPerBatch)
                 throw Damaged();

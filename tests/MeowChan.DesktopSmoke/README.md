@@ -1,5 +1,15 @@
 # Desktop smoke harness
 
+Run `scripts/ci-local-gate.sh` from a clean checkout to verify HEAD with the
+restore and build commands from [the desktop workflow's `validate` job](../../.github/workflows/dotnet-desktop.yml)
+for the local OS and architecture. Use Bash (Git Bash on Windows), Python 3, the
+SDK pinned in `global.json`, and Git history containing the pinned 1.0.2 revision.
+The gate builds DesktopSmoke with the repository's analyzers, verifies the
+desktop and smoke plugin payloads, and checks `--list-scenarios` without opening a
+window. It also builds the 1.0.2 replay projects. It stops at the first failure
+with a nonzero exit code. The HEAD SHA, plugin reports, and scenario registry
+are written to `artifacts/build-evidence/`.
+
 Linux GUI checks run in a private Xvfb display, Openbox window manager and DBus
 session. Install `xvfb`, `xauth`, `openbox`, `x11-utils`, `dbus-daemon` and
 `libdbus-1-3` on Ubuntu. A missing tool fails the run without starting a process;
@@ -230,6 +240,44 @@ DesktopSmoke assembly via `--assembly` and a fresh local directory via
 `--output`. Use `--scene media-760-dark-de` for a single scene or
 `--generate-only` for a synthetic profile without screenshots.
 
+## Interactive offline demo / Interaktive Offline-Demo
+
+Run the DesktopSmoke assembly in an active desktop session. The last argument
+chooses the language. Without it, the demo uses German on German desktops and
+English everywhere else.
+
+Mit der DesktopSmoke-Assembly in einer laufenden Desktop-Sitzung starten. Das
+letzte Argument wählt die Sprache. Ohne Angabe verwendet die Demo auf einem
+deutschsprachigen Desktop Deutsch und sonst Englisch.
+
+```sh
+dotnet tests/MeowChan.DesktopSmoke/bin/Debug/net10.0/MeowChan.DesktopSmoke.dll --offline-demo en
+dotnet tests/MeowChan.DesktopSmoke/bin/Debug/net10.0/MeowChan.DesktopSmoke.dll --offline-demo de
+```
+
+- In **Archive**, open either synthetic thread to read saved posts. **Media**
+  shows eight generated PNGs. In **Tagging**, start a review and edit private
+  tags on the queued images.
+- Open **Downloads → Watchers** and select `synthetic landscape`. **Check now**
+  simulates two hits. Try pausing and resuming the watcher.
+- Close the demo window to discard the temporary profile. Each launch starts
+  with the same sample content in a fresh directory. Imageboard and plugin
+  providers are absent, watcher operations are simulated in memory, and update
+  checks are disabled. The demo uses its own profile even while your usual
+  MeowChan window is open.
+
+- Im **Archiv** einen der beiden Beispielthreads öffnen, um gespeicherte
+  Beiträge zu lesen. Unter **Medien** liegen acht generierte PNGs. In
+  **Tagging** eine Sichtung beginnen und private Tags an den vorgemerkten
+  Bildern bearbeiten.
+- Unter **Downloads → Watcher** den Eintrag `synthetic landscape` auswählen.
+  **Jetzt prüfen** simuliert zwei Treffer. Den Watcher pausieren und fortsetzen.
+- Das Demo-Fenster schließen, um das temporäre Profil zu verwerfen. Jeder
+  Start erzeugt dieselben Beispieldaten in einem frischen Verzeichnis.
+  Watcher-Aktionen laufen simuliert im Speicher. Quellenplugins und
+  Updateprüfungen sind deaktiviert. Das normale MeowChan-Fenster kann
+  parallel geöffnet bleiben.
+
 ## Dialog gallery (`dialog-gallery`)
 
 `MEOWCHAN_DIALOG_GALLERY_ONLY=1` is an evidence run, not a check. It opens every dialog, modal, secondary window, popup,
@@ -272,3 +320,35 @@ python3 scripts/run-desktop-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/
 into the same `index.html`; `MEOWCHAN_UI_CATALOG_ENTRIES` is the machine-readable twin of the catalog document
 (`.claude/coordination/UI-KATALOG-1.1.0.md`: per entry id, area, name, how to open it and its capture keys, exact or `prefix*`) that
 groups the images by catalog area. Never confirms anything; no network and no real profile.
+
+## Theming scroll comparison
+
+The reference commit is UIX-14 (`68ae6235d`). Generate the measurement patch from the candidate checkout and apply it in an
+integration checkout at that reference commit. Build both DesktopSmoke apphosts in the same configuration. The patch adds the
+same measurement source and calls it from the existing Reader and gallery smoke fixtures.
+
+```bash
+python3 scripts/compare-theming-scroll.py prepare --output /path/to/ts70-baseline.patch
+git --no-pager -C /path/to/baseline-checkout apply /path/to/ts70-baseline.patch
+python3 scripts/compare-theming-scroll.py run \
+  --baseline /path/to/baseline/MeowChan.DesktopSmoke \
+  --candidate /path/to/candidate/MeowChan.DesktopSmoke \
+  --candidate-revision <commit> --scale 1.5 --repeats 5 --output /path/to/new-results
+```
+
+Use the same reference machine, native display session, DPI scale and refresh rate throughout. Each surface runs in a fresh
+process and temporary profile. The runner alternates baseline-first and candidate-first pairs. Reader traverses 4,320 DIP at
+900 × 640 DIP. The gallery filmstrip traverses 3,240 DIP at 1,280 × 900 DIP. Both warm up the same 90 steps before sampling.
+The runner verifies the actual window geometry, scale and scroll distance before comparing results.
+
+The raw logs include the 90 frame intervals and UI-thread allocations for each run. A frame sample ends at the background
+dispatcher callback posted by the animation-frame callback. This includes UI work through that render turn. GPU presentation
+timing and compositor-thread allocations are outside the measurement. `comparison.json` reports ranges, medians and paired
+deltas separately for p95 and bytes. A one-sided paired sign test flags consistent increases at p ≤ 0.05, with ties counted as
+non-increases. Standard is compared across revisions. Density, shape and Reader typography settings are also compared with
+the candidate’s standard run.
+
+For the 18 visual captures, start the candidate in the native 150% display session with
+`MEOWCHAN_TYPOGRAPHY_ONLY=1 MEOWCHAN_DENSITY_PERF=1` and `--reader-ux`. Inspect the `smoke-density-*.png` files for both
+variants, the imported v2 reference theme and the two shape/density settings at 860, 900 and 1,440 DIP. For the typography
+captures, run `MEOWCHAN_TYPOGRAPHY_ONLY=1` without `MEOWCHAN_DENSITY_PERF`.

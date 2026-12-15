@@ -21,7 +21,8 @@ public partial class ArchivePage
     private readonly HashSet<Control> _archivePointerContextHandled = new();
     private ResourceId? _archiveLeadId;
     internal Func<IReadOnlyList<ResourceId>, Task>? RemoveSelectedWatches { get; set; }
-    internal Func<IReadOnlyList<ResourceId>, Control?, Task>? DeletePermanentlyRequested { get; set; }
+    // The existing shell wiring can still assign this callback while the old route is retired.
+    internal Func<IReadOnlyList<ResourceId>, Control?, Task>? DeletePermanentlyRequested { get => null; set { } }
     internal Func<ResourceId, bool>? CanRemoveWatch { get; set; }
     internal Func<ResourceId, bool>? CanCheckWatch { get; set; }
     internal Func<ResourceId, bool>? CanRetryWatch { get; set; }
@@ -35,6 +36,7 @@ public partial class ArchivePage
 
     private ArchiveThreadRow[] ArchiveVisibleRows => ArchiveThreadTable.ItemsSource?.Cast<ArchiveThreadRow>().ToArray() ?? Array.Empty<ArchiveThreadRow>();
     private Control ArchiveSelectionList => _threadTable ? ArchiveThreadTable : ArchiveThreads;
+    private bool ThreadListAcceptsInput => !_largeReader || ArchiveListPane.IsEffectivelyVisible;
     private ArchiveThreadRow? ArchiveLead
     {
         get
@@ -58,15 +60,15 @@ public partial class ArchivePage
 
     private void InitializeArchiveSelection()
     {
+        ArchiveSearchText.AddHandler(KeyDownEvent, OnArchiveSearchDown, RoutingStrategies.Tunnel);
         foreach (Control list in new Control[] { ArchiveThreads, ArchiveThreadTable })
         {
             list.AddHandler(KeyDownEvent, OnArchiveListKeyDown, RoutingStrategies.Tunnel);
             list.AddHandler(PointerPressedEvent, OnArchiveListPointerPressed, RoutingStrategies.Tunnel);
             list.AddHandler(ContextRequestedEvent, OnArchiveContextRequested, RoutingStrategies.Tunnel);
         }
-        // The page's own tunnel handler of the media menus (InitializeArchiveMediaCommands, registered after this one) would otherwise see a
-        // right-click on a row's thumbnail or star first and answer it with the media menu of the OPEN thread; the row's own menu is the answer.
-        AddHandler(ContextRequestedEvent, OnThreadRowContextRequested, RoutingStrategies.Tunnel);
+        // A row button other than the media thumbnail opens the thread's context menu.
+        ArchiveListPane.AddHandler(ContextRequestedEvent, OnThreadRowContextRequested, RoutingStrategies.Tunnel);
     }
 
     private void OnThreadRowContextRequested(object? sender, ContextRequestedEventArgs e)
@@ -140,7 +142,9 @@ public partial class ArchivePage
 
     private async void ArchiveSelectionChanged(object? sender)
     {
-        if (_updatingList || IsFilenameSearchOpen || _ended || !CanRead) return;
+        // Only the active view owns the selection. A hidden table can finish reconciling its
+        // mirrored selection during layout, after the synchronous update guard has been released.
+        if (!ReferenceEquals(sender, ArchiveSelectionList) || _updatingList || IsFilenameSearchOpen || _ended || !CanRead) return;
         IEnumerable<ArchiveThreadRow> selected = sender is DataGrid table ? table.SelectedItems.Cast<ArchiveThreadRow>()
             : (sender as ListBox ?? ArchiveThreads).SelectedItems!.Cast<ArchiveThreadRow>();
         _archiveSelectionIds.Clear();
@@ -148,7 +152,7 @@ public partial class ArchivePage
         ArchiveThreadRow? current = sender is DataGrid grid ? grid.CollectionView?.CurrentItem as ArchiveThreadRow : (sender as ListBox ?? ArchiveThreads).SelectedItem as ArchiveThreadRow;
         _archiveLeadId = ResolveArchiveLeadId(ArchiveVisibleRows.Select(row => row.Summary.Id),
             _archiveSelectionIds, _archiveLeadId, current?.Summary.Id);
-        _history.Clear();
+        ClearQuoteHistory();
         _selectedThread = ArchiveLead?.Summary.Id;
         _showReader = false;
         SynchronizeArchiveSelection(ArchiveVisibleRows, sender);
@@ -168,6 +172,7 @@ public partial class ArchivePage
         _contentCancellation?.Cancel();
         _busy = false;
         ClearArchiveThreadPresentation();
+        UpdateActions();
     }
 
     // A successful saved-search commit clears the old reader without canceling
@@ -200,6 +205,12 @@ public partial class ArchivePage
     {
         if (sender is not Control list) return;
         bool rightButton = ContextClick.IsPress(e, list);
+        if (rightButton && ReferenceEquals(list, ArchiveThreads) && e.Source is Visual preview
+            && preview.FindAncestorOfType<ArchiveAttachmentView>(includeSelf: true) is { DataContext: ArchiveAttachmentRow { Compact: true } })
+        {
+            ContextClick.RequestOnMacControlPress(e, list);
+            return;
+        }
         if (!MainWindow.IsListCommandSource(e.Source, list)
             && !(rightButton && e.Source is Visual pressed && IsRowButtonPath(pressed.GetSelfAndVisualAncestors(), list))) return;
         _archivePointerContextHandled.Remove(list);
@@ -230,7 +241,7 @@ public partial class ArchivePage
         {
             if (!_archiveSelectionIds.Contains(row.Summary.Id))
             { _archiveSelectionIds.Clear(); _archiveSelectionIds.Add(row.Summary.Id); }
-            _selectedThread = row.Summary.Id;
+            // A context request selects list targets while the Reader retains its loaded thread.
             SynchronizeArchiveSelection(ArchiveVisibleRows);
             // This press is handled here, so native ListBox/DataGrid focus will
             // not run. DataGridRow is not itself focusable: use its clicked cell.
@@ -238,7 +249,7 @@ public partial class ArchivePage
                 ?? hit?.GetVisualDescendants().OfType<DataGridCell>().FirstOrDefault(candidate => candidate.IsEffectivelyVisible);
             if (cell != null) cell.Focusable = true;
             if (cell?.Focus(NavigationMethod.Pointer) != true && hit?.Focus() != true) list.Focus();
-            Control? owner = list.ContextMenu != null ? list : hit?.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.ContextMenu != null);
+            Control? owner = list.ContextMenu != null ? list : hit;
             if (owner != null) OpenArchiveSelectionMenu(owner, e.GetPosition(owner));
         }
         e.Handled = true;
@@ -265,22 +276,46 @@ public partial class ArchivePage
     private void OpenArchiveKeyboardMenu(Control list, Key? openingKey = null)
     {
         if (ArchiveLead is not ArchiveThreadRow lead) return;
-        Control? owner = list.ContextMenu != null ? list : list.GetVisualDescendants().OfType<Control>()
-            .FirstOrDefault(control => control.ContextMenu != null && control.DataContext is ArchiveThreadRow row && row.Summary.Id == lead.Summary.Id);
-        if (owner == null) return;
         Control? leadRow = list.GetVisualDescendants().OfType<Control>()
             .FirstOrDefault(control => control is DataGridRow or ListBoxItem
                 && control.DataContext is ArchiveThreadRow row && row.Summary.Id == lead.Summary.Id);
+        Control? owner = list.ContextMenu != null ? list : leadRow;
+        if (owner == null) return;
         Point anchor = leadRow?.TranslatePoint(new Point(0, leadRow.Bounds.Height), owner) ?? default;
         OpenArchiveSelectionMenu(owner, anchor);
         if (openingKey is { } key) ContextClick.ConsumeOpeningKeyRelease(owner.ContextMenu, key);
     }
 
+    private void OnArchiveSearchDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Down || e.KeyModifiers != KeyModifiers.None || ArchiveSearchText.IsComposing) return;
+        e.Handled = SelectFirstArchiveResult();
+    }
+
+    private bool SelectFirstArchiveResult()
+    {
+        if (!ArchiveListAcceptsQuickInput() || !ArchiveSelectionList.IsEffectivelyVisible
+            || ArchiveVisibleRows.FirstOrDefault() is not { } first) return false;
+        if (_threadTable)
+        {
+            ArchiveThreadTable.SelectedItem = first;
+            ArchiveThreadTable.ScrollIntoView(first, null);
+            ArchiveThreadTable.Focus(NavigationMethod.Directional);
+        }
+        else
+        {
+            ArchiveThreads.SelectedIndex = 0;
+            ArchiveThreads.ScrollIntoView(0);
+            if (ArchiveThreads.ContainerFromIndex(0)?.Focus(NavigationMethod.Directional) != true)
+                ArchiveThreads.Focus(NavigationMethod.Directional);
+        }
+        return true;
+    }
+
     private async void OnArchiveListKeyDown(object? sender, KeyEventArgs e)
     {
-        if (IsFilenameSearchOpen) return;
         if (sender is not Control list || e.Handled || !MainWindow.IsListCommandSource(e.Source, list)
-            || _ended || !_available || _largeReader || ArchiveExportDialog.IsVisible) return;
+            || _ended || !_available || !ThreadListAcceptsInput || IsReaderDialogOpen) return;
         if (ContextClick.IsKey(e))
         {
             if (ItemActivation.ItemAt<ArchiveThreadRow>(e.Source, list) is { } row)
@@ -316,13 +351,21 @@ public partial class ArchivePage
             }
             return;
         }
-        if (e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && _archiveSelectionIds.Count == 0
+            && SelectFirstArchiveResult())
+        {
+            e.Handled = true;
+            return;
+        }
+        // In the strip the cards run sideways: Left and Right step like Up and Down in the list.
+        if (e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown
+            || (_threadStripApplied && e.Key is Key.Left or Key.Right))
         {
             Dispatcher.UIThread.Post(async () =>
             {
-                if (IsFilenameSearchOpen) return;
+                if (!IsThreadListVisible || IsFilenameSearchOpen) return;
                 ArchiveThreadRow? row = list is DataGrid table ? table.CollectionView?.CurrentItem as ArchiveThreadRow
-                    : (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control)?.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault()?.DataContext as ArchiveThreadRow;
+                    : (TopLevel.GetTopLevel(list)?.FocusManager?.GetFocusedElement() as Control)?.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault()?.DataContext as ArchiveThreadRow;
                 if (row != null && _archiveSelectionIds.Contains(row.Summary.Id))
                 {
                     _archiveLeadId = row.Summary.Id; _contextThread = row;
@@ -346,13 +389,6 @@ public partial class ArchivePage
         { e.Handled = true; await CopyArchiveSelectionAsync(); return; }
         if (MatchesArchiveCommand(e, "export.open-html-dialog"))
         { e.Handled = true; ResourceId[] ids = FrozenArchiveSelection(); if (ids.Length > 0) await OpenExportForThreadsAsync(ids, list, offerResults: true); return; }
-        if (MatchesArchiveCommand(e, "archive.delete-permanently"))
-        {
-            e.Handled = true;
-            ResourceId[] ids = FrozenArchiveSelection();
-            if (ids.Length > 0 && DeletePermanentlyRequested != null) await DeletePermanentlyRequested(ids, list);
-            return;
-        }
         if (MatchesArchiveCommand(e, "watch.remove"))
         { e.Handled = true; await RemoveArchiveSelectionAsync(); return; }
         if (MatchesArchiveCommand(e, "watch.check") || MatchesArchiveCommand(e, "watch.retry-media"))

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using MeowChan.Desktop;
@@ -74,11 +75,12 @@ public sealed class StorageLimitsSectionTests : IDisposable
             "ReserveInput", "BooruCatalogMiBInput", "FavoriteEntryLimitInput", "PostBookmarkLimitInput",
             "PostFilterRuleLimitInput", "HiddenPostLimitInput", "TagQueueLimitInput", "FolderSourceMaxFilesInput",
             "ArchiveTagFilterTagsPerListInput", "UrlTextExportLimitMiBInput", "SlashTagSuggestionCountInput",
-            "VideoScrubCacheLimitMiBInput", "QuickTagSuggestionCountInput"
+            "VideoScrubCacheLimitMiBInput", "QuickTagSuggestionCountInput", "LocalTaggerManifestKiBInput",
+            "LocalTaggerWeightsMiBInput", "LocalTaggerInputTensorMiBInput"
         })
         {
             XElement field = Named(markup, name);
-            Assert.Contains(page, field.Ancestors());
+            Assert.Contains(name == "ReserveInput" ? page : limitsGroup, field.Ancestors());
             Assert.DoesNotContain(expander, field.Ancestors());
         }
 
@@ -87,6 +89,8 @@ public sealed class StorageLimitsSectionTests : IDisposable
         XElement line = Named(markup, "ParallelEffectiveLine");
         Assert.Contains(downloads, line.Ancestors());
         Assert.DoesNotContain(line.Ancestors(), e => e.Name.LocalName == "Expander");
+        XElement transfer = Assert.Single(line.Ancestors(), e => (string?)e.Attribute("Tag") == "settings.topic.destination");
+        Assert.Equal("StackPanel", transfer.Name.LocalName);
         Assert.Equal("{Binding ParallelEffectiveText}", (string?)line.Attribute("Text"));
         foreach ((string name, string property) in new[]
         {
@@ -204,38 +208,60 @@ public sealed class StorageLimitsSectionTests : IDisposable
         Assert.Contains(page, intro.Ancestors());
         Assert.DoesNotContain(intro.Ancestors(), e => e.Name.LocalName == "Expander");
 
-        string[] hints = page.Descendants().Select(e => (string?)e.Attribute("Text"))
+        HashSet<string> hints = page.Descendants().Select(e => (string?)e.Attribute("Text"))
             .Where(text => text != null && text.StartsWith("{Binding ") && text.EndsWith("Hint}"))
-            .Select(text => text!["{Binding ".Length..^1]).Distinct().ToArray();
-        // Require a hint for every actual user-limit field, not an obsolete row-count baseline.
+            .Select(text => text!["{Binding ".Length..^1]).ToHashSet(StringComparer.Ordinal);
         XElement pluginExpander = Named(markup, "SettingsWorkerBudgetsHeading");
+        XElement taggerLimits = Named(markup, "SettingsLocalTaggerLimits");
+        XElement taggerRestartHint = Assert.Single(taggerLimits.Descendants(),
+            e => (string?)e.Attribute("Text") == "{Binding BudgetRestartHint}");
+        XElement[] liveTaggerFields = [Named(markup, "TagSuggestionConfidencePercentInput"), Named(markup, "TagSuggestionStoreMiBInput")];
+        Assert.All(liveTaggerFields, field =>
+        {
+            Assert.Contains(taggerLimits, field.Ancestors());
+            Assert.True(field.IsBefore(taggerRestartHint), $"{(string?)field.Attribute(X + "Name")} follows the Local Tagger restart hint");
+        });
         foreach (XElement field in page.Descendants().Where(e => e.Name.LocalName == "SettingsNumberInput"
             && !e.Ancestors().Contains(pluginExpander)))
         {
             string name = (string)field.Attribute(X + "Name")!;
             Assert.True(intro.IsBefore(field), $"{name} precedes the introduction");
-            Assert.Contains(name[..^"Input".Length] + "Hint", hints);
-        }
-
-        // These getters only look up texts and constants; no window or profile is needed.
-        var editor = (SettingsEditor)RuntimeHelpers.GetUninitializedObject(typeof(SettingsEditor));
-        foreach ((string language, string sentence) in LowerLimitSentence)
-        {
-            Texts.SetLanguage(language);
-            Assert.Equal(language, Texts.Language);
-            Assert.Equal(Texts.T("budgets.intro"), editor.StorageLimitsIntro);
-            Assert.Contains(sentence, editor.StorageLimitsIntro);
-            Assert.Equal(1, editor.StorageLimitsIntro.Split(sentence, StringSplitOptions.None).Length - 1);
-            foreach (string hint in hints)
+            if (field.Ancestors().Contains(taggerLimits) && !liveTaggerFields.Contains(field))
+                Assert.True(taggerRestartHint.IsBefore(field), $"{name} precedes the Local Tagger restart hint");
+            else
             {
-                var property = typeof(SettingsEditor).GetProperty(hint);
-                Assert.NotNull(property);
-                string text = Assert.IsType<string>(property.GetValue(editor));
-                Assert.False(string.IsNullOrWhiteSpace(text), $"{language} {hint} is empty");
-                Assert.DoesNotContain(sentence, text, StringComparison.Ordinal);
-                Assert.DoesNotContain(editor.StorageLimitsIntro, text, StringComparison.Ordinal);
+                string hint = name[..^"Input".Length] + "Hint";
+                if (hints.Contains(hint)) continue;
+                Assert.Equal($"{{Binding {hint}}}", (string?)field.Attribute("Tag"));
+                Assert.Contains(field.Elements(), element => element.Name.LocalName == "ToolTip.Tip"
+                    && element.Descendants().Any(text => (string?)text.Attribute("Text") == $"{{Binding #{name}.Tag}}"));
+                Assert.Contains(field.Attributes(), attribute => attribute.Name.LocalName == "AutomationProperties.HelpText"
+                    && attribute.Value == $"{{Binding {name[..^"Input".Length]}Help}}");
+                hints.Add(hint);
             }
         }
+
+        ReaderSettingsEditorTests.RunWithSettingsResources(() =>
+        {
+            using SettingsEditor editor = new(new Config());
+            foreach ((string language, string sentence) in LowerLimitSentence)
+            {
+                Texts.SetLanguage(language);
+                Assert.Equal(language, Texts.Language);
+                Assert.Equal(Texts.T("budgets.intro"), editor.StorageLimitsIntro);
+                Assert.Contains(sentence, editor.StorageLimitsIntro);
+                Assert.Equal(1, editor.StorageLimitsIntro.Split(sentence, StringSplitOptions.None).Length - 1);
+                foreach (string hint in hints)
+                {
+                    var property = typeof(SettingsEditor).GetProperty(hint, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    Assert.NotNull(property);
+                    string text = Assert.IsType<string>(property.GetValue(editor));
+                    Assert.False(string.IsNullOrWhiteSpace(text), $"{language} {hint} is empty");
+                    Assert.DoesNotContain(sentence, text, StringComparison.Ordinal);
+                    Assert.DoesNotContain(editor.StorageLimitsIntro, text, StringComparison.Ordinal);
+                }
+            }
+        });
     }
 
     private static XDocument LoadMarkup() =>

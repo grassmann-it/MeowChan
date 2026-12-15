@@ -1,16 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
 using Avalonia.Input.Platform;
 using Avalonia.Input;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -18,6 +20,8 @@ using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Diagnostics;
+using MeowChan.Gallery;
 using Serilog;
 
 namespace MeowChan;
@@ -38,6 +42,7 @@ public partial class MainWindow
         _ => throw new ArgumentOutOfRangeException(nameof(commandId), commandId, "Not a main page.")
     };
     private SettingsEditor? _settingsEditor;
+    private Action? _cancelSettingsPageLoad;
     private DiagnosticsPage? _diagnosticsPage;
     private RulesPage? _rulesPage;
     private ArchivePage? _archivePage;
@@ -46,29 +51,68 @@ public partial class MainWindow
     private StatisticsPage? _statisticsPage;
     private WorkspacePage _selectedPage;
     private int _mediaPageNavigationRevision;
-    // Built after the first frame; asking for the page is reason enough to build it now.
+    private readonly Dictionary<WorkspacePage, StartupPagePlaceholder> _startupPlaceholders = new();
+    private bool _restoringInitialWorkspacePage;
+    private bool _deferredInitialPageActivation;
+    private SourcesPluginsFilter? _pendingSourcesFilter;
+    internal bool HasArchivePageForTests => _archivePage != null;
+    // Page accessors are also used by deep links and UI fixtures.
     internal SettingsEditor SettingsEditor
     {
         get
         {
-            EnsureDeferredWorkspacePages();
+            bool completingClick = _cancelSettingsPageLoad != null && SettingsPageHost.IsEffectivelyVisible;
+            EnsureSettingsPage();
+            if (completingClick) ActivateSettingsEditor();
             return _settingsEditor ?? throw new InvalidOperationException("The settings page has not been initialized.");
         }
     }
     internal bool SettingsPageVisible => _selectedPage == WorkspacePage.Settings;
     internal WorkspacePage SelectedPage => _selectedPage;
     internal DesktopSessionHost SessionHost => _session;
-    // Built after the first frame; asking for the page is reason enough to build it now.
+
+    internal static string WorkspaceWindowTitle(WorkspacePage page, string archiveName, string? threadTitle) =>
+        !string.IsNullOrWhiteSpace(threadTitle) ? $"{threadTitle} – {archiveName} – MeowChan"
+        : (page switch
+        {
+            WorkspacePage.Archive => archiveName,
+            WorkspacePage.Media => Texts.T("nav.media"),
+            WorkspacePage.Tagging => Texts.T("nav.tagging"),
+            WorkspacePage.Booru => Texts.T("nav.booru"),
+            WorkspacePage.Rules => Texts.T("nav.rules"),
+            WorkspacePage.Sources => Texts.T("nav.sources"),
+            WorkspacePage.Status => Texts.T("nav.status"),
+            WorkspacePage.Settings => Texts.T("nav.settings"),
+            _ => Texts.T("nav.downloads")
+        }) + " – MeowChan";
+
+    private void UpdateWorkspaceWindowTitle()
+    {
+        string? thread = _selectedPage == WorkspacePage.Archive || ReaderHost.IsVisible
+            ? _archivePage?.ReaderWindowThreadTitle : null;
+        // A hosted reader can be visible while its thread is still opening.
+        WorkspacePage page = ReaderHost.IsVisible ? WorkspacePage.Archive : _selectedPage;
+        Title = WorkspaceWindowTitle(page, _archivePage?.ArchivePageName ?? Texts.T("nav.archive"), thread);
+    }
+
+    // Page accessors are also used by deep links and UI fixtures.
     internal RulesPage RulesPage
     {
         get
         {
-            EnsureDeferredWorkspacePages();
+            EnsureRulesPage();
             return _rulesPage ?? throw new InvalidOperationException("The rules page is not initialized.");
         }
     }
 
-    internal ArchivePage ArchivePage => _archivePage ?? throw new InvalidOperationException("The archive page is not initialized.");
+    internal ArchivePage ArchivePage
+    {
+        get
+        {
+            EnsureArchivePage();
+            return _archivePage ?? throw new InvalidOperationException("The archive page is not initialized.");
+        }
+    }
     private bool WorkspaceEditorBusy => _isClosing || _applyingPreferences || (_settingsEditor?.IsBusy ?? false) || (_rulesPage?.IsBusy ?? false) || (_sourcesPage?.IsBusy ?? false);
 
     private bool WorkspaceCommandBusy => WorkspaceEditorBusy;
@@ -79,22 +123,88 @@ public partial class MainWindow
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "begin");
         InitializeUpdates();
         InitializeMediaFocusChrome();
-        _archivePage = new ArchivePage(_session.OpenArchiveReaderAsync, _session.SetCaptureEnabledAsync, directory => OpenDirectory(directory, _archivePage?.CaptureActionErrorReporter()));
+        InitializeArchiveIndex();
+        ReaderHost.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != IsVisibleProperty) return;
+            UpdateWorkspaceWindowTitle();
+            RefreshHeaderForReader();
+        };
+        GalleryHost.PropertyChanged += OnReaderFullscreenHostVisibilityChanged;
+        UpdateWorkspaceWindowTitle();
+        // The shell hides the host, not the page, when another page is shown (as for the media page host):
+        // release decoded sidebar/preview bitmaps and pause inline videos unless the detached large reader is open.
+        ArchivePageHost.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != Avalonia.Visual.IsVisibleProperty) return;
+            RefreshHeaderForReader();
+            if (e.NewValue is false)
+            {
+                if (_largeReaderOpen)
+                {
+                    _archivePage?.MediaSidebar?.InvalidateTagEditor();
+                    _ = _archivePage?.PauseInlineVideos();
+                }
+                else _archivePage?.ReleaseHiddenMedia();
+            }
+            else if (e.NewValue is true && !_largeReaderOpen && IsVisible && WindowState != WindowState.Minimized)
+            {
+                _archivePage?.ResumeAfterHidden();
+            }
+        };
+        MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "archive-deferred");
+        InitializeMediaHostAutomation();
+        MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "media-done");
+        InitializeReadingResume();
+        InitializePostBookmarks();
+        InitializeTagQueue();
+        InitializeTaggingPage();
+        InitializePostFilters();
+        InitializeGalleryFilmstripFlags();
+        InitializeToolbarLayouts();
+        InitializeLocalBooruPreviewPresentation();
+        InitializeFolderSources();
+        InitializeBooru();
+        MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "resume-bookmarks-booru-done");
+    }
+
+    private void EnsureArchivePage()
+    {
+        if (_isClosing || _archivePage != null) return;
+        using var phase = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("archive.host.ensure");
+        _archivePage = new ArchivePage(_session.OpenArchiveReaderAsync, _session.SetCaptureEnabledAsync, directory => OpenDirectory(directory, _archivePage?.CaptureActionErrorReporter()), _session.OpenMediaManifestAsync);
+        _archivePage.OpenStartupStatus = OpenStartupStatus;
+        ForwardStartupCapabilitiesTo(_archivePage);
+        _archivePage.ArchiveIndex = _archiveIndex;
+        _archivePage.ReaderWindowThreadTitleChanged += UpdateWorkspaceWindowTitle;
+        _archivePage.ReaderPane.PropertyChanged += OnReaderFullscreenHostVisibilityChanged;
+        _archivePage.ReadParkedMedia = _session.ReadThreadParkedMediaAsync;
+        _archivePage.ReadArchiveMediaInventoryAsync = (directories, token) =>
+            ArchiveThreadMediaInventory.ReadAsync(directories, token, _session.OpenMediaManifestAsync);
         _archivePage.PlaybackGate = _playbackGate;
+        _archivePage.ReaderHoverPrivacy = _session.AllowsMediaSidecar;
         _archivePage.AttachTransferImport(_session);
         _archivePage.AttachTransferExport(_session);
         _archivePage.AttachSavedSearches(_session);
+        _archivePage.MeasurePreviewReads = _session.MeasureBackgroundMediaReads;
         _archivePage.AttachThreadFavorites(_session);
         _archivePage.AttachPrivateTags(_session);
         _archivePage.AttachArchiveCleanup(_session, () => _gallery == null && _galleryCleanupTask.IsCompletedSuccessfully
             ? Array.Empty<ResourceId>() : _galleryThreads.Concat(_galleryEntries.Select(entry => entry.Key.Thread)).Distinct().ToArray(),
-            () => _gallery == null && _galleryCleanupTask.IsCompletedSuccessfully && !_largeReaderOpen && !_archiveDeletionOpen);
+            () => _gallery == null && _galleryCleanupTask.IsCompletedSuccessfully && !_largeReaderOpen,
+            ReleaseTrashOriginalReadersAsync, result =>
+            {
+                if (!_isClosing && result.AffectedThreads.Count > 0) RefreshTrashMediaViews(result.Moved, result.AffectedThreads);
+            }, () => OpenLegacyTrashAsync());
         _archivePage.ExportHistory = _session.ExportHistory;
         _archivePage.CollectionExportHistory = _session.CollectionExportHistory;
+        _archivePage.BackgroundNotification = request => NotifyBackgroundOperation(request);
         _archivePage.OpenExportFolder = ExternalLauncher.OpenAsync;
+        _archivePage.ResolveBooruLink = ResolveBooruLinkForReader;
+        _archivePage.OpenBooruLinkAsync = OpenBooruLinkFromReaderAsync;
         _archivePage.GetWorkSnapshots = _session.GetThreadWorkSnapshots;
         _archivePage.CanFollowLive = id => !_sessionRowsApplying && _threadRows.Values.Any(row => row.Snapshot.Id == id);
-        _archivePage.ReaderRefreshAllowed = () => !_isClosing && _gallery == null && !_archiveDeletionOpen;
+        _archivePage.ReaderRefreshAllowed = () => !_isClosing && _gallery == null && _archivePage?.IsArchiveCleanupOpen != true;
         _archivePage.LastExportDirectoryPreference = _config.LastExportDirectory;
         _archivePage.ExportFilenameTemplate = () => _config.ExportFilenameTemplate;
         _archivePage.ReaderNavigationIdleDelayMs = _config.ControlsIdleHideMs;
@@ -153,15 +263,36 @@ public partial class MainWindow
             await _session.SaveViewPreferencesAsync(change);
             _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_config));
             _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_config));
+            if (fields.Contains(SettingsFieldId.MediaControls)
+                || fields.Contains(SettingsFieldId.MediaSidebarAutoHide))
+                ConfigureInspectorSplitMedia();
             _settingsEditor?.RefreshConfirmedSettings(fields);
         };
+        _archivePage.ArchiveSectionPreferences = _config.ArchiveSections;
+        _archivePage.ReaderSectionPreferences = _config.ReaderSections;
+        _archivePage.SidebarSectionLabel = PublishedSectionLabel;
+        _archivePage.SetSidebarSectionLabel = (key, color) => SetMediaLabelAsync(key, color);
         _archivePage.FullscreenRequested = ToggleFullscreen;
-        _archivePage.ReadingFontSizePreference = ReadingFontSize();
         _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
         ReaderSettingsPreferences.Apply(_archivePage, _config);
-        _archivePage.QuickSettingsHost = CreateQuickSettingsHost();
-        _archivePage.GetFavorites = _session.GetFavorites;
+        _archivePage.ReaderMediaSidebarFit = ReaderSettingsPreferences.Gallery(_config);
+        _archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);
+        _archivePage.GetFavorites = ReadVisibleLocalFavorites;
+        _archivePage.ArchiveDialogPixelsReady = () => InspectorPostFiltersReady;
+        _archivePage.SnapshotArchiveDialogContent = () =>
+        {
+            var policy = _session.CreateLocalBooruPreviewPolicy();
+            return thread => !BooruMediaIdentity.IsProviderNamespace(thread)
+                || BooruMediaIdentity.TryGetPostKey(thread, out var post) && policy.For(post) == BooruPreviewTreatment.Show;
+        };
+        _archivePage.ArchiveDialogFit = () => ReaderSettingsPreferences.Gallery(_config);
+        _archivePage.ArchiveDialogVideo = _inspectorVideoController;
+        _archivePage.SidebarMetadataDelaySource = () => _config.MediaUnavailableDelayMs;
         _archivePage.GetMediaRating = _session.GetMediaRating;
+        _archivePage.ReadSidecarExportRatings = _session.ReadSidecarExportRatings;
+        _archivePage.AllowsSidecarExport = asset => _session.AllowsMediaSidecar(asset.Key.Thread);
+        _archivePage.PublishFavoriteOriginal = _session.PublishFavoriteOriginal;
+        _archivePage.FavoriteExportContentStagingDirectory = _session.ProfileDirectory;
         _archivePage.SetMediaRatingAsync = SetMediaRatingAsync;
         _archivePage.CanChangeMediaRating = key => !_isClosing && !_ratingChanges.Contains(key);
         _archivePage.EditArchiveMediaTagsAsync = entry => EditGalleryMediaTagsAsync(entry);
@@ -170,8 +301,12 @@ public partial class MainWindow
         _archivePage.BuildPanelTagMenu = BuildSidebarTagMenu;
         _archivePage.DecisionFor = DecisionFor;
         _archivePage.CopyFilePathAsync = CopyFilePathAsync;
+        _archivePage.CopyOriginalFileAsync = CopyMediaFileAsync;
+        _archivePage.OpenMediaPostSourceAsync = OpenGalleryProviderPostAsync;
+        _archivePage.CopyMediaPostSourceAsync = CopyGalleryProviderPostAsync;
         _archivePage.OpenMediaExternallyAsync = OpenMediaFileExternallyAsync;
-        _archivePage.ManageMediaRatingsAsync = ManageMediaRatingsAsync;
+        _archivePage.FindSimilarMediaRequested = OpenSimilarPhotos;
+        _archivePage.ManageSavedRatingsFromTagsAsync = ManageMediaRatingsAsync;
         _archivePage.IsArchiveFavorite = _session.IsFavorite;
         _archivePage.ArchiveFavoritesUnreadable = () => _session.FavoritesUnreadable;
         _archivePage.EffectiveArchiveFavorite = EffectiveArchiveFavorite;
@@ -187,9 +322,18 @@ public partial class MainWindow
         };
         _archivePage.OpenFavoritesGallery = OpenFavoritesGalleryAsync;
         _archivePage.ArchiveLayoutPreference = _config.ArchiveThreadLayout;
+        _archivePage.ReaderProjectionBudget = () => _config.ReaderProjectionMiB * 1048576L;
         _archivePage.ArchiveSplitPreference = _config.GetLayoutProfile(_config.WorkspaceMode).ArchiveSplitWidthOverride;
         _archivePage.ArchiveThreadListHiddenPreference = _config.ArchiveThreadListHidden;
+        _archivePage.ReaderLargeThreadListShownPreference = _config.ReaderLargeThreadListShown;
+        _archivePage.ArchiveThreadStripHeightPreference = _config.ArchiveThreadStripHeight;
+        _archivePage.ThreadStripCardMinWidthPreference = _config.ArchiveThreadStripCardMinWidth;
+        _archivePage.ReaderDayCalendarWidthPreference = _config.ReaderDayCalendarWidth;
+        _archivePage.ReadStageDockPreferences = () => _session.Config.TagDock;
+        _archivePage.ArchiveThreadListEdgePreference = _config.ArchiveThreadListEdge;
         _archivePage.SaveThreadListHiddenAsync = hidden => _session.SaveViewPreferencesAsync(current => current.ArchiveThreadListHidden = hidden);
+        _archivePage.SaveLargeReaderThreadListShownAsync = shown => _session.SaveViewPreferencesAsync(current => current.ReaderLargeThreadListShown = shown);
+        _archivePage.LargeReaderListRevealed = OnLargeReaderListRevealed;
         _archivePage.SaveViewPreferencesAsync = (layout, split) =>
         {
             string mode = _config.WorkspaceMode;
@@ -201,7 +345,14 @@ public partial class MainWindow
             });
         };
         _archivePage.OpenReaderRequested = OpenLargeReader;
+        _archivePage.OpenPostLinkReader = (origin, thread) =>
+        {
+            if (_selectedPage != WorkspacePage.Archive || _largeReaderOpen) return false;
+            OpenLargeReader(origin, new[] { thread });
+            return _largeReaderOpen;
+        };
         _archivePage.CloseReaderRequested = () => CloseLargeReader();
+        _archivePage.MediaReturn = () => ReturnToMedia(restorePlace: true);
         _archivePage.GoToDownloadsRequested = GoToDownloads;
         // AP2 search carry-over: Archive (or the reader) -> Media file name search.
         _archivePage.SearchInMediaRequested = query =>
@@ -212,128 +363,236 @@ public partial class MainWindow
         _archivePage.OpenMediaGallery = (entries, start, origin) => OpenMediaGalleryAsync(entries, start, origin,
             threadMedia: _archivePage.ThreadMediaForGallery(entries));
         _archivePage.OpenResultsGallery = (query, workFilter, origin) => OpenSearchGalleryAsync(query, workFilter, origin);
-        // The shell hides the host, not the page, when another page is shown (as for the media page host): inline and sidebar reader videos pause then.
-        ArchivePageHost.PropertyChanged += (_, e) =>
-        {
-            if (e.Property != Avalonia.Visual.IsVisibleProperty || e.NewValue is not false) return;
-            _archivePage?.MediaSidebar?.InvalidateTagEditor();
-            _ = _archivePage?.PauseInlineVideos();
-        };
+        _archivePage.ArchiveTagFilterTagsPerListPreference = _config.ArchiveTagFilterTagsPerList;
+        _archivePage.UrlTextExportLimitMiBPreference = _config.UrlTextExportLimitMiB;
+        _archivePage.SlashTagSuggestionCountPreference = _config.SlashTagSuggestionCount;
+        ApplyArchiveModePreferences();
+        if (_galleryScrubHost != null) _archivePage.ScrubPreviewCache = _galleryScrubHost.Cache;
+        else ConfigureGalleryScrubPreview();
+        _archivePage.IsAvailable = WorkspaceEditorsAvailable;
+        _archivePage.IsReadable = !_isClosing && _session.CatalogReadable;
+        _archivePage.BindInspectorThreadFavorite(_inspectorThreadFavorite);
+        ForwardStartupCapabilitiesTo(_archivePage);
+        AttachArchiveReadingResume();
+        AttachArchivePostBookmarks();
+        AttachArchivePostFilters();
+        AttachArchiveReaderGroups();
+        AttachArchiveSelectionCommands();
+        RegisterArchiveTagAndFilterCommands();
+        RegisterArchiveMediaSidebarInfoCommands();
+        _archivePage.ApplyToolbarLayouts();
         ArchivePageHost.Content = _archivePage;
-        MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "archive-done");
-        InitializeMediaPage();
-        MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "media-done");
-        InitializeReadingResume();
-        InitializePostBookmarks();
-        InitializeTagQueue();
-        InitializeTaggingPage();
-        InitializePostFilters();
-        InitializeGalleryFilmstripFlags();
-        InitializeFolderSources();
-        InitializeBooru();
-        MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "resume-bookmarks-booru-done");
+        UpdateWorkspaceWindowTitle();
+        RefreshHeaderForReader();
     }
 
-    private int _deferredPageStep;
-    private bool _deferredWorkspacePages;
-
-    /// <summary>
-    /// Pages whose control trees are built after the shell's first frame. No gate offers any of them
-    /// before the shell is interactive: Status, Rules, Plugins stay behind
-    /// <c>navigationReady</c>/<c>diagnosticsReady</c>, and the early Settings choice reaches its page only
-    /// through <see cref="NavigateWorkspace"/>, which builds it first. Keeping them out of the constructor
-    /// takes their construction off the path to the first frame.
-    /// </summary>
-    private bool BuildNextDeferredWorkspacePage()
+    private void EnsureSettingsPage()
     {
-        switch (_deferredPageStep++)
+        if (_isClosing || _settingsEditor != null) return;
+        using var phase = PerformanceDiagnostics.Measure("shell.settings.ensure");
+        using (PerformanceDiagnostics.Measure("shell.settings.construct"))
+            _settingsEditor = new SettingsEditor(_config, ApplySettingsAsync, ForgetReadingPositionAsync,
+                closeOnDiscard: false, applySettingsPublishesConfig: true);
+        _settingsEditor.WindowMaterialDraftChanged += UpdateWindowMaterial;
+        _settingsEditor.ConnectDownloadStorage(CreateDownloadStorageActions);
+        _settingsEditor.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
+        RefreshSettingsPostFilters();
+        _settingsEditor.HeaderMonitorToggled += OnSettingsHeaderMonitorToggled;
+        _settingsEditor.GetMarketplace = () => DesktopFeatureFlags.MarketplaceEnabled ? _session.Plugins?.Marketplace : null;
+        _settingsEditor.Updates = _session.Updates;
+        _settingsEditor.FolderSources = CreateFolderSourceServices();
+        _settingsEditor.DanbooruUserAgent = _session.Plugins?.DanbooruUserAgent;
+        if (_session.Plugins is not null || BooruAccountsForTests is not null)
+            _settingsEditor.SetBooruAccountsSource(GetBooruAccounts, _session.Plugins?.LocalBooruAccounts);
+        _settingsEditor.BusyChanged += OnSettingsBusyChanged;
+        SyncEarlySettingsReadiness();
+        ForwardStartupCapabilitiesTo(_settingsEditor);
+        _settingsEditor.ApplyWorkView(_workViews.Current, viewChanged: true);
+        _workViews.Changed += OnSettingsWorkViewChanged;
+        using (PerformanceDiagnostics.Measure("shell.settings.attach"))
+            SettingsPageHost.Content = _settingsEditor;
+        DisposeStartupPlaceholder(WorkspacePage.Settings);
+        RegisterSettingsCommands();
+    }
+
+    private void ActivateSettingsEditor()
+    {
+        if (_isClosing || _selectedPage != WorkspacePage.Settings || _settingsEditor is not { } editor) return;
+        // The gallery may have changed its live View layout before Settings was built.
+        editor.RefreshConfirmedGalleryFilmstrip(GalleryLayoutNow().View.Filmstrip != false);
+        editor.RefreshVisibleBooruAccounts();
+        using (PerformanceDiagnostics.Measure("shell.settings.focus"))
         {
-            case 0:
-                DisposeSettingsEditor();
-                _settingsEditor = new SettingsEditor(_config, ApplySettingsAsync, ForgetReadingPositionAsync);
-                _settingsEditor.HeaderMonitorToggled += OnSettingsHeaderMonitorToggled;
-                _settingsEditor.Updates = _session.Updates;
-                _settingsEditor.FolderSources = CreateFolderSourceServices();
-                _settingsEditor.BusyChanged += OnSettingsBusyChanged;
-                // The page is built after the first frame: it starts in the window's view and follows every later change (WV8).
-                _settingsEditor.ApplyWorkView(_workViews.Current, viewChanged: true);
-                _workViews.Changed += OnSettingsWorkViewChanged;
-                SettingsPageHost.Content = _settingsEditor;
-                return true;
-            case 1:
-                _diagnosticsPage = new DiagnosticsPage(OpenDiagnosticWatch, async text =>
-                {
-                    if (_isClosing) return;
-                    if (Clipboard == null) throw new InvalidOperationException("Clipboard is unavailable.");
-                    await Clipboard.SetTextAsync(text);
-                }, _session.RequestCheckAsync, _session.CanRequestCheck);
-                _diagnosticsPage.RetryMediaAsync = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
-                    ? _session.RetryMissingMediaAsync(target.WatchId) : System.Threading.Tasks.Task.FromResult(0);
-                _diagnosticsPage.CanRetryMedia = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
-                    && _session.CanRetryMissingMedia(target.WatchId);
-                _diagnosticsPage.AttachFeedback(_feedback);
-                InitializeStatusPage();
-                _statusPage!.AttachDiagnostics(_diagnosticsPage);
-                return true;
-            case 2:
-                _rulesPage = new RulesPage(() => _session.MediaRules, _session.SaveRulesAsync);
-                _rulesPage.GetSuggestionContexts = GetRuleSuggestionContexts;
-                _rulesPage.AttachTemplateServices(_session.LoadRuleTemplatesAsync, _session.SaveRuleTemplatesAsync);
-                _rulesPage.BusyChanged += OnSettingsBusyChanged;
-                _rulesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
-                RulesPageHost.Content = _rulesPage;
-                return true;
-            case 3:
-                _sourcesPage = new SourcesPage(OpenDiagnosticWatch, source =>
-                {
-                    if (NavigateWorkspace(WorkspacePage.Rules)) _rulesPage!.EditScope(Rules.MediaRuleScope.ForSource(source));
-                }, sourceId => ShowStatus(StatusSegment.Diagnostics, sourceId), GoToDownloads, () => NavigateWorkspace(WorkspacePage.Downloads))
-                {
-                    GetWatchPreviewRows = () => _session.Config.SourcesWatchPreviewRows,
-                    // The media folders live in Settings › Storage and limits since 14.11.2026; a hint under the source list leads there.
-                    OpenMediaFolders = () => ShowSettingsAt(SettingsFieldId.MediaFolders)
-                };
-                _sourcesPage.BusyChanged += OnSettingsBusyChanged;
-                _sourcesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
-                SourcesPageHost.Content = _sourcesPage;
-                return true;
-            case 4:
-                InitializePluginPage();
-                InitializeStatisticsPage();
-                // The registrations the constructor used to install, now that their owners exist.
-                RegisterSectionCommands();
-                RegisterRuleTemplateCommands();
-                _deferredWorkspacePages = true;
-                return false;
-            default:
-                _deferredWorkspacePages = true;
-                return false;
+            editor.RevealCurrentError();
+            // A returning visit can retain a category in which the workspace chooser is hidden.
+            if (editor.FindControl<ComboBox>("WorkspaceModeInput")?.Focus() != true)
+                editor.FocusSearch();
         }
     }
 
-    /// <summary>Builds every page that is still missing, right now. Idempotent.</summary>
-    private void EnsureDeferredWorkspacePages()
+    private void OnSettingsMenuItemClick(object? sender, RoutedEventArgs e)
     {
-        if (_deferredWorkspacePages || _isClosing) return;
-        using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.pages.deferred"))
-            while (BuildNextDeferredWorkspacePage()) { }
-        if (!_isClosing) UpdateInteractionState();
+        // Deep links use NavigateWorkspace or SettingsEditor directly. Only the plain click
+        // can delay mounting the editor until the feedback has reached the compositor.
+        Compositor? compositor = _settingsEditor == null && IsVisible && WindowState != WindowState.Minimized
+            && !ReaderHost.IsVisible ? ElementComposition.GetElementVisual(this)?.Compositor : null;
+        if (!NavigateWorkspaceCore(WorkspacePage.Settings, activateArchive: true, openDisabledBooru: false,
+                deferSettingsEditor: compositor != null)) return;
+        RecordStartupInputAccepted(WorkspacePage.Settings);
+        if (compositor == null || _cancelSettingsPageLoad != null
+            || SettingsPageHost.Content is not StartupPagePlaceholder placeholder) return;
+
+        OpenActions.Start(() => CompleteSettingsPageLoadAsync(placeholder, compositor), "settings.navigate");
     }
 
-    /// <summary>
-    /// Builds one page per background dispatcher pass, so the shell that has just shown its first frame
-    /// stays responsive instead of blocking in one long construction. Any earlier demand (navigation, the
-    /// page accessors, the end of restoration) completes the rest synchronously through
-    /// <see cref="EnsureDeferredWorkspacePages"/>.
-    /// </summary>
-    private void PumpDeferredWorkspacePages()
+    private async Task CompleteSettingsPageLoadAsync(StartupPagePlaceholder placeholder, Compositor compositor)
     {
-        if (_deferredWorkspacePages || _isClosing) return;
-        bool more;
-        using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.pages.deferred.slice"))
-            more = BuildNextDeferredWorkspacePage();
-        if (more) Dispatcher.UIThread.Post(PumpDeferredWorkspacePages, DispatcherPriority.Background);
-        else if (!_isClosing) UpdateInteractionState();
+        using CancellationTokenSource load = new();
+        Action cancel = load.Cancel;
+        _cancelSettingsPageLoad = cancel;
+        try
+        {
+            await placeholder.WaitForLoadingFrameAsync(compositor, load.Token);
+            // Handle input that arrived while the loading line was rendering before
+            // the editor's synchronous construction occupies the UI thread.
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!ReferenceEquals(_cancelSettingsPageLoad, cancel) || _isClosing || _selectedPage != WorkspacePage.Settings) return;
+                _cancelSettingsPageLoad = null;
+                EnsureSettingsPage();
+                if (SettingsPageHost.IsEffectivelyVisible && WindowState != WindowState.Minimized)
+                    ActivateSettingsEditor();
+            }, DispatcherPriority.Background, load.Token);
+        }
+        finally
+        {
+            if (ReferenceEquals(_cancelSettingsPageLoad, cancel)) _cancelSettingsPageLoad = null;
+        }
+    }
+
+    private void CancelSettingsPageLoad()
+    {
+        Action? cancel = _cancelSettingsPageLoad;
+        _cancelSettingsPageLoad = null;
+        cancel?.Invoke();
+    }
+
+    private double? ReadSplitPreference(string key) =>
+        _config.ColumnWidths.TryGetValue(key, out double value) ? value : null;
+
+    private Task SaveSplitPreferenceAsync(string key, double? value)
+    {
+        if (_isClosing) return Task.CompletedTask;
+        string mode = _config.WorkspaceMode;
+        Dictionary<string, double> live = _config.GetLayoutProfile(mode).ColumnWidths;
+        if (value is double stored) live[key] = stored;
+        else live.Remove(key);
+        return _session.SaveViewPreferencesAsync(config =>
+        {
+            Dictionary<string, double> saved = config.GetLayoutProfile(mode).ColumnWidths;
+            if (value is double next) saved[key] = next;
+            else saved.Remove(key);
+        });
+    }
+
+    private void EnsureStatusPage()
+    {
+        if (_isClosing || _statusPage != null) return;
+        _diagnosticsPage = new DiagnosticsPage(OpenDiagnosticWatch, async text =>
+        {
+            if (_isClosing) return;
+            if (Clipboard == null) throw new InvalidOperationException("Clipboard is unavailable.");
+            await Clipboard.SetTextAsync(text);
+        }, _session.RequestCheckAsync, _session.CanRequestCheck);
+        _diagnosticsPage.LoadDiagnosticLayout = view => _config.GetLayoutProfile(view.ToSetting());
+        _diagnosticsPage.SaveDiagnosticLayoutAsync = (view, problems, collapsed) => _session.SaveViewPreferencesAsync(config =>
+        {
+            PresentationProfile profile = config.GetLayoutProfile(view.ToSetting());
+            if (problems) profile.DiagnosticsProblemsCollapsed = collapsed;
+            else profile.DiagnosticsActivityCollapsed = collapsed;
+        });
+        _diagnosticsPage.AttachSplitStore(ReadSplitPreference, SaveSplitPreferenceAsync);
+        _diagnosticsPage.RetryMediaAsync = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
+            ? RetryMissingMediaWithTargetConfirmationAsync(target.WatchId) : System.Threading.Tasks.Task.FromResult(0);
+        _diagnosticsPage.CanRetryMedia = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
+            && _session.CanRetryMissingMedia(target.WatchId);
+        _diagnosticsPage.BulkRetryConfirmThreshold = () => _config.BulkRetryConfirmTargets;
+        _diagnosticsPage.IsSessionPaused = () => _session.Projection.IsPaused;
+        _diagnosticsPage.ConfirmBulkRetryAsync = ConfirmMassRetryAsync;
+        _diagnosticsPage.CancelStorageCheckAsync = CancelStorageCheckAsync;
+        _diagnosticsPage.ConfirmStorageAsync = ids => ConfirmStorageAsync(_session.Projection.View.Threads
+            .Where(entry => ids.Contains(entry.WatchId)).Select(entry => entry.Snapshot.Url));
+        _diagnosticsPage.AttachFeedback(_feedback, () => OpenLegacyTrashAsync());
+        _diagnosticsPage.GetTargetWaitStates = _session.GetTargetWaitStates;
+        _diagnosticsPage.CheckTargetsAsync = () => _session.CheckTargetsAsync();
+        InitializeStatusPage();
+        _statusPage!.AttachDiagnostics(_diagnosticsPage);
+        _statusPage.SetStatisticsAvailable(StatisticsSegmentAvailable);
+        _statusPage.SetPerformanceAvailable(PerformanceSegmentAvailable);
+        ForwardStartupCapabilitiesTo(_statusPage);
+        ForwardStartupCapabilitiesTo(_diagnosticsPage);
+    }
+
+    private void EnsureRulesPage()
+    {
+        if (_isClosing || _rulesPage != null) return;
+        _rulesPage = new RulesPage(() => _session.TryGetConfirmedMediaRules()
+            ?? throw new InvalidOperationException("Rules have not been loaded."), _session.SaveRulesAsync, deferInitialLoad: true);
+        _rulesPage.OpenStartupStatus = OpenStartupStatus;
+        _rulesPage.GetSuggestionContexts = GetRuleSuggestionContexts;
+        _rulesPage.AttachTemplateServices(() => _restoreCompleted ? _session.LoadRuleTemplatesAsync()
+            : _session.LoadRuleTemplatesReadOnlyAsync(), _session.SaveRuleTemplatesAsync);
+        _rulesPage.BusyChanged += OnSettingsBusyChanged;
+        _rulesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
+        if (CreatePluginManagementServices() is { } services) _rulesPage.AttachPluginServices(services);
+        SyncEarlyRulesReadiness(CurrentStartupCapabilities);
+        RulesPageHost.Content = _rulesPage;
+        RegisterRuleTemplateCommands();
+    }
+
+    private void EnsureSourcesPage()
+    {
+        if (_isClosing || _sourcesPage != null) return;
+        _sourcesPage = new SourcesPage(OpenDiagnosticWatch, source =>
+        {
+            if (NavigateWorkspace(WorkspacePage.Rules)) _rulesPage?.EditScope(Rules.MediaRuleScope.ForSource(source));
+        }, sourceId => ShowStatus(StatusSegment.Diagnostics, sourceId), GoToDownloads, () => NavigateWorkspace(WorkspacePage.Downloads))
+        {
+            OpenStartupStatus = OpenStartupStatus,
+            OpenBooruWatchers = source => OpenActions.Start(() => ShowBooruSourceWatchersAsync(source), "booru.source.watchers"),
+            CanOpenBooruWatchers = () => HasLiveBooruWorkbench,
+            GetWatchPreviewRows = () => _session.Config.SourcesWatchPreviewRows,
+            // The media folders live in Settings › Storage and limits since 14.11.2026; a hint under the source list leads there.
+            OpenMediaFolders = () => ShowSettingsAt(SettingsFieldId.MediaFolders)
+        };
+        _sourcesPage.AttachSplitStore(ReadSplitPreference, SaveSplitPreferenceAsync);
+        _sourcesPage.BusyChanged += OnSettingsBusyChanged;
+        _sourcesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
+        SourcesPageHost.Content = _sourcesPage;
+        InitializePluginPage();
+        SyncEarlySourcesReadiness(CurrentStartupCapabilities);
+        RegisterPluginCommands();
+    }
+
+    private (bool Readable, bool Plugins, bool Editable, string? Error)? _rulesReadiness;
+    private (bool Readable, bool Plugins, bool Editable, bool Unreadable)? _sourcesReadiness;
+
+    private void SyncEarlyRulesReadiness(StartupCapabilities capabilities)
+    {
+        if (_rulesPage == null) return;
+        var state = (capabilities.RulesReadable, capabilities.PluginsReady, WorkspaceEditorsAvailable, _session.EarlyRulesLoadError);
+        if (_rulesReadiness == state) return;
+        _rulesReadiness = state;
+        _rulesPage.SetEarlyState(state.RulesReadable, state.PluginsReady, state.WorkspaceEditorsAvailable, state.EarlyRulesLoadError);
+    }
+
+    private void SyncEarlySourcesReadiness(StartupCapabilities capabilities)
+    {
+        if (_sourcesPage == null) return;
+        var state = (capabilities.RulesReadable, capabilities.PluginsReady, WorkspaceEditorsAvailable, _session.EarlyChanSourcesUnreadable);
+        if (_sourcesReadiness == state) return;
+        _sourcesReadiness = state;
+        _sourcesPage.SetEarlySourcesState(state.RulesReadable, state.PluginsReady, state.WorkspaceEditorsAvailable, state.EarlyChanSourcesUnreadable);
     }
 
     private void ApplyArchiveModePreferences()
@@ -346,7 +605,8 @@ public partial class MainWindow
         _archivePage.MediaTilesPreference = _config.ArchiveMediaTiles;
         _archivePage.ArchiveLayoutPreference = _config.ArchiveThreadLayout;
         _archivePage.ArchiveSplitPreference = _config.GetLayoutProfile(_config.WorkspaceMode).ArchiveSplitWidthOverride;
-        _archivePage.ReadingFontSizePreference = ReadingFontSize();
+        _archivePage.ApplyReaderTypography(_config.EffectiveReaderFontDip, _config.EffectiveReaderLineHeightPercent);
+        _archivePage.ReaderLineHeightFactorPreference = _config.EffectiveReaderLineHeightFactor;
     }
 
     private static bool IsArchiveColumnKey(string key) =>
@@ -362,40 +622,86 @@ public partial class MainWindow
         }
     }
 
-    private bool NavigateWorkspace(WorkspacePage page, bool activateArchive = true)
+    private void OpenStartupStatus()
     {
-        if ((!_restoreCompleted && !(page == WorkspacePage.Status && _session.Projection.View.State == DesktopSessionState.RecoveryFailed)
-                && !(EarlyPageChoice && IsEarlyPage(page)))
-            || WorkspaceCommandBusy) return false;
-        if (page == WorkspacePage.Booru && !CanOpenBooru) return false;
-        // Settings is an early page and the recovery-failure route reaches Status (its Diagnostics segment) without a
-        // completed restore: both can arrive before the background pass has built their page. Booru is deliberately
-        // independent of the deferred legacy page batch and is created only by its own lazy host hook.
-        if (page != WorkspacePage.Downloads && page != WorkspacePage.Archive && page != WorkspacePage.Media
-            && page != WorkspacePage.Booru)
-            EnsureDeferredWorkspacePages();
-        if (page == WorkspacePage.Booru && !EnsureBooruPage()) return false;
-        if (page != WorkspacePage.Archive) _archivePage?.CancelPendingGalleryOpen();
-        if (page != WorkspacePage.Archive) ForgetMediaReturn(); // the way back belongs to the archive the Medien page opened
-        if (page != _selectedPage)
+        if (ShowStatus(StatusSegment.Diagnostics)) RecordStartupInputAccepted(WorkspacePage.Status);
+    }
+
+    private void MountStartupPlaceholder(WorkspacePage page, ContentControl host)
+    {
+        if (_isClosing) return;
+        StartupCapabilities capabilities = CurrentStartupCapabilities;
+        if (!_startupPlaceholders.TryGetValue(page, out StartupPagePlaceholder? placeholder))
         {
-            ++_mediaPageNavigationRevision;
-            _mediaPage?.InvalidateSharedMediaMenu();
-            if (_selectedPage == WorkspacePage.Tagging)
-            {
-                ++_taggingPageVisit;
-                _taggingPage?.CloseStamp();
-            }
+            placeholder = new StartupPagePlaceholder(page, capabilities, OpenStartupStatus);
+            _startupPlaceholders[page] = placeholder;
         }
-        ++_readingResumeNavigationRevision;
-        if (page != WorkspacePage.Sources) _pluginsPage?.Deactivate();
-        // Without a restored session only the diagnostics segment exists (the recovery-failure route).
-        if (page == WorkspacePage.Status) _statusSegment = EffectiveStatusSegment(CurrentStatusSegment);
-        if (page != WorkspacePage.Status || _statusSegment != StatusSegment.Statistics) _statisticsPage?.Deactivate();
-        if (page != WorkspacePage.Settings) _settingsEditor?.EndSearchVisit();
-        if (_selectedPage == WorkspacePage.Rules && page != WorkspacePage.Rules) _rulesPage?.DeactivateRuleDecisions();
-        _selectedPage = page;
-        UpdateMediaFocusChrome(); // the media focus mode hides the shell's chrome on the Media page only
+        else
+        {
+            placeholder.UpdateStartupCapabilities(capabilities);
+        }
+        if (!ReferenceEquals(host.Content, placeholder)) host.Content = placeholder;
+    }
+
+    private void DisposeStartupPlaceholder(WorkspacePage page)
+    {
+        if (page == WorkspacePage.Settings) CancelSettingsPageLoad();
+        if (_startupPlaceholders.Remove(page, out StartupPagePlaceholder? placeholder))
+            placeholder.Dispose();
+    }
+
+    private string TakeStartupBooruDraft() =>
+        _startupPlaceholders.TryGetValue(WorkspacePage.Booru, out StartupPagePlaceholder? placeholder)
+            ? placeholder.SearchDraftText
+            : string.Empty;
+
+    private void DisposeStartupPlaceholders()
+    {
+        CancelSettingsPageLoad();
+        foreach (StartupPagePlaceholder placeholder in _startupPlaceholders.Values)
+            placeholder.Dispose();
+        _startupPlaceholders.Clear();
+    }
+
+    private void ApplyInitialWorkspacePage()
+    {
+        WorkspacePage initial = StartupPageAdmission.ResolveInitialPage(
+            _config.LastWorkspacePage,
+            _config.ShowBooruTools,
+            _config.RestoreBooruSearchTabs,
+            CanOpenBooru,
+            openMediaFolderOverride: StartupMediaFolderTask != null);
+
+        if (IsStartingInTrayNow())
+        {
+            _selectedPage = initial;
+            _deferredInitialPageActivation = true;
+            _mediaWorkspaceSelected = initial == WorkspacePage.Media;
+            ApplyWorkspacePageHostVisibility(initial);
+            UpdateWorkspaceWindowTitle();
+            UpdatePageNavigation();
+            return;
+        }
+
+        if (initial == WorkspacePage.Downloads) return;
+        _restoringInitialWorkspacePage = true;
+        try { NavigateWorkspaceCore(initial, activateArchive: true, openDisabledBooru: false); }
+        finally { _restoringInitialWorkspacePage = false; }
+    }
+
+    private void ActivateDeferredInitialWorkspacePage()
+    {
+        if (!_deferredInitialPageActivation || _isClosing) return;
+        _deferredInitialPageActivation = false;
+        WorkspacePage page = _selectedPage;
+        if (page == WorkspacePage.Downloads) return;
+        _restoringInitialWorkspacePage = true;
+        try { NavigateWorkspaceCore(page, activateArchive: true, openDisabledBooru: false); }
+        finally { _restoringInitialWorkspacePage = false; }
+    }
+
+    private void ApplyWorkspacePageHostVisibility(WorkspacePage page)
+    {
         WorkspaceBody.IsVisible = page == WorkspacePage.Downloads;
         SettingsPageHost.IsVisible = page == WorkspacePage.Settings;
         StatusPageHost.IsVisible = page == WorkspacePage.Status;
@@ -405,47 +711,243 @@ public partial class MainWindow
         BooruPageHost.IsVisible = page == WorkspacePage.Booru;
         SourcesPageHost.IsVisible = page == WorkspacePage.Sources;
         TaggingPageHost.IsVisible = page == WorkspacePage.Tagging;
-        DownloadsNavigationButton.Classes.Set("selected", page == WorkspacePage.Downloads);
-        SettingsNavigationButton.Classes.Set("selected", page == WorkspacePage.Settings);
-        StatusNavigationButton.Classes.Set("selected", page == WorkspacePage.Status);
-        RulesNavigationButton.Classes.Set("selected", page == WorkspacePage.Rules);
-        ArchiveNavigationButton.Classes.Set("selected", page == WorkspacePage.Archive);
-        MediaNavigationButton.Classes.Set("selected", page == WorkspacePage.Media);
-        BooruNavigationButton.Classes.Set("selected", page == WorkspacePage.Booru);
-        TaggingNavigationButton.Classes.Set("selected", page == WorkspacePage.Tagging);
-        SourcesNavigationButton.Classes.Set("selected", page == WorkspacePage.Sources);
+        DownloadsNavigationButton.IsSelected = page == WorkspacePage.Downloads;
+        SettingsNavigationButton.IsSelected = page == WorkspacePage.Settings;
+        StatusNavigationButton.IsSelected = page == WorkspacePage.Status;
+        RulesNavigationButton.IsSelected = page == WorkspacePage.Rules;
+        ArchiveNavigationButton.IsSelected = page == WorkspacePage.Archive;
+        MediaNavigationButton.IsSelected = page == WorkspacePage.Media;
+        BooruNavigationButton.IsSelected = page == WorkspacePage.Booru;
+        TaggingNavigationButton.IsSelected = page == WorkspacePage.Tagging;
+        SourcesNavigationButton.IsSelected = page == WorkspacePage.Sources;
+    }
+
+    private void PromoteStartupPlaceholderIfNeeded()
+    {
+        if (_isClosing || _startedInTrayPending || ShellHiddenNow || _deferredInitialPageActivation) return;
+        WorkspacePage page = _selectedPage;
+        if (StartupPageAdmission.UsesStartupPlaceholder(page, CurrentStartupCapabilities, HasLiveBooruWorkbench)) return;
+
+        switch (page)
+        {
+            case WorkspacePage.Rules when _rulesPage == null && RulesPageHost.Content is StartupPagePlaceholder:
+                DisposeStartupPlaceholder(WorkspacePage.Rules);
+                EnsureRulesPage();
+                RecordLivePromoted("rules");
+                break;
+            case WorkspacePage.Media when _mediaPage == null && MediaPageHost.Content is StartupPagePlaceholder:
+                DisposeStartupPlaceholder(WorkspacePage.Media);
+                EnsureMediaPage();
+                RememberMediaProjection();
+                if (_mediaPage is { } media)
+                {
+                    bool rebuild = TakePendingLegacyMediaRebuild();
+                    OpenActions.Start(() => media.ActivateAsync(rebuild: rebuild), "media.promote");
+                }
+                RecordLivePromoted("media");
+                break;
+            case WorkspacePage.Tagging when _taggingPage == null && TaggingPageHost.Content is StartupPagePlaceholder:
+                DisposeStartupPlaceholder(WorkspacePage.Tagging);
+                EnsureTaggingPage();
+                ActivateTaggingPage();
+                RecordLivePromoted("tagging");
+                break;
+            case WorkspacePage.Sources when _sourcesPage == null && SourcesPageHost.Content is StartupPagePlaceholder:
+                DisposeStartupPlaceholder(WorkspacePage.Sources);
+                EnsureSourcesPage();
+                RefreshSourcesPage();
+                SourcesPluginsFilter? pendingFilter = _pendingSourcesFilter;
+                _pendingSourcesFilter = null;
+                if (_sourcesPage is { } sources)
+                    OpenActions.Start(() => pendingFilter is { } filter ? sources.ActivateAsync(filter) : sources.ActivateAsync(), "sources.promote");
+                RecordLivePromoted("sources");
+                break;
+            case WorkspacePage.Booru when _booruPage == null && HasLiveBooruWorkbench && BooruPageHost.Content is StartupPagePlaceholder:
+                if (EnsureBooruPage() && _booruPage is { } booru)
+                {
+                    BooruPageHost.IsVisible = true;
+                    OpenActions.Start(booru.ActivateAsync, "booru.promote");
+                    RequestBooruRepairRefresh();
+                    RecordLivePromoted("booru");
+                }
+                break;
+        }
+    }
+
+    private bool NavigateWorkspace(WorkspacePage page, bool activateArchive = true, SourcesPluginsFilter? sourcesFilter = null) =>
+        NavigateWorkspaceCore(page, activateArchive, openDisabledBooru: false, sourcesFilter: sourcesFilter);
+
+    private bool NavigateWorkspaceCore(WorkspacePage page, bool activateArchive, bool openDisabledBooru, bool preserveReader = false,
+        SourcesPluginsFilter? sourcesFilter = null, bool deferSettingsEditor = false)
+    {
+        bool recoveryStatusRoute = page == WorkspacePage.Status && _session.Projection.View.State == DesktopSessionState.RecoveryFailed;
+        if ((!CanSelectPage(page) && !(recoveryStatusRoute && !_isClosing && !_applyingPreferences && !HasBlockingProfileDecision))
+            || WorkspaceCommandBusy) return false;
+        if (page == WorkspacePage.Booru && !CanOpenBooru) return false;
+        if (page == WorkspacePage.Settings && deferSettingsEditor && _cancelSettingsPageLoad != null) return true;
+        _deferredInitialPageActivation = false;
+        bool usePlaceholder = StartupPageAdmission.UsesStartupPlaceholder(page, CurrentStartupCapabilities, HasLiveBooruWorkbench);
+        switch (page)
+        {
+            case WorkspacePage.Archive: EnsureArchivePage(); break;
+            case WorkspacePage.Settings:
+                if (deferSettingsEditor && _settingsEditor == null) MountStartupPlaceholder(page, SettingsPageHost);
+                else EnsureSettingsPage();
+                break;
+            case WorkspacePage.Status: EnsureStatusPage(); break;
+            case WorkspacePage.Rules:
+                if (usePlaceholder) MountStartupPlaceholder(WorkspacePage.Rules, RulesPageHost);
+                else { DisposeStartupPlaceholder(WorkspacePage.Rules); EnsureRulesPage(); }
+                break;
+            case WorkspacePage.Media:
+                if (usePlaceholder) MountStartupPlaceholder(WorkspacePage.Media, MediaPageHost);
+                else { DisposeStartupPlaceholder(WorkspacePage.Media); EnsureMediaPage(); }
+                break;
+            case WorkspacePage.Tagging:
+                if (usePlaceholder) MountStartupPlaceholder(WorkspacePage.Tagging, TaggingPageHost);
+                else { DisposeStartupPlaceholder(WorkspacePage.Tagging); EnsureTaggingPage(); }
+                break;
+            case WorkspacePage.Sources:
+                if (usePlaceholder) MountStartupPlaceholder(WorkspacePage.Sources, SourcesPageHost);
+                else { DisposeStartupPlaceholder(WorkspacePage.Sources); EnsureSourcesPage(); }
+                break;
+        }
+        if (page == WorkspacePage.Booru && !EnsureBooruPage(openDisabledBooru)) return false;
+        if (!preserveReader && page != WorkspacePage.Archive && LargeReaderHasMediaOrigin && _gallery == null)
+        {
+            if (_archivePage?.IsReaderDialogOpen == true) return false;
+            CloseLargeReader(restoreOrigin: false);
+        }
+        if (!preserveReader && page != WorkspacePage.Settings && _readerSettingsVisit != null)
+        {
+            if (_gallerySuspended) CloseGallery(restoreOrigin: false);
+            CloseLargeReader(restoreOrigin: false);
+        }
+        if (page != WorkspacePage.Archive) _archivePage?.CancelPendingGalleryOpen();
+        if (page != WorkspacePage.Archive && !preserveReader && _readerSettingsVisit == null) ForgetMediaReturn();
+        if (page != _selectedPage)
+        {
+            if (_selectedPage == WorkspacePage.Downloads && _workspaceInitialized) SaveInspectorPostPlacement();
+            if (_selectedPage == WorkspacePage.Media)
+            {
+                _mediaPage?.RememberWorkspaceTileFocus();
+                _mediaPage?.DismissTileHoverPreview();
+            }
+            if (_selectedPage == WorkspacePage.Booru) _booruPage?.View.DismissTileHoverPreview();
+            ++_mediaPageNavigationRevision;
+            _mediaPage?.InvalidateSharedMediaMenu();
+            if (_selectedPage == WorkspacePage.Tagging)
+            {
+                ++_taggingPageVisit;
+                _taggingPage?.LeaveWorkspace();
+            }
+        }
+        ++_readingResumeNavigationRevision;
+        if (page != WorkspacePage.Sources)
+        {
+            _pendingSourcesFilter = null;
+            _pluginsPage?.Deactivate();
+        }
+        // Without a restored session only the diagnostics segment exists (the recovery-failure route).
+        if (page != WorkspacePage.Status)
+        {
+            _statisticsPage?.Deactivate();
+            _diagnosticsPage?.LeaveStatisticsFailures();
+            _performancePage?.Deactivate();
+        }
+        if (page != WorkspacePage.Settings)
+        {
+            EndDownloadRecheckSettingsVisit();
+            _settingsEditor?.EndSearchVisit();
+        }
+        if (_selectedPage == WorkspacePage.Rules && page != WorkspacePage.Rules) _rulesPage?.DeactivateRuleDecisions();
+        _selectedPage = page;
+        RememberLastWorkspacePage(page);
+        UpdateMediaPerformancePhase();
+        _mediaWorkspaceSelected = page == WorkspacePage.Media;
+        UpdateNextCheckTimer();
+        RefreshWatcherVisits();
+        UpdateMediaFocusChrome(); // the media focus mode hides the shell's chrome on the Media page only
+        WorkspaceBody.IsVisible = page == WorkspacePage.Downloads;
+        if (page == WorkspacePage.Downloads) RefreshWorkspaceInspector();
+        else if (_workspaceInitialized)
+        {
+            RefreshInspectorThreadInfo(null);
+            ClearInspectorPreviews();
+        }
+        if (SettingsPageHost.IsVisible != (page == WorkspacePage.Settings))
+        {
+            SettingsPageHost.IsVisible = page == WorkspacePage.Settings;
+            if (!SettingsPageHost.IsVisible)
+            {
+                if (SettingsPageHost.Content is StartupPagePlaceholder)
+                {
+                    SettingsPageHost.Content = null;
+                    DisposeStartupPlaceholder(WorkspacePage.Settings);
+                }
+                _settingsEditor?.CloseWindowMaterialDemo();
+            }
+            UpdateWindowMaterial();
+        }
+        StatusPageHost.IsVisible = page == WorkspacePage.Status;
+        RulesPageHost.IsVisible = page == WorkspacePage.Rules;
+        ArchivePageHost.IsVisible = page == WorkspacePage.Archive;
+        MediaPageHost.IsVisible = page == WorkspacePage.Media;
+        BooruPageHost.IsVisible = page == WorkspacePage.Booru;
+        SourcesPageHost.IsVisible = page == WorkspacePage.Sources;
+        TaggingPageHost.IsVisible = page == WorkspacePage.Tagging;
+        DownloadsNavigationButton.IsSelected = page == WorkspacePage.Downloads;
+        SettingsNavigationButton.IsSelected = page == WorkspacePage.Settings;
+        StatusNavigationButton.IsSelected = page == WorkspacePage.Status;
+        RulesNavigationButton.IsSelected = page == WorkspacePage.Rules;
+        ArchiveNavigationButton.IsSelected = page == WorkspacePage.Archive;
+        MediaNavigationButton.IsSelected = page == WorkspacePage.Media;
+        BooruNavigationButton.IsSelected = page == WorkspacePage.Booru;
+        TaggingNavigationButton.IsSelected = page == WorkspacePage.Tagging;
+        SourcesNavigationButton.IsSelected = page == WorkspacePage.Sources;
+        UpdateWorkspaceWindowTitle();
         RefreshStartupPreview(); // The historical preview belongs to the Downloads page only.
         if (page == WorkspacePage.Archive) MarkArchiveBridgeHintSeen(); // reading has been found by another route
         UpdatePageNavigation();
         RefreshReadingResumePresentation();
         if (page == WorkspacePage.Sources) RefreshSourcesPage();
-        if (page == WorkspacePage.Sources) _ = _sourcesPage?.ActivateAsync();
-        if (page != WorkspacePage.Status) { UpdateSpeedSamplingState(); RefreshStatusRates(); } // a page gives up its claim when left
+        if (page == WorkspacePage.Sources)
+        {
+            _pendingSourcesFilter = usePlaceholder ? sourcesFilter : null;
+            if (_sourcesPage is { } sources && !usePlaceholder)
+                OpenActions.Start(() => sourcesFilter is { } filter ? sources.ActivateAsync(filter) : sources.ActivateAsync(), "sources.navigate");
+        }
+        if (page != WorkspacePage.Status) { UpdateSpeedSamplingState(); UpdatePerformanceSamplingState(); RefreshStatusRates(); } // a page gives up its claim when left
         // The segment shown, its claim (statistics only), view, data and focus.
         if (page == WorkspacePage.Status) ActivateStatusSegment();
-        if (page == WorkspacePage.Settings)
+        if (page == WorkspacePage.Settings) ActivateSettingsEditor();
+        if (page == WorkspacePage.Rules && _rulesPage != null)
         {
-            // The gallery may have changed its live View layout before the deferred Settings page was built.
-            // Read the live layout wish here instead of the config snapshot used to construct the editor.
-            _settingsEditor?.RefreshConfirmedGalleryFilmstrip(GalleryLayoutNow().View.Filmstrip != false);
-            _settingsEditor?.RevealCurrentError();
-            _settingsEditor?.FindControl<ComboBox>("WorkspaceModeInput")?.Focus();
+            _rulesPage.RefreshConfirmedRules();
+            if (_session.PluginsReady || _restoreCompleted) _ = _rulesPage?.RefreshPluginFiltersAsync();
         }
-        if (page == WorkspacePage.Rules) { _rulesPage?.RefreshConfirmedRules(); _ = _rulesPage?.RefreshPluginFiltersAsync(); }
-        if (page == WorkspacePage.Archive && activateArchive) _ = _archivePage?.ActivateAsync();
-        if (page == WorkspacePage.Media) _ = _mediaPage?.ActivateAsync();
-        if (page == WorkspacePage.Booru) { _ = _booruPage?.ActivateAsync(); RequestBooruRepairRefresh(); }
-        if (page == WorkspacePage.Tagging) ActivateTaggingPage();
+        if (page == WorkspacePage.Archive && activateArchive)
+        {
+            _ = _archivePage?.ActivateAsync();
+            _ = WarmArchiveIndexForListAsync();
+        }
+        if (page == WorkspacePage.Media && _mediaPage != null)
+        {
+            RememberMediaProjection();
+            _ = _mediaPage?.ActivateAsync(rebuild: TakePendingLegacyMediaRebuild());
+        }
+        if (page == WorkspacePage.Booru && _booruPage != null) { _ = _booruPage?.ActivateAsync(); RequestBooruRepairRefresh(); }
+        if (page == WorkspacePage.Tagging && _taggingPage != null) ActivateTaggingPage();
+        if (_hasOpened && IsVisible && WindowState != WindowState.Minimized && !_startedInTrayPending)
+            RecordStartupPageShown(page);
         return true;
     }
 
     private bool _measuringPageNavigation;
     private bool? _booruNavigationAvailable;
+    /// <summary>How often the footer navigation was planned since the window opened (tests: one plan per footer change).</summary>
+    internal int PageNavigationPlans { get; private set; }
 
-    // The footer's separators: one trailing slot behind every page button (so the order of the children follows the footer layout only), shown
-    // where the next shown button belongs to another group and behind the last one. The three XAML separators are the slots behind Booru,
-    // Plugins and Status, the places they have in the default layout.
-    private Dictionary<string, Border>? _footerSeparatorAfter;
     private string? _footerArrangement;
 
     /// <summary>The footer layout of this profile (Settings › Appearance › Footer).</summary>
@@ -477,7 +979,7 @@ public partial class MainWindow
         catch (Exception exception)
         {
             Log.Error(exception, "Could not save the footer layout.");
-            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", exception.Message), NotificationType.Error, operation: "preferences.footer");
+            ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(exception)), NotificationType.Error, operation: "preferences.footer");
         }
     }
 
@@ -496,41 +998,15 @@ public partial class MainWindow
         if (MainPageOrder.SetNumbering(layout.NumberingFor(view, id => id != "navigation.booru" || booruAvailable))) ShortcutService.Publish(ShortcutService.CurrentSection);
     }
 
-    private Dictionary<string, Border> FooterSeparators()
-    {
-        if (_footerSeparatorAfter != null) return _footerSeparatorAfter;
-        var map = new Dictionary<string, Border>(StringComparer.Ordinal)
-        {
-            ["navigation.booru"] = FooterSeparatorWork, ["navigation.sources"] = FooterSeparatorSetUp, ["navigation.status"] = FooterSeparatorObserve
-        };
-        foreach (string id in MainPageOrder.CommandIds)
-        {
-            if (map.ContainsKey(id)) continue;
-            map[id] = new Border
-            {
-                Name = "FooterSeparatorAfter" + MainPageOrder.ControlStem(id), Width = 1, Height = 18, Margin = new Thickness(4, 0),
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, IsHitTestVisible = false, Focusable = false, IsVisible = false
-            };
-            map[id].Classes.Add("nav-separator");
-            AutomationProperties.SetAccessibilityView(map[id], AccessibilityView.Raw);
-        }
-        return _footerSeparatorAfter = map;
-    }
-
     // The order of the children is the footer order; it changes only when the layout does (never on a resize or a page change), so the
     // keyboard focus stays where it is. Every page button is a child, a hidden one is simply not visible.
     private void ArrangeFooterButtons(FooterLayout layout)
     {
         string key = string.Join('|', layout.Order);
         if (key == _footerArrangement) return;
-        StackPanel panel = WorkspaceNavigationButtons;
-        Dictionary<string, Border> separators = FooterSeparators();
-        List<Control> desired = new();
-        foreach (string id in layout.Order)
-        {
-            desired.Add(WorkspaceControl<Button>(MainPageOrder.ControlStem(id) + "NavigationButton"));
-            desired.Add(separators[id]);
-        }
+        WorkspaceNavigationTabs panel = WorkspaceNavigationButtons;
+        List<Control> desired = layout.Order
+            .Select(id => (Control)WorkspaceControl<WorkspaceNavigationTab>(MainPageOrder.ControlStem(id) + "NavigationButton")).ToList();
         desired.Add(ToolsNavigationButton);
         desired.Add(SettingsNavigationButton);
         Control? focused = FocusManager?.GetFocusedElement() as Control;
@@ -553,9 +1029,14 @@ public partial class MainWindow
 
     private int MenuToolsAnchor => WorkspaceMenuItem.Items.IndexOf(ManualImportMenuItem) - 1;
 
+    private double FooterMetric(string key) =>
+        this.TryFindResource(key, ActualThemeVariant, out object? value) && value is double metric
+            ? metric : throw new InvalidOperationException($"Missing footer metric: {key}");
+
     private void UpdatePageNavigation()
     {
         if (_measuringPageNavigation) return;
+        PageNavigationPlans++;
         FooterLayout layout = _config.FooterLayout;
         ApplyFooterNumbering(layout, ConfiguredWorkView, CanOpenBooru);
         _booruNavigationAvailable = CanOpenBooru; // what this refresh builds the Booru button and More entry from (SyncBooruNavigation compares)
@@ -572,18 +1053,16 @@ public partial class MainWindow
                 TryCompleteBooruUnavailableFallback();
             }
             WorkView view = ConfiguredWorkView;
-            Button downloads = DownloadsNavigationButton;
-            Button settings = SettingsNavigationButton;
-            Button tools = ToolsNavigationButton;
-            StackPanel panel = WorkspaceNavigationButtons;
+            WorkspaceNavigationTab settings = SettingsNavigationButton;
+            WorkspaceNavigationTab tools = ToolsNavigationButton;
+            WorkspaceNavigationTabs panel = WorkspaceNavigationButtons;
             Border footer = WorkspaceNavigation;
             ComboBox modes = WorkspaceModeComboBox;
             ArrangeFooterButtons(layout);
-            Dictionary<string, Border> separatorAfter = FooterSeparators();
             // Footer order, the profile's layout (Downloads is always shown). A page the layout hides, a work view reduces or an unavailable
             // Booru has no button of its own; the first two are in More, the last is nowhere.
             var destinations = layout.Order
-                .Select(id => (Id: id, Page: PageFor(id), Button: WorkspaceControl<Button>(MainPageOrder.ControlStem(id) + "NavigationButton"),
+                .Select(id => (Id: id, Page: PageFor(id), Button: WorkspaceControl<WorkspaceNavigationTab>(MainPageOrder.ControlStem(id) + "NavigationButton"),
                     Tag: MainPageOrder.Tag(id), Available: id != "navigation.booru" || CanOpenBooru,
                     IsDownloads: id == "navigation.downloads")).ToArray();
             // Capture the actual focused menu destination before changing visibility:
@@ -598,95 +1077,45 @@ public partial class MainWindow
             // both are ordinary reading pages outside Barebones (WorkViewPolicy.Shell).
             bool[] direct = destinations.Select(destination => destination.Available && layout.ShowsDirectly(destination.Id, view)).ToArray();
 
-            // Measure the localized labels instead of guessing a breakpoint. Hidden
-            // destinations move into Tools exactly once, including in compact Advanced.
-            CommandBindings.Apply(downloads, "navigation.downloads", iconWithLabel: true);
-            CommandBindings.Apply(settings, "navigation.settings", iconWithLabel: true);
-            CommandBindings.Apply(tools, "navigation.tools-menu", iconWithLabel: true);
-            // Every page button starts each pass with icon and text (an earlier narrow pass may have left icons only).
-            foreach (var destination in destinations.Where(destination => !destination.IsDownloads))
-                CommandBindings.Apply(destination.Button, destination.Id, iconWithLabel: true);
-            Size unconstrained = new(double.PositiveInfinity, double.PositiveInfinity);
-            double Measure(Button button)
-            {
-                // ContentPresenter may still hold the previous command presentation
-                // until layout runs. Measure the new content itself so compacting one
-                // label immediately releases space for the remaining labeled actions.
-                Control content = button.Content as Control ?? new TextBlock { Text = button.Content?.ToString() };
-                TextElement.SetFontFamily(content, button.FontFamily);
-                TextElement.SetFontSize(content, button.FontSize);
-                TextElement.SetFontStyle(content, button.FontStyle);
-                TextElement.SetFontWeight(content, button.FontWeight);
-                TextElement.SetFontStretch(content, button.FontStretch);
-                // A reused root can retain its cached size while a localized child
-                // is already invalid. Visit the current children before deciding fit.
-                content.InvalidateMeasure();
-                content.Measure(unconstrained);
-                return Math.Max(button.MinWidth, content.DesiredSize.Width
-                    + button.Padding.Left + button.Padding.Right
-                    + button.BorderThickness.Left + button.BorderThickness.Right);
-            }
-            double downloadsWidth = Measure(downloads);
-            double settingsWidth = Measure(settings);
-            double toolsWidth = Measure(tools);
-            double[] destinationWidths = destinations.Select(destination => destination.IsDownloads ? 0 : Measure(destination.Button)).ToArray();
-            // Footer groups (Downloads, Archive, Media, Tagging, Booru | Rules, Plugins | Status): a separator stands behind a shown button whose
-            // next shown button belongs to another group, and behind the last shown one (before More and Settings). With the default layout
-            // this is today's footer; with a layout of the person's own it follows the order they chose, so no two separators meet.
-            int[] groups = destinations.Select(destination => MainPageOrder.Group(destination.Id)).ToArray();
-            bool[] SeparatorFlags(bool[] visible)
-            {
-                bool[] flags = new bool[visible.Length];
-                int previous = -1;
-                for (int index = 0; index < visible.Length; index++)
-                {
-                    if (!visible[index]) continue;
-                    if (previous >= 0) flags[previous] = groups[previous] != groups[index];
-                    previous = index;
-                }
-                if (previous >= 0) flags[previous] = true;
-                return flags;
-            }
-            double separatorWidth = separatorAfter["navigation.status"].Width + separatorAfter["navigation.status"].Margin.Left + separatorAfter["navigation.status"].Margin.Right;
             double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
-            Grid layoutGrid = (Grid)panel.Parent!;
-            // The work view selector is the only fixed item next to the buttons (the former "Show Booru" check box moved to Settings, F1).
-            double fixedFooterWidth = modes.Width + 2 * layoutGrid.ColumnSpacing;
-            double available = width - footer.Padding.Left - footer.Padding.Right - fixedFooterWidth;
-            // A page the layout or work view moved to More needs the More button; one that is unavailable does not.
-            bool NeedsMore() => destinations.Where((destination, index) => destination.Available && !direct[index]).Any();
-            // QW-A (review 15.11.2026, item 6): every page button is icon and text; when that does not fit the page buttons become icons (tooltip
-            // and accessible name stay the command's) before a page moves to More, then Settings, Downloads and More lose their text, in this
-            // order (FooterFitPlanner). The rightmost page leaves first, so the buttons the person put at the front stay longest (with the
-            // default layout this is the order Status, Plugins, Rules, Booru, Tagging, Media, Archive: MainPageOrder.OverflowOrder).
-            static double IconOnlyWidth(Button button) => Math.Max(button.MinWidth, 16 + button.Padding.Left + button.Padding.Right
-                + button.BorderThickness.Left + button.BorderThickness.Right);
-            FooterFitButton[] fitPages = destinations.Select((destination, index) => new FooterFitButton(destination.Id,
-                destination.IsDownloads ? downloadsWidth : destinationWidths[index], IconOnlyWidth(destination.Button), direct[index], destination.Available)).ToArray();
-            FooterFitResult fit = FooterFitPlanner.Plan(available, panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
-                new FooterFitButton("navigation.settings", settingsWidth, IconOnlyWidth(settings)),
-                new FooterFitButton("navigation.tools-menu", toolsWidth, IconOnlyWidth(tools)),
-                flags => SeparatorFlags(flags).Count(flag => flag));
+            bool compact = width < FooterMetric("Workspace.Footer.CompactModeBreakpoint");
+            if (modes.Classes.Contains("view-icon-only") != compact)
+            {
+                modes.Classes.Set("view-icon-only", compact);
+                RefreshWorkspaceModeSelectionPresentation(modes);
+            }
+            double bandInner = width - footer.Padding.Left - footer.Padding.Right;
+            modes.Measure(Size.Infinity);
+            double rightReservation = modes.DesiredSize.Width + WorkspaceBandGrid.ColumnSpacing;
+            double available = Math.Max(0, bandInner - rightReservation);
+            FooterFitButton[] fitPages = destinations.Select((destination, index) =>
+                destination.Button.MeasureFit(destination.Id, direct[index], destination.Available)).ToArray();
+            FooterFitResult fit = FooterFitPlanner.Plan(available, panel.Spacing,
+                FooterMetric("Workspace.Footer.TabInset"), FooterMetric("Workspace.Footer.TabMinInset"), fitPages,
+                "navigation.downloads", settings.MeasureFit("navigation.settings"), tools.MeasureFit("navigation.tools-menu"),
+                _config.FooterIconsOnly);
+            panel.CenterRow(fit, available, rightReservation);
             for (int index = 0; index < destinations.Length; index++)
-                if (fit.MovedToMore.Contains(destinations[index].Id)) direct[index] = false;
-            foreach (var destination in destinations.Where(destination => !destination.IsDownloads))
-                CommandBindings.Apply(destination.Button, destination.Id, iconOnly: fit.PagesIconOnly, iconWithLabel: !fit.PagesIconOnly);
-            if (fit.SettingsIconOnly) CommandBindings.Apply(settings, "navigation.settings", iconOnly: true);
-            if (fit.DownloadsIconOnly) CommandBindings.Apply(downloads, "navigation.downloads", iconOnly: true);
-            if (fit.ToolsIconOnly) CommandBindings.Apply(tools, "navigation.tools-menu", iconOnly: true);
+            {
+                var destination = destinations[index];
+                if (fit.MovedToMore.Contains(destination.Id)) direct[index] = false;
+                destination.Button.ApplyFit(fit.Inset, destination.IsDownloads ? fit.DownloadsIconOnly : fit.PagesIconOnly);
+            }
+            settings.ApplyFit(fit.Inset, fit.SettingsIconOnly);
+            tools.ApplyFit(fit.Inset, fit.ToolsIconOnly);
 
-            bool hasOverflow = NeedsMore();
+            bool hasOverflow = destinations.Where((destination, index) => destination.Available && !direct[index]).Any();
             tools.IsVisible = hasOverflow;
             string? currentOverflowId = null;
             for (int index = 0; index < destinations.Length; index++)
             {
                 var destination = destinations[index];
-                bool current = destination.Page == _selectedPage;
+                bool current = destination.Page == FooterSelectedPage;
                 destination.Button.IsVisible = direct[index];
-                destination.Button.Classes.Set("selected", current);
                 if (current && destination.Available && !direct[index]) currentOverflowId = destination.Id;
             }
-            tools.Classes.Set("selected", currentOverflowId != null);
+            tools.IsPageTab = currentOverflowId != null;
+            tools.IsSelected = tools.IsPageTab;
             if (currentOverflowId is string overflowId)
             {
                 void DescribeCurrentPage()
@@ -699,8 +1128,6 @@ public partial class MainWindow
                 DescribeCurrentPage();
                 CommandBindings.ObservePresentation(tools, DescribeCurrentPage);
             }
-            bool[] separatorFlags = SeparatorFlags(direct);
-            for (int index = 0; index < destinations.Length; index++) separatorAfter[destinations[index].Id].IsVisible = separatorFlags[index];
             if (tools.Flyout is MenuFlyout flyout)
             {
                 foreach (MenuItem item in flyout.Items.OfType<MenuItem>())
@@ -712,8 +1139,9 @@ public partial class MainWindow
                     item.ToggleType = current ? MenuItemToggleType.Radio : MenuItemToggleType.None;
                     item.IsChecked = current;
                 }
-                // The flyout lists only the pages that left the footer, in the groups of the base order; its separators follow the same rule.
-                bool GroupInFlyout(int group) => destinations.Where((destination, index) => groups[index] == group && destination.Available && !direct[index]).Any();
+                // The flyout lists only the pages that left the footer, grouped in the base order.
+                bool GroupInFlyout(int group) => destinations.Where((destination, index) => destination.Available && !direct[index])
+                    .Any(destination => MainPageOrder.Group(destination.Id) == group);
                 int groupCount = MainPageOrder.Groups.Count;
                 foreach (Separator separator in flyout.Items.OfType<Separator>())
                     if (separator.Tag is string tag && tag.StartsWith("nav.group-separator.", StringComparison.Ordinal)
@@ -721,6 +1149,7 @@ public partial class MainWindow
                         separator.IsVisible = GroupInFlyout(boundary) && Enumerable.Range(boundary + 1, groupCount - boundary - 1).Any(GroupInFlyout);
             }
             if (!hasOverflow) tools.Flyout?.Hide();
+            tools.IsEnabled = HasSelectableMoreMenuItem();
             if (returnDestination is { IsVisible: true } target)
                 Dispatcher.UIThread.Post(() =>
                 {
@@ -741,10 +1170,18 @@ public partial class MainWindow
         // neither a snapshot nor a rebuilt presentation for background progress.
         // The Status page's line counts in both segments; the diagnostics table only while its segment is shown.
         if (_selectedPage != WorkspacePage.Status) return;
-        if (_galleryCoversWorkspace || _sessionRowsApplying) { _sessionDirtyWhileCovered = true; return; }
         DesktopSessionView current = view ?? _session.Projection.View;
+        if (_galleryCoversWorkspace || (_sessionRowsApplying && current.State == DesktopSessionState.Ready))
+        {
+            _sessionDirtyWhileCovered = true;
+            return;
+        }
         DiagnosticsSnapshot? snapshot = RefreshStatusCounts(current);
-        if (DiagnosticsSegmentShown) _diagnosticsPage?.Refresh(current, !WorkspaceCommandBusy, snapshot);
+        if (DiagnosticsSegmentShown)
+        {
+            _diagnosticsPage?.Refresh(current, !WorkspaceCommandBusy, snapshot);
+            RefreshStorageConfirmation();
+        }
     }
 
     private System.Collections.Generic.IEnumerable<MeowChan.Archive.ArchiveBoardIdentity> GetRuleSuggestionContexts()
@@ -767,7 +1204,7 @@ public partial class MainWindow
     private void OnSourcesNavigationClick(object? sender, RoutedEventArgs e)
     {
         ToolsNavigationButton.Flyout?.Hide();
-        NavigateWorkspace(WorkspacePage.Sources);
+        if (NavigateWorkspace(WorkspacePage.Sources)) RecordStartupInputAccepted(WorkspacePage.Sources);
     }
 
     private bool OpenDiagnosticWatch(DiagnosticTarget target)
@@ -793,27 +1230,75 @@ public partial class MainWindow
 
     private void OnMediaNavigationClick(object? sender, RoutedEventArgs e)
     {
+        WorkspacePage previous = _selectedPage;
         ToolsNavigationButton.Flyout?.Hide();
-        NavigateWorkspace(WorkspacePage.Media);
+        if (!NavigateWorkspace(WorkspacePage.Media)) return;
+        RecordStartupInputAccepted(WorkspacePage.Media);
+        QueueFooterContentFocus(previous, WorkspacePage.Media);
     }
 
     // The page is built on first use (EnsureTaggingPage), so the footer, More and ⋯ entries go through ShowTaggingPage.
     private void OnTaggingNavigationClick(object? sender, RoutedEventArgs e)
     {
+        WorkspacePage previous = _selectedPage;
         ToolsNavigationButton.Flyout?.Hide();
-        ShowTaggingPage();
+        if (!ShowTaggingPage()) return;
+        RecordStartupInputAccepted(WorkspacePage.Tagging);
+        QueueFooterContentFocus(previous, WorkspacePage.Tagging);
     }
 
     private void OnArchiveNavigationClick(object? sender, RoutedEventArgs e)
     {
+        WorkspacePage previous = FooterSelectedPage;
         ToolsNavigationButton.Flyout?.Hide();
-        NavigateWorkspace(WorkspacePage.Archive);
+        if (LargeReaderHasMediaOrigin && _gallery == null)
+        {
+            if (!CanSelectPage(WorkspacePage.Archive) || _archivePage?.IsReaderDialogOpen == true) return;
+            ResourceId? thread = _largeReaderMediaReturn?.Thread;
+            CloseLargeReader();
+            ForgetMediaReturn();
+            if (!_largeReaderOpen && ArchivePage.IsThreadListVisible && thread is { } target)
+                OpenActions.Start(async () =>
+                {
+                    var reveal = await ArchivePage.RevealThreadInListAsync(target,
+                        stillCurrent: () => !_isClosing && !_largeReaderOpen && _selectedPage == WorkspacePage.Archive);
+                    if (reveal.RestoreSearch is { } restore && !_isClosing) ShowRevealedSearchToast(target, restore);
+                }, "archive.reveal.media-return");
+            RecordStartupInputAccepted(WorkspacePage.Archive);
+            return;
+        }
+        else if (!NavigateWorkspace(WorkspacePage.Archive)) return;
+        RecordStartupInputAccepted(WorkspacePage.Archive);
+        QueueFooterContentFocus(previous, WorkspacePage.Archive);
+    }
+
+    private void QueueFooterContentFocus(WorkspacePage previous, WorkspacePage page)
+    {
+        if (previous == page || WorkspaceFocusInput.Current != NavigationMethod.Pointer) return;
+        int revision = _mediaPageNavigationRevision;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosing || _selectedPage != page || revision != _mediaPageNavigationRevision || _largeReaderOpen || _gallery != null
+                || FocusManager?.GetFocusedElement() != null && !WorkspaceNavigation.IsKeyboardFocusWithin) return;
+            switch (page)
+            {
+                case WorkspacePage.Media when _mediaPage?.FocusGridNow(NavigationMethod.Pointer) == true:
+                case WorkspacePage.Archive when _archivePage?.ThreadListFocusTarget.Focus(NavigationMethod.Pointer) == true:
+                    break;
+                case WorkspacePage.Tagging when _taggingPage != null:
+                    _taggingPage.FocusContent();
+                    break;
+                default:
+                    FocusWorkspaceContent(NavigationMethod.Pointer);
+                    break;
+            }
+        }, DispatcherPriority.Loaded);
     }
 
     private void OnRulesNavigationClick(object? sender, RoutedEventArgs e)
     {
         ToolsNavigationButton.Flyout?.Hide();
-        NavigateWorkspace(WorkspacePage.Rules);
+        if (NavigateWorkspace(WorkspacePage.Rules)) RecordStartupInputAccepted(WorkspacePage.Rules);
     }
 
     private void OnEditSelectionRules(object? sender, RoutedEventArgs e)
@@ -824,16 +1309,20 @@ public partial class MainWindow
             : Rules.MediaRuleScope.ForThread(id.Source, id.Board, id.Thread));
     }
 
-    private async void OnCheckSelectionClick(object? sender, RoutedEventArgs e) =>
-        await CheckDownloadSelectionAsync(DownloadsTabs.SelectedIndex == 1, false);
+    private async void OnCheckSelectionClick(object? sender, RoutedEventArgs e)
+    {
+        if (!IsDownloadsWatcherTab) await CheckDownloadSelectionAsync(DownloadsTabs.SelectedIndex == 1, false);
+    }
 
     private void DisposeWorkspacePages()
     {
+        StopArchiveIndex();
         DisposeUpdates();
         DisposeMacMenu();
         _pluginsPage?.EndLifetime();
         _statisticsPage?.Dispose();
-        _diagnosticsPage?.EndLifetime();
+        _performancePage?.Dispose();
+        _diagnosticsPage?.Dispose();
         DisposeStatusPage();
         if (_sourcesPage != null) { _sourcesPage.BusyChanged -= OnSettingsBusyChanged; _sourcesPage.EndLifetime(); }
         _archivePage?.EndLifetime();
@@ -841,6 +1330,7 @@ public partial class MainWindow
         _taggingPage?.Dispose();
         if (_rulesPage != null) { _rulesPage.BusyChanged -= OnSettingsBusyChanged; _rulesPage.EndLifetime(); }
         DisposeBooruPage();
+        DisposeStartupPlaceholders();
         DisposeSettingsEditor();
     }
 
@@ -853,6 +1343,7 @@ public partial class MainWindow
     private void DisposeSettingsEditor()
     {
         if (_settingsEditor == null) return;
+        _settingsEditor.WindowMaterialDraftChanged -= UpdateWindowMaterial;
         _settingsEditor.BusyChanged -= OnSettingsBusyChanged;
         _settingsEditor.HeaderMonitorToggled -= OnSettingsHeaderMonitorToggled;
         _workViews.Changed -= OnSettingsWorkViewChanged;

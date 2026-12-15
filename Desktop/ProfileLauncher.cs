@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using MeowChan.Desktop.Updates;
 using MeowChan.Persistence;
 
 namespace MeowChan.Desktop;
@@ -41,6 +44,52 @@ internal static class ProfileCommandLine
     }
 }
 
+internal static class BundledPluginCommandLine
+{
+    internal const string Switch = "--accept-bundled-plugins";
+
+    internal static string[] Extract(IReadOnlyList<string> args, out bool acceptBundledPlugins)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        acceptBundledPlugins = false;
+        List<string> rest = new(args.Count);
+        foreach (string arg in args)
+        {
+            if (arg != Switch)
+            {
+                rest.Add(arg);
+                continue;
+            }
+            if (acceptBundledPlugins) throw new ArgumentException(Switch + " may be given only once.");
+            acceptBundledPlugins = true;
+        }
+        return rest.ToArray();
+    }
+}
+
+internal static class MinimizedStartupCommandLine
+{
+    internal const string Switch = "--minimized";
+
+    internal static string[] Extract(IReadOnlyList<string> args, out bool startMinimized)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        startMinimized = false;
+        List<string> rest = new(args.Count);
+        foreach (string arg in args)
+        {
+            if (arg != Switch)
+            {
+                rest.Add(arg);
+                continue;
+            }
+            if (startMinimized) throw new ArgumentException(Switch + " may be given only once.");
+            startMinimized = true;
+        }
+        return rest.ToArray();
+    }
+}
+
 /// <summary>Why the <c>--media-folder</c> start argument cannot be used as given.</summary>
 internal enum StartupMediaFolderProblem
 {
@@ -53,7 +102,7 @@ internal enum StartupMediaFolderProblem
 
 /// <summary>The <c>--media-folder &lt;folder&gt;</c> start argument as read from the command line. A problem never stops the
 /// start; the window explains it once the session is up.</summary>
-internal sealed record StartupMediaFolderArgument(string? Path, StartupMediaFolderProblem Problem);
+internal sealed record StartupMediaFolderArgument(string? Path, StartupMediaFolderProblem Problem, bool OpenMediaView = false);
 
 /// <summary>Reads <c>--media-folder &lt;folder&gt;</c> (or <c>=&lt;folder&gt;</c>) and removes it from the arguments. The folder
 /// is the one the "New profile" dialog picked: the new process registers it as a read-only folder source on its first start.</summary>
@@ -102,6 +151,12 @@ internal static class StartupMediaFolderCommandLine
 /// scripted starts) leaves the list as it is, so the variables keep their exact former behaviour.</summary>
 internal static class ProfileStartup
 {
+    internal static StartupFolderSession? FolderSession { get; set; }
+    internal static bool AcceptBundledPlugins { get; set; }
+    // A real lease conflict can still arise between the entry-point probe and opening the profile.
+    internal static bool TryActivationOnLockConflict { get; set; }
+    internal static bool StartMinimized { get; set; }
+
     /// <summary>Set by the app's entry point for an ordinary start; false everywhere else (tests, smokes, tools).</summary>
     internal static bool RecordsInProfileList { get; set; }
 
@@ -133,23 +188,84 @@ internal interface IProfileLauncher
 /// the argument alone chooses its profile.</summary>
 internal sealed class ProcessProfileLauncher : IProfileLauncher
 {
+    private const string ExtractAndRun = "--appimage-extract-and-run";
+
     public void Launch(string profileDirectory, string? mediaFolder = null)
     {
+        string? appImage = OperatingSystem.IsLinux() ? Environment.GetEnvironmentVariable("APPIMAGE") : null;
+        string? appDir = OperatingSystem.IsLinux() ? Environment.GetEnvironmentVariable("APPDIR") : null;
         ProcessStartInfo info = CreateStartInfo(profileDirectory, Environment.ProcessPath,
-            System.Reflection.Assembly.GetEntryAssembly()?.Location, Environment.GetEnvironmentVariable("APPIMAGE"), mediaFolder);
+            System.Reflection.Assembly.GetEntryAssembly()?.Location, appImage, mediaFolder, appDir,
+            appImage != null && appDir != null ? InstallChannelDetector.ReadLinuxMountInfo() : null,
+            appImage != null && appDir != null ? ReadLinuxParentExecutable() : null);
+
+        if (info.ArgumentList[0] == ExtractAndRun)
+        {
+            StartExtractedImage(info);
+            return;
+        }
+
         using Process process = Process.Start(info) ?? throw new InvalidOperationException("The new window could not be started.");
     }
 
+    private static void StartExtractedImage(ProcessStartInfo info)
+    {
+        Task running = StartAndWaitForExtractionAsync(info);
+        if (running.IsCompleted)
+            running.GetAwaiter().GetResult();
+        else
+            OpenActions.Start(() => running, "profile.appImageExtraction");
+    }
+
+    private static async Task StartAndWaitForExtractionAsync(ProcessStartInfo info)
+    {
+        // The runtime otherwise shares one extraction directory per image and removes it on exit.
+        DirectoryInfo temp = Directory.CreateTempSubdirectory("meowchan-appimage-");
+        try
+        {
+            info.Environment["TMPDIR"] = temp.FullName;
+            using Process process = Process.Start(info) ?? throw new InvalidOperationException("The new window could not be started.");
+            await process.WaitForExitAsync().ConfigureAwait(false);
+        }
+        finally { DeleteEmptyTempDirectory(temp); }
+    }
+
+    private static void DeleteEmptyTempDirectory(DirectoryInfo temp)
+    {
+        try { temp.Delete(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
     internal static ProcessStartInfo CreateStartInfo(string profileDirectory, string? processPath, string? entryAssembly, string? appImage,
-        string? mediaFolder = null)
+        string? mediaFolder = null, string? appDir = null, string[]? mountInfo = null, string? parentExecutable = null)
     {
         if (!Path.IsPathFullyQualified(profileDirectory)) throw new ArgumentException("The profile folder must be absolute.", nameof(profileDirectory));
-        // An AppImage is restarted through its image: the mount of this process ends with it.
-        string executable = !string.IsNullOrWhiteSpace(appImage) && Path.IsPathFullyQualified(appImage) && File.Exists(appImage)
-            ? appImage : processPath ?? throw new InvalidOperationException("The app's own executable is unknown.");
-        ProcessStartInfo info = new(executable) { UseShellExecute = false };
+        string executable = processPath ?? throw new InvalidOperationException("The app's own executable is unknown.");
+        bool mounted = false, extracted = false;
+        if (OperatingSystem.IsLinux() && appImage != null && Path.IsPathFullyQualified(appImage) && appDir != null
+            && Path.IsPathFullyQualified(appDir) && File.Exists(appImage))
+        {
+            string root = Path.TrimEndingDirectorySeparator(appDir);
+            string payload = Path.Combine(root, "usr/lib/meowchan");
+            if (executable == Path.Combine(payload, "MeowChan"))
+            {
+                mounted = InstallChannelDetector.IsMountedAppImage(payload, appImage, root, mountInfo);
+                // The pinned type-2 runtime forks for extract-and-run and waits as the app's direct parent.
+                extracted = !mounted && parentExecutable == appImage
+                    && Path.GetFileName(root).StartsWith("appimage_extracted_", StringComparison.Ordinal);
+            }
+        }
+
+        ProcessStartInfo info = new(mounted || extracted ? appImage! : executable) { UseShellExecute = false };
+        if (mounted || extracted)
+        {
+            // The type-2 runtime consumes this override before it considers its own executable.
+            info.Environment.Remove("TARGET_APPIMAGE");
+            info.Environment.Remove("APPIMAGE_EXTRACT_AND_RUN");
+        }
+        if (extracted) info.ArgumentList.Add(ExtractAndRun);
         // A framework-dependent start (dotnet MeowChan.dll) needs the app assembly as the first argument.
-        if (ReferenceEquals(executable, processPath) && IsDotnetHost(executable) && !string.IsNullOrWhiteSpace(entryAssembly))
+        if (!mounted && !extracted && IsDotnetHost(executable) && !string.IsNullOrWhiteSpace(entryAssembly))
             info.ArgumentList.Add(entryAssembly);
         info.ArgumentList.Add(ProfileCommandLine.Switch);
         info.ArgumentList.Add(ProfileLease.NormalizeDirectory(profileDirectory));
@@ -163,6 +279,16 @@ internal sealed class ProcessProfileLauncher : IProfileLauncher
         info.Environment.Remove("OCHAN_PROFILE");
         return info;
     }
+
+    private static string? ReadLinuxParentExecutable()
+    {
+        try { return new FileInfo($"/proc/{GetParentProcessId()}/exe").LinkTarget; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    [DllImport("libc", EntryPoint = "getppid", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int GetParentProcessId();
 
     private static bool IsDotnetHost(string path) =>
         string.Equals(Path.GetFileNameWithoutExtension(path), "dotnet", StringComparison.OrdinalIgnoreCase);
@@ -218,6 +344,7 @@ internal static class ProfileOpenPolicy
     /// window holds are not started again (one window per profile); a vanished folder is not recreated from the list.</summary>
     internal static ProfileOpenCheck CheckOpen(string target, string currentProfile)
     {
+        target = ProfileUpgrade.WorkingDirectoryFor(target);
         if (ProfileRegistry.SamePath(target, currentProfile)) return ProfileOpenCheck.Current;
         switch (Classify(target))
         {

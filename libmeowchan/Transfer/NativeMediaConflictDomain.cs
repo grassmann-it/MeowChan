@@ -153,7 +153,7 @@ internal sealed record NativeMediaConflictEntry
 internal sealed class NativeMediaConflictInventory
 {
     internal const int MaximumEntries = 100_000;
-    internal const int MaximumPageSize = 100;
+    internal const int MaximumPageSize = 500;
 
     internal NativeMediaConflictInventory(NativeMediaConflictProvenance provenance,
         IEnumerable<NativeMediaConflictEntry> entries)

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using MeowChan.PluginSdk;
 using System;
 using System.Linq;
 using MeowChan.Booru;
@@ -13,24 +15,25 @@ internal readonly record struct BooruTagDraftEdit(
 
 internal static class BooruTagDraft
 {
-    internal static BooruTagDraftState State(DanbooruTagQuery? query, string tag)
+    internal static BooruTagDraftState State(IReadOnlyList<DanbooruTagTerm>? query, string tag)
     {
         if (query is null) return BooruTagDraftState.Absent;
-        bool included = query.Terms.Any(term => !term.IsNegative && Matches(term, tag));
-        bool excluded = query.Terms.Any(term => term.IsNegative && Matches(term, tag));
+        bool included = query.Any(term => !term.IsNegative && Matches(term, tag));
+        bool excluded = query.Any(term => term.IsNegative && Matches(term, tag));
         if (included && excluded) return BooruTagDraftState.Both;
         if (excluded) return BooruTagDraftState.Excluded;
         return included ? BooruTagDraftState.Included : BooruTagDraftState.Absent;
     }
 
-    internal static BooruTagDraftEdit Edit(BooruInputMode mode, string draft, string tag, BooruTagDraftAction action)
+    internal static BooruTagDraftEdit Edit(BooruInputMode mode, string draft, string tag, BooruTagDraftAction action,
+        string sourceId = DanbooruPostReference.ProviderId, BooruSourceProfile? profile = null)
     {
         BooruInputIssue issue;
-        DanbooruTagQuery? query = null;
-        if (mode == BooruInputMode.Tags) query = BooruInput.ReadTagDraft(draft, out issue);
-        else issue = BooruInput.Parse(mode, draft).Issue;
+        IReadOnlyList<DanbooruTagTerm>? query = null;
+        if (mode == BooruInputMode.Tags) query = BooruInput.ReadTagDraft(draft, out issue, sourceId, profile);
+        else issue = BooruInput.Parse(mode, draft, sourceId, profile).Issue;
         if (issue != BooruInputIssue.None) return new(Issue: issue);
-        if (!BooruSourceTagSearch.Plan([tag]).IsValid) return new(UnusableTag: true);
+        if (!BooruSourceTagSearch.Plan([tag], sourceId, profile).IsValid) return new(UnusableTag: true);
 
         BooruTagDraftState state = State(query, tag);
         BooruTagDraftState requested = action switch
@@ -40,11 +43,9 @@ internal static class BooruTagDraft
             _ => BooruTagDraftState.Absent
         };
         if (state == requested) return default;
-        if (state == BooruTagDraftState.Absent && query?.TagTermCount == BooruSourceTagSearch.MaximumTags)
-            return new(Issue: BooruInputIssue.TooManyTags);
 
         // Keep the tag's spelling and position when switching polarity. Leave unrelated terms intact.
-        var terms = (query?.Terms ?? []).ToList();
+        var terms = (query ?? []).ToList();
         int index = terms.FindIndex(term => Matches(term, tag));
         if (index >= 0)
         {
@@ -58,7 +59,7 @@ internal static class BooruTagDraft
         }
 
         string replacement = string.Join(' ', terms.Select(term => term.Text));
-        BooruInput.ReadTagDraft(replacement, out issue);
+        BooruInput.ReadTagDraft(replacement, out issue, sourceId, profile);
         return issue == BooruInputIssue.None ? new(Replacement: replacement) : new(Issue: issue);
     }
 

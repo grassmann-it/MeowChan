@@ -37,22 +37,41 @@ public partial class MainWindow
             return new BoardAdmissionPolicy(Array.Empty<ThreadTextRule>(), saved.Exceptions, saved.WatcherName, interval);
         }, StringComparer.Ordinal), true);
 
-    private async Task<bool> SubmitAdmissionBatchAsync(string? input)
+    private async Task<bool> SubmitAdmissionBatchAsync(string? input, InlineExperimentalAdmissions? inline)
     {
         _admissionBatchCanceled = false;
         _admissionBooruOpened = false;
         _admissionArchiveOpened = false;
+        _admissionDisabledSourceOffered = false;
         var entries = new List<string>();
         await AddInput.SubmitAsync(input, ReadClipboardAsync, url => { entries.Add(url); return Task.CompletedTask; });
-        // Danbooru addresses are read as text first: they never reach the chan registry, its logs or the board dialog.
-        IReadOnlyDictionary<int, DanbooruAddress> booru = RecognizeBooruAddresses(entries);
-        IReadOnlyDictionary<int, string> skipped = await FilterExperimentalAdmissionsAsync(entries, booru.Keys);
+        if (_isClosing) return false;
+        var disabledSources = new Dictionary<int, DisabledSourceMatch>();
+        for (int index = 0; index < entries.Count; index++)
+        {
+            if (FindInlineDisabledSource(entries[index]) is { IsExperimental: false } disabled)
+                disabledSources.Add(index, disabled);
+        }
+        if (disabledSources.Count > 0)
+        {
+            _admissionDisabledSourceOffered = true;
+            DisabledSourceMatch first = disabledSources.First().Value;
+            string pending = !string.IsNullOrWhiteSpace(input) && disabledSources.Count == entries.Count
+                ? input : string.Join(Environment.NewLine, disabledSources.Keys.Select(index => entries[index]));
+            ShowDownloadsDisabledSourceBar(first, pending, sticky: true);
+            if (disabledSources.Count == entries.Count)
+                return false;
+        }
+        // Booru addresses are read as text first: they never reach the chan registry, its logs or the board dialog.
+        IReadOnlyDictionary<int, BooruSourceAddress> booru = RecognizeBooruAddresses(entries, disabledSources.Keys);
+        IReadOnlyDictionary<int, string> skipped = await FilterExperimentalAdmissionsAsync(entries,
+            booru.Keys.Concat(disabledSources.Keys), inline);
         var boardUrls = new HashSet<string>(StringComparer.Ordinal);
         var archives = new Dictionary<int, BoardArchiveLocation>();
         for (int index = 0; index < entries.Count; index++)
         {
             if (_isClosing) throw new OperationCanceledException();
-            if (skipped.ContainsKey(index) || booru.ContainsKey(index)) continue;
+            if (skipped.ContainsKey(index) || booru.ContainsKey(index) || disabledSources.ContainsKey(index)) continue;
             if (_session.FindBoardArchive(entries[index]) is { } archive)
             {
                 archives.Add(index, archive);
@@ -76,19 +95,20 @@ public partial class MainWindow
             Config candidate = _config.Clone(); candidate.ShowBoardAdmissionWizard = !selection.DirectFuture;
             await _session.ApplySettingsAsync(candidate);
         }
-        bool allAccepted = skipped.Count == 0;
+        bool allAccepted = skipped.Count == 0 && disabledSources.Count == 0;
         BooruAddressBatch booruPlan = BooruAddressBatch.Plan(booru.Where(item => item.Value.Kind != DanbooruAddressKind.Post).Select(item => item.Key));
         for (int index = 0; index < entries.Count; index++)
         {
             string url = entries[index];
             if (_isClosing) throw new OperationCanceledException();
+            if (disabledSources.ContainsKey(index)) continue;
             if (skipped.TryGetValue(index, out string? reason))
             {
                 _admissionResults.Add(new AdmissionFeedback(url, null, reason, Skipped: true));
                 _admissionBatchCanceled = true;
                 continue;
             }
-            if (booru.TryGetValue(index, out DanbooruAddress? address))
+            if (booru.TryGetValue(index, out BooruSourceAddress? address))
             {
                 if (booruPlan.Ignored.Contains(index))
                 {
@@ -119,7 +139,7 @@ public partial class MainWindow
                 }
                 catch (Exception exception)
                 {
-                    Log.Error(exception, "Could not apply board admission for {Url}", url);
+                    Log.Error(exception, "Could not apply board admission for {Url}", DesktopLog.RedactText(url));
                     _admissionResults.Add(new AdmissionFeedback(url, null, exception.Message)); result = null;
                 }
             }
@@ -149,7 +169,8 @@ public partial class MainWindow
         }
         catch (Exception exception)
         {
-            ShowNotification(Texts.T("notification.error"), Texts.T("boardAdmission.applyFailed", exception.Message), NotificationType.Error, context: board.Url, operation: "board.admission");
+            ShowNotification(Texts.T("notification.error"), Texts.T("boardAdmission.applyFailed", DesktopLog.RedactText(exception.Message)),
+                NotificationType.Error, context: DesktopLog.RedactText(board.Url), operation: "board.admission");
         }
         finally { _importing = false; UpdateInteractionState(); }
     }

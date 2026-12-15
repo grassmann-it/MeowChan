@@ -85,7 +85,7 @@ internal sealed partial class BooruWorkbenchView
         Render(force: false);
     }
 
-    internal string RepairStatusText => BooruText.RepairStatus(_repair);
+    internal string RepairStatusText => BooruText.RepairStatus(_repair, _model.Search.View.ProviderName);
 
     /// <summary>The Search tab's status box and route controls, for headless checks and the smoke.</summary>
     internal (Border Host, TextBlock Text, Button Retry, Button Review, Button Open, TextBlock Note) SearchRepairForTests =>
@@ -170,8 +170,9 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetHelpText(controls.Review, reason ?? string.Empty);
 
         bool open = shown && _repair.Stage == BooruRepairStage.Blocked && OpenPluginDetails != null;
-        controls.Open.Content = Texts.T("booru.ui.repair.openPlugin");
-        AutomationProperties.SetName(controls.Open, Texts.T("booru.ui.repair.openPlugin"));
+        string openLabel = Texts.T("booru.ui.repair.openPlugin", _model.Search.View.ProviderName);
+        controls.Open.Content = openLabel;
+        AutomationProperties.SetName(controls.Open, openLabel);
         controls.Open.IsVisible = open;
 
         string? note = shown && _repairNotice is { } notice ? Texts.T(notice.Key, notice.Args) : reason;
@@ -182,12 +183,14 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderWatcherRepair()
     {
-        bool known = BooruText.RepairKnown(_model.Search.View, _repair);
+        BooruSearchView search = _model.Search.View;
+        bool sameSource = _watchersSource is not { } source || (source.ProviderId, source.InstanceId) == (search.ProviderId, search.InstanceId);
+        bool known = sameSource && BooruText.RepairKnown(search, _repair);
         _watcherRepairHost.IsVisible = known;
         if (known)
         {
             BooruNoticeKind tone = RepairTone();
-            _watcherRepairText.Text = BooruText.RepairStatus(_repair);
+            _watcherRepairText.Text = BooruText.RepairStatus(_repair, search.ProviderName);
             AutomationProperties.SetName(_watcherRepairText, _watcherRepairText.Text);
             AutomationProperties.SetLiveSetting(_watcherRepairText, tone == BooruNoticeKind.Error ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
             ApplyTone(_watcherRepairHost, tone);

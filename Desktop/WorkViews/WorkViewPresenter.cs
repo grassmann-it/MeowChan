@@ -11,7 +11,7 @@ namespace MeowChan.Desktop.WorkViews;
 /// </summary>
 public static class WorkViewPresenter
 {
-    /// <summary>Toolbar placement: Required → Never, Direct/Collapsed → AsNeeded, Overflow/Hidden → Always (Hidden is also omitted).</summary>
+    /// <summary>Toolbar placement when space is limited. Hidden items are also omitted.</summary>
     public static OverflowMode ToolBarMode(Presence presence) => presence switch
     {
         Presence.Required => OverflowMode.Never,
@@ -27,8 +27,12 @@ public static class WorkViewPresenter
     public static bool ApplyToolBarItem(Control item, WorkView view, string? fallbackId = null, bool nonDefaultState = false) =>
         ApplyToolBarItem(item, view, fallbackId, nonDefaultState, out _);
 
-    /// <summary>As <see cref="ApplyToolBarItem(Control, WorkView, string?, bool)"/>; <paramref name="changed"/> tells whether any of the three values differed.</summary>
+    /// <summary>As <see cref="ApplyToolBarItem(Control, WorkView, string?, bool)"/>; <paramref name="changed"/> reports any placement change.</summary>
     public static bool ApplyToolBarItem(Control item, WorkView view, string? fallbackId, bool nonDefaultState, out bool changed)
+        => ApplyToolBarItem(item, view, fallbackId, nonDefaultState, false, false, out changed);
+
+    private static bool ApplyToolBarItem(Control item, WorkView view, string? fallbackId, bool nonDefaultState, bool menuOnly,
+        bool usePolicyOrder, out bool changed)
     {
         changed = false;
         string? id = WorkViewElement.GetId(item) ?? fallbackId;
@@ -36,10 +40,25 @@ public static class WorkViewPresenter
         Presence presence = WorkViewPolicy.Resolve(id, view, nonDefaultState);
         OverflowMode mode = ToolBarMode(presence);
         bool omitted = presence == Presence.Hidden;
-        // Read only by toolbars with PrioritizedOverflow: the policy's OverflowOrder is then the one keep-visible order.
-        int priority = WorkViewPolicy.Get(id).OverflowOrder;
+        // R15: an action the person put under "More" stays a menu entry; it does not come back to the bar when there is room.
+        bool preferOverflow = presence == Presence.Overflow && !menuOnly && !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, id);
+        // Explicit pins keep precedence. A bar can keep its policy ranks independently of the visual order.
+        int policyOrder = WorkViewPolicy.Get(id).OverflowOrder;
+        int priority = usePolicyOrder && ToolbarCustomization.Current.ChoiceOf(id) is not { Pinned: true }
+            ? policyOrder : ToolbarCustomization.Priority(id, policyOrder);
         if (ToolBar.GetOverflowMode(item) != mode) { ToolBar.SetOverflowMode(item, mode); changed = true; }
         if (ActionToolBar.GetOmitted(item) != omitted) { ActionToolBar.SetOmitted(item, omitted); changed = true; }
+        if (item.GetValue(ActionToolBar.PreferOverflowProperty) != preferOverflow)
+        {
+            item.SetValue(ActionToolBar.PreferOverflowProperty, preferOverflow);
+            changed = true;
+        }
+        bool keepInOverflow = menuOnly && presence == Presence.Overflow;
+        if (item.GetValue(ActionToolBar.KeepInOverflowProperty) != keepInOverflow)
+        {
+            item.SetValue(ActionToolBar.KeepInOverflowProperty, keepInOverflow);
+            changed = true;
+        }
         if (ActionToolBar.GetOverflowPriority(item) != priority) { ActionToolBar.SetOverflowPriority(item, priority); changed = true; }
         return true;
     }
@@ -49,13 +68,17 @@ public static class WorkViewPresenter
     /// The toolbar is invalidated only when an item's placement really changed; returns whether it did.
     /// </summary>
     public static bool ApplyToolBar(ActionToolBar toolbar, WorkView view, string? fallbackId = null,
-        Func<Control, bool>? nonDefaultState = null)
+        Func<Control, bool>? nonDefaultState = null) => ApplyToolBar(toolbar, view, false, fallbackId, nonDefaultState);
+
+    /// <summary>A dedicated management menu keeps entries marked Overflow in that menu at any width.</summary>
+    internal static bool ApplyToolBar(ActionToolBar toolbar, WorkView view, bool menuOnly, string? fallbackId = null,
+        Func<Control, bool>? nonDefaultState = null, bool usePolicyOrder = false)
     {
-        bool changed = false;
-        foreach (object? entry in toolbar.Items)
+        bool changed = ToolbarBarPresenter.Apply(toolbar); // R15: the person's order and label mode of this bar
+        foreach (object? entry in toolbar.Items.Cast<object?>().ToArray())
         {
             if (entry is not Control item) continue;
-            ApplyToolBarItem(item, view, fallbackId, nonDefaultState?.Invoke(item) == true, out bool itemChanged);
+            ApplyToolBarItem(item, view, fallbackId, nonDefaultState?.Invoke(item) == true, menuOnly, usePolicyOrder, out bool itemChanged);
             changed |= itemChanged;
         }
         if (changed)

@@ -21,14 +21,16 @@ namespace MeowChan.Tests.Shared;
 
 /// <summary>One invented Danbooru post with a real PNG original and a real PNG preview.</summary>
 internal sealed record DanbooruStubPost(long Id, string Rating = "g", string General = "cat_ears solo", bool Restricted = false,
-    uint Color = 0xFF4A90D9)
+    uint Color = 0xFF4A90D9, bool MissingSize = false, bool MissingMd5 = false,
+    byte[]? OriginalVideo = null, byte[]? SampleVideo = null, string VideoExtension = "webm", bool MissingPreview = false)
 {
     internal string PostId => Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
-    internal byte[] Original { get; } = DanbooruStub.Png(64, 48, Color, Id);
+    internal byte[] Original { get; } = OriginalVideo ?? DanbooruStub.Png(64, 48, Color, Id);
     internal byte[] Preview { get; } = DanbooruStub.Png(150, 150, Color, Id + 1);
     internal string Md5Hex => Convert.ToHexString(MD5.HashData(Original)).ToLowerInvariant();
-    internal string OriginalUrl => $"https://cdn.donmai.us/original/{Md5Hex[..2]}/{Md5Hex[2..4]}/{Md5Hex}.png";
-    internal string SampleUrl => $"https://cdn.donmai.us/sample/{Md5Hex[..2]}/{Md5Hex[2..4]}/sample-{Md5Hex}.jpg";
+    private string OriginalExtension => OriginalVideo is null ? "png" : VideoExtension;
+    internal string OriginalUrl => $"https://cdn.donmai.us/original/{Md5Hex[..2]}/{Md5Hex[2..4]}/{Md5Hex}.{OriginalExtension}";
+    internal string SampleUrl => $"https://cdn.donmai.us/sample/{Md5Hex[..2]}/{Md5Hex[2..4]}/sample-{Md5Hex}{(SampleVideo is null ? "" : "-" + PostId)}.{(SampleVideo is null ? "jpg" : VideoExtension)}";
     internal string PreviewUrl => $"https://cdn.donmai.us/180x180/{Md5Hex[..2]}/{Md5Hex[2..4]}/{Md5Hex}.jpg";
 
     internal JsonObject ToJson()
@@ -37,14 +39,15 @@ internal sealed record DanbooruStubPost(long Id, string Rating = "g", string Gen
         {
             ["id"] = Id, ["created_at"] = "2026-11-01T10:00:00.000Z", ["score"] = 5, ["fav_count"] = 1,
             ["source"] = $"https://example.invalid/art/{Id}", ["rating"] = Rating, ["image_width"] = 64, ["image_height"] = 48,
-            ["file_ext"] = "png", ["is_deleted"] = false, ["is_banned"] = false,
+            ["file_ext"] = OriginalExtension, ["is_deleted"] = false, ["is_banned"] = false,
             ["tag_string_general"] = General, ["tag_string_character"] = "", ["tag_string_copyright"] = "original",
-            ["tag_string_artist"] = "artist_stub", ["tag_string_meta"] = "", ["file_size"] = Original.Length,
-            ["preview_file_url"] = PreviewUrl
+            ["tag_string_artist"] = "artist_stub", ["tag_string_meta"] = ""
         };
+        if (!MissingPreview) post["preview_file_url"] = PreviewUrl;
+        if (!MissingSize) post["file_size"] = Original.Length;
         if (!Restricted)
         {
-            post["md5"] = Md5Hex;
+            if (!MissingMd5) post["md5"] = Md5Hex;
             post["file_url"] = OriginalUrl;
             post["large_file_url"] = SampleUrl;
         }
@@ -65,6 +68,7 @@ internal sealed class DanbooruStub : HttpMessageHandler
     internal ConcurrentQueue<string> Requests { get; } = new();
     internal ConcurrentQueue<string> Violations { get; } = new();
     internal bool Offline { get; set; }
+    internal bool RefuseOriginals { get; set; }
 
     internal int MetadataRequests => Requests.Count(url => url.StartsWith("https://danbooru.donmai.us/", StringComparison.Ordinal));
     internal int OriginalRequests => Requests.Count(url => url.StartsWith("https://cdn.donmai.us/original/", StringComparison.Ordinal));
@@ -80,7 +84,7 @@ internal sealed class DanbooruStub : HttpMessageHandler
             _posts[post.Id] = post;
             _cdn[post.OriginalUrl] = post.Original;
             _cdn[post.PreviewUrl] = post.Preview;
-            _cdn[post.SampleUrl] = post.Preview;
+            _cdn[post.SampleUrl] = post.SampleVideo ?? post.Preview;
         }
         return post;
     }
@@ -140,17 +144,26 @@ internal sealed class DanbooruStub : HttpMessageHandler
         await Task.Yield();
         if (url.Host == "cdn.donmai.us")
         {
+            bool original = url.AbsolutePath.StartsWith("/original/", StringComparison.Ordinal);
+            if (original && RefuseOriginals)
+                return new HttpResponseMessage(HttpStatusCode.Forbidden) { RequestMessage = request };
             TaskCompletionSource? hold;
             byte[]? body;
             lock (_gate)
             {
-                hold = url.AbsolutePath.StartsWith("/original/", StringComparison.Ordinal) ? _originalHold : null;
+                hold = original ? _originalHold : null;
                 _cdn.TryGetValue(url.AbsoluteUri, out body);
             }
             if (hold != null) await hold.Task.WaitAsync(cancellationToken);
             if (body == null) return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
             ByteArrayContent content = new(body);
-            content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            content.Headers.ContentType = new MediaTypeHeaderValue(Path.GetExtension(url.AbsolutePath) switch
+            {
+                ".webm" => "video/webm",
+                ".mp4" => "video/mp4",
+                ".gif" => "image/gif",
+                _ => "image/png"
+            });
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = content, RequestMessage = request };
         }
         TaskCompletionSource? metadataHold;
@@ -190,7 +203,8 @@ internal sealed class DanbooruStub : HttpMessageHandler
             if (url.AbsolutePath.StartsWith("/posts/", StringComparison.Ordinal) && url.AbsolutePath.EndsWith(".json", StringComparison.Ordinal)
                 && long.TryParse(url.AbsolutePath["/posts/".Length..^".json".Length], out long postId))
                 return _posts.TryGetValue(postId, out DanbooruStubPost? post)
-                    ? (HttpStatusCode.OK, post.ToJson().ToJsonString()) : (HttpStatusCode.NotFound, "{\"success\":false}");
+                    ? (HttpStatusCode.OK, post.ToJson().ToJsonString())
+                    : (HttpStatusCode.NotFound, "{\"success\":false,\"error\":\"ActiveRecord::RecordNotFound\",\"message\":\"That record was not found\"}");
         }
         return (HttpStatusCode.NotFound, "{}");
     }
@@ -251,7 +265,7 @@ internal sealed class InProcessDanbooruWorker(IBooruSourcePlugin plugin, IPlugin
 {
     private static readonly SettingsSnapshot Empty = new("1", []);
     private static readonly PluginConfiguration Configuration = new("stub", Empty,
-        new Dictionary<string, SettingsSnapshot> { ["danbooru"] = Empty });
+        new Dictionary<string, SettingsSnapshot> { ["danbooru"] = Empty, ["aibooru"] = Empty });
     private int _searches;
     private int _posts;
 
@@ -310,7 +324,7 @@ internal sealed class DanbooruTestBinding : IDisposable
 {
     private volatile bool _enabled;
 
-    internal DanbooruTestBinding(DanbooruStub stub, bool enabled = true, TimeProvider? clock = null)
+    internal DanbooruTestBinding(DanbooruStub stub, bool enabled = true, TimeProvider? clock = null, string? pluginId = null)
     {
         _enabled = enabled;
         Transport = stub.Client();
@@ -322,7 +336,7 @@ internal sealed class DanbooruTestBinding : IDisposable
         Services = new BooruHostServices(new NoInner(), Http);
         Worker = new InProcessDanbooruWorker(plugin, Services);
         Binding = new BooruProviderBinding(Source, Services, Transport, Policy,
-            _ => Task.FromResult<IPluginWorkerClient?>(_enabled ? Worker : null), () => _enabled);
+            _ => Task.FromResult<IPluginWorkerClient?>(_enabled ? Worker : null), () => _enabled) { PluginId = pluginId };
     }
 
     internal HttpClient Transport { get; }

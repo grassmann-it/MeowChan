@@ -1,0 +1,151 @@
+using System;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace MeowChan;
+
+public partial class Config
+{
+    internal const int MediaPanelDockHeightDefault = AdaptiveMediaDockRules.BottomHeightDefault;
+    internal const int MediaPanelDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
+    internal const int MediaPanelDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;
+
+    internal const int ReaderMediaSidebarDockHeightDefault = AdaptiveMediaDockRules.BottomHeightDefault;
+    internal const int ReaderMediaSidebarDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
+    internal const int ReaderMediaSidebarDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;
+
+    internal const int TaggingPanelDockHeightDefault = 340;
+    internal const int TaggingPanelDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
+    internal const int TaggingPanelDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;
+
+    internal const int BooruMediaSidebarDockHeightDefault = AdaptiveMediaDockRules.BottomHeightDefault;
+    internal const int BooruMediaSidebarDockHeightMinimum = AdaptiveMediaDockRules.BottomHeightMinimum;
+    internal const int BooruMediaSidebarDockHeightMaximum = AdaptiveMediaDockRules.BottomHeightMaximum;
+
+    private MediaSidebarPlacement _mediaPanelPlacement = MediaSidebarPlacement.Auto;
+    private MediaSidebarPlacement _readerMediaSidebarPlacement = MediaSidebarPlacement.Auto;
+    private MediaSidebarPlacement _taggingPanelPlacement = MediaSidebarPlacement.Auto;
+    private MediaSidebarPlacement _booruMediaSidebarPlacement = MediaSidebarPlacement.Auto;
+
+    public bool ReaderMediaSidebarLayoutLocked { get; set; }
+    public bool TaggingPanelLayoutLocked { get; set; }
+    public bool BooruMediaSidebarLayoutLocked { get; set; }
+
+    internal static MediaSidebarPlacement NormalizeMediaSidebarPlacement(MediaSidebarPlacement value) =>
+        value is MediaSidebarPlacement.Right or MediaSidebarPlacement.Bottom or MediaSidebarPlacement.Top ? value : MediaSidebarPlacement.Auto;
+
+    internal static MediaSidebarPlacement NormalizeBooruMediaSidebarPlacement(MediaSidebarPlacement value) =>
+        value == MediaSidebarPlacement.Left ? value : NormalizeMediaSidebarPlacement(value);
+
+    public MediaSidebarPlacement MediaPanelPlacement
+    {
+        get => _mediaPanelPlacement;
+        set => _mediaPanelPlacement = NormalizeMediaSidebarPlacement(value);
+    }
+
+    [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
+    public int MediaPanelDockHeight { get; set; } = MediaPanelDockHeightDefault;
+
+    public MediaSidebarPlacement ReaderMediaSidebarPlacement
+    {
+        get => _readerMediaSidebarPlacement;
+        set => _readerMediaSidebarPlacement = NormalizeMediaSidebarPlacement(value);
+    }
+
+    [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
+    public int ReaderMediaSidebarDockHeight { get; set; } = ReaderMediaSidebarDockHeightDefault;
+
+    public MediaSidebarPlacement TaggingPanelPlacement
+    {
+        get => _taggingPanelPlacement;
+        set => _taggingPanelPlacement = Enum.IsDefined(value) ? value : MediaSidebarPlacement.Auto;
+    }
+
+    [JsonConverter(typeof(DesktopPreferenceTaggingDockHeightConverter))]
+    public int TaggingPanelDockHeight { get; set; } = TaggingPanelDockHeightDefault;
+
+    /// <summary>r98: the stage's width beside the tag editor in the bottom Tagging dock, as dragged (0 = the share the window gives it).</summary>
+    public int TaggingPanelStageWidth { get; set; }
+
+    internal const int TaggingPanelStageWidthMinimum = 160;
+    internal const int TaggingPanelStageWidthMaximum = 2400;
+
+    public MediaSidebarPlacement BooruMediaSidebarPlacement
+    {
+        get => _booruMediaSidebarPlacement;
+        set => _booruMediaSidebarPlacement = NormalizeBooruMediaSidebarPlacement(value);
+    }
+
+    [JsonConverter(typeof(DesktopPreferenceMediaDockHeightConverter))]
+    public int BooruMediaSidebarDockHeight { get; set; } = BooruMediaSidebarDockHeightDefault;
+
+    internal const int BooruMediaStageWidthMinimum = 160;
+    internal const int BooruMediaStageWidthMaximum = 2400;
+    private int _booruMediaStageWidth;
+
+    public int BooruMediaStageWidth
+    {
+        get => _booruMediaStageWidth;
+        set => _booruMediaStageWidth = value <= 0 ? 0 : Math.Clamp(value, BooruMediaStageWidthMinimum, BooruMediaStageWidthMaximum);
+    }
+
+    private void ClampAdaptiveMediaDockSettings()
+    {
+        MediaPanelDockHeight = Math.Clamp(MediaPanelDockHeight, MediaPanelDockHeightMinimum, MediaPanelDockHeightMaximum);
+        ReaderMediaSidebarDockHeight = Math.Clamp(ReaderMediaSidebarDockHeight, ReaderMediaSidebarDockHeightMinimum, ReaderMediaSidebarDockHeightMaximum);
+        TaggingPanelDockHeight = Math.Clamp(TaggingPanelDockHeight, TaggingPanelDockHeightMinimum, TaggingPanelDockHeightMaximum);
+        TaggingPanelStageWidth = TaggingPanelStageWidth <= 0 ? 0
+            : Math.Clamp(TaggingPanelStageWidth, TaggingPanelStageWidthMinimum, TaggingPanelStageWidthMaximum);
+        BooruMediaSidebarDockHeight = Math.Clamp(BooruMediaSidebarDockHeight, BooruMediaSidebarDockHeightMinimum, BooruMediaSidebarDockHeightMaximum);
+    }
+
+    private void ValidateAdaptiveMediaDockSettings()
+    {
+        if (!Enum.IsDefined(MediaPanelPlacement))
+            throw new ArgumentOutOfRangeException(nameof(MediaPanelPlacement));
+        if (MediaPanelDockHeight is < MediaPanelDockHeightMinimum or > MediaPanelDockHeightMaximum)
+            throw new ArgumentOutOfRangeException(nameof(MediaPanelDockHeight),
+                $"Supported range is {MediaPanelDockHeightMinimum} to {MediaPanelDockHeightMaximum}.");
+        if (!Enum.IsDefined(ReaderMediaSidebarPlacement))
+            throw new ArgumentOutOfRangeException(nameof(ReaderMediaSidebarPlacement));
+        if (ReaderMediaSidebarDockHeight is < ReaderMediaSidebarDockHeightMinimum or > ReaderMediaSidebarDockHeightMaximum)
+            throw new ArgumentOutOfRangeException(nameof(ReaderMediaSidebarDockHeight),
+                $"Supported range is {ReaderMediaSidebarDockHeightMinimum} to {ReaderMediaSidebarDockHeightMaximum}.");
+        if (!Enum.IsDefined(TaggingPanelPlacement))
+            throw new ArgumentOutOfRangeException(nameof(TaggingPanelPlacement));
+        if (TaggingPanelDockHeight is < TaggingPanelDockHeightMinimum or > TaggingPanelDockHeightMaximum)
+            throw new ArgumentOutOfRangeException(nameof(TaggingPanelDockHeight),
+                $"Supported range is {TaggingPanelDockHeightMinimum} to {TaggingPanelDockHeightMaximum}.");
+        if (!Enum.IsDefined(BooruMediaSidebarPlacement))
+            throw new ArgumentOutOfRangeException(nameof(BooruMediaSidebarPlacement));
+        if (BooruMediaSidebarDockHeight is < BooruMediaSidebarDockHeightMinimum or > BooruMediaSidebarDockHeightMaximum)
+            throw new ArgumentOutOfRangeException(nameof(BooruMediaSidebarDockHeight),
+                $"Supported range is {BooruMediaSidebarDockHeightMinimum} to {BooruMediaSidebarDockHeightMaximum}.");
+    }
+}
+
+internal class DesktopPreferenceMediaDockHeightConverter : JsonConverter<int>
+{
+    private readonly int _defaultHeight;
+
+    public DesktopPreferenceMediaDockHeightConverter() : this(AdaptiveMediaDockRules.BottomHeightDefault) { }
+
+    protected DesktopPreferenceMediaDockHeightConverter(int defaultHeight) => _defaultHeight = defaultHeight;
+    public override bool HandleNull => true;
+
+    public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value))
+            return Math.Clamp(value, AdaptiveMediaDockRules.BottomHeightMinimum, AdaptiveMediaDockRules.BottomHeightMaximum);
+        reader.Skip();
+        return _defaultHeight;
+    }
+
+    public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) =>
+        writer.WriteNumberValue(value);
+}
+
+internal sealed class DesktopPreferenceTaggingDockHeightConverter : DesktopPreferenceMediaDockHeightConverter
+{
+    public DesktopPreferenceTaggingDockHeightConverter() : base(Config.TaggingPanelDockHeightDefault) { }
+}

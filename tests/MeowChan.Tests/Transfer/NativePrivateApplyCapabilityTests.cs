@@ -154,82 +154,37 @@ public sealed class NativePrivateApplyCapabilityTests
     [Fact]
     public async Task ProfileIncarnationIsStablePerLeaseAndDifferentAcrossLeases()
     {
-        await using CapabilityContext first = await CapabilityContext.CreateAsync();
-        await using CapabilityContext second = await CapabilityContext.CreateAsync();
+        using TempDirectory directory = new();
+        Guid first = await IssueTwiceAsync();
+        Assert.NotEqual(first, await IssueTwiceAsync());
 
-        Assert.Equal(first.Capability.ProfileIncarnation, first.Capability.ProfileIncarnation);
-        Assert.NotEqual(first.Capability.ProfileIncarnation, second.Capability.ProfileIncarnation);
-    }
-
-    private sealed class CapabilityContext : IAsyncDisposable
-    {
-        private CapabilityContext(TempDirectory directory, ProfileLease lease, ArchiveCatalog catalog,
-            NativeTransferImportStage stage, NativePrivateApplyCapability capability)
+        async Task<Guid> IssueTwiceAsync()
         {
-            Directory = directory; Lease = lease; Catalog = catalog; Stage = stage; Capability = capability;
-        }
+            using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+            using MemoryStream bytes = await WritePackageAsync();
+            NativeTransferStageResult staged = await NativeTransferImportStage.CreateAsync(bytes, directory.Path);
+            await using var stage = Assert.IsType<NativeTransferImportStage>(staged.Stage);
+            NativePrivateMetadataSelection selection = new(true, true, true);
+            var consent = catalog.IssueNativePrivateConsentDecision(
+                stage, NativePrivateConsentScope.ExplicitPrivateMetadata, selection);
+            var plan = Assert.IsType<NativeMediaImportPlan>(
+                (await catalog.PrepareNativeMediaImportAsync(stage, consent)).Plan);
+            var incoming = Assert.IsType<NativePrivateMetadataProjection>(plan.SelectedPrivateMetadata);
+            var comparison = NativePrivateMetadataComparison.Analyze(incoming, plan.Package.Catalog, incoming, selection);
+            lease.Admission.CompleteStartup();
+            Guid incarnation = await IssueAsync();
+            Assert.NotEqual(Guid.Empty, incarnation);
+            Assert.Equal(incarnation, await IssueAsync());
+            return incarnation;
 
-        private TempDirectory Directory { get; }
-        private ProfileLease Lease { get; }
-        private ArchiveCatalog Catalog { get; }
-        private NativeTransferImportStage Stage { get; }
-        internal NativePrivateApplyCapability Capability { get; }
-
-        internal static async Task<CapabilityContext> CreateAsync()
-        {
-            TempDirectory directory = new();
-            ProfileLease? lease = null;
-            ArchiveCatalog? catalog = null;
-            NativeTransferImportStage? stage = null;
-            NativePrivateApplyCapability? capability = null;
-            try
+            async Task<Guid> IssueAsync()
             {
-                lease = ProfileLease.Acquire(directory.Path);
-                catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
-                using MemoryStream bytes = await WritePackageAsync();
-                NativeTransferStageResult staged = await NativeTransferImportStage.CreateAsync(bytes, directory.Path);
-                stage = Assert.IsType<NativeTransferImportStage>(staged.Stage);
-                NativePrivateMetadataSelection selection = new(true, true, true);
-                NativePrivateConsentDecision consent = catalog.IssueNativePrivateConsentDecision(
-                    stage, NativePrivateConsentScope.ExplicitPrivateMetadata, selection);
-                NativeMediaImportPlan plan = Assert.IsType<NativeMediaImportPlan>(
-                    (await catalog.PrepareNativeMediaImportAsync(stage, consent)).Plan);
-                NativePrivateMetadataProjection incoming = Assert.IsType<NativePrivateMetadataProjection>(
-                    plan.SelectedPrivateMetadata);
-                NativePrivateMetadataComparisonResult comparison = NativePrivateMetadataComparison.Analyze(
-                    incoming, plan.Package.Catalog, incoming, selection);
-                lease.Admission.CompleteStartup();
-                ProfileAdmissionToken admission = await lease.Admission.EnterExclusiveAsync();
-                try
-                {
-                    capability = catalog.IssueNativePrivateApplyCapability(
-                        lease, admission, plan, comparison, NoChangeFences(selection));
-                }
-                catch
-                {
-                    admission.Dispose();
-                    throw;
-                }
-                return new(directory, lease, catalog, stage, capability);
+                using var admission = await lease.Admission.EnterExclusiveAsync();
+                using var capability = catalog.IssueNativePrivateApplyCapability(
+                    lease, admission, plan, comparison, NoChangeFences(selection));
+                return capability.ProfileIncarnation;
             }
-            catch
-            {
-                if (capability is not null) capability.Dispose();
-                if (stage is not null) await stage.DisposeAsync();
-                if (catalog is not null) await catalog.DisposeAsync();
-                lease?.Dispose();
-                directory.Dispose();
-                throw;
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            Capability.Dispose();
-            await Stage.DisposeAsync();
-            await Catalog.DisposeAsync();
-            Lease.Dispose();
-            Directory.Dispose();
         }
     }
 

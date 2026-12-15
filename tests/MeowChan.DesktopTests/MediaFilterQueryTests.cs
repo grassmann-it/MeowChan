@@ -31,13 +31,14 @@ public sealed class MediaFilterQueryTests : IDisposable
         ["titel"] = MediaTextFields.Title, ["threadtitel"] = MediaTextFields.Title, ["schlagwort"] = MediaTextFields.Tag, ["datei"] = MediaTextFields.Name
     };
 
-    private static MediaFilterQueryVocabulary Vocab(IReadOnlyDictionary<string, MediaFilterField>? aliases = null) => new()
+    private static MediaFilterQueryVocabulary Vocab(IReadOnlyDictionary<string, MediaFilterField>? aliases = null, bool useSourceKinds = true) => new()
     {
         Aliases = aliases ?? new Dictionary<string, MediaFilterField>(),
         ScopeAliases = ScopeWords,
         FindTag = name => Tags.TryGetValue(name, out Guid id) ? id : null,
         TagName = id => Tags.FirstOrDefault(pair => pair.Value == id).Key,
         FindSource = text => Sources.FirstOrDefault(source => string.Equals(source, text, StringComparison.OrdinalIgnoreCase)),
+        UseSourceKinds = useSourceKinds,
         FindBoards = board => Boards.Where(pair => string.Equals(pair.Board, board, StringComparison.OrdinalIgnoreCase)).ToArray(),
         FindThreads = id => Threads.Where(thread => thread.Thread == id).ToArray()
     };
@@ -46,6 +47,68 @@ public sealed class MediaFilterQueryTests : IDisposable
     private static MediaFilterTerm Type(MediaLibraryKindFilter kind, bool exclude = false) => MediaFilterTerm.Type(kind, exclude);
 
     // ---- parsing ----------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("booru", (int)MediaSourceKind.Booru)]
+    [InlineData("imageboard", (int)MediaSourceKind.Imageboard)]
+    [InlineData("local", (int)MediaSourceKind.Local)]
+    public void SourceKindsRoundTripWithoutAnIndex(string value, int kind)
+    {
+        MediaFilterTerm include = MediaFilterTerm.SourceKind((MediaSourceKind)kind);
+        MediaFilterTerm exclude = include.Toggled();
+        Assert.Equal(include, Assert.Single(MediaFilterQuery.Parse("SOURCE:" + value.ToUpperInvariant()).Terms));
+        Assert.Equal(exclude, Assert.Single(MediaFilterQuery.Parse("-source:" + value).Terms));
+        Assert.Equal("source:" + value, MediaFilterQuery.Serialize([include]));
+        Assert.Equal("-source:" + value, MediaFilterQuery.Serialize([exclude]));
+    }
+
+    [Fact]
+    public void SourceKindsAndExactSourcesSurviveCopyAndTheSavedCollection()
+    {
+        const string query = "source:imageboard source:4chan -source:local -source:\"booru\"";
+        MediaFilterQueryApplication applied = MediaFilterQuery.Apply([], Parse(query), (_, _) => null);
+        Assert.Empty(applied.Kept);
+        Assert.Equal(query, MediaFilterQuery.Serialize(applied.Terms));
+        Assert.Equal(applied.Terms, Parse(MediaFilterQuery.Serialize(applied.Terms)).Terms);
+        MediaLibraryFilter filter = MediaFilterTerms.ToFilter(applied.Terms);
+        Assert.Equal("4chan", filter.Source);
+        Assert.Equal(MediaSourceKind.Imageboard, filter.SourceKind);
+        Assert.Equal(MediaSourceKind.Local, Assert.Single(filter.ExcludeSourceKinds));
+        Assert.Equal("booru", Assert.Single(filter.ExcludeSources));
+        Assert.Equal(filter, MediaFilterTerms.ToFilter(MediaFilterTerms.FromFilter(filter)));
+        Assert.Equal(applied.Terms, MediaCollectionDefinition.Capture(applied.Terms, MeowChan.Archive.ArchiveTagMatch.All).FilterTerms());
+    }
+
+    [Fact]
+    public void LegacySavedSourceValueKeepsTheConcreteIdentity()
+    {
+        MediaFilterTerm exact = MediaFilterTerm.Source("booru");
+        Assert.Equal(exact, Assert.Single(MediaFilterQuery.Parse("source:booru", Vocab(useSourceKinds: false)).Terms));
+        Assert.Equal(exact, Assert.Single(Parse("source:\"booru\"").Terms));
+        Assert.NotEqual(exact, Assert.Single(Parse("source:booru").Terms));
+    }
+
+    [Fact]
+    public void PerformerQueryReportsCollisionsAndSavesAnIdThatNeedsNoNameLookup()
+    {
+        MediaFilterQueryVocabulary people = new()
+        {
+            FindPeople = name => name switch { "shared alias" => [Cats, Two, Cats], "unique alias" => [Two], _ => [] }
+        };
+        MediaFilterQueryResult ambiguous = MediaFilterQuery.Parse("person:\"shared alias\"", people);
+        MediaFilterQueryToken problem = Assert.Single(ambiguous.Problems);
+        Assert.Equal(MediaFilterQueryProblem.PersonAmbiguous, problem.Problem);
+        Assert.Equal([Cats, Two], problem.PersonCandidates);
+        Assert.Empty(ambiguous.Terms);
+        Assert.Equal("person:\"shared alias\"", ambiguous.FreeText);
+
+        MediaFilterTerm picked = MediaFilterTerm.Person(Two);
+        Assert.Equal(picked, Assert.Single(MediaFilterQuery.Parse("person:\"unique alias\"", people).Terms));
+        string saved = MediaFilterQuery.Serialize([picked]);
+        Assert.Equal("person:" + Two.ToString("D"), saved);
+        Assert.Equal(picked, Assert.Single(MediaFilterQuery.Parse(saved).Terms));
+        Assert.Equal(picked, Assert.Single(MediaFilterTerms.FromFilter(MediaFilterTerms.ToFilter([picked]))));
+    }
 
     [Fact]
     public void TheExampleOfTheBriefBecomesFourTermsAndAnExclusion()
@@ -165,6 +228,25 @@ public sealed class MediaFilterQueryTests : IDisposable
     public void RatingsAreWrittenAsTheLeastRating(string text, int least) => Assert.Equal([MediaFilterTerm.Rating(least)], Parse(text).Terms);
 
     [Theory]
+    [InlineData("rating:=3", "rating:=3", 3)]
+    [InlineData("rating:UNRATED", "rating:unrated", null)]
+    public void ExactAndUnratedQueriesRoundTripWithColour(string input, string canonical, int? stars)
+    {
+        MediaFilterQueryResult parsed = Parse(input + " color:blue");
+        Assert.Empty(parsed.Problems);
+        Assert.Equal([stars is int exact ? MediaFilterTerm.ExactRating(exact) : MediaFilterTerm.Unrated(),
+            MediaFilterTerm.Label("blue")], parsed.Terms);
+        Assert.Equal(canonical + " color:blue", MediaFilterQuery.Serialize(parsed.Terms, Vocab()));
+        MediaLibraryFilter filter = MediaFilterTerms.ToFilter(parsed.Terms);
+        Assert.Equal(stars, filter.ExactRating);
+        Assert.Equal(stars is null, filter.UnratedOnly);
+        Assert.Null(filter.MinimumRating);
+        Assert.Equal("blue", filter.Label);
+        Assert.Equal(parsed.Terms, MediaFilterTerms.FromFilter(filter));
+    }
+
+    [Theory]
+    [InlineData("rating:=0"), InlineData("rating:=6"), InlineData("rating:=")]
     [InlineData("rating:0"), InlineData("rating:6"), InlineData("rating:>5"), InlineData("rating:x"), InlineData("rating:>=")]
     public void RatingsOutsideOneToFiveStayText(string text)
     {
@@ -319,6 +401,18 @@ public sealed class MediaFilterQueryTests : IDisposable
         Assert.Equal(MediaFilterField.Favorite, aliases["favorit"]);
     }
 
+    [Fact]
+    public void TheLegacyLabelAliasStillFindsATagWhileColorFindsAColourLabel()
+    {
+        MediaFilterQueryVocabulary vocabulary = new()
+        {
+            Aliases = MediaFilterQueryVocabulary.AliasesFrom(key => Texts.T(key)),
+            FindTag = name => name == "red" ? Cats : null
+        };
+        Assert.Equal(MediaFilterTerm.Tag(Cats), Assert.Single(MediaFilterQuery.Parse("label:red", vocabulary).Terms));
+        Assert.Equal(MediaFilterTerm.Label("red"), Assert.Single(MediaFilterQuery.Parse("color:red", vocabulary).Terms));
+    }
+
     public static TheoryData<string> PackCodes()
     {
         TheoryData<string> data = new() { "en", "de" };
@@ -333,7 +427,7 @@ public sealed class MediaFilterQueryTests : IDisposable
         Texts.SetLanguage(code);
         Dictionary<string, MediaFilterField> seen = new(StringComparer.Ordinal);
         // The thread set (MediaFilterField.Threads) is runtime state with no query text, so it has no aliases either.
-        foreach (MediaFilterField field in Enum.GetValues<MediaFilterField>().Where(MediaFilterTerm.HasQueryText))
+        foreach (MediaFilterField field in Enum.GetValues<MediaFilterField>().Where(MediaFilterTerm.HasAliasWords))
         {
             string key = "media.query.alias." + MediaFilterTerm.KeyOf(field);
             string text = Texts.T(key);
@@ -357,6 +451,9 @@ public sealed class MediaFilterQueryTests : IDisposable
         string typeAlias = Texts.T("media.query.alias.type").Split([' ', ',', ';', '、'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[0];
         Assert.Equal([Type(MediaLibraryKindFilter.Video)], MediaFilterQuery.Parse(typeAlias + ":video", vocabulary).Terms);
         Assert.Equal([Type(MediaLibraryKindFilter.Video)], MediaFilterQuery.Parse("type:video", vocabulary).Terms);
+        string colorAlias = Texts.T("media.query.alias.color").Split([' ', ',', ';', '、'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[0];
+        Assert.Equal(MediaFilterTerm.Label("red"), Assert.Single(MediaFilterQuery.Parse(colorAlias + ":red", vocabulary).Terms));
+        Assert.Equal(MediaFilterTerm.Label("red"), Assert.Single(MediaFilterQuery.Parse("color:red", vocabulary).Terms));
     }
 
     // ---- where the text is looked for (in:) ------------------------------------------------------------------------
@@ -655,7 +752,7 @@ public sealed class MediaFilterQueryTests : IDisposable
             tip = (code == "en" ? BuiltInCatalog.English : BuiltInCatalog.German)[key];
         else
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             Assert.NotNull(stream);
             using JsonDocument document = JsonDocument.Parse(stream);
             JsonProperty entry = Assert.Single(document.RootElement.GetProperty("strings").EnumerateObject(),

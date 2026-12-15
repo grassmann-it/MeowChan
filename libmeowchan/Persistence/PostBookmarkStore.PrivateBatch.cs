@@ -35,7 +35,7 @@ internal sealed partial class PostBookmarkStore
                 foreach (PostBookmark entry in additions)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (entry is null || entry.Key is null || entry.Note is null) throw PrivateStoreBatchFiles.Invalid();
+                    if (entry is null || entry.Key is null || entry.Note is null || entry.TextAnchor != null) throw PrivateStoreBatchFiles.Invalid();
                     ValidateBatchKey(entry.Key);
                     if (!string.Equals(entry.Note, NormalizeNote(entry.Note), StringComparison.Ordinal)
                         || !seen.Add(entry.Key)) throw PrivateStoreBatchFiles.Invalid();
@@ -73,10 +73,11 @@ internal sealed partial class PostBookmarkStore
                     .ThenBy(e => e.Key.Thread.Board, StringComparer.Ordinal)
                     .ThenBy(e => e.Key.Thread.Thread, StringComparer.Ordinal)
                     .ThenBy(e => e.Key.Post, StringComparer.Ordinal));
-                byte[] bytes = SerializeBookmarkBatch(values, revision, instance, marker);
+                int schema = BookmarkSchema(values, marker: true);
+                byte[] bytes = SerializeBookmarkBatch(values, schema, revision, instance, marker);
                 token.ThrowIfCancellationRequested();
                 return new PrivateStoreBatch(_batchOwner, marker,
-                    new(BookmarkStoreKind, current.Image, PrivateStoreBatchFiles.Image(bytes, 2, instance, revision)),
+                    new(BookmarkStoreKind, current.Image, PrivateStoreBatchFiles.Image(bytes, schema, instance, revision)),
                     bytes, added.Count);
             }
             catch (Exception error) when (error is ArgumentException or OverflowException)
@@ -123,7 +124,7 @@ internal sealed partial class PostBookmarkStore
         // an acknowledgement of this operation and must fail closed.
         ParsedFile boundAfter = ParseBookmarkBytes(batch.CopyAfterBytes(), exactNotes: true);
         byte[] retiredBytes = CreateRetiredBytes(boundAfter.Snapshot);
-        NativePrivateApplyStoreImage expectedRetired = PrivateStoreBatchFiles.Image(retiredBytes, 1,
+        NativePrivateApplyStoreImage expectedRetired = PrivateStoreBatchFiles.Image(retiredBytes, BookmarkSchema(boundAfter.Snapshot.Bookmarks, marker: false),
             null, boundAfter.Snapshot.Revision);
         var current = ReadBookmarkBatchState();
         if (current.Document.OperationMarker is null
@@ -195,7 +196,7 @@ internal sealed partial class PostBookmarkStore
         {
             var current = ReadBookmarkBatchState();
             bool exact = current.Document.OperationMarker is null
-                && PrivateStoreBatchFiles.Same(current.Image, PrivateStoreBatchFiles.Image(retiredBytes, 1,
+                && PrivateStoreBatchFiles.Same(current.Image, PrivateStoreBatchFiles.Image(retiredBytes, BookmarkSchema(current.Document.Snapshot.Bookmarks, marker: false),
                     null, current.Document.Snapshot.Revision));
             PrivateStoreMarkerRetirement.EnsureReadback(_lease);
             return exact;
@@ -320,16 +321,24 @@ internal sealed partial class PostBookmarkStore
         StrictUtf8.GetByteCount(key.Post);
     }
 
-    private static byte[] SerializeBookmarkBatch(IReadOnlyList<PostBookmark> entries, long revision,
+    private static byte[] SerializeBookmarkBatch(IReadOnlyList<PostBookmark> entries, int schema, long revision,
         Guid instance, PrivateStoreOperationMarker marker)
         => PrivateStoreBatchFiles.SerializeBounded(new
         {
-            schemaVersion = 2,
+            schemaVersion = schema,
             revision,
-            bookmarks = entries.Select(e => new
+            bookmarks = entries.Select(entry =>
             {
-                source = e.Key.Thread.Source, board = e.Key.Thread.Board, thread = e.Key.Thread.Thread,
-                post = e.Key.Post, note = e.Note
+                Dictionary<string, object?> fields = new()
+                {
+                    ["source"] = entry.Key.Thread.Source,
+                    ["board"] = entry.Key.Thread.Board,
+                    ["thread"] = entry.Key.Thread.Thread,
+                    ["post"] = entry.Key.Post,
+                    ["note"] = entry.Note
+                };
+                if (schema == 4) fields["textAnchor"] = entry.TextAnchor;
+                return fields;
             }).ToArray(),
             instanceId = instance,
             operationMarker = marker

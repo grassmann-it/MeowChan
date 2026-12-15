@@ -11,8 +11,7 @@ namespace MeowChan.Tests;
 public sealed class MediaStoreTests
 {
     private static readonly byte[] Payload = [1, 2, 3, 5, 8, 13, 21, 34];
-    private const string ProbeRootVariable = "MEOWCHAN_MEDIASTORE_LEASE_PROBE_ROOT";
-    private const string ProbeAvailableVariable = "MEOWCHAN_MEDIASTORE_LEASE_PROBE_AVAILABLE";
+    private const string LeaseProbe = "--media-store-lease-probe";
 
     [Fact]
     public void StorageLayoutSeparatesSourcesAndMediaRegardlessOfOriginalNames()
@@ -341,31 +340,31 @@ public sealed class MediaStoreTests
         Assert.NotNull(await restarted.TryRestoreAsync(CreateItem(board, directory, "789", provideHash: false), CancellationToken.None));
     }
 
-    [Fact]
-    public async Task MediaStoreLeaseChildProbe()
+    // The test runner loads this assembly as usual. The lease test invokes its entry point
+    // directly so the competing process does not have to start a second SDK and test host.
+    private static async Task<int> Main(string[] args)
     {
-        string? root = Environment.GetEnvironmentVariable(ProbeRootVariable);
-        if (root == null)
-        {
-            return;
-        }
+        if (args is not [LeaseProbe, string root, string available] || !bool.TryParse(available, out bool expectedAvailable))
+            return 2;
 
         using StubImageBoard board = new StubImageBoard();
         DownloadItem item = CreateItem(board, root, "789", provideHash: false);
         MediaStore store = new MediaStore(File.Move, TimeSpan.FromMilliseconds(150));
-        if (Environment.GetEnvironmentVariable(ProbeAvailableVariable) == "true")
+        if (expectedAvailable)
         {
             await CommitBytesAsync(store, item, Payload);
             Assert.NotNull(await new MediaStore().TryRestoreAsync(item, CancellationToken.None));
         }
         else
         {
-            await Assert.ThrowsAsync<IOException>(() => CommitBytesAsync(store, item, Payload));
+            IOException blocked = await Assert.ThrowsAsync<IOException>(() => CommitBytesAsync(store, item, Payload));
+            Assert.Contains("Timed out waiting for the media directory lease", blocked.Message);
             Assert.False(File.Exists(item.DestinationPath));
             // A lease in one thread does not exclude an independent archive directory.
             DownloadItem independent = CreateItem(board, Path.Combine(root, "independent"), "789", provideHash: false);
             await CommitBytesAsync(store, independent, Payload);
         }
+        return 0;
     }
 
     private static async Task RunStoreLeaseProbeAsync(string root, bool expectedAvailable)
@@ -376,11 +375,11 @@ public sealed class MediaStoreTests
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        start.ArgumentList.Add("vstest");
+        start.ArgumentList.Add("exec");
         start.ArgumentList.Add(typeof(MediaStoreTests).Assembly.Location);
-        start.ArgumentList.Add("--TestCaseFilter:FullyQualifiedName=MeowChan.Tests.MediaStoreTests.MediaStoreLeaseChildProbe");
-        start.Environment[ProbeRootVariable] = root;
-        start.Environment[ProbeAvailableVariable] = expectedAvailable ? "true" : "false";
+        start.ArgumentList.Add(LeaseProbe);
+        start.ArgumentList.Add(root);
+        start.ArgumentList.Add(expectedAvailable ? "true" : "false");
         using Process child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the media store lease subprocess.");
         Task<string> output = child.StandardOutput.ReadToEndAsync();
         Task<string> errors = child.StandardError.ReadToEndAsync();
@@ -595,6 +594,58 @@ public sealed class MediaStoreTests
         }
         Assert.NotNull(await new MediaStore().TryRestoreAsync(item, CancellationToken.None));
         Assert.Equal(Payload, await File.ReadAllBytesAsync(item.DestinationPath));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ManifestPublicationLeavesReplacementVolumeUntouched(bool changeAfterMediaMove)
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        const string acceptedVolume = "accepted";
+        DownloadItem item = CreateItem(board, directory).WithTargetVolume(acceptedVolume);
+        string threadDirectory = Path.GetDirectoryName(item.DestinationPath)!;
+        string manifest = Path.Combine(threadDirectory, MediaStore.ManifestFileName);
+        byte[] replacementManifest = """{"Version":4,"Entries":{}}"""u8.ToArray();
+        byte[] replacementTemporary = [44, 55, 66];
+        string currentVolume = acceptedVolume;
+        string? foreignTemporary = null;
+        int manifestMoves = 0;
+
+        void SwitchVolume(string temporaryPath)
+        {
+            currentVolume = "replacement";
+            foreignTemporary = temporaryPath;
+            File.WriteAllBytes(manifest, replacementManifest);
+            File.WriteAllBytes(temporaryPath, replacementTemporary);
+        }
+
+        MediaStore store = new((source, destination, overwrite) =>
+        {
+            if (IsManifest(destination)) manifestMoves++;
+            File.Move(source, destination, overwrite);
+            if (changeAfterMediaMove && destination == item.DestinationPath) SwitchVolume(source);
+        }, readTargetVolume: path =>
+        {
+            Assert.Equal(threadDirectory, path);
+            if (!changeAfterMediaMove && currentVolume == acceptedVolume && File.Exists(item.DestinationPath))
+            {
+                string? manifestPart = Directory.EnumerateFiles(path, ".meowchan-manifest-*.part").SingleOrDefault();
+                if (manifestPart != null) SwitchVolume(manifestPart);
+            }
+            return currentVolume;
+        });
+
+        await Assert.ThrowsAsync<DriveNotFoundException>(() => CommitBytesAsync(store, item, Payload));
+
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(item.DestinationPath));
+        Assert.Equal(replacementManifest, await File.ReadAllBytesAsync(manifest));
+        Assert.NotNull(foreignTemporary);
+        Assert.Equal(replacementTemporary, await File.ReadAllBytesAsync(foreignTemporary));
+        Assert.Equal(0, manifestMoves);
+        if (changeAfterMediaMove)
+            Assert.Empty(Directory.EnumerateFiles(threadDirectory, ".meowchan-manifest-*.part"));
     }
 
     [Theory]
@@ -990,6 +1041,27 @@ public sealed class MediaStoreTests
 
         Assert.Null(await store.TryRestoreAsync(item, CancellationToken.None));
         Assert.Equal(2, hashes);
+    }
+
+    [Fact]
+    public async Task ColdRestoreChecksTheLastChunkOfAnExistingOriginal()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        byte[] bytes = new byte[3 * 64 * 1024 + 17];
+        new Random(42).NextBytes(bytes);
+        DownloadItem template = CreateItem(board, directory);
+        DownloadItem item = new(template.DownloadUri, template.DestinationPath, board, template.Thread,
+            template.MediaIdentifier, expectedSize: bytes.Length);
+        MediaCommitResult committed = await CommitBytesAsync(new MediaStore(), item, bytes);
+
+        MediaCommitResult? restored = await new MediaStore().TryRestoreAsync(item, CancellationToken.None);
+        Assert.NotNull(restored);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)), restored.Sha256);
+
+        bytes[^1] ^= 0xFF;
+        await File.WriteAllBytesAsync(committed.Path, bytes);
+        Assert.Null(await new MediaStore().TryRestoreAsync(item, CancellationToken.None));
     }
 
     [Fact]

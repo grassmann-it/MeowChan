@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Automation.Peers;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -15,6 +18,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
@@ -26,10 +30,10 @@ namespace MeowChan.Desktop;
 // are routed by the viewer's key handler and work without opening the menu.
 internal sealed partial class GalleryViewer
 {
-    /// <summary>Below this viewer width the mode switch and slideshow use their compact presentation.</summary>
-    internal const double CompactToolbarWidth = 1100;
-    /// <summary>Below this viewer width the post panel overlays the picture instead of taking a column from it.</summary>
-    internal const double CompactPostWidth = 900;
+    /// <summary>Below this viewer width the mode switch and slideshow use their compact presentation (owned by <see cref="GalleryChromePlan"/>).</summary>
+    internal const double CompactToolbarWidth = GalleryChromePlan.CompactWidth;
+    /// <summary>Below this width Post overlays the picture and Tags uses the compact sidebar layout.</summary>
+    internal const double CompactPostWidth = GalleryChromePlan.NarrowWidth;
     /// <summary>The widest strip of the picture the overlaid post panel leaves free; the panel gives way before the picture does.</summary>
     internal const double MinimumPictureWidth = 300;
 
@@ -50,26 +54,100 @@ internal sealed partial class GalleryViewer
     {
         Name = "GalleryOverflowMenu", MinWidth = 280, MaxWidth = MenuLayout.DefaultMaximumWidth
     };
-    private readonly Button _overflowButton = new() { Name = "GalleryMore", Classes = { "command-icon" } };
+    private readonly Button _overflowButton = new() { Name = "GalleryMore", Classes = { "command-icon", "gallery-toolbar-action" } };
     private readonly Flyout _overflowFlyout = new() { Placement = PlacementMode.TopEdgeAlignedRight };
     private readonly List<Button> _overflowButtons = new();
     private readonly TextBlock _playbackHeading = MenuGroupHeading("GalleryMenuPlayback");
     private readonly TextBlock _viewHeading = MenuGroupHeading("GalleryMenuView");
-    private readonly TextBlock _modeCaption = new();
+    // Section headings of the "⋯" menu: each logical group names itself instead of running on as one list.
+    private readonly List<(TextBlock Heading, string Key)> _menuHeadings = new();
     private readonly TextBlock _secondsCaption = new();
     private StackPanel _focusTools = null!;
     private StackPanel _slideshowHome = null!;
     private bool _compactToolbar;
     private bool _contextOverPicture;
     private bool _overflowHadFocus;
+    private ToggleButton? _localPreviewSessionItem;
 
     internal Button OverflowButton => _overflowButton;
     internal Flyout OverflowFlyout => _overflowFlyout;
     internal bool IsOverflowOpen => _overflowFlyout.IsOpen;
+    private double? _overflowDockWidth;
     internal bool IsCompactToolbar => _compactToolbar;
     internal bool IsContextOverPicture => _contextOverPicture;
     internal IReadOnlyList<Button> OverflowItems => _overflowButtons;
     internal Control OverflowMenuContent => _overflowPanel;
+    private readonly List<(GalleryFitMode Mode, RadioButton Button)> _fitModeRows = new();
+    private readonly ToggleButton _fitLimitToggle = new() { Name = "GalleryFitLimit" };
+    private readonly AccessibleNumberInput _fitLimitPercent = GalleryMenuNumber("GalleryFitLimitPercent",
+        GalleryFitPreferences.MaxUpscalePercentMinimum, GalleryFitPreferences.MaxUpscalePercentMaximum, increment: 25);
+    private readonly TextBlock _fitLimitCaption = new();
+    private Grid? _fitLimitNumberRow;
+
+    private sealed class FitModeButton : RadioButton
+    {
+        protected override Type StyleKeyOverride => typeof(ToggleButton);
+        protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+        // The viewer owns the selection, including when a choice cannot act on the current media.
+        protected override void Toggle() { }
+
+        private sealed class Peer(FitModeButton owner) : RadioButtonAutomationPeer(owner), ISelectionItemProvider
+        {
+            void ISelectionItemProvider.Select()
+            {
+                EnsureEnabled();
+                // Selecting Fit can reset the image preference even if video already shows the row as selected.
+                owner.OnClick();
+            }
+        }
+    }
+
+    private void InitializeFitModeMenu()
+    {
+        int insertAt = _overflowPanel.Children.IndexOf(_zoomIn);
+        foreach (var (mode, commandId) in FitCommands)
+        {
+            RadioButton button = AddOverflowItem(new FitModeButton(), commandId, keepOpen: true,
+                label: () => FitModeLabel(mode));
+            _overflowPanel.Children.Move(_overflowPanel.Children.IndexOf(button), insertAt++);
+            button.Click += (_, _) => SelectFitMode(mode);
+            _fitModeRows.Add((mode, button));
+        }
+        AddOverflowItem(_fitLimitToggle, "gallery.fit-limit", check: true, keepOpen: true,
+            label: () => Texts.T("gallery.fitLimit"), iconKey: "zoom-in");
+        _overflowPanel.Children.Move(_overflowPanel.Children.IndexOf(_fitLimitToggle), insertAt++);
+        _fitLimitToggle.Click += (_, _) => SelectFitEnlargement(!_fitPreferences.Limit, _fitPreferences.MaxUpscalePercent);
+        _fitLimitNumberRow = MenuLayout.CreateFlyoutSetting(_fitLimitPercent, _fitLimitCaption, "zoom-in");
+        _overflowPanel.Children.Insert(insertAt++, _fitLimitNumberRow);
+        _overflowPanel.Children.Insert(insertAt, OverflowSeparator());
+        AutomationProperties.SetAutomationId(_fitLimitPercent, "gallery.fit-limit-percent");
+        AutomationProperties.SetLabeledBy(_fitLimitPercent, _fitLimitCaption);
+        _fitLimitPercent.ValueChanged += (_, e) =>
+        {
+            if (_fitPreferences.Limit && e.NewValue is decimal value && value >= _fitLimitPercent.Minimum && value <= _fitLimitPercent.Maximum)
+                SelectFitEnlargement(true, decimal.ToInt32(decimal.Round(value)));
+        };
+    }
+
+    private void RefreshFitModeRows()
+    {
+        foreach (var (mode, button) in _fitModeRows)
+        {
+            button.IsChecked = mode == EffectiveFitMode;
+            button.IsEnabled = mode == GalleryFitMode.Fit
+                ? _fit.IsEnabled || _fitPreferences.Mode != GalleryFitMode.Fit
+                : CanSelectImageFitMode;
+        }
+        if (_fitLimitNumberRow == null) return;
+        bool editable = CanSelectImageFitMode && EffectiveFitMode != GalleryFitMode.Fill;
+        _fitLimitToggle.IsChecked = _fitPreferences.Limit;
+        _fitLimitToggle.IsEnabled = editable;
+        _fitLimitNumberRow.IsVisible = _fitLimitPercent.IsVisible = _fitPreferences.Limit;
+        _fitLimitPercent.IsEnabled = editable;
+        if (_fitLimitPercent.Value != _fitPreferences.MaxUpscalePercent && (_fitLimitPercent.Value.HasValue || !_fitLimitPercent.IsKeyboardFocusWithin))
+            _fitLimitPercent.Value = _fitPreferences.MaxUpscalePercent;
+    }
 
     /// <summary>Opens or closes the "⋯" menu without a pointer or key (smokes and tests).</summary>
     internal void SetOverflowOpen(bool open)
@@ -89,7 +167,11 @@ internal sealed partial class GalleryViewer
 
     private void InitializeOverflowMenu()
     {
+        InitializeFitModeMenu();
         _overflowButton.Content = OverflowGlyph();
+        // The collection source and target need the same pointer root throughout
+        // the drag, including on platforms that use a native window for popups.
+        _overflowFlyout.Popup.ShouldUseOverlayLayer = true;
         _overflowFlyout.FlyoutPresenterClasses.Add("gallery-overflow");
         _overflowFlyout.Content = new ScrollViewer
         {
@@ -98,12 +180,17 @@ internal sealed partial class GalleryViewer
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         PopupToggle.BindFlyout(_overflowButton, _overflowFlyout);
+        _overflowButton.Focusable = true;
         KeyboardNavigation.SetTabNavigation(_overflowPanel, KeyboardNavigationMode.Cycle);
         _overflowPanel.AddHandler(KeyDownEvent, OnOverflowKeyDown, RoutingStrategies.Tunnel);
         _overflowPanel.AddHandler(Button.ClickEvent, OnOverflowItemClick);
         _overflowFlyout.Opening += (_, _) =>
         {
+            _overflowDockWidth = DockWidth;
             _overflowHadFocus = false;
+            CloseLayoutMenu();
+            CloseSlideshowMenu();
+            if (MediaMenu?.IsOpen == true) InvalidateMediaMenu();
             HoldSlideshowAdvance();
             if (_overflowFlyout.Content is ScrollViewer scroller)
                 scroller.MaxHeight = Math.Max(160, Bounds.Height - 72);
@@ -111,19 +198,26 @@ internal sealed partial class GalleryViewer
         };
         _overflowFlyout.Opened += (_, _) =>
         {
+            StartSidecarCheck();
             RevealOverlayControls();
             RefreshPlaybackControls();
-            // Move the focus into the menu so the keyboard continues there (the first usable entry).
-            Dispatcher.UIThread.Post(() => OverflowFocusables().FirstOrDefault()?.Focus(NavigationMethod.Tab), DispatcherPriority.Loaded);
+            NavigationMethod method = WorkspaceFocusInput.ForTransfer(_overflowButton);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_overflowFlyout.IsOpen && !_overflowPanel.IsKeyboardFocusWithin)
+                    OverflowFocusables().FirstOrDefault()?.Focus(method);
+            }, DispatcherPriority.Loaded);
         };
         _overflowFlyout.Closed += (_, _) =>
         {
+            _overflowDockWidth = null;
+            ApplyChrome();
+            ResetSidecarCheck();
             RefreshPlaybackControls();
             RevealOverlayControls();
             if (!_overflowHadFocus || _terminalRetirement || _viewerInteractionStopped || !IsGalleryWindowActive || _overflowFlyout.IsOpen) return;
             _overflowHadFocus = false;
-            if (_keyboardInteraction) FocusGallerySurface();
-            else ReclaimGallerySurface();
+            RestoreGallerySurfaceFocus();
         };
         _overflowPanel.GotFocus += (_, _) => _overflowHadFocus = true;
         ApplyOverflowButtonText();
@@ -131,7 +225,7 @@ internal sealed partial class GalleryViewer
 
     private Border OverflowGlyph()
     {
-        Border icon = (Border)CommandBindings.Icon("plugins.actions", 16);
+        Border icon = (Border)CommandBindings.NamedIcon("more-horizontal", 16);
         icon.Bind(Border.BackgroundProperty, icon.GetObservable(TextElement.ForegroundProperty));
         return icon;
     }
@@ -141,6 +235,7 @@ internal sealed partial class GalleryViewer
         name ??= Texts.T("gallery.overflow.label");
         string help = Texts.T("gallery.overflow.help");
         AutomationProperties.SetName(_overflowButton, name);
+        AutomationProperties.SetName(_overflowPanel, name);
         AutomationProperties.SetHelpText(_overflowButton, help);
         ToolTip.SetTip(_overflowButton, name + " · " + help);
     }
@@ -149,7 +244,9 @@ internal sealed partial class GalleryViewer
     private T AddOverflowItem<T>(T button, string id, bool check = false, bool keepOpen = false, Func<string>? label = null,
         Panel? host = null, string? iconKey = null) where T : Button
     {
-        MenuStateChip icon = MenuLayout.CreateFlyoutChip(button, check ? MenuItemToggleType.CheckBox : MenuItemToggleType.None);
+        MenuItemToggleType toggle = button is RadioButton ? MenuItemToggleType.Radio
+            : check ? MenuItemToggleType.CheckBox : MenuItemToggleType.None;
+        MenuStateChip icon = MenuLayout.CreateFlyoutChip(button, toggle);
         MenuLayout.SetFlyoutIcon(icon, iconKey ?? (CommandCatalog.TryGet(id, out var command) ? command?.Icon : null));
         TextBlock text = new()
         {
@@ -178,11 +275,42 @@ internal sealed partial class GalleryViewer
         button.HorizontalContentAlignment = row ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
     }
 
-    private void AddOverflowSeparator() => _overflowPanel.Children.Add(new Border
+    private Border AddOverflowSeparator(Control? visibleWith = null)
     {
-        Height = 1, Margin = new Thickness(8, 4), IsHitTestVisible = false,
-        [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Border")
-    });
+        Border separator = OverflowSeparator();
+        if (visibleWith != null) separator.Bind(IsVisibleProperty, visibleWith.GetObservable(IsVisibleProperty));
+        _overflowPanel.Children.Add(separator);
+        return separator;
+    }
+
+    private static Border OverflowSeparator() => new() { Classes = { "gallery-menu-separator" }, IsHitTestVisible = false };
+
+    // Names a group of the "⋯" menu: the heading sits right before <paramref name="before"/> and shows only while <paramref name="visibleWith"/> does.
+    private void AddMenuHeading(string id, string key, Control before, Control? visibleWith = null)
+    {
+        TextBlock heading = MenuGroupHeading(id);
+        if (visibleWith != null) heading.Bind(IsVisibleProperty, visibleWith.GetObservable(IsVisibleProperty));
+        int at = _overflowPanel.Children.IndexOf(before);
+        _overflowPanel.Children.Insert(at < 0 ? _overflowPanel.Children.Count : at, heading);
+        _menuHeadings.Add((heading, key));
+    }
+
+    private void InitializeOverflowHeadings()
+    {
+        // Keep the existing rows and their handlers together by task.
+        _overflowPanel.Children.Remove(_viewHeading);
+        _overflowPanel.Children.Insert(0, _viewHeading);
+        foreach (Button button in new Button[] { _overlayToggle, _postOverlayToggle, _fullscreenButton })
+        {
+            _overflowPanel.Children.Remove(button);
+            _overflowPanel.Children.Insert(_overflowPanel.Children.IndexOf(_findSimilarButton) - 1, button);
+        }
+        AddMenuHeading("GalleryMenuZoom", "viewer.playback.group.zoom", _fitModeRows.Count > 0 ? _fitModeRows[0].Button : _zoomIn);
+        AddMenuHeading("GalleryMenuRotate", "viewer.playback.group.rotate", _rotate);
+        AddMenuHeading("GalleryMenuSpread", "viewer.playback.group.spread", _spreadSingle, _spreadSingle);
+        AddMenuHeading("GalleryMenuTags", "viewer.playback.group.tags", _findSimilarButton);
+        AddMenuHeading("GalleryMenuFile", "viewer.playback.group.file", _exportOriginal);
+    }
 
     private static TextBlock MenuGroupHeading(string id)
     {
@@ -193,8 +321,36 @@ internal sealed partial class GalleryViewer
     }
 
     /// <summary>Re-reads labels and shortcut texts of the menu rows; cheap, and safe before the viewer was shown.</summary>
+    private Button _compactFavorite = null!, _compactMode = null!, _compactTools = null!;
+
+    private void InitializeCompactTools()
+    {
+        _compactFavorite = AddCompactTool("favorites.toggle", ToggleFavorite, _favorite,
+            () => CompactLabelFor("GalleryFavorite")!);
+        _compactMode = AddCompactTool("gallery.mode-toggle", () => RequestGalleryMode(!IsTagMode),
+            label: () => Texts.T(IsTagMode ? "gallery.mode.view" : "gallery.mode.tag"));
+        _compactTools = AddCompactTool("gallery.tools-toggle", () => SetMediaFocus(!_mediaFocus), _toolsToggle,
+            () => Texts.T(_mediaFocus ? "viewer.tools.show" : "viewer.tools.hide"));
+    }
+
+    private Button AddCompactTool(string id, Action click, Button? source = null, Func<string>? label = null)
+    {
+        Button button = new() { IsVisible = false };
+        if (source is not null) button.Bind(IsEnabledProperty, source.GetObservable(IsEnabledProperty));
+        button.Click += (_, _) => click();
+        return AddOverflowItem(button, id, label: label ?? (() => CommandCatalog.Label(id)));
+    }
+
+    private void ApplyCompactTools(GalleryChromePlan plan)
+    {
+        _compactFavorite.IsVisible = plan.FavoriteInMenu;
+        _compactMode.IsVisible = plan.ModeSwitchInMenu;
+        _compactTools.IsVisible = plan.ToolsToggleInMenu;
+    }
+
     private void RefreshOverflowItems()
     {
+        RefreshFilmstripPrivacyMenu();
         foreach (Button button in _overflowButtons)
         {
             if (button.Tag is not OverflowItem item) continue;
@@ -203,25 +359,74 @@ internal sealed partial class GalleryViewer
                 item.Label.Text = item.LabelSource();
                 AutomationProperties.SetName(button, item.Label.Text);
             }
-            MenuLayout.SetFlyoutShortcut(item.Gesture, OverflowShortcut(item.Id));
+            string? shortcut = OverflowShortcut(item.Id);
+            MenuLayout.SetFlyoutShortcut(item.Gesture, shortcut);
+            if (ReferenceEquals(button, _moveToTrash))
+            {
+                AutomationProperties.SetAcceleratorKey(button, shortcut ?? string.Empty);
+                ToolTip.SetTip(button, shortcut == null ? item.Label.Text : item.Label.Text + " · " + shortcut);
+            }
             // A command presenter (shortcut or language change) may have replaced the row with plain text.
             if (!ReferenceEquals(button.Content, item.Root)) button.Content = item.Root;
         }
+        RefreshSidecarButton();
+        UpdateFindSimilarButton();
         RefreshFrameCommands(); // the moment-dependent rows are enabled exactly while they can act
+        RefreshSavedRotationMenu();
+        RefreshFitModeRows();
+        string fitHelp = Texts.T("gallery.fitLimit.help");
+        ToolTip.SetTip(_fitLimitToggle, fitHelp);
+        AutomationProperties.SetHelpText(_fitLimitToggle, fitHelp);
+        SetSettingLabel(_fitLimitCaption, Texts.T("settings.gallery.fitUpscalePercent"));
+        AutomationProperties.SetName(_fitLimitPercent, _fitLimitCaption.Text);
+        string capRange = Texts.T("settings.reader.range", GalleryFitPreferences.MaxUpscalePercentMinimum, GalleryFitPreferences.MaxUpscalePercentMaximum);
+        ToolTip.SetTip(_fitLimitPercent, capRange);
+        AutomationProperties.SetHelpText(_fitLimitPercent, capRange);
         _flipHorizontal.IsEnabled = CanFlipView;
-        _playbackHeading.Text = GalleryPlaybackCatalog.Get("viewer.playback.group.playback");
+        foreach (var (heading, key) in _menuHeadings) heading.Text = GalleryPlaybackCatalog.Get(key);
         _viewHeading.Text = GalleryPlaybackCatalog.Get("viewer.playback.group.view");
-        SetSettingLabel(_modeCaption, GalleryPlaybackCatalog.Get("viewer.playback.menu.mode"));
         SetSettingLabel(_secondsCaption, GalleryPlaybackCatalog.Get("viewer.playback.menu.seconds"));
-        SetSettingLabel(_videoRuleCaption, GalleryPlaybackCatalog.Get("viewer.playback.menu.videos"));
         MenuLayout.SetFlyoutLead(_overflowButtons.Where(button => button.IsVisible)
             .Select(button => button.Tag).OfType<OverflowItem>().Select(item => item.Root));
         RefreshWheelBrowseHelp();
         ApplyOverflowButtonText();
     }
 
-    private static string? OverflowShortcut(string id) =>
-        id == "gallery.post-overlay-toggle" ? Commands.ShortcutHelp.GalleryPostPanelKeys() : CommandCatalog.ShortcutDisplay(id);
+    private void RefreshFilmstripPrivacyMenu()
+    {
+        if (!_filmstrip.HasLocalPreviewSessionItem)
+        {
+            if (_localPreviewSessionItem is not { } old) return;
+            _overflowPanel.Children.Remove(old);
+            _overflowButtons.Remove(old);
+            _localPreviewSessionItem = null;
+            return;
+        }
+        if (_localPreviewSessionItem is null)
+        {
+            ToggleButton item = new();
+            item.Click += (_, _) => _filmstrip.ToggleLocalPreviewSession();
+            _localPreviewSessionItem = AddOverflowItem(item, "mediaPrivacy.session", check: true,
+                label: () => Texts.T("mediaPrivacy.session"));
+        }
+        _localPreviewSessionItem.IsChecked = _filmstrip.LocalPreviewSessionChecked;
+    }
+
+    internal void ConfigureFilmstripLocalPreview(LocalPreviewPolicy policy)
+    {
+        _filmstrip.LocalPreviewSettingsChanged += RefreshFilmstripPrivacyMenu;
+        _filmstrip.LocalPreviewSettingsChanged += RefreshBackdropPrivacy;
+        _filmstrip.LocalPreviewSettingsChanged += RefreshGallerySectionsPrivacy;
+        _filmstrip.SetLocalPreviewPolicy(policy);
+    }
+
+    private string? OverflowShortcut(string id) =>
+        id switch
+        {
+            "gallery.post-overlay-toggle" => Commands.ShortcutHelp.GalleryPostPanelKeys(),
+            CommandCatalog.MoveMediaToTrash => CommandCatalog.ShortcutTooltipDisplay(id, TrashKeyContext),
+            _ => CommandCatalog.ShortcutDisplay(id)
+        };
 
     /// <summary>The visible text of a toolbar button or menu row (smokes and tests).</summary>
     internal static string? LabelOf(Button button) => button.Tag is OverflowItem item ? item.Label.Text : button.Content as string;
@@ -244,7 +449,8 @@ internal sealed partial class GalleryViewer
         bool inMenu = _slideshowToggle.Tag is OverflowItem;
         if (inline != inMenu && _slideshowToggle.Parent != null) return;
         bool hadFocus = _slideshowToggle.IsKeyboardFocusWithin || _slideshowMenuButton.IsKeyboardFocusWithin;
-        if (!inline) CloseSlideshowMenu(); // G2: the menu button leaves the bar with the toggle, so its flyout (the borrowed rows) goes back first
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(_slideshowToggle);
+        if (!inline) CloseSlideshowMenu();
         string name = AutomationProperties.GetName(_slideshowToggle) ?? string.Empty;
         (_slideshowToggle.Parent as Panel)?.Children.Remove(_slideshowToggle);
         (_slideshowSplit.Parent as Panel)?.Children.Remove(_slideshowSplit);
@@ -254,40 +460,44 @@ internal sealed partial class GalleryViewer
             _slideshowToggle.Tag = null;
             StyleAsOverflowRow(_slideshowToggle, false);
             _slideshowToggle.Classes.Set("split-main", true); // the main half of the split button: same height and joined edge as the menu button
+            _slideshowToggle.Classes.Set("gallery-toolbar-action", true);
             _slideshowToggle.Content = name;
-            // G2: one split control (the toggle and its menu button), immediately before More on the right side of the bar.
             _slideshowSplit.Children.Insert(0, _slideshowToggle);
-            _viewTools.Children.Insert(_viewTools.Children.IndexOf(_overflowButton), _slideshowSplit);
+            _viewTools.Children.Insert(_viewTools.Children.IndexOf(_layoutButton), _slideshowSplit);
         }
         else
         {
             _slideshowToggle.Classes.Set("split-main", false); // a menu row, not a half of the split button
+            _slideshowToggle.Classes.Set("gallery-toolbar-action", false);
             AddOverflowItem(_slideshowToggle, "gallery.slideshow-toggle", host: _slideshowHome);
             ((OverflowItem)_slideshowToggle.Tag!).Label.Text = name;
         }
         PresentSlideshowIcon(); // GL3: play/pause icon for the new place (bar: icon + text, menu: the row's lead icon)
-        if (hadFocus && _slideshowToggle.IsEffectivelyVisible) _slideshowToggle.Focus(NavigationMethod.Tab);
+        if (hadFocus && _slideshowToggle.IsEffectivelyVisible) _slideshowToggle.Focus(method);
+        else if (hadFocus && WorkspaceFocusInput.IsKeyboard(method)) FocusGallerySurface();
         else if (hadFocus) ReclaimGallerySurface();
     }
 
     private IEnumerable<Control> OverflowFocusables() => MenuFocusables(_overflowPanel);
 
     private static IEnumerable<Control> MenuFocusables(Panel root) => root.GetVisualDescendants().OfType<Control>()
-        .Where(control => (control is Button || control is ComboBox || control is NumericUpDown) && control.Focusable && control.IsEffectivelyVisible
-            && control.IsEffectivelyEnabled && !control.GetVisualAncestors().Any(parent => parent is ComboBox or NumericUpDown));
+        .Where(control => (control is Button or NumericUpDown or MenuItem { Parent: CascadingMenu })
+            && control.Focusable && control.IsEffectivelyVisible && control.IsEffectivelyEnabled
+            && !control.GetVisualAncestors().Any(parent => parent is NumericUpDown));
 
-    // Arrow keys move through the rows (also past the choice boxes, which would otherwise keep Up/Down for their own
-    // selection and trap the keyboard); Enter, Space or F4 still open a choice box. Escape closes the menu.
+    // Arrow keys move through the outer rows. The native menu handles keys inside each submenu.
     private void OnOverflowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (!e.Handled && _layoutSection.IsVisible && TryToggleLayoutFromMenu(e, _overflowFlyout)) return;
+        // A key routed inside the open flyout belongs to it. The shell still uses
+        // the close grace for Escape delivered after native submenu teardown.
+        if (CascadingMenu.OwnsKey(e)) return;
         OnMenuKeyDown(e, _overflowPanel, _overflowFlyout);
     }
 
     // The same keys serve the slideshow flyout (G2), which borrows rows of this menu.
     private static void OnMenuKeyDown(KeyEventArgs e, Panel root, FlyoutBase flyout)
     {
-        if (e.Handled || e.Source is Visual open && open.GetSelfAndVisualAncestors().OfType<ComboBox>().Any(combo => combo.IsDropDownOpen)) return;
+        if (e.Handled || CascadingMenu.OwnsKey(e)) return;
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None) { flyout.Hide(); e.Handled = true; return; }
         // Home/End in a number field move the caret. PageUp/PageDown still step its value.
         if (e.Key is Key.Home or Key.End && e.Source is Visual number && number.GetSelfAndVisualAncestors().OfType<NumericUpDown>().Any()) return;
@@ -310,7 +520,6 @@ internal sealed partial class GalleryViewer
     {
         // Choosing an action closes the menu; zoom stays open because it is used in steps.
         if (e.Source is Button { Tag: OverflowItem { KeepOpen: true } }) return;
-        if (e.Source is Button { Tag: string } && _layoutSection.IsVisible) return; // a layout row: a switch stays open, "Reset layout" closes it itself
         if (e.Source is Button) _overflowFlyout.Hide();
     }
 
@@ -318,15 +527,17 @@ internal sealed partial class GalleryViewer
 
     private void UpdateToolbarDensity()
     {
-        bool compact = Bounds.Width > 0 && Bounds.Width < CompactToolbarWidth;
+        bool compact = GalleryChromePlan.UseIcons(_overflowDockWidth ?? DockWidth, ToolbarCustomization.Current);
         if (compact == _compactToolbar) return;
         _compactToolbar = compact;
+        _toolbar.Classes.Set("compact", compact);
         PresentLayoutButton();
         PresentSlideshowIcon();
         PresentModeSwitch();
     }
 
-    private bool ContextOverPicture => PostOverlayEffective || Bounds.Width < CompactPostWidth;
+    private bool ContextOverPicture => !_nativeOverlayFallback && !UseCompactTagSidebar
+        && (PostOverlayEffective || Bounds.Width < CompactPostWidth);
 
     // The side panel's wished width (V2), fitted to the viewer: the overlay option only has to fit, the narrow placement keeps a strip
     // of the picture free as far as the panel's minimum width allows.

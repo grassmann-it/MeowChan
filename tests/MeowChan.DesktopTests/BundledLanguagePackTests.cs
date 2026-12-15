@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text.Json;
 using MeowChan.Desktop.Localization;
 
@@ -25,7 +26,7 @@ public sealed class BundledLanguagePackTests : IDisposable
     {
         // The loader would refuse a pack at the ceiling and the language would silently vanish from the choice.
         // This fails at 75 % so the ceilings are raised, with a reason, long before that happens.
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream("MeowChan.Desktop.Localization.Packs." + code + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(code);
         Assert.True(stream.Length <= Texts.MaximumPackBytes * 3 / 4,
             code + " pack is " + stream.Length + " bytes of " + Texts.MaximumPackBytes + " allowed; raise the ceiling in Texts.cs.");
         using JsonDocument document = JsonDocument.Parse(stream);
@@ -34,11 +35,66 @@ public sealed class BundledLanguagePackTests : IDisposable
             code + " pack has " + keys + " keys of " + Texts.MaximumPackKeys + " allowed; raise the ceiling in Texts.cs.");
     }
 
+    [Theory]
+    [MemberData(nameof(BundledCodes))]
+    public void InactiveMediaVerificationSwitchHasTranslatedTextWithoutFallback(string code)
+    {
+        using Stream stream = Texts.OpenBundledPack(code);
+        using JsonDocument document = JsonDocument.Parse(stream);
+        JsonElement strings = document.RootElement.GetProperty("strings");
+        Texts.SetLanguage(code);
+        foreach (string key in new[] { "downloadStorage.checkInactiveMediaOnlyOnChange", "downloadStorage.checkInactiveMediaOnlyOnChangeHint" })
+        {
+            string? translation = strings.GetProperty(key).GetString();
+            Assert.False(string.IsNullOrWhiteSpace(translation));
+            Assert.Equal(translation, Texts.T(key));
+        }
+    }
+
     [Fact]
     public void BuiltInCatalogStaysWellBelowTheKeyCeilingAPackMustFit()
     {
         Assert.True(BuiltInCatalog.English.Count <= Texts.MaximumPackKeys * 3 / 4,
             "The English catalog has " + BuiltInCatalog.English.Count + " keys of " + Texts.MaximumPackKeys + " a pack may hold.");
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void BundledDecompressionChecksTheUncompressedByteCeiling(int extra, bool fits)
+    {
+        using MemoryStream resource = new();
+        using (GZipStream gzip = new(resource, CompressionLevel.Fastest, leaveOpen: true))
+            gzip.Write(new byte[Texts.MaximumPackBytes + extra]);
+        Assert.True(resource.Length < Texts.MaximumPackBytes);
+        resource.Position = 0;
+
+        if (fits)
+        {
+            using Stream bytes = Texts.DecompressPack(resource);
+            Assert.Equal(Texts.MaximumPackBytes, bytes.Length);
+            Assert.Equal(0, bytes.Position);
+        }
+        else
+        {
+            Assert.Throws<InvalidDataException>(() =>
+            {
+                using Stream bytes = Texts.DecompressPack(resource);
+            });
+        }
+    }
+
+    [Fact]
+    public void ProfilePackLimitHasItsOwnBoundsAndDoesNotChangeTheBundleReserve()
+    {
+        Config config = new();
+        Assert.Equal(13_000, config.LanguagePackEntries);
+        config.LanguagePackEntries = int.MaxValue;
+        Assert.Equal(16_000, config.Clone().LanguagePackEntries);
+        config.LanguagePackEntries = 1;
+        Assert.Equal(12_000, config.LanguagePackEntries);
+        Assert.Equal(9_750, Texts.MaximumPackKeys * 3 / 4);
+        Assert.Equal(2 * 1024 * 1024, Texts.MaximumPackBytes);
     }
 
     [Theory]
@@ -57,6 +113,11 @@ public sealed class BundledLanguagePackTests : IDisposable
 
         Assert.Equal(loads, Texts.Languages.Any(language => language.Code == "nl"));
         Assert.Equal(loads ? 0 : 1, Texts.Warnings.Count(warning => warning.StartsWith("nl.json:", StringComparison.Ordinal)));
+
+        Texts.Initialize(directory.Path, Config.LanguagePackEntriesMinimum);
+        Assert.DoesNotContain(Texts.Languages, language => language.Code == "nl");
+        Texts.Initialize(directory.Path, Config.LanguagePackEntriesMaximum);
+        Assert.Contains(Texts.Languages, language => language.Code == "nl");
     }
 
     [Fact]
@@ -102,9 +163,9 @@ public sealed class BundledLanguagePackTests : IDisposable
     public void RealAssemblyResourceLoadsEveryTranslationThroughNormalStartup(string code, string name, string title)
     {
         // No source-tree path, manual copy or Assembly.Location (empty in single-file apps).
-        string resource = "MeowChan.Desktop.Localization.Packs." + code + ".json";
+        string resource = "MeowChan.Desktop.Localization.Packs." + code + ".json.gz";
         Assert.Contains(resource, typeof(Texts).Assembly.GetManifestResourceNames());
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)!;
+        using Stream stream = Texts.OpenBundledPack(code);
         Assert.NotNull(stream);
         using JsonDocument document = JsonDocument.Parse(stream);
         var translations = document.RootElement.GetProperty("strings").EnumerateObject()

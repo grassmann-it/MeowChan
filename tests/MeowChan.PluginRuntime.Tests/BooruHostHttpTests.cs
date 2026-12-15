@@ -24,32 +24,36 @@ public sealed class BooruHostHttpTests
         Assert.Throws<ArgumentException>(() => BooruUserAgent.Build("1.1.0", "1234567890123"));
     }
 
-    [Fact]
-    public async Task BooruRouteUsesExactUserAgentAndRejectsHeadBeforeTransport()
+    [Theory]
+    [InlineData("danbooru.donmai.us", " (user #42)")]
+    [InlineData("danbooru.test", "")]
+    public async Task BooruRouteUsesExactUserAgentAndRejectsHeadBeforeTransport(string host, string userIdSuffix)
     {
         List<HttpRequestMessage> sent = [];
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         {
             sent.Add(request);
             return Task.FromResult(Response(HttpStatusCode.OK, "{}"));
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         RequestPolicyState policy = new();
-        using BooruHostHttp http = new(transport, policy, [Source()], productVersion: "1.1.0", danbooruUserId: "42");
+        SourceDescription source = Source() with { BaseUri = new Uri($"https://{host}/"), HttpHosts = [new(host, HttpHostPurpose.Metadata)] };
+        Uri endpoint = new(source.BaseUri, "posts.json");
+        using BooruHostHttp http = new(transport, policy, [source], productVersion: "1.1.0", danbooruUserId: "42");
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
         try
         {
-            HostHttpResponse result = Assert.IsType<HostHttpResponse>(await services.SendHttpAsync(Get(), job.Operation, default));
+            HostHttpResponse result = Assert.IsType<HostHttpResponse>(await services.SendHttpAsync(Get() with { Url = endpoint }, job.Operation, default));
             Assert.Equal(200, result.StatusCode);
             HttpRequestMessage request = Assert.Single(sent);
             Assert.Equal(HttpMethod.Get, request.Method);
-            Assert.Equal("MeowChan/1.1.0 (+https://github.com/grassmann-it/MeowChan) (user #42)", request.Headers.UserAgent.ToString());
+            Assert.Equal("MeowChan/1.1.0 (+https://github.com/grassmann-it/MeowChan)" + userIdSuffix, request.Headers.UserAgent.ToString());
             Assert.False(request.Headers.Contains("Authorization"));
             Assert.False(request.Headers.Contains("Cookie"));
 
             HostHttpFailure head = Assert.IsType<HostHttpFailure>(await services.SendHttpAsync(
-                new("danbooru", HostHttpMethod.Head, new("https://danbooru.test/posts.json")), job.Operation, default));
+                new("danbooru", HostHttpMethod.Head, endpoint), job.Operation, default));
             Assert.Equal("http-request", head.Failure.Code);
             Assert.Single(sent);
         }
@@ -57,15 +61,97 @@ public sealed class BooruHostHttpTests
     }
 
     [Fact]
+    public async Task DanbooruOptInIdentifiesOnlyOfficialMetadataAndIsReadAgainForRetry()
+    {
+        const string official = "danbooru.donmai.us";
+        const string other = "danbooru.test";
+        SourceDescription source = Source() with
+        {
+            BaseUri = new($"https://{official}/"),
+            Capabilities = SourceCapabilities.PostSearch | SourceCapabilities.Previews,
+            HttpHosts = [new(official, HttpHostPurpose.Metadata | HttpHostPurpose.PreviewMedia | HttpHostPurpose.OriginalMedia),
+                new(other, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)]
+        };
+        Uri metadata = new(source.BaseUri, "posts.json");
+        Uri foreignMetadata = new($"https://{other}/posts.json");
+        Uri media = new(source.BaseUri, "fixture.jpg");
+        List<(Uri Url, string UserAgent)> sent = [];
+        bool failNext = false;
+        bool redirectNext = false;
+        using Handler handler = new((request, _) =>
+        {
+            sent.Add((request.RequestUri!, request.Headers.UserAgent.ToString()));
+            if (request.RequestUri == media) return Task.FromResult(Response(HttpStatusCode.OK, new byte[] { 0xFF, 0xD8, 0xFF }));
+            if (redirectNext)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = foreignMetadata } });
+            if (failNext)
+            {
+                failNext = false;
+                return Task.FromResult(Response(HttpStatusCode.ServiceUnavailable, ""));
+            }
+            return Task.FromResult(Response(HttpStatusCode.OK, "{}"));
+        });
+        using HttpClient transport = new(handler, disposeHandler: false);
+        ManualClock clock = new();
+        var policy = new RequestPolicyState(clock);
+        string? userId = null;
+        const string generic = "MeowChan/1.1.0 (+https://github.com/grassmann-it/MeowChan)";
+        using BooruHostHttp http = new(transport, policy, [source], maximumCooldownProvider: null,
+            productVersion: "1.1.0", danbooruUserIdProvider: () => Volatile.Read(ref userId));
+        using BooruPreviewHttp previews = new(transport, source, http, productVersion: "1.1.0");
+        using HttpClient originals = PluginOriginalMediaHttp.CreateClient(transport, source, policy);
+        var services = new BooruHostServices(new Inner(), http);
+        BooruJob job = services.OpenJob();
+        try
+        {
+            Assert.IsType<HostHttpResponse>(await SendAsync(metadata));
+            Assert.Equal((metadata, generic), Assert.Single(sent));
+            Volatile.Write(ref userId, "42");
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.IsType<HostHttpResponse>(await SendAsync(foreignMetadata));
+            Assert.Equal((foreignMetadata, generic), sent[^1]);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.NotNull(await previews.LoadAsync(media));
+            Assert.Equal((media, generic), sent[^1]);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            using (HttpResponseMessage original = await originals.GetAsync(media)) Assert.Equal(HttpStatusCode.OK, original.StatusCode);
+            Assert.Equal(media, sent[^1].Url);
+            Assert.DoesNotContain("user #", sent[^1].UserAgent, StringComparison.Ordinal);
+
+            clock.Advance(TimeSpan.FromSeconds(1));
+            failNext = true;
+            Task<HostHttpResult> pending = SendAsync(metadata);
+            await clock.WaitForTimerAsync(BooruHostHttp.RetryDelay);
+            Assert.Equal((metadata, generic + " (user #42)"), sent[^1]);
+            Volatile.Write(ref userId, null);
+            clock.Advance(BooruHostHttp.RetryDelay);
+            Assert.IsType<HostHttpResponse>(await pending.WaitAsync(Bound));
+            Assert.Equal((metadata, generic), sent[^1]);
+
+            Volatile.Write(ref userId, "42");
+            clock.Advance(TimeSpan.FromSeconds(1));
+            int beforeRedirect = sent.Count;
+            redirectNext = true;
+            HostHttpFailure redirect = Assert.IsType<HostHttpFailure>(await SendAsync(metadata));
+            Assert.Equal("http-redirect", redirect.Failure.Code);
+            Assert.Equal(beforeRedirect + 1, sent.Count);
+            Assert.Equal((metadata, generic + " (user #42)"), sent[^1]);
+        }
+        finally { services.CloseJob(job); }
+
+        Task<HostHttpResult> SendAsync(Uri url) => services.SendHttpAsync(Get() with { Url = url }, job.Operation, default);
+    }
+
+    [Fact]
     public async Task ExplicitCredentialHeadersAreRejectedBeforeTransport()
     {
         int sends = 0;
-        using Handler handler = new((_, _) =>
+        using Handler transportHandler = new((_, _) =>
         {
             ++sends;
             return Task.FromResult(Response(HttpStatusCode.OK, "{}"));
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -88,12 +174,12 @@ public sealed class BooruHostHttpTests
     [Fact]
     public async Task RequestUserAgentOverridesTransportDefault()
     {
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         {
             Assert.Equal("MeowChan/1.1.0 (+https://github.com/grassmann-it/MeowChan)", request.Headers.UserAgent.ToString());
             return Task.FromResult(Response(HttpStatusCode.OK, "ok"));
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         transport.DefaultRequestHeaders.UserAgent.ParseAdd("Transport/0.1");
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [Source()], productVersion: "1.1.0");
         BooruHostServices services = new(new Inner(), http);
@@ -103,17 +189,56 @@ public sealed class BooruHostHttpTests
     }
 
     [Fact]
+    public async Task PreviewRateLimitFencesMetadataAndOtherPreviewsUntilRetryAfter()
+    {
+        ManualClock clock = new();
+        SourceDescription source = new("danbooru", "Danbooru", new("https://danbooru.test/"),
+            SourceCapabilities.PostSearch | SourceCapabilities.Previews, [],
+            [new("danbooru.test", HttpHostPurpose.Metadata | HttpHostPurpose.PreviewMedia)], new("1", []));
+        int sends = 0;
+        using Handler handler = new((_, _) =>
+        {
+            HttpResponseMessage response = ++sends == 1 ? Response(HttpStatusCode.TooManyRequests, "")
+                : Response(HttpStatusCode.OK, new byte[] { 0xFF, 0xD8, 0xFF });
+            if (sends == 1) response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120));
+            return Task.FromResult(response);
+        });
+        using HttpClient transport = new(handler, disposeHandler: false);
+        using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [source]);
+        using BooruPreviewHttp previews = new(transport, source, http);
+        BooruHostServices services = new(new Inner(), http);
+        Uri first = new("https://danbooru.test/preview/1.jpg");
+        Uri second = new("https://danbooru.test/preview/2.jpg");
+        Assert.Null(await previews.LoadAsync(first));
+        Assert.Null(await previews.LoadAsync(second));
+
+        BooruJob job = services.OpenJob();
+        try
+        {
+            HostHttpDeferred deferred = Assert.IsType<HostHttpDeferred>(await services.SendHttpAsync(Get(), job.Operation, default));
+            Assert.Equal(clock.GetUtcNow().AddSeconds(120), deferred.RetryAt);
+            Assert.Equal(429, deferred.HttpStatusCode);
+        }
+        finally { services.CloseJob(job); }
+        Assert.Equal(1, sends);
+
+        clock.Advance(TimeSpan.FromSeconds(120));
+        Assert.NotNull(await previews.LoadAsync(second));
+        Assert.Equal(2, sends);
+    }
+
+    [Fact]
     public async Task RedirectIsTerminalAndDoesNotFollowLocation()
     {
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         {
             ++sends;
             HttpResponseMessage response = Response(HttpStatusCode.Redirect, "redirect");
             response.Headers.Location = new("https://other.test/posts.json");
             return Task.FromResult(response);
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -132,9 +257,9 @@ public sealed class BooruHostHttpTests
     {
         ManualClock clock = new();
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
             Task.FromResult(Response(++sends == 1 ? HttpStatusCode.BadGateway : HttpStatusCode.OK, "ok")));
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -159,9 +284,9 @@ public sealed class BooruHostHttpTests
     {
         ManualClock clock = new();
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
             Task.FromResult(Response(++sends == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.ServiceUnavailable, "retry")));
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -183,7 +308,7 @@ public sealed class BooruHostHttpTests
     {
         ManualClock clock = new();
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         {
             if (++sends == 1)
             {
@@ -193,7 +318,7 @@ public sealed class BooruHostHttpTests
             }
             return Task.FromResult(Response(HttpStatusCode.OK, "ok"));
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -215,20 +340,24 @@ public sealed class BooruHostHttpTests
     {
         ManualClock clock = new();
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         {
             ++sends;
             HttpResponseMessage response = Response(HttpStatusCode.TooManyRequests, "busy");
             response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120));
             return Task.FromResult(response);
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruSearchService façade = new(services);
         await using FakeWorker worker = new(async (request, operation, token) =>
         {
-            HostHttpResult result = await services.SendHttpAsync(Get(), operation, token);
+            HostHttpRequest httpRequest = Get() with
+            {
+                Url = new Uri(FormattableString.Invariant($"https://danbooru.test/posts.json?tags={Uri.EscapeDataString(request.Query)}&page={request.Page}&limit={request.Limit}"))
+            };
+            HostHttpResult result = await services.SendHttpAsync(httpRequest, operation, token);
             return result switch
             {
                 HostHttpDeferred deferred => new BooruSearchDeferred(request.SourceId, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode),
@@ -248,14 +377,14 @@ public sealed class BooruHostHttpTests
     {
         ManualClock clock = new();
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         {
             ++sends;
             HttpResponseMessage response = Response(HttpStatusCode.TooManyRequests, "busy");
             response.Headers.TryAddWithoutValidation("Retry-After", "not-a-date");
             return Task.FromResult(response);
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -275,8 +404,8 @@ public sealed class BooruHostHttpTests
     public async Task WireAndDecodedLimitsReturnMetadataTooLarge()
     {
         byte[] wire = new byte[BooruHostHttp.MaximumWireBytes + 1];
-        using Handler handler = new((request, _) => Task.FromResult(Response(HttpStatusCode.OK, wire)));
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using Handler transportHandler = new((request, _) => Task.FromResult(Response(HttpStatusCode.OK, wire)));
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using (BooruHostHttp http = new(transport, new RequestPolicyState(), [Source()]))
         {
             BooruHostServices services = new(new Inner(), http);
@@ -292,13 +421,13 @@ public sealed class BooruHostHttpTests
             using (GZipStream gzip = new(buffer, CompressionMode.Compress, leaveOpen: true)) gzip.Write(decoded);
             compressed = buffer.ToArray();
         }
-        using Handler compressedHandler = new((request, _) =>
+        using Handler compressedTransportHandler = new((request, _) =>
         {
             HttpResponseMessage response = Response(HttpStatusCode.OK, compressed);
             response.Content.Headers.ContentEncoding.Add("gzip");
             return Task.FromResult(response);
         });
-        using HttpClient compressedTransport = new(compressedHandler, disposeHandler: false);
+        using HttpClient compressedTransport = new(compressedTransportHandler, disposeHandler: false);
         using BooruHostHttp compressedHttp = new(compressedTransport, new RequestPolicyState(), [Source()]);
         BooruHostServices compressedServices = new(new Inner(), compressedHttp);
         BooruJob compressedJob = compressedServices.OpenJob();
@@ -310,12 +439,12 @@ public sealed class BooruHostHttpTests
     public async Task WireLimitAlsoAppliesWhenContentLengthIsUnknown()
     {
         byte[] wire = new byte[BooruHostHttp.MaximumWireBytes + 1];
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         {
             HttpResponseMessage response = new(HttpStatusCode.OK) { Content = new UnknownLengthContent(wire) };
             return Task.FromResult(response);
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -328,12 +457,12 @@ public sealed class BooruHostHttpTests
     {
         ManualClock clock = new();
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         {
             ++sends;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new BlockingContent() });
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -352,8 +481,8 @@ public sealed class BooruHostHttpTests
     public async Task UnknownOrClosedJobNeverReachesTransportAndChanIsForwarded()
     {
         int sends = 0;
-        using Handler handler = new((request, _) => { ++sends; return Task.FromResult(Response(HttpStatusCode.OK, "ok")); });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using Handler transportHandler = new((request, _) => { ++sends; return Task.FromResult(Response(HttpStatusCode.OK, "ok")); });
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [Source(), ChanSource()]);
         Inner inner = new();
         BooruHostServices services = new(inner, http);
@@ -373,13 +502,13 @@ public sealed class BooruHostHttpTests
         ManualClock clock = new();
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int sends = 0;
-        using Handler handler = new(async (request, token) =>
+        using Handler transportHandler = new(async (request, token) =>
         {
             Interlocked.Increment(ref sends);
             await release.Task.WaitAsync(token);
             return Response(HttpStatusCode.OK, "ok");
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob firstJob = services.OpenJob();
@@ -409,9 +538,9 @@ public sealed class BooruHostHttpTests
     {
         ManualClock clock = new();
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         { ++sends; return Task.FromResult(Response(HttpStatusCode.OK, "ok")); });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob firstJob = services.OpenJob();
@@ -434,9 +563,9 @@ public sealed class BooruHostHttpTests
     {
         ManualClock clock = new();
         List<string> sent = new();
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         { lock (sent) sent.Add(request.RequestUri!.Query); return Task.FromResult(Response(HttpStatusCode.OK, "[]")); });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -470,9 +599,9 @@ public sealed class BooruHostHttpTests
     {
         ManualClock clock = new();
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         { ++sends; return Task.FromResult(Response(HttpStatusCode.OK, "ok")); });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -505,9 +634,9 @@ public sealed class BooruHostHttpTests
     public async Task TerminalStatusesAreReturnedWithoutRetry(HttpStatusCode status)
     {
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         { ++sends; return Task.FromResult(Response(status, "error")); });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -538,7 +667,7 @@ public sealed class BooruHostHttpTests
     [InlineData("https://danbooru.test/posts.json?tags=a+b+c+d&page=1&limit=20")]
     [InlineData("https://danbooru.test:8443/posts.json")]
     [InlineData("http://danbooru.test/posts.json")]
-    // Every page form other than 1..1000 or "b" + a canonical post id of at most 18 digits.
+    // Numbered pages are limited to 1..1000; a before cursor is "b" followed by a canonical post id of at most 18 digits.
     [InlineData("https://danbooru.test/posts.json?tags=cat&page=b&limit=20")]
     [InlineData("https://danbooru.test/posts.json?tags=cat&page=b0&limit=20")]
     [InlineData("https://danbooru.test/posts.json?tags=cat&page=b01&limit=20")]
@@ -561,8 +690,8 @@ public sealed class BooruHostHttpTests
     public async Task NonAllowlistedDanbooruEndpointsNeverReachTransport(string url)
     {
         int sends = 0;
-        using Handler handler = new((request, _) => { ++sends; return Task.FromResult(Response(HttpStatusCode.OK, "{}")); });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using Handler transportHandler = new((request, _) => { ++sends; return Task.FromResult(Response(HttpStatusCode.OK, "{}")); });
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -581,14 +710,15 @@ public sealed class BooruHostHttpTests
     [InlineData("https://danbooru.test/posts.json?tags=rating%3Ag%20cat_ears&page=5&limit=20")]
     [InlineData("https://danbooru.test/posts.json?tags=cat&page=1000&limit=20")]
     [InlineData("https://danbooru.test/posts/12345.json")]
+    [InlineData("https://danbooru.test/posts/999999999999999999.json")]
     [InlineData("https://danbooru.test/posts.json?tags=cat&page=b1&limit=20")]
     [InlineData("https://danbooru.test/posts.json?tags=rating%3Ag%20cat_ears&page=b12345&limit=20")]
     [InlineData("https://danbooru.test/posts.json?tags=cat&page=b999999999999999999&limit=20")]
     public async Task AllowlistedDanbooruEndpointsReachTransport(string url)
     {
         int sends = 0;
-        using Handler handler = new((request, _) => { ++sends; return Task.FromResult(Response(HttpStatusCode.OK, "{}")); });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using Handler transportHandler = new((request, _) => { ++sends; return Task.FromResult(Response(HttpStatusCode.OK, "{}")); });
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -606,9 +736,9 @@ public sealed class BooruHostHttpTests
     public async Task RedirectAndCooldownDecisionsReadNoBodyBytes(HttpStatusCode status)
     {
         TrackingContent content = new();
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
             Task.FromResult(new HttpResponseMessage(status) { Content = content }));
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -628,14 +758,14 @@ public sealed class BooruHostHttpTests
     {
         ManualClock clock = new();
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         {
             ++sends;
             HttpResponseMessage response = Response(HttpStatusCode.TooManyRequests, "busy");
             response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds));
             return Task.FromResult(response);
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -668,13 +798,13 @@ public sealed class BooruHostHttpTests
     public async Task SyntacticallyValidHugeDeltaSaturatesAtTheConfiguredCap()
     {
         ManualClock clock = new();
-        using Handler handler = new((_, _) =>
+        using Handler transportHandler = new((_, _) =>
         {
             HttpResponseMessage response = Response(HttpStatusCode.TooManyRequests, "busy");
             response.Headers.TryAddWithoutValidation("Retry-After", "999999999999999999999999999999");
             return Task.FromResult(response);
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -691,13 +821,13 @@ public sealed class BooruHostHttpTests
     {
         ManualClock clock = new();
         DateTimeOffset retryAfterDate = default;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         {
             HttpResponseMessage response = Response(HttpStatusCode.TooManyRequests, "busy");
             response.Headers.RetryAfter = new RetryConditionHeaderValue(retryAfterDate);
             return Task.FromResult(response);
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
 
@@ -741,13 +871,13 @@ public sealed class BooruHostHttpTests
         // with a valid wire-representable delta near the calendar limit, while keeping room
         // for the normal job/response deadlines rather than bypassing header validation.
         clock.Advance(DateTimeOffset.MaxValue - clock.GetUtcNow() - TimeSpan.FromMinutes(5));
-        using Handler handler = new((_, _) =>
+        using Handler transportHandler = new((_, _) =>
         {
             HttpResponseMessage response = Response(HttpStatusCode.TooManyRequests, "busy");
             response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(int.MaxValue));
             return Task.FromResult(response);
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -766,7 +896,7 @@ public sealed class BooruHostHttpTests
     {
         TrackingContent content = new();
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         {
             ++sends;
             Assert.Equal("\"v1\"", Assert.Single(request.Headers.GetValues("If-None-Match")));
@@ -774,7 +904,7 @@ public sealed class BooruHostHttpTests
             response.Headers.ETag = new EntityTagHeaderValue("\"v1\"");
             return Task.FromResult(response);
         });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
@@ -795,9 +925,9 @@ public sealed class BooruHostHttpTests
     public async Task UnconditionalNotModifiedStaysATerminalThreeHundredWithoutRetry()
     {
         int sends = 0;
-        using Handler handler = new((request, _) =>
+        using Handler transportHandler = new((request, _) =>
         { ++sends; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotModified) { Content = new TrackingContent() }); });
-        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient transport = new(transportHandler, disposeHandler: false);
         using BooruHostHttp http = new(transport, new RequestPolicyState(), [Source()]);
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();

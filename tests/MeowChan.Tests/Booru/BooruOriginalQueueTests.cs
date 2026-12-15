@@ -6,6 +6,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using TempDirectory = MeowChan.Tests.TempDirectory;
 
 namespace MeowChan.Tests.Booru;
@@ -17,11 +18,59 @@ namespace MeowChan.Tests.Booru;
 public sealed partial class BooruOriginalQueueTests
 {
     [Fact]
+    public async Task OriginalStartsWithFullPendingBufferAndAnOlderCappedChanWaiter()
+    {
+        using TempDirectory directory = new();
+        using FakeCdn cdn = new();
+        await using Session session = new(directory.Path, cdn, maxPendingDownloads: 1);
+        session.Queue.UpdateConcurrencyLimits(3, 3, 1);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using StubImageBoard board = new(async (_, token) =>
+        {
+            started.TrySetResult();
+            await release.Task.WaitAsync(token);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+        });
+        var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        WorkResource owner = session.Work.CommitIntent(new WorkResource
+        {
+            Url = thread.Url, OutputRoot = session.OutputRoot, Generation = 1,
+            Intent = WorkIntent.Watching, IsThread = true
+        });
+        session.Queue.BindWork(thread, owner);
+        DownloadItem Chan(int id) => new(new Uri($"https://stub.test/media/{id}.bin"),
+            Path.Combine(session.OutputRoot, "chan", $"{id}.bin"), board, thread, id.ToString());
+        try
+        {
+            Assert.True(await session.Queue.EnqueueAsync(Chan(1)).WaitAsync(TestWait.Timeout));
+            await started.Task.WaitAsync(TestWait.Timeout);
+            Assert.True(await session.Queue.EnqueueAsync(Chan(2)).WaitAsync(TestWait.Timeout));
+            Task<bool> waiting = session.Queue.EnqueueAsync(Chan(3));
+            await TestWait.UntilAsync(() => session.Queue.GetCapacitySnapshot() == (1, 1, 1));
+
+            BooruPostClaim post = Post("43", Bytes(43), cdn);
+            BooruOriginalAdmission admission = await session.Booru.AdmitAsync(post, BooruFindingKind.OneShot).WaitAsync(TestWait.Timeout);
+            Assert.Equal(BooruOriginalAdmissionStatus.Queued, admission.Status);
+            Assert.Equal(BooruOriginalDownloadState.Linked, (await admission.Completion.WaitAsync(TestWait.Timeout)).State);
+            Assert.Equal([OriginalUrl("43")], cdn.Requests.ToArray());
+            Assert.False(waiting.IsCompleted);
+            Assert.Equal(1, session.Queue.GetCapacitySnapshot().Pending);
+
+            release.TrySetResult();
+            Assert.True(await waiting.WaitAsync(TestWait.Timeout));
+            await session.Queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+            Assert.Equal((0, 0, 0), session.Queue.GetCapacitySnapshot());
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
     public async Task NormalPostDownloadsOnlyTheOriginalLinksItsAssetOnceAndStaysOutOfChanState()
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(1);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("42", bytes, cdn);
         BooruOriginalDownloadOutcome outcome;
         int links = 0, catalogWrites = 0;
@@ -35,9 +84,9 @@ public sealed partial class BooruOriginalQueueTests
 
             Assert.Equal(BooruOriginalDownloadState.Linked, outcome.State);
             Assert.Equal(1, links);
-            // One write for claim, one-shot finding and the durable request intent, and exactly one asset link
-            // (before the single-write admission: four writes).
-            Assert.Equal(2, catalogWrites);
+            // One rootless write-ahead (claim, one-shot finding and durable request intent), one durable
+            // admission-point root bind in TryCommitAdmission, and one asset link on completion.
+            Assert.Equal(3, catalogWrites);
             Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), outcome.Sha256);
             Assert.Equal(bytes.Length, outcome.Length);
             Assert.Equal(bytes, File.ReadAllBytes(outcome.LocalPath!));
@@ -70,11 +119,41 @@ public sealed partial class BooruOriginalQueueTests
     }
 
     [Fact]
+    public async Task ParkedBooruCatalogLinkBlocksWatcherAndExplicitLoadUntilRestore()
+    {
+        using TempDirectory directory = new();
+        using FakeCdn cdn = new();
+        byte[] bytes = Bytes(1);
+        BooruPostClaim post = Post("42", bytes, cdn);
+        await using Session session = new(directory.Path, cdn);
+        var first = await session.Booru.AdmitAsync(post, BooruFindingKind.OneShot);
+        var downloaded = await first.Completion.WaitAsync(TestWait.Timeout);
+        Assert.Equal(BooruOriginalDownloadState.Linked, downloaded.State);
+        string path = Assert.IsType<string>(downloaded.LocalPath);
+        var reservation = LegacyTrashMediaAccessTests.Reserve(session.Catalog.ProfileLease, path, bytes, LegacyTrashPhase.Parked);
+        string stage = Path.Combine(directory.Path, "held-original");
+        File.Move(path, stage);
+        await File.WriteAllBytesAsync(path, bytes);
+        Assert.Equal(BooruOriginalAdmissionStatus.InMediaTrash,
+            (await session.Booru.AdmitAsync(post, BooruFindingKind.Watcher, "w1", "cat")).Status);
+        Assert.Equal(BooruOriginalAdmissionStatus.InMediaTrash, (await session.Booru.RetryAsync("42")).Status);
+        Assert.Equal(downloaded.AssetId, Assert.Single(session.Catalog.Read().Posts).LocalAssetId);
+        Assert.Single(cdn.Requests);
+
+        File.Delete(path);
+        File.Move(stage, path);
+        new LegacyTrashStore(session.Catalog.ProfileLease).Remove(reservation);
+        Assert.Equal(BooruOriginalAdmissionStatus.AlreadyLinked, (await session.Booru.RetryAsync("42")).Status);
+        Assert.Single(cdn.Requests);
+    }
+
+    [Fact]
     public async Task SearchOneShotAndTwoWatchersShareExactlyOneQueueJobForTheSamePostOriginal()
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(2);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("77", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
         int links = 0;
@@ -112,7 +191,7 @@ public sealed partial class BooruOriginalQueueTests
     public async Task MissingRestrictedOrUnsafeOriginalsAreVisibleWithoutAnyTransferOrSampleFallback()
     {
         using TempDirectory directory = new();
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         await using Session session = new(directory.Path, cdn);
         BooruPostClaim sampleOnly = new("danbooru", "5", BooruPostClaimPresence.Media, Media:
         [
@@ -153,7 +232,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(38);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("89", bytes, cdn);
         cdn.Responses[OriginalUrl("89")] = new FakeResponse(bytes) { ContentType = "image/jpeg" };
         await using Session session = new(directory.Path, cdn);
@@ -173,7 +252,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Enumerable.Range(0, 4096).Select(index => (byte)(index * 13 + 17)).ToArray();
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("88", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
 
@@ -194,7 +273,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(3);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("90", bytes, cdn);
         cdn.Responses[OriginalUrl("90")] = truncate
             ? new FakeResponse(bytes[..(bytes.Length / 2)], DeclaredLength: bytes.Length)
@@ -228,7 +307,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(39);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("91", bytes, cdn);
         long providerSize = bytes.Length + sizeDelta;
         post = post with
@@ -267,7 +346,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(4);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("11", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
         await session.Queue.SetPausedAsync(true);
@@ -288,7 +367,8 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(5);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("12", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
 
@@ -310,7 +390,8 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(6);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("13", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
 
@@ -334,7 +415,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(7);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("21", bytes, cdn);
         await using (Session first = new(directory.Path, cdn))
         {
@@ -360,7 +441,8 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(9);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("41", bytes, cdn);
         await using (Session session = new(directory.Path, cdn))
         {
@@ -387,7 +469,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(10);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         // A sample-only post has no acceptable original; the provider data stays stored.
         BooruPostClaim post = Post("51", bytes, cdn) with
         {
@@ -421,7 +503,8 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(11);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("61", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
         await session.Queue.StopAllAsync();
@@ -440,7 +523,8 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(12);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("71", bytes, cdn);
         await using (Session session = new(directory.Path, cdn))
         {
@@ -471,7 +555,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(8);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("31", bytes, cdn);
         BooruOriginalDownloadOutcome failed;
         await using (Session first = new(directory.Path, cdn))
@@ -510,24 +594,30 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(9);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("41", bytes, cdn);
         Directory.CreateDirectory(Path.Combine(directory.Path, "catalog-profile"));
         Directory.CreateDirectory(Path.Combine(directory.Path, "queue-profile"));
         using ProfileLease catalogLease = ProfileLease.Acquire(Path.Combine(directory.Path, "catalog-profile"));
         using ProfileLease queueLease = ProfileLease.Acquire(Path.Combine(directory.Path, "queue-profile"));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.ConfigureWorkState(new WorkStateStore(queueLease.ProfileDirectory, queueLease));
         BooruCatalogStore catalog = new(catalogLease.ProfileDirectory, catalogLease);
         catalogLease.Admission.CompleteStartup();
         queueLease.Admission.CompleteStartup();
-        BooruOriginalQueue booru = new(queue, catalog, Path.Combine(directory.Path, "media"), new HttpClient(cdn));
+        using HttpClient client = new(cdn, disposeHandler: false);
+        BooruOriginalQueue booru = new(queue, catalog, Path.Combine(directory.Path, "media"), client);
         try
         {
             BooruOriginalAdmission admission = await booru.AdmitAsync(post, BooruFindingKind.OneShot);
             BooruOriginalDownloadOutcome outcome = await admission.Completion.WaitAsync(TestWait.Timeout);
-            Assert.Equal(BooruOriginalDownloadState.DownloadFailed, outcome.State);
-            Assert.Null(Assert.Single(catalog.Read().Posts).LocalAssetId);
+            // Fail-closed at TryCommitAdmission: the foreign profile's queue admission token is rejected before
+            // the job enters the queue or binds an output root.
+            Assert.Equal(BooruOriginalAdmissionStatus.NotAdmitted, admission.Status);
+            Assert.Equal(BooruOriginalDownloadState.NotAdmitted, outcome.State);
+            BooruPostRecord stored = Assert.Single(catalog.Read().Posts);
+            Assert.Null(stored.LocalAssetId);
+            Assert.Null(stored.OriginalOutputRoot);
             Assert.Empty(cdn.Requests);
         }
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
@@ -602,11 +692,14 @@ public sealed partial class BooruOriginalQueueTests
     private sealed class Session : IAsyncDisposable
     {
         private readonly ProfileLease _lease;
+        private readonly HttpClient _client;
 
-        internal Session(string root, FakeCdn cdn, int maxPendingDownloads = 256)
+        internal Session(string root, FakeCdn cdn, int maxPendingDownloads = 256, string? outputRoot = null,
+            Func<bool>? isEnabled = null, Func<BooruPostClaim, bool>? allowsContent = null,
+            Func<string>? getOutputRoot = null)
         {
             ProfileDirectory = Path.Combine(root, "profile");
-            OutputRoot = Path.Combine(root, "media");
+            OutputRoot = outputRoot ?? Path.Combine(root, "media");
             Directory.CreateDirectory(ProfileDirectory);
             _lease = ProfileLease.Acquire(ProfileDirectory);
             ProfileDirectory = _lease.ProfileDirectory;
@@ -617,7 +710,12 @@ public sealed partial class BooruOriginalQueueTests
             // As in Registry startup: the additive catalog is read while startup owns the profile.
             Catalog.Read();
             _lease.Admission.CompleteStartup();
-            Booru = new BooruOriginalQueue(Queue, Catalog, OutputRoot, new HttpClient(cdn, disposeHandler: false));
+            _client = new HttpClient(cdn, disposeHandler: false);
+            Booru = getOutputRoot != null
+                ? new BooruOriginalQueue(Queue, Catalog, getOutputRoot, _client,
+                    isEnabled: isEnabled, allowsContent: allowsContent)
+                : new BooruOriginalQueue(Queue, Catalog, OutputRoot, _client,
+                    isEnabled: isEnabled, allowsContent: allowsContent);
         }
 
         internal string ProfileDirectory { get; }
@@ -629,8 +727,12 @@ public sealed partial class BooruOriginalQueueTests
 
         public async ValueTask DisposeAsync()
         {
-            try { await Queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
-            finally { _lease.Dispose(); }
+            try { await Queue.DisposeAsync().AsTask().WaitAsync(TestWait.Timeout); }
+            finally
+            {
+                _client.Dispose();
+                _lease.Dispose();
+            }
         }
     }
 }

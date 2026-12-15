@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace MeowChan.Desktop.Updates;
 
 /// <summary>
-/// Decides when a found update is announced with a toast. The quiet footer notice and tray entry follow the
+/// Decides when a found update is announced with a toast. The quiet title bar notice and tray entry follow the
 /// view itself; this only guards the one interruption: each version at most once per app start (so "Later" holds
 /// until the next start), never while checks are disabled, only on the user's own request when automatic checks are
 /// off, and never when the user turned information notifications off. A skipped version never reaches the view.

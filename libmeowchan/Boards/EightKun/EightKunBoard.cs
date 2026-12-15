@@ -87,33 +87,46 @@ public class EightKunBoard : BaseBoard
             using HttpResponseMessage response = await ImageBoard.GetHttpClient()
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            BrowserChallengeException.ThrowIfPresent(response);
             if (response.StatusCode == HttpStatusCode.NotModified)
-                return _lastCatalog ?? throw new InvalidDataException("A catalog returned 304 before a successful snapshot was available.");
+            {
+                if (_lastCatalog == null) throw new InvalidDataException("A catalog returned 304 before a successful snapshot was available.");
+                PublishDirectCatalogPages(request.RequestUri, response.RequestMessage?.RequestUri, acceptedRoot: null,
+                    conditionalNotModified: request.Headers.IfModifiedSince != null, cancellationToken);
+                return _lastCatalog;
+            }
             response.EnsureSuccessStatusCode();
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new InvalidDataException("A catalog snapshot requires a complete HTTP 200 response.");
             IReadOnlyList<EightKunParser.CatalogEntry> catalog;
+            // One DOM per catalog page: entries and page evidence are read from the same parsed document.
+            System.Text.Json.JsonDocument document;
             try
             {
-                catalog = EightKunParser.ParseCatalog(await BaseImageBoard.GetJsonReader(ImageBoard).ReadAsync(response.Content, cancellationToken), cancellationToken);
+                string body = await BaseImageBoard.GetJsonReader(ImageBoard).ReadAsync(response.Content, cancellationToken);
+                document = EightKunParser.Document(body);
             }
             catch (System.Text.Json.JsonException exception)
             {
                 // Keep the established library exception contract for invalid JSON.
                 throw new JsonReaderException(exception.Message, exception);
             }
+            using System.Text.Json.JsonDocument acceptedDocument = document;
+            catalog = EightKunParser.ParseCatalog(acceptedDocument.RootElement, cancellationToken);
             List<IThread> threads = new List<IThread>();
             foreach (EightKunParser.CatalogEntry entry in catalog)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 EightKunThread thread = new EightKunThread(this, EightKunParser.ThreadUri(BoardCode, entry.Id));
                 thread.Title = entry.Title ?? string.Empty;
-                thread.CatalogOpeningText = MeowChan.Archive.ArchiveText.PlainText(entry.Text);
+                thread.SetCatalogOpeningHtml(entry.Text);
                 threads.Add(thread);
             }
             cancellationToken.ThrowIfCancellationRequested();
             _catalogLastModified = response.Content.Headers.LastModified;
             _lastCatalog = threads.AsReadOnly();
+            PublishDirectCatalogPages(request.RequestUri, response.RequestMessage?.RequestUri, acceptedDocument.RootElement,
+                conditionalNotModified: false, cancellationToken);
             return _lastCatalog;
         }
         finally

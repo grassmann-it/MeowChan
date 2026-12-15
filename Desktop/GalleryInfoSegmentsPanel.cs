@@ -18,7 +18,7 @@ internal sealed class GalleryInfoSegmentsPanel : Panel
     internal const double MinimumShrunkWidth = 24;
 
     /// <summary>The gap between two items of the row, in dip.</summary>
-    internal const double ItemSpacing = 8;
+    internal const double ItemSpacing = WorkspaceMetrics.Space4;
 
     /// <summary>
     /// The widths the items of the row get. They keep their natural width when the row fits in <paramref name="available"/>; otherwise the widest ones

@@ -18,12 +18,12 @@ internal static class HeaderTaglineFit
     internal static HeaderTaglineStage Choose(double available, double fullWidth, double quipWidth, double scale = 1)
     {
         if (!double.IsFinite(available) || available <= 0) return HeaderTaglineStage.None;
-        double limit = available - Math.Max(Tolerance, 1 / scale);
-        if (Fits(fullWidth, limit)) return HeaderTaglineStage.Full;
-        if (Fits(quipWidth, limit)) return HeaderTaglineStage.Quip;
+        if (Fits(available, fullWidth, scale)) return HeaderTaglineStage.Full;
+        if (Fits(available, quipWidth, scale)) return HeaderTaglineStage.Quip;
         return HeaderTaglineStage.None;
     }
 
     // An unmeasured form (zero, NaN, infinite) is not one that fits.
-    private static bool Fits(double width, double limit) => double.IsFinite(width) && width > 0 && width <= limit;
+    internal static bool Fits(double available, double width, double scale) =>
+        double.IsFinite(width) && width > 0 && width <= available - Math.Max(Tolerance, 1 / scale);
 }

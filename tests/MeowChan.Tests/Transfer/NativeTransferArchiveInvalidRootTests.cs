@@ -25,6 +25,7 @@ public sealed class NativeTransferArchiveInvalidRootTests
     public async Task MalformedPersistedRootFreezesAsSanitizedInvalidArchiveWithoutRepair(string kind)
     {
         await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
+        using ProfileLease lease = ProfileLease.Acquire(fixture.ProfilePath);
         string malformedRoot = InvalidRoot(fixture, kind);
         await SetStoredRootAsync(fixture, malformedRoot);
         string databaseBefore = await DatabaseHashAsync(fixture);
@@ -45,6 +46,7 @@ public sealed class NativeTransferArchiveInvalidRootTests
     public async Task StoredHtmlGrowingBeyondReadBudgetAfterFreezeReturnsInvalidMediaBeforeWriting()
     {
         await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
+        using ProfileLease lease = ProfileLease.Acquire(fixture.ProfilePath);
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.ProfilePath);
         TransferArchiveFreezeResult frozen = await NativeTransferArchiveExporter.FreezeAsync(
             reader, fixture.ThreadId, At, PackageId, includeOriginals: true);
@@ -55,7 +57,6 @@ public sealed class NativeTransferArchiveInvalidRootTests
         // SQLite creates the oversized ASCII text; do not materialize a >32 MiB .NET HTML string.
         const int halfBytes = 16 * 1024 * 1024 + 1;
         long expectedBytes = SecretMarker.Length + 2L * halfBytes;
-        using (ProfileLease lease = ProfileLease.Acquire(fixture.ProfilePath))
         await using (SqliteConnection connection = Connection(fixture, SqliteOpenMode.ReadWrite))
         {
             await connection.OpenAsync();
@@ -89,6 +90,7 @@ public sealed class NativeTransferArchiveInvalidRootTests
     public async Task PersistedRootBecomingInvalidAfterFreezeReturnsStaleSnapshotWithoutRepair(string kind)
     {
         await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
+        using ProfileLease lease = ProfileLease.Acquire(fixture.ProfilePath);
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.ProfilePath);
         TransferArchiveFreezeResult frozen = await NativeTransferArchiveExporter.FreezeAsync(
             reader, fixture.ThreadId, At, PackageId, includeOriginals: true);
@@ -122,7 +124,6 @@ public sealed class NativeTransferArchiveInvalidRootTests
 
     private static async Task SetStoredRootAsync(NativeTransferArchiveFixture fixture, string malformedRoot)
     {
-        using ProfileLease lease = ProfileLease.Acquire(fixture.ProfilePath);
         await using SqliteConnection connection = Connection(fixture, SqliteOpenMode.ReadWrite);
         await connection.OpenAsync();
         await using SqliteCommand command = connection.CreateCommand();

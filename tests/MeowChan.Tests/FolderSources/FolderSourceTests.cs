@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using MeowChan.Archive;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -439,6 +441,47 @@ public sealed class FolderSourceTests
     }
 
     [Fact]
+    public async Task BackgroundReadBudgetPacesBlocksAndLetsViewsUseTheSlot()
+    {
+        using Fixture fixture = new();
+        byte[] oneBlock = new byte[256 * 1024];
+        Png.CopyTo(oneBlock, 0);
+        byte[] twoBlocks = new byte[2 * oneBlock.Length];
+        Jpg.CopyTo(twoBlocks, 0);
+        fixture.Write("first.png", oneBlock);
+        fixture.Write("second.jpg", twoBlocks);
+        fixture.Write("view.webm", Webm);
+        fixture.Scan(fixture.AddRoot());
+        var items = fixture.Catalog.Read().Items.ToDictionary(item => item.RelativePath, StringComparer.Ordinal);
+        BudgetTime clock = new();
+        LocalMediaReadBudget budget = new(clock);
+        await using FolderSourceHasher hasher = new(fixture.Catalog, readClock: clock, readBudget: budget)
+        {
+            Parallelism = 1, BackgroundReadMiBPerMinute = 1
+        };
+        FolderSourceHashResult first = await hasher.HashAsync(items["first.png"].Id, FolderSourceHashPriority.Background)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(Sha(oneBlock), first.Item!.Sha256);
+
+        Task<FolderSourceHashResult> background = hasher.HashAsync(items["second.jpg"].Id, FolderSourceHashPriority.Background);
+        await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(15));
+        Assert.False(background.IsCompleted);
+        FolderSourceHashResult other = await hasher.HashAsync(items["view.webm"].Id, FolderSourceHashPriority.View)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(Sha(Webm), other.Item!.Sha256);
+
+        clock.Advance(TimeSpan.FromSeconds(3.75));
+        Assert.False(budget.TryTake(64 * 1024, out _)); // A smaller read cannot steal the credit held for the folder block.
+        clock.Advance(TimeSpan.FromSeconds(11.25));
+        await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(30));
+        Assert.False(background.IsCompleted);
+        FolderSourceHashResult promoted = await hasher.HashAsync(items["second.jpg"].Id, FolderSourceHashPriority.View)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(Sha(twoBlocks), promoted.Item!.Sha256);
+        Assert.Equal(promoted, await background);
+    }
+
+    [Fact]
     public async Task TheBackgroundPassHashesEverythingOnlyWhileIdleAndNotPaused()
     {
         using Fixture fixture = new();
@@ -452,8 +495,29 @@ public sealed class FolderSourceTests
         Assert.All(fixture.Catalog.Read().Items, item => Assert.Equal(FolderSourceItemState.Seen, item.State));
         hasher.Paused = false;
         await TestWait.UntilAsync(() => fixture.Catalog.Read().Items.All(item => item.State == FolderSourceItemState.Hashed), "Background pass did not finish.");
-        Assert.Equal(6, hasher.Status.HashedThisSession);
         await hasher.StopBackgroundAsync();
+        Assert.Equal(6, hasher.Status.HashedThisSession);
+    }
+
+    [Fact]
+    public async Task HashingCountsBytesInLocalDiskReadMeter()
+    {
+        using Fixture fixture = new();
+        byte[] payload = new byte[2 * 1024 * 1024];
+        Png.CopyTo(payload, 0);
+        fixture.Write("large.png", payload);
+        fixture.Scan(fixture.AddRoot());
+        FolderSourceItem item = Assert.Single(fixture.Catalog.Read().Items);
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Volatile.Read(ref local.DiskRead);
+
+        await using FolderSourceHasher hasher = new(fixture.Catalog);
+        FolderSourceHashResult result = await hasher.HashAsync(item.Id, FolderSourceHashPriority.Background)
+            .WaitAsync(TestWait.Timeout);
+
+        Assert.Equal(FolderSourceHashOutcome.Hashed, result.Outcome);
+        Assert.Equal(Sha(payload), result.Item!.Sha256);
+        Assert.True(Volatile.Read(ref local.DiskRead) - before >= payload.Length);
     }
 
     // ---- Virtual manifests, projection and index ----
@@ -485,6 +549,45 @@ public sealed class FolderSourceTests
         Assert.False(await AnsweredAsync(directory));
         Assert.False(Directory.Exists(FolderSourceIdentity.VirtualRoot(fixture.Profile)));
         Assert.Equal(before, Fingerprint(fixture.Media));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFolderSourceCannotPresentOrHashAReplacementAtAParkedOriginal(bool previouslyHashed)
+    {
+        using Fixture fixture = new();
+        string original = fixture.Write("held/image.png", Png);
+        fixture.Write("independent/image.png", Png);
+        var root = fixture.AddRoot();
+        fixture.Scan(root);
+        var items = fixture.Catalog.Read().Items;
+        var item = items.Single(row => row.RelativePath == "held/image.png");
+        var other = items.Single(row => row.RelativePath == "independent/image.png");
+        await using FolderSourceHasher hasher = new(fixture.Catalog);
+        using var registered = new FolderSourceManifests(fixture.Catalog, hasher).Register();
+        string virtualDirectory = FolderSourceIdentity.VirtualDirectory(fixture.Profile, root.Id, item.Id);
+        MediaAssetSnapshot? earlier = previouslyHashed ? await MediaAssetReader.OpenAsync(virtualDirectory) : null;
+
+        var parked = LegacyTrashMediaAccessTests.Reserve(fixture.Lease, original, Png, LegacyTrashPhase.Parked);
+        string payload = Path.Combine(fixture.Temp.Path, "held-original");
+        File.Move(original, payload);
+        fixture.Write("held/image.png", Png);
+
+        Assert.Equal(FolderSourceHashOutcome.Missing, (await hasher.HashAsync(item.Id, FolderSourceHashPriority.UserAction)).Outcome);
+        Assert.Equal(previouslyHashed, fixture.Catalog.Find(item.Id)!.Value.Item.Sha256 != null);
+        Assert.Equal(MediaManifestStatus.Missing, (await MediaAssetReader.OpenAsync(virtualDirectory)).Status);
+        if (earlier != null)
+            await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => earlier.OpenVerifiedReadAsync(item.AssetId));
+        var index = await MediaLibraryIndexBuilder.BuildAsync(_ => throw new FileNotFoundException(),
+            new MediaManifestCache(profileDirectory: fixture.Profile), readFolderSources: fixture.Catalog.Read);
+        Assert.Equal(other.AssetId, Assert.Single(index.Entries).AssetId);
+        Assert.Equal(FolderSourceHashOutcome.Hashed, (await hasher.HashAsync(other.Id, FolderSourceHashPriority.View)).Outcome);
+
+        File.Delete(original);
+        File.Move(payload, original);
+        new LegacyTrashStore(fixture.Lease).Remove(parked);
+        Assert.Equal(MediaManifestStatus.Available, (await MediaAssetReader.OpenAsync(virtualDirectory)).Status);
     }
 
     [Fact]
@@ -533,6 +636,30 @@ public sealed class FolderSourceTests
             (_, _) => throw new InvalidOperationException(), previous: index, readFolderSources: () => null);
         Assert.False(kept.Complete);
         Assert.Equal(2, kept.Entries.Count);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 2)]
+    public async Task FolderProjectionEmitsAllEntriesWithOptionalPaging(int batchSize, int expectedPages)
+    {
+        using Fixture fixture = new();
+        fixture.Write("a.png", Png);
+        fixture.Write("b.webm", Webm);
+        fixture.Write("c.png", Png);
+        fixture.Scan(fixture.AddRoot());
+        List<MediaLibraryEntry> emitted = new();
+        int pages = 0;
+
+        bool complete = await MediaLibraryIndexBuilder.ProjectAsync(_ => throw new FileNotFoundException(),
+            new MediaManifestCache(profileDirectory: fixture.Profile), default, () => BooruCatalogSnapshot.Empty,
+            () => MeowChan.Import.ManualImportCatalogSnapshot.Empty, fixture.Catalog.Read, _ => true,
+            emitted.Add, _ => throw new InvalidOperationException("Folder entries use no manifests."), batchSize,
+            _ => { pages++; return Task.CompletedTask; });
+
+        Assert.True(complete);
+        Assert.Equal(expectedPages, pages);
+        Assert.Equal(new[] { "a.png", "b.webm", "c.png" }, emitted.Select(entry => entry.Name).OrderBy(name => name));
     }
 
     [Fact]
@@ -621,6 +748,7 @@ public sealed class FolderSourceScanBench
     public void OneHundredThousandFilesAreScannedAndCataloguedWithoutHashing()
     {
         using TempDirectory temp = new();
+        Stopwatch seedWatch = Stopwatch.StartNew();
         string media = Path.Combine(temp.Path, "media");
         for (int folder = 0; folder < 100; folder++)
         {
@@ -631,23 +759,42 @@ public sealed class FolderSourceScanBench
         using ProfileLease lease = ProfileLease.Acquire(Path.Combine(temp.Path, "profile"));
         FolderSourceCatalog catalog = new(Path.Combine(temp.Path, "profile"), lease) { MaxFiles = 200_000 };
         FolderSourceRoot root = catalog.AddRoot(media, "bench", true, DateTimeOffset.UtcNow);
+        TimeSpan seedIo = seedWatch.Elapsed;
+
         Stopwatch watch = Stopwatch.StartNew();
         FolderSourceScan scan = FolderSourceScanner.Scan(media, true, 200_000, Array.Empty<string>());
         TimeSpan listed = watch.Elapsed;
         FolderSourceScanResult result = catalog.ApplyScan(root.Id, scan, DateTimeOffset.UtcNow);
         TimeSpan applied = watch.Elapsed;
         FolderSourceCatalogSnapshot snapshot = catalog.Read();
+        TimeSpan read = watch.Elapsed;
         IReadOnlyList<MediaLibraryEntry> entries = FolderSourceProjection.EntriesOf(snapshot);
         TimeSpan projected = watch.Elapsed;
-        FolderSourceScanResult again = catalog.ApplyScan(root.Id, FolderSourceScanner.Scan(media, true, 200_000, Array.Empty<string>()), DateTimeOffset.UtcNow);
+        FolderSourceScan secondScan = FolderSourceScanner.Scan(media, true, 200_000, Array.Empty<string>());
+        TimeSpan rescanListed = watch.Elapsed;
+        FolderSourceScanResult again = catalog.ApplyScan(root.Id, secondScan, DateTimeOffset.UtcNow);
         TimeSpan rescanned = watch.Elapsed;
+
+        TimeSpan listIo = listed;
+        TimeSpan applyBuild = applied - listed;
+        TimeSpan readIo = read - applied;
+        TimeSpan projectBuild = projected - read;
+        TimeSpan rescanListIo = rescanListed - projected;
+        TimeSpan rescanReuse = rescanned - rescanListed;
+        string breakdown =
+            $"total {rescanned.TotalMilliseconds:F0} ms "
+            + $"(seedIo {seedIo.TotalMilliseconds:F0} ms, listIo {listIo.TotalMilliseconds:F0} ms, applyBuild {applyBuild.TotalMilliseconds:F0} ms, "
+            + $"readIo {readIo.TotalMilliseconds:F0} ms, projectBuild {projectBuild.TotalMilliseconds:F0} ms, "
+            + $"rescanListIo {rescanListIo.TotalMilliseconds:F0} ms, rescanReuse {rescanReuse.TotalMilliseconds:F0} ms; "
+            + $"cumulative: listed {listed}, applied {applied}, projected {projected}, rescanned {rescanned}; fullReads {catalog.FullReads})";
+
         Assert.Equal(100_000, result.Added);
         Assert.Equal(100_000, entries.Count);
         Assert.Equal(100_000, again.Unchanged);
+        Assert.Equal(1, catalog.FullReads);
         Assert.All(snapshot.Items.Take(100), item => Assert.Null(item.Sha256));
-        Assert.True(rescanned < AcceptanceBudget(OperatingSystem.IsWindows()),
-            $"listed {listed}, applied {applied}, projected {projected}, rescanned {rescanned}");
-        Console.WriteLine($"FolderSourceScanBench: listed {listed.TotalMilliseconds:F0} ms, applied {applied.TotalMilliseconds:F0} ms, projected {projected.TotalMilliseconds:F0} ms, rescanned {rescanned.TotalMilliseconds:F0} ms, db {new FileInfo(catalog.FilePath).Length / 1024} KiB");
+        Assert.True(rescanned < AcceptanceBudget(OperatingSystem.IsWindows()), breakdown);
+        Console.WriteLine($"FolderSourceScanBench: {breakdown}, db {new FileInfo(catalog.FilePath).Length / 1024} KiB");
     }
 }
 

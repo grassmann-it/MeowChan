@@ -48,7 +48,7 @@ internal sealed class WorkViewBooruChecks : IAsyncDisposable
         if (empty) return; // Review fixture zero-state: retain the same offline ports, with no rows/watchers.
         _h.Serve(pages: 1, perPage: PostIds.Length);
         _h.Watchers.Seed(
-            BooruUiFixtures.Watcher(WatcherIds[0], Query, clock: _h.Clock, hits: 6, queued: 5),
+            BooruUiFixtures.Watcher(WatcherIds[0], Query, clock: _h.Clock, hits: 6, localLinks: 5),
             BooruUiFixtures.Watcher(WatcherIds[1], "landscape", BooruWatcherStatus.Paused, _h.Clock),
             BooruUiFixtures.Watcher(WatcherIds[2], "scenery", BooruWatcherStatus.Error, _h.Clock,
                 errorCode: BooruCodes.ContinuationBlocked)); // actually creates the conditional Restart action
@@ -114,12 +114,11 @@ internal sealed class WorkViewBooruChecks : IAsyncDisposable
         RequireNoSideEffects();
     }
 
-    // Both TabItem.Content roots belong to this specific hosted page even while one is not presented.
+    // Both panes belong to this specific hosted page even while one is hidden.
     // Never accept unrelated weak-registry entries or a prior page's detached cards as coverage.
     private static Control[] Controls(BooruPage page)
     {
-        TabControl tabs = Find<TabControl>(page, BooruWorkbenchView.TabsName);
-        Control[] roots = [page.View.Header, page.View.Footer, .. tabs.Items.OfType<TabItem>().Select(tab => tab.Content).OfType<Control>()];
+        Control[] roots = [page.View.Header, page.View.Body, page.View.Footer];
         return roots.SelectMany(root => root.GetLogicalDescendants().OfType<Control>().Prepend(root))
             .Distinct().Where(control => WorkViewElement.GetId(control) is { } id
                 && WorkViewPolicy.Get(id).Page == WorkViewPage.Booru).ToArray();

@@ -1,0 +1,22 @@
+{
+  "posts": [
+    {
+      "id": 3001,
+      "tags": "artist_three series_y landscape sky",
+      "created_at": 1735787045,
+      "source": "https://example.invalid/art/3001",
+      "score": 25,
+      "md5": "0123456789abcdef0123456789abcdef",
+      "file_size": 654321,
+      "file_ext": "jpg",
+      "file_url": "https://files.yande.re/image/0123456789abcdef0123456789abcdef/yande.re%203001.jpg",
+      "preview_url": "https://assets.yande.re/data/preview/01/23/0123456789abcdef0123456789abcdef.jpg",
+      "sample_url": "https://files.yande.re/sample/0123456789abcdef0123456789abcdef/yande.re%203001%20sample.jpg",
+      "rating": "e",
+      "status": "flagged",
+      "width": 3000,
+      "height": 2000
+    }
+  ],
+  "tags": { "artist_three": "artist", "series_y": "copyright", "landscape": "general", "sky": "general" }
+}

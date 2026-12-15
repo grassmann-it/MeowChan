@@ -31,10 +31,20 @@ internal sealed partial class GalleryViewer
     internal event Action<string>? WheelModeChanged;
 
     /// <summary>Applies the setting (called with the other gallery preferences); anything but "Browse" reads as "Zoom".</summary>
-    internal void ConfigureWheelMode(string? mode)
+    internal void ConfigureWheelMode(string? mode) => ApplyWheelMode(mode);
+
+    // Sets the mode and clears what a now-abandoned Browse gesture had queued; reapplying the same mode keeps both.
+    private void ApplyWheelMode(string? mode)
     {
-        _wheelMode = Config.NormalizeGalleryWheelMode(mode);
+        string normalized = Config.NormalizeGalleryWheelMode(mode);
+        bool changed = normalized != _wheelMode;
+        _wheelMode = normalized;
         _wheelBrowseToggle.IsChecked = GalleryWheel.IsBrowse(_wheelMode);
+        if (changed)
+        {
+            _browseQueue.Clear();
+            _browseWheel.Reset();
+        }
     }
 
     // The menu row sits with the other view choices (after the filmstrip row, before "Full screen").
@@ -49,7 +59,7 @@ internal sealed partial class GalleryViewer
         _wheelBrowseToggle.IsChecked = GalleryWheel.IsBrowse(_wheelMode);
         _wheelBrowseToggle.Click += (_, _) =>
         {
-            _wheelMode = _wheelBrowseToggle.IsChecked == true ? Config.GalleryWheelModeBrowse : Config.GalleryWheelModeZoom;
+            ApplyWheelMode(_wheelBrowseToggle.IsChecked == true ? Config.GalleryWheelModeBrowse : Config.GalleryWheelModeZoom);
             WheelModeChanged?.Invoke(_wheelMode);
         };
     }
@@ -63,6 +73,13 @@ internal sealed partial class GalleryViewer
 
     /// <summary>The action of a wheel turn over the picture with these modifiers (the setting, inverted by Ctrl).</summary>
     private GalleryWheelAction WheelActionFor(KeyModifiers modifiers) => GalleryWheel.Resolve(_wheelMode, modifiers);
+
+    private bool TryScrollFitByWheel(PointerWheelEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || CurrentGeometry is not { } geometry) return false;
+        double delta = geometry.ScrollsHorizontally && e.Delta.X != 0 ? e.Delta.X : e.Delta.Y;
+        return delta != 0 && ScrollFitImage(geometry, -delta * 0.1);
+    }
 
     /// <summary>
     /// Browse: a wheel turn goes to the previous (up) or next (down) medium, like the arrow keys; a touchpad's small deltas add up to one step. While the
@@ -88,13 +105,16 @@ internal sealed partial class GalleryViewer
     internal void MoveQueuedBrowse()
     {
         if (_navigationPending || _terminalRetirement || _viewerInteractionStopped || !_interactionAvailable) return;
-        MoveByWheel(_browseQueue.Take());
+        int steps = _browseQueue.Take();
+        if (steps == 0) return;
+        MoveByWheel(steps);
     }
 
     private void MoveByWheel(int steps)
     {
         // The next arrow can load another thread. Wheel browsing only moves within the loaded media.
-        if (steps > 0 && _mediaAhead is int mediaAhead) steps = Math.Min(steps, mediaAhead);
-        if (steps != 0) Move(steps);
+        int delta = SpreadTurnDelta(steps, allowContinuation: false);
+        if (delta > 0 && _mediaAhead is int mediaAhead) delta = Math.Min(delta, mediaAhead);
+        RequestGalleryMove(delta);
     }
 }

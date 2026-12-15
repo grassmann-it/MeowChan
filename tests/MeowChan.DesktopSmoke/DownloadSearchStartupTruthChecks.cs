@@ -3,22 +3,17 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopSmoke;
 
-// Standalone, opt-in entry so this disjoint fixture needs no Program/project/selector edits.
-// After building the application, build the smoke project in the same configuration
-// with -p:BuildProjectReferences=false -p:DefineConstants=DOWNLOAD_SEARCH_STARTUP_TRUTH
-// -p:StartupObject=MeowChan.DesktopSmoke.DownloadSearchStartupTruthChecks .
-// Run the resulting assembly with scripts/run-desktop-smoke.py --mode normal (private Xvfb).
 internal static class DownloadSearchStartupTruthChecks
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -26,47 +21,12 @@ internal static class DownloadSearchStartupTruthChecks
     private const string CachedTitle = "Ältere Sitzung — truncated…";
     private static string Cache(string profile) => Path.Combine(profile, "startup-preview.json");
 
-#if DOWNLOAD_SEARCH_STARTUP_TRUTH
-    [STAThread]
-    public static int Main(string[] args)
-    {
-        if (args.Length != 0 || !OperatingSystem.IsLinux()
-            || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") != "1"
-            || Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE") is not { Length: > 0 } profile)
-            throw new InvalidOperationException("CX03 fixture requires the disposable private-Xvfb smoke runner.");
-        Environment.SetEnvironmentVariable("MEOWCHAN_DISABLE_UPDATE_CHECK", "1");
-        Seed(profile, "truncated", live: true);
-        int result = 1;
-        Console.WriteLine("SMOKE SCENARIO: normal");
-        int exit = AppBuilder.Configure<StartupPreviewSmokeApp>().UsePlatformDetect().WithInterFont()
-            .With(new X11PlatformOptions { RenderingMode = [X11RenderingMode.Software] })
-            .AfterSetup(_ => Dispatcher.UIThread.Post(async () =>
-            {
-                var desktop = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
-                try
-                {
-                    await RunAsync((MainWindow)desktop.MainWindow!);
-                    result = 0;
-                    Console.WriteLine("SMOKE PASS: CX03 Downloads startup truth; offline, private Xvfb, programmatic focus/input only.");
-                }
-                catch (Exception error) { Console.Error.WriteLine("SMOKE FAIL: CX03 " + error); }
-                finally
-                {
-                    var app = (StartupPreviewSmokeApp)Application.Current!;
-                    app.Barrier.Release.TrySetResult(); app.ReadableBarrier.Release.TrySetResult();
-                    if (desktop.MainWindow is MainWindow main) await CloseAsync(main);
-                    desktop.Shutdown(result);
-                }
-            }, DispatcherPriority.Background))
-            .StartWithClassicDesktopLifetime([], ShutdownMode.OnExplicitShutdown);
-        return result == 0 ? exit : result;
-    }
-#endif
+    internal static void Prepare(string profile) => Seed(profile, "truncated", live: true);
 
     private static void Seed(string profile, string cache, bool live = false)
     {
         Directory.CreateDirectory(profile);
-        Require(!File.Exists(Path.Combine(profile, "settings.json")) && !File.Exists(Path.Combine(profile, "saved_urls.json")),
+        Require(!File.Exists(Path.Combine(profile, "saved_urls.json")),
             "Refusing to seed an existing profile: " + profile);
         Config config = new()
         {
@@ -170,11 +130,12 @@ internal static class DownloadSearchStartupTruthChecks
             Require(window.SelectedThreadsForTests().Length == 0, "Historical row became a command target.");
         }
         Require(!C<Button>(window, "AddUrlButton").IsEnabled, "Pending cache enabled Add.");
-        Require(!C<Button>(window, "CopyAllUrlsButton").IsEnabled, "Pending cache enabled Copy All.");
+        Require(!window.FindControl<Button>("CopyListUrlsButton")!.IsEnabled, "Pending cache enabled Copy All.");
         // Expander content can be detached from the visual tree; its leaf IsEnabled/visibility
         // does not describe command availability. Assert the real selection surface and target.
         Require(!C<StackPanel>(window, "InspectorSelection").IsVisible, "Cache exposed an inspector selection.");
-        Require(typeof(MainWindow).GetMethod("GetInspectorUrl", Private)!.Invoke(window, null) == null,
+        Require(typeof(MainWindow).GetField("_inspectorCopyValues", Private)!.GetValue(window) == null
+            && !C<Button>(window, "InspectorCopyUrlButton").IsEnabled,
             "Historical display acquired an inspector URL target.");
         DesktopSessionHost host = window.SessionHost;
         Require(!host.CanRequestCheck(new(DiagnosticTargetKind.Thread, -1)) && !host.CanRetryMissingMedia(-1),
@@ -199,13 +160,17 @@ internal static class DownloadSearchStartupTruthChecks
 
     private static void AssertPending(MainWindow window, string? terminalKey = null)
     {
-        string expected = terminalKey != null ? Texts.T(terminalKey)
-            : C<Border>(window, "StartupPreviewPanel").IsVisible
-                ? Texts.T("shell.startupPreview") + " · " + Texts.T("shell.starting") : Texts.T("shell.starting");
+        Require(!C<Border>(window, "StartupPreviewPanel").IsVisible, "A previous-session banner returned.");
+        string expected = Texts.T(terminalKey ?? "shell.starting");
         TextBlock summary = C<TextBlock>(window, "DownloadSearchSummary");
         Require(summary.Text == expected, "Pending search claims a result: " + summary.Text);
         Require(AutomationProperties.GetName(summary) == expected, "Automation summary disagrees with pending search.");
-        Require(C<TextBlock>(window, "WorkspaceCounts").Text == expected, "Pending session claims complete totals.");
+        string startupProblems = string.IsNullOrWhiteSpace(window.SessionHost.StartupError) ? "–" : "1";
+        Require(ToolTip.GetTip(C<Button>(window, "TitleBarActiveDownloads")) is string tip
+            && tip.Split(Environment.NewLine)[0] == expected
+            && C<TitleBarCount>(window, "TitleBarProblemCount").Text == startupProblems
+            && C<TitleBarCount>(window, "TitleBarDownloadCount").Text == "–"
+            && !C<Button>(window, "TitleBarStorageProgress").IsEffectivelyVisible, "Pending session claims complete totals.");
         Require(Equals(C<TabItem>(window, "ThreadsTab").Header, Texts.T("downloads.threads"))
             && Equals(C<TabItem>(window, "BoardsTab").Header, Texts.T("downloads.boards")), "Pending tab claims a count.");
         foreach (string name in new[] { "ThreadsEmptyState", "BoardsEmptyState" })
@@ -254,11 +219,12 @@ internal static class DownloadSearchStartupTruthChecks
             && ReferenceEquals(C<DataGrid>(window, "ThreadsDataGrid").ItemsSource, window.VisibleThreads), "Historical grid did not retire.");
         Require(window.VisibleThreads.Count == (live ? 1 : 0) && window.VisibleBoards.Count == 0,
             "Ready did not apply the retained literal to real rows.");
-        Require(C<TextBlock>(window, "DownloadSearchSummary").Text == Texts.Count("downloads.searchCount", live ? 1 : 0),
-            "Ready search count is not authoritative.");
+        Require(Equals(C<TabItem>(window, "ThreadsTab").Header, Texts.T("downloads.threadsCount", live ? 1 : 0))
+            && !C<TextBlock>(window, "DownloadSearchSummary").IsVisible,
+            "Ready search count is missing from the tab or duplicated beside the field.");
         if (live) Require(window.VisibleThreads[0].ThreadId == "710001" && window.SelectedThreadsForTests().Length == 0,
             "Historical selection leaked into restored rows.");
-        else Require(C<TextBlock>(window, "ThreadsEmptyState").Text == Texts.T("downloads.searchEmpty"),
+        else Require(C<TextBlock>(window, "ThreadsEmptyState").Text == Texts.T("emptyState.downloads.searchDescription"),
             "True Ready zero lacks no-match presentation.");
         Console.WriteLine("CX03 Ready PASS: retained query/focus/input selection, historical retirement; actual matching threads=" + window.VisibleThreads.Count);
     }

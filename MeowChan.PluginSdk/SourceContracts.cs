@@ -73,6 +73,9 @@ public sealed record SourceAttachment(int Position, string? MediaId, string Vari
     public string? ExpectedSha1 { get; init; }
     /// <summary>A non-authoritative provider size annotation, never an exact byte expectation.</summary>
     public SourceSizeHint? ProviderSizeHint { get; init; }
+    /// <summary>Optional provider thumbnail URL used as a clearly marked preview fallback when an archived original is unavailable.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Uri? ThumbnailUrl { get; init; }
 }
 
 public enum SourceSizePrecision { Unspecified = 0, Rounded = 1, Truncated = 2 }

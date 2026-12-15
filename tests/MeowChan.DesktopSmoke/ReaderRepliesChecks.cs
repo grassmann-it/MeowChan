@@ -11,9 +11,11 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Testing;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -33,10 +35,21 @@ internal static class ReaderRepliesChecks
             await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
             CapturedPost[] posts = [new("100", 0, PostFieldPresence.All, Html: "<p>" + string.Join(" ", Enumerable.Repeat("Saved local text remains selectable and readable at the configured font size.", 24)) + "</p>"),
                 .. Enumerable.Range(101, 25).Select((number, index) => new CapturedPost(number.ToString(), index + 1,
-                    PostFieldPresence.All, Html: "<a href='#p100'>&gt;&gt;100</a> reply " + number))];
+                    PostFieldPresence.All, Html: "<a href='#p100'>&gt;&gt;100</a> reply " + number
+                        + (number is >= 105 and <= 111 ? " <a href='#p102'>&gt;&gt;102</a>" : string.Empty)
+                        + (number is >= 113 and <= 119 ? " <a href='#p103'>&gt;&gt;103</a>" : string.Empty),
+                    Attachments: number == 121 ? [new CapturedAttachment(0, "missing", OriginalFileName: "reader-fixture.png")] : null))];
             await catalog.CaptureAsync(new CapturedThreadSnapshot(id, "https://boards.4chan.org/g/thread/100",
                 "Inline replies regression", ThreadSourceState.Archived, DateTimeOffset.UtcNow, profile, posts));
-            page = new ArchivePage(token => ArchiveReader.OpenAsync(profile, token), (_, _) => Task.CompletedTask, _ => { });
+            TaskCompletionSource? pendingRead = null;
+            page = new ArchivePage(async token =>
+            {
+                TaskCompletionSource? hold = pendingRead;
+                pendingRead = null;
+                if (hold != null) await hold.Task.WaitAsync(token);
+                return await ArchiveReader.OpenAsync(profile, token);
+            }, (_, _) => Task.CompletedTask, _ => { });
+            page.ReaderReplyExpansionPreference = Config.ReaderRepliesOff;
             window = new Window { Width = 1120, Height = 820, Content = page, Title = "Private inline replies regression" };
             window.Show(owner);
             page.IsAvailable = true;
@@ -119,7 +132,7 @@ internal static class ReaderRepliesChecks
             cards = inline.GetVisualDescendants().OfType<Button>().Where(button => button.Classes.Contains("reader-reply-card")).ToArray();
             Require(cards.Length == 25 && cards.All(button =>
                 button.DataContext is ArchiveQuoteRow reply && AutomationProperties.GetName(button) == reply.AccessibleLabel
-                && Equals(ToolTip.GetTip(button), reply.AccessibleLabel) && reply.ReplyCardHeader.Contains(reply.Quote.Origin.PostId)
+                && Equals(ToolTip.GetTip(button), reply.AccessibleLabel) && reply.Label.Contains(reply.Quote.Origin.PostId)
                 && reply.ReplyExcerpt.Contains("reply " + reply.Quote.Origin.PostId)
                 && button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == reply.ReplyExcerpt)),
                 "Reply cards lost their full accessible target identity, header or excerpt.");
@@ -148,6 +161,7 @@ internal static class ReaderRepliesChecks
                 Require(window.ActualThemeVariant == theme, "The card fixture did not apply " + theme.Key);
                 await CheckPostCardsAsync(window, page, id);
             }
+            await CheckSidebarPostDetailsAsync(window, page, hold => pendingRead = hold);
         }
         finally
         {
@@ -156,6 +170,121 @@ internal static class ReaderRepliesChecks
             Directory.Delete(profile, recursive: true);
         }
     }
+
+    private static async Task CheckSidebarPostDetailsAsync(Window window, ArchivePage page, Action<TaskCompletionSource> holdNextRead)
+    {
+        ListBox list = ById<ListBox>(page, "ArchivePosts");
+        ArchivePostRow Selected() => (ArchivePostRow)list.SelectedItem!;
+        await page.FocusPostAsync("100");
+        ArchivePostRow manual = Selected();
+        await page.FocusPostAsync("102");
+        ArchivePostRow target = Selected();
+        await Program.WaitUntilAsync(() => target.BacklinkCount == 7);
+        await page.FocusPostAsync("103");
+        ArchivePostRow intermediate = Selected();
+        await Program.WaitUntilAsync(() => intermediate.BacklinkCount == 7);
+        await page.FocusPostAsync("120");
+        ArchivePostRow final = Selected();
+        await Program.WaitUntilAsync(() => final.BacklinkCount == 0);
+        await page.FocusPostAsync(manual.Id);
+        await page.SetRepliesExpandedAsync(manual, true);
+        window.Width = 1440;
+        page.InlineReplyPageSize = 3;
+        page.ApplyReaderMediaPreferences(page.ReaderMedia with { Sidebar = true, SidebarAlways = true });
+        await Program.WaitUntilAsync(() => page.IsMediaSidebarShown);
+        ReaderMediaSidebar sidebar = page.MediaSidebar!;
+        ScrollViewer detail = ById<ScrollViewer>(sidebar, "ReaderSidebarPostDetail");
+
+        ListBoxItem Card(ArchivePostRow row) => (ListBoxItem)list.ContainerFromItem(row)!;
+        double Top(ArchivePostRow row) => Card(row).TranslatePoint(default, list)!.Value.Y;
+        ReaderBodyTextBlock DetailBody() => ById<ReaderBodyTextBlock>(detail, "ReaderSidebarPostBody");
+        Button[] DetailReplies() => detail.GetVisualDescendants().OfType<Button>()
+            .Where(button => AutomationProperties.GetAutomationId(button) == "ReaderSidebarReply" && button.IsEffectivelyVisible).ToArray();
+
+        await page.FocusPostAsync(target.Id);
+        await Program.WaitUntilAsync(() => target.Replies is { Count: 3 } && !target.RepliesLoading);
+        await SmokeDispatcher.SettleAsync();
+        Require(detail.IsEffectivelyVisible && AutomationProperties.GetName(detail) == Texts.T("reader.sidebar.postDetail", target.Id)
+            && sidebar.Shown == null && !sidebar.Open.IsVisible && !sidebar.StripVisible && !sidebar.Details.IsEffectivelyVisible
+            && ReferenceEquals(DetailBody().Document, target.BodyDocument) && DetailReplies().Length == 3
+            && ReferenceEquals(list.SelectedItem, target) && Card(target).IsFocused && !target.RepliesExpanded,
+            "The sidebar did not show the selected text post and its first reply page independently of inline expansion.");
+
+        ById<Button>(detail, "ReaderSidebarMoreReplies").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Program.WaitUntilAsync(() => target.Replies.Count == 6 && !target.RepliesLoading);
+        await SmokeDispatcher.SettleAsync();
+        Require(DetailReplies().Select(button => ((ArchiveQuoteRow)button.DataContext!).Quote.Origin.PostId)
+            .SequenceEqual(new[] { "105", "106", "107", "108", "109", "110" }),
+            "The sidebar skipped, duplicated or reordered replies when loading more.");
+
+        double before = Top(target);
+        page.ReaderExpandRepliesPreference = true;
+        await SmokeDispatcher.SettleAsync();
+        Require(target.RepliesExpanded && manual.RepliesExpanded && !intermediate.RepliesExpanded
+            && ReferenceEquals(list.SelectedItem, target) && Card(target).IsFocused && Math.Abs(Top(target) - before) <= 2,
+            "Enabling focus expansion moved the selected post or expanded another post.");
+        Program.CaptureWindow(window, "smoke-reader-f11-post-detail.png");
+
+        await page.SetRepliesExpandedAsync(target, false);
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        holdNextRead(pending);
+        double finalTop;
+        try
+        {
+            Task away = page.FocusPostAsync(intermediate.Id);
+            await Program.WaitUntilAsync(() => intermediate.RepliesLoading);
+            Task back = page.FocusPostAsync(target.Id);
+            Task latest = page.FocusPostAsync(final.Id);
+            await Task.WhenAll(away, back, latest);
+            finalTop = Top(final);
+            Require(intermediate.RepliesLoading && !intermediate.RepliesExpanded,
+                "The previous post's automatic expansion survived while its reply request was still pending.");
+        }
+        finally { pending.TrySetResult(); }
+        await Program.WaitUntilAsync(() => !intermediate.RepliesLoading && !target.RepliesLoading);
+        await SmokeDispatcher.SettleAsync();
+        Require(ReferenceEquals(list.SelectedItem, final) && Card(final).IsFocused && Math.Abs(Top(final) - finalTop) <= 2
+            && ReferenceEquals(DetailBody().Document, final.BodyDocument) && DetailReplies().Length == 0
+            && manual.RepliesExpanded && !target.RepliesExpanded && !intermediate.RepliesExpanded,
+            "A rapid focus change or late reply load restored a stale post, reply expansion or offset.");
+
+        await page.FocusPostAsync("121");
+        ArchivePostRow media = Selected();
+        await Program.WaitUntilAsync(() => sidebar.HeaderLine.Contains("reader-fixture.png", StringComparison.Ordinal));
+        Require(!detail.IsVisible && ReferenceEquals(list.SelectedItem, media) && Card(media).IsFocused,
+            "The post detail remained visible after moving to a media post.");
+        await page.FocusPostAsync(target.Id);
+        Require(detail.IsVisible && !target.RepliesExpanded && DetailReplies().Length == 6,
+            "Returning to the text post lost its manual collapse or sidebar replies.");
+        await page.SetRepliesExpandedAsync(target, true);
+        await page.FocusPostAsync(intermediate.Id);
+        Require(target.RepliesExpanded && intermediate.RepliesExpanded, "A manual opening was lost on the next focus change.");
+        page.ReaderExpandRepliesPreference = false;
+        Require(target.RepliesExpanded && manual.RepliesExpanded && !intermediate.RepliesExpanded,
+            "Disabling focus expansion collapsed a manually opened post.");
+
+        await page.FocusPostAsync(manual.Id);
+        await SmokeDispatcher.SettleAsync();
+        Require(detail.Extent.Height > detail.Viewport.Height, "The sidebar detail did not scroll independently.");
+        detail.Offset = new Vector(0, 120);
+        await SmokeDispatcher.SettleAsync();
+        double detailOffset = detail.Offset.Y;
+        window.Width += 80;
+        await SmokeDispatcher.SettleAsync();
+        Require(detailOffset > 0 && Math.Abs(detail.Offset.Y - detailOffset) <= 2
+            && ReferenceEquals(list.SelectedItem, manual) && Card(manual).IsFocused,
+            "Resizing the sidebar discarded its offset or the reader selection/focus.");
+        await page.FocusPostAsync(media.Id);
+        Require(page.ToggleReaderViewOption("reader.view.hide-media"), "The reader could not hide media.");
+        await page.WaitForReaderViewAsync();
+        await Program.WaitUntilAsync(() => sidebar.StatusText == Texts.T("reader.sidebar.hidden", media.Id));
+        Require(!detail.IsVisible && sidebar.Shown == null && Selected().Id == media.Id,
+            "A post with hidden media lost its notice or showed text/media in its place.");
+        Console.WriteLine("SMOKE reader F11: post detail, paged replies, focus/selection/position, resize, hidden media and manual expansion passed.");
+    }
+
+    private static T ById<T>(Control root, string id) where T : Control => root.GetVisualDescendants().OfType<T>()
+        .Single(control => AutomationProperties.GetAutomationId(control) == id);
 
     // Reader post cards (R1-R6): OP on the page and reply cards in their tokens, one-line header with the
     // copyable number and reply count, inline >>No. hit-testing and navigation over displayed plain text,
@@ -174,6 +303,9 @@ internal static class ReaderRepliesChecks
         await page.FocusPostAsync("120");
         Require(list.SelectedItem is ArchivePostRow { Id: "120" },
             "The inactive-card fixture did not finish moving selection away from the sampled posts.");
+        // The quote jump preserves manually opened replies. Close them so both cards fit in the viewport.
+        if (list.Items[0] is ArchivePostRow { RepliesExpanded: true } open)
+            await page.SetRepliesExpandedAsync(open, false);
         // Keep keyboard focus out of the virtualized containers too: an inactive but focused post
         // correctly has an accent edge, which is a different state from the plain-card contract.
         // The reader tag opener is no longer focusable under the toggle audit.

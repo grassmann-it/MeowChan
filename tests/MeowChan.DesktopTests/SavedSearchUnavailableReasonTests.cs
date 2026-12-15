@@ -20,7 +20,9 @@ public sealed class SavedSearchUnavailableReasonTests
         foreach (SavedSearchStoreState state in new[] { SavedSearchStoreState.Failed, SavedSearchStoreState.Unsupported })
         {
             string? reason = SavedArchiveSearchesDialog.UnavailableReason(Snapshot(state, "file is damaged"), suffix, hasSelection: false, canSaveCurrent: false, hasAppliedSearch: false);
-            Assert.Equal(Texts.T("savedSearch.readonly", "file is damaged"), reason);
+            string nextStep = state == SavedSearchStoreState.Unsupported ? "savedSearch.readonly.newer" : "savedSearch.readonly.reload";
+            Assert.Equal(Texts.T("savedSearch.readonly") + " " + Texts.T(nextStep), reason);
+            Assert.DoesNotContain("file is damaged", reason);
         }
     }
 
@@ -28,7 +30,7 @@ public sealed class SavedSearchUnavailableReasonTests
     public void PendingRecoveryAlsoPointsAtTheBackup()
     {
         string? reason = SavedArchiveSearchesDialog.UnavailableReason(Snapshot(SavedSearchStoreState.RecoveryAvailable, "damaged"), "delete", true, true, true);
-        Assert.Equal(Texts.T("savedSearch.readonly", "damaged") + " " + Texts.T("savedSearch.prompt.Recover"), reason);
+        Assert.Equal(Texts.T("savedSearch.readonly") + " " + Texts.T("savedSearch.readonly.recover"), reason);
     }
 
     [Fact]
@@ -51,9 +53,19 @@ public sealed class SavedSearchUnavailableReasonTests
     }
 
     [Fact]
-    public void MissingErrorTextFallsBackToTheStateName()
+    public void MissingDiagnosticStillShowsRecoveryGuidance()
     {
         string? reason = SavedArchiveSearchesDialog.UnavailableReason(Snapshot(SavedSearchStoreState.Failed), "delete", true, true, true);
-        Assert.Equal(Texts.T("savedSearch.readonly", "Failed"), reason);
+        Assert.Equal(Texts.T("savedSearch.readonly") + " " + Texts.T("savedSearch.readonly.reload"), reason);
+    }
+
+    [Fact]
+    public void UnreadableStorePreservesRawTextOnlyInDetails()
+    {
+        const string raw = "JsonException: broken {0}\r\n/fixture/файл.json";
+        var error = SavedArchiveSearchesDialog.ReadOnlyError(Snapshot(SavedSearchStoreState.Failed, raw));
+        Assert.Equal(raw, error.Details);
+        Assert.DoesNotContain(raw, error.Render());
+        Assert.DoesNotContain("JsonException", error.Render());
     }
 }

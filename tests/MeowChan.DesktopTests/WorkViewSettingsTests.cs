@@ -1,5 +1,7 @@
 using System.Xml.Linq;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using MeowChan.Desktop.WorkViews;
 
@@ -69,36 +71,42 @@ public sealed class WorkViewSettingsTests
     // consciously adds it here, so the reduced views cannot silently grow back.
     private static readonly string[] CoreInputs =
     [
-        "WorkspaceModeInput", "LanguageInput", "ThemeInput",
+        "WorkspaceModeInput", "LanguageInput", "ThemeInput", "IconPackInput", "UseSystemAccentInput", "UseSystemFontInput",
+        "WindowMaterialInput", "WindowMaterialTitleBarInput", "WindowMaterialNavigationInput", "WindowMaterialDocksInput",
+        "WindowMaterialSettingsAndAboutInput", "WindowMaterialGrainInput", "WindowMaterialPauseDuringActivityInput",
+        "MascotModeInput", "MascotLicenseInput", "WindowBorderColorInput",
         "DownloadPathInput", "BandwidthInput", "ParallelDownloadsInput", "ReserveInput",
-        "AutomaticUpdatesInput", "PrereleaseUpdatesInput",
+        "AutomaticUpdatesInput", "PrereleaseUpdatesInput", "UpdateIntervalInput", "UpdateRetryInput",
         "InformationNotificationsInput", "WarningNotificationsInput", "ErrorNotificationsInput",
+        "ToastPositionInput", "DownloadToastLevelInput", "LibraryToastLevelInput", "SourceToastLevelInput",
+        "ApplicationToastLevelInput", "ToastVisibleCountInput", "ToastMinimumWidthInput", "ToastMaximumWidthInput",
         "WorkViewSwitchNoticeSecondsInput",
         // F1: "Show Booru actions" sits with the footer setting in the main interface section (it replaces the footer's "Show Booru" box).
         "ShowBooruActionsInput",
     ];
 
-    private static readonly string[] InputElements = ["CheckBox", "ToggleSwitch", "ComboBox", "TextBox", "NumericUpDown", "SettingsNumberInput", "AccessibleNumberInput"];
-
     [Fact]
-    public void EverySettingIsCoreOrInAGroupAndCoreFieldsAreNeverInOne()
+    public void EverySettingIsCoreOrInAGroupAndCoreFieldsAreNeverInOne() => BooruComponentDispatcher.Run(() =>
     {
-        XDocument markup = Markup();
-        XElement[] inputs = markup.Descendants().Where(element => InputElements.Contains(element.Name.LocalName)
-            && NameOf(element)?.EndsWith("Input", StringComparison.Ordinal) == true).ToArray();
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using SettingsEditor editor = new();
+        Control[] inputs = editor.SettingsFormControls()
+            .Where(control => control is CheckBox or ToggleSwitch or ComboBox or TextBox or NumericUpDown)
+            .Where(control => control.Name?.EndsWith("Input", StringComparison.Ordinal) == true).ToArray();
         Assert.True(inputs.Length > 60);
-        foreach (XElement input in inputs)
+        foreach (Control input in inputs)
         {
-            bool grouped = input.Ancestors().Any(IsGroup);
-            bool core = CoreInputs.Contains(NameOf(input));
-            Assert.True(grouped != core, NameOf(input) + (core ? " is a core field but sits in a group." : " is neither core nor in a group."));
+            bool grouped = input.GetLogicalAncestors().OfType<Expander>().Any(expander =>
+                WorkViewElement.GetId(expander)?.StartsWith(WorkViewPolicy.SettingsGroupPrefix, StringComparison.Ordinal) == true);
+            bool core = CoreInputs.Contains(input.Name);
+            Assert.True(grouped != core, input.Name + (core ? " is a core field but sits in a group." : " is neither core nor in a group."));
         }
-        foreach (string name in CoreInputs) Assert.Contains(inputs, input => NameOf(input) == name);
-    }
+        foreach (string name in CoreInputs) Assert.Single(inputs, input => input.Name == name);
+    });
 
     [Theory]
     [InlineData("settings.group.interface-more", "SettingsInterfaceMoreGroup", new[] { "AnimationsInput", "CompactDensityInput" })]
-    [InlineData("settings.group.downloads-more", "SettingsDownloadsMoreGroup", new[] { "RecheckTimerInput", "ParallelDownloadsSafetyInput" })]
+    [InlineData("settings.group.downloads-more", "SettingsDownloadsMoreGroup", new[] { "RecheckTimerInput", "ParallelDownloadsSafetyInput", "ParallelDownloadsPerSourceInput", "CheckInactiveMediaOnlyOnChangeInput", "CompletedMediaVerificationHoursInput", "CompletedMediaVerificationsPerMinuteInput" })]
     [InlineData("settings.group.reading-media", "SettingsReadingMediaGroup", new[] { "ReadingFontSizeInput", "GalleryPlaybackModeInput", "VideoVolumeInput", "ShowShortcutHelpInput" })]
     [InlineData("settings.group.behavior", "SettingsBehaviorGroup", new[] { "MonitorClipboardUrlsInput", "CloseToTrayInput", "StatsSampleIntervalMsInput", "StatsMaxSourcesInput" })]
     [InlineData("settings.group.limits", "SettingsLimitsGroup", new[] { "BooruCatalogMiBInput", "ClipboardTextLimitKiBInput", "ProductionWorkersInput", "ImportCatalogLimitMiBInput" })]
@@ -164,7 +172,7 @@ public sealed class WorkViewSettingsTests
     public void ConfirmedFooterDisplaysDoNotCountAsDraftEdits() => BooruComponentDispatcher.Run(() =>
     {
         TokenApplication.Bind();
-        Config config = new() { WorkspaceMode = WorkView.Barebones.ToSetting() };
+        Config config = new() { WorkspaceMode = WorkView.Barebones.ToSetting(), ShowTitleBarNetwork = false, ShowTitleBarDisk = false };
         SettingsEditor editor = new(config);
         try
         {
@@ -172,32 +180,32 @@ public sealed class WorkViewSettingsTests
             Assert.False(InterfaceGroup().Expanded);
             Assert.False(editor.HasUnsavedChanges);
 
-            config.ShowFooterNetwork = config.ShowFooterDisk = true;
-            config.ShowFooterStatus = false;
+            config.ShowTitleBarNetwork = config.ShowTitleBarDisk = true;
+            config.ShowTitleBarStatus = false;
             editor.RefreshConfirmedFooterDisplays();
             Dispatcher.UIThread.RunJobs();
 
-            Assert.True(editor.ShowFooterNetwork);
-            Assert.True(editor.ShowFooterDisk);
-            Assert.False(editor.ShowFooterStatus);
+            Assert.True(editor.ShowTitleBarNetwork);
+            Assert.True(editor.ShowTitleBarDisk);
+            Assert.False(editor.ShowTitleBarStatus);
             Assert.Equal(0, InterfaceGroup().Changed);
             Assert.False(InterfaceGroup().Expanded);
             Assert.False(editor.HasUnsavedChanges);
 
-            editor.ShowFooterNetwork = false;
-            editor.ShowFooterStatus = true;
+            editor.ShowTitleBarNetwork = false;
+            editor.ShowTitleBarProblems = false;
             editor.CompactDensity = !config.CompactDensity;
             Dispatcher.UIThread.RunJobs();
             Assert.True(InterfaceGroup().Expanded);
             Assert.Equal(3, InterfaceGroup().Changed);
 
-            config.ShowFooterNetwork = config.ShowFooterDisk = false;
+            config.ShowTitleBarNetwork = config.ShowTitleBarDisk = false;
             editor.RefreshConfirmedFooterDisplays();
             Dispatcher.UIThread.RunJobs();
 
-            Assert.False(editor.ShowFooterNetwork);
-            Assert.False(editor.ShowFooterDisk);
-            Assert.True(editor.ShowFooterStatus);
+            Assert.False(editor.ShowTitleBarNetwork);
+            Assert.False(editor.ShowTitleBarDisk);
+            Assert.False(editor.ShowTitleBarProblems);
             Assert.NotEqual(config.CompactDensity, editor.CompactDensity);
             Assert.Equal(2, InterfaceGroup().Changed);
             Assert.True(editor.HasUnsavedChanges);
@@ -215,21 +223,21 @@ public sealed class WorkViewSettingsTests
         SettingsEditor editor = new(config);
         try
         {
-            Assert.False(editor.ShowFooterNetwork);
+            Assert.True(editor.ShowTitleBarNetwork);
             editor.ResetDraft(SettingsEditor.SettingsResetScope.Interface);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(0, InterfaceGroup().Changed);
 
             // FIX-112-CI round 2 review: a confirmed footer menu choice changes the reference while a reset holds the draft.
-            config.ShowFooterNetwork = true;
+            config.ShowTitleBarNetwork = false;
             editor.RefreshConfirmedFooterDisplays();
             Dispatcher.UIThread.RunJobs();
 
-            Assert.Equal((false, false, true), (editor.ShowFooterNetwork, editor.ShowFooterDisk, editor.ShowFooterStatus));
+            Assert.True(editor.ShowTitleBarNetwork && editor.ShowTitleBarDisk && editor.ShowTitleBarStatus);
             Assert.Equal(1, InterfaceGroup().Changed);
             Assert.True(editor.HasUnsavedChanges);
 
-            config.ShowFooterNetwork = false;
+            config.ShowTitleBarNetwork = true;
             editor.RefreshConfirmedFooterDisplays();
             Dispatcher.UIThread.RunJobs();
 

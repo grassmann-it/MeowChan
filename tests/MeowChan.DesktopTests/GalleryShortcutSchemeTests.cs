@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Avalonia.Input;
 using System.Text.Json;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -26,7 +27,7 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
         // Shift plus a letter: panels and blocks.
         ("gallery.filmstrip-toggle", "Shift+L"), ("gallery.context-toggle", "Shift+P"), ("gallery.mode-toggle", "Shift+T"),
         ("gallery.tools-toggle", "Shift+H"), ("gallery.overlay-toggle", "Shift+O"), ("tags.queue.cards", "Shift+K"),
-        ("gallery.overlay-autohide-toggle", null), ("gallery.post-overlay-toggle", null),
+        ("gallery.overlay-autohide-toggle", null), ("gallery.post-overlay-toggle", "Shift+A"),
         // Plain letters: playback and the older actions.
         ("video.loop", "L"), ("video.snapshot", "Shift+S"), ("video.ab-loop", "A"), ("gallery.slideshow-toggle", "Shift+D"),
         ("favorites.toggle", "F"), ("favorites.remove", "U"), ("media.details", "I"), ("media.queue.add", "Q"),
@@ -74,6 +75,30 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
         Assert.Contains(CommandCatalog.ShortcutDisplay("gallery.tools-toggle")!, CommandBindings.Tooltip("gallery.tools-toggle"));
     }
 
+    [Theory, MemberData(nameof(Platforms))]
+    public void ReplacingAndUnbindingThePostOverlayRetiresTheOldGesture(ShortcutPlatform platform)
+    {
+        const string id = "gallery.post-overlay-toggle";
+        Assert.Equal(CommandAvailability.Contextual, CommandCatalog.Get(id).Availability);
+        Assert.Equal(new[] { "gallery" }, CommandCatalog.Get(id).ExecutionContexts);
+        KeyEventArgs original = new() { Key = Key.A, KeyModifiers = KeyModifiers.Shift };
+        KeyEventArgs replacement = new()
+        {
+            Key = Key.F9,
+            KeyModifiers = KeyModifiers.Shift | (platform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Control)
+        };
+        Assert.True(EffectiveShortcutBindings.Build(null, platform).Matches(original, id, "gallery"));
+        var section = new ShortcutBindingsSection().Set(id, [ShortcutGesture.Parse("Primary+Shift+F9")]);
+        var changed = EffectiveShortcutBindings.Build(section, platform);
+        Assert.Single(changed.For(id));
+        Assert.False(changed.Matches(original, id, "gallery"));
+        Assert.True(changed.Matches(replacement, id, "gallery"));
+        var cleared = EffectiveShortcutBindings.Build(section.Set(id, []), platform);
+        Assert.Empty(cleared.For(id));
+        Assert.False(cleared.Matches(original, id, "gallery"));
+        Assert.False(cleared.Matches(replacement, id, "gallery"));
+    }
+
     // ---- collisions and invariants ----
 
     [Theory, MemberData(nameof(Platforms))]
@@ -109,7 +134,7 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
             // Product verdict §1 Z3: "Die Taste B schaltet weiter".
             ["A"] = "video.ab-loop", ["B"] = "gallery.background", ["C"] = "video.speed-up", ["F"] = "favorites.toggle", ["I"] = "media.details",
             ["L"] = "video.loop", ["M"] = "favorites.add", ["Q"] = "media.queue.add", ["R"] = "media.rating.edit", ["S"] = "tags.queue.skip",
-            ["T"] = "gallery.show-in-thread", ["U"] = "favorites.remove", ["X"] = "video.speed-down", ["Z"] = "gallery.actual-size"
+            ["T"] = "gallery.show-in-thread", ["U"] = "favorites.remove", ["V"] = CommandCatalog.BooruRevealPreview, ["X"] = "video.speed-down", ["Z"] = "gallery.actual-size"
         }.OrderBy(pair => pair.Key), letters.ToDictionary(pair => pair.Key, pair => pair.Value[0]).OrderBy(pair => pair.Key));
         // The playback letters of the scheme are among them.
         foreach (string id in GalleryShortcutScheme.PlaybackLetterIds)
@@ -127,7 +152,7 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
         {
             // Tom 25.11. 19:55: Shift+I toggles facts, Shift+A auto-hide, Shift+Z the separate gallery info line.
             // Revision 20: Shift+M mutes (an action on the shown medium, like Shift+R: GalleryShortcutScheme.ShiftLetterActionIds).
-            ["D"] = "gallery.slideshow-toggle", ["H"] = "gallery.tools-toggle", ["I"] = "media.sidebar.info", ["A"] = "media.sidebar.autohide", ["Z"] = "gallery.layout.info", ["K"] = "tags.queue.cards", ["L"] = "gallery.filmstrip-toggle",
+            ["D"] = "gallery.slideshow-toggle", ["H"] = "gallery.tools-toggle", ["I"] = "media.sidebar.info", ["A"] = "gallery.post-overlay-toggle", ["Z"] = "gallery.layout.info", ["K"] = "tags.queue.cards", ["L"] = "gallery.filmstrip-toggle",
             ["M"] = "video.mute", ["N"] = "gallery.layout.hints", ["O"] = "gallery.overlay-toggle", ["P"] = "gallery.context-toggle", ["R"] = "gallery.rotate", ["S"] = "video.snapshot", ["T"] = "gallery.mode-toggle"
         }.OrderBy(pair => pair.Key), shifted.OrderBy(pair => pair.Key));
         // Every Shift letter that is no show / hide switch is one of the scheme's listed actions.
@@ -288,12 +313,14 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
             Assert.DoesNotContain(InGallery(), command => command.Id != id && EffectiveShortcutBindings.Defaults(command, platform)
                 .Any(other => EffectiveShortcutBindings.Equivalent(other, ShortcutGesture.Parse(gesture), platform)));
         }
-        // The tools row, the filmstrip positions, the reset and the menu itself stay without a key of their own.
-        foreach (string id in new[] { "gallery.layout.tools", "gallery.layout.filmstrip-top", "gallery.layout.filmstrip-bottom", "gallery.layout.reset", "gallery.layout-menu" })
+        foreach (string id in new[] { "gallery.layout.tools", "gallery.layout.filmstrip-top", "gallery.layout.filmstrip-bottom", "gallery.layout.reset" })
         {
             CommandDefinition layout = new(id, "command." + id, "Layout row", "Layout-Zeile", "info", null, CommandScope.Gallery, new[] { "gallery-toolbar" });
             Assert.Empty(EffectiveShortcutBindings.Defaults(layout, platform));
         }
+        string viewKey = platform == ShortcutPlatform.MacOS ? "Control+Primary+V" : "Alt+V";
+        Assert.Equal(Identity(ShortcutGesture.Parse(viewKey)),
+            Identity(Assert.Single(EffectiveShortcutBindings.Defaults(CommandCatalog.Get("gallery.layout-menu"), platform))));
         // An id that is no layout command never receives such a default.
         Assert.Empty(EffectiveShortcutBindings.Defaults(CommandCatalog.Get("gallery.context-close"), platform));
     }

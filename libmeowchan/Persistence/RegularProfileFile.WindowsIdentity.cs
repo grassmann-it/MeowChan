@@ -1,7 +1,9 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
@@ -18,6 +20,20 @@ internal static partial class RegularProfileFile
 {
     private const FileAttributes WindowsNonRegularAttributes =
         FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device;
+
+    // FILE_READ_ATTRIBUTES can be granted even where reading data is denied. Creation
+    // remains exclusive. If this optional access is refused, the caller uses its normal
+    // CreateNew + FileAccess.Write without touching a name that this call did not create.
+    [SupportedOSPlatform("windows")]
+    internal static SafeFileHandle? TryCreateWindowsWriteWithIdentity(string path)
+    {
+        SafeFileHandle handle = WindowsCreateFile(WindowsReadPath(path), 0x40000080 /* GENERIC_WRITE | FILE_READ_ATTRIBUTES */,
+            0 /* no sharing */, IntPtr.Zero, 1 /* CREATE_NEW */,
+            0x48100000 /* OVERLAPPED | SEQUENTIAL_SCAN | SECURITY_SQOS_PRESENT (anonymous) */, IntPtr.Zero);
+        if (!handle.IsInvalid) return handle;
+        handle.Dispose();
+        return null;
+    }
 
     [SupportedOSPlatform("windows")]
     private static RegularProfileFileIdentity? TryGetWindowsIdentity(string path)
@@ -37,7 +53,7 @@ internal static partial class RegularProfileFile
     {
         identity = null;
         // Attribute access only, sharing everything: a probe must never block the store's own rename or a reader.
-        using SafeFileHandle handle = WindowsCreateFile(path, 0x80 /* FILE_READ_ATTRIBUTES */,
+        using SafeFileHandle handle = WindowsCreateFile(WindowsReadPath(path), 0x80 /* FILE_READ_ATTRIBUTES */,
             7 /* FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
             0x02200000 /* BACKUP_SEMANTICS | OPEN_REPARSE_POINT */, IntPtr.Zero);
         if (handle.IsInvalid) return false;
@@ -58,6 +74,142 @@ internal static partial class RegularProfileFile
         return true;
     }
 
+    /// <summary>
+    /// P-041: the Windows identity of an opened media original that a session memo of verified previews may rely on, or null.
+    /// Only a handle identity counts (volume serial number and a real 128-bit file id from FileIdInfo, never the path fallback
+    /// whose device and inode are zero), and only for a handle that denies write sharing: when such an open succeeds no writer
+    /// handle is open, so NTFS has published the last-write and change time of every earlier write, and no one can change the
+    /// bytes while the handle is held. A replaced file has another file id; a file whose id cannot be read is hashed again.
+    /// Timestamps alone can survive a same-length rewrite, so the identity is only returned together with the file's last
+    /// change-journal record (USN); without a journal record the caller hashes the file.
+    /// </summary>
+    internal static (RegularProfileFileIdentity Identity, long ChangeSequence)? TryGetStableWindowsHandleIdentity(FileStream file,
+        bool deniesWriters)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        if (!deniesWriters) return null;
+        if (TryGetIdentity(file) is not { } identity || !IsStableWindowsHandleIdentity(identity)) return null;
+        try
+        {
+            return TryReadWindowsChangeSequence(file.SafeFileHandle) is { } sequence ? (identity, sequence) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException
+            or DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    // READ_FILE_USN_DATA { MinMajorVersion = 2, MaxMajorVersion = 3 }: omitting the input buffer
+    // defaults MaxMajorVersion to 2, which rejects ReFS volumes whose 128-bit file IDs require V3.
+    internal static readonly byte[] ReadFileUsnDataQuery = [2, 0, 3, 0];
+
+    /// <summary>The update sequence number of the file's last change-journal record (FSCTL_READ_FILE_USN_DATA), or null.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static long? TryReadWindowsChangeSequence(SafeFileHandle file)
+    {
+        const uint readFileUsnData = 0x000900EB;
+        byte[] record = new byte[1024]; // USN_RECORD header and one NTFS/ReFS filename
+        if (!TryWindowsDeviceIoControl(file, readFileUsnData, ReadFileUsnDataQuery, record, out int size)
+            && !TryWindowsDeviceIoControl(file, readFileUsnData, null, record, out size))
+            return null;
+        return ParseWindowsUsnRecordSequence(record.AsSpan(0, size));
+    }
+
+    internal static long? ParseWindowsUsnRecordSequence(ReadOnlySpan<byte> record)
+    {
+        if (record.Length < 8) return null;
+        int offset = BinaryPrimitives.ReadUInt16LittleEndian(record.Slice(4, 2)) switch { 2 => 24, 3 => 40, _ => -1 };
+        if (offset < 0 || record.Length < offset + sizeof(long)) return null;
+        long sequence = BinaryPrimitives.ReadInt64LittleEndian(record.Slice(offset, sizeof(long)));
+        return sequence > 0 ? sequence : null;
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static bool TryWindowsDeviceIoControl(SafeFileHandle handle, uint code, byte[]? input, byte[] output,
+        out int bytesReturned)
+    {
+        bytesReturned = 0;
+        if (!handle.IsAsync)
+        {
+            return WindowsDeviceIoControl(handle, code, input, input?.Length ?? 0, output, output.Length,
+                out bytesReturned, IntPtr.Zero) && bytesReturned >= 0 && bytesReturned <= output.Length;
+        }
+
+        // Handles opened with FILE_FLAG_OVERLAPPED (such as FileStream with FileOptions.Asynchronous)
+        // require an OVERLAPPED structure. Setting bit 0 of hEvent suppresses IOCP completion packets
+        // so the ThreadPool completion port never dequeues this temporary NativeOverlapped.
+        using ManualResetEvent completed = new(initialState: false);
+        SafeWaitHandle waitHandle = completed.SafeWaitHandle;
+        bool addedRef = false;
+        GCHandle inputPin = default;
+        GCHandle outputPin = default;
+        GCHandle overlappedPin = default;
+        bool pending = false;
+        try
+        {
+            waitHandle.DangerousAddRef(ref addedRef);
+            NativeOverlapped[] overlapped = new NativeOverlapped[1];
+            overlapped[0].EventHandle = unchecked((IntPtr)((nuint)waitHandle.DangerousGetHandle() | 1u));
+            if (input != null) inputPin = GCHandle.Alloc(input, GCHandleType.Pinned);
+            outputPin = GCHandle.Alloc(output, GCHandleType.Pinned);
+            overlappedPin = GCHandle.Alloc(overlapped, GCHandleType.Pinned);
+            IntPtr inputPtr = input != null ? inputPin.AddrOfPinnedObject() : IntPtr.Zero;
+            IntPtr outputPtr = outputPin.AddrOfPinnedObject();
+            IntPtr overlappedPtr = overlappedPin.AddrOfPinnedObject();
+
+            if (!WindowsDeviceIoControlOverlapped(handle, code, inputPtr, input?.Length ?? 0, outputPtr, output.Length,
+                IntPtr.Zero, overlappedPtr))
+            {
+                const int errorIoPending = 997;
+                if (Marshal.GetLastPInvokeError() != errorIoPending) return false;
+                pending = true;
+                completed.WaitOne();
+            }
+            bool ok = WindowsGetOverlappedResult(handle, overlappedPtr, out bytesReturned, wait: true);
+            pending = false;
+            return ok && bytesReturned >= 0 && bytesReturned <= output.Length;
+        }
+        finally
+        {
+            if (pending && overlappedPin.IsAllocated)
+            {
+                IntPtr overlappedPtr = overlappedPin.AddrOfPinnedObject();
+                _ = WindowsCancelIoEx(handle, overlappedPtr);
+                _ = WindowsGetOverlappedResult(handle, overlappedPtr, out _, wait: true);
+            }
+            if (overlappedPin.IsAllocated) overlappedPin.Free();
+            if (outputPin.IsAllocated) outputPin.Free();
+            if (inputPin.IsAllocated) inputPin.Free();
+            if (addedRef) waitHandle.DangerousRelease();
+        }
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WindowsDeviceIoControl(SafeFileHandle handle, uint code, [In] byte[]? input, int inputSize,
+        [Out] byte[] output, int outputSize, out int bytesReturned, IntPtr overlapped);
+
+    [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WindowsDeviceIoControlOverlapped(SafeFileHandle handle, uint code, IntPtr input, int inputSize,
+        IntPtr output, int outputSize, IntPtr bytesReturned, IntPtr overlapped);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetOverlappedResult", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WindowsGetOverlappedResult(SafeFileHandle handle, IntPtr overlapped,
+        out int bytesTransferred, [MarshalAs(UnmanagedType.Bool)] bool wait);
+
+    [DllImport("kernel32.dll", EntryPoint = "CancelIoEx", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WindowsCancelIoEx(SafeFileHandle handle, IntPtr overlapped);
+
+    /// <summary>Whether an identity came from a handle with a usable file id (not the path fallback, not an unknown id).</summary>
+    internal static bool IsStableWindowsHandleIdentity(RegularProfileFileIdentity identity) =>
+        (identity.Inode != 0 || identity.InodeHigh != 0)
+        && !(identity.Inode == -1 && identity.InodeHigh == -1) // FILE_INVALID_FILE_ID
+        && identity.Device != 0;
+
     internal static bool IsWindowsRegularFile(FileAttributes attributes) => (attributes & WindowsNonRegularAttributes) == 0;
 
     /// <summary>
@@ -76,17 +228,17 @@ internal static partial class RegularProfileFile
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool WindowsGetBasicInfo(SafeFileHandle handle, int informationClass,
+    internal static extern bool WindowsGetBasicInfo(SafeFileHandle handle, int informationClass,
         out WindowsFileBasicInfo information, uint size);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool WindowsGetStandardInfo(SafeFileHandle handle, int informationClass,
+    internal static extern bool WindowsGetStandardInfo(SafeFileHandle handle, int informationClass,
         out WindowsFileStandardInfo information, uint size);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool WindowsGetIdInfo(SafeFileHandle handle, int informationClass,
+    internal static extern bool WindowsGetIdInfo(SafeFileHandle handle, int informationClass,
         out WindowsFileIdInfo information, uint size);
 
     /// <summary>FILE_BASIC_INFO (40 bytes): LARGE_INTEGER times, DWORD attributes, padded to 8.</summary>

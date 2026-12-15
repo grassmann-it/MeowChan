@@ -434,8 +434,7 @@ internal static class DiagnosticEvidenceChecks
         else if (code == "de") catalog = BuiltInCatalog.German;
         else
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream("MeowChan.Desktop.Localization.Packs." + code + ".json")
-                ?? throw new InvalidOperationException("UNSUPPORTED missing embedded catalog: " + code);
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument document = JsonDocument.Parse(stream);
             Require(document.RootElement.GetProperty("code").GetString() == code, "Embedded catalog identity mismatch: " + code);
             catalog = document.RootElement.GetProperty("strings").EnumerateObject()

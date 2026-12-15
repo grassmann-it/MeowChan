@@ -11,6 +11,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Interfaces;
 
+internal sealed class DownloadAdmissionTargetChangedException : Exception { }
+
 public class DownloadItem
 {
     // Runtime identity only. A descriptor never owns an admission; only a private
@@ -18,6 +20,17 @@ public class DownloadItem
     private ProfileLease? _contentProfileLease;
     internal ProfileLease? ContentProfileLease { get => _contentProfileLease; init => _contentProfileLease = value; }
     private ProfileAdmissionToken? _profileWriteAdmission;
+
+    // A private queue descriptor for deferred failure only. A later producer
+    // epoch must not turn it into executable work that skipped admission I/O.
+    internal string? QueueProfileFailure { get; private set; }
+    internal DownloadItem WithQueueProfileFailure(string failure)
+    {
+        DownloadItem copy = (DownloadItem)MemberwiseClone();
+        copy.QueueProfileFailure = failure;
+        copy.Filter = null;
+        return copy;
+    }
 
     internal DownloadItem WithProfileWriteAdmission(ProfileAdmissionToken admission, ProfileLease? expected = null)
     {
@@ -46,7 +59,7 @@ public class DownloadItem
     }
 
     public Uri DownloadUri { get; }
-    public string DestinationPath { get; }
+    public string DestinationPath { get; private set; }
     public IImageBoard ImageBoard { get; }
     public IThread Thread { get; }
     public string MediaIdentifier { get; }
@@ -56,9 +69,40 @@ public class DownloadItem
     // Runtime-only transport claim. It is intentionally not part of the persisted media identity;
     // Booru originals derive it from the provider extension and validate it before publication.
     internal string? ExpectedMimeType { get; init; }
+    internal string? ExpectedTargetVolume { get; private set; }
+    internal DownloadRootBinding? ConfirmedChanRoot { get; private set; }
+    internal DownloadItem WithConfirmedChanRoot(DownloadRootBinding? root)
+    {
+        if (ConfirmedChanRoot == root) return this;
+        DownloadItem copy = (DownloadItem)MemberwiseClone();
+        copy.ConfirmedChanRoot = root;
+        return copy;
+    }
+    // Unbound work supplies this and requires an initial volume probe. Execution never reroutes an accepted descriptor.
+    internal Func<bool>? IsAdmissionTargetCurrent { get; init; }
+    internal DownloadItem WithTargetVolume(string? volume)
+    {
+        if (volume == ExpectedTargetVolume) return this;
+        DownloadItem copy = (DownloadItem)MemberwiseClone();
+        copy.ExpectedTargetVolume = volume;
+        return copy;
+    }
+
+    internal void RequireTargetVolume()
+    {
+        if (ExpectedTargetVolume != null &&
+            DownloadVolumeIdentity.Read(Path.GetDirectoryName(DestinationPath)!) != ExpectedTargetVolume)
+            throw new DriveNotFoundException("The original download volume is unavailable.");
+    }
     public string? ExpectedSha256 { get; init; }
     public string? ExpectedSha1 { get; init; }
     public MeowChan.Storage.MediaProviderSizeHint? ProviderSizeHint { get; init; }
+    /// <summary>Optional thumbnail URL for clearly marked preview-only fallback when an archived original returns HTTP 404.</summary>
+    internal Uri? ThumbnailUri { get; init; }
+    /// <summary>True when this descriptor downloads a preview-only fallback thumbnail, never an original.</summary>
+    internal bool PreviewOnly { get; init; }
+    /// <summary>Original attachment revision keys (newline-delimited) this preview-only fallback stands in for when originals are missing.</summary>
+    internal string? PreviewForRevisionKeys { get; init; }
     public string? AcquisitionRevisionKey { get; init; }
     private IReadOnlyList<AttachmentRevisionReference> _attachmentReferences = MediaAttachmentReferences.Empty;
     public IReadOnlyList<AttachmentRevisionReference> AttachmentReferences
@@ -104,7 +148,15 @@ public class DownloadItem
         return copy;
     }
     public string? OriginalFileName { get; }
-    public string? LegacyPath { get; }
+    public string? LegacyPath { get; private set; }
+    internal DownloadItem WithObservedPaths(string destination, string? legacy)
+    {
+        if (DestinationPath == destination && LegacyPath == legacy) return this;
+        DownloadItem copy = (DownloadItem)MemberwiseClone();
+        copy.DestinationPath = destination;
+        copy.LegacyPath = legacy;
+        return copy;
+    }
     internal IOriginalMediaFilter? Filter { get; set; }
     internal string? FilterPostId { get; set; }
     internal int FilterPosition { get; set; }

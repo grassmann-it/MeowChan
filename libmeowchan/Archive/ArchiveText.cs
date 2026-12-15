@@ -13,6 +13,9 @@ public static class ArchiveText
 
     internal static string WithoutActiveContent(string? html) => Process(html, true);
 
+    internal static string TitlePlainText(string? html, bool showSpoilers) =>
+        WebUtility.HtmlDecode(Process(html, false, new MarkState { ForTitle = true, ShowSpoilers = showSpoilers }));
+
     /// <summary>
     /// The same text as <see cref="PlainText"/> plus the character ranges of spoilers, code and external links
     /// (imageboard formatting that plain text would lose). The ranges address the returned text.
@@ -32,16 +35,17 @@ public static class ArchiveText
         StringBuilder text = new StringBuilder(decoded.Length);
         List<ArchiveTextMark> marks = new List<ArchiveTextMark>();
         int[] openAt = new int[3];
+        int[] depth = new int[3];
         foreach (char character in decoded)
         {
             switch (character)
             {
-                case OpenSpoiler: openAt[0] = text.Length; break;
-                case OpenCode: openAt[1] = text.Length; break;
-                case OpenLink: openAt[2] = text.Length; break;
-                case CloseSpoiler: marks.Add(new ArchiveTextMark(ArchiveTextMarkKind.Spoiler, openAt[0], text.Length - openAt[0])); break;
-                case CloseCode: marks.Add(new ArchiveTextMark(ArchiveTextMarkKind.Code, openAt[1], text.Length - openAt[1])); break;
-                case CloseLink: marks.Add(new ArchiveTextMark(ArchiveTextMarkKind.Link, openAt[2], text.Length - openAt[2])); break;
+                case OpenSpoiler: if (depth[0]++ == 0) openAt[0] = text.Length; break;
+                case OpenCode: if (depth[1]++ == 0) openAt[1] = text.Length; break;
+                case OpenLink: if (depth[2]++ == 0) openAt[2] = text.Length; break;
+                case CloseSpoiler: if (depth[0] > 0 && --depth[0] == 0) marks.Add(new ArchiveTextMark(ArchiveTextMarkKind.Spoiler, openAt[0], text.Length - openAt[0])); break;
+                case CloseCode: if (depth[1] > 0 && --depth[1] == 0) marks.Add(new ArchiveTextMark(ArchiveTextMarkKind.Code, openAt[1], text.Length - openAt[1])); break;
+                case CloseLink: if (depth[2] > 0 && --depth[2] == 0) marks.Add(new ArchiveTextMark(ArchiveTextMarkKind.Link, openAt[2], text.Length - openAt[2])); break;
                 default: text.Append(character); break;
             }
         }
@@ -70,7 +74,27 @@ public static class ArchiveText
         || html.Contains("spoiler", StringComparison.OrdinalIgnoreCase) || html.Contains("<pre", StringComparison.OrdinalIgnoreCase)
         || html.Contains("<code", StringComparison.OrdinalIgnoreCase) || html.Contains("<a ", StringComparison.OrdinalIgnoreCase);
 
-    private sealed class MarkState { public readonly List<(string Name, char Close)> Open = new(); public int Expected; }
+    private const int TagS = 0, TagSpan = 1, TagPre = 2, TagCode = 3, TagA = 4, TagBlockquote = 5;
+
+    private sealed class MarkState
+    {
+        public readonly List<(int Tag, char Close)> Open = new();
+        public readonly int[] OpenCounts = new int[6];
+        public int Expected;
+        public bool ForTitle;
+        public bool ShowSpoilers;
+        public int Omitted;
+    }
+
+    private static int TryMarkTag(ReadOnlySpan<char> name)
+    {
+        if (name.Equals("s", StringComparison.OrdinalIgnoreCase)) return TagS;
+        if (name.Equals("span", StringComparison.OrdinalIgnoreCase)) return TagSpan;
+        if (name.Equals("pre", StringComparison.OrdinalIgnoreCase)) return TagPre;
+        if (name.Equals("code", StringComparison.OrdinalIgnoreCase)) return TagCode;
+        if (name.Equals("a", StringComparison.OrdinalIgnoreCase)) return TagA;
+        return -1;
+    }
 
     /// <summary>Imageboard greentext: a plain-text line starting with one '&gt;'. "&gt;&gt;123" and
     /// "&gt;&gt;&gt;/board/" start a reference instead.</summary>
@@ -86,7 +110,12 @@ public static class ArchiveText
         int index = 0;
         while (index < html.Length)
         {
-            if (html[index] != '<') { result.Append(html[index++]); continue; }
+            if (html[index] != '<')
+            {
+                if (marks?.Omitted is null or 0) result.Append(html[index]);
+                index++;
+                continue;
+            }
             if (html.AsSpan(index).StartsWith("<!--", StringComparison.Ordinal))
             {
                 int endComment = html.IndexOf("-->", index + 4, StringComparison.Ordinal);
@@ -98,9 +127,18 @@ public static class ArchiveText
             if (closing) nameStart++;
             int nameEnd = nameStart;
             while (nameEnd < html.Length && char.IsAsciiLetterOrDigit(html[nameEnd])) nameEnd++;
-            if (nameEnd == nameStart || !char.IsAsciiLetter(html[nameStart])) { result.Append(html[index++]); continue; }
+            if (nameEnd == nameStart || !char.IsAsciiLetter(html[nameStart]))
+            {
+                if (marks?.Omitted is null or 0) result.Append(html[index]);
+                index++;
+                continue;
+            }
             int end = TagEnd(html, nameEnd);
-            if (end < 0) { result.Append(html.AsSpan(index)); break; }
+            if (end < 0)
+            {
+                if (marks?.Omitted is null or 0) result.Append(html.AsSpan(index));
+                break;
+            }
             ReadOnlySpan<char> name = html.AsSpan(nameStart, nameEnd - nameStart);
             if (!closing && (name.Equals("script", StringComparison.OrdinalIgnoreCase) || name.Equals("style", StringComparison.OrdinalIgnoreCase)))
             {
@@ -123,41 +161,72 @@ public static class ArchiveText
             }
             if (marks != null) AppendMarkers(result, marks, html.AsSpan(nameStart, nameEnd - nameStart), html.AsSpan(nameEnd, end - nameEnd), closing);
             if (keepTags) result.Append(html.AsSpan(index, end - index + 1));
-            else if (name.Equals("br", StringComparison.OrdinalIgnoreCase) || closing &&
+            else if ((marks?.Omitted is null or 0) && (name.Equals("br", StringComparison.OrdinalIgnoreCase) || closing &&
                 (name.Equals("p", StringComparison.OrdinalIgnoreCase) || name.Equals("div", StringComparison.OrdinalIgnoreCase)
-                    || name.Equals("blockquote", StringComparison.OrdinalIgnoreCase))) result.Append('\n');
+                    || name.Equals("blockquote", StringComparison.OrdinalIgnoreCase)))) result.Append('\n');
             index = end + 1;
         }
-        if (marks != null) for (int open = marks.Open.Count - 1; open >= 0; open--) result.Append(marks.Open[open].Close);
+        if (marks is { ForTitle: false })
+            for (int open = marks.Open.Count - 1; open >= 0; open--)
+                if (marks.Open[open].Close != '\0') result.Append(marks.Open[open].Close);
         return result.ToString();
     }
 
     // Spoilers (<s>, class "spoiler"), code (<pre>, <code>) and absolute http(s) anchors open a marker pair;
-    // the matching close tag, or the end of the post, closes it. Markers never survive into the text.
+    // the matching close tag, or the end of the post, closes it. Nested unmarked tags of the same name stay
+    // balanced on the stack so their closing tags never end an outer mark early. Markers never survive into the text.
     private static void AppendMarkers(StringBuilder result, MarkState marks, ReadOnlySpan<char> name, ReadOnlySpan<char> attributes, bool closing)
     {
-        string tag = name.ToString().ToLowerInvariant();
+        int tag = TryMarkTag(name);
+        if (marks.ForTitle && name.Equals("blockquote", StringComparison.OrdinalIgnoreCase)) tag = TagBlockquote;
+        if (tag < 0) return;
         if (closing)
         {
-            int index = marks.Open.FindLastIndex(open => open.Name == tag);
+            if (marks.OpenCounts[tag] == 0) return;
+            int index = marks.Open.FindLastIndex(open => open.Tag == tag);
             if (index < 0) return;
-            for (int open = marks.Open.Count - 1; open >= index; open--) result.Append(marks.Open[open].Close);
+            for (int open = marks.Open.Count - 1; open >= index; open--)
+            {
+                marks.OpenCounts[marks.Open[open].Tag]--;
+                if (marks.Open[open].Close == '\0') continue;
+                if (marks.ForTitle)
+                {
+                    if (--marks.Omitted == 0) result.Append(' ');
+                }
+                else result.Append(marks.Open[open].Close);
+            }
             marks.Open.RemoveRange(index, marks.Open.Count - index);
             return;
         }
-        if (attributes.EndsWith("/")) return;
-        (char Open, char Close)? pair = tag switch
+        if (attributes.TrimEnd().EndsWith("/")) return;
+        bool spoiler = tag == TagS || tag == TagSpan && attributes.Contains("spoiler", StringComparison.OrdinalIgnoreCase);
+        (char Open, char Close)? pair = marks.ForTitle
+            ? tag is TagA or TagBlockquote || spoiler && !marks.ShowSpoilers ? (OpenLink, CloseLink) : null
+            : tag switch
         {
-            "s" => (OpenSpoiler, CloseSpoiler),
-            "span" when attributes.Contains("spoiler", StringComparison.OrdinalIgnoreCase) => (OpenSpoiler, CloseSpoiler),
-            "pre" or "code" => (OpenCode, CloseCode),
-            "a" when attributes.Contains("href=\"http", StringComparison.OrdinalIgnoreCase)
+            TagS => (OpenSpoiler, CloseSpoiler),
+            TagSpan when attributes.Contains("spoiler", StringComparison.OrdinalIgnoreCase) => (OpenSpoiler, CloseSpoiler),
+            TagPre or TagCode => (OpenCode, CloseCode),
+            TagA when attributes.Contains("href=\"http", StringComparison.OrdinalIgnoreCase)
                 || attributes.Contains("href='http", StringComparison.OrdinalIgnoreCase) => (OpenLink, CloseLink),
             _ => null
         };
-        if (pair == null) return;
-        result.Append(pair.Value.Open);
+        if (pair == null)
+        {
+            if (marks.OpenCounts[tag] > 0)
+            {
+                marks.Open.Add((tag, '\0'));
+                marks.OpenCounts[tag]++;
+            }
+            return;
+        }
+        if (marks.ForTitle)
+        {
+            if (marks.Omitted++ == 0) result.Append(' ');
+        }
+        else result.Append(pair.Value.Open);
         marks.Open.Add((tag, pair.Value.Close));
+        marks.OpenCounts[tag]++;
         marks.Expected += 2;
     }
 

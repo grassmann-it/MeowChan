@@ -170,23 +170,32 @@ public partial class RulesPage
         RuleWizardBackButton.IsVisible = open && step != RuleWizardStep.Scope;
         RuleWizardNextButton.IsVisible = open && step == RuleWizardStep.Settings;
         OpenNewRuleScopeButton.IsVisible = open && step == RuleWizardStep.Scope;
-        // Discard and Save belong to the chosen scope's draft: steps 2 and 3. In step 1 nothing is drafted yet.
+        // A-RU (Aktions-Audit 1.2.0): Weiter/Speichern nur im passenden Schritt. Step 1 continues with "Next" (opens the chosen
+        // scope), step 2 with "Review" (shows step 3); only the review step concludes with Save, next to its field-by-field
+        // preview. Discard belongs to the chosen scope's draft: steps 2 and 3 (in step 1 nothing is drafted yet). The step's
+        // forward action carries the one emphasis (sketch: [Zurück] [Verwerfen] [*Weiter]), so no two entries compete.
         bool draftSteps = open && step != RuleWizardStep.Scope;
         DiscardRuleButton.IsVisible = draftSteps;
-        SaveRuleButton.IsVisible = draftSteps;
+        SaveRuleButton.IsVisible = open && step == RuleWizardStep.Review;
         RuleWizardBackButton.IsEnabled = IsEditable;
         RuleWizardNextButton.IsEnabled = IsEditable;
+        OpenNewRuleScopeButton.Classes.Set("primary", open && step == RuleWizardStep.Scope);
+        RuleWizardNextButton.Classes.Set("primary", open && step == RuleWizardStep.Settings);
+        SaveRuleButton.Classes.Set("primary", open && step == RuleWizardStep.Review);
         foreach ((Button chip, RuleWizardStep value) in new[]
         {
             (RuleWizardStepScope, RuleWizardStep.Scope), (RuleWizardStepSettings, RuleWizardStep.Settings), (RuleWizardStepReview, RuleWizardStep.Review)
         })
         {
             bool current = open && step == value;
+            bool completed = open && _wizard.HasScope && value < step;
             bool attention = value == RuleWizardStep.Review && _wizard.HasScope && PreviewNeedsAttention;
             // The mark is a word, not a colour: a review step with an invalid field or a changed saved rule says so on the chip.
             chip.Content = Texts.T("rules.wizard.stepChip", (int)value, StepTitle(value))
                 + (attention ? " · " + Texts.T("rules.wizard.needsAttention") : string.Empty);
+            // The current step has an accent outline, and upcoming steps use a quieter outline than completed ones.
             chip.Classes.Set("chip-selected", current);
+            chip.Classes.Set("chip-available", !current && !completed);
             chip.IsEnabled = IsEditable && _wizard.CanGoTo(value);
             string name = Texts.T("rules.wizard.stepOf", (int)value, RuleWizardState.StepCount, StepTitle(value))
                 + (current ? " · " + Texts.T("rules.wizard.currentStep") : string.Empty)
@@ -207,13 +216,14 @@ public partial class RulesPage
         ApplyIconLabel(RuleWizardCloseButton, "arrow-left", Texts.T("rules.wizard.toOverview")); // the way back stands at the far left of the header (HeaderBar back slot)
         CommandBindings.EnsureIconBeforeText(RuleGoToInvalidFieldButton, "crosshair"); // Its label is bound (GoToFieldLabel); only the icon is added.
         AutomationProperties.SetName(RuleWizardCloseButton, Texts.T("rules.wizard.closeName"));
-        ToolTip.SetTip(RuleWizardCloseButton, Texts.T("rules.wizard.closeName") + " · Esc");
+        ToolTip.SetTip(RuleWizardCloseButton, Texts.T("rules.wizard.closeName") + " · "
+            + ShortcutGesture.Parse("Escape").Display(EffectiveShortcutBindings.CurrentPlatform));
     }
 
     /// <summary>An action without a command of its own: catalog icon before the translated label, the label as accessible name.</summary>
     private static void ApplyIconLabel(Button button, string icon, string label)
     {
-        if (button.ContentTemplate == null) CommandBindings.ShowIconBeforeText(button, icon);
+        if (button.ContentTemplate == null) CommandBindings.ShowIconBeforeText(button, icon, wrapLabel: true);
         button.Content = label;
         AutomationProperties.SetName(button, label);
     }

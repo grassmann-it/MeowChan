@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -16,10 +17,10 @@ namespace MeowChan.Desktop.Controls;
 /// TH3: the live preview of the colour dialog. A small page (background), a panel on it with text, muted text, an accent button, a chip,
 /// the favorite star and an error line, all painted from the <see cref="ThemePalette"/> the draft would give, not from the colours
 /// the window shows now, so the Light preview is Light even while the app is Dark. Drawn with the same palette keys as the real
-/// controls (Background, Card, CardEdge, Text, Muted, Accent, OnAccent, ChipSurface, ChipBorder, Favorite, Error, ErrorSurface). It takes
+/// controls (Background, Card, CardEdge, Text, Muted, Accent, OnAccent, ChipFill, ChipBorder, Favorite, Error, ErrorSurface). It takes
 /// no input; the accessible name is the title, and the sample lines are read as the text they are.
 /// </summary>
-internal sealed class ThemeColorPreviewCard : Border
+internal sealed partial class ThemeColorPreviewCard : Border
 {
     private readonly TextBlock _title = new() { Name = "ThemeColorPreviewTitle" };
     private readonly Border _card = new() { Name = "ThemeColorPreviewPanel", BorderThickness = new Thickness(1), Padding = new Thickness(12) };
@@ -29,9 +30,9 @@ internal sealed class ThemeColorPreviewCard : Border
     private readonly TextBlock _buttonText = new();
     private readonly Border _chip = new() { Name = "ThemeColorPreviewChip", BorderThickness = new Thickness(1), Padding = new Thickness(8, 2) };
     private readonly TextBlock _chipText = new();
-    private readonly Path _star = WorkspaceIcons.Create(WorkspaceIcons.HeartFilled, inheritForeground: false);
+    private readonly Path _star = WorkspaceIcons.CreatePath(WorkspaceIcons.HeartFilled, inheritForeground: false);
     private readonly TextBlock _starText = new();
-    private readonly Path _rating = WorkspaceIcons.Create(WorkspaceIcons.StarFilled, inheritForeground: false);
+    private readonly Path _rating = WorkspaceIcons.CreatePath(WorkspaceIcons.StarFilled, inheritForeground: false);
     private readonly TextBlock _ratingText = new();
     private readonly Border _errorSurface = new() { Name = "ThemeColorPreviewErrorSurface", Padding = new Thickness(8, 4) };
     private readonly TextBlock _error = new() { Name = "ThemeColorPreviewError", TextWrapping = TextWrapping.Wrap };
@@ -45,11 +46,11 @@ internal sealed class ThemeColorPreviewCard : Border
         Padding = new Thickness(12);
         Width = ThemeColorsMetrics.PreviewWidth;
         VerticalAlignment = VerticalAlignment.Top;
-        this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Group");
-        _card[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Group");
-        _button[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
-        _chip[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Chip");
-        _errorSurface[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
+        _card[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
+        _button[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+        _chip[!CornerRadiusProperty] = PillRadiusExtension.ForControl();
+        _errorSurface[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
         foreach (Path mark in new[] { _star, _rating })
         {
             mark.Stretch = Stretch.Uniform; mark.Width = 16; mark.Height = 16; mark.VerticalAlignment = VerticalAlignment.Center;
@@ -60,7 +61,9 @@ internal sealed class ThemeColorPreviewCard : Border
         marks.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { _star, _starText } });
         marks.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { _rating, _ratingText } });
         _card.Child = new StackPanel { Spacing = 8, Children = { _text, _muted, marks, _errorSurface } };
-        Child = new StackPanel { Spacing = 8, Children = { _title, _card } };
+        StackPanel stack = new() { Spacing = 8, Children = { _title, _card } };
+        BuildStudioSamples(stack);
+        Child = stack;
         ApplyTexts();
     }
 
@@ -76,6 +79,16 @@ internal sealed class ThemeColorPreviewCard : Border
     internal Path RatingMark => _rating;
     /// <summary>The palette the card is painted with, or null before the first <see cref="Show"/>.</summary>
     internal ThemePalette? Palette => _palette;
+
+    internal void ShowFonts(TypographyTokens type, string language)
+    {
+        var resources = new ResourceDictionary();
+        ReaderFonts.WriteThemeFamilies(resources, type, language);
+        TextElement.SetFontFamily(this, (FontFamily)resources[ReaderFonts.UiFamilyResource]!);
+        _text.FontFamily = (FontFamily)resources[ReaderFonts.ReadingFamilyResource]!;
+        _muted.FontFamily = (FontFamily)resources[ReaderFonts.MonoFamilyResource]!;
+        _buttonText.FontWeight = FontWeight.SemiBold;
+    }
 
     /// <summary>Paints the card with <paramref name="palette"/>; <paramref name="variantName"/> is the localized name of its variant (Light or Dark).</summary>
     internal void Show(ThemePalette palette, string variantName)
@@ -94,7 +107,7 @@ internal sealed class ThemeColorPreviewCard : Border
         _muted.Foreground = Brush("Workspace.Muted");
         _button.Background = Brush("Workspace.Accent");
         _buttonText.Foreground = Brush("Workspace.OnAccent");
-        _chip.Background = Brush("Workspace.ChipSurface");
+        _chip.Background = Brush("Workspace.ChipFill");
         _chip.BorderBrush = Brush("Workspace.ChipBorder");
         _chipText.Foreground = Brush("Workspace.Text");
         _star.Stroke = Brush(FavoriteStar.Token);
@@ -105,6 +118,7 @@ internal sealed class ThemeColorPreviewCard : Border
         _ratingText.Foreground = Brush("Workspace.Text");
         _errorSurface.Background = Brush("Workspace.ErrorSurface");
         _error.Foreground = Brush("Workspace.Error");
+        PaintStudioSamples(palette);
         ApplyTexts();
     }
 
@@ -120,5 +134,6 @@ internal sealed class ThemeColorPreviewCard : Border
         _starText.Text = Texts.T("theme.color.favorite");
         _ratingText.Text = Texts.T("theme.color.rating");
         _error.Text = Texts.T("theme.colors.preview.error");
+        ApplyStudioTexts();
     }
 }

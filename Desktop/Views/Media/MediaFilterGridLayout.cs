@@ -5,18 +5,18 @@ namespace MeowChan;
 
 /// <summary>
 /// How the fields of the media filter section are laid out (M5; pure rules, <see cref="MediaFilterFieldGrid"/> and <see cref="MediaPage"/> apply
-/// them). The fields stand in a grid of 4, 3, 2 or 1 columns chosen by the width of the page, each with its label above it. The cells are
+/// them). The fields stand in a grid of 4, 3, 2 or 1 columns chosen by the available filter width, each with its label above it. The cells are
 /// placed column by column, so the order of the cells in the tree is the order of the tab key: down the first column, then down the next.
 /// The widths and heights are layout measures of this section in dip (like <see cref="MediaToolbarLayout"/>), not limits of the user's data,
 /// so they are documented here and are no settings.
 /// </summary>
 internal static class MediaFilterGridLayout
 {
-    /// <summary>From this page width on the fields stand in four columns.</summary>
+    /// <summary>From this filter width on the fields stand in four columns.</summary>
     internal const double FourColumnsWidth = 1100;
-    /// <summary>From this page width on three columns; below it two (down to <see cref="TwoColumnsWidth"/>).</summary>
+    /// <summary>From this filter width on three columns; below it two (down to <see cref="TwoColumnsWidth"/>).</summary>
     internal const double ThreeColumnsWidth = 760;
-    /// <summary>From this page width on two columns; below it every field has a row of its own.</summary>
+    /// <summary>From this filter width on two columns; below it every field has a row of its own.</summary>
     internal const double TwoColumnsWidth = 640;
     /// <summary>The widest column count there is.</summary>
     internal const int MaximumColumns = 4;
@@ -29,12 +29,12 @@ internal static class MediaFilterGridLayout
     /// <summary>The longest the tag row grows: the search popover under it is 280-360 wide, the row beside it stays as wide.</summary>
     internal const double TagRowMaxWidth = 360;
 
-    /// <summary>The column count for the width of the page. An unknown width (not measured yet) is the widest layout.</summary>
-    internal static int Columns(double pageWidth) =>
-        !double.IsFinite(pageWidth) || pageWidth <= 0 ? MaximumColumns
-        : pageWidth >= FourColumnsWidth ? 4
-        : pageWidth >= ThreeColumnsWidth ? 3
-        : pageWidth >= TwoColumnsWidth ? 2 : 1;
+    /// <summary>The column count for the filter width. An unknown width is the widest layout.</summary>
+    internal static int Columns(double filterWidth) =>
+        !double.IsFinite(filterWidth) || filterWidth <= 0 ? MaximumColumns
+        : filterWidth >= FourColumnsWidth ? 4
+        : filterWidth >= ThreeColumnsWidth ? 3
+        : filterWidth >= TwoColumnsWidth ? 2 : 1;
 
     /// <summary>The most the section may take: <paramref name="regular"/> (the fixed ceiling) on a tall page, 40 % of the page on a short one.</summary>
     internal static double MaxHeight(double pageHeight, double regular) =>

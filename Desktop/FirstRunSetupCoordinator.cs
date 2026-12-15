@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -6,11 +7,17 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
 
 namespace MeowChan.Desktop;
 
-internal sealed record FirstRunSetupValues(string DownloadPath, long BandwidthBytesPerSecond, int ParallelDownloads);
+internal sealed record FirstRunSetupValues(string DownloadPath, long BandwidthBytesPerSecond, int ParallelDownloads,
+    IReadOnlyList<FirstRunSourceChoice>? SourceChoices = null)
+{
+    internal DownloadRootBinding? VerifiedRoot { get; init; }
+}
 internal sealed record FirstRunSetupCommitResult(bool Persisted, string? ActivationWarning = null);
 internal enum FirstRunSetupOutcome { NotOffered, Deferred, Completed, PreparationFailed }
 internal sealed record FirstRunSetupRunResult(FirstRunSetupOutcome Outcome, string? Message = null);
@@ -31,6 +38,9 @@ internal interface IFirstRunSetupSession
 internal static class FirstRunSetupCoordinator
 {
     internal static readonly TimeSpan PendingWaitBudget = TimeSpan.FromSeconds(5);
+    // The fields show ungrouped numbers. Reject a separator from another
+    // culture instead of reading e.g. "1,5" as "15" in English.
+    private const NumberStyles UngroupedNumber = NumberStyles.Number & ~NumberStyles.AllowThousands;
     private sealed class RunOnce { internal Task<FirstRunSetupRunResult>? Task; }
     private static readonly ConditionalWeakTable<DesktopSessionHost, RunOnce> Runs = new();
 
@@ -45,8 +55,26 @@ internal static class FirstRunSetupCoordinator
         {
             if (!owner.IsVisible || host.State != DesktopSessionState.Ready)
                 return new(FirstRunSetupOutcome.Deferred);
-            var dialog = new FirstRunSetupWindow(config, accept);
-            return await dialog.ShowAsync(owner);
+            var dialog = new FirstRunSetupWindow(config, accept,
+                bundledSources: host.GetBundledSources(),
+                openContentSettings: async setupWindow =>
+                {
+                    if (host.BooruContent == null || !setupWindow.IsVisible) return;
+                    var snapshot = await host.ReadBooruContentForEditAsync();
+                    if (host.BooruContent == null || !setupWindow.IsVisible) return;
+                    BooruContentDialog contentDialog = new(snapshot, host.SaveBooruContentAsync);
+                    await contentDialog.ShowDialog<bool>(setupWindow);
+                });
+
+            void RefreshContentSettings() => dialog.SetContentSettingsAvailable(host.BooruContent != null);
+            void OnBooruChanged() => Dispatcher.UIThread.Post(RefreshContentSettings);
+            host.BooruChanged += OnBooruChanged;
+            try
+            {
+                RefreshContentSettings();
+                return await dialog.ShowAsync(owner);
+            }
+            finally { host.BooruChanged -= OnBooruChanged; }
         });
     }
 
@@ -100,26 +128,27 @@ internal static class FirstRunSetupCoordinator
             !string.Equals(syntax.NormalizedPath, values.DownloadPath,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             throw new ArgumentException("An absolute normalized download path is required.", nameof(values));
-        if (values.BandwidthBytesPerSecond <= 0 || values.ParallelDownloads <= 0)
-            throw new ArgumentOutOfRangeException(nameof(values), "Positive download limits are required.");
+        if (values.BandwidthBytesPerSecond is < Config.BandwidthLimiterMinimumBytes or > Config.BandwidthLimiterMaximumBytes ||
+            values.ParallelDownloads is < Config.MaxParallelDownloadsMinimum or > Config.MaxParallelDownloadsMaximum)
+            throw new ArgumentOutOfRangeException(nameof(values), Texts.T("setup.positiveLimits"));
     }
 
     internal static bool TryParseLimits(string? bandwidthMiB, string? parallel, IFormatProvider culture,
         out long bytesPerSecond, out int count)
     {
         bytesPerSecond = 0; count = 0;
-        if (!decimal.TryParse(bandwidthMiB, NumberStyles.Number, culture, out decimal rate) || rate <= 0 ||
-            !decimal.TryParse(parallel, NumberStyles.Number, culture, out decimal jobs) || jobs < Config.MaxParallelDownloadsMinimum ||
-            jobs > Config.MaxParallelDownloadsMaximum || decimal.Truncate(jobs) != jobs) return false;
-        try
-        {
-            decimal bytes = rate * 1024m * 1024m;
-            if (bytes < 1 || bytes > Config.BandwidthLimiterMaximumBytes) return false;
-            bytesPerSecond = checked((long)bytes);
-            count = decimal.ToInt32(jobs);
-            return true;
-        }
-        catch (OverflowException) { return false; }
+        if (!decimal.TryParse(parallel, UngroupedNumber, culture, out decimal jobs) || jobs < Config.MaxParallelDownloadsMinimum ||
+            jobs > Config.MaxParallelDownloadsMaximum || decimal.Truncate(jobs) != jobs ||
+            !TryParseBandwidth(bandwidthMiB, culture, out bytesPerSecond)) return false;
+        count = decimal.ToInt32(jobs);
+        return true;
+    }
+
+    internal static bool TryParseBandwidth(string? text, IFormatProvider culture, out long bytesPerSecond)
+    {
+        bytesPerSecond = 0;
+        return decimal.TryParse(text, UngroupedNumber, culture, out decimal rate) &&
+            !Config.IsBandwidthRoundedToZero(text, rate) && Config.TryConvertBandwidthMiB(rate, out bytesPerSecond);
     }
 
     private sealed class HostSession(DesktopSessionHost host) : IFirstRunSetupSession

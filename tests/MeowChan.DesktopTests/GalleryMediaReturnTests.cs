@@ -1,15 +1,19 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Gallery;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
 /// <summary>
 /// Sweep S7 (16.11.2026) F4/F7/F8: a gallery opened on the Media page closes back to the page through the page's own return (restore now and
 /// once more after the activation's rebuild), keyed on the way back the gallery named rather than on its origin control; the restore is an
-/// observed run and an empty page after it still gets a focus. The real window (late presentation, focus on the tile) is the smoke's
-/// MEDIA_PAGE chain; these tests pin the shell's wiring and the page's pieces without a window.
+/// observed run and an empty page after it still gets a focus. The MEDIA_PAGE smoke covers late presentation and tile focus.
+/// These tests pin the shell's wiring and exercise the empty-page focus path in a headless window.
 /// </summary>
 [Collection("Booru exact navigation")]
 public sealed class GalleryMediaReturnTests
@@ -22,13 +26,15 @@ public sealed class GalleryMediaReturnTests
     [Fact]
     public void AGalleryFromTheMediaPageTakesItsReturnPointBeforeTheViewerCoversThePage()
     {
-        string start = Body(Gallery, "private async Task StartGalleryAsync");
+        Assert.Contains("await StartClaimedGalleryAsync(", Body(Gallery, "StartGalleryAsync"));
+        string start = Body(Gallery, "StartClaimedGalleryAsync");
         int capture = start.IndexOf("_galleryMediaReturn = CaptureGalleryMediaReturn(GalleryReturnTargetFor(origin, readerOrigin, originPage));", StringComparison.Ordinal);
-        Assert.True(capture >= 0, "StartGalleryAsync must capture the Media return point.");
+        int retire = start.IndexOf("await _galleryCleanupTask;", StringComparison.Ordinal);
+        Assert.True(capture >= 0, "The claimed gallery start must capture the Media return point.");
         Assert.True(capture < start.IndexOf("new GalleryViewer", StringComparison.Ordinal), "The point is taken while the page is still in front.");
-        Assert.True(capture > start.IndexOf("await _galleryCleanupTask;", StringComparison.Ordinal), "The point belongs to this open, after the retired viewer.");
+        Assert.True(retire >= 0 && retire < capture, "The point belongs to this open, after the retired viewer.");
 
-        string capturing = Body(Gallery, "private MediaLibraryReturnPoint? CaptureGalleryMediaReturn");
+        string capturing = Body(Gallery, "CaptureGalleryMediaReturn");
         Assert.Contains("target != GalleryReturnTarget.Media", capturing);
         Assert.Contains("_selectedPage != WorkspacePage.Media", capturing);
         Assert.Contains("CaptureGalleryReturnPoint()", capturing);
@@ -38,7 +44,7 @@ public sealed class GalleryMediaReturnTests
     [Fact]
     public void ClosingToMediaRestoresThroughThePageReturnKeyedOnTheReturnTarget()
     {
-        string close = Body(Gallery, "private void CloseGalleryCore");
+        string close = Body(Gallery, "CloseGalleryCore");
         // F7: no identity test against the grid; a tag-queue walk from the page's header has no origin control.
         Assert.DoesNotContain("ReferenceEquals(closedOrigin, _mediaPage?.Grid)", close);
         Assert.Contains("closingTarget == GalleryReturnTarget.Media && _mediaPage != null && _selectedPage == WorkspacePage.Media", close);
@@ -57,9 +63,9 @@ public sealed class GalleryMediaReturnTests
     [Fact]
     public void BothMediaReturnsStartTheRestoreAsAnObservedRun()
     {
-        string start = Body(Gallery, "private void StartMediaPageReturn");
+        string start = Body(Gallery, "StartMediaPageReturn");
         Assert.Contains("MediaReturnTask = OpenActions.StartObserved(() => page.ReturnToAsync(point), operation);", start);
-        string back = Body("Desktop/Shell/MainWindow.MediaReturn.cs", "private void ReturnToMedia");
+        string back = Body("Desktop/Shell/MainWindow.MediaReturn.cs", "ReturnToMedia");
         Assert.Contains("StartMediaPageReturn(media.Point, \"media.return\")", back); // the Media case of the shared return point (Back to Tagging is the other)
         Assert.DoesNotContain("MediaReturnTask = _mediaPage", back);
     }
@@ -93,15 +99,38 @@ public sealed class GalleryMediaReturnTests
     // ---- F8: an empty page after the return still has a focus ----
 
     [Fact]
-    public void AReturnToAPageWithoutTilesFocusesTheEmptyStatesWayOut()
+    public void AReturnToAPageWithoutTilesFocusesTheEmptyStatesWayOut() => BooruComponentDispatcher.Run(async () =>
     {
-        string restore = Body("Desktop/Views/Media/MediaPage.Return.cs", "private async Task<bool> RestoreAsync");
-        int empty = restore.IndexOf("if (focus < 0)", StringComparison.Ordinal);
-        Assert.True(empty >= 0);
-        Assert.True(restore.IndexOf("EmptyReturnFocusTarget()?.Focus();", empty, StringComparison.Ordinal) > empty);
-        string target = Member("Desktop/Views/Media/MediaPage.Return.cs", "internal Control? EmptyReturnFocusTarget()");
-        Assert.Contains("_emptyActions.Children.Append(_nameFilter).Append(_refresh)", target);
-    }
+        string fallback = Body("Desktop/Views/Media/MediaPage.Return.cs", "EmptyReturnFocusTarget");
+        Assert.Contains("_emptyActions.Children.Append(_nameFilter).Append(_more)", fallback);
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The fixture must not open archive data."));
+        page.GoToDownloadsRequested = () => { };
+        typeof(MediaPage).GetField("_snapshot", InstanceAny)!.SetValue(page, MediaLibrarySnapshot.Empty);
+        typeof(MediaPage).GetMethod("UpdateStatus", InstanceAny)!.Invoke(page, null);
+        Button previousFocus = new() { Content = "Gallery return" };
+        Window window = new() { Width = 1100, Height = 720, Content = new DockPanel { Children = { previousFocus, page } } };
+        DockPanel.SetDock(previousFocus, Dock.Top);
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(previousFocus.Focus());
+            Button downloads = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaGoDownloads");
+            Assert.True(downloads.IsEffectivelyVisible && downloads.IsEffectivelyEnabled);
+            Assert.Empty(page.ShownEntries);
+            MediaLibraryReturnPoint point = MediaLibraryReturn.Capture(MediaTagCountsTests.Entry(1), [], null, 0);
+            Assert.False(await page.ReturnToAsync(point));
+            Assert.Same(downloads, window.FocusManager!.GetFocusedElement());
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+    });
 
     [Fact]
     public void TheEmptyPageFallbackTakesTheFirstShownEnabledFocusableControl() => BooruComponentDispatcher.Run(() =>
@@ -118,7 +147,6 @@ public sealed class GalleryMediaReturnTests
     public void AHiddenOrTilelessPageGivesNoGalleryReturnPoint() => BooruComponentDispatcher.Run(() =>
     {
         MediaPage page = new(_ => throw new InvalidOperationException("The fixture must not open archive data."));
-        var lifetime = (CancellationTokenSource)typeof(MediaPage).GetField("_lifetime", InstanceAny)!.GetValue(page)!;
         try
         {
             page.IsVisible = false;
@@ -132,34 +160,16 @@ public sealed class GalleryMediaReturnTests
         }
         finally
         {
-            try { page.EndLifetime(); }
-            finally { lifetime.Dispose(); }
+            page.EndLifetime();
         }
     });
 
     // ---- helpers ----
 
-    private static string Member(string file, string start)
+    private static string Body(string file, string name)
     {
-        string text = Source(file);
-        int index = text.IndexOf(start, StringComparison.Ordinal);
-        Assert.True(index >= 0, start + " is not in " + file);
-        int semicolon = text.IndexOf(';', index), brace = text.IndexOf('{', index);
-        return brace >= 0 && brace < semicolon ? Body(file, start) : text[index..(semicolon + 1)];
-    }
-
-    private static string Body(string file, string start)
-    {
-        string text = Source(file);
-        int index = text.IndexOf(start, StringComparison.Ordinal);
-        Assert.True(index >= 0, start + " is not in " + file);
-        int open = text.IndexOf('{', index), depth = 0;
-        for (int i = open; i < text.Length; i++)
-        {
-            if (text[i] == '{') depth++;
-            else if (text[i] == '}' && --depth == 0) return text[index..(i + 1)];
-        }
-        throw new InvalidOperationException("Unbalanced braces after " + start);
+        MethodDeclarationSyntax method = CSharpSource.Parse(Source(file)).Method(name);
+        return method.Body?.ToString() ?? Assert.IsType<ArrowExpressionClauseSyntax>(method.ExpressionBody).Expression.ToString();
     }
 
     private static string Root([System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "") =>

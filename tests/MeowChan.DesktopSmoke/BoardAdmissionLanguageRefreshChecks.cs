@@ -303,9 +303,7 @@ internal static class BoardAdmissionLanguageRefreshChecks
         foreach (string language in new[] { "es", "fr", "ru" })
         {
             Require(Texts.Languages.Any(item => item.Code == language), "Bundled language unavailable: " + language);
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-                "MeowChan.Desktop.Localization.Packs." + language + ".json")
-                ?? throw new InvalidOperationException("Bundled language resource missing: " + language);
+            using Stream stream = Texts.OpenBundledPack(language);
             using JsonDocument document = JsonDocument.Parse(stream);
             JsonElement strings = document.RootElement.GetProperty("strings");
             Texts.SetLanguage(language);

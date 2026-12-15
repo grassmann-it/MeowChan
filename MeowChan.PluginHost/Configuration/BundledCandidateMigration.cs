@@ -65,6 +65,8 @@ internal sealed record BundledRepairBinding(string PluginId, string SelectedCand
     // Optional on legacy bindings. Material declaration consent is exact, even if a provider
     // reports different metadata without changing its assembly/execution fingerprint.
     public string? ReviewedDescriptionFingerprint { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AddedSourceId { get; init; }
 }
 internal sealed record PreReplacementBasis(PluginReleaseSnapshot? Release, string? CandidateId,
     string? ExecutionRevision, DeliveredCandidateProvenance? Provenance, bool HasHistory)
@@ -73,13 +75,19 @@ internal sealed record PreReplacementBasis(PluginReleaseSnapshot? Release, strin
 }
 // First SDK 1.1.0 executable ever activated for a delivered plugin. Active/LastGood lose it
 // after an activation failure, so this is the only proof the one-time SDK bridge was used.
-internal sealed record AcceptedSdkUpgrade(string PluginId, string ExecutionRevision);
+internal sealed record AcceptedSdkUpgrade(string PluginId, string ExecutionRevision)
+{
+    // Existing profile documents only recorded acceptance of SDK 1.1.0.
+    public string SdkVersion { get; init; } = "1.1.0";
+}
 internal sealed record BundledProfileDocument(PluginProfileSnapshot Profile,
     IReadOnlyList<DeliveredCandidateProvenance> Provenance, IReadOnlyList<BundledRepairBinding> Bindings,
     IReadOnlyList<string> RestrictedSourceIds)
 {
     // Bind the actual first pre-selection envelope, without pretending it was v1.
     public string? ReselectionBackupSha256 { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? InventoryBackupSha256 { get; init; }
     public IReadOnlyList<AcceptedSdkUpgrade> AcceptedSdkUpgrades { get; init; } = [];
 }
 
@@ -220,6 +228,9 @@ internal static class BundledCandidateMigration
                     c.Artifact?.ExecutionRevision == b.TargetExecutionRevision &&
                     (b.ReviewedDescriptionFingerprint is null || c.Description is not null &&
                         DescriptionHash(c.Description) == b.ReviewedDescriptionFingerprint) &&
+                     (b.AddedSourceId is null || b.OriginalRelease is { } original && c.Description is { } targetDescription &&
+                          BundledFamilyExpansion.AddedSource(b.SlotId, original.Description, targetDescription) == b.AddedSourceId &&
+                          !BundledFamilyExpansion.HasPriorAuthority(document, b.AddedSourceId)) &&
                     !HasUnreviewedInheritedRights(document, plugin, c, previous.ExecutionRevision != c.Artifact.ExecutionRevision)))) continue;
             if (!previous.Missing && plugin.Active is not null && document.Bindings.Any(b => b.PluginId == plugin.PluginId &&
                 b.SelectedCandidateId == selected && b.TargetCandidateId == plugin.Active.CandidateId &&
@@ -252,16 +263,20 @@ internal static class BundledCandidateMigration
             string? changeReview = null;
             if (reason is "description-changed" or "configuration-incompatible" &&
                 basis is not null && target?.Description is { } targetDescription &&
-                !HasOwnerConflict(document.Profile, plugin.PluginId, targetDescription) &&
-                basis.Description.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal).SequenceEqual(
-                    targetDescription.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal)))
+                !HasOwnerConflict(document.Profile, plugin.PluginId, targetDescription))
             {
-                // The exact retained settings and all existing rights are frozen with the declarations.
-                // A changed source identity is not a settings repair and cannot acquire an owner here.
-                var rights = SdkJson.Deserialize<BundledRepairPermissions>(Encoding.UTF8.GetBytes(
-                    BundledRepairPermissionReview.Json(document, plugin, target)));
-                changeReview = Encoding.UTF8.GetString(SdkJson.Serialize(new BundledPluginChangeReview(
-                    basis.Description, targetDescription, basis.Configuration, rights)));
+                bool sameSources = basis.Description.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal)
+                    .SequenceEqual(targetDescription.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal));
+                string? added = changed ? BundledFamilyExpansion.AddedSource(old?.SlotId, basis.Description, targetDescription) : null;
+                if (sameSources || added is not null && !BundledFamilyExpansion.HasPriorAuthority(document, added) &&
+                    PluginSettingsMigration.Migrate(basis, targetDescription).Configuration is not null)
+                {
+                    // This is not a new owner or a reset. Keep the exact old settings and rights as evidence.
+                    var rights = SdkJson.Deserialize<BundledRepairPermissions>(Encoding.UTF8.GetBytes(
+                        BundledRepairPermissionReview.Json(document, plugin, target)));
+                    changeReview = Encoding.UTF8.GetString(SdkJson.Serialize(new BundledPluginChangeReview(
+                        basis.Description, targetDescription, basis.Configuration, rights) { AddedSourceId = added }));
+                }
             }
             rows.Add(new(plugin.PluginId, selected, target?.CandidateId, old?.SlotId,
                 old?.CandidatePath ?? selectedCandidate?.CandidatePath, target?.CandidatePath,
@@ -543,17 +558,16 @@ internal static class BundledCandidateMigration
         return SameJson(projected, before);
     }
 
-    // This is not a general executable equivalence or permission reauthorization. The
-    // only supported declaration transition is the shipped SDK 1.0 -> 1.1 change.
+    // The bridge only carries existing authority across a supported SDK declaration change.
     internal static bool CanAutomaticallyUpgradeSdk(BundledProfileDocument document,
         PluginActivationSnapshot plugin, PluginCandidateSnapshot? candidate, PreReplacementBasis previous,
         IReadOnlyList<DeliveredCandidateProvenance>? currentDelivery, int presentCount)
     {
-        // One bridge per plugin: once any 1.1.0 build was activated, a failed one leaves LastGood
-        // 1.0.0 behind, which must not authorize a further rebuild to inherit rights.
+        // A failed activation can leave an older LastGood behind. Acceptance consumes the
+        // bridge to that SDK version even when that earlier revision becomes the basis again.
         if (currentDelivery is null || presentCount != 1 || plugin.Pinned is not null ||
-            document.AcceptedSdkUpgrades.Any(u => u.PluginId == plugin.PluginId) ||
             candidate is not { IsPresent: true, Problem: null, Artifact: not null, Description: not null } ||
+            HasAcceptedSdk(document, plugin.PluginId, candidate.Description.SdkVersion) ||
             previous.Missing || previous.Release is null || previous.Provenance is null ||
             previous.CandidateId != candidate.CandidateId ||
             previous.Provenance.CandidatePath != candidate.CandidatePath) return false;
@@ -561,8 +575,6 @@ internal static class BundledCandidateMigration
         PluginReleaseSnapshot? established = plugin.Active ?? plugin.LastGood;
         if (established is null || established.CandidateId != previous.CandidateId ||
             established.ExecutionRevision != previous.ExecutionRevision ||
-            established.Description.SdkVersion != "1.0.0" ||
-            previous.Release.Description.SdkVersion != "1.0.0" || candidate.Description.SdkVersion != "1.1.0" ||
             !SdkJson.Serialize(established.Description).AsSpan().SequenceEqual(SdkJson.Serialize(previous.Release.Description)) ||
             !IsSdkOnlyUpgrade(previous.Release.Description, candidate.Description)) return false;
 
@@ -587,11 +599,17 @@ internal static class BundledCandidateMigration
         return currentSlot.Length == 1 && Matches(currentSlot[0], candidate);
     }
 
-    // The only exempt declaration change: the shipped SDK 1.0.0 -> 1.1.0 field, every other
-    // byte equal. Reverse, unknown or combined changes remain a description change.
+    internal static bool IsSupportedSdkUpgrade(string previous, string candidate) =>
+        (previous, candidate) is ("1.0.0", "1.1.0" or "1.2.0") or ("1.1.0", "1.2.0");
+
+    internal static bool HasAcceptedSdk(BundledProfileDocument document, string pluginId, string sdkVersion) =>
+        document.AcceptedSdkUpgrades.Any(upgrade => upgrade.PluginId == pluginId &&
+            (upgrade.SdkVersion == sdkVersion || IsSupportedSdkUpgrade(sdkVersion, upgrade.SdkVersion)));
+
+    // Every other declaration byte, including any account descriptor, must match.
     internal static bool IsSdkOnlyUpgrade(PluginDescription previous, PluginDescription candidate) =>
-        previous.SdkVersion == "1.0.0" && candidate.SdkVersion == "1.1.0" &&
-        SdkJson.Serialize(previous with { SdkVersion = "1.1.0" }).AsSpan().SequenceEqual(SdkJson.Serialize(candidate));
+        IsSupportedSdkUpgrade(previous.SdkVersion, candidate.SdkVersion) &&
+        SdkJson.Serialize(previous with { SdkVersion = candidate.SdkVersion }).AsSpan().SequenceEqual(SdkJson.Serialize(candidate));
 
     // Shared by the repair preview and every confirmation that rederives it, so an SDK-only
     // build reaches the ordinary owner/configuration/grant review instead of a dead end.
@@ -622,6 +640,8 @@ internal static class BundledCandidateMigration
 
     internal static void Validate(BundledProfileDocument document)
     {
+        if (document.InventoryBackupSha256 is { } inventoryHash && !CompilerWire.IsHash(inventoryHash))
+            throw new ArgumentException("Invalid inventory backup binding.");
         if (document.ReselectionBackupSha256 is { } backupHash && !CompilerWire.IsHash(backupHash))
             throw new ArgumentException("Invalid new-selection backup binding.");
         if (document.Provenance is null || document.Bindings is null || document.RestrictedSourceIds is null ||
@@ -630,7 +650,8 @@ internal static class BundledCandidateMigration
             throw new ArgumentException("Invalid bounded delivered provenance collections.");
         if (document.AcceptedSdkUpgrades.GroupBy(u => u?.PluginId).Any(g => g.Count() != 1) ||
             document.AcceptedSdkUpgrades.Any(u => u is null || string.IsNullOrWhiteSpace(u.PluginId) || u.PluginId.Length > 512 ||
-                string.IsNullOrWhiteSpace(u.ExecutionRevision) || u.ExecutionRevision.Length > 512))
+                string.IsNullOrWhiteSpace(u.ExecutionRevision) || u.ExecutionRevision.Length > 512 ||
+                u.SdkVersion is not ("1.1.0" or "1.2.0")))
             throw new ArgumentException("Invalid accepted SDK upgrade history.");
         if (document.Provenance.GroupBy(p => (p.CandidateId, p.ExecutionRevision)).Any(g => g.Count() != 1) ||
             document.Bindings.GroupBy(b => b.PluginId).Any(g => g.Count() != 1))
@@ -652,7 +673,9 @@ internal static class BundledCandidateMigration
                 !document.Provenance.Any(p => p.PluginId == b.PluginId && p.SlotId == b.SlotId && p.ExecutionRevision == b.OldExecutionRevision) ||
                 string.IsNullOrWhiteSpace(b.SelectedCandidateId) ||
                 b.ReauthorizedPermissionFingerprint is { } fingerprint && !CompilerWire.IsHash(fingerprint) ||
-                b.ReviewedDescriptionFingerprint is { } descriptionFingerprint && !CompilerWire.IsHash(descriptionFingerprint))
+                b.ReviewedDescriptionFingerprint is { } descriptionFingerprint && !CompilerWire.IsHash(descriptionFingerprint) ||
+                 b.AddedSourceId is { } added && (!BundledFamilyExpansion.IsKnownAddition(b.PluginId, added) ||
+                    b.ReviewedDescriptionFingerprint is null || b.OriginalRelease is null))
                 throw new ArgumentException("Unproven delivered repair binding.");
         foreach (BundledRepairBinding binding in document.Bindings.Where(b => b.OriginalRelease is not null))
         {

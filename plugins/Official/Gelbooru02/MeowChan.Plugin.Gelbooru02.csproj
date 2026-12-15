@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AssemblyName>MeowChan.Plugin.Gelbooru02</AssemblyName>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The tests read the internal instance table; the shipped assembly exposes only the plugin type. -->
+    <InternalsVisibleTo Include="MeowChan.OfficialPlugins.Tests" />
+    <ProjectReference Include="../../../MeowChan.PluginSdk/MeowChan.PluginSdk.csproj" />
+  </ItemGroup>
+</Project>

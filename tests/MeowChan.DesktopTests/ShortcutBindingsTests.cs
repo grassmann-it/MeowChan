@@ -42,6 +42,40 @@ public sealed class ShortcutBindingsTests
         Assert.Empty(bindings.For("gallery.actual-size"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UpgradeKeepsBothGalleryPostShortcutsUnlessTheCurrentCommandIsUnbound(bool unbound)
+    {
+        const string galleryPost = "gallery.post-overlay-toggle";
+        const string legacy = "media.sidebar.autohide";
+        string current = unbound
+            ? """{"Mode":"Unbound","Gestures":[]}"""
+            : """{"Mode":"Replace","Gestures":[{"Key":"F9","Modifiers":["Primary","Shift"]}]}""";
+        ShortcutBindingsSection saved = Read($$"""
+            {"SchemaVersion":1,"Overrides":{
+              "{{galleryPost}}":{{current}},
+              "{{legacy}}":{"Mode":"Replace","Gestures":[
+                {"Key":"F8","Modifiers":["Primary","Shift"]},
+                {"Key":"F9","Modifiers":["Shift","Primary"]}
+              ]}
+            }
+            }
+            """);
+        ShortcutPlatform platform = EffectiveShortcutBindings.CurrentPlatform;
+        var live = EffectiveShortcutBindings.Build(saved, platform);
+        Assert.DoesNotContain(live.Issues, issue => issue.BlocksSave);
+        string[] expected = unbound ? [] : ["F9", "F8"];
+        Assert.Equal(expected, live.For(galleryPost).Select(gesture => gesture.Key));
+
+        Config candidate = new();
+        ShortcutBindingsCommit.ApplyTo(candidate, saved);
+        Assert.True(saved.HasOverride(legacy));
+        Assert.False(candidate.ShortcutBindings.HasOverride(legacy));
+        Assert.Equal(expected, EffectiveShortcutBindings.Build(candidate.ShortcutBindings, platform)
+            .For(galleryPost).Select(gesture => gesture.Key));
+    }
+
     [Fact]
     public void UnknownAndMalformedKnownBindingsArePreservedButNotActivated()
     {
@@ -139,29 +173,18 @@ public sealed class ShortcutBindingsTests
     [InlineData("sections.go-to", "archive.saved-searches.apply")]
     public void SeparateModalSurfacesStillRejectUnrelatedMeaningsWhenSaving(string first, string second)
     {
-        var gesture = new[] { ShortcutGesture.Parse("Primary+Shift+F9") };
+        // Use an unassigned chord to isolate the two explicit bindings from defaults.
+        var gesture = new[] { ShortcutGesture.Parse("Primary+Shift+F12") };
         var section = new ShortcutBindingsSection().Set(first, gesture).Set(second, gesture);
         var result = EffectiveShortcutBindings.Build(section, ShortcutPlatform.Linux);
-        Assert.Contains(result.Issues, issue => issue.BlocksSave && issue.CommandId == first && issue.OtherCommandId == second
-            || issue.BlocksSave && issue.CommandId == second && issue.OtherCommandId == first);
+        Assert.Contains(result.Issues, issue => issue.BlocksSave &&
+            (issue.CommandId == first && issue.OtherCommandId == second
+             || issue.CommandId == second && issue.OtherCommandId == first));
         Assert.Throws<ArgumentException>(() => ShortcutService.ValidateForCommit(section));
         // Existing profiles retain their non-overlapping runtime routes, but the
         // editor cannot promise two unrelated meanings just because they are modal.
         Assert.Single(result.For(first));
         Assert.Single(result.For(second));
-    }
-
-    [Theory]
-    // The tools switch has Shift+H and the controls overlay Shift+O since the gallery key scheme (GalleryShortcutSchemeTests);
-    // the post overlay has no default (its letter P belongs to the post panel).
-    [InlineData("gallery.post-overlay-toggle")]
-    public void OptionalGalleryCommandsHaveNoInventedDefaultsButAcceptGalleryOverrides(string id)
-    {
-        Assert.Equal(CommandAvailability.Contextual, CommandCatalog.Get(id).Availability);
-        Assert.Empty(EffectiveShortcutBindings.Build().For(id));
-        var bindings = new ShortcutBindingsSection().Set(id, new[] { ShortcutGesture.Parse("Primary+Shift+F9") });
-        Assert.Single(EffectiveShortcutBindings.Build(bindings).For(id));
-        Assert.Equal(new[] { "gallery" }, CommandCatalog.Get(id).ExecutionContexts);
     }
 
     [Theory]
@@ -183,10 +206,22 @@ public sealed class ShortcutBindingsTests
     [Fact]
     public void PlatformSwitchDetectsPrimaryExplicitControlCollision()
     {
-        var section = new ShortcutBindingsSection().Set("navigation.archive", new[] { ShortcutGesture.Parse("Primary+K") })
-            .Set("navigation.rules", new[] { ShortcutGesture.Parse("Control+K") });
-        Assert.Empty(EffectiveShortcutBindings.Build(section, ShortcutPlatform.MacOS).Issues);
-        Assert.NotEmpty(EffectiveShortcutBindings.Build(section, ShortcutPlatform.Linux).Issues);
+        const string archive = "navigation.archive";
+        const string rules = "navigation.rules";
+        var section = new ShortcutBindingsSection().Set(archive, new[] { ShortcutGesture.Parse("Primary+Shift+F12") })
+            .Set(rules, new[] { ShortcutGesture.Parse("Control+Shift+F12") });
+
+        var mac = EffectiveShortcutBindings.Build(section, ShortcutPlatform.MacOS);
+        Assert.Empty(mac.Issues);
+        Assert.Single(mac.For(archive));
+        Assert.Single(mac.For(rules));
+
+        var linux = EffectiveShortcutBindings.Build(section, ShortcutPlatform.Linux);
+        Assert.Contains(linux.Issues, issue => issue.BlocksSave &&
+            (issue.CommandId == archive && issue.OtherCommandId == rules
+             || issue.CommandId == rules && issue.OtherCommandId == archive));
+        Assert.Empty(linux.For(archive));
+        Assert.Empty(linux.For(rules));
     }
 
     [Fact]

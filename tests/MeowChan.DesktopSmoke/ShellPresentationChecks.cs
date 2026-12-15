@@ -2,8 +2,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Stats;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -19,22 +24,262 @@ internal static class ShellPresentationChecks
         await WaitForSettledGeometryAsync(window, () => IsNativeFullscreen(window), "fullscreen footer");
         RequireFooter(window, visible: false);
         Require(!mode.Focus(), "The hidden work-view chooser could still take focus.");
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
+            || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_NATIVE_ALLOWED") == "1")
+        {
+            using MediaNativeInput native = new(window);
+            await CheckFullscreenHeaderNativeAsync(window, native);
+        }
         Control? focused = window.FocusManager?.GetFocusedElement() as Control;
         Require(focused is { IsEffectivelyVisible: true }, "Entering fullscreen left no visible focus target.");
         Press(focused!, Key.Escape);
         await WaitForSettledGeometryAsync(window, () => window.WindowState == origin, "windowed footer");
         RequireFooter(window, visible: true);
         Require(mode.Focus(), "The restored work-view chooser could not take focus.");
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_SHELL_BOORU_SETTINGS") == "1")
+            await CheckBooruSettingsAsync(window);
+    }
+
+    private static async Task CheckFullscreenHeaderNativeAsync(MainWindow window, MediaNativeInput native)
+    {
+        await Program.WaitUntilAsync(native.OwnerHasInputFocus);
+        bool mac = OperatingSystem.IsMacOS();
+        Grid pages = window.FindControl<Grid>("WorkspacePages")!;
+        Border frame = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
+        Border strip = window.FindControl<Border>("MediaFocusHeaderStrip")!;
+        Point pagePoint = new(120, 110);
+        await native.MoveAsync(pages, pagePoint, requireHitTest: false);
+        await Program.WaitUntilAsync(() => !frame.IsVisible && Arranged(strip));
+        Rect pageBounds = pages.Bounds;
+        Control? contentFocus = window.FocusManager?.GetFocusedElement() as Control;
+        Task Move(Control target, Point? point = null, bool requireHitTest = true) => mac
+            ? native.MoveInMacFullscreenAsync(target, point, requireHitTest)
+            : native.MoveAsync(target, point, requireHitTest: requireHitTest);
+
+        List<bool> visibility = [];
+        void Observe(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == Visual.IsVisibleProperty) visibility.Add(frame.IsVisible);
+        }
+        frame.PropertyChanged += Observe;
+        try
+        {
+            // Approach from the client and exercise the strip inside Cocoa's fullscreen menu-bar edge.
+            await Move(strip, new Point(strip.Bounds.Width / 2, mac ? 3 : 0));
+            await Program.WaitUntilAsync(() => Arranged(frame));
+            foreach (string name in new[] { "BrandAboutButton", "WorkspaceMenuItem", "FullscreenButton" })
+            {
+                Control target = window.FindControl<Control>(name)!;
+                // The frame can be arranged one compositor turn before the
+                // owner starts hit-testing its newly revealed controls.
+                await Program.WaitUntilAsync(() => native.OwnerHasInputFocus() && TopLevel.GetTopLevel(target) == window
+                    && MediaInteractionSmokeHelpers.IsPointerTargetReady(target), State);
+                Point point = new Rect(target.Bounds.Size).Center;
+                Point expected = window.PointToClient(target.PointToScreen(point));
+                double pixel = 1 / window.RenderScaling;
+                bool received = false;
+                string? source = null;
+                string? capture = null;
+                void ObserveMove(object? _, PointerEventArgs e)
+                {
+                    if (e.Pointer.Type != PointerType.Mouse) return;
+                    source = (e.Source as Control)?.Name ?? e.Source?.GetType().Name;
+                    capture = (e.Pointer.Captured as Control)?.Name ?? e.Pointer.Captured?.GetType().Name;
+                    Point actual = e.GetPosition(window);
+                    received |= Math.Abs(actual.X - expected.X) <= pixel && Math.Abs(actual.Y - expected.Y) <= pixel
+                        && e.Source is Visual hit && (ReferenceEquals(hit, target) || target.IsVisualAncestorOf(hit));
+                }
+                window.AddHandler(InputElement.PointerMovedEvent, ObserveMove, RoutingStrategies.Tunnel, handledEventsToo: true);
+                try { await Move(target, point); }
+                finally { window.RemoveHandler(InputElement.PointerMovedEvent, ObserveMove); }
+                Require(received && target.IsPointerOver,
+                    $"The fullscreen header did not receive native hover on {name}. {State()} source={source}; capture={capture}.");
+
+                string State() => $"active={native.OwnerHasInputFocus()}; frame={frame.IsVisible}; "
+                    + System.Text.Json.JsonSerializer.Serialize(MediaInteractionSmokeHelpers.DescribeTarget(target));
+            }
+            await Task.Delay(window.SessionHost.Config.FullscreenHeaderHideDelayMs + 50);
+            Require(visibility.SequenceEqual(new[] { true }) && pages.Bounds == pageBounds,
+                "The fullscreen header oscillated under the pointer or moved the page.");
+            var departure = System.Diagnostics.Stopwatch.StartNew();
+            await Move(pages, pagePoint, requireHitTest: false);
+            await Program.WaitUntilAsync(() => !frame.IsVisible && Arranged(strip));
+            Require(visibility.SequenceEqual(new[] { true, false })
+                && departure.ElapsedMilliseconds >= window.SessionHost.Config.FullscreenHeaderHideDelayMs - 20,
+                "The fullscreen header did not hide once after its configured delay.");
+        }
+        finally { frame.PropertyChanged -= Observe; }
+
+        if (mac)
+        {
+            Require(contentFocus is { IsEffectivelyVisible: true }
+                && ReferenceEquals(window.FocusManager?.GetFocusedElement(), contentFocus),
+                "Native fullscreen hover did not preserve content focus.");
+            Control about = window.FindControl<Control>("BrandAboutButton")!;
+            Press(contentFocus!, Key.F10);
+            Require(about.IsFocused && frame.IsVisible, "F10 did not move focus into the fullscreen header.");
+            Press(about, Key.F10);
+            Require(contentFocus!.IsFocused, "F10 did not restore focus from the fullscreen header.");
+            await Program.WaitUntilAsync(() => !frame.IsVisible && Arranged(strip));
+            Require(pages.Bounds == pageBounds, "The fullscreen header changed page geometry during the focus round trip.");
+        }
+    }
+
+    internal static async Task CheckBooruSettingsAsync(MainWindow owner)
+    {
+        string runnerProfile = owner.SessionHost.ProfileDirectory;
+        Require(OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
+            && runnerProfile == Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE"),
+            "The Booru Settings probe requires the private Xvfb smoke runner and its temporary profile.");
+        string profile = Path.Combine(runnerProfile, "p7-booru-settings");
+        await ReviewFixtureData.GenerateAsync(profile, 100, seed: 20261117);
+        Config config = Config.LoadConfig(profile);
+        config.FirstRunSetupVersion = 1;
+        config.Theme = "Light";
+        config.StatsHeaderGraph = IoStatsDisplay.HeaderGraphNetworkAndDisk;
+        config.SaveConfig(profile);
+
+        await using DesktopSessionHost session = new(profile, []);
+        await using MainWindow shell = new(session) { Width = 1440, Height = 850 };
+        shell.Show(owner);
+        await shell.StartupTimingRestoreTask;
+        Require(shell.SessionHost.State == DesktopSessionState.Ready && shell.ActualThemeVariant == ThemeVariant.Light,
+            "The 100-media shell fixture did not restore in Light mode.");
+        await SmokeNavigation.GoToAsync(shell, MainWindow.WorkspacePage.Media);
+        await Program.WaitUntilAsync(() => shell.MediaPageForTests?.Snapshot is { Complete: true, Entries.Count: 100 });
+        await using WorkViewBooruChecks booru = new(shell);
+        await booru.InitializeAsync();
+        await WorkViewBooruChecks.EnterAsync(shell);
+        await booru.MaterializeAsync();
+
+        using MediaNativeInput native = new(shell);
+        ContentControl booruHost = shell.FindControl<ContentControl>("BooruPageHost")!;
+        ContentControl settingsHost = shell.FindControl<ContentControl>("SettingsPageHost")!;
+        TextBox search = booruHost.GetVisualDescendants().OfType<TextBox>().Single(input => input.Name == BooruWorkbenchView.InputName);
+        Button footer = shell.FindControl<Button>("SettingsNavigationButton")!;
+        string settingsTitle = Texts.T("nav.settings") + " – MeowChan";
+        await Program.WaitUntilAsync(() => native.OwnerHasInputFocus() && Arranged(search));
+        Require(search.Focus() && search.IsFocused && shell.SelectedPage == MainWindow.WorkspacePage.Booru
+            && !settingsHost.IsEffectivelyVisible, "The Settings chord must start in the active Booru search field.");
+
+        WindowState origin = shell.WindowState;
+        Press(search, Key.F11);
+        await WaitForSettledGeometryAsync(shell, () => IsNativeFullscreen(shell), "Booru fullscreen header");
+        await CheckFullscreenHeaderNativeAsync(shell, native);
+        Press(search, Key.F11);
+        await WaitForSettledGeometryAsync(shell, () => shell.WindowState == origin, "Booru windowed header");
+        Require(search.Focus(), "The Booru search field could not retake focus after fullscreen.");
+
+        int delivered = 0;
+        int footerClicks = 0;
+        void ObserveKey(object? _, KeyEventArgs e)
+        {
+            if (e.Key == Key.OemComma && e.KeyModifiers == KeyModifiers.Control && ReferenceEquals(e.Source, search)) delivered++;
+        }
+        void ObserveFooter(object? _, RoutedEventArgs e) => footerClicks++;
+        shell.AddHandler(InputElement.KeyDownEvent, ObserveKey, RoutingStrategies.Tunnel, handledEventsToo: true);
+        footer.AddHandler(Button.ClickEvent, ObserveFooter, RoutingStrategies.Bubble, handledEventsToo: true);
+        try
+        {
+            await native.ChordAsync(',', MediaNativeInput.ControlLeft);
+            Require(delivered == 1 && footerClicks == 0, $"Expected one Ctrl+, from Booru, received {delivered} with {footerClicks} footer clicks.");
+            await RequireSettingsAsync("shortcut", "SettingsInterfaceHeading", "WorkspaceModeInput");
+
+            // Return to Booru for the separate control case and retain a Settings category without the workspace chooser.
+            shell.SettingsEditor.SelectCategory("settings.downloads");
+            await WorkViewBooruChecks.EnterAsync(shell);
+            await Program.WaitUntilAsync(() => native.OwnerHasInputFocus() && Arranged(search) && !settingsHost.IsEffectivelyVisible);
+            await native.ClickButtonAsync(footer);
+            Require(delivered == 1 && footerClicks == 1, "The Settings footer control case did not deliver exactly one click.");
+            await RequireSettingsAsync("footer", "SettingsDownloadsHeading", "SettingsSearchBox");
+        }
+        finally
+        {
+            shell.RemoveHandler(InputElement.KeyDownEvent, ObserveKey);
+            footer.RemoveHandler(Button.ClickEvent, ObserveFooter);
+        }
+        await CheckChromeHitTargetsAsync(shell, native);
+
+        async Task RequireSettingsAsync(string route, string headingName, string focusName)
+        {
+            string State() => $"route={route}, active={native.OwnerHasInputFocus()}, page={shell.SelectedPage}, title={shell.Title}, "
+                + $"settings={settingsHost.IsEffectivelyVisible}, Booru input={search.IsEffectivelyVisible}, "
+                + $"focus={(shell.FocusManager?.GetFocusedElement() as Control)?.Name}, key={delivered}, footer={footerClicks}";
+            await Program.WaitUntilAsync(() => native.OwnerHasInputFocus()
+                && shell.SelectedPage == MainWindow.WorkspacePage.Settings && shell.Title == settingsTitle
+                && !booruHost.IsEffectivelyVisible && !search.IsEffectivelyVisible && Arranged(settingsHost)
+                && settingsHost.Content is SettingsEditor editor && Arranged(editor)
+                && editor.FindControl<TextBlock>(headingName) is { Text.Length: > 0 } heading && Arranged(heading)
+                && shell.FocusManager?.GetFocusedElement() is Control focused && focused.Name == focusName
+                && Arranged(focused) && editor.IsVisualAncestorOf(focused), State);
+            Program.CaptureWindow(shell, $"smoke-p7-settings-{route}.png");
+            Console.WriteLine("SMOKE P7 Settings " + State());
+        }
+    }
+
+    private static bool Arranged(Control control) => control.IsEffectivelyVisible && control.IsArrangeValid
+        && control.Bounds.Width > 0 && control.Bounds.Height > 0;
+
+    private static async Task CheckChromeHitTargetsAsync(MainWindow shell, MediaNativeInput native)
+    {
+        Border navigation = shell.FindControl<Border>("WorkspaceNavigation")!;
+        await RightClickAsync(navigation, new Point(6, navigation.Bounds.Height / 2));
+        ContextMenu? footerMenu = navigation.ContextMenu;
+        Require(footerMenu?.IsOpen == true, "The free footer area did not open the footer menu.");
+        MenuItem icons = footerMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "footer.iconsOnly"));
+        int previousPlan = shell.PageNavigationPlans;
+        await native.ClickAsync(icons);
+        await Program.WaitUntilAsync(() => shell.SessionHost.Config.FooterIconsOnly && shell.PageNavigationPlans > previousPlan
+            && !footerMenu!.IsOpen && native.OwnerHasInputFocus());
+        await WorkViewCaptures.ResizeAsync(shell, 1700, 850);
+        await Dispatcher.UIThread.InvokeAsync(shell.UpdateLayout, DispatcherPriority.Background);
+
+        Button media = shell.FindControl<Button>("MediaNavigationButton")!;
+        ContextMenu child = new() { Items = { new MenuItem { Header = Texts.T("nav.media") } } };
+        media.ContextMenu = child;
+        try
+        {
+            await RightClickAsync(media);
+            Require(child.IsOpen && navigation.ContextMenu?.IsOpen != true, "The Media tab did not open its own context menu.");
+        }
+        finally { child.Close(); media.ContextMenu = null; }
+        await Program.WaitUntilAsync(native.OwnerHasInputFocus);
+        await RightClickAsync(navigation, new Point(6, navigation.Bounds.Height / 2));
+        Require(navigation.ContextMenu?.IsOpen == true, "The free footer area lost its menu after the icon toggle and resize.");
+        navigation.ContextMenu!.Close();
+        await Program.WaitUntilAsync(native.OwnerHasInputFocus);
+
+        await RightClickAsync(shell.FindControl<Button>("TitleBarActiveDownloads")!);
+        Require(shell.HeaderIoMenuHost?.OpenMenu?.IsOpen == true, "The Downloads badge did not open the title-bar menu.");
+        shell.HeaderIoMenuHost!.Close();
+
+        async Task RightClickAsync(Control target, Point? point = null)
+        {
+            Visual[] path = [];
+            void Observe(object? _, PointerPressedEventArgs e)
+            {
+                if (e.GetCurrentPoint(shell).Properties.IsRightButtonPressed && e.Source is Visual source)
+                    path = source.GetSelfAndVisualAncestors().ToArray();
+            }
+            shell.AddHandler(InputElement.PointerPressedEvent, Observe, RoutingStrategies.Tunnel, handledEventsToo: true);
+            try { await native.RightClickAsync(target, point); }
+            finally { shell.RemoveHandler(InputElement.PointerPressedEvent, Observe); }
+            Visual? receiver = path.FirstOrDefault(visual => visual == target || visual is Button or ComboBox);
+            string result = $"width={shell.ClientSize.Width}, target={target.Name}, path={string.Join(" > ", path.Select(visual => visual.Name ?? visual.GetType().Name))}";
+            Console.WriteLine("SMOKE P7 right click " + result);
+            Require(receiver == target, "Wrong native context-gesture receiver. " + result);
+        }
     }
 
     internal static void RequireFooter(MainWindow window, bool visible)
     {
         Grid root = window.FindControl<Grid>("WorkspaceRoot")!;
-        Border status = window.FindControl<Border>("WorkspaceStatusBar")!;
+        Grid band = window.FindControl<Grid>("WorkspaceBandGrid")!;
         Border navigation = window.FindControl<Border>("WorkspaceNavigation")!;
-        Require(status.IsEffectivelyVisible == visible && navigation.IsEffectivelyVisible == visible
-            && (root.RowDefinitions[2].Height.Value > 0) == visible
-            && (root.RowDefinitions[3].Height.Value > 0) == visible,
+        Require(navigation.IsEffectivelyVisible == visible
+            && band.Children.Count == 2 && band.ColumnDefinitions.Count == 2
+            && root.RowDefinitions.Count == 3
+            && (root.RowDefinitions[2].Height.Value > 0) == visible,
             $"Expected shell footer visibility {visible} on {window.SelectedPage} in {window.WindowState}.");
     }
 

@@ -6,6 +6,8 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -54,8 +56,16 @@ internal static partial class UiCatalogChecks
             a.ToggleFilterSurfaceByShortcut();
             try
             {
-                await UntilAsync(() => a.IsFilterSurfaceOpen && Find<Border>(a, "ArchiveFilterSurface") is { IsVisible: true }, "the filter surface did not open");
-                await PageAsync(w, "page-archive-filters", "Filters and sorting surface (OverlayFrame, header with title and cross)", narrow: false);
+                Border surface = Named<Border>(a, "ArchiveFilterSurface");
+                ListBox threads = Named<ListBox>(a, "ArchiveThreads");
+                Button apply = Named<Button>(a, "ArchiveFilterApply");
+                await UntilAsync(() => a.IsFilterSurfaceOpen && surface.IsEffectivelyVisible
+                    && ArchiveFilterSurfaceChecks.VisibleThreadRowsBelow(threads, surface) >= 3,
+                    "the standard archive filter scene did not leave three full thread rows visible");
+                Require(apply.IsEffectivelyVisible && apply.TranslatePoint(default, surface) is { } position
+                    && position.Y >= 0 && position.Y + apply.Bounds.Height <= surface.Bounds.Height + 1,
+                    "the standard archive filter scene clipped Apply filters");
+                await PageAsync(w, "page-archive-filters", "Filters and sorting with a fixed Apply button and three visible thread rows", narrow: false);
             }
             finally { a.CloseFilterSurface(restoreFocus: false); await Settle(w, 150); }
         }));
@@ -77,7 +87,18 @@ internal static partial class UiCatalogChecks
             });
         }));
         s.Add(new("page-sources", async w => { await Enter(w, "sources"); await PageAsync(w, "page-sources", "Sources & Plugins, Sources list", reenter: () => Enter(w, "sources")); }));
-        s.Add(new("page-plugins", async w => { await Enter(w, "plugins"); await PageAsync(w, "page-plugins", "Sources & Plugins filtered to all plugins", reenter: () => Enter(w, "plugins")); }));
+        s.Add(new("page-plugins", async w =>
+        {
+            await Enter(w, "plugins");
+            await PageAsync(w, "page-plugins", "Sources & Plugins filtered to all plugins", reenter: () => Enter(w, "plugins"), verify: _ =>
+            {
+                if (w.SessionHost.Plugins != null) return;
+                var state = Need<WorkspaceEmptyState>(w, "PluginServicesError");
+                var retry = Need<Button>(state, "PluginRetryServices");
+                Require(!Need<Grid>(w, "PluginSplit").IsEffectivelyVisible && state.IsEffectivelyVisible && retry.IsEffectivelyEnabled
+                    && Equals(retry.Content, Texts.T("detail.infoRetry")), "The unavailable plugins page must center its error and retry.");
+            });
+        }));
         s.Add(new("page-status-statistics", async w => { await Enter(w, "statistics"); await PageAsync(w, "page-status-statistics", "Status page, Statistics segment", reenter: () => Enter(w, "statistics")); }));
         s.Add(new("page-status-diagnostics", async w => { await Enter(w, "diagnostics"); await PageAsync(w, "page-status-diagnostics", "Status page, Diagnostics segment", reenter: () => Enter(w, "diagnostics")); }));
         s.Add(new("settings", SettingsAsync));
@@ -90,7 +111,13 @@ internal static partial class UiCatalogChecks
     {
         await Enter(w, "reader");
         ArchivePage a = w.ArchivePage;
-        await PageAsync(w, "page-reader", "Reader, Posts tab, showcase thread", reenter: () => Enter(w, "reader"));
+        await PageAsync(w, "page-reader", "Reader, Posts tab, showcase thread", reenter: () => Enter(w, "reader"), verify: narrow =>
+        {
+            if (narrow) return;
+            ReaderMediaSidebar sidebar = a.MediaSidebar!;
+            Require(!sidebar.Details.IsEffectivelyVisible && !sidebar.FactsFlyout.IsOpen && sidebar.Frame.Bounds.Height > 0,
+                "The Reader sidebar reserves layout space for its closed file details.");
+        });
         TabControl tabs = Named<TabControl>(a, "ArchiveContentTabs");
         await StepAsync("reader-media-tab", async () => { tabs.SelectedIndex = 1; await Settle(w, 600); UiCatalog.Record(w, "reader-media-tab", Standard, "Media tab of the reader"); });
         await StepAsync("reader-references-tab", async () => { tabs.SelectedIndex = 2; await Settle(w, 400); UiCatalog.Record(w, "reader-references-tab", Standard, "References tab"); });
@@ -101,8 +128,8 @@ internal static partial class UiCatalogChecks
             Click(Named<Button>(a, "ReaderFindOpen"));
             await UntilAsync(() => Named<Control>(a, "ReaderFindBar").IsVisible, "the find bar did not open");
             await Settle(w, 250);
-            UiCatalog.Record(w, "reader-find-bar", Standard, "Find in thread bar (scope chip, previous/next, close at the right edge)");
-            Click(Named<Button>(a, "ReaderFindOpen"));
+            UiCatalog.Record(w, "reader-find-bar", Standard, "Find in thread with the scope menu chevron and the close button at the top right");
+            Click(Named<Button>(a, "ReaderFindClose"));
             await Settle(w, 150);
         });
         await StepAsync("reader-tag-bar", async () =>
@@ -110,8 +137,8 @@ internal static partial class UiCatalogChecks
             Click(Named<Button>(a, "ReaderTagsOpen"));
             await UntilAsync(() => Named<Control>(a, "ReaderTagBar").IsVisible, "the thread tag bar did not open");
             await Settle(w, 250);
-            UiCatalog.Record(w, "reader-tag-bar", Standard, "Thread tag bar");
-            Click(Named<Button>(a, "ReaderTagsOpen"));
+            UiCatalog.Record(w, "reader-tag-bar", Standard, "Thread tag bar with its own close button at the top right");
+            Click(Named<Button>(a, "ReaderTagClose"));
             await Settle(w, 150);
         });
         foreach ((string option, string key, string note) in new[]
@@ -136,12 +163,23 @@ internal static partial class UiCatalogChecks
             a.OpenReaderQuickSettings();
             await UntilAsync(() => a.IsQuickSettingsOpen && a.ReaderQuickSettings?.Surface is { Bounds.Width: > 0 }, "the quick settings popover did not open");
             await Settle(w, 300);
-            UiCatalog.RecordSurface(SurfaceOf(a.ReaderQuickSettings!.Surface, w), "reader-quick-settings", "popover", "Reader settings popover (title left, cross alone at the right edge)");
+            UiCatalog.RecordSurface(SurfaceOf(a.ReaderQuickSettings!.Surface, w), "reader-quick-settings", "popover", "Reader View flyout");
             Press(a.ReaderQuickSettings.Surface, Key.Escape);
             await Settle(w, 150);
         });
         await StepAsync("reader-thread-menu", async () =>
-            await OpenedMenuAsync(w, a.BuildReaderThreadMenu(), Named<Button>(a, "ReaderThreadOpen"), "reader-thread-menu", "Thread menu of the reader bar"));
+        {
+            Button trigger = Named<Button>(a, "ReaderThreadOpen");
+            Click(trigger);
+            try
+            {
+                await UntilAsync(() => trigger.ContextMenu?.IsOpen == true, "the Thread menu did not open");
+                await Settle(w, 200);
+                UiCatalog.Record(w, "reader-thread-menu-trigger", Standard, "Thread menu open with the chevron turned upward");
+                UiCatalog.RecordSurface(trigger.ContextMenu!, "reader-thread-menu", "context menu", "Thread menu of the reader bar");
+            }
+            finally { trigger.ContextMenu?.Close(); }
+        });
     }
 
     // ---- Gallery viewer: View mode, post panel, tag panel, filmstrip ----
@@ -170,7 +208,8 @@ internal static partial class UiCatalogChecks
         });
         await StepAsync("gallery-filmstrip", async () =>
         {
-            if (!viewer.IsFilmstripVisible) viewer.ToggleFilmstrip();
+            // V4: the band can be away for a single medium while it is wanted; toggling then would switch the choice off.
+            if (!viewer.FilmstripWanted) viewer.ToggleFilmstrip();
             await Settle(w, 450);
             UiCatalog.Record(w, "gallery-filmstrip", Standard, "Filmstrip on");
         });
@@ -194,15 +233,18 @@ internal static partial class UiCatalogChecks
             await GalleryViewerChecksAccess.WaitForLayoutAsync(w);
             GalleryViewer viewer = ViewerOf(w);
             await UntilAsync(() => viewer.IsTaggingMode && viewer.IsTagPanelOpen && viewer.TaggingStrip.IsEffectivelyVisible, "the tagging strip or panel is missing");
+            viewer.SetCardMode(false, persist: false);
             await Settle(w, 500);
-            Task Reenter() => Task.CompletedTask;
-            await PageAsync(w, "gallery-tagging-mode", "Gallery Tag mode: decision strip (Back, Skip, Done, Stamp) and tag panel", reenter: Reenter);
+            await StepAsync("gallery-tagging-mode", () => PageAsync(w, "gallery-tagging-mode",
+                "Gallery Tag mode: decision strip (Back, Skip, Done, Stamp) and tag panel",
+                verify: narrow => { if (narrow) CheckNarrowGalleryTagging(viewer); }));
             await StepAsync("gallery-tagging-cards", async () =>
             {
                 viewer.SetCardMode(true, persist: false);
                 await UntilAsync(() => viewer.IsCardMode && viewer.TaggingCardsRow.IsEffectivelyVisible, "the card mode did not show the cards");
                 await Settle(w, 500);
-                await PageAsync(w, "gallery-tagging-cards", "Gallery Tag mode with up to five decision cards (K)", reenter: Reenter);
+                await PageAsync(w, "gallery-tagging-cards", "Gallery Tag mode with up to five decision cards (K)",
+                    verify: narrow => { if (narrow) CheckNarrowGalleryTagging(viewer); });
                 viewer.SetCardMode(false, persist: false);
             });
         }
@@ -214,6 +256,39 @@ internal static partial class UiCatalogChecks
             }
             finally { try { await host.ClearTagQueueAsync(); } catch (Exception e) when (e is IOException or InvalidOperationException) { } }
         }
+    }
+
+    private static void CheckNarrowGalleryTagging(GalleryViewer viewer)
+    {
+        QuickTagSurface editor = viewer.TagSurface ?? throw new InvalidOperationException("The tag panel is missing.");
+        GalleryDecisionRow decisions = viewer.DecisionRow ?? throw new InvalidOperationException("The rating row is missing.");
+        ScrollViewer scroll = Need<ScrollViewer>(editor, "GalleryTagPanelScroll");
+        Rect viewport = BoundsInViewer(scroll);
+        Rect actions = BoundsInViewer(viewer.TaggingStrip);
+        Require(!viewer.IsContextOverPicture && viewer.PanelSplitter.IsEffectivelyVisible, "Tags did not dock beside the picture.");
+        foreach (Control target in decisions.StarButtons.Cast<Control>().Append(decisions.FavoriteButton).Append(editor.Input))
+        {
+            Rect bounds = BoundsInViewer(target);
+            Require(target.IsEffectivelyVisible && bounds.Height >= 32 && viewport.Inflate(0.5).Contains(bounds)
+                && bounds.Left >= actions.Right - 0.5, $"{target.Name} is clipped or covered at the narrow size: {bounds}.");
+        }
+        if (viewer.IsCardMode)
+        {
+            Require(viewer.TaggingCardButtons.Count > 0 && viewer.TaggingCardButtons.All(card =>
+                card.IsEffectivelyVisible && actions.Inflate(0.5).Contains(BoundsInViewer(card))),
+                "The narrow decision cards exceed their strip.");
+        }
+        else
+        {
+            Rect done = BoundsInViewer(viewer.TaggingDoneButton);
+            Require(Math.Abs(done.Top - BoundsInViewer(viewer.TaggingBackButton).Top) <= 0.5
+                && Math.Abs(done.Top - BoundsInViewer(viewer.TaggingSkipButton).Top) <= 0.5
+                && BoundsInViewer(viewer.TaggingProgressText).Top >= done.Bottom - 0.5,
+                "Back, Skip and Done must share the first line, with progress below.");
+        }
+
+        Rect BoundsInViewer(Control control) => new(control.TranslatePoint(default, viewer)
+            ?? throw new InvalidOperationException($"{control.Name} is outside the gallery."), control.Bounds.Size);
     }
 
     // ---- Media: grid, focus mode, filter surface and picker, selection bar, More menu ----
@@ -300,7 +375,7 @@ internal static partial class UiCatalogChecks
         try { await WorkViewBooruChecks.EnterAsync(w); }
         catch (InvalidOperationException)
         {
-            bool navigated = (bool)typeof(MainWindow).GetMethod("NavigateWorkspace", all)!.Invoke(w, [MainWindow.WorkspacePage.Booru, true])!;
+            bool navigated = (bool)typeof(MainWindow).GetMethod("NavigateWorkspace", all)!.Invoke(w, [MainWindow.WorkspacePage.Booru, true, null])!;
             Require(navigated, "the shell refused the Booru navigation");
             await Program.WaitUntilAsync(() => w.SelectedPage == MainWindow.WorkspacePage.Booru && w.BooruPageForTests is { IsEffectivelyVisible: true }
                 && w.FindControl<ContentControl>("BooruPageHost")!.IsVisible, () => "Booru did not open through the shell navigation.");
@@ -311,11 +386,18 @@ internal static partial class UiCatalogChecks
     private static async Task BooruAsync(MainWindow w)
     {
         WorkViewBooruChecks booru = _booru ?? throw new InvalidOperationException("The Booru fixture was not installed.");
-        MenuItem route = w.FindControl<MenuItem>("BooruMenuItem")!;
+        MenuItem route = w.FindControl<MenuItem>("BooruMoreMenuItem")!;
         Console.WriteLine("SMOKE ui catalog booru state: show=" + w.SessionHost.Config.ShowBooruTools + " services=" + (w.SessionHost.BooruServices != null) + " mode=" + w.SessionHost.Config.WorkspaceMode + " visible=" + route.IsVisible + " enabled=" + route.IsEffectivelyEnabled + " command=" + (route.Command != null));
         await EnterBooruAsync(w);
         await booru.MaterializeAsync();
-        await PageAsync(w, "page-booru", "Booru page, Search tab with synthetic results", reenter: async () => { await EnterBooruAsync(w); await booru.MaterializeAsync(); });
+        await PageAsync(w, "page-booru", "Booru page, Search tab with synthetic results",
+            reenter: async () => { await EnterBooruAsync(w); await booru.MaterializeAsync(); }, verify: _ =>
+            {
+                Button[] downloads = w.BooruPageForTests!.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Name?.StartsWith(BooruWorkbenchView.LoadPrefix, StringComparison.Ordinal) == true).ToArray();
+                Require(downloads.Length > 0 && downloads.All(button => Equals(button.Content, Texts.T("booru.ui.load"))
+                    && !button.Classes.Contains("primary")), "Booru list downloads must be secondary and name the original.");
+            });
         await StepAsync("page-booru-watchers", async () =>
         {
             await booru.SelectTabAsync(watchers: true);
@@ -347,6 +429,15 @@ internal static partial class UiCatalogChecks
                 if (!editor.CanGoToSection(id)) throw new InvalidOperationException("The editor offers no " + id);
                 editor.GoToSection(id);
                 await Settle(w, 500);
+                if (id == "settings.workviews")
+                {
+                    var scroll = Need<ScrollViewer>(editor, "SettingsScrollViewer");
+                    var table = Need<DataGrid>(editor, "WorkViewOverviewTable");
+                    var status = Need<TextBlock>(editor, "WorkViewOverviewStatus");
+                    double bottom = status.TranslatePoint(new Point(0, status.Bounds.Height), scroll)!.Value.Y;
+                    Require(table.Bounds.Height > scroll.Viewport.Height / 2 && Math.Abs(bottom - scroll.Viewport.Height) <= 1,
+                        "The Work Views table must fill the remaining height of the settings viewport.");
+                }
                 UiCatalog.Record(w, key, Standard, "Settings category " + id);
             });
         }
@@ -391,7 +482,15 @@ internal static partial class UiCatalogChecks
         {
             if (!w.ShowTaggingPage()) throw new InvalidOperationException("The tagging page is not available.");
             await UntilAsync(() => w.SelectedPage == MainWindow.WorkspacePage.Tagging && w.TaggingPage is { IsBusy: false } page && page.Rows.Count == 3, "the tagging page did not load the queue");
-            await PageAsync(w, "page-tagging", "Tagging page with a queue of three synthetic entries", reenter: () => Task.CompletedTask);
+            TaggingPage tagging = w.TaggingPage!;
+            tagging.List.SelectedItem = tagging.Rows[0];
+            await PageAsync(w, "page-tagging", "Tagging page with a queue of three synthetic entries", verify: narrow =>
+            {
+                Require(!tagging.SelectionTagButton.Classes.Contains("primary"), "The single-item Edit tags action must be secondary.");
+                if (!narrow)
+                    Require(Need<TextBlock>(tagging, "ReaderMediaSidebarHeading").Text == tagging.Rows[0].Name,
+                        "The Tagging panel must show the filename in its heading.");
+            });
             await StepAsync("tagging-list-menu", async () =>
             {
                 TaggingPage page = w.TaggingPage!;

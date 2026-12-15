@@ -36,7 +36,7 @@ public sealed class ThemeFollowUpsTests
         Assert.Contains("try { await OpenThemeColorsAsync(); }", body, StringComparison.Ordinal);
         Assert.Contains("catch (Exception error)", body, StringComparison.Ordinal);
         Assert.Contains("Log.Warning(error,", body, StringComparison.Ordinal);
-        Assert.Contains("SetErrorMessage(\"settings.themeColors.openFailed\")", body, StringComparison.Ordinal);
+        Assert.Contains("ReportThemeError(\"settings.themeColors.openFailed\")", body, StringComparison.Ordinal);
         // Building the model and the dialog and showing it all happen inside the guarded part.
         string guarded = source[worker..];
         Assert.Contains("new(_config.ThemeOverrides", guarded, StringComparison.Ordinal);

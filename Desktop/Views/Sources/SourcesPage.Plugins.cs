@@ -1,14 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
+using MeowChan.Desktop.WorkViews;
 using Ursa.Controls;
 
 namespace MeowChan;
@@ -16,53 +20,72 @@ namespace MeowChan;
 public partial class SourcesPage
 {
     private IReadOnlyList<SourceRow> _registeredRows = Array.Empty<SourceRow>();
-    private bool _projectingSources;
     internal PluginsPage PluginManagement => SourcePluginManagement;
 
     private void InitializeMergedSources()
     {
+        Button more = this.FindControl<Button>("SourcePluginMore")!;
+        WorkViewMoreSurface.PrepareKeyboardToggle(more);
         SourcePluginManagement.CatalogChanged += (_, _) => RefreshSourceRows();
         SourcePluginManagement.PresentationChanged += (_, _) => RenderSourcePluginBlock(select: false);
+        SourcePluginManagement.SourcePluginPaneChanged += (_, _) => RenderDetails();
         SourcePluginManagement.BusyChanged += (_, _) => { RenderDetails(); BusyChanged?.Invoke(this, EventArgs.Empty); };
         SourcePluginManagement.SourceOverviewRequested += (_, _) =>
         {
             if (_ended) return;
             RenderDetails();
-            FocusSelectedSource();
+            SourcePluginManagement.FocusListOrFilter();
         };
         SourcePluginManagement.FocusSourceCard = FocusSelectedSource;
+        SourcePluginManagement.FocusedSourcePluginKey = () => FocusInSourceDetails() ? Selected?.Plugin?.Key : null;
         SourcePluginManagement.OpenSourceWatches = SelectSource;
-        AutomationProperties.SetName(this.FindControl<SelectionList>("SourceCards")!, Texts.T("plugins.sources"));
+        SourcePluginManagement.RowStatusChanged += (_, _) => PresentSourceRows();
+        SourcePluginManagement.SourceListProjected += (_, _) => RenderSourceOverview();
+        SourcePluginManagement.ResolveSourcePlugin = id => _rows.FirstOrDefault(row => row.Id == id)?.Plugin;
+        SourcePluginManagement.AttachSourceList(SourceList, () => TryReturnToSourceList());
+        AutomationProperties.SetName(SourceList, Texts.T("plugins.sources"));
+        SourceList.Opened += row => SelectSource(row.Id);
+        SourceList.AddHandler(KeyDownEvent, OnSourceListKeyDown, RoutingStrategies.Tunnel);
+        SourceList.AddHandler(PointerPressedEvent, OnSourceContextPointer, RoutingStrategies.Tunnel);
+        SourceList.AddHandler(ContextRequestedEvent, (sender, e) => { if (e.TryGetPosition(SourceList, out _)) e.Handled = true; }, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Handled || e.Key != Key.Escape || IsBusy || SourcePluginManagement.ShowingSourcePluginDetails) return;
-            if (_narrow && _showDetails) { OnBackClick(this, new RoutedEventArgs()); e.Handled = true; }
+            if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+                e.Handled = TryDismissSourceDetail();
         }, RoutingStrategies.Bubble);
     }
+
+    private bool FocusInSourceDetails() => TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Avalonia.Visual focused
+        && focused.GetSelfAndVisualAncestors().Contains(this.FindControl<Border>("SourceDetailsPanel"));
 
     /// <summary>Focus lands on the detail heading when only the detail shows (narrow), else on the selected source's card; false when there is none.</summary>
     private bool FocusSelectedSource()
     {
         if (_ended) return false;
-        if (_narrow && _showDetails) { FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!); return true; }
-        if (_selectedId is { } id && _sourceCards.TryGetValue(id, out var card)) { FocusSourceControlAfterLayout(card.Control); return true; }
-        return false;
+        if (this.FindControl<Button>("SourceBackButton")!.IsEffectivelyVisible)
+        {
+            FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!);
+            return true;
+        }
+        return SourceList.IsEffectivelyEnabled && (SourceList.FocusId(_selectedId) || SourceList.FocusCursor());
     }
 
     internal bool TryDismissMergedLayer()
     {
-        if (SourcePluginManagement.TryDismissMergedLayer()) return true;
-        if (!_busy && _narrow && _showDetails) { OnBackClick(this, new RoutedEventArgs()); return true; }
-        return false;
+        return SourcePluginManagement.TryDismissMergedLayer() || TryDismissSourceDetail();
     }
 
+    private bool TryDismissSourceDetail() => !IsBusy && !SourcePluginManagement.IsDiscardConfirmationOpen
+        && FocusInSourceDetails() && TryReturnToSourceList();
+
     internal Task ActivateAsync(SourcesPluginsFilter filter = SourcesPluginsFilter.Sources) => SourcePluginManagement.ActivateMergedAsync(filter);
-    internal async Task ShowPlugin(string sourceId)
+    internal async Task ShowPlugin(string sourceId, string? owner = null)
     {
         await SourcePluginManagement.ActivateMergedAsync();
         if (_ended) return;
         SelectSource(sourceId);
-        OnPluginClick(this, new RoutedEventArgs());
+        if (Selected is { } row && row.Id == sourceId && (owner is null || row.Plugin?.PluginId == owner))
+            OnPluginClick(this, new RoutedEventArgs());
     }
 
     private void RenderSourcePluginBlock(bool select = true)
@@ -74,38 +97,60 @@ public partial class SourcesPage
         this.FindControl<Border>("SourcePluginBlock")!.IsVisible = plugin != null;
         this.FindControl<Border>("SourcePluginBlock")!.IsEnabled = !IsBusy;
         if (plugin == null) return;
-        if (select && SourcePluginManagement.Filter == SourcesPluginsFilter.Sources && SourcePluginManagement.Selected?.PluginId != plugin.PluginId)
+        plugin = SourcePluginManagement.RepresentativeOrSelf(plugin);
+        if (select && SourcePluginManagement.Filter == SourcesPluginsFilter.Sources && SourcePluginManagement.Selected?.Key != plugin.Key)
             SourcePluginManagement.SelectSourcePlugin(plugin.Key);
-        if (SourcePluginManagement.Selected?.PluginId != plugin.PluginId) return;
+        if (SourcePluginManagement.Selected?.Key != plugin.Key) return;
         SourcePluginManagement.CopySourcePluginPresentation(
             this.FindControl<TextBlock>("SourcePluginSummary")!, this.FindControl<WrapPanel>("SourcePluginSteps")!,
             this.FindControl<TextBlock>("SourcePluginNext")!, this.FindControl<TextBlock>("SourcePluginShared")!,
             this.FindControl<Button>("SourcePluginEnabled")!, this.FindControl<Button>("SourcePluginCandidate")!, this.FindControl<Button>("SourcePluginSdk")!, row!.Id,
             this.FindControl<Button>("SourcePluginReview"));
-        ApplyChanSiteSwitch(plugin, row);
+        var next = this.FindControl<TextBlock>("SourcePluginNext")!;
+        if (next.Text == this.FindControl<TextBlock>("SourceAttentionReason")!.Text
+            && this.FindControl<Desktop.Controls.WorkspaceBanner>("SourceAttentionBanner")!.IsVisible)
+            next.IsVisible = false;
+        ApplySiteSwitch(plugin, row);
+        TextBlock workerText = this.FindControl<TextBlock>("SourcePluginWorker")!;
+        string? workerSummary = SourcePluginManagement.WorkerHostSummaryForSource(plugin.PluginId, row!.Id);
+        workerText.Text = workerSummary ?? string.Empty;
+        workerText.IsVisible = !string.IsNullOrEmpty(workerSummary);
+        AutomationProperties.SetName(workerText, workerText.Text);
         Button details = this.FindControl<Button>("SourcePluginButton")!;
         CommandBindings.ApplyLabeled(details, "plugins.details", Texts.T("sources.pluginDetails"));
         details.IsEnabled = !IsBusy;
         Button more = this.FindControl<Button>("SourcePluginMore")!;
-        if (more.Focusable) MeowChan.Desktop.Controls.PopupToggle.Prepare(more);
         CommandBindings.Apply(more, "plugins.actions", iconOnly: true);
-        this.FindControl<Button>("SourcePluginMore")!.IsEnabled = !IsBusy;
+        AutomationProperties.SetName(more, Texts.T("plugins.actionsFor", plugin.Name));
+        more.IsEnabled = !IsBusy;
     }
 
-    private sealed record ChanSiteToggle(string SourceId, bool Enabled);
+    private sealed record SiteToggle(string SourceId, bool Enabled);
 
     // A site of an engine-family plugin has its own switch while its plugin is on; with the plugin off, the copied
     // plugin button (which turns every site of the family on together) stays, so the master switch is reachable here.
-    private void ApplyChanSiteSwitch(Desktop.Plugins.PluginCatalogEntry plugin, SourceListRow row)
+    private void ApplySiteSwitch(Desktop.Plugins.PluginCatalogEntry plugin, SourceListRow row)
     {
         if (plugin.PluginId is not { } owner || plugin.Activation?.Enabled != true
-            || GetChanSiteEnabled?.Invoke(owner, row.Id) is not bool enabled) return;
+            || GetSourceSiteEnabled?.Invoke(owner, row.Id) is not bool enabled) return;
         Button button = this.FindControl<Button>("SourcePluginEnabled")!;
         CommandBindings.ApplyLabeled(button, enabled ? "plugins.disable" : "plugins.enable",
             Texts.T(enabled ? "sources.site.disable" : "sources.site.enable"));
-        button.Tag = new ChanSiteToggle(row.Id, !enabled);
+        // The copied master button carries "already enabled" while the family plugin is on; that is not true for this site.
+        AutomationProperties.SetHelpText(button, string.Empty);
+        ToolTip.SetTip(button, null);
+        button.Tag = new SiteToggle(row.Id, !enabled);
         button.IsVisible = true;
-        button.IsEnabled = !IsBusy && SetChanSiteEnabled != null;
+        bool canSwitch = !IsBusy && SetSourceSiteEnabled != null && SourcePluginManagement.IsLiveInventoryReady && !_chanSourcesUnreadable;
+        button.IsEnabled = canSwitch;
+        if (!canSwitch && !IsBusy && SetSourceSiteEnabled != null)
+        {
+            string blockedTip = RulesPluginsEarlyCatalog.T(_chanSourcesUnreadable
+                ? "plugins.early.chanSourcesUnreadable" : "plugins.early.waitLiveInventory");
+            ToolTip.SetShowOnDisabled(button, true);
+            ToolTip.SetTip(button, blockedTip);
+            AutomationProperties.SetHelpText(button, blockedTip);
+        }
         TextBlock shared = this.FindControl<TextBlock>("SourcePluginShared")!;
         shared.Text = Texts.T("sources.familySite", row.Name, plugin.Name);
         shared.IsVisible = true;
@@ -113,18 +158,32 @@ public partial class SourcesPage
 
     private async void OnSourcePluginEnabledClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: ChanSiteToggle toggle } && !IsBusy && SetChanSiteEnabled is { } set)
+        if (sender is Button { Tag: SiteToggle toggle } && !IsBusy && SetSourceSiteEnabled is { } set)
         {
+            if (!SourcePluginManagement.IsLiveInventoryReady)
+            {
+                SetActionError(RulesPluginsEarlyCatalog.T("plugins.early.waitLiveInventory"));
+                return;
+            }
+            if (_chanSourcesUnreadable)
+            {
+                SetActionError(RulesPluginsEarlyCatalog.T("plugins.early.chanSourcesUnreadable"));
+                return;
+            }
             bool saved = false;
+            string? failureMessage = null;
             _busy = true; BusyChanged?.Invoke(this, EventArgs.Empty); RenderDetails();
             try { saved = await set(toggle.SourceId, toggle.Enabled); }
-            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException) { }
+            catch (PluginInventoryNotReadyException error) { failureMessage = RulesPluginsEarlyCatalog.T(error.ReasonKey); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or IOException
+                or UnauthorizedAccessException) { }
             finally
             {
                 _busy = false;
                 if (!_ended)
                 {
-                    SetActionError(saved ? null : Texts.T("sources.site.saveFailed"));
+                    SetActionError(saved ? null : failureMessage ?? Texts.T("sources.site.saveFailed"));
+                    if (saved) RefreshSourceRows();
                     if (GetSourceMediaIntegrityPolicies?.Invoke() is { } current)
                         _rows = _rows.Select(item => item with { MediaIntegrityPolicy = SourcesSnapshot.FindPolicy(item.Id, current) }).ToArray();
                     BusyChanged?.Invoke(this, EventArgs.Empty); RenderDetails();
@@ -138,37 +197,22 @@ public partial class SourcesPage
     private Task ExecuteSourcePluginButton(object? sender) => sender is Button action && !IsBusy
         ? SourcePluginManagement.ExecuteSourcePluginActionAsync(action) : Task.CompletedTask;
     private void OnSourcePluginSdkClick(object? sender, RoutedEventArgs e) { if (!IsBusy) SourcePluginManagement.ApproveSourceSdk(); }
-    private void OnSourcePluginReviewClick(object? sender, RoutedEventArgs e) { if (!IsBusy) SourcePluginManagement.ReviewSourceRepair(); }
+    private void OnSourcePluginReviewClick(object? sender, RoutedEventArgs e)
+    { if (!IsBusy) SourcePluginManagement.ReviewSourceRepair((sender as Button)?.Tag as BundledChangeOffer); }
     private void OnSourcePluginMoreClick(object? sender, RoutedEventArgs e)
     {
         if (!IsBusy && Selected?.Plugin is { } plugin && sender is Button origin)
             SourcePluginManagement.OpenPluginActionMenu(plugin.Key, origin, details: true);
     }
 
-    private void OnSourceSelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (_projectingSources || IsBusy) return;
-        if (this.FindControl<SelectionList>("SourceCards")!.SelectedItem is SelectionListItem selected)
-        {
-            string? id = _sourceCards.FirstOrDefault(pair => ReferenceEquals(pair.Value.Control, selected)).Key;
-            if (id != null) { SetSelectedSource(id); RenderDetails(); }
-        }
-    }
     private void OnSourceListKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || IsBusy) return;
-        SelectionList list = this.FindControl<SelectionList>("SourceCards")!;
-        if (CommandBindings.Matches(e, "menu.context-open"))
+        if (e.Handled || IsBusy || !Desktop.Controls.ContextClick.IsKey(e)) return;
+        if (SourceList.Current is { IsGroup: false } row && SourceList.Realized(row.Id) is { } item)
         {
-            if (_selectedId is { } id && _sourceCards.TryGetValue(id, out var card)) OpenSourceContextMenu(card.Control, id);
-            e.Handled = true; return;
+            OpenSourceContextMenu(item, row.Id);
+            Desktop.Controls.ContextClick.ConsumeOpeningKeyRelease(item.ContextMenu, e.Key, SourceList);
         }
-        if (e.Key == Key.Enter && Selected != null)
-        { _showDetails = true; RenderDetails(); FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!); e.Handled = true; return; }
-        if (e.Key is not (Key.Up or Key.Down or Key.Home or Key.End) || list.Items.Count == 0) return;
-        list.SelectedIndex = e.Key switch { Key.Home => 0, Key.End => list.Items.Count - 1,
-            Key.Up => Math.Max(0, list.SelectedIndex - 1), _ => Math.Min(list.Items.Count - 1, list.SelectedIndex + 1) };
-        if (list.SelectedItem is Control item) { item.Focus(); item.BringIntoView(); }
         e.Handled = true;
     }
 }

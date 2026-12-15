@@ -33,6 +33,25 @@ public sealed class DownloadsSelectionMenuTests
     private static readonly string[] CheckCommands = ["watch.check", "watch.retry-media"];
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
+    [Fact]
+    public void DownloadRowMenuKeepsItsSectionsAndDirectCommands() => RunWithGrid(fixture =>
+    {
+        fixture.ShowThreads([Thread(1)], 1);
+        fixture.Select(1);
+        ContextMenu menu = OpenMenu(fixture, keyboard: true);
+        Assert.Equal(new[]
+        {
+            "thread.read", "gallery.open", "thread.details", "thread.show-in-media", "|",
+            "export.open-html-dialog", "selection.copy-links", "location.open-folder", "location.open-source", "|",
+            "watch.check", "watch.retry-media", "rules.edit-scope", "|", "watch.remove"
+        }, menu.Items.Where(row => row is not MenuItem { Tag: "storage.confirm" or "priority.menuHigh" or "priority.menuNormal" })
+            .Select(row => row is MenuItem item ? (string)item.Tag! : "|"));
+        Assert.All(menu.Items.OfType<MenuItem>(), row => Assert.Empty(row.Items));
+        Assert.Contains("danger", FindItem(menu, "watch.remove").Classes);
+        menu.Close();
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -66,17 +85,20 @@ public sealed class DownloadsSelectionMenuTests
     [InlineData(true, true)]
     public void ActivationSkipsRemovedAndNewlyIneligibleTargetsAndNeverAddsNewOnes(bool keyboard, bool retry) => RunWithGrid(async fixture =>
     {
+        // The menu revalidates the targets of an ordinary retry on an already confirmed volume.
+        DesktopThreadEntry Row(long id, bool eligible) =>
+            Thread(id, directory: Path.Combine(fixture.Window.SessionHost.Config.DownloadPath, "thread-" + id),
+                status: eligible ? MediaWorkStatus.NeedsIntervention : MediaWorkStatus.Excluded, targetVolume: "fixture-volume");
+
         long[] ids = Enumerable.Range(1, 10).Select(id => (long)id).ToArray();
-        fixture.ShowThreads(ids.Select(id => Thread(id, status: id <= 3
-            ? MediaWorkStatus.NeedsIntervention : MediaWorkStatus.Excluded)).ToArray(), 1, 2, 3);
+        fixture.ShowThreads(ids.Select(id => Row(id, id <= 3)).ToArray(), 1, 2, 3);
         fixture.Select(ids[..9]);
         MenuItem action = FindItem(OpenMenu(fixture, keyboard), retry ? "watch.retry-media" : "watch.check");
         Assert.EndsWith("(3 of 9)", (string)action.Header!);
 
         // Remove the menu lead, revoke another target's eligibility, and make two other rows
         // eligible, including one that was outside the selection when the menu opened.
-        fixture.ShowThreads(ids[1..].Select(id => Thread(id, status: id is 2 or 4 or 10
-            ? MediaWorkStatus.NeedsIntervention : MediaWorkStatus.Excluded)).ToArray(), 2, 4, 10);
+        fixture.ShowThreads(ids[1..].Select(id => Row(id, id is 2 or 4 or 10)).ToArray(), 2, 4, 10);
         fixture.Select(ids[1..]);
 
         using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("downloads-menu", "fixture", "offline-rows");
@@ -92,19 +114,146 @@ public sealed class DownloadsSelectionMenuTests
     });
 
     [Fact]
-    public void TheOpenMenuRelocalizesTheFrozenCount() => RunWithGrid(fixture =>
+    public void TheCheckMenuEntryExplainsTheGlobalPause() => RunWithGrid(fixture =>
+    {
+        fixture.ShowThreads([Thread(1)], 1);
+        fixture.Select(1);
+        fixture.SetSessionPaused(true);
+        ContextMenu menu = OpenMenu(fixture, keyboard: true);
+        MenuItem check = FindItem(menu, "watch.check");
+        Assert.False(check.Command!.CanExecute(null));
+        Assert.Contains(Texts.T("check.paused"), AutomationProperties.GetHelpText(check));
+        menu.Close();
+
+        fixture.SetSessionPaused(false);
+        fixture.ShowThreads([Thread(1)]);
+        fixture.Select(1);
+        menu = OpenMenu(fixture, keyboard: true);
+        check = FindItem(menu, "watch.check");
+        Assert.False(check.Command!.CanExecute(null));
+        Assert.Contains(Texts.T("menu.unavailable.nothingToCheck"), AutomationProperties.GetHelpText(check));
+        menu.Close();
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void DownloadMenuRefreshReachesCheckAndRetryAfterLanguageChange() => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1), Thread(2)], 1);
         fixture.Select(1, 2);
         ContextMenu menu = OpenMenu(fixture, keyboard: true);
         MenuItem check = FindItem(menu, "watch.check");
+        var retry = FindItem(menu, "watch.retry-media");
         Assert.Equal("Check now (1 of 2)", check.Header);
+        Assert.StartsWith(CommandCatalog.Label("watch.retry-media"), Assert.IsType<string>(retry.Header));
         Texts.SetLanguage("de");
         fixture.Layout();
         Assert.Equal("Jetzt prüfen (1 von 2)", check.Header);
+        Assert.StartsWith(CommandCatalog.Label("watch.retry-media"), Assert.IsType<string>(retry.Header));
         menu.Close();
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public void RightClickOpensTheMenuAfterAnInterveningRowProjection() => RunWithGrid(async fixture =>
+    {
+        fixture.ShowThreads([Thread(1), Thread(2)]);
+        fixture.Select(1, 2);
+        MainWindow window = fixture.Window;
+        DataGrid grid = fixture.Threads;
+        RightPressRow(window, grid, window.UrlList.Single(row => row.WatchId == 2));
+
+        // Force a refresh to begin between the routed press and the deferred menu callback.
+        BeginRows(fixture, window.SessionHost.Projection);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(window.SessionRowsApplying);
+        ContextMenu menu = grid.ContextMenu!;
+        Assert.False(menu.IsOpen);
+        FinishRows(fixture);
+
+        await BooruTestSupport.WaitAsync(() => menu.IsOpen, "the selected rows' context menu");
+        Assert.Equal(new long[] { 1, 2 }, window.SelectedThreadsForTests().Select(thread => thread.WatchId).Order());
+        Assert.False(FindItem(menu, "thread.read").IsEnabled);
+        menu.Close();
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void FocusLossDiscardsThePendingRightClickAcrossAProjection(bool deactivateWindow, bool returnFocus) => RunWithGrid(async fixture =>
+    {
+        fixture.ShowThreads([Thread(1), Thread(2)]);
+        fixture.Select(1, 2);
+        MainWindow window = fixture.Window;
+        DataGrid grid = fixture.Threads;
+        ThreadRow target = window.UrlList.Single(row => row.WatchId == 2);
+        ContextMenu menu = grid.ContextMenu!;
+        int openings = 0;
+        menu.Opened += (_, _) => ++openings;
+
+        RightPressRow(window, grid, target);
+        Assert.True(grid.IsKeyboardFocusWithin);
+        InputElement origin = Assert.IsAssignableFrom<InputElement>(window.FocusManager!.GetFocusedElement());
+        BeginRows(fixture, window.SessionHost.Projection);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(window.SessionRowsApplying);
+        Assert.False(menu.IsOpen);
+
+        if (deactivateWindow)
+        {
+            Assert.True(window.IsActive);
+            window.PlatformImpl!.Deactivated?.Invoke();
+            Assert.False(window.IsActive);
+        }
+        else
+        {
+            Assert.True(fixture.Find<TextBox>("UrlInput").Focus());
+            Assert.False(grid.IsKeyboardFocusWithin);
+        }
+
+        // Keep the row visible so an obsolete request could still reselect it.
+        grid.SelectedItems.Remove(target);
+        if (deactivateWindow)
+        {
+            window.PlatformImpl!.Activated?.Invoke();
+            Assert.True(window.IsActive);
+        }
+        if (returnFocus)
+        {
+            if (!origin.IsFocused) Assert.True(origin.Focus());
+            Assert.Same(origin, window.FocusManager!.GetFocusedElement());
+            Assert.True(grid.IsKeyboardFocusWithin);
+        }
+        Assert.True(window.SessionRowsApplying);
+        FinishRows(fixture);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+        Assert.Contains(target, grid.ItemsSource!.Cast<ThreadRow>());
+        Assert.Equal(new long[] { 1 }, window.SelectedThreadsForTests().Select(row => row.WatchId));
+        Assert.False(menu.IsOpen);
+        Assert.Equal(0, openings);
+
+        RightPressRow(window, grid, target);
+        await BooruTestSupport.WaitAsync(() => menu.IsOpen, "a fresh right-click's context menu");
+        Assert.Equal(new long[] { 2 }, window.SelectedThreadsForTests().Select(row => row.WatchId));
+        Assert.Equal(1, openings);
+        menu.Close();
+    });
+
+    private static void RightPressRow(MainWindow window, DataGrid grid, ThreadRow target)
+    {
+        DataGridRow row = Assert.Single(grid.GetVisualDescendants().OfType<DataGridRow>(),
+            candidate => candidate.IsEffectivelyVisible && ReferenceEquals(candidate.DataContext, target));
+
+        // Route from the realized row to control dispatch ordering. The selection smoke covers hit testing.
+        using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        PointerPointProperties properties = new(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed);
+        Point point = row.TranslatePoint(default, window)!.Value;
+        PointerPressedEventArgs press = new(row, pointer, window, point, 0, properties, KeyModifiers.None);
+        row.RaiseEvent(press);
+        Assert.True(press.Handled);
+    }
 
     [Fact]
     public void RightClickOnBlankGridSpaceClosesTheMenuAndPreservesTheSelection() => RunWithGrid(fixture =>
@@ -150,7 +299,8 @@ public sealed class DownloadsSelectionMenuTests
             }.SaveConfig(profile.Path);
             string[] urls = Enumerable.Range(1000, 5).Select(WatchUrl).ToArray();
             string[] files = await SeedArchiveAsync(profile.Path, urls);
-            using HttpClient client = new(new OfflineTransport());
+            using OfflineTransport transport = new();
+            using HttpClient client = new(transport, disposeHandler: false);
             await using DesktopSessionHost host = new(profile.Path, [new FourChanImageBoard(client)],
                 updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
             await using MainWindow window = new(host) { Classes = { MotionPolicy.OffClass } };
@@ -194,7 +344,7 @@ public sealed class DownloadsSelectionMenuTests
             // The normal capture worker keeps publishing and executing host commands. Drive only the
             // shell's application of those frames, with the Delete continuation held between steps.
             fixture.WindowField<CoalescedUiUpdate>("_sessionRefresh").Dispose();
-            using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("downloads-delete", "fixture", "paused-watches");
+            using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("downloads-delete", "fixture", "paused-watches", countEveryEvent: true);
             long sixth = await DeleteAcrossFramesAsync(fixture, grid, frozen);
             await BooruTestSupport.WaitAsync(() => !fixture.WindowField<bool>("_selectionCommandRunning"), "selection command completion");
             DesktopSessionProjection final = await host.CaptureProjectionAsync().WaitAsync(Deadline);
@@ -233,9 +383,11 @@ public sealed class DownloadsSelectionMenuTests
             Assert.Equal(Texts.T("watch.removed", urls.Length), undo.Message);
             await undo.RunActionAsync().WaitAsync(Deadline);
             DesktopSessionProjection restored = await host.CaptureProjectionAsync().WaitAsync(Deadline);
-            FindByAutomationId<Expander>(window, "AdmissionResultsExpander").IsExpanded = true;
+            Assert.True(Press(FindByAutomationId<TextBox>(window, "UrlInput"), Key.F6, KeyModifiers.None));
             fixture.Layout();
-            TextBox report = FindByAutomationId<TextBox>(window, "AdmissionReport");
+            var flyout = window.AdmissionFlyoutForTests;
+            Assert.True(flyout.IsOpen);
+            TextBox report = FindByAutomationId<TextBox>((Control)flyout.Content!, "admission.results");
             string[] reportLines = report.Text!.Split(["\r\n", "\n"], StringSplitOptions.None);
             Assert.Equal(urls.Select(url => $"{Texts.T("admission.added")} · {url}").Order(), reportLines.Order());
             Assert.Equal(urls.Append(WatchUrl(1005)).Order(), restored.View.Threads.Select(row => row.Snapshot.Url).Order());
@@ -321,7 +473,7 @@ public sealed class DownloadsSelectionMenuTests
         Assert.Single(root.GetVisualDescendants().OfType<T>(),
             control => ControlAutomationPeer.CreatePeerForElement(control)?.GetAutomationId() == id);
 
-    private static bool Press(DataGrid grid, Key key, KeyModifiers modifiers)
+    private static bool Press(Control grid, Key key, KeyModifiers modifiers)
     {
         KeyEventArgs input = new() { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers };
         grid.RaiseEvent(input);

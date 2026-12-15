@@ -8,10 +8,13 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -27,10 +30,10 @@ public sealed class GalleryAppearanceTests
     [InlineData("{\"GalleryBackground\":null}")]
     [InlineData("{\"GalleryBackground\":\"Unknown\"}")]
     [InlineData("{\"GalleryBackground\":1}")]
-    public void OldAndInvalidSettingsUseBlack(string json)
+    public void OldAndInvalidSettingsUseTheThemeBackground(string json)
     {
-        Assert.Equal("Black", JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!.GalleryBackground);
-        Assert.Equal("Black", new Config().GalleryBackground);
+        Assert.Equal("Theme", JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!.GalleryBackground);
+        Assert.Equal("Theme", new Config().GalleryBackground);
     }
 
     [Fact]
@@ -57,9 +60,9 @@ public sealed class GalleryAppearanceTests
         using var editor = new SettingsEditor(new Config { GalleryBackground = "Theme" });
         // ProbeSearchJump runs synchronously; keep its search from scheduling a timer beyond this test.
         ById<SearchBox>(editor, "SettingsSearchBox").Debounce = TimeSpan.Zero;
+        Assert.NotNull(editor.ProbeSearchJump("checkerboard"));
         var picker = ById<ComboBox>(editor, "GalleryBackgroundInput");
         Assert.Equal("Background", AutomationProperties.GetName(picker));
-        Assert.NotNull(editor.ProbeSearchJump("checkerboard"));
         Assert.Equal("Theme", Assert.IsType<SettingsChoice>(picker.SelectedItem).Value);
 
         picker.SelectedIndex = 2;
@@ -69,7 +72,9 @@ public sealed class GalleryAppearanceTests
         Assert.Equal("Weiß", Assert.IsType<SettingsChoice>(picker.SelectedItem).Label);
 
         editor.ResetDraft(SettingsEditor.SettingsResetScope.ReadingMedia);
-        Assert.Equal("Schwarz", Assert.IsType<SettingsChoice>(picker.SelectedItem).Label);
+        SettingsChoice reset = Assert.IsType<SettingsChoice>(picker.SelectedItem);
+        Assert.Equal("Theme", reset.Value);
+        Assert.Equal(Texts.T("gallery.background.theme"), reset.Label);
     });
 
     [Fact]
@@ -77,15 +82,25 @@ public sealed class GalleryAppearanceTests
     {
         using var directory = new TempDirectory();
         var viewer = new GalleryViewer();
+        viewer.ApplyWorkView(WorkView.Advanced);
+        viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false, AutoHideControls: false));
+        var window = new Window { Width = 1280, Height = 840, Content = viewer, Classes = { MotionPolicy.OffClass } };
         try
         {
             GalleryEntry picture = ImageEntry(directory.Path, "picture");
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
             BooruComponentDispatcher.Wait(viewer.ShowAsync(picture, CancellationToken.None));
+            ContextGestures.Settle(window);
             var viewport = ById<Grid>(viewer, "GalleryViewport");
-            var picker = ById<ComboBox>(viewer.OverflowMenuContent, "gallery.background");
-            Assert.Equal(new[] { "Black", "Theme", "White", "Checkerboard" }, picker.Items.Cast<string>());
-            Assert.Equal("Background", AutomationProperties.GetName(picker));
-            Assert.Contains("B", Assert.IsType<string>(ToolTip.GetTip(picker)));
+            var picker = ById<CascadingMenu>(viewer.OverflowMenuContent, "gallery.background");
+            MenuItem[] choices = picker.Row.Items.Cast<MenuItem>().ToArray();
+            Assert.Equal(new[] { "Black", "Theme", "White", "Checkerboard" }, choices.Select(choice => choice.Header));
+            Assert.Equal("Background", picker.Row.Header);
+            Assert.Contains("B", Assert.IsType<string>(ToolTip.GetTip(picker.Row)));
+            Assert.Same(choices[1], Assert.Single(choices, choice => choice.IsChecked));
+            viewer.ConfigureBackground("Black");
+            Assert.Same(choices[0], Assert.Single(choices, choice => choice.IsChecked));
             Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(viewport.Background).Color);
 
             List<string> changes = [];
@@ -94,13 +109,23 @@ public sealed class GalleryAppearanceTests
             Assert.False(Press(viewer, viewer, Key.B, KeyModifiers.Meta));
             Assert.True(Press(viewer, viewer, Key.B));
             Assert.True(Press(viewer, viewer, Key.B));
-            Assert.Equal(2, picker.SelectedIndex);
+            Assert.Same(choices[2], Assert.Single(choices, choice => choice.IsChecked));
             Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(viewport.Background).Color);
 
-            picker.SelectedIndex = 3;
+            Button more = Assert.Single(viewer.GetVisualDescendants().OfType<Button>(), button => button.Name == "GalleryMore");
+            ContextGestures.Click(more);
+            Assert.True(viewer.IsOverflowOpen);
+            Assert.True(picker.Row.IsEffectivelyVisible && picker.Row.IsEffectivelyEnabled);
+            Assert.True(picker.Row.Focus());
+            ContextGestures.KeyStroke(picker.Row, Key.Right, PhysicalKey.ArrowRight);
+            Assert.True(picker.Row.IsSubMenuOpen);
+            ContextGestures.KeyStroke(choices[3], Key.Enter, PhysicalKey.Enter);
+            Assert.Same(choices[3], Assert.Single(choices, choice => choice.IsChecked));
             Assert.Equal(TileMode.Tile, Assert.IsType<DrawingBrush>(viewport.Background).TileMode);
+            if (viewer.IsOverflowOpen) ContextGestures.KeyStroke(picker.Row, Key.Escape, PhysicalKey.Escape);
+            Assert.False(viewer.IsOverflowOpen);
             Assert.True(Press(viewer, viewer, Key.B));
-            Assert.Equal(0, picker.SelectedIndex);
+            Assert.Same(choices[0], Assert.Single(choices, choice => choice.IsChecked));
             Assert.Equal(new[] { "Theme", "White", "Checkerboard", "Black" }, changes);
             viewer.ConfigureBackground("White");
             Assert.Equal(4, changes.Count);
@@ -114,7 +139,11 @@ public sealed class GalleryAppearanceTests
             Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(viewport.Background).Color);
             Assert.Equal(4, changes.Count);
         }
-        finally { BooruComponentDispatcher.Wait(viewer.DisposeAsync().AsTask()); }
+        finally
+        {
+            window.Close();
+            BooruComponentDispatcher.Wait(viewer.DisposeAsync().AsTask());
+        }
     });
 
     [Fact]

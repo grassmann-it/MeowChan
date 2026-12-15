@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Transfer;
 
@@ -230,6 +231,7 @@ internal static class NativeTransferEnvelopeValidator
         CancellationToken ct, byte[]? capture = null, NativeTransferDerivedPayloadValidator.PngStructure? png = null)
     {
         source.Position = entry.DataOffset;
+        SourceCounters? counters = source is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
         using IncrementalHash md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         using IncrementalHash sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -242,6 +244,7 @@ internal static class NativeTransferEnvelopeValidator
             int wanted = (int)Math.Min(buffer.Length, entry.Length - count);
             int read = await source.ReadAsync(buffer.AsMemory(0, wanted), ct).ConfigureAwait(false);
             if (read == 0) throw Error(TransferEnvelopeError.LengthMismatch);
+            if (counters != null) Interlocked.Add(ref counters.DiskRead, read);
             budget.Add(read); hash.AppendData(buffer, 0, read); md5.AppendData(buffer, 0, read); sha1.AppendData(buffer, 0, read); crc.Add(buffer.AsSpan(0, read));
             png?.Append(buffer.AsSpan(0, read), ct);
             if (capture != null) buffer.AsSpan(0, read).CopyTo(capture.AsSpan(checked((int)count)));

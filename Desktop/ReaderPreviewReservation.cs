@@ -4,6 +4,8 @@ using System.IO;
 using System.Threading;
 using Avalonia;
 using MeowChan.Archive;
+using MeowChan.Storage;
+using MeowChan.Http;
 using SkiaSharp;
 
 namespace MeowChan.Desktop;
@@ -223,8 +225,9 @@ internal static class ReaderPreviewHeaderProbe
             using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 16 * 1024, FileOptions.RandomAccess);
             if (file.Length != expectedLength) return null;
             using HeaderWindowStream window = new(file, ReaderPreviewReservation.HeaderReadCeilingBytes);
-            using SKManagedStream managed = new(window, disposeManagedStream: false);
-            using SKCodec? codec = SKCodec.Create(managed);
+            using BudgetedMediaReadStream? budgeted = BudgetedMediaReadStream.ForVerification(window, token, nativeCallbacks: true);
+            using SKCodec? codec = ImageOrientation.CreateCodec((Stream?)budgeted ?? window, token);
+            budgeted?.CheckRead();
             if (codec == null) return null;
             PixelSize shown = ImageOrientation.DisplaySize(codec);
             return MediaSlotGeometry.AspectOf(shown.Width, shown.Height);
@@ -237,6 +240,11 @@ internal static class ReaderPreviewHeaderProbe
     internal sealed class HeaderWindowStream(Stream inner, long limit) : Stream
     {
         private readonly long _length = Math.Min(inner.Length, Math.Max(0, limit));
+        private readonly SourceCounters? _diskReadCounters = inner is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
+        private long _bytesRead;
+
+        internal long BytesRead => Interlocked.Read(ref _bytesRead);
+
         public override bool CanRead => true;
         public override bool CanSeek => true;
         public override bool CanWrite => false;
@@ -246,12 +254,45 @@ internal static class ReaderPreviewHeaderProbe
             get => inner.Position;
             set => inner.Position = Math.Clamp(value, 0, _length);
         }
+
+        private int Record(int read)
+        {
+            if (read > 0)
+            {
+                Interlocked.Add(ref _bytesRead, read);
+                if (_diskReadCounters != null)
+                {
+                    Interlocked.Add(ref _diskReadCounters.DiskRead, read);
+                    if (IntegrityReadMeter.ActiveScope?.Lane is null or MediaReadLane.Unclassified)
+                        MediaReadAttribution.Record(MediaReadLane.Image, read);
+                }
+            }
+            return read;
+        }
+
         public override int Read(byte[] buffer, int offset, int count)
         {
             long left = _length - inner.Position;
             if (left <= 0) return 0;
-            return inner.Read(buffer, offset, (int)Math.Min(count, left));
+            return Record(inner.Read(buffer, offset, (int)Math.Min(count, left)));
         }
+
+        public override int Read(Span<byte> buffer)
+        {
+            long left = _length - inner.Position;
+            if (left <= 0) return 0;
+            return Record(inner.Read(buffer[..(int)Math.Min(buffer.Length, left)]));
+        }
+
+        public override int ReadByte()
+        {
+            long left = _length - inner.Position;
+            if (left <= 0) return -1;
+            int value = inner.ReadByte();
+            if (value != -1) Record(1);
+            return value;
+        }
+
         public override long Seek(long offset, SeekOrigin origin)
         {
             long target = origin switch { SeekOrigin.Begin => offset, SeekOrigin.Current => inner.Position + offset, _ => _length + offset };

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Tags;
 
@@ -21,6 +22,31 @@ internal sealed class TaggingQueueController
     private readonly DesktopSessionHost _host;
 
     internal TaggingQueueController(DesktopSessionHost host) => _host = host ?? throw new ArgumentNullException(nameof(host));
+
+    private TagQueueSnapshot _stored = TagQueueSnapshot.Empty;
+
+    private long _projectionRevision;
+
+    private static bool IsProviderItem(TagQueueItem item) =>
+        item.BooruPost != null || BooruMediaIdentity.IsBooruThread(item.Thread);
+
+    private async Task<bool> PresentAsync(TagQueueSnapshot stored)
+    {
+        _stored = stored;
+        long revision = ++_projectionRevision;
+        TagQueueSnapshot visible = stored.Items.Any(IsProviderItem)
+            ? await Task.Run(() => _host.VisibleTagQueue(stored)) : stored;
+        if (Ended || revision != _projectionRevision) return false;
+        Queue = visible;
+        return true;
+    }
+
+    // Drop old provider decisions immediately when their access rules change.
+    internal Task<bool> RefreshContentAsync()
+    {
+        Queue = Queue.Project(item => !IsProviderItem(item));
+        return PresentAsync(_stored);
+    }
 
     internal TagQueueSnapshot Queue { get; private set; } = TagQueueSnapshot.Empty;
 
@@ -46,12 +72,35 @@ internal sealed class TaggingQueueController
     internal bool UsesGroupStamp => ActiveGroup != null;
 
     /// <summary>Returns the selected scope's stamp for a tagging session; group edits are written back to the queue.</summary>
-    internal QuickTagStamp? StampForActiveScope()
+    internal QuickTagStamp? StampForActiveScope() => StampForGroup(ActiveGroup);
+
+    internal QuickTagStamp? StampForGroup(TagQueueGroup? group)
     {
-        if (ActiveGroup is not { } group) return SharedStamp;
+        if (group == null) return SharedStamp;
         QuickTagStamp stamp = new(group.Stamp, QuickTagOptions.MaximumStampSize);
-        stamp.Changed += () => _ = _host.SetTagQueueGroupStampAsync(group.Id, stamp.ToNames());
+        IReadOnlyList<string> expected = group.Stamp;
+        stamp.Changed += () =>
+        {
+            if (Ended || ActiveGroupId != group.Id) return;
+            IReadOnlyList<string> before = expected;
+            IReadOnlyList<string> names = stamp.ToNames();
+            expected = names;
+            OpenActions.Start(() => _host.SetTagQueueGroupStampAsync(group.Id, names, expectedStamp: before), "tagging.group.stamp");
+        };
         return stamp;
+    }
+
+    internal bool IsInlineStampCurrent(TagQueueGroup? group, QuickTagStamp shown)
+    {
+        if (Ended || ActiveGroupId != group?.Id) return false;
+        if (group == null) return true;
+        try
+        {
+            return _host.GetTagQueue()?.Group(group.Id) is { } saved
+                && saved.Stamp.SequenceEqual(group.Stamp, StringComparer.Ordinal)
+                && saved.Stamp.SequenceEqual(shown.ToNames(), StringComparer.Ordinal);
+        }
+        catch (Exception error) when (IsQueueError(error)) { return false; }
     }
 
     /// <summary>The reason the queue file cannot be read, or null.</summary>
@@ -94,7 +143,7 @@ internal sealed class TaggingQueueController
         {
             TagQueueSnapshot loaded = await _host.LoadTagQueueAsync();
             if (Ended) return;
-            Queue = loaded;
+            await PresentAsync(loaded);
             LoadError = null;
         }
         catch (Exception error) when (IsQueueError(error))
@@ -112,7 +161,7 @@ internal sealed class TaggingQueueController
     }
 
     /// <summary>Takes the host's last committed queue when it differs from the shown one; true when the page has to render again.</summary>
-    internal bool Refresh()
+    internal async Task<bool> RefreshAsync()
     {
         if (Ended || !Loaded || Busy || Loading) return false;
         TagQueueSnapshot? current;
@@ -120,12 +169,12 @@ internal sealed class TaggingQueueController
         catch (Exception error) when (IsQueueError(error))
         {
             if (LoadError != null) return false;
-            Queue = TagQueueSnapshot.Empty;
+            await PresentAsync(TagQueueSnapshot.Empty);
             LoadError = error;
             return true;
         }
-        if (current == null || ReferenceEquals(current, Queue)) return false;
-        Queue = current;
+        if (current == null || ReferenceEquals(current, _stored)) return false;
+        if (!await PresentAsync(current)) return false;
         LoadError = null;
         return true;
     }
@@ -148,14 +197,28 @@ internal sealed class TaggingQueueController
     internal Task<bool> MoveAsync(TagQueueKey key, TaggingQueueFilter filter, int direction, Func<TagQueueItem, bool>? scope = null)
     {
         if (TaggingQueueView.MoveTarget(Queue, filter, key, direction, scope) is not { } target) return Task.FromResult(false);
-        return RunAsync(() => _host.MoveInTagQueueAsync(key, target), queue => Texts.T("tagging.page.moved", queue.IndexOf(key) + 1));
+        return RunAsync(() => _host.MoveInTagQueueAsync(key, Queue.Items[target].Key), queue => Texts.T("tagging.page.moved", queue.IndexOf(key) + 1));
+    }
+
+    internal async Task<bool> MovePastAsync(TagQueueKey source, TagQueueKey target)
+    {
+        if (source == target || !Queue.Contains(source) || !Queue.Contains(target)) return false;
+        long revision = Queue.Revision;
+        bool moved = false;
+        bool read = await RunAsync(async () =>
+        {
+            var result = await _host.DropInTagQueueAsync(source, target, revision);
+            moved = result.Moved;
+            return result.Snapshot;
+        }, queue => moved ? Texts.T("tagging.page.moved", queue.IndexOf(source) + 1) : Texts.T("queue.error.busy"));
+        return read && moved;
     }
 
     /// <summary>Moves one entry to the start or to the end of the whole queue (absolute positions, whatever the filter hides).</summary>
     internal Task<bool> MoveToEdgeAsync(TagQueueKey key, bool toEnd)
     {
         if (TaggingQueueView.EdgeTarget(Queue, key, toEnd) is not { } target) return Task.FromResult(false);
-        return RunAsync(() => _host.MoveInTagQueueAsync(key, target), queue => Texts.T("tagging.page.moved", queue.IndexOf(key) + 1));
+        return RunAsync(() => _host.MoveInTagQueueAsync(key, Queue.Items[target].Key), queue => Texts.T("tagging.page.moved", queue.IndexOf(key) + 1));
     }
 
     internal Task<bool> RemoveAsync(IReadOnlyCollection<TagQueueKey> keys)
@@ -169,17 +232,21 @@ internal sealed class TaggingQueueController
     {
         int done = Queue.Done;
         if (done == 0) return Task.FromResult(false);
-        return RunAsync(() => _host.ClearTagQueueAsync(finishedOnly: true), _ => Texts.T("tagging.page.clearedDone", done));
+        return RunAsync(() => _host.RemoveFromTagQueueAsync(Queue.Items.Where(item => item.State == TagQueueState.Done).Select(item => item.Key).ToArray()), _ => Texts.T("tagging.page.clearedDone", done));
     }
 
     /// <summary>Empties the queue or, after reset confirmation, resets it if it is still unreadable.</summary>
     internal Task<bool> ClearAllAsync(bool resetDamaged) =>
-        RunAsync(() => _host.ClearTagQueueAsync(resetDamaged: resetDamaged),
+        RunAsync(() => resetDamaged ? _host.ClearTagQueueAsync(resetDamaged: true)
+                : _host.RemoveFromTagQueueAsync(Queue.Items.Select(item => item.Key).ToArray()),
             queue => queue.CanWrite && queue.Count == 0 ? Texts.T("tagging.page.cleared") : null, allowDamaged: resetDamaged);
 
     /// <summary>Puts the walk's cursor on an entry ("continue here"); no sentence, the gallery opens next.</summary>
     internal Task<bool> SetCursorAsync(int index) => index == Queue.Cursor ? Task.FromResult(true)
-        : RunAsync(() => _host.SetTagQueueCursorAsync(index), _ => null);
+        : RunAsync(() => _host.SetTagQueueCursorAsync(index == Queue.Count ? _stored.Count : _stored.IndexOf(Queue.Items[index].Key)), _ => null);
+
+    internal Task<bool> SetOpenCursorAsync(TagQueueKey key, Func<TagQueueItem, bool> includes) =>
+        RunAsync(() => _host.SetTagQueueOpenCursorAsync(key, includes), _ => null);
 
     /// <summary>
     /// Appends a name to the stamp. Refused, with a sentence, when the name cannot be an own tag name, is already in the stamp, or the
@@ -262,6 +329,9 @@ internal sealed class TaggingQueueController
         return RunAsync(() => _host.SetTagQueueStampAsync(names), _ => Texts.T("tags.quick.stamp.removed", name));
     }
 
+    internal Task<bool> SetChecklistAsync(string? groupId, IReadOnlyList<string> names) =>
+        RunAsync(() => _host.SetTagQueueChecklistAsync(groupId, names), _ => Texts.T("tagging.checklist.saved"));
+
     internal Task<bool> CreateGroupAsync(string name, IReadOnlyCollection<TagQueueKey> keys) =>
         RunAsync(() => _host.CreateTagQueueGroupAsync(name, keys), queue => Texts.T("tagging.page.group.created", queue.Groups[^1].Name));
 
@@ -289,9 +359,10 @@ internal sealed class TaggingQueueController
         {
             TagQueueSnapshot result = await command();
             if (Ended) return false;
-            Queue = result;
+            bool applied = await PresentAsync(result);
+            if (Ended) return false;
             LoadError = null;
-            if (sentence(result) is { } text) Status = text;
+            if (applied && sentence(Queue) is { } text) Status = text;
             return true;
         }
         catch (Exception error) when (IsQueueError(error))

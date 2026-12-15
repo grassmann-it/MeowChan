@@ -5,7 +5,7 @@ namespace MeowChan.Desktop.Feedback;
 
 /// <summary>
 /// How long a shell toast stays: confirmations leave quickly, warnings stay longer and errors keep the
-/// toast default (they also persist in the shell banner and the diagnostics history). A toast that
+/// toast open (they also persist in the shell banner and the diagnostics history). A toast that
 /// offers an action stays long enough to use it. Longer texts get proportionally more reading time.
 /// </summary>
 internal static class ToastDuration
@@ -17,7 +17,7 @@ internal static class ToastDuration
     private const int ShortTextLength = 40;
     private const int CharactersPerExtraSecond = 25;
 
-    /// <summary>Null keeps the notification manager default.</summary>
+    /// <summary>Null leaves expiry to explicit dismissal.</summary>
     internal static TimeSpan? For(NotificationType type, int textLength, bool hasAction)
     {
         if (hasAction) return Action;
@@ -29,10 +29,30 @@ internal static class ToastDuration
         };
     }
 
+    /// <summary>Same decision with the profile's feedback limits (f-H3); null leaves expiry to explicit dismissal.</summary>
+    internal static TimeSpan? For(NotificationType type, int textLength, bool hasAction, Config.FeedbackLimitOptions options)
+    {
+        Config.FeedbackLimitOptions clamped = options.Clamped();
+        if (hasAction) return TimeSpan.FromSeconds(clamped.ToastActionSeconds);
+        return type switch
+        {
+            NotificationType.Error => null,
+            NotificationType.Warning => TimeSpan.FromSeconds(clamped.ToastWarningSeconds),
+            // The maximum follows the minimum so the reading time below never clamps with min > max.
+            _ => Reading(textLength, clamped.ToastMinimumSeconds, Math.Max(clamped.ToastMinimumSeconds, clamped.ToastMaximumSeconds))
+        };
+    }
+
     private static TimeSpan Reading(int textLength)
     {
         double extra = Math.Max(0, textLength - ShortTextLength) / (double)CharactersPerExtraSecond;
         TimeSpan value = Minimum + TimeSpan.FromSeconds(extra);
         return value > Maximum ? Maximum : value;
+    }
+
+    private static TimeSpan Reading(int textLength, int minimumSeconds, int maximumSeconds)
+    {
+        double extra = Math.Max(0, textLength - ShortTextLength) / (double)CharactersPerExtraSecond;
+        return TimeSpan.FromSeconds(Math.Clamp(minimumSeconds + extra, minimumSeconds, maximumSeconds));
     }
 }

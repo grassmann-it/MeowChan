@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Media.Imaging;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using SkiaSharp;
 using Serilog;
@@ -16,9 +19,10 @@ namespace MeowChan.Desktop;
 /// <summary>Disposable derived PNGs keyed by verified video content. Never fetches source URLs or changes originals.</summary>
 internal sealed class VideoPosterCacheTestSeam
 {
-    // These hooks are supplied only by deterministic tests. Production callers leave the seam null.
+    // These hooks are supplied only by tests. Production callers leave the seam null.
     internal Action<Task>? NativeGateWaitStarted { get; init; }
     internal Func<Stream, CancellationToken, Task<byte[]>>? Decoder { get; init; }
+    internal VideoPosterAttemptDiagnostics? Diagnostics { get; init; }
     // Tests may shorten the watchdog; production keeps the fixed 12-second bound.
     internal TimeSpan? BoundedTimeout { get; init; }
     // A private admission lets a test fill the bounded queue without touching the process-wide one.
@@ -29,15 +33,61 @@ internal sealed class VideoPosterCacheTestSeam
     internal Action<string>? DeleteCacheFile { get; init; }
 }
 
+// Request-local evidence for the headless native tests. The worker and callbacks may still
+// be running when the caller's deadline expires, so the assertion reads volatile fields.
+internal sealed class VideoPosterAttemptDiagnostics
+{
+    private sealed record Phase(string Name, long StartedAt = 0);
+
+    private readonly long _started = Stopwatch.GetTimestamp();
+    private volatile Phase _cache = new("input checks");
+    private volatile Phase _decoder = new("not started");
+
+    internal string CachePhase { get => _cache.Name; set => _cache = new(value, Stopwatch.GetTimestamp()); }
+    internal string DecoderPhase { get => _decoder.Name; set => _decoder = new(value, Stopwatch.GetTimestamp()); }
+    internal volatile string? Failure;
+    internal volatile bool CallerTimedOut;
+    internal volatile bool FormatReady;
+    internal volatile bool LockReturned;
+    internal volatile int CapturedFrames;
+    internal volatile string? PlayerEvent;
+    internal volatile Func<VideoCleanupEvidence>? ReadCleanup;
+
+    public override string ToString() =>
+        $"cache phase: {Describe(_cache)}, failure: {Failure ?? "none reported"}, caller timed out: {CallerTimedOut}, " +
+        $"decoder phase: {Describe(_decoder)}, format ready: {FormatReady}, lock returned: {LockReturned}, " +
+        $"frames captured: {CapturedFrames}, last player event: {PlayerEvent ?? "none"}, " +
+        $"cleanup: {ReadCleanup?.Invoke().Phase ?? "not started"}";
+
+    private string Describe(Phase phase) => phase.StartedAt == 0 ? phase.Name
+        : $"{phase.Name} (at {Stopwatch.GetElapsedTime(_started, phase.StartedAt).TotalMilliseconds:0} ms)";
+}
+
 internal static class VideoPosterCache
 {
+    internal const string DirectoryName = "video-posters-v1";
     internal const int MaximumPngBytes = 4 * 1024 * 1024;
+    internal static PixelDecodeAdmission PreviewInputs { get; } = new(Config.PosterPreviewInputMiBDefault * 1048576L);
+
+    internal static async Task<IDisposable?> ReservePreviewInputAsync(bool prioritized, bool speculative, CancellationToken token)
+    {
+        if (speculative) return PreviewInputs.TryAcquireWithinBudget(MaximumPngBytes);
+        if (prioritized) return await PreviewInputs.AcquireAsync(MaximumPngBytes, token, foreground: true).ConfigureAwait(false);
+        return await PreviewInputs.AcquireWithinBudgetAsync(MaximumPngBytes, token).ConfigureAwait(false);
+    }
+
     /// <summary>Default size of the cache (the limit is a setting, Settings, Storage and limits).</summary>
     internal const long DefaultCacheBytes = 512L * 1024 * 1024;
     /// <summary>Default number of files in the cache (the limit is a setting).</summary>
     internal const int DefaultCacheFiles = 2048;
-    // Fixed technical limit (documented in Help.md): videos above this size never get a preview.
-    internal const long MaximumVideoBytes = 512L * 1024 * 1024;
+    internal const long MaximumVideoBytes = Config.VideoPreviewFileMiBDefault * 1048576L;
+
+    internal static bool IsEligibleSource(MediaAssetSnapshot manifest, MediaAssetReference asset, Config.MediaDecoderOptions limits) =>
+        manifest.FindById(asset.AssetId) == asset
+        && SavedMediaTypes.Classify(asset.PreviewFileName) == SavedMediaKind.Video
+        && asset.Length > 0 && asset.Length <= limits.VideoBytes
+        && asset.Sha256.Length == 64 && asset.Sha256.All(char.IsAsciiHexDigit);
+
     private static long _cacheBytes = DefaultCacheBytes;
     private static int _cacheFiles = DefaultCacheFiles;
 
@@ -58,13 +108,48 @@ internal static class VideoPosterCache
     /// <summary>One native decode session at a time across posters and scrub previews (<see cref="VideoScrubPreviewCache"/> shares it).</summary>
     internal static SemaphoreSlim NativeDecodeGate => Gate;
     private static readonly object FailuresLock = new();
-    private static readonly Dictionary<string, DateTime> Failures = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (DateTime RetryAt, long DurationMs)> Failures = new(StringComparer.Ordinal);
+
+    // Ephemeral metadata follows the verified bytes even when two posts reference the same video.
+    private static readonly Dictionary<(string Hash, long Bytes), ReaderHoverVideoInfo> VideoInfo = new();
+
+    internal static bool TryGetInfo(MediaAssetReference asset, out ReaderHoverVideoInfo info)
+    {
+        lock (VideoInfo) return VideoInfo.TryGetValue((asset.Sha256.ToLowerInvariant(), asset.Length), out info);
+    }
+
+    internal static void RememberInfo(MediaAssetReference asset, ReaderHoverVideoInfo info)
+    {
+        if (info.Width == 0 || info.Height == 0 || info.DurationMs <= 0) return;
+        lock (VideoInfo)
+        {
+            var key = (asset.Sha256.ToLowerInvariant(), asset.Length);
+            if (VideoInfo.Count >= 128 && !VideoInfo.ContainsKey(key)) VideoInfo.Remove(VideoInfo.Keys.First());
+            VideoInfo[key] = info;
+        }
+    }
+
     /// <summary>Process-wide request admission: 8 working requests, at most 64 more waiting for a slot.</summary>
     internal static VideoPosterAdmission Admission { get; } = new(activeLimit: 8, queueLimit: 64);
 
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
+
+    /// <summary>A cache directory changed after publication, replacement, or removal of a stored PNG.</summary>
+    internal static event Action<string>? CacheChanged;
+
+    private static void SignalCacheChanged(string directory)
+    {
+        if (CacheChanged is not { } changed) return;
+        foreach (Action<string> listener in changed.GetInvocationList().Cast<Action<string>>())
+        {
+            try { listener(directory); }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            { Log.Warning(error, "A video poster cache observer failed."); }
+        }
+    }
+
     // Eviction runs outside NativeDecodeGate, at most one directory scan per directory at a time; a save that finds a scan already
     // running does not wait for it (its bytes are added to that scan's result). The ledger is only an estimate that decides when a
     // scan is due: it can overestimate (files deleted or replaced elsewhere), which only causes an earlier scan, and it is rebuilt from
@@ -76,7 +161,7 @@ internal static class VideoPosterCache
 
     private sealed class DirectoryLedger
     {
-        internal readonly SemaphoreSlim TrimGate = new(1, 1);
+        internal readonly object TrimGate = new();
         internal bool Known;
         internal long Bytes;
         internal int Files;
@@ -86,65 +171,138 @@ internal static class VideoPosterCache
         internal long SavedFiles;
     }
 
-    internal readonly record struct TrimResult(long Bytes, int Files);
+    internal readonly record struct TrimResult(long Bytes, int Files, bool Evicted = false);
 
     internal static async Task<Bitmap?> LoadAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
         string cacheDirectory, int maximumWidth, int maximumHeight, CancellationToken token)
     {
+        using IDisposable input = await PreviewInputs.AcquireAsync(MaximumPngBytes, token, foreground: true).ConfigureAwait(false);
         byte[]? png = await GetPngAsync(manifest, asset, cacheDirectory, token).ConfigureAwait(false);
         if (png == null) return null;
         return await DecodeBitmapAsync(png, asset.AssetId, maximumWidth, maximumHeight, token).ConfigureAwait(false);
     }
 
-    internal static Task<Bitmap?> DecodeBitmapAsync(byte[] png, string assetId, int maximumWidth, int maximumHeight, CancellationToken token) =>
-        Task.Run(() =>
+    internal static async Task<Bitmap?> DecodeBitmapAsync(byte[] png, string assetId, int maximumWidth, int maximumHeight, CancellationToken token)
+    {
+        long reservation = 2 * MediaTileThumbnails.BitmapBytes(
+            VideoPosterDecoder.PosterMaximumWidth, VideoPosterDecoder.PosterMaximumHeight);
+        using IDisposable lease = await PixelDecodeAdmission.Shared.AcquireAsync(reservation, token).ConfigureAwait(false);
+        return await Task.Run(() =>
         {
             using var measurement = PerformanceDiagnostics.Measure("gallery.poster.bitmap-decode", asset: assetId);
             token.ThrowIfCancellationRequested();
             using MemoryStream stream = new(png, writable: false);
-            using SKCodec? codec = SKCodec.Create(stream);
-            if (codec == null) return null;
-            double ratio = Math.Min(1, Math.Min((double)Math.Max(1, maximumWidth) / codec.Info.Width,
-                (double)Math.Max(1, maximumHeight) / codec.Info.Height));
-            stream.Position = 0;
-            Bitmap bitmap = Bitmap.DecodeToWidth(stream, Math.Max(1, (int)(codec.Info.Width * ratio)));
+            using SKManagedStream managed = new(stream, disposeManagedStream: false);
+            using SKCodec? codec = SKCodec.Create(managed);
+            if (codec == null || codec.Info.Width is <= 0 or > VideoPosterDecoder.PosterMaximumWidth
+                || codec.Info.Height is <= 0 or > VideoPosterDecoder.PosterMaximumHeight) return null;
+            PixelSize source = ImageOrientation.DisplaySize(codec);
+            PixelSize target = GalleryFitTarget.Calculate(new GalleryImageInfo(source.Width, source.Height, "PNG", true),
+                new GalleryDecodeRequest.Fit(maximumWidth, maximumHeight));
+            // P-064: the codec that read the header also decodes the pixels (one PNG parse instead of two).
+            Bitmap bitmap = ImageOrientation.DecodeScaled(codec, target);
             if (token.IsCancellationRequested) { bitmap.Dispose(); token.ThrowIfCancellationRequested(); }
             return bitmap;
-        }, token);
+        }, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Returns a verified cached video poster PNG if already present on disk, without ever launching a native LibVLC decode.
+    /// Used by optional design effects (FX-06) so live video playback stays opaque and uncontested.
+    /// </summary>
+    internal static async Task<byte[]?> TryGetCachedPngAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
+        string? cacheDirectory, CancellationToken token, VerifiedFileMemo? verifiedFiles = null)
+    {
+        token.ThrowIfCancellationRequested();
+        if (manifest == null || asset == null || manifest.FindById(asset.AssetId) != asset) return null;
+        if (SavedMediaTypes.Classify(asset.PreviewFileName) != SavedMediaKind.Video
+            || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
+            || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return null;
+
+        cacheDirectory ??= Path.Combine(
+            manifest.ProfileDirectory ?? ProfileUpgrade.WorkingDirectoryFor(Config.GetConfigDirectory()),
+            "cache", "video-posters-v1");
+        string directory = Path.GetFullPath(cacheDirectory);
+        string path = Path.Combine(directory, asset.Sha256.ToLowerInvariant() + ".png");
+
+        byte[]? cached = await ReadAsync(path, token).ConfigureAwait(false);
+        if (cached == null) return null;
+        long request = PerformanceDiagnostics.NextId();
+        try
+        {
+            VerifiedFileMemo memo = verifiedFiles ?? new VerifiedFileMemo(capacity: 1);
+            await VerifyOriginalAsync(manifest, asset, memo, token, request).ConfigureAwait(false);
+            return cached;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Log.Debug(error, "Cached video poster could not be verified for media accent extraction.");
+            return null;
+        }
+    }
 
     // Kept independent of Avalonia initialization so native decoder/cache acceptance can run without any display.
     internal static async Task<byte[]?> GetPngAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
-        string cacheDirectory, CancellationToken token, VerifiedFileMemo? verifiedFiles = null,
-        VideoPosterCacheTestSeam? testSeam = null, bool useFailureBackoff = true)
+        string? cacheDirectory, CancellationToken token, VerifiedFileMemo? verifiedFiles = null,
+        VideoPosterCacheTestSeam? testSeam = null, bool useFailureBackoff = true,
+        Action<long>? durationObserved = null, bool joinWorker = false)
     {
         token.ThrowIfCancellationRequested();
-        if (manifest.FindById(asset.AssetId) != asset) return null;
-        if (SavedMediaTypes.Classify(asset.OriginalFileName ?? asset.Path) != SavedMediaKind.Video
-            || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
-            || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return null;
+        VideoPosterAttemptDiagnostics? diagnostics = testSeam?.Diagnostics;
+        var limits = Config.MediaDecoderOptions.Current;
+        if (!IsEligibleSource(manifest, asset, limits))
+        {
+            if (manifest.FindById(asset.AssetId) == asset && asset.Length > limits.VideoBytes)
+            {
+                diagnostics?.Failure = Localization.Texts.T("gallery.video.previewFileLimit", limits.VideoMiB);
+                PerformanceDiagnostics.Record("gallery.poster", "source-limit-mib", asset: asset.AssetId, value: limits.VideoMiB);
+            }
+            return null;
+        }
+        // Prefer the actual owner of this manifest, including an upgraded working copy or a folder session.
+        cacheDirectory ??= Path.Combine(
+            manifest.ProfileDirectory ?? ProfileUpgrade.WorkingDirectoryFor(Config.GetConfigDirectory()),
+            "cache", DirectoryName);
         string directory = Path.GetFullPath(cacheDirectory);
         string path = Path.Combine(directory, asset.Sha256.ToLowerInvariant() + ".png");
         // A failure belongs to one saved file: another occurrence of the same bytes may still verify and decode.
         string failureKey = path + "|" + Path.GetFullPath(asset.Path);
         if (useFailureBackoff)
+        {
+            (DateTime RetryAt, long DurationMs) failure;
             lock (FailuresLock)
-                if (Failures.TryGetValue(failureKey, out DateTime retryAt) && retryAt > DateTime.UtcNow) return null;
+                Failures.TryGetValue(failureKey, out failure);
+            if (failure.RetryAt > DateTime.UtcNow)
+            {
+                if (failure.DurationMs > 0) durationObserved?.Invoke(failure.DurationMs);
+                diagnostics?.Failure = "failure backoff";
+                return null;
+            }
+        }
         // A burst beyond the working slots waits (caller token only, outside the watchdog below) instead of returning an untracked
         // missing poster; only a full bounded queue refuses, without a negative cache entry, so a later request can still succeed.
         VideoPosterAdmission admission = testSeam?.Admission ?? Admission;
+        diagnostics?.CachePhase = "admission";
         if (!await admission.TryEnterAsync(token).ConfigureAwait(false))
         {
+            diagnostics?.Failure = "admission queue full";
             PerformanceDiagnostics.Record("gallery.poster", "queue-full", asset: asset.AssetId);
             return null;
         }
         long request = PerformanceDiagnostics.NextId();
         PerformanceDiagnostics.Record("gallery.poster", "accepted", request, asset: asset.AssetId);
+        diagnostics?.CachePhase = "worker queued";
         Task<byte[]?> operation = Task.Run(async () =>
         {
+            CancellationToken boundedToken = default;
+            long durationMs = 0;
+            ReaderHoverVideoInfo info = default;
             try
             {
                 using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
                 bounded.CancelAfter(testSeam?.BoundedTimeout ?? TimeSpan.FromSeconds(12));
+                boundedToken = bounded.Token;
                 // A caller without a shared memo still gets a per-request identity memo. It avoids hashing the same
                 // original again when the gate wait or native decode itself did not change it; a changed identity
                 // necessarily falls back to the full verification in MediaAssetSnapshot.
@@ -153,10 +311,12 @@ internal static class VideoPosterCache
                 // Read the derived file before waiting for native work. A warm hit still needs a complete original
                 // verification, but neither that potentially long hash nor the cache hit needs the native gate.
                 byte[]? cached;
+                diagnostics?.CachePhase = "cache read";
                 using (PerformanceDiagnostics.Measure("gallery.poster.cache-read", request, asset: asset.AssetId))
                     cached = await ReadAsync(path, bounded.Token).ConfigureAwait(false);
                 if (cached != null)
                 {
+                    diagnostics?.CachePhase = "verify cached original";
                     await VerifyOriginalAsync(manifest, asset, verificationMemo, bounded.Token, request);
                     PerformanceDiagnostics.Record("gallery.poster", "verified-hit", request, asset: asset.AssetId);
                     return cached;
@@ -164,8 +324,10 @@ internal static class VideoPosterCache
 
                 // This first verification is intentionally outside NativeDecodeGate. It prevents a cold poster's
                 // large checksum from holding up an already-running native session (or being held behind one).
+                diagnostics?.CachePhase = "verify original";
                 await VerifyOriginalAsync(manifest, asset, verificationMemo, bounded.Token, request);
 
+                diagnostics?.CachePhase = "native gate wait";
                 using (PerformanceDiagnostics.Measure("gallery.poster.queue-wait", request, asset: asset.AssetId))
                 {
                     Task gateWait = Gate.WaitAsync(bounded.Token);
@@ -179,15 +341,18 @@ internal static class VideoPosterCache
                     // Another poster may have filled the cache while this request waited. Re-check it before
                     // entering native decode, but verify again after the wait so an original changed or removed
                     // during the wait can never authorize the old derived bytes.
+                    diagnostics?.CachePhase = "cache recheck";
                     using (PerformanceDiagnostics.Measure("gallery.poster.cache-read", request, asset: asset.AssetId))
                         cached = await ReadAsync(path, bounded.Token).ConfigureAwait(false);
                     if (cached != null)
                     {
+                        diagnostics?.CachePhase = "verify cached original";
                         await VerifyOriginalAsync(manifest, asset, verificationMemo, bounded.Token, request);
                         PerformanceDiagnostics.Record("gallery.poster", "verified-hit", request, asset: asset.AssetId);
                         return cached;
                     }
 
+                    diagnostics?.CachePhase = "open verified original";
                     Stream? video = await OpenVerifiedOriginalAsync(manifest, asset, verificationMemo, bounded.Token, request);
                     byte[] png;
                     try
@@ -195,8 +360,14 @@ internal static class VideoPosterCache
                         // Transfer the handle only after the decoder has accepted the call and returned its task.
                         // A decoder can throw synchronously before it owns the stream; that path remains ours to dispose.
                         Func<Stream, CancellationToken, Task<byte[]>> decoder = testSeam?.Decoder
-                            ?? ((verified, cancellation) => VideoPosterDecoder.DecodeAsync(verified, asset.Path, cancellation));
+                            ?? ((verified, cancellation) => VideoPosterDecoder.DecodeAsync(verified, asset.Path, diagnostics, cancellation,
+                                length =>
+                                {
+                                    Interlocked.Exchange(ref durationMs, length);
+                                    durationObserved?.Invoke(length);
+                                }, previewInfoObserved: observed => info = observed));
                         Task<byte[]> decoding;
+                        diagnostics?.CachePhase = "decode";
                         using (PerformanceDiagnostics.Measure("gallery.poster.decode", request, asset: asset.AssetId))
                         {
                             decoding = decoder(video!, bounded.Token);
@@ -206,13 +377,17 @@ internal static class VideoPosterCache
                         }
                     }
                     finally { if (video != null) await video.DisposeAsync().ConfigureAwait(false); }
+                    diagnostics?.CachePhase = "validate decoded PNG";
                     if (!Valid(png, testSeam?.FullDecodeValidation))
                         throw new InvalidDataException("The video poster exceeds its safe limits.");
 
                     // The decoder held a verified stream, but the path may have been replaced while native work
                     // was running. Do not publish or return that frame until the original is verified once more.
+                    diagnostics?.CachePhase = "verify original after decode";
                     await VerifyOriginalAsync(manifest, asset, verificationMemo, bounded.Token, request);
+                    RememberInfo(asset, info);
                     bounded.Token.ThrowIfCancellationRequested();
+                    diagnostics?.CachePhase = "publish PNG";
                     Directory.CreateDirectory(directory);
                     string temporary = Path.Combine(directory, ".poster-" + Guid.NewGuid().ToString("N") + ".tmp");
                     try
@@ -233,7 +408,9 @@ internal static class VideoPosterCache
 
                 // Eviction is bookkeeping for the derived directory, not native work: it runs after the gate is released and its
                 // failures (a vanished, locked or protected candidate) never turn the poster just published into a failure.
+                diagnostics?.CachePhase = "trim cache";
                 TrimAfterPublish(directory, path, published.Length, testSeam?.DeleteCacheFile);
+                SignalCacheChanged(directory);
                 return published;
             }
             catch (OperationCanceledException)
@@ -241,11 +418,14 @@ internal static class VideoPosterCache
                 PerformanceDiagnostics.Record("gallery.poster", "canceled", request, asset: asset.AssetId);
                 // Caller cancellation remains observable. Internal watchdog/decoder cancellation is a safe
                 // missing-poster result and must not enter the persistent negative cache below.
+                diagnostics?.Failure = token.IsCancellationRequested ? "caller canceled"
+                    : boundedToken.IsCancellationRequested ? "internal watchdog canceled" : "operation canceled";
                 if (token.IsCancellationRequested) throw;
                 return null;
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
+                diagnostics?.Failure = $"{exception.GetType().Name}: {exception.Message}";
                 PerformanceDiagnostics.Record("gallery.poster", "failed", request, asset: asset.AssetId);
                 Log.Warning(exception, "Could not generate the local video poster; the video remains available without a poster.");
                 // A terminal placeholder stays stable during this view. A later request can retry;
@@ -254,19 +434,56 @@ internal static class VideoPosterCache
                 {
                     lock (FailuresLock)
                     {
-                        if (Failures.Count >= 256) Failures.Remove(Failures.MinBy(pair => pair.Value).Key);
-                        Failures[failureKey] = DateTime.UtcNow.AddSeconds(30);
+                        if (Failures.Count >= 256) Failures.Remove(Failures.MinBy(pair => pair.Value.RetryAt).Key);
+                        Failures[failureKey] = (DateTime.UtcNow.AddSeconds(30), Interlocked.Read(ref durationMs));
                     }
                 }
                 return null;
             }
             finally { admission.Exit(); }
         }, CancellationToken.None);
+        // A caller that owns a decode slot can retain it until the canceled worker has finished native cleanup.
+        if (joinWorker) return await operation.ConfigureAwait(false);
         // If a native plugin takes too long to stop, only its single worker remains occupied.
         // The caller leaves promptly; callbacks/buffers/verified stream remain owned until native release finishes.
         try { return await operation.WaitAsync(TimeSpan.FromSeconds(14), token).ConfigureAwait(false); }
-        catch (TimeoutException) { PerformanceDiagnostics.Record("gallery.poster", "caller-timeout", request, asset: asset.AssetId); _ = operation.ContinueWith(task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted); return null; }
+        catch (TimeoutException)
+        {
+            diagnostics?.CallerTimedOut = true;
+            PerformanceDiagnostics.Record("gallery.poster", "caller-timeout", request, asset: asset.AssetId);
+            _ = operation.ContinueWith(task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            return null;
+        }
         catch (OperationCanceledException) { _ = operation.ContinueWith(task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted); throw; }
+    }
+
+    /// <summary>
+    /// P-064: the check in front of a warm memory hit. The same input rules as <see cref="GetPngAsync"/> (a video of this manifest
+    /// within the size limit with a well-formed hash) and a verified original (through <paramref name="verifiedFiles"/>, so an
+    /// unchanged file is not hashed again), bounded by the same request admission; the derived poster PNG is not read. False when
+    /// the original does not verify (missing, changed, unreadable) or the admission queue is full; cancellation stays observable.
+    /// </summary>
+    internal static async Task<bool> VerifyOriginalForWarmHitAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
+        VerifiedFileMemo verifiedFiles, CancellationToken token, VideoPosterAdmission? admission = null)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!IsEligibleSource(manifest, asset, Config.MediaDecoderOptions.Current)) return false;
+        admission ??= Admission;
+        if (!await admission.TryEnterAsync(token).ConfigureAwait(false)) return false;
+        long request = PerformanceDiagnostics.NextId();
+        try
+        {
+            await VerifyOriginalAsync(manifest, asset, verifiedFiles, token, request).ConfigureAwait(false);
+            PerformanceDiagnostics.Record("gallery.poster", "verified-memory-hit", request, asset: asset.AssetId);
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            PerformanceDiagnostics.Record("gallery.poster", "memory-hit-refused", request, asset: asset.AssetId);
+            return false;
+        }
+        finally { admission.Exit(); }
     }
 
     private static async Task<Stream> OpenVerifiedOriginalAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
@@ -303,6 +520,12 @@ internal static class VideoPosterCache
             if ((file.Attributes & FileAttributes.ReparsePoint) == 0 && observedLength is > 0 and <= MaximumPngBytes)
             {
                 byte[] bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                GalleryDiskReadStream.Count(bytes.Length, lane: MediaReadLane.Poster);
+                if (IntegrityReadMeter.ReadLimit is { } limit)
+                {
+                    IntegrityReadMeter.Add(bytes.Length);
+                    await limit.ThrottleAsync(bytes.Length, token).ConfigureAwait(false);
+                }
                 if (ValidStored(bytes)) return bytes;
             }
             DeleteIfUnchanged(path, observedLength, observedWrite);
@@ -320,7 +543,9 @@ internal static class VideoPosterCache
         try
         {
             FileInfo current = new(path);
-            if (current.Exists && current.Length == length && current.LastWriteTimeUtc == lastWriteUtc) File.Delete(path);
+            if (!current.Exists || current.Length != length || current.LastWriteTimeUtc != lastWriteUtc) return;
+            File.Delete(path);
+            SignalCacheChanged(Path.GetDirectoryName(path)!);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
@@ -356,7 +581,7 @@ internal static class VideoPosterCache
             }
 
             // A running scan of this directory accounts for this save (SavedBytes below); never queue saves behind it.
-            if (!ledger.TrimGate.Wait(0)) return;
+            if (!Monitor.TryEnter(ledger.TrimGate)) return;
             try
             {
                 (long maximumBytes, int maximumFiles) = Limits;
@@ -379,7 +604,7 @@ internal static class VideoPosterCache
                     ledger.Known = true;
                 }
             }
-            finally { ledger.TrimGate.Release(); }
+            finally { Monitor.Exit(ledger.TrimGate); }
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -422,8 +647,8 @@ internal static class VideoPosterCache
 
         // Publish-triggered trims and explicit maintenance trims must observe one directory at a time. Without this gate two
         // concurrent scans can both decide that the same oldest candidate is present, then publish stale byte/file totals.
-        ledger.TrimGate.Wait();
-        try
+        TrimResult result;
+        lock (ledger.TrimGate)
         {
             long savedBytes;
             long savedFiles;
@@ -433,7 +658,7 @@ internal static class VideoPosterCache
                 savedFiles = ledger.SavedFiles;
             }
 
-            TrimResult result = TrimCore(fullDirectory, protectedPath: null, maximumBytes - incomingBytes, maximumFiles - 1, delete);
+            result = TrimCore(fullDirectory, protectedPath: null, maximumBytes - incomingBytes, maximumFiles - 1, delete);
             lock (LedgersLock)
             {
                 ledger.Bytes = result.Bytes + (ledger.SavedBytes - savedBytes);
@@ -441,9 +666,9 @@ internal static class VideoPosterCache
                 ledger.SavesSinceScan = 0;
                 ledger.Known = true;
             }
-            return result;
         }
-        finally { ledger.TrimGate.Release(); }
+        if (result.Evicted) SignalCacheChanged(fullDirectory);
+        return result;
     }
 
     /// <summary>
@@ -473,6 +698,7 @@ internal static class VideoPosterCache
         catch (DirectoryNotFoundException) { return new TrimResult(0, 0); }
 
         int count = files.Count;
+        bool evicted = false;
         foreach ((string candidate, long length, _) in files.OrderBy(file => file.Written).ThenBy(file => file.Path, StringComparer.Ordinal))
         {
             if (count <= targetFiles && bytes <= targetBytes) break;
@@ -482,6 +708,7 @@ internal static class VideoPosterCache
             catch (DirectoryNotFoundException) { }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
             count--; bytes -= length;
+            evicted = true;
         }
 
         try
@@ -494,6 +721,6 @@ internal static class VideoPosterCache
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        return new TrimResult(bytes, count);
+        return new TrimResult(bytes, count, evicted);
     }
 }

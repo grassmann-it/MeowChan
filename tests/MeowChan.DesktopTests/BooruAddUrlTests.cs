@@ -1,3 +1,4 @@
+using MeowChan.Archive;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
@@ -44,6 +45,50 @@ public sealed class BooruAddUrlTests : IDisposable
         _h.Queue.OnLoad = (_, _) => Task.FromResult(new BooruLoadResult(status));
         BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(_h.Services, "5", CancellationToken.None);
         Assert.Equal(MeowChan.AdmissionStatus.AlreadyPresent, outcome.Status);
+    }
+
+    [BooruSharedFact]
+    public async Task BlockedPostIsReportedAsContentBlockedAndNeverReachesTheQueue()
+    {
+        _h.Search.OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(
+            BooruUiFixtures.Post(id, BooruOriginalAccess.Available, BooruRating.Explicit)));
+        BooruWorkbenchServices services = WithContent(MeowChan.Booru.BooruContentProfileState.Ready,
+            BooruPostClaimRating.General);
+
+        BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, "8", CancellationToken.None);
+
+        Assert.Null(outcome.Status);
+        Assert.Empty(_h.Queue.Loads);
+        Assert.Contains("content", outcome.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [BooruSharedFact]
+    public async Task MissingContentChoiceRefusesThePostBeforeTheQueue()
+    {
+        BooruWorkbenchServices services = WithContent(MeowChan.Booru.BooruContentProfileState.Missing, null);
+
+        BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, "8", CancellationToken.None);
+
+        Assert.Null(outcome.Status);
+        Assert.Equal(0, _h.Search.Requests);
+        Assert.Empty(_h.Queue.Loads);
+        Assert.Contains("#8", outcome.Text);
+    }
+
+    [BooruSharedFact]
+    public async Task LocallyBlockedPostReportsContentBlockedBeforeOriginalAvailability()
+    {
+        _h.Search.OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(
+            BooruUiFixtures.Post(id, BooruOriginalAccess.Restricted, BooruRating.General)));
+        _h.Queue.OnResolveContent = _ => null;
+        BooruWorkbenchServices services = WithContent(MeowChan.Booru.BooruContentProfileState.Ready,
+            BooruPostClaimRating.Sensitive);
+
+        BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, "8", CancellationToken.None);
+
+        Assert.Null(outcome.Status);
+        Assert.Empty(_h.Queue.Loads);
+        Assert.Contains(BooruText.CodeText(BooruCodes.ContentBlocked), outcome.Text);
     }
 
     [BooruSharedTheory]
@@ -114,5 +159,31 @@ public sealed class BooruAddUrlTests : IDisposable
         Assert.Equal("321", parsed.PostId);
         // A query on a post link stays refused there, as before.
         Assert.Equal(BooruInputKind.Invalid, BooruInput.Parse(BooruInputMode.Post, "https://safebooru.donmai.us/posts/321?q=cat").Kind);
+    }
+
+    [BooruSharedFact]
+    public void PostInputAcceptsBrowserUrlsFromGelbooruSafebooruKonachanAndYandereAndGelbooruSearchLinkOmitsPid()
+    {
+        Assert.Equal("12345", MeowChan.Booru.BooruPostInput.ReadId("gelbooru", "https://gelbooru.com/index.php?page=post&s=view&id=12345&tags=cat"));
+        Assert.Equal("9876", MeowChan.Booru.BooruPostInput.ReadId("safebooruorg", "https://safebooru.org/index.php?id=9876&page=post&s=view&tags=sky"));
+        Assert.Null(MeowChan.Booru.BooruPostInput.ReadId("gelbooru", "https://gelbooru.com/index.php?page=post&s=list&tags=cat"));
+        Assert.Equal("54321", MeowChan.Booru.BooruPostInput.ReadId("konachan", "https://konachan.com/post/show/54321/blue_hair-cat"));
+        Assert.Equal("54321", MeowChan.Booru.BooruPostInput.ReadId("konachan", "https://konachan.net/post/show/54321/cat"));
+        Assert.Equal("67890", MeowChan.Booru.BooruPostInput.ReadId("yandere", "https://yande.re/post/show/67890/scenery"));
+
+        BooruSearchView gelbooruPage2 = new("gelbooru", "Gelbooru", BooruInputMode.Tags, "cat",
+            BooruInput.Parse(BooruInputMode.Tags, "cat", "gelbooru"), BooruSearchStatus.Results,
+            "cat", null, 2, false, [], null, null, null);
+        Assert.Equal("https://gelbooru.com/index.php?page=post&s=list&tags=cat", BooruSearchLinks.ForSearch(gelbooruPage2));
+    }
+
+    private BooruWorkbenchServices WithContent(MeowChan.Booru.BooruContentProfileState state,
+        BooruPostClaimRating? maximumRating)
+    {
+        MeowChan.Booru.BooruContentSettings settings = new(maximumRating, string.Empty, []);
+        BooruWorkspaceContent content = new(new MeowChan.Booru.BooruContentProfileSnapshot(
+            state, settings, new MeowChan.Booru.BooruContentFilter(1, settings)));
+        return new BooruWorkbenchServices(_h.Search, _h.Queue, _h.Watchers, _h.Previews, _h.Clock, _h.Links.Actions)
+        { Content = content };
     }
 }

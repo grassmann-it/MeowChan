@@ -19,6 +19,32 @@ public static class StorageLayout
                 EncodePluginSegment(thread.Board.BoardCode), EncodePluginSegment(thread.ThreadId))
             : GetThreadDirectory(root, thread.Board.ImageBoard.Name, thread.Board.BoardCode, thread.ThreadId);
 
+    internal static string? FindThreadRoot(string directory, IThread thread)
+    {
+        string? board = Path.GetDirectoryName(directory);
+        string? source = board == null ? null : Path.GetDirectoryName(board);
+        string? root = source == null ? null : Path.GetDirectoryName(source);
+        if (root == null) return null;
+        try
+        {
+            return string.Equals(GetThreadDirectory(root, thread), directory, OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ? root : null;
+        }
+        catch (ArgumentException) { return null; }
+    }
+
+    internal static string? FindBoardDirectory(string threadDirectory, ResourceId thread)
+    {
+        if (!Path.IsPathFullyQualified(threadDirectory)) return null;
+        string? board = Path.GetDirectoryName(threadDirectory);
+        string? source = board == null ? null : Path.GetDirectoryName(board);
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return source != null
+            && string.Equals(Path.GetFileName(source), EncodePluginSegment(thread.Source), comparison)
+            && string.Equals(Path.GetFileName(board), EncodePluginSegment(thread.Board), comparison)
+            && string.Equals(Path.GetFileName(threadDirectory), EncodePluginSegment(thread.Thread!), comparison) ? board : null;
+    }
+
     internal static string GetPluginMediaPath(string root, string source, string board, string thread,
         string mediaId, string extension, string variant)
     {
@@ -27,6 +53,26 @@ public static class StorageLayout
             : "~" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(variant))).ToLowerInvariant();
         string fileName = EncodePluginSegment(mediaId) + suffix + ValidateExtension(extension, 32);
         return CombineInsideRoot(root, EncodePluginSegment(source), EncodePluginSegment(board), EncodePluginSegment(thread), fileName);
+    }
+
+    /// <summary>
+    /// Derives a clearly marked preview-only filename (<c>{stem}~preview{ext}</c>) in the same thread directory
+    /// as an original destination path so thumbnails saved for missing archived originals never collide with originals.
+    /// </summary>
+    internal static string GetArchivePreviewPath(string originalDestinationPath, string mediaId, Uri thumbnailUri)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(originalDestinationPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(mediaId);
+        ArgumentNullException.ThrowIfNull(thumbnailUri);
+        string directory = Path.GetDirectoryName(Path.GetFullPath(originalDestinationPath))
+            ?? throw new ArgumentException("Original destination path must have a parent directory.", nameof(originalDestinationPath));
+        string rawExtension = Path.GetExtension(Uri.UnescapeDataString(thumbnailUri.AbsolutePath));
+        string extension;
+        try { extension = ValidateExtension(rawExtension, 32); }
+        catch (ArgumentException) { extension = ".jpg"; }
+        string stem = EncodePluginSegment(mediaId);
+        string fileName = stem + ArchivePreviewMedia.FileNameSuffix + extension;
+        return CombineInsideRoot(directory, fileName);
     }
 
     private static string EncodePluginSegment(string value)

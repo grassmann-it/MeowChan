@@ -15,14 +15,19 @@ public partial class ArchivePage
     private DesktopSessionHost? _cleanupHost;
     private Func<IReadOnlyCollection<ResourceId>>? _cleanupGalleryThreads;
     private Func<bool>? _cleanupShellAvailable;
+    private Func<Task>? _releaseCleanupReaders;
+    private Func<Task>? _openCleanupTrash;
+    private Action<ArchiveCleanupTrashResult>? _onCleanupMove;
     private ArchiveCleanupDialog? _cleanupDialog;
     private CommandRouter? _cleanupRouter;
 
     internal bool IsArchiveCleanupOpen => _cleanupDialog != null;
     internal void AttachArchiveCleanup(DesktopSessionHost host, Func<IReadOnlyCollection<ResourceId>>? galleryThreads = null,
-        Func<bool>? shellAvailable = null)
+        Func<bool>? shellAvailable = null, Func<Task>? releaseReaders = null,
+        Action<ArchiveCleanupTrashResult>? onMove = null, Func<Task>? openTrash = null)
     {
         _cleanupHost = host; _cleanupGalleryThreads = galleryThreads; _cleanupShellAvailable = shellAvailable;
+        _releaseCleanupReaders = releaseReaders; _onCleanupMove = onMove; _openCleanupTrash = openTrash;
         if (_cleanupRouter == null)
         {
             _cleanupRouter = new(this);
@@ -62,35 +67,37 @@ public partial class ArchivePage
     {
         if (!CanOpenArchiveCleanup() || _cleanupHost == null || TopLevel.GetTopLevel(this) is not Window owner) return;
         Control origin = ArchiveCleanupOpen;
-        var dialog = new ArchiveCleanupDialog(_cleanupHost, OpenArchiveCleanupThreads, _openFolder, _lifetime.Token)
+        var dialog = new ArchiveCleanupDialog(_cleanupHost, OpenArchiveCleanupThreads, _openFolder, _lifetime.Token, _releaseCleanupReaders)
         {
             Width = Math.Max(360, Math.Min(820, owner.ClientSize.Width - 32)),
             Height = Math.Max(380, Math.Min(700, owner.ClientSize.Height - 32))
         };
         _cleanupDialog = dialog; UpdateArchiveCleanupAction();
+        RefreshMediaSidebarToggle();
         _mediaSidebar?.InvalidateTagEditor();
         try
         {
             await dialog.ShowDialog(owner);
-            if (!_ended && dialog.ArchiveChanged) await ActivateAsync();
         }
         catch (Exception error) { if (!_ended) Message(error.Message, true); }
         finally
         {
             _cleanupDialog = null;
+            RefreshMediaSidebarToggle();
             if (!_ended)
             {
                 UpdateArchiveCleanupAction();
                 // A view may keep the button under the header's More: focus returns to that More.
-                if (ActionOriginFocusTarget(origin) is { IsEffectivelyEnabled: true } target) target.Focus();
-                else ArchiveThreads.Focus();
+                if (ActionOriginFocusTarget(origin) is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } target
+                    || !target.Focus()) ArchiveSelectionList.Focus();
             }
         }
+        if (_ended) return;
+        if (dialog.MoveResult is { } result) _onCleanupMove?.Invoke(result);
+        if (dialog.ShowInTrashRequested && _openCleanupTrash != null) await _openCleanupTrash();
     }
     /// <summary>
-    /// S4 F4: the app is quitting. A running preview, preparation or cleanup of the cleanup dialog is cancelled now (a cleanup stops
-    /// before its next step; what it committed stays), so the session's stop does not wait for it until the shutdown time limit ends
-    /// the process in its middle. The dialog itself closes with the page (ui-teardown), so nothing reloads the archive meanwhile.
+    /// Cancel running inventory or move work before the session stops. The dialog closes with the page.
     /// </summary>
     internal void CancelLongOperations() => _cleanupDialog?.CancelForShutdown();
 

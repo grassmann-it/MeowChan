@@ -4,7 +4,9 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -39,20 +41,36 @@ public sealed partial class MediaPage
     }
     internal bool ExportAllAsking => _exportAllAsk.IsVisible;
 
-    private Control BuildExportAllAsk()
+    private void EnsureExportAllAsk()
     {
+        if (_exportAllAsk.Parent != null) return;
         AutomationProperties.SetLiveSetting(_exportAllText, AutomationLiveSetting.Polite);
         _exportAllYes.Classes.Add("primary");
         foreach (Control control in new Control[] { _exportAllText, _exportAllYes, _exportAllNo }) _exportAllAsk.Children.Add(control);
-        _exportAll.Click += async (_, _) => await ExportAllAsync();
         _exportAllYes.Click += async (_, _) => await ConfirmExportAllAsync();
         _exportAllNo.Click += (_, _) => DismissExportAllAsk();
-        return _exportAllAsk;
+        Border card = WarningCard(_exportAllAsk);
+        int position = _headerBody.Children.IndexOf(_secondToolbar);
+        _headerBody.Children.Insert(position, card);
+        LocalizeExportAllConfirmation();
+    }
+
+    /// <summary>An inline question as a warning card (a surface, not a bare row of text and buttons); it shows exactly while its content does.</summary>
+    private static Border WarningCard(Panel content)
+    {
+        Border card = new() { Classes = { "workspace-warning" }, Margin = new Thickness(0, 4), Child = content };
+        card.Bind(Visual.IsVisibleProperty, content.GetObservable(Visual.IsVisibleProperty));
+        return card;
     }
 
     private void LocalizeExportAll()
     {
         _exportAll.Content = Texts.T("media.exportAll");
+        if (_exportAllAsk.Parent != null) LocalizeExportAllConfirmation();
+    }
+
+    private void LocalizeExportAllConfirmation()
+    {
         _exportAllYes.Content = Texts.T("media.exportAll.confirm.yes");
         _exportAllNo.Content = Texts.T("media.exportAll.confirm.no");
         if (_exportAllPending != null) _exportAllText.Text = AskText(MediaLibraryExport.Measure(_exportAllPending));
@@ -61,7 +79,7 @@ public sealed partial class MediaPage
     private void UpdateExportAll()
     {
         // While the sound check still runs, a sound filter re-presents the grid with every report, so "all matches" keeps changing.
-        string? reason = _building != null ? Texts.T("media.selection.reason.building")
+        string? reason = MatchProjectionPending || _filterFailed ? Texts.T("media.selection.reason.building")
             : SoundFilterActive && _audioProgress != null ? Texts.T("media.exportAll.reason.probing")
             : _tiles.Count == 0 ? Texts.T("media.exportAll.reason.none") : null;
         SetAction(_exportAll, reason == null && !_selectionBusy && !_lifetime.IsCancellationRequested && ExportOriginals != null,
@@ -74,22 +92,29 @@ public sealed partial class MediaPage
 
     private void DismissExportAllAsk()
     {
+        bool focused = _exportAllAsk.IsKeyboardFocusWithin;
         _exportAllPending = null;
         _exportAllAsk.IsVisible = false;
+        if (focused) FocusBulkActionOrigin();
     }
 
     /// <summary>Exports the originals of every shown tile, one per tile. Asks first above <see cref="ExportAllConfirmAbove"/>.</summary>
     internal async Task ExportAllAsync()
     {
-        if (!_exportAll.IsEnabled || ExportOriginals == null) return;
+        if (!MatchProjectionReady || !_exportAll.IsEnabled || ExportOriginals == null) return;
+        DismissStampAsk();
         IReadOnlyList<MediaLibraryTile> tiles = _tiles; // Replaced, never changed in place: a frozen view of what is shown now.
         MediaLibraryExportSize size = MediaLibraryExport.Measure(tiles);
         if (size.Exceeds(ExportAllConfirmAbove.Files, ExportAllConfirmAbove.Bytes))
         {
+            EnsureExportAllAsk();
             _exportAllPending = tiles;
             _exportAllText.Text = AskText(size);
             _exportAllAsk.IsVisible = true;
-            _exportAllYes.Focus();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_exportAllPending, tiles)) _exportAllNo.Focus(NavigationMethod.Tab);
+            }, DispatcherPriority.Background);
             return;
         }
         await ExportTilesAsync(tiles, Texts.T("media.exportAll.scope"), preparing: tiles.Count);
@@ -99,7 +124,7 @@ public sealed partial class MediaPage
     {
         IReadOnlyList<MediaLibraryTile>? tiles = _exportAllPending;
         DismissExportAllAsk();
-        if (tiles == null || _selectionBusy || !_exportAll.IsEnabled || ExportOriginals == null) return;
+        if (tiles == null || !MatchProjectionReady || _selectionBusy || !_exportAll.IsEnabled || ExportOriginals == null) return;
         await ExportTilesAsync(tiles, Texts.T("media.exportAll.scope"), preparing: tiles.Count);
     }
 }

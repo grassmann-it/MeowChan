@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Http;
 
 namespace MeowChan.Persistence;
 
@@ -247,7 +248,7 @@ internal sealed class PostFilterStore
         if (File.Exists(_path) && !BackupMayBeRotated())
             throw new InvalidOperationException("The post filters backup is damaged or unsupported. No files were changed.");
         BeforeAdmittedMutationForTests?.Invoke(admission);
-        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token);
+        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
         _current = new(next, incoming.HiddenPostsAction,
             Array.AsReadOnly(incoming.Rules.ToArray()), Array.AsReadOnly(incoming.HiddenPosts.ToArray()),
             PostFilterStoreState.Ready);
@@ -341,7 +342,7 @@ internal sealed class PostFilterStore
         if (File.Exists(_path) && !BackupMayBeRotated())
             throw new InvalidOperationException("The post filters backup is damaged or unsupported. No files were changed.");
         BeforeAdmittedMutationForTests?.Invoke(admission);
-        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token);
+        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
         _current = new(next, work.Action, Array.AsReadOnly(work.Rules.ToArray()), Array.AsReadOnly(work.Hidden.ToArray()), PostFilterStoreState.Ready);
         AfterAdmittedMutationForTests?.Invoke(admission);
         return _current;
@@ -384,7 +385,8 @@ internal sealed class PostFilterStore
         try
         {
             using FileStream stream = Open(path);
-            return Convert.ToHexString(SHA256.HashData(stream));
+            try { return Convert.ToHexString(SHA256.HashData(stream)); }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         }
         catch (FileNotFoundException) { return "missing"; }
     }
@@ -403,10 +405,12 @@ internal sealed class PostFilterStore
         using FileStream stream = Open(path);
         if (stream.Length > MaximumFileBytes) throw new InvalidDataException("Post filters exceed 32 MiB.");
         using MemoryStream contents = new();
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         byte[] chunk = new byte[64 * 1024];
         int read;
         while ((read = stream.Read(chunk)) != 0)
         {
+            Interlocked.Add(ref counters.DiskRead, read);
             if (contents.Length + read > MaximumFileBytes) throw new InvalidDataException("Post filters exceed 32 MiB.");
             contents.Write(chunk, 0, read);
         }

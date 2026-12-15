@@ -3,11 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -17,15 +21,21 @@ using MeowChan.Tags;
 namespace MeowChan.Desktop.MediaActions;
 
 /// <summary>The original link and the tags of the same frozen media target.</summary>
-internal sealed record MediaSourceMenuData(string? Url, IEnumerable<string>? Tags)
+internal sealed record MediaSourceMenuData(string? Url, IEnumerable<string>? Tags, string? Md5 = null)
 {
-    internal static MediaSourceMenuData ForProvider(string postId, BooruPostClaim? post, string? savedOriginal = null)
+    internal static MediaSourceMenuData ForProvider(string postId, BooruPostClaim? post, string? savedOriginal = null) =>
+        ForProvider(BooruPostKey.FromLegacy(BooruMediaIdentity.Source, postId), post, savedOriginal);
+
+    internal static MediaSourceMenuData ForProvider(BooruPostKey identity, BooruPostClaim? post, string? savedOriginal = null)
     {
-        bool withdrawn = post is { IsDeleted: true } or { IsBanned: true };
-        string? original = withdrawn ? null : post?.Media.FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original)?.Url;
+        // Null means the catalog refused the post (blocked, pending fence, unreadable or not loaded).
+        // Never fall back to a saved CDN/source URL or synthesize a provider post address for it.
+        if (post is null) return new(null, null);
+        bool withdrawn = post.IsDeleted || post.IsBanned;
+        string? original = withdrawn ? null : post.Media.FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original)?.Url;
         return new(MediaSourceMenu.PublicUrl(original) ?? MediaSourceMenu.PublicUrl(withdrawn ? null : savedOriginal)
-            ?? BooruMediaIdentity.PostUrl(postId, post?.PostUrl)?.AbsoluteUri,
-            post?.Fields.HasFlag(BooruPostClaimPresence.Tags) == true ? post.Tags.Select(tag => tag.Name) : null);
+            ?? MediaSourceMenu.PublicUrl(BooruMediaIdentity.PostUrl(identity, post.PostUrl)?.AbsoluteUri),
+            post.Fields.HasFlag(BooruPostClaimPresence.Tags) == true ? post.Tags.Select(tag => tag.Name) : null);
     }
 }
 
@@ -33,6 +43,8 @@ internal static class MediaSourceMenu
 {
     internal const string SearchId = "media.menu.reverseSearch";
     internal const string CopyId = "media.copy-booru-tags";
+    internal const string Md5Id = "media.menu.md5";
+    internal const string CopyMd5Id = "media.copy-md5";
 
     // Service names are trademarks. These are browser URLs and are only passed to the launcher on invocation.
     private static readonly (string Id, string Name, string Address)[] Providers =
@@ -43,57 +55,119 @@ internal static class MediaSourceMenu
     ];
 
     internal static void AddTo(ContextMenuBuilder menu, MediaSourceMenuData data, Func<bool> current,
-        Func<string, Task> copy, Func<string, Task>? open = null, Func<Task<string?>>? readOriginal = null, string? blocked = null)
+        Func<string, Task> copy, Func<string, Task>? open = null, Func<CancellationToken, Task<string?>>? readOriginal = null, string? blocked = null,
+        BooruMd5Lookup? lookup = null, Func<CancellationToken, Task<string?>>? readMd5 = null, bool includeTagCopy = true)
     {
         string? source = blocked == null ? PublicUrl(data.Url) : null;
-        string label = Texts.T(SearchId);
+        string? digest = blocked == null ? BooruMd5Lookup.Query(data.Md5) : null;
+        bool pendingUrl = source == null && blocked == null && readOriginal != null;
+        bool pendingDigest = digest == null && blocked == null && readMd5 != null;
         string tip = Texts.T("media.menu.reverseSearch.hint");
-        string unavailable = Texts.T("media.menu.reverseSearch.noUrl");
-        bool pending = source == null && blocked == null && readOriginal != null;
-        ContextMenuModel Services(string? url)
+        string noUrl = Texts.T("media.menu.reverseSearch.noUrl");
+        string loading = Texts.T("reader.sidebar.loading");
+        Task<string?>? original = null;
+        Task<string?>? hash = null;
+
+        menu.Section().GroupHeading(SearchId, Texts.T(SearchId));
+        foreach (var provider in Providers)
         {
-            ContextMenuBuilder items = new();
-            if (url != null)
+            menu.Item(provider.Id, provider.Name, () =>
             {
-                string encoded = Uri.EscapeDataString(url);
-                foreach (var provider in Providers)
+                if (current() && source != null)
+                    OpenActions.Start(() => (open ?? ExternalLauncher.OpenAsync)(provider.Address + Uri.EscapeDataString(source)), "media.sourceMenu");
+            }, availableWhen: () => current() && source != null, reason: blocked ?? (pendingUrl ? loading : noUrl),
+                icon: "external-link", tooltip: tip);
+            if (pendingUrl)
+                menu.ConfigureRow(provider.Id, item => OnOpen(item, async token =>
                 {
-                    string destination = provider.Address + encoded;
-                    items.Item(provider.Id, provider.Name, () => Run(() => (open ?? ExternalLauncher.OpenAsync)(destination)),
-                        availableWhen: current, icon: "external-link", tooltip: tip);
-                }
-            }
-            return items.ToModel();
-        }
-        void Run(Func<Task> action)
-        {
-            if (current()) OpenActions.Start(action, "media.sourceMenu");
-        }
-        async Task ResolveAsync(MenuItem item)
-        {
-            string? resolved = PublicUrl(await readOriginal!());
-            if (!current()) return;
-            item.ItemsSource = ContextMenuBuilder.BuildItems(Services(resolved));
-            item.IsEnabled = resolved != null;
-            ToolTip.SetTip(item, resolved != null ? tip : label + " · " + unavailable);
-            AutomationProperties.SetHelpText(item, resolved != null ? tip : unavailable);
+                    source = PublicUrl(await (original ??= readOriginal!(token)).WaitAsync(token));
+                    if (!current() || token.IsCancellationRequested) return;
+                    item.IsEnabled = source != null;
+                    string detail = source != null ? tip : noUrl;
+                    ToolTip.SetTip(item, detail);
+                    AutomationProperties.SetHelpText(item, detail);
+                }));
         }
 
-        menu.Submenu(SearchId, label, Services(source), source != null,
-            reason: blocked ?? (pending ? Texts.T("reader.sidebar.loading") : unavailable), icon: "search", tooltip: tip,
-            configure: pending ? item => OpenActions.Start(() => ResolveAsync(item), "media.sourceMenu.original") : null);
-        string tags = TagText(data.Tags);
-        menu.Command(CopyId, () => Run(() => copy(tags)), available: blocked == null && tags.Length > 0,
-            reason: blocked ?? Texts.T("media.menu.copyBooruTags.empty"), showShortcut: false,
-            availableWhen: () => blocked == null && tags.Length > 0 && current());
+        if (digest != null || pendingDigest)
+        {
+            menu.Item(CopyMd5Id, Texts.T(CopyMd5Id), () =>
+            {
+                if (current() && digest != null)
+                    OpenActions.Start(() => copy(digest[4..]), "media.copy-md5");
+            }, availableWhen: () => current() && digest != null, icon: "copy");
+            RevealWhenResolved(CopyMd5Id);
+
+            if (lookup != null)
+            {
+                // A zero digest has the same provider syntax as any resolved digest.
+                var sources = lookup.Sources(digest ?? "md5:" + new string('0', 32)).ToArray();
+                if (sources.Length > 0)
+                {
+                    menu.Section().GroupHeading(Md5Id, Texts.T(Md5Id));
+                    RevealWhenResolved(Md5Id, heading: true);
+                    foreach (BooruWorkbenchServices provider in sources)
+                    {
+                        string id = $"{Md5Id}.{provider.Search.ProviderId}.{provider.Search.InstanceId}";
+                        menu.Item(id, Texts.T(Md5Id + ".source", provider.Search.ProviderName), () =>
+                        {
+                            if (current() && digest != null) OpenActions.Start(() => lookup.SearchAsync(provider, digest), "media.md5.lookup");
+                        }, availableWhen: () => current() && digest != null, icon: "search");
+                        RevealWhenResolved(id);
+                    }
+                }
+            }
+        }
+
+        if (includeTagCopy)
+        {
+            string tags = TagText(data.Tags);
+            menu.Command(CopyId, () =>
+            {
+                if (current()) OpenActions.Start(() => copy(tags), "media.sourceMenu");
+            }, available: blocked == null && tags.Length > 0, reason: blocked ?? Texts.T("media.menu.copyBooruTags.empty"),
+                showShortcut: false, availableWhen: () => blocked == null && tags.Length > 0 && current());
+        }
+
+        void RevealWhenResolved(string id, bool heading = false)
+        {
+            if (!pendingDigest) return;
+            menu.ConfigureRow(id, item =>
+            {
+                item.IsVisible = false;
+                OnOpen(item, async token =>
+                {
+                    digest = BooruMd5Lookup.Query(await (hash ??= readMd5!(token)).WaitAsync(token));
+                    if (!current() || token.IsCancellationRequested || digest == null) return;
+                    item.IsEnabled = !heading;
+                    item.IsVisible = true;
+                });
+            });
+        }
     }
 
     internal static IReadOnlyList<Control> Build(MediaSourceMenuData data, Func<bool> current, Control owner,
-        Action<string>? copyFailed = null, Func<Task<string?>>? readOriginal = null, string? blocked = null)
+        Action<string>? copyFailed = null, Func<CancellationToken, Task<string?>>? readOriginal = null, string? blocked = null,
+        Func<CancellationToken, Task<string?>>? readMd5 = null)
     {
         ContextMenuBuilder menu = new();
-        AddTo(menu, data, current, text => MenuClipboard.CopyAsync(owner, text, copyFailed), readOriginal: readOriginal, blocked: blocked);
+        AddTo(menu, data, current, text => MenuClipboard.CopyAsync(owner, text, copyFailed), readOriginal: readOriginal,
+            blocked: blocked, lookup: MainWindow.Md5LookupFor(owner), readMd5: readMd5);
         return menu.ComposeItems();
+    }
+
+    private static readonly ConditionalWeakTable<MenuItem, Func<CancellationToken, Task>> Resolvers = new();
+
+    private static void OnOpen(MenuItem row, Func<CancellationToken, Task> resolve) => Resolvers.Add(row, resolve);
+
+    internal static bool HasResolver(MenuItem item) => Resolvers.TryGetValue(item, out _);
+
+    internal static void ResolveOnOpen(ContextMenu menu)
+    {
+        var pending = MediaMenuBuilder.MenuItems(menu)
+            .Select(row => Resolvers.TryGetValue(row, out var resolve) ? resolve : null).OfType<Func<CancellationToken, Task>>().ToArray();
+        if (pending.Length > 0)
+            MediaSurfaceMenu.RunWhileOpen(menu, token => Task.WhenAll(pending.Select(resolve => resolve(token))), "media.sourceMenu.resolve");
     }
 
     internal static string TagText(IEnumerable<string>? tags) => tags == null ? string.Empty : string.Join(" ",
@@ -107,9 +181,13 @@ internal static class MediaSourceMenu
 
     internal static string? Original(CapturedAttachment? attachment) => attachment?.Variant == "original" ? attachment.Url : null;
 
-    internal static BooruPostClaim? ReadProvider(string postId, Func<BooruCatalogSnapshot?>? read)
+    internal static string? Md5(MediaAssetReference? asset, CapturedAttachment? attachment = null) =>
+        asset is { Variant: "original", Md5.Length: > 0 } ? asset.Md5
+            : attachment is { Variant: "original" } ? attachment.ExpectedMd5 : null;
+
+    internal static BooruPostClaim? ReadProvider(BooruPostKey identity, Func<BooruCatalogSnapshot?>? read)
     {
-        try { return read?.Invoke()?.TryGetPost(BooruMediaIdentity.Source, postId)?.Post; }
+        try { return read?.Invoke()?.VisiblePost(identity)?.Post; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         {
             return null;
@@ -117,13 +195,17 @@ internal static class MediaSourceMenu
     }
 
     internal static async Task<string?> ReadOriginalAsync(MediaLibraryEntry entry,
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest, CancellationToken cancellationToken) =>
+        Original(await ReadAssetAsync(entry, openManifest, cancellationToken).ConfigureAwait(false));
+
+    internal static async Task<MediaAssetReference?> ReadAssetAsync(MediaLibraryEntry entry,
         Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest, CancellationToken cancellationToken)
     {
         if (entry is not { Directory: { } directory, AssetId: not null, Variant: "original" } || entry.FolderItemId != null) return null;
         try
         {
             MediaAssetSnapshot manifest = await openManifest(directory, cancellationToken).ConfigureAwait(false);
-            return Original(MediaTileThumbnails.Matching(manifest, entry));
+            return MediaTileThumbnails.Matching(manifest, entry);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         {
@@ -145,7 +227,7 @@ internal static class MediaSourceMenu
             ? null : url.AbsoluteUri;
     }
 
-    private static bool IsPublicAddress(IPAddress address)
+    internal static bool IsPublicAddress(IPAddress address)
     {
         byte[] bytes = (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).GetAddressBytes();
         if (bytes.Length == 4)

@@ -6,4 +6,8 @@ namespace MeowChan.PluginHost.Configuration;
 /// Previous settings are evidence, not an automatically migrated or reset configuration.</summary>
 public sealed record BundledPluginChangeReview(PluginDescription PreviousDescription,
     PluginDescription NewDescription, PluginConfiguration PreviousConfiguration,
-    BundledRepairPermissions Permissions);
+    BundledRepairPermissions Permissions)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AddedSourceId { get; init; }
+}

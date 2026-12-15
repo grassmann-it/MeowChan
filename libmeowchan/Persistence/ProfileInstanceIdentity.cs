@@ -33,7 +33,8 @@ internal sealed record ProfileInstanceIdentity(Guid Id, DateTimeOffset CreatedUt
             using FileStream stream = RegularProfileFile.OpenRead(path);
             if (stream.Length > MaximumBytes) throw new InvalidDataException("The profile identity is too large.");
             bytes = new byte[stream.Length];
-            stream.ReadExactly(bytes);
+            try { stream.ReadExactly(bytes); }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
@@ -44,12 +45,15 @@ internal sealed record ProfileInstanceIdentity(Guid Id, DateTimeOffset CreatedUt
     /// Reads the identity of the leased profile, creating it once when the profile has none. Creation publishes a
     /// complete file atomically and never replaces an existing one, also not a damaged one (that throws).
     /// </summary>
-    internal static ProfileInstanceIdentity ReadOrCreate(ProfileLease lease)
+    internal static ProfileInstanceIdentity ReadOrCreate(ProfileLease lease, Guid? initialId = null)
     {
         ArgumentNullException.ThrowIfNull(lease);
         using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
-        return lease.RunStoreWrite(admission, () => TryRead(lease.ProfileDirectory) ?? Create(lease.ProfileDirectory));
+        return ReadOrCreateAdmitted(lease, admission, initialId);
     }
+
+    internal static ProfileInstanceIdentity ReadOrCreateAdmitted(ProfileLease lease, ProfileAdmissionToken admission, Guid? initialId = null) =>
+        lease.RunStoreWrite(admission, () => TryRead(lease.ProfileDirectory) ?? Create(lease.ProfileDirectory, initialId));
 
     /// <summary>Fixed-length fingerprint of the normalized folder path (SHA-256, hex). Compares folders without
     /// storing their path; on Windows the comparison ignores case like the file system.</summary>
@@ -98,9 +102,9 @@ internal sealed record ProfileInstanceIdentity(Guid Id, DateTimeOffset CreatedUt
         return buffer.ToArray();
     }
 
-    private static ProfileInstanceIdentity Create(string directory)
+    private static ProfileInstanceIdentity Create(string directory, Guid? initialId)
     {
-        ProfileInstanceIdentity identity = new(Guid.NewGuid(), DateTimeOffset.UtcNow);
+        ProfileInstanceIdentity identity = new(initialId ?? Guid.NewGuid(), DateTimeOffset.UtcNow);
         string destination = Path.Combine(directory, FileName);
         string pending = destination + ".pending-" + Guid.NewGuid().ToString("N");
         try

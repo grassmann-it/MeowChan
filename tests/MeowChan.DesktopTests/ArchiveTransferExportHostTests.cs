@@ -363,6 +363,49 @@ public sealed class ArchiveTransferExportHostTests
     }
 
     [Fact]
+    public async Task WholeArchiveCountReadsAllThreadsPastFirstPageInSingleSnapshotWithoutDroppingReorderedThreads()
+    {
+        using Workspace files = new();
+        ResourceId[] initialIds = Threads(10000, 505);
+        using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(files.Profile, lease);
+        for (int i = 0; i < initialIds.Length; i++)
+        {
+            ResourceId id = initialIds[i];
+            DateTimeOffset capturedAt = At.AddSeconds(i);
+            CapturedPost post = new((long.Parse(id.Thread!) * 10).ToString(), 0, PostFieldPresence.Html, capturedAt, Html: "<p>post</p>");
+            await catalog.CaptureAsync(new(id, $"https://boards.4chan.org/b/thread/{id.Thread}", "Thread " + id.Thread,
+                ThreadSourceState.Archived, capturedAt, Path.Combine(files.Profile, "absent-media", id.Thread!), [post]));
+        }
+
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(files.Profile).WaitAsync(Deadline);
+        List<ArchiveTransferExportProgress> reports = new();
+        ResourceId oldest = initialIds[0];
+        DateTimeOffset promotedAt = At.AddSeconds(1000);
+        CapturedPost updated = new((long.Parse(oldest.Thread!) * 10).ToString(), 0, PostFieldPresence.Html,
+            promotedAt, Html: "<p>updated</p>");
+
+        // The first synchronous report comes after page one with the old paging. Commit the promotion
+        // before returning so the oldest thread moves ahead of the offset before page two is read.
+        (ResourceId[] counted, ArchiveTransferExportCount count) = await DesktopSessionHost
+            .CountArchiveTransferCoreAsync(reader, threads: null, ArchiveTransferExportMedia.MetadataOnly,
+                new Collect(reports, () => Task.Run(() => catalog.CaptureAsync(
+                    new(oldest, $"https://boards.4chan.org/b/thread/{oldest.Thread}", "Thread " + oldest.Thread,
+                        ThreadSourceState.Archived, promotedAt, Path.Combine(files.Profile, "absent-media", oldest.Thread!), [updated]),
+                    CancellationToken.None)).WaitAsync(Deadline).GetAwaiter().GetResult()),
+                estimate: false, CancellationToken.None).WaitAsync(Deadline);
+
+        Assert.Equal(oldest, Assert.Single((await reader.ListThreadsAsync(0, 1).WaitAsync(Deadline)).Items).Id);
+        Assert.Equal(505, count.Threads);
+        Assert.Equal(505, count.Posts);
+        Assert.Equal(initialIds.Reverse().ToArray(), counted);
+        ArchiveTransferExportProgress report = Assert.Single(reports);
+        Assert.Equal(ArchiveTransferExportPhase.Counting, report.Phase);
+        Assert.Equal(505, report.Done);
+        Assert.Equal(505, report.Total);
+    }
+
+    [Fact]
     public async Task ASelectedThreadThatIsNoLongerArchivedIsCountedAsMissingAndNotExported()
     {
         using Workspace files = new();
@@ -384,9 +427,15 @@ public sealed class ArchiveTransferExportHostTests
 
     private static string[] Pending(string directory) => Directory.EnumerateFiles(directory, ".meowchan-transfer-*.pending").ToArray();
 
-    private sealed class Collect(List<ArchiveTransferExportProgress> reports) : IProgress<ArchiveTransferExportProgress>
+    private sealed class Collect(List<ArchiveTransferExportProgress> reports, Action? onFirstReport = null) : IProgress<ArchiveTransferExportProgress>
     {
-        public void Report(ArchiveTransferExportProgress value) { lock (reports) reports.Add(value); }
+        private Action? _onFirstReport = onFirstReport;
+
+        public void Report(ArchiveTransferExportProgress value)
+        {
+            lock (reports) reports.Add(value);
+            Interlocked.Exchange(ref _onFirstReport, null)?.Invoke();
+        }
     }
 
     private sealed class Workspace : IDisposable

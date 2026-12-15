@@ -91,12 +91,14 @@ public partial class ArchivePage
         _paginationInputButton = null;
         _paginationInputOrigin = null;
     }
-    internal static int ResultsPageCount(int total) => total <= 0 ? 0 : (total - 1) / PageSize + 1;
-    internal static bool TryResultsOffset(int page, int total, out int offset)
+    internal static int ResultsPageCount(int total, int pageSize = DefaultPageSize) =>
+        total <= 0 ? 0 : (total - 1) / Math.Max(1, pageSize) + 1;
+    internal static bool TryResultsOffset(int page, int total, out int offset, int pageSize = DefaultPageSize)
     {
         offset = 0;
-        if (page <= 0 || page > ResultsPageCount(total)) return false;
-        long candidate = ((long)page - 1) * PageSize;
+        int effective = Math.Max(1, pageSize);
+        if (page <= 0 || page > ResultsPageCount(total, effective)) return false;
+        long candidate = ((long)page - 1) * effective;
         if (candidate > int.MaxValue) return false;
         offset = (int)candidate; return true;
     }
@@ -104,19 +106,25 @@ public partial class ArchivePage
     private async Task<bool> NavigateResultsPage(int page, PaginationFocusOrigin? origin)
     {
         if (_busy || _ended || !CanRead || _appliedSearch == null
-            || !TryResultsOffset(page, _listTotal, out int offset) || offset == _listOffset) return false;
+            || !TryResultsOffset(page, _listTotal, out int offset, _archivePageSize) || offset == _listOffset) return false;
         int revision = ++_paginationNavigationRevision;
         bool focusChanged = false;
         void OnNewFocus(object? sender, FocusChangedEventArgs e) => focusChanged = true;
         origin?.Owner.AddHandler(GotFocusEvent, OnNewFocus, RoutingStrategies.Bubble, handledEventsToo: true);
         try
         {
-            Task<bool> loading = LoadListAsync(new ListLoad(_appliedSearch, offset, _appliedWork));
+            // Paging changes the result list while the open reader keeps its current snapshot.
+            Task<bool> loading = LoadListAsync(new ListLoad(_appliedSearch, offset, _appliedWork, ReloadShownThread: false));
             int request = _contentRequest;
             bool success = await loading;
             if (success && origin != null) await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 Pagination navigation = ArchiveResultsPagination;
+                if (_ended || _busy || revision != _paginationNavigationRevision || request != _contentRequest)
+                    return;
+                // The compact pager assigns page numbers and focusable slots during measure.
+                // Reconcile the committed page before looking up its focus target.
+                navigation.UpdateLayout();
                 if (_ended || _busy || revision != _paginationNavigationRevision || request != _contentRequest
                     || focusChanged || !IsEffectivelyVisible || !IsEffectivelyEnabled
                     || !ReferenceEquals(TopLevel.GetTopLevel(navigation), origin.Owner)
@@ -127,8 +135,7 @@ public partial class ArchivePage
                 if (focused != null && !ReferenceEquals(focused, origin.Source)) return;
                 if (navigation.IsEffectivelyVisible)
                     navigation.GetVisualDescendants().OfType<PaginationButton>().FirstOrDefault(button =>
-                        button.Page == _listOffset / PageSize + 1 && !button.Classes.Contains(PaginationButton.PC_Left)
-                        && !button.Classes.Contains(PaginationButton.PC_Right))?.Focus();
+                        button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Page == _listOffset / _archivePageSize + 1)?.Focus();
                 else ArchiveScopedBox.Focus();
             }, DispatcherPriority.Loaded);
             return success;
@@ -145,32 +152,38 @@ public partial class ArchivePage
         _updatingPagination = true;
         try
         {
+            int pageSize = _archivePageSize;
+            int pages = ResultsPageCount(_listTotal, pageSize);
+            int currentPage = _listTotal > 0 ? Math.Clamp(_listOffset / pageSize + 1, 1, pages) : 0;
             pagination.TotalCount = _listTotal;
-            pagination.PageSize = PageSize;
-            pagination.CurrentPage = _listTotal > 0 ? _listOffset / PageSize + 1 : null;
-            pagination.IsVisible = _listLoaded && ResultsPageCount(_listTotal) > 1;
-            // A new result total may choose a one-line footer again; paging within it keeps the layout.
-            ArchiveResultsRange.LayoutKey = _listTotal;
+            pagination.PageSize = pageSize;
+            pagination.CurrentPage = _listTotal > 0 ? currentPage : null;
+            pagination.IsVisible = !_threadStripApplied && _listLoaded && pages > 1;
             pagination.IsEnabled = ready;
-            foreach (PaginationButton button in pagination.GetVisualDescendants().OfType<PaginationButton>())
-            {
-                string label = button.Name == Pagination.PART_PreviousButton ? Texts.T("archive.previous")
-                    : button.Name == Pagination.PART_NextButton ? Texts.T("archive.next")
-                    : button.Classes.Contains(PaginationButton.PC_Left) ? Texts.T("archive.jumpBackward")
-                    : button.Classes.Contains(PaginationButton.PC_Right) ? Texts.T("archive.jumpForward")
-                    : Texts.T("archive.pageAction", button.Page, ResultsPageCount(_listTotal))
-                        + (button.Page == _listOffset / PageSize + 1 ? " · " + Texts.T("archive.currentPage") : "");
-                AutomationProperties.SetName(button, label);
-            }
-            AutomationProperties.SetName(pagination, Texts.T("archive.pageAction", _listTotal > 0 ? _listOffset / PageSize + 1 : 0, ResultsPageCount(_listTotal)));
+            pagination.GetVisualDescendants().OfType<ArchivePagerPanel>().FirstOrDefault()?.RefreshButtonNames();
+            AutomationProperties.SetName(pagination, Texts.T("archive.pageAction", currentPage, pages));
         }
         finally { _updatingPagination = false; }
+        UpdateStripPager(ready);
+        UpdateArchiveResultsBar();
         // Ursa owns visible previous/next actions; keep old named buttons only as
         // hidden command adapters for existing command/smoke consumers.
         PreviousThreadsButton.IsVisible = false;
         NextThreadsButton.IsVisible = false;
         SearchStateChanged?.Invoke();
     }
+    /// <summary>
+    /// A5 (polish plan 04.12.2026, rule 2.6): the docked footer under the list only stands while it shows something (the pager of more
+    /// than one page or the selection summary). An empty or one-page list ends without an empty bordered strip.
+    /// </summary>
+    private void UpdateArchiveResultsBar()
+    {
+        ArchiveResultsBar.IsVisible = !_threadStripApplied && ShowsArchiveResultsBar(ArchiveResultsPagination.IsVisible, ArchiveSelectionSummary.IsVisible);
+        InvalidateFilterResultsReserve();
+    }
+
+    internal static bool ShowsArchiveResultsBar(bool pagerShown, bool selectionSummaryShown) => pagerShown || selectionSummaryShown;
+
     private async void OnResultsPageChanged(object? sender, Ursa.Controls.ValueChangedEventArgs<int> e)
     {
         if (_updatingPagination) return;

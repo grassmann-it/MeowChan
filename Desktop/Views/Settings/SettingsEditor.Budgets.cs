@@ -5,22 +5,54 @@ namespace MeowChan;
 // four lists were copies of each other, and the folder-source limits were missing from the reset.
 public partial class SettingsEditor
 {
+    private void InitializeWarmstartBudgetRows()
+    {
+        // Initialize the shared rows first; LoadLimitsDraft loads and validates the whole collection.
+        if (_catalogLimitRows.Count != 0) return;
+        InitializeCatalogLimitRows();
+        AddCatalogLimitRow(nameof(Config.WarmstartCacheLimitMiB), "warmstart.cacheLimit",
+            Config.WarmstartCacheLimitMiBDefault, Config.WarmstartCacheLimitMiBMinimum, Config.WarmstartCacheLimitMiBMaximum,
+            config => config.WarmstartCacheLimitMiB, (config, value) => config.WarmstartCacheLimitMiB = value,
+            "settings.unitMiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs);
+        AddCatalogLimitRow(nameof(Config.WarmstartSectionLimitKiB), "warmstart.sectionLimit",
+            Config.WarmstartSectionLimitKiBDefault, Config.WarmstartSectionLimitKiBMinimum, Config.WarmstartSectionLimitKiBMaximum,
+            config => config.WarmstartSectionLimitKiB, (config, value) => config.WarmstartSectionLimitKiB = value,
+            "settings.unitKiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs);
+        AddCatalogLimitRow(nameof(Config.WarmstartMemoryLimitMiB), "warmstart.memoryLimit",
+            Config.WarmstartMemoryLimitMiBDefault, Config.WarmstartMemoryLimitMiBMinimum, Config.WarmstartMemoryLimitMiBMaximum,
+            config => config.WarmstartMemoryLimitMiB, (config, value) => config.WarmstartMemoryLimitMiB = value,
+            "settings.unitMiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs);
+        UpdateCatalogLimitTexts();
+    }
+
     /// <summary>
     /// Writes the budget, limit and folder-source values of <paramref name="config"/> into the draft and into the raw text of their inputs.
     /// Only values: it never touches a baseline (what counts as unchanged), so the reset can use it for the defaults.
     /// </summary>
     private void LoadBudgetsDraft(Config config)
     {
+        InitializeWarmstartBudgetRows();
         MinimumFreeSpaceGiB = config.MinimumFreeSpaceGiB;
         ProductionWorkers = config.PluginMaximumProductionWorkers;
         WorkerIdleMinutes = config.PluginWorkerIdleMinutes;
         SourceHeapMiB = config.PluginSourceHeapMiB;
         FilterHeapMiB = config.PluginFilterHeapMiB;
+        TagSuggestionConfidencePercent = config.TagSuggestionConfidencePercent;
+        ResetNumber(TagSuggestionConfidencePercentInput, config.TagSuggestionConfidencePercent);
+        TagSuggestionStoreMiB = config.TagSuggestionStoreMiB;
+        ResetNumber(TagSuggestionStoreMiBInput, config.TagSuggestionStoreMiB);
+        LocalTaggerManifestKiB = config.LocalTaggerManifestKiB;
+        LocalTaggerWeightsMiB = config.LocalTaggerWeightsMiB;
+        LocalTaggerInputTensorMiB = config.LocalTaggerInputTensorMiB;
         BooruCatalogMiB = config.BooruCatalogLimitMiB;
         BooruRetryAfterCooldownHours = config.BooruRetryAfterCooldownHours;
         PrivateTagLimit = config.PrivateTagLimit;
         PrivateTagFileMiB = config.PrivateTagFileLimitMiB;
+        PrivateTagCustomKindLimit = config.PrivateTagCustomKindLimit;
+        PrivateTagParentLimit = config.PrivateTagParentLimit;
+        SavedMediaFilterLimit = config.SavedMediaFilterLimit;
         MediaIndexCacheMiB = config.MediaIndexCacheLimitMiB;
+        JournalStartupCacheMiB = config.JournalStartupCacheMiB;
         FavoriteEntryLimit = config.FavoriteEntryLimit;
         FavoriteFileLimitMiB = config.FavoriteFileLimitMiB;
         PostBookmarkLimit = config.PostBookmarkLimit;
@@ -40,6 +72,9 @@ public partial class SettingsEditor
         GalleryImageCacheMiB = config.GalleryImageCacheMiB;
         GalleryPreloadAhead = config.GalleryPreloadAhead;
         GalleryPreloadBehind = config.GalleryPreloadBehind;
+        ImageTileDiskCacheMiB = config.ImageTileDiskCacheMiB;
+        PixelBufferReleaseSeconds = config.PixelBufferReleaseSeconds;
+        LoadViewerBackdropCacheDraft(config);
         ImportMaxFilesPerBatch = config.ImportMaxFilesPerBatch;
         ImportMaxBatchGiB = config.ImportMaxBatchGiB;
         ImportMaxFileMiB = config.ImportMaxFileMiB;
@@ -63,11 +98,18 @@ public partial class SettingsEditor
         ResetNumber(WorkerIdleMinutesInput, config.PluginWorkerIdleMinutes);
         ResetNumber(SourceHeapMiBInput, config.PluginSourceHeapMiB);
         ResetNumber(FilterHeapMiBInput, config.PluginFilterHeapMiB);
+        ResetNumber(LocalTaggerManifestKiBInput, config.LocalTaggerManifestKiB);
+        ResetNumber(LocalTaggerWeightsMiBInput, config.LocalTaggerWeightsMiB);
+        ResetNumber(LocalTaggerInputTensorMiBInput, config.LocalTaggerInputTensorMiB);
         ResetNumber(BooruCatalogMiBInput, config.BooruCatalogLimitMiB);
         ResetNumber(BooruRetryAfterCooldownHoursInput, config.BooruRetryAfterCooldownHours);
         ResetNumber(PrivateTagLimitInput, config.PrivateTagLimit);
         ResetNumber(PrivateTagFileMiBInput, config.PrivateTagFileLimitMiB);
+        ResetNumber(PrivateTagCustomKindLimitInput, config.PrivateTagCustomKindLimit);
+        ResetNumber(PrivateTagParentLimitInput, config.PrivateTagParentLimit);
+        ResetNumber(SavedMediaFilterLimitInput, config.SavedMediaFilterLimit);
         ResetNumber(MediaIndexCacheMiBInput, config.MediaIndexCacheLimitMiB);
+        ResetNumber(JournalStartupCacheMiBInput, config.JournalStartupCacheMiB);
         ResetNumber(FavoriteEntryLimitInput, config.FavoriteEntryLimit);
         ResetNumber(FavoriteFileLimitMiBInput, config.FavoriteFileLimitMiB);
         ResetNumber(PostBookmarkLimitInput, config.PostBookmarkLimit);
@@ -87,6 +129,8 @@ public partial class SettingsEditor
         ResetNumber(GalleryImageCacheMiBInput, config.GalleryImageCacheMiB);
         ResetNumber(GalleryPreloadAheadInput, config.GalleryPreloadAhead);
         ResetNumber(GalleryPreloadBehindInput, config.GalleryPreloadBehind);
+        ResetNumber(ImageTileDiskCacheMiBInput, config.ImageTileDiskCacheMiB);
+        ResetNumber(PixelBufferReleaseSecondsInput, config.PixelBufferReleaseSeconds);
         ResetNumber(ImportMaxFilesPerBatchInput, config.ImportMaxFilesPerBatch);
         ResetNumber(ImportMaxBatchGiBInput, config.ImportMaxBatchGiB);
         ResetNumber(ImportMaxFileMiBInput, config.ImportMaxFileMiB);

@@ -1,5 +1,9 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 
@@ -7,6 +11,7 @@ namespace MeowChan.DesktopTests;
 
 // The behaviour the archive and the media filter surfaces share. Controls without an Avalonia application or a window:
 // the keyboard focus return needs a real TopLevel and stays with the native filter-surface smokes.
+[Collection("Avalonia global state")]
 public sealed class FilterSurfaceControllerTests
 {
     private static (FilterSurfaceController Controller, FilterToggleButton Toggle, Border Surface) Make(bool drivesVisibility, Func<bool>? ended = null, bool overlay = true)
@@ -120,5 +125,194 @@ public sealed class FilterSurfaceControllerTests
         (FilterSurfaceController controller, _, Border surface) = Make(drivesVisibility: true);
         Assert.False(controller.FocusWithin(surface));
         Assert.False(FilterSurfaceController.FocusWithin(surface, surface));
+    }
+
+    [Fact]
+    public void TheOpenArchiveFilterSwitchesToAnOverlayWhenThreeRowsWouldNoLongerFit()
+    {
+        const double threeRowsAndPager = 340;
+        Border filter = new() { MinHeight = 240, VerticalAlignment = VerticalAlignment.Top, ZIndex = 10, IsVisible = false };
+        Border results = new();
+        ArchiveFilterListLayout layout = new() { ReserveResultsHeight = _ => threeRowsAndPager };
+        layout.Children.Add(filter);
+        layout.Children.Add(results);
+        layout.Children.Add(new Border { IsVisible = false });
+
+        LayoutAt(660);
+        Rect closed = results.Bounds;
+        filter.IsVisible = true;
+        LayoutAt(660);
+        Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+        Assert.True(results.Bounds.Height >= threeRowsAndPager);
+        Assert.Equal(closed.Bottom, results.Bounds.Bottom);
+
+        LayoutAt(460);
+        Assert.Equal(new Rect(0, 0, 330, 460), results.Bounds);
+        Assert.True(filter.Bounds.Intersects(results.Bounds));
+        Assert.True(filter.ZIndex > results.ZIndex);
+
+        LayoutAt(660);
+        Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+        filter.IsVisible = false;
+        LayoutAt(660);
+        Assert.Equal(closed, results.Bounds);
+
+        void LayoutAt(double height)
+        {
+            Size size = new(330, height);
+            layout.Measure(size);
+            layout.Arrange(new Rect(size));
+        }
+    }
+
+    [Fact]
+    public void TheOpenArchiveFilterRecalculatesItsBudgetWhenResultRowsChangeAtTheSameSize() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ArchivePage page = new() { ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMaximum };
+            try
+            {
+                ArchiveFilterListLayout layout = page.FindControl<ArchiveFilterListLayout>("ArchiveFilterLayout")!;
+                Border filter = page.FindControl<Border>("ArchiveFilterSurface")!;
+                Border results = page.FindControl<Border>("ArchiveResultsSurface")!;
+                // Fix the available size so a change of window or pane size cannot trigger a new measure.
+                const double width = 800;
+                const double filterHeightWithGap = 200;
+                // This layout probe represents a result surface containing rows.
+                page.FindControl<WorkspaceEmptyState>("ArchiveEmptyState")!.IsVisible = false;
+                double largeRows = layout.ReserveResultsHeight(width);
+                page.ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMinimum;
+                double smallRows = layout.ReserveResultsHeight(width);
+                Assert.True(largeRows > smallRows);
+                Size available = new(width, filterHeightWithGap + (smallRows + largeRows) / 2);
+                page.FindControl<FilterToggleButton>("ArchiveFilters")!.IsChecked = true;
+                Assert.True(filter.IsVisible);
+                Reflow();
+                Reflow();
+                Assert.True(layout.IsMeasureValid);
+                Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+
+                page.ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMaximum;
+                Assert.False(layout.IsMeasureValid);
+                Reflow();
+                Assert.Equal(0, results.Bounds.Top);
+                Assert.True(filter.Bounds.Intersects(results.Bounds));
+
+                page.ArchiveLayoutPreference = "Table";
+                Reflow();
+                Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+
+                page.ArchiveLayoutPreference = "List";
+                Reflow();
+                Assert.True(filter.Bounds.Intersects(results.Bounds));
+
+                page.ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMinimum;
+                Reflow();
+                Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+
+                void Reflow()
+                {
+                    layout.Measure(available);
+                    layout.Arrange(new Rect(available));
+                }
+            }
+            finally { page.EndLifetime(); }
+        });
+
+    [Theory]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    public void FractionalScalingRoundingKeepsTheInlineArchiveFilterWithoutLayoutCycles(double scale) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using DockLayoutCycleProbe cycles = new();
+            const double layoutWidth = 400;
+            const double layoutHeight = 600;
+            // The archive gives the filter 199.6 DIP. Exercise a child that reports an upward-rounded
+            // desire of 200 DIP, so the inline calculation has to handle the 0.4 DIP overshoot.
+            const double reserve = 392.4;
+            RoundingFilter filter = new() { VerticalAlignment = VerticalAlignment.Top, ZIndex = 10, IsVisible = false };
+            Border results = new();
+            ArchiveFilterListLayout layout = new()
+            {
+                Width = layoutWidth,
+                Height = layoutHeight,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                ReserveResultsHeight = _ => reserve
+            };
+            layout.Children.Add(filter);
+            layout.Children.Add(results);
+            layout.Children.Add(new Border { IsVisible = false });
+
+            Window window = new() { Width = 500, Height = 700, Content = layout };
+            try
+            {
+                window.Show();
+                window.SetRenderScaling(scale);
+                ContextGestures.Settle(window);
+                Assert.Equal(scale, window.RenderScaling);
+                Rect closed = results.Bounds;
+
+                filter.IsVisible = true;
+                ContextGestures.Settle(window);
+
+                Assert.True(filter.UseLayoutRounding);
+                Assert.Equal(scale, LayoutHelper.GetLayoutScale(filter));
+                Assert.True(layout.IsMeasureValid && layout.IsArrangeValid);
+                Assert.Equal(200, filter.DesiredSize.Height, precision: 6);
+                Assert.Equal(layoutHeight + 0.4, filter.DesiredSize.Height + WorkspaceMetrics.Space8 + reserve, precision: 6);
+                Assert.Equal(200, filter.Bounds.Bottom, precision: 6);
+                Assert.Equal(208, results.Bounds.Top, precision: 6);
+                Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+                Assert.False(filter.Bounds.Intersects(results.Bounds));
+                Assert.Equal(closed.Bottom, results.Bounds.Bottom, precision: 6);
+                cycles.AssertNoCycles($"archive filter inline rounding at {scale}x");
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void ArrangingAtAClearlySmallerFinalHeightFallsBackToOverlay()
+    {
+        const double width = 400;
+        const double measuredHeight = 600;
+        const double finalHeight = 500;
+        const double reserve = 392.4;
+        FillingFilter filter = new() { VerticalAlignment = VerticalAlignment.Top, ZIndex = 10 };
+        Border results = new();
+        ArchiveFilterListLayout layout = new() { ReserveResultsHeight = _ => reserve };
+        layout.Children.Add(filter);
+        layout.Children.Add(results);
+        layout.Children.Add(new Border { IsVisible = false });
+
+        layout.Measure(new Size(width, measuredHeight));
+        layout.Arrange(new Rect(0, 0, width, measuredHeight));
+        Assert.True(filter.Bounds.Bottom < results.Bounds.Top);
+        Assert.Equal(208, results.Bounds.Top, precision: 6);
+
+        layout.Arrange(new Rect(0, 0, width, finalHeight));
+
+        Assert.True(layout.IsMeasureValid);
+        Assert.Equal(new Rect(0, 0, width, finalHeight), results.Bounds);
+        Assert.True(filter.Bounds.Intersects(results.Bounds));
+        Assert.Equal(0, filter.Bounds.Top);
+        Assert.True(filter.Bounds.Bottom <= finalHeight);
+        Assert.True(filter.ZIndex > results.ZIndex);
+    }
+
+    private sealed class FillingFilter : Control
+    {
+        protected override Size MeasureOverride(Size availableSize) =>
+            new(double.IsFinite(availableSize.Width) ? availableSize.Width : 300,
+                double.IsFinite(availableSize.Height) ? availableSize.Height : 560);
+    }
+
+    private sealed class RoundingFilter : Control
+    {
+        protected override Size MeasureCore(Size availableSize) => new(availableSize.Width,
+            LayoutHelper.RoundLayoutValueUp(availableSize.Height, LayoutHelper.GetLayoutScale(this)));
     }
 }

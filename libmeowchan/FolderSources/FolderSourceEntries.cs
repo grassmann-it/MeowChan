@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using MeowChan.Persistence;
 
 namespace MeowChan.FolderSources;
 
@@ -72,7 +73,8 @@ internal static class FolderSourceEntries
     [SupportedOSPlatform("windows")]
     private static uint? WindowsReparseTag(string path)
     {
-        IntPtr handle = FindFirstFileExW(Path.TrimEndingDirectorySeparator(path), 1 /* FindExInfoBasic */, out Win32FindData data,
+        string trimmed = Path.TrimEndingDirectorySeparator(path);
+        IntPtr handle = FindFirstFileExW(RegularProfileFile.WindowsReadPath(trimmed), 1 /* FindExInfoBasic */, out Win32FindData data,
             0 /* FindExSearchNameMatch */, IntPtr.Zero, 0);
         if (handle == new IntPtr(-1)) return null;
         FindClose(handle);

@@ -1,8 +1,8 @@
 using System;
-using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 
 namespace MeowChan;
 
@@ -13,6 +13,8 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private TrayStatsPresenter? _trayStats;
+    private NativeMenuItem? LinuxTrayStatisticsShortcut => OperatingSystem.IsLinux() && _trayStats is { } presenter
+        ? presenter.Items[0] : null;
 
     // Implemented in Shell/MainWindow.StatisticsTray.cs: a click on a statistics line opens the statistics page.
     partial void ShowStatisticsFromTray();
@@ -28,11 +30,22 @@ public partial class MainWindow
             Closing: () => _isClosing,
             Downloads: TrayDownloadState,
             SetTooltip: tip => { if (_trayIcon != null && _trayIcon.ToolTipText != tip) _trayIcon.ToolTipText = tip; },
-            OpenStatistics: () => { RestoreWindow(); ShowStatisticsFromTray(); },
-            Post: action => Dispatcher.UIThread.Post(action)),
+            OpenStatistics: () => ShowStatisticsFromTray(),
+            Post: action => Dispatcher.UIThread.Post(action),
+            ExtraStatus: TrayClipboardTooltipStatus,
+            CpuStatus: PerformanceCpuStatus),
             // DBusMenu resets the root layout on property changes and provides no menu lifecycle events.
             // Windows keeps the existing three-line live mode through header bindings, without menu lifecycle events.
             useStatisticsShortcut: OperatingSystem.IsLinux());
+        RefreshTrayStatsIcons();
+    }
+
+    private void RefreshTrayStatsIcons()
+    {
+        if (_trayStats == null) return;
+        string icon = CommandCatalog.Get("navigation.status").Icon;
+        foreach (NativeMenuItem item in _trayStats.Items)
+            ApplyTrayCommandItem(item, "navigation.status", icon);
     }
 
     private void DisposeTrayStats()
@@ -41,9 +54,9 @@ public partial class MainWindow
         _trayStats = null;
     }
 
-    private (bool Paused, int Active) TrayDownloadState()
-    {
-        bool paused = _session.Projection.IsPaused;
-        return (paused, paused ? 0 : UrlList.Sum(row => row.Active));
-    }
+    private (bool Paused, int Active) TrayDownloadState() =>
+        ResolveTrayDownloadState(_session.Projection.IsPaused, _session.ActiveDownloadCount);
+
+    internal static (bool Paused, int Active) ResolveTrayDownloadState(bool paused, int activeDownloads) =>
+        (paused, paused ? 0 : Math.Max(0, activeDownloads));
 }

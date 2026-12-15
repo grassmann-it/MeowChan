@@ -47,9 +47,15 @@ public partial class MainWindow
             return;
         }
 
-        if (_config.CloseToTray && e.CloseReason == WindowCloseReason.WindowClosing)
+        if (!TemporaryFolderSession && _config.CloseToTray && e.CloseReason == WindowCloseReason.WindowClosing)
         {
             MinimizeWindow();
+            return;
+        }
+
+        if (e.CloseReason == WindowCloseReason.WindowClosing && IsMacMainWindow)
+        {
+            HideMacMainWindow();
             return;
         }
 
@@ -59,12 +65,19 @@ public partial class MainWindow
 
     protected override void OnClosed(EventArgs e)
     {
+        MeowChan.Desktop.Theming.ThemeRuntime.StopFollowingSystemAccent();
+        MeowChan.Desktop.Theming.SystemFontService.Shutdown();
+        DetachThemeStudioLive();
+        ReleaseWindowMaterial();
+        ClearCopyListUrlsStatus();
         base.OnClosed(e);
         // The window is gone, so the process should follow at once. Whatever still holds it (an exit handler, a foreground thread)
         // is ended after the grace.
         if (!ShutdownExit.ProcessExitAllowed) return;
         _shutdownWatchdog ??= new ShutdownWatchdog();
         _shutdownWatchdog.Arm(ShutdownExit.WatchdogGrace, () => "the window closed, but the process did not end");
+        if (TemporaryFolderSession && ProfileStartup.FolderSession is { } folderSession)
+            folderSession.WindowShutdownWatchdog = _shutdownWatchdog;
         // S4 F1: the lifetime ends with its last window. A window the hide disowned that refused its own close (a dialog that asks
         // about its draft on a programmatic close) would keep it running until the watchdog: the app is shut down instead, which closes
         // every window still open without asking. Posted, so this window's own close has finished first.
@@ -98,9 +111,9 @@ public partial class MainWindow
 
     private void CaptureOwnedWindowsForShutdown()
     {
-        foreach (Window window in OwnedWindows.ToArray())
+        foreach (Window window in _macHiddenOwnedWindows ?? OwnedWindows.ToArray())
         {
-            if (_shutdownOwnedWindows.Contains(window)) continue;
+            if (window.PlatformImpl == null || _shutdownOwnedWindows.Contains(window)) continue;
             _shutdownOwnedWindows.Add(window);
             window.Closed += OnShutdownOwnedWindowClosed;
         }
@@ -151,18 +164,20 @@ public partial class MainWindow
         _refreshingDownloadSearch = false;
     }
 
-    // S4 F4: the session's stop waits for every accepted command, and the owners that would cancel these end only in ui-teardown, after
-    // the stop. Both are cancellable by design: a running check ends at once and a running copy stops after the current file (the files
-    // already imported stay); a running archive cleanup stops before its next step (committed steps stay). The non-cancellable
-    // permanent deletion never reaches this point: it is asked at the veto point (ConfirmCloseDuringArchiveDeletionAsync).
+    // The session waits for accepted commands before UI teardown. Cancel work whose owner closes in teardown,
+    // including the archive inventory scan, before waiting for the session to stop.
     private void CancelLongOperationsForShutdown()
     {
+        _videoImportDialog?.CancelRun();
         if (_manualImportDialog is { } import)
         {
             if (import.Session.Busy) Log.Information("Shutdown: cancelling the running manual import (stage {Stage}).", import.Session.Stage);
             import.Session.Cancel();
+            if (!import.IsVisible) import.CloseForLifetime();
         }
         _archivePage?.CancelLongOperations();
+        _localFileCheckDialog?.Dispose();
+        CloseSimilarPhotosWindow();
     }
 
     private async Task CloseApplicationAsync()
@@ -172,20 +187,22 @@ public partial class MainWindow
             return;
         }
 
-        // The veto point: until here nothing has changed, so "keep editing", "keep MeowChan open" (or a check that fails) leaves the
-        // window fully usable. A running permanent deletion is asked first (it cannot be cancelled half-way, see
-        // MainWindow.ArchiveDeletion.cs); the editors after it are asked with what they hold once it has finished.
+        // A temporary folder session always needs a visible owner for its discard prompt, including when quit comes from the tray.
+        if (TemporaryFolderSession && (!IsVisible || WindowState == WindowState.Minimized)) RestoreWindow();
+
+        // The session stays usable while the shutdown confirmations are open.
         bool confirmed = await ShutdownPreparation.ConfirmAsync(new Func<Task<bool>>[]
         {
             ConfirmCloseDuringArchiveDeletionAsync,
             () => _postBookmarkEditor?.PrepareToCloseAsync() ?? Task.FromResult(true),
             () => _postBookmarksDialog?.PrepareToCloseAsync() ?? Task.FromResult(true),
+            ConfirmTemporaryFolderCloseAsync,
         });
         if (!confirmed)
         {
-            Log.Information("Closing the application was kept back by a running permanent deletion or an open dialog with unsaved changes.");
+            Log.Information("A shutdown confirmation kept the application open.");
             if (IsArchiveDeletionRunning) _archiveDeletionDialog?.Activate();
-            else if (_postBookmarkEditor is Window editor) editor.Activate();
+            else if (_postBookmarkEditor is { } editor) editor.FocusEditor();
             else if (_postBookmarksDialog is Window bookmarks) bookmarks.Activate();
             return;
         }
@@ -222,13 +239,19 @@ public partial class MainWindow
             budget.Run("booru-tabs-flush", () => booruSearchTabs = FlushBooruSearchTabsAsync());
             var booruViewerBounds = _booruPage?.View.OpenViewerBounds;
             _isClosing = true;
+            StopPluginRecoveryNotices();
+            StopMediaTrashRetention();
+            CancelMediaTrashOperation();
+            StopArchiveIndex();
             _shutdownRunning = true;
+            ClearInspectorThreadInfo();
+            ClearInspectorPreviews();
             budget.Run("clipboard-monitor", StopClipboardMonitor);
             budget.Run("session-rows", DropPendingSessionRowsForShutdown);
             budget.Run("bookmark-dialogs", () =>
             {
                 _postBookmarksDialog?.CloseForProfileEnd();
-                _postBookmarkEditor?.CloseForProfileEnd();
+                _postBookmarkEditor?.Dispose();
             });
             budget.Run("page-lifetimes", () =>
             {
@@ -242,7 +265,7 @@ public partial class MainWindow
             budget.Run("owned-windows", CaptureOwnedWindowsForShutdown);
             // Nobody is left looking at a window whose every control has stopped answering. Hiding keeps the native video surfaces
             // (they are released below, before anything is detached).
-            HideForShutdown();
+            budget.Run("window-hide", HideForShutdown);
             // S4 F4: long operations whose owners end only in ui-teardown (after session-stop) are cancelled now, before the session
             // stops admitting and waits for every accepted command; otherwise the time limit would end the process in their middle.
             budget.Run("long-operations", CancelLongOperationsForShutdown);
@@ -257,7 +280,8 @@ public partial class MainWindow
             Task windowPreferences = SaveWindowPreferencesAsync(booruViewerBounds);
             Task galleryPreferences = FlushGalleryPreferencesAsync();
             Task readingPosition = _readingPositionSave;
-            Task finalPreferences = FlushFinalPreferencesAsync(windowPreferences, galleryPreferences, readingPosition, quickSettings);
+            Task taglineHistory = FlushTaglineHistoryAsync();
+            Task finalPreferences = FlushFinalPreferencesAsync(windowPreferences, galleryPreferences, readingPosition, quickSettings, taglineHistory);
             Log.Debug("Shutdown: engine cancellation requested; waiting independently for final writes, players and gallery cleanup.");
             await Task.WhenAll(
                 budget.RunAsync("engine-drain", engineDrain),
@@ -265,6 +289,7 @@ public partial class MainWindow
                 budget.RunAsync("booru-tabs-save", booruSearchTabs),
                 budget.RunAsync("gallery-cleanup", _galleryCleanupTask),
                 budget.RunAsync("inline-videos", inlineVideos),
+                budget.RunAsync("archive-index-drain", _archiveIndexDrain),
                 budget.RunAsync("session-restore", _restoreTask));
             // A faulted drain is NOT proof that its resources were released.
             nativeOwnershipReleased = galleryClosed && _galleryNativeCleanupTask.IsCompletedSuccessfully && inlineVideos.IsCompletedSuccessfully;
@@ -331,10 +356,16 @@ public partial class MainWindow
     {
         try
         {
+            StopInspectorMediaStage();
             return Task.WhenAll(
+                InspectorSplitVideo?.CloseForShutdownAsync() ?? Task.CompletedTask,
+                InspectorMediaStageVideo?.CloseForShutdownAsync() ?? Task.CompletedTask,
+                _inspectorVideoHoverRelease,
+                _inspectorVideoController.CloseForShutdownAsync(),
                 _taggingPage?.ReleasePanelVideosForShutdown() ?? Task.CompletedTask,
-                _archivePage?.ReleaseInlineVideos() ?? Task.CompletedTask,
-                _mediaPage?.ReleasePanelVideos() ?? Task.CompletedTask);
+                _archivePage?.ReleaseInlineVideosForShutdown() ?? Task.CompletedTask,
+                _mediaPage?.ReleasePanelVideosForShutdown() ?? Task.CompletedTask,
+                _booruPage?.View.ReleasePlaybackForShutdownAsync() ?? Task.CompletedTask);
         }
         catch (Exception error) { return Task.FromException(error); }
     }
@@ -342,6 +373,10 @@ public partial class MainWindow
     private void ReleaseShellForShutdown()
     {
         _session.ProjectionPublished -= OnSessionChanged;
+        _session.ThreadDownloadsCompleted -= OnThreadDownloadsCompleted;
+        _session.SetDownloadCompletionTracking(false);
+        DisposeHiddenShell();
+        DisposeSystemNotifications();
         _session.StartupPreviewChanged -= OnStartupPreviewChanged;
         _session.CatalogReadableChanged -= OnCatalogReadableChanged;
         Texts.Changed -= OnLanguageChanged;

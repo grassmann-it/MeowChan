@@ -245,16 +245,8 @@ internal static class ReaderPassiveFocusChecks
                 DateTimeOffset.UtcNow, media, Enumerable.Range(1000, count).Select((number, index) =>
                     new CapturedPost(number.ToString(), index, PostFieldPresence.All, Html: "Saved post " + number)).ToArray());
             await catalog.CaptureAsync(Snapshot(2));
-            bool holdReload = false;
-            TaskCompletionSource entered = Signal();
-            page = new(async token =>
-            {
-                if (holdReload && page!.IsBusy)
-                {
-                    holdReload = false; entered.TrySetResult(); await release!.Task.WaitAsync(token);
-                }
-                return await ArchiveReader.OpenAsync(directory, token);
-            }, (_, _) => Task.CompletedTask, _ => { }) { IsAvailable = true, CanFollowLive = _ => true };
+            page = new(token => ArchiveReader.OpenAsync(directory, token),
+                (_, _) => Task.CompletedTask, _ => { }) { IsAvailable = true, CanFollowLive = _ => true };
             // Own the polling clock so the awaited check is the complete reload operation.
             ((DispatcherTimer)typeof(ArchivePage).GetField("_readerUpdateTimer", Private)!.GetValue(page)!).Stop();
             TextBox external = new() { Text = "new external live-reload focus" };
@@ -274,14 +266,34 @@ internal static class ReaderPassiveFocusChecks
             foreach (string scenario in new[] { "external-during-load", "coverage-during-anchor", "no-new-intent" })
             {
                 await page.FocusPostAsync("1000");
-                Require(PostContainer(posts, "1000").IsKeyboardFocusWithin, scenario + ": no initial live-reader focus.");
+                Control original = PostContainer(posts, "1000");
+                Require(original.IsKeyboardFocusWithin, scenario + ": no initial live-reader focus.");
                 await catalog.CaptureAsync(Snapshot(++count));
-                entered = Signal(); release = Signal();
-                if (scenario == "coverage-during-anchor")
-                    page.BeforePassiveReaderFocusAsync = () => { entered.TrySetResult(); return release.Task; };
-                else holdReload = true;
+                TaskCompletionSource entered = Signal();
+                TaskCompletionSource gate = release = Signal();
+                Task Hold()
+                {
+                    entered.TrySetResult();
+                    return gate.Task;
+                }
+
+                bool duringAnchor = scenario == "coverage-during-anchor";
+                if (duringAnchor) page.BeforePassiveReaderFocusAsync = Hold;
+                else page.BeforePassiveReaderContentAsync = Hold;
                 update = page.CheckReaderUpdatesAsync();
-                await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                try
+                {
+                    await Task.WhenAny(entered.Task, update).WaitAsync(TimeSpan.FromSeconds(10));
+                }
+                catch (TimeoutException error)
+                {
+                    throw new InvalidOperationException(scenario + ": timed out entering passive reload. " + Describe(host), error);
+                }
+                if (!entered.Task.IsCompleted) await update;
+                Require(entered.Task.IsCompleted, scenario + ": update completed before reaching the passive reload gate. " + Describe(host));
+                Require(duringAnchor ? page.CurrentThread?.PostCount == count
+                    : page.IsBusy && page.CurrentThread == null && posts.ItemsSource == null,
+                    scenario + ": the gate did not stop in the expected replacement phase.");
                 Require(!update.IsCompleted, scenario + ": reload did not remain held.");
                 if (scenario == "external-during-load")
                     Require(external.Focus() && external.IsFocused, scenario + ": external input refused focus.");
@@ -298,7 +310,7 @@ internal static class ReaderPassiveFocusChecks
                 host.AddHandler(InputElement.GotFocusEvent, Focused, RoutingStrategies.Bubble, handledEventsToo: true);
                 try
                 {
-                    release.TrySetResult();
+                    gate.TrySetResult();
                     await update.WaitAsync(TimeSpan.FromSeconds(10));
                     await SmokeDispatcher.SettleAsync();
                     string newest = (1000 + count - 1).ToString();
@@ -307,13 +319,15 @@ internal static class ReaderPassiveFocusChecks
                     Require(scenario == "no-new-intent" ? PostContainer(posts, newest).IsKeyboardFocusWithin
                         : external.IsFocused && latePostFocus == 0,
                         scenario + ": whole passive reload violated focus intent. " + Describe(host));
+                    Console.WriteLine("SMOKE passive live reader: " + scenario + "; " + Describe(host));
                 }
                 finally
                 {
-                    release.TrySetResult();
+                    gate.TrySetResult();
                     await update.WaitAsync(TimeSpan.FromSeconds(10));
                     host.RemoveHandler(InputElement.GotFocusEvent, Focused);
                     page.BeforePassiveReaderFocusAsync = null;
+                    page.BeforePassiveReaderContentAsync = null;
                 }
                 await page.MediaLoadTask;
             }

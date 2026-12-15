@@ -43,6 +43,6 @@ public partial class MainWindow
         });
         if (!_isClosing && accepted > 0)
             ShowNotification(Texts.T("notification.session"), Texts.Count(high ? "priority.highAccepted" : "priority.normalAccepted", accepted),
-                NotificationType.Information, context: string.Join(",", frozen), operation: "selection.priority");
+                NotificationType.Success, context: string.Join(",", frozen), operation: "selection.priority");
     }
 }

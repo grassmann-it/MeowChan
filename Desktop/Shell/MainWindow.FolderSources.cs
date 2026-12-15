@@ -11,8 +11,9 @@ using MeowChan.Gallery;
 
 namespace MeowChan;
 
-// PR2/PR3 (read-only folder sources): the window's side. New files and new digests reach the media page as an index rebuild
-// (at most every MediaRebuildInterval while hashing runs), and the media folders group of the settings page refreshes its folder list.
+// PR2/PR3 (read-only folder sources): the window's side. New files and new digests reach the media page as a patch of its folder
+// files (at most every MediaRebuildInterval while hashing runs), and the media folders group of the settings page refreshes its folder
+// list while it is shown.
 public partial class MainWindow
 {
     /// <summary>Fixed: at most this often does folder hashing rebuild the shown media index.</summary>
@@ -42,21 +43,47 @@ public partial class MainWindow
         () => _session.FolderHashingPaused,
         paused => _session.FolderHashingPaused = paused);
 
+    // The folder list of the settings page reads counts and activity; while that page is hidden a change only marks it stale (P-061)
+    // and it is read once when the page is shown again.
+    private bool _folderSourceListStale;
+    private bool _folderSourceListWatched;
+
     private void OnFolderSourcesChanged() => Dispatcher.UIThread.Post(() =>
     {
         if (_isClosing) return;
-        _settingsEditor?.RefreshFolderSources();
+        RefreshVisibleFolderSourceList();
         QueueFolderMediaRebuild();
     });
 
+    private void RefreshVisibleFolderSourceList()
+    {
+        if (_settingsEditor is not { } editor) return;
+        if (!_folderSourceListWatched)
+        {
+            _folderSourceListWatched = true;
+            SettingsPageHost.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == IsVisibleProperty && SettingsPageHost.IsVisible && _folderSourceListStale && !_isClosing)
+                {
+                    _folderSourceListStale = false;
+                    _settingsEditor?.RefreshFolderSources();
+                }
+            };
+        }
+        if (SettingsPageVisible) { _folderSourceListStale = false; editor.RefreshFolderSources(); }
+        else _folderSourceListStale = true;
+    }
+
     private void QueueFolderMediaRebuild()
     {
-        if (_isClosing || _mediaPage is not { } page || _selectedPage != WorkspacePage.Media || _folderMediaRebuildQueued) return;
+        // Restore activates the selected media page with the latest catalog; do not rebuild presentation while hidden.
+        if (_isClosing || ShellHiddenNow || _mediaPage is not { } page || _selectedPage != WorkspacePage.Media || _folderMediaRebuildQueued) return;
         TimeSpan wait = FolderMediaRebuildInterval - (DateTime.UtcNow - _folderMediaRebuiltAt);
         if (wait <= TimeSpan.Zero && page.BuildTask.IsCompleted)
         {
             _folderMediaRebuiltAt = DateTime.UtcNow;
-            _ = page.RebuildAsync();
+            // Only the folder files changed: patch them into the shown index instead of building it again (P-061).
+            _ = page.RefreshFolderSourcesAsync();
             return;
         }
         _folderMediaRebuildQueued = true;

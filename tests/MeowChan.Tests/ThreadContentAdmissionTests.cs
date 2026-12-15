@@ -162,7 +162,7 @@ public sealed class ThreadContentAdmissionTests
         using ProfileAdmissionToken monitor = f.Lease.Admission.EnterOrdinaryWriter();
         TaskCompletionSource entered = Signal(), finish = Signal();
         f.Thread.OnCheck = async (_, _) => { entered.TrySetResult(); await finish.Task; };
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         using ManualResetEventSlim releaseCommit = new();
         TaskCompletionSource committed = Signal();
         ProfileAdmissionToken? direct = null;
@@ -208,7 +208,7 @@ public sealed class ThreadContentAdmissionTests
     {
         await using Fixture f = await Fixture.OpenAsync();
         f.Lease.Admission.CompleteStartup();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         try
         {
             await queue.SetPausedAsync(true);
@@ -258,7 +258,7 @@ public sealed class ThreadContentAdmissionTests
         TaskCompletionSource entered = Signal(), continueWrites = Signal(), wrote = Signal(), finish = Signal();
         CancellationToken oldToken = default;
         Exception? checkError = null;
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         using CancellationTokenSource abandon = new();
         Task<ProfileAdmissionToken>? pending = null;
         Task? stop = null;
@@ -340,7 +340,7 @@ public sealed class ThreadContentAdmissionTests
             types: new MediaTypeSelection(MediaTypeSelectionMode.Selected))]);
         f.Lease.Admission.CompleteStartup();
         using ProfileAdmissionToken owner = f.Lease.Admission.EnterOrdinaryWriter();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         TaskCompletionSource entered = Signal(), finish = Signal();
         CancellationToken original = default;
         f.Thread.OnCheck = async (_, ct) => { original = ct; entered.TrySetResult(); await finish.Task; };
@@ -577,8 +577,8 @@ public sealed class ThreadContentAdmissionTests
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly TempDirectory _directory = new();
-        private readonly StubImageBoard _source = new(new DelegateHandler((_, _) =>
-            throw new InvalidOperationException("Admission fixture must never send network requests.")));
+        private readonly StubImageBoard _source = StubImageBoardFactory.Create((_, _) =>
+            throw new InvalidOperationException("Admission fixture must never send network requests."));
         internal string Directory => _directory.Path;
         internal ProfileLease Lease { get; }
         internal ThreadContentRuntime Runtime { get; }

@@ -15,21 +15,27 @@ public sealed class UrlTextExportLocalizationTests : IDisposable
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
+    [InlineData("cs")]
     [InlineData("es")]
     [InlineData("fr")]
+    [InlineData("it")]
+    [InlineData("ja")]
+    [InlineData("ko")]
+    [InlineData("pl")]
+    [InlineData("pt-BR")]
     [InlineData("ru")]
+    [InlineData("zh-Hans")]
     public void EveryConsentAndResultKeyIsRegisteredAndPreservesOnlyItsDeclaredArgument(string language)
     {
-        Assert.Equal(29, UrlTextExportCatalog.Entries.Length);
-        Assert.Equal(29, UrlTextExportCatalog.Entries.Select(e => e.Key).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(30, UrlTextExportCatalog.Entries.Length);
+        Assert.Equal(30, UrlTextExportCatalog.Entries.Select(e => e.Key).Distinct(StringComparer.Ordinal).Count());
         Texts.SetLanguage(language);
         JsonDocument? pack = null;
         try
         {
             if (language is not ("en" or "de"))
             {
-                using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-                    "MeowChan.Desktop.Localization.Packs." + language + ".json")!;
+                using Stream stream = Texts.OpenBundledPack(language);
                 Assert.NotNull(stream);
                 pack = JsonDocument.Parse(stream);
                 var strings = pack.RootElement.GetProperty("strings");

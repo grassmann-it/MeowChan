@@ -285,7 +285,7 @@ public sealed class ReadingHistoryTests
         Assert.StartsWith("Cats of the net · ", titled);
         Assert.Contains("77", titled);
         string untitled = MainWindow.ReadingHistoryEntryText(new LocalReadingHistoryEntry(Place(5, "9") with { Title = null }, T0), now);
-        Assert.StartsWith("/g/ thread 5 · ", untitled);
+        Assert.StartsWith("No. 5 · ", untitled);
         string longTitle = MainWindow.ReadingHistoryEntryText(new LocalReadingHistoryEntry(Place(1, "1", new string('w', 150)), T0), now);
         Assert.Contains("…", longTitle);
         Assert.True(longTitle.Length < 150);

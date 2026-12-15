@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -7,18 +8,27 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
 using Serilog;
 using SkiaSharp;
@@ -35,14 +45,18 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal const string TabsName = "BooruTabs";
     internal const string ModeName = "BooruMode";
     internal const string InputName = "BooruInput";
+    internal const string LocalTagsName = "BooruLocalTagSuggestions";
+    internal const string LocalTagStatusName = "BooruLocalTagSuggestionStatus";
+    internal const string LocalTagPrefix = "BooruLocalTagSuggestion:";
     internal const string SubmitName = "BooruSubmit";
     internal const string CancelName = "BooruCancel";
     internal const string RetryName = "BooruRetry";
     internal const string SearchHelpName = "BooruSearchHelp";
     internal const string StatusName = "BooruStatus";
+    internal const string StatusIconName = "BooruStatusIcon";
+    internal const string RestoredStateName = "BooruRestoredSearchState";
     internal const string PreviousName = "BooruPreviousPage";
     internal const string NextName = "BooruNextPage";
-    internal const string CreateWatcherName = "BooruCreateWatcher";
     internal const string ResultsName = "BooruResults";
     internal const string WatchersName = "BooruWatchers";
     internal const string RemoveNoteName = "BooruRemoveNote";
@@ -59,6 +73,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal const string OpenPostPrefix = "BooruOpenPost:";
     internal const string CopyLinkPrefix = "BooruCopyLink:";
     internal const string WatcherOpenPrefix = "BooruWatcherOpen:";
+    internal const string WatcherSearchPrefix = "BooruWatcherSearch:";
+    internal const string WatcherFindingsPrefix = "BooruWatcherFindings:";
     internal const string WatcherCopyPrefix = "BooruWatcherCopy:";
     internal const string LinkNoteName = "BooruLinkNote";
     internal const string InputIssueName = "BooruInputIssue";
@@ -69,16 +85,62 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal const string DetailsPrefix = "BooruResultDetails:";
     internal const string MoreTagsPrefix = "BooruResultMoreTags:";
     internal const string ShowInMediaPrefix = "BooruShowInMedia:";
+    internal const string FindSimilarPrefix = "BooruFindSimilar:";
     internal const string WatcherShowInMediaPrefix = "BooruWatcherShowInMedia:";
 
     private readonly HashSet<string> _expandedTagPosts = new(StringComparer.Ordinal);
-    private const int MaximumPreviewBytes = 8 * 1024 * 1024;
 
-    private sealed record CachedBitmap(byte[] Bytes, Bitmap Bitmap);
+    private sealed class CachedBitmap(byte[] bytes, int maximumPixels, BooruResultRevision revision) : IDisposable
+    {
+        internal byte[] Bytes { get; } = bytes;
+        internal int MaximumPixels { get; } = maximumPixels;
+        internal BooruResultRevision Revision { get; } = revision;
+        internal CancellationTokenSource Cancellation { get; } = new();
+        internal Bitmap? Bitmap { get; set; }
+        internal long RejectedBitmapBytes { get; set; }
+        internal BooruPreviewState State { get; set; } = BooruPreviewState.Loading;
+
+        public void Dispose()
+        {
+            Cancellation.Cancel();
+            Cancellation.Dispose();
+            if (Bitmap is { } bitmap)
+            {
+                PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.BooruGrid);
+                bitmap.Dispose();
+            }
+        }
+    }
+
+    private readonly record struct ThumbnailTarget(int Edge, bool Crop);
+
+    private sealed class ResultPreview(Border frame, Image image, BooruPreviewPresentation presentation, Panel placeholderHost,
+        TileLoadingSkeleton skeleton, TextBlock placeholder, ThumbnailTarget target)
+    {
+        internal Border Frame { get; } = frame;
+        internal Image Image { get; } = image;
+        internal BooruPreviewPresentation Presentation { get; } = presentation;
+        internal Panel PlaceholderHost { get; } = placeholderHost;
+        internal TileLoadingSkeleton Skeleton { get; } = skeleton;
+        internal TextBlock Placeholder { get; } = placeholder;
+        internal ThumbnailTarget Target { get; set; } = target;
+        internal BooruResultRowView? Row { get; set; }
+        internal bool IsInViewport { get; set; }
+        internal Action<BooruPreviewTreatment>? TreatmentChanged { get; set; }
+
+        internal void SetTreatment(BooruPreviewTreatment treatment, bool resetReveal = false)
+        {
+            Presentation.SetTreatment(treatment, resetReveal);
+            TreatmentChanged?.Invoke(treatment);
+        }
+    }
 
     private readonly BooruWorkbenchModel _model;
     private readonly bool _ownsModel;
-    private readonly Dictionary<(string PostId, int DecodeWidth), CachedBitmap> _bitmaps = new();
+    private readonly bool _workspaceHeader;
+    private readonly Dictionary<(BooruPostKey Post, ThumbnailTarget Target), CachedBitmap> _bitmaps = new();
+    private readonly Dictionary<BooruPostKey, ResultPreview> _resultPreviews = new();
+    private bool _bitmapsHidden;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly IDisposable _keyContextHost;
 
@@ -87,52 +149,140 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly TabControl _tabs = new() { Name = TabsName, Classes = { "booru-tabs" } };
     private readonly TabItem _watchersTab = new() { Name = WatchersTabName };
     private readonly ComboBox _mode = new() { Name = ModeName, MinWidth = 136 };
-    // Escape empties the typed query first (SearchBox); in an empty field it closes the window as before. No debounce: a search goes out only on "Search".
+    // SearchBox keeps the draft live. Only the search commands submit it.
     private readonly SearchBox _input = new() { Name = InputName, AcceptsReturn = false };
-    private readonly Button _submit = new() { Name = SubmitName, Focusable = false, IsTabStop = false };
-    private readonly Button _cancel = new() { Name = CancelName, Focusable = false, IsTabStop = false };
-    // Why the field is not accepted, shown under it: the red border alone is colour only.
+    private readonly BooruLocalTagSuggestions _localTags = new();
+    private readonly Func<BooruCatalogSnapshot?>? _readLocalTagCatalog;
+    private readonly Popup _localTagPopup = new() { Placement = PlacementMode.BottomEdgeAlignedLeft, ShouldUseOverlayLayer = true };
+    private readonly TextBlock _localTagTitle = new() { Classes = { "workspace-meta" } };
+    private readonly TextBlock _localTagStatus = new()
+    {
+        Width = 1, Height = 1, Opacity = 0, IsHitTestVisible = false, Focusable = false,
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
+    };
+    private readonly StackPanel _localTagRows = new();
+    private LocalTagDraft? _localTagDraft;
+    private bool _localTagRefreshQueued;
+    private bool _localTagLoading;
+    private BooruCatalogStore? _localTagStore;
+    private int _localTagSelection = -1;
+    private readonly Button _submit = new() { Name = SubmitName };
+    private readonly Button _cancel = new() { Name = CancelName, IsVisible = false };
+    // Keep the error visible in the status area and associated with the field through its help text.
     private readonly TextBlock _inputIssue = new() { Name = InputIssueName, Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Border _statusHost = new() { Name = StatusName };
-    private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _retry = new() { Name = RetryName, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly Grid _pager = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly Button _previous = new() { Name = PreviousName, Focusable = false, IsTabStop = false, Classes = { "booru-pager-button" } };
-    private readonly Button _next = new() { Name = NextName, Focusable = false, IsTabStop = false, Classes = { "booru-pager-button" } };
-    private readonly TextBlock _pageInfo = new() { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
-        TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
-    private readonly TextBlock _pageLimit = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" }, TextAlignment = TextAlignment.Center };
-    private readonly Button _createWatcher = new() { Name = CreateWatcherName, Focusable = false, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly IconGlyph _statusIcon = new()
+    {
+        Name = StatusIconName,
+        SlotSize = WorkspaceMetrics.IconNormal,
+        VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(0, WorkspaceMetrics.Space2, 0, 0)
+    };
+    private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _retry = new() { Name = RetryName, Classes = { "stretch-action" } };
+    private readonly WorkspaceEmptyState _statusStack = new()
+    {
+        Name = "BooruSearchStatusState", HasInlineIcon = true, HorizontalAlignment = HorizontalAlignment.Stretch,
+        Spacing = WorkspaceTokens.Space(8), Margin = new Thickness(0)
+    };
+    private readonly WorkspaceEmptyState _searchWaitState =
+        WorkspaceEmptyState.Create("BooruSearchWaitState", string.Empty, iconRole: "clock");
+    private BooruNoticeKind? _statusIconTone;
+    private WorkspaceEmptyState _restoredState = null!;
     private readonly Border _noticeHost = new();
+    internal const string NoticeBandName = "BooruNoticeBand";
+    internal const string PausedNoticeName = "BooruPausedNotice";
+    private readonly StackPanel _noticeBand = new() { Name = NoticeBandName, Spacing = 4, IsVisible = false };
+    internal const string StateHostName = "BooruStateHost";
+    private readonly ScrollViewer _stateScroll = new()
+    {
+        Name = "BooruStateScroll",
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        IsVisible = false
+    };
+    private readonly StackPanel _stateHost = new()
+    {
+        Name = StateHostName, Spacing = 8, MaxWidth = 560, Margin = new Thickness(24),
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private void UpdateStateScroll()
+    {
+        bool shown = false;
+        foreach (Control child in _stateHost.Children) shown |= child.IsVisible;
+        _stateScroll.IsVisible = shown;
+        _stateHost.MaxWidth = _newTabState.IsVisible ? 920 : 560;
+    }
+    private readonly Border _pausedHost = new() { IsVisible = false };
+    private readonly TextBlock _pausedText = new() { TextWrapping = TextWrapping.Wrap };
+    private object? _toastedNotice;
+    private (string PostId, BooruRowLoad Load, string? Code, BooruResultRevision Revision)? _toastedLoad;
+
+    /// <summary>The host's information toast (title-less message); a confirmation of the page goes out through it, not into a line.</summary>
+    internal Action<string>? ShowInfoNotice { get; set; }
+
+    /// <summary>The band takes room only while one of its lines is shown, and then keeps 8 DIP from the results.</summary>
+    private void UpdateNoticeBand()
+    {
+        bool shown = false;
+        foreach (Control line in _noticeBand.Children) shown |= line.IsVisible;
+        _noticeBand.IsVisible = shown;
+        _noticeBand.Margin = new Thickness(0, shown ? 8 : 0, 0, 0);
+    }
     private readonly TextBlock _noticeText = new() { Name = NoticeName, TextWrapping = TextWrapping.Wrap };
-    private readonly StackPanel _results = new() { Name = ResultsName, Spacing = 8 };
-    private readonly TextBlock _watchersIntro = new() { Classes = { "workspace-help" } };
-    private readonly Border _removeNoteHost = new() { Name = RemoveNoteName, Classes = { "workspace-status" } };
-    private readonly TextBlock _removeNote = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel _results = new() { Name = ResultsName, Spacing = WorkspaceTokens.Space(8) };
+    private readonly TextBlock _watchersIntro = new()
+    {
+        Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
+    };
     private readonly Border _watcherNoticeHost = new();
-    private readonly TextBlock _watcherNoticeText = new() { Name = WatcherNoticeName, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _watchersState = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _watchersReload = new();
-    private readonly Button _resetCooldown = new() { Name = ResetCooldownName };
-    private readonly StackPanel _watchers = new() { Name = WatchersName, Spacing = 8 };
+    private readonly TextBlock _watcherNoticeText = new()
+    {
+        Name = WatcherNoticeName, Opacity = 0, Height = 0, IsHitTestVisible = false, IsVisible = false
+    };
+    private readonly TextBlock _watcherListNotice = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _watchersEmpty = new() { Name = "BooruWatchersEmptyState", IsVisible = false };
+    private readonly TextBlock _watchersState = new() { Classes = { WorkspaceEmptyState.TextClass } };
+    private readonly Button _watchersReload = new() { Classes = { "primary" } };
+    private readonly Button _resetCooldown = new()
+    {
+        Name = ResetCooldownName, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly StackPanel _watchers = new() { Name = WatchersName, Spacing = WorkspaceTokens.Space(8) };
     private readonly TextBlock _linkNote = new() { Name = LinkNoteName, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
     private (string Key, string Argument, bool Problem)? _linkNoteState;
     private ResultLinkScope? _linkNoteScope;
-    private string? _resultsKey;
+    private Func<bool>? _watcherLinkNoteCurrent;
+    private (string Language, BooruSearchStatus Status, int Page, string? PostId, BooruListLayoutSettings List,
+        int TagsShown, int HiddenTagTooltipLimit, int DecodeEdge, int PreviewBytes, int PreviewPixels)? _resultsLayout;
+    private ImmutableArray<BooruResultRowView> _renderedRows;
     private BooruResultRevision _renderedResultRevision;
+    private bool _renderedMediaEvidenceCurrent;
+    private readonly HashSet<BooruPostKey> _visiblePreviewAttempts = new();
     // The cards are rebuilt on every change; their newest state is repeated in the persistent notice lines (live regions).
-    private readonly BooruLiveMirror<(BooruRowLoad, string?)?> _loadMirror = new();
+    private BooruLiveMirror<(BooruRowLoad, string?)?> _loadMirror = new();
     private readonly BooruLiveMirror<BooruNotice> _watcherMirror = new(ReferenceEqualityComparer.Instance);
     private string? _confirmingId;
     // A focused control that a running command disabled; focus returns to it once it is enabled again.
-    private (Panel Panel, string Name, int Card)? _pendingFocus;
+    private (Panel Panel, string Name, int Card, NavigationMethod Method)? _pendingFocus;
     private string? _watchersKey;
-    private Func<string, Task<bool>>? _showInMedia;
-    private Func<string, bool>? _isPostSavedInMedia;
+    private (long Revision, BooruContentFilter? Filter) _renderedWatcherFindings;
+    private BooruWorkbenchModel.WatcherBinding? _checkReportBinding;
+    private Dictionary<string, BooruWatcherCheckReportExpander> _watcherCheckReports = new(StringComparer.Ordinal);
+    // The relative times of the shown watcher cards ("next check: in 6 h", cooldown); the clock refreshes their text once a minute.
+    private readonly List<Action<DateTimeOffset>> _watcherRelativeTimes = new();
+    private long _watcherTimesMinute;
+    private Func<BooruPostKey, Func<bool>, Task<bool>>? _showInMedia;
+    private Func<BooruPostKey, bool>? _isPostSavedInMedia;
+    private Func<BooruPostKey, Func<bool>, Task<bool>>? _findSimilar;
+    private Func<BooruPostKey, (bool Available, string? Reason)>? _canFindSimilar;
     private bool _paused;
     private string _cooling = string.Empty;
     private bool _applying;
+    private bool _rendering;
+    private bool? _renderAfterCurrent;
     private bool _renderQueued;
     private bool _closed;
     private long _linkActionRevision;
@@ -149,41 +299,50 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     /// (focus, clipboard and attach/detach work in either host). The footer contains notes only.
     /// </param>
     internal BooruWorkbenchView(BooruWorkbenchModel model, bool ownsModel,
-        Func<Control, Control, Control, Control>? buildLayout = null)
+        Func<Control, Control, Control, Control>? buildLayout = null, Func<BooruCatalogSnapshot?>? readLocalTagCatalog = null,
+        bool workspaceHeader = false)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _ownsModel = ownsModel;
+        _workspaceHeader = workspaceHeader;
+        _readLocalTagCatalog = readLocalTagCatalog;
         Name = "BooruWorkbenchView";
         AutomationProperties.SetAutomationId(_input, InputName);
         AutomationProperties.SetAutomationId(_submit, SubmitName);
         AutomationProperties.SetAutomationId(_cancel, CancelName);
         AutomationProperties.SetAutomationId(_retry, RetryName);
         AutomationProperties.SetAutomationId(_more, "BooruMore");
-        InstallTagDraftStyles();
         // Every key of the workbench, on the Danbooru page and in its window, runs in the "booru" context (S3 P2-4): a default that a saved binding took
         // away only elsewhere (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _keyContextHost = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "booru");
-        Header = BuildHeader();
+        Header = BuildHeader(workspaceHeader);
+        _watchersContent = BuildWatchersTab();
+        _watchersContent.IsVisible = false;
+        SearchContent = BuildSearchTab();
         Body = BuildBody();
+        InitializeSearchTabs();
         Footer = BuildFooter();
         Content = buildLayout is null ? BuildLayout(Header, Body, Footer) : buildLayout(Header, Body, Footer);
 
         _model.Search.Changed += OnModelChanged;
-        _model.Watchers.Changed += OnModelChanged;
+        _model.WatchersChanged += OnModelChanged;
         Texts.Changed += OnTextsChanged;
         ShortcutService.Changed += OnModelChanged;
         _clock.Tick += OnClockTick;
         RegisterWorkViewIds();
         InitializeHitList();
+        InitializePreviewPrivacy();
         Render(force: true);
     }
 
     internal Control Header { get; }
     internal Control Body { get; }
     internal Control Footer { get; }
-    internal string TitleText => _title.Text ?? string.Empty;
+    internal TabControl Tabs => _tabs;
+    internal Control SearchContent { get; }
+    internal string TitleText { get; private set; } = string.Empty;
     internal event Action? ChromeChanged;
-    internal bool IsModeDropDownOpen => _mode.IsDropDownOpen;
+    internal bool IsModeDropDownOpen => _mode.IsDropDownOpen || _sourcePicker.IsDropDownOpen;
 
     // An unframed embedded host gets the same content, without dialog/window chrome or a Close action.
     private static Control BuildLayout(Control header, Control body, Control footer)
@@ -203,7 +362,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     /// <summary>
     /// First-show hook (UI thread). Reads the stored watcher list once, focuses the query, and enables
-    /// the render-only clock while attached. Repeated activation/reparenting never starts a provider request.
+    /// the render-only clock while attached.
     /// </summary>
     internal Task ActivateAsync()
     {
@@ -226,9 +385,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        if (_closed || _attached) return;
         _attached = true;
-        if (_closed) return;
+        SetSuggestionStore(LocalTagSession?.LocalMediaCatalog);
+        foreach (var source in _model.Sources) source.Queue.LocalStatesChanged += OnSuggestionEvidenceChanged;
         LayoutUpdated += OnListLayoutUpdated;
+        LayoutUpdated += OnClockLayoutUpdated;
+        AttachGridPreviewLayout();
         // Keep subscriptions through transient detaches: late results remain in the model and are
         // rendered here too, even if their queued notification ran while no host was attached.
         Render(force: true);
@@ -237,10 +400,14 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        _attached = false;
+        DetachSuggestionEvents();
+        DismissSearchPopups();
         _clock.Stop();
+        _clockParked = false;
+        LayoutUpdated -= OnClockLayoutUpdated;
         DismissResultViewer();
         LayoutUpdated -= OnListLayoutUpdated;
+        DetachGridPreviewLayout();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -250,7 +417,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal Func<Task>? ReviewCurrentBuild { get; set; }
 
     /// <summary>Host navigation to the local media entry of an already saved post. The callback never performs provider I/O.</summary>
-    internal Func<string, Task<bool>>? ShowInMedia
+    internal Func<BooruPostKey, Func<bool>, Task<bool>>? ShowInMedia
     {
         get => _showInMedia;
         set
@@ -269,16 +436,44 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private BooruListLayoutSettings ListLayout => _listProfile?.BooruListLayout ?? BooruListLayoutSettings.Default;
     private int HiddenTagTooltipLimit => _listProfile?.BooruHiddenTagTooltipLimit ?? Config.BooruHiddenTagTooltipLimitDefault;
 
-    internal void ApplyListProfile(Config config) => _listProfile = config;
+    internal void ApplyListProfile(Config config)
+    {
+        _listProfile = config;
+        if (MediaSidebarSettings is null)
+        {
+            ApplySidebarSectionPreferences(config);
+        }
+        foreach (SearchTabControl tab in _searchItems.Values) ApplyTabWidth(tab.Item);
+        ApplyTabWidth(_watchersTab);
+    }
 
     private int TagsShown() => Math.Clamp(ResultTagsShown?.Invoke() ?? _listProfile?.BooruResultTagsShown ?? MeowChan.Config.BooruResultTagsShownDefault,
         MeowChan.Config.BooruResultTagsShownMinimum, MeowChan.Config.BooruResultTagsShownMaximum);
 
-    /// <summary>Passive local predicate used for watcher cards; it must require the exact Danbooru post identity.</summary>
-    internal Func<string, bool>? IsPostSavedInMedia
+    /// <summary>Passive local predicate for a saved post with the given source and instance.</summary>
+    internal Func<BooruPostKey, bool>? IsPostSavedInMedia
     {
         get => _isPostSavedInMedia;
         set { _isPostSavedInMedia = value; Render(force: true); }
+    }
+
+    /// <summary>Opens local similarity results for an already saved provider post. Never performs provider I/O.</summary>
+    internal Func<BooruPostKey, Func<bool>, Task<bool>>? FindSimilar
+    {
+        get => _findSimilar;
+        set
+        {
+            _findSimilar = value;
+            Interlocked.Increment(ref _linkActionRevision);
+            Render(force: true);
+        }
+    }
+
+    /// <summary>Passive local eligibility probe for similarity search on a saved provider post.</summary>
+    internal Func<BooruPostKey, (bool Available, string? Reason)>? CanFindSimilar
+    {
+        get => _canFindSimilar;
+        set { _canFindSimilar = value; Render(force: true); }
     }
 
     /// <summary>
@@ -299,38 +494,44 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     // ---- construction ------------------------------------------------------------------------------
 
-    private Control BuildHeader()
+    internal Action? EditContent { get; set; }
+    internal Func<IBooruSearchPort, bool>? CanNavigateWatcher { get; set; }
+    internal Func<IBooruSearchPort, string, bool>? ShowWatcherFindings { get; set; }
+
+    private Control BuildHeader(bool workspaceHeader)
     {
-        StackPanel details = new() { Classes = { "workspace-page-header" }, VerticalAlignment = VerticalAlignment.Top, Children = { _title } };
-        _searchHelp.Source = () => BuildSearchHelp(_model.Search.View);
-        CommandBindings.EnsureIconBeforeText(_openWatchers, "eye");
-        _openWatchers.Focusable = false;
+        _searchHelp.Source = () => IsWatchersTabSelected ? BuildWatcherHelp() : BuildSearchHelp(_model.Search.View);
+        // The button activates the watcher tab, also when it is already open; closing is the tab's ×.
         _openWatchers.Click += (_, _) =>
         {
-            if (ReferenceEquals(_tabs.SelectedItem, _watchersTab)) CloseWatchers();
-            else ShowWatchers();
+            if (!ReferenceEquals(_tabs.SelectedItem, _watchersTab)) ShowWatchers();
         };
-        WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Top, Children = { _more, _searchHelp } };
-        PageHeader.SetRole(actions, PageHeaderRole.Actions);
-        PageHeader.SetRole(_openWatchers, PageHeaderRole.Help);
-        PageHeader heading = new() { Children = { details, actions, _openWatchers } };
         _tabLimitHost.Child = _tabLimitText;
         AutomationProperties.SetLiveSetting(_tabLimitText, AutomationLiveSetting.Polite);
-        return new StackPanel { Spacing = 4, Children = { heading, _tabLimitHost } };
+        _title.Height = 0;
+        _title.Opacity = 0;
+        _title.IsHitTestVisible = false;
+        AutomationProperties.SetHeadingLevel(_title, 1);
+        AutomationProperties.SetAccessibilityView(_title, AccessibilityView.Content);
+        if (workspaceHeader) AutomationProperties.SetName(this, Texts.T("nav.booru"));
+
+        AutomationProperties.SetAutomationId(_localTagStatus, LocalTagStatusName);
+        AutomationProperties.SetLiveSetting(_localTagStatus, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_inputIssue, AutomationLiveSetting.Polite);
+        return BuildToolbarHeader();
     }
 
-    private Control BuildBody()
+    private Control BuildBody() => new Grid
     {
-        _watchersTab.Content = BuildWatchersTab();
-        InitializeSearchTabs(BuildSearchTab());
-        return _tabs;
-    }
+        [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
+        Children = { SearchContent, _watchersContent }
+    };
 
     private Control BuildFooter()
     {
         AutomationProperties.SetAutomationId(_linkNote, LinkNoteName);
         AutomationProperties.SetLiveSetting(_linkNote, AutomationLiveSetting.Polite);
-        return new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _linkNote } };
+        return new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = WorkspaceTokens.Space(4), Children = { _tabLimitHost, _linkNote } };
     }
 
     private Control BuildSearchTab()
@@ -338,97 +539,339 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetAutomationId(_input, InputName);
         AutomationProperties.SetAutomationId(_submit, SubmitName);
         AutomationProperties.SetAutomationId(_mode, ModeName);
-        AutomationProperties.SetAutomationId(_createWatcher, CreateWatcherName);
         _mode.SelectionChanged += (_, _) =>
         {
             if (_applying || _mode.SelectedItem is not ComboBoxItem { Tag: BooruInputMode mode }) return;
+            DismissActionMenus();
             _model.Search.SetMode(mode);
         };
         // SearchBox raises this synchronously, so closing can capture the latest keystroke.
         _input.QueryChanged += (_, _) =>
         {
-            if (!_applying) _model.Search.SetInput(_input.Text);
+            if (_applying) return;
+            DismissActionMenus();
+            _model.Search.SetInput(_input.Text);
+            QueueLocalTags();
+        };
+        _input.LostFocus += (_, _) => DismissLocalTags();
+        _input.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != TextBox.CaretIndexProperty && change.Property != TextBox.SelectionStartProperty
+                && change.Property != TextBox.SelectionEndProperty) return;
+            if (_localTagDraft is { } draft && !AtDraftEnd(draft.Text)) DismissLocalTags();
         };
         _input.AddHandler(KeyDownEvent, async (_, e) =>
         {
-            if (e.Handled || ShortcutServiceCapturing()) return;
+            if (e.Handled || ShortcutServiceCapturing() || !IsCurrentSearchSurface()) return;
+            if (_input.IsComposing && e.Key == Key.Enter) return;
+            if (HandleLocalTagKey(e)) { e.Handled = true; return; }
             EffectiveShortcutBindings bindings = ShortcutService.Current;
-            Button? action = MatchesSearchShortcut(e, WatchSearchCommand, bindings) ? _createWatcher
-                : MatchesSearchShortcut(e, DownloadAllCommand, bindings) ? _downloadAll : null;
-            if (action != null)
-            {
-                // Overflow changes the presentation only. Both paths invoke the same enabled action.
-                if (!action.IsEffectivelyEnabled) return;
-                e.Handled = true;
-                CommandBindings.InvokeAction(action);
-                return;
-            }
             bool alternate = MatchesSearchShortcut(e, AlternateSubmitCommand, bindings);
             if (!alternate && !MatchesSearchShortcut(e, SubmitCommand, bindings)) return;
+            DismissLocalTags();
             e.Handled = true;
             await SubmitSearchAsync(alternate);
         }, RoutingStrategies.Tunnel);
-        _submit.Classes.Add("primary");
-        _cancel.Classes.Add("subtle");
-        _createWatcher.Classes.Add("subtle");
-        ToolTip.SetShowOnDisabled(_createWatcher, true);
-        CommandBindings.EnsureIconBeforeText(_submit, "search");
-        CommandBindings.EnsureIconBeforeText(_createWatcher, "plus");
-        CommandBindings.EnsureIconBeforeText(_cancel, CardMenuIcons.Cancel);
         CommandBindings.EnsureIconBeforeText(_retry, CardMenuIcons.Retry);
-        _submit.Click += async (_, _) => await SubmitSearchAsync();
-        _cancel.Click += (_, _) => _model.Search.Cancel();
-        _retry.Click += async (_, _) => await _model.Search.RetryAsync();
-        _previous.Click += async (_, _) => await ChangePageAsync(-1, fromPagerButton: true);
-        _next.Click += async (_, _) => await ChangePageAsync(1, fromPagerButton: true);
-        _createWatcher.Click += async (_, _) => await _model.CreateWatcherAsync();
+        _submit.Click += async (_, _) =>
+        {
+            DismissLocalTags();
+            await SubmitSearchAsync();
+        };
+        _cancel.Click += (_, _) => { if (IsCurrentSearchSurface()) _model.Search.Cancel(); };
+        _retry.Click += async (_, _) => await RetrySearchAsync();
 
-        SearchToolbar searchToolbar = BuildSearchToolbar();
-        StackPanel status = new() { Spacing = 8 };
-        status.Children.Add(_statusText);
-        status.Children.Add(_retry);
+        Grid.SetColumn(_statusText, 1);
+        Grid statusMessage = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnSpacing = WorkspaceTokens.Space(8),
+            Children = { _statusIcon, _statusText }
+        };
+        _statusStack.Children.Add(statusMessage);
+        _statusStack.Children.Add(_retry);
+        _searchWaitState.IsVisible = false;
+        WireSearchAccount(_statusStack);
         // The repair route's actions sit under the status text, left-aligned like "Create watcher"; they never stretch across the box.
-        WireRepair(_searchRepair, status);
-        _statusHost.Child = status;
+        WireRepair(_searchRepair, _statusStack);
+        _statusHost.Child = _statusStack;
         AutomationProperties.SetLiveSetting(_statusText, AutomationLiveSetting.Polite);
 
         InitializePager();
-        _pager.Children.Add(_previous);
-        Grid.SetColumn(_pageInfo, 1);
-        _pager.Children.Add(_pageInfo);
-        Grid.SetColumn(_next, 2);
-        _pager.Children.Add(_next);
 
         _noticeHost.Child = _noticeText;
         AutomationProperties.SetLiveSetting(_noticeText, AutomationLiveSetting.Polite);
 
-        StackPanel tab = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
-        tab.Children.Add(searchToolbar);
-        AutomationProperties.SetLiveSetting(_inputIssue, AutomationLiveSetting.Polite);
-        tab.Children.Add(_inputIssue);
-        tab.Children.Add(_noticeHost);
-        tab.Children.Add(BuildBulkStatus());
-        tab.Children.Add(_statusHost);
-        tab.Children.Add(BuildResultViewBar()); // the list/tile switch and the tile size (BooruWorkbenchView.Grid.cs)
+        BuildResultSlots();
+        // The notice band sits below the results and takes space while a notice, bulk progress or the privacy hint is visible.
+        _pausedHost.Child = _pausedText;
+        AutomationProperties.SetAutomationId(_pausedText, PausedNoticeName);
+        AutomationProperties.SetLiveSetting(_pausedText, AutomationLiveSetting.Polite);
+        _noticeBand.Children.AddRange([_inputIssue, _noticeHost, _pausedHost, BuildBulkStatus(), _previewPrivacyHint]);
+        // The states of the search (a new tab, an error, a disabled source or a plugin repair) stand centred in the results area;
+        // toolbar row 2 keeps its slots meanwhile. Wrapping in a vertical ScrollViewer preserves centering when content fits
+        // and prevents clipping when many sources are listed in a short or narrow window.
+        _stateHost.Children.AddRange([BuildDisabledSourcePanel(), _statusHost, _searchWaitState, BuildNewTabState(), BuildRestoredSearchState()]);
+        AutomationProperties.SetAutomationId(_stateHost, _stateHost.Name);
+        foreach (Control stateChild in _stateHost.Children)
+            stateChild.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateStateScroll(); };
+        _stateScroll.Content = _stateHost;
+        UpdateStateScroll();
+        foreach (Control line in _noticeBand.Children)
+            line.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateNoticeBand(); };
+        AutomationProperties.SetAutomationId(_noticeBand, _noticeBand.Name);
         Grid.SetIsSharedSizeScope(_results, true);
         AutomationProperties.SetAutomationId(_resultScroll, _resultScroll.Name);
         _resultScroll.Content = _results;
-        Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll } };
-        Control footer = BuildBottomBar();
-        Grid.SetRow(footer, 1);
-        hits.Children.Add(footer);
+        Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll, BuildEmptySearchResults(), _stateScroll } };
+        Grid.SetRow(_noticeBand, 1);
+        hits.Children.Add(_noticeBand);
+        UpdateNoticeBand();
+        // The result tools live in row 2 of the toolbar now: the hits and the Details panel start right under it.
         Grid layout = new()
         {
-            ColumnDefinitions = new ColumnDefinitions("*,0,0"), RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = 8, Children = { tab, hits }
+            ColumnDefinitions = new ColumnDefinitions("*,0,0"),
+            RowDefinitions = new RowDefinitions("*"),
+            Children = { hits }
         };
-        Grid.SetColumnSpan(tab, 3);
-        Grid.SetRow(hits, 1);
-        InstallMediaSidebar(layout);
+        InstallMediaSidebar(layout, hits);
         return layout;
     }
 
+    private sealed record LocalTagDraft(string Text, int PrefixStart, int Limit, int? TabId, BooruLocalTagSuggestions.Scope Scope);
+
+    private Popup BuildLocalTagPopup()
+    {
+        _localTagPopup.PlacementTarget = _input;
+        // Keyboard-selected suggestion rows carry Button.primary (accent fill): keep the right-aligned count readable in Light, Dark and High Contrast.
+        _localTagRows.Styles.Add(new Style(selector => selector.OfType<Button>().Class("primary").Descendant().OfType<TextBlock>().Class("workspace-meta"))
+        {
+            Setters = { new Setter(TextBlock.ForegroundProperty, new DynamicResourceExtension("Workspace.OnAccent")) }
+        });
+        Border surface = new()
+        {
+            Padding = new Thickness(8),
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("AutoCompleteBoxPopupBackground"),
+            [!Border.BorderBrushProperty] = new DynamicResourceExtension("AutoCompleteBoxPopupBorderBrush"),
+            [!Border.BorderThicknessProperty] = new DynamicResourceExtension("AutoCompleteBoxPopupBorderThickness"),
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("AutoCompleteBoxPopupCornerRadius"),
+            [!Border.BoxShadowProperty] = new DynamicResourceExtension("AutoCompleteBoxPopupBoxShadow"),
+            Child = new StackPanel
+            {
+                Spacing = 4,
+                Children = { _localTagTitle, new ScrollViewer { MaxHeight = 240, Content = _localTagRows } }
+            }
+        };
+        AutomationProperties.SetAutomationId(surface, LocalTagsName);
+        _localTagPopup.Child = surface;
+        return _localTagPopup;
+    }
+
+    private DesktopSessionHost? LocalTagSession => (TopLevel.GetTopLevel(this) as MainWindow)?.SessionHost;
+
+    private bool AtDraftEnd(string text) => _input.CaretIndex == text.Length && _input.SelectionStart == _input.SelectionEnd;
+
+    private LocalTagDraft? ReadLocalTagDraft(BooruSearchView view)
+    {
+        int limit = LocalTagSession?.Config.BooruLocalTagSuggestionCount
+            ?? _listProfile?.BooruLocalTagSuggestionCount ?? Config.BooruLocalTagSuggestionDefault;
+        if (_closed || !_input.IsKeyboardFocusWithin || !_input.IsEffectivelyVisible || _input.IsComposing
+            || view.Mode != BooruInputMode.Tags || view.Parsed.Kind == BooruInputKind.Post || limit <= 0
+            || _input.Text is not { Length: > 0 } text || !AtDraftEnd(text)) return null;
+        int start = BooruLocalTagSuggestions.PrefixStart(text);
+        if (start == text.Length || text.AsSpan(start).Contains(':')) return null;
+
+        BooruWorkbenchServices? source = _model.Sources.FirstOrDefault(source =>
+            source.Search.ProviderId == view.ProviderId && source.Search.InstanceId == view.InstanceId);
+        return source is null ? null : new LocalTagDraft(text, start, limit, SearchTabs.ActiveId,
+            new(view.ProviderId, view.InstanceId, source.Source?.BooruProfile, source.Content?.Snapshot.Filter));
+    }
+
+    private void OnSuggestionEvidenceChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_closed && _attached && _localTagDraft != null) QueueLocalTags();
+    }, DispatcherPriority.Send);
+
+    private void SetSuggestionStore(BooruCatalogStore? store)
+    {
+        if (ReferenceEquals(_localTagStore, store)) return;
+        if (_localTagStore is { } previous)
+        {
+            previous.LocalRatingChanged -= OnSuggestionEvidenceChanged;
+            previous.ObservedPageStarted -= OnSuggestionEvidenceChanged;
+        }
+        _localTagStore = store;
+        if (store is not null)
+        {
+            store.LocalRatingChanged += OnSuggestionEvidenceChanged;
+            store.ObservedPageStarted += OnSuggestionEvidenceChanged;
+        }
+    }
+
+    private void DetachSuggestionEvents()
+    {
+        if (!_attached) return;
+        _attached = false;
+        SetSuggestionStore(null);
+        foreach (var source in _model.Sources) source.Queue.LocalStatesChanged -= OnSuggestionEvidenceChanged;
+    }
+
+    private void QueueLocalTags()
+    {
+        DismissLocalTags();
+        if (_localTagRefreshQueued) return;
+        _localTagRefreshQueued = true;
+        // Text changes can precede the caret update inside TextBox.
+        Dispatcher.UIThread.Post(() =>
+        {
+            _localTagRefreshQueued = false;
+            if (_closed) return;
+            Func<BooruCatalogSnapshot?>? read = _readLocalTagCatalog;
+            if (read is null && LocalTagSession is { } session) read = session.ReadBooruCatalog;
+            if (read is null || ReadLocalTagDraft(_model.Search.View) is not { } draft) return;
+            _localTagDraft = draft;
+            if (!_localTagLoading) OpenActions.Start(() => LoadLocalTagsAsync(read), "booru.local-tags.suggest");
+        }, DispatcherPriority.Input);
+    }
+
+    private async Task LoadLocalTagsAsync(Func<BooruCatalogSnapshot?> read)
+    {
+        _localTagLoading = true;
+        try
+        {
+            // Coalesce edits made during a catalog read. Only the latest draft may publish rows.
+            while (_localTagDraft is { } draft)
+            {
+                BooruCatalogSnapshot? catalog = null;
+                BooruLocalTagSuggestions.Suggestion[] tags = await _localTags.FindAsync(() => catalog = read(), draft.Scope,
+                    draft.Text[draft.PrefixStart..], draft.Limit);
+                if (!ReferenceEquals(draft, _localTagDraft)) continue;
+                if (tags.Length == 0 || draft != ReadLocalTagDraft(_model.Search.View)) DismissLocalTags();
+                else
+                {
+                    if (_attached && catalog?.SourceStore is { } store) SetSuggestionStore(store);
+                    // This is the exact snapshot read by the worker. Validate its live revisions here,
+                    // after the await, without issuing a second catalog read on the dispatcher.
+                    if (!_localTags.IsCurrent(catalog)) QueueLocalTags();
+                    else ShowLocalTags(draft, tags);
+                }
+                break;
+            }
+        }
+        finally { _localTagLoading = false; }
+    }
+
+    private void ShowLocalTags(LocalTagDraft draft, BooruLocalTagSuggestions.Suggestion[] tags)
+    {
+        string title = Texts.T("booru.suggest.local");
+        _localTagTitle.Text = title;
+        AutomationProperties.SetName(_localTagPopup.Child!, title);
+        foreach (BooruLocalTagSuggestions.Suggestion tag in tags)
+        {
+            string count = Texts.T("booru.suggest.posts", tag.Posts);
+            Button row = new()
+            {
+                Focusable = false,
+                IsTabStop = false,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Content = new DockPanel
+                {
+                    Children =
+                    {
+                        new TextBlock { Text = count, Classes = { "workspace-meta", "tnum" }, [DockPanel.DockProperty] = Dock.Right },
+                        WorkspaceChips.CreateSourceTag(tag.Name, tag.Category, compact: true)
+                    }
+                }
+            };
+            AutomationProperties.SetAutomationId(row, LocalTagPrefix + tag.Name);
+            string label = string.Join(", ", tag.Name, BooruText.TagCategory((BooruTagCategory)tag.Category), count);
+            AutomationProperties.SetName(row, label);
+            ToolTip.SetTip(row, label);
+            row.Click += (_, _) => CompleteLocalTag(draft, tag.Name);
+            _localTagRows.Children.Add(row);
+        }
+        _localTagPopup.Child!.Width = _input.Bounds.Width;
+        _localTagPopup.IsOpen = true;
+    }
+
+    private bool HandleLocalTagKey(KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || _input.IsComposing || _localTagDraft is not { } draft) return false;
+        if (draft != ReadLocalTagDraft(_model.Search.View)) { DismissLocalTags(); return false; }
+        if (e.Key == Key.Escape) { DismissLocalTags(); return true; }
+        if (!_localTagPopup.IsOpen) return false;
+        if (e.Key is Key.Down or Key.Up)
+        {
+            int last = _localTagRows.Children.Count - 1;
+            if (_localTagSelection >= 0) _localTagRows.Children[_localTagSelection].Classes.Remove("primary");
+            // Up from the first row returns to the raw text (no selection) instead of sticking on row 0.
+            _localTagSelection = e.Key == Key.Down ? Math.Min(_localTagSelection + 1, last)
+                : _localTagSelection < 0 ? last : _localTagSelection - 1;
+            if (_localTagSelection >= 0)
+            {
+                Control selected = _localTagRows.Children[_localTagSelection];
+                selected.Classes.Add("primary");
+                selected.BringIntoView();
+                _localTagStatus.Text = AutomationProperties.GetName(selected);
+            }
+            else _localTagStatus.Text = draft.Text;
+            return true;
+        }
+        // Tab and Enter take a suggestion only after the user actively chose one; otherwise Tab moves on normally.
+        if (e.Key is Key.Tab or Key.Enter && _localTagSelection >= 0)
+        {
+            CommandBindings.InvokeAction(_localTagRows.Children[_localTagSelection]);
+            return true;
+        }
+        return false;
+    }
+
+    private void CompleteLocalTag(LocalTagDraft draft, string tag)
+    {
+        if (!ReferenceEquals(draft, _localTagDraft) || draft != ReadLocalTagDraft(_model.Search.View)) return;
+        var latest = _readLocalTagCatalog != null ? _readLocalTagCatalog() : LocalTagSession?.ReadBooruCatalog();
+        if (!_localTags.IsCurrent(latest)) { QueueLocalTags(); return; }
+        DismissLocalTags();
+        string text = draft.Text[..draft.PrefixStart] + tag;
+        _input.SetTextSilently(text);
+        _input.CaretIndex = text.Length;
+        _model.Search.SetInput(text);
+    }
+
+    private void DismissLocalTags()
+    {
+        _localTagDraft = null;
+        _localTagSelection = -1;
+        _localTagPopup.IsOpen = false;
+        _localTagRows.Children.Clear();
+        _localTagStatus.Text = null;
+    }
+
     internal const string CatalogStorageName = "BooruCatalogStorage";
+    internal const string WatcherAccountPrefix = "BooruWatcherAccount:";
+    private bool _watcherSessionPaused;
+    private BooruAccountScope? _renderedWatcherAccountScope;
+    private readonly TextBlock _watcherSessionPause = new()
+    {
+        Name = "BooruWatcherSessionPause",
+        Classes = { "workspace-meta" },
+        TextWrapping = TextWrapping.Wrap,
+        IsVisible = false
+    };
+
+    internal Func<BooruWorkbenchServices, (BooruAccountScope? Scope, string? GrantProblem, string? CheckProblem)>? ResolveWatcherAccount { get; set; }
+    internal Action<BooruAccountScope, Func<bool>>? OpenWatcherAccount { get; set; }
+
+    internal void RefreshWatcherPresentation() => OnModelChanged();
+
+    internal void SetWatcherSessionPaused(bool paused)
+    {
+        if (_watcherSessionPaused == paused) return;
+        _watcherSessionPaused = paused;
+        RefreshWatcherPresentation();
+    }
+
     // Shown from 75 % of the configured catalog limit on (S2); the text names the setting that raises it.
     private readonly Border _storageHost = new() { Name = CatalogStorageName, IsVisible = false };
     private readonly TextBlock _storageText = new() { TextWrapping = TextWrapping.Wrap };
@@ -437,27 +880,48 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         _storageHost.Child = _storageText;
         AutomationProperties.SetLiveSetting(_storageText, AutomationLiveSetting.Polite);
-        _removeNoteHost.Child = _removeNote;
-        _watcherNoticeHost.Child = _watcherNoticeText;
+        _watcherNoticeHost.Child = _watcherListNotice;
+        AutomationProperties.SetAccessibilityView(_watcherListNotice, AccessibilityView.Raw);
         AutomationProperties.SetLiveSetting(_watcherNoticeText, AutomationLiveSetting.Polite);
         CommandBindings.EnsureIconBeforeText(_watchersReload, CardMenuIcons.Retry);
-        CommandBindings.EnsureIconBeforeText(_resetCooldown, "skip-forward");
-        _watchersReload.Click += async (_, _) => await _model.Watchers.RefreshAsync();
-        _resetCooldown.Click += async (_, _) => await _model.Watchers.ResetProviderCooldownAsync();
-        StackPanel tab = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
-        tab.Children.Add(_watchersIntro);
+        CommandBindings.EnsureIconBeforeText(_resetCooldown, "skip-forward", wrapLabel: true);
+        _resetCooldown[!MaxWidthProperty] = new DynamicResourceExtension("Workspace.Form.ValueColumn");
+        _watchersReload.HorizontalAlignment = HorizontalAlignment.Center;
+        ToolTip.SetShowOnDisabled(_resetCooldown, true);
+        ViewportToolTip.OpenAbove(_resetCooldown);
+        _watchersReload.Click += async (_, _) =>
+        {
+            if (_watchersReload.IsFocused) _watchersTab.Focus(WorkspaceFocusInput.ForTransfer(_watchersReload));
+            await DisplayedWatchers.RefreshAsync();
+        };
+        _resetCooldown.Click += async (_, _) => await DisplayedWatchers.ResetProviderCooldownAsync();
+        Grid header = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceTokens.Space(16),
+            Children = { _watchersIntro, _resetCooldown }
+        };
+        Grid.SetColumn(_resetCooldown, 1);
+        StackPanel tab = new() { Spacing = WorkspaceTokens.Space(8) };
+        if (!_workspaceHeader) tab.Margin = new Thickness(0, WorkspaceTokens.Space(12), 0, 0);
+        tab.Children.Add(header);
         // The same repair route as on the Search tab: watcher checks fail the same way while the build mismatches.
         tab.Children.Add(BuildWatcherRepair());
-        tab.Children.Add(_removeNoteHost);
         tab.Children.Add(_watcherNoticeHost);
+        tab.Children.Add(_watcherSessionPause);
         tab.Children.Add(_storageHost);
-        tab.Children.Add(_resetCooldown);
-        tab.Children.Add(_watchersState);
-        tab.Children.Add(_watchersReload);
-        tab.Children.Add(_watchers);
-        return new ScrollViewer
+        var scroll = new ScrollViewer
         {
-            Content = tab, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+            Content = _watchers, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        };
+        _watchersEmpty.Children.Add(_watchersState);
+        _watchersEmpty.Children.Add(_watchersReload);
+        var viewport = new Panel { Children = { scroll, _watchersEmpty } };
+        Grid.SetRow(viewport, 1);
+        return new Grid
+        {
+            RowDefinitions = new("Auto,*"),
+            RowSpacing = WorkspaceTokens.Space(8),
+            Children = { tab, viewport, _watcherNoticeText }
         };
     }
 
@@ -478,25 +942,59 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             lock (this) _renderQueued = false;
             if (!_closed) Render(force: false);
-        });
+        }, DispatcherPriority.Send);
     }
 
     private void OnTextsChanged(object? sender, EventArgs e) => Dispatcher.Post(() =>
     {
         if (_closed) return;
-        _more.ContextMenu?.Close();
+        DismissSearchPopups();
         foreach (SearchTabControl tab in _searchItems.Values) tab.CloseMenu();
         Render(force: true);
     });
 
     /// <summary>A pause or cooldown that ran out only re-renders the controls; it never sends anything.</summary>
+    // P-090: the clock only renders cooldown and pause changes someone can see. A hidden page (another workspace page,
+    // the tray or a minimized window) parks it at the next tick instead of waking every second; the first layout pass
+    // after the page is shown again restarts it and catches up once.
+    private bool _clockParked;
+
+    /// <summary>Clock ticks that compared watcher state (diagnostics and tests). Parked ticks do not count.</summary>
+    internal int ClockWorkTicks { get; private set; }
+
+    internal bool ClockRunning => _clock.IsEnabled;
+
+    private bool ClockSurfaceShown => IsEffectivelyVisible
+        && TopLevel.GetTopLevel(this) is { IsVisible: true } top && top is not Window { WindowState: WindowState.Minimized };
+
+    private void OnClockLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (!_clockParked || _closed || !_attached || !_activated || !ClockSurfaceShown) return;
+        _clockParked = false;
+        _clock.Start();
+        OnClockTick(null, EventArgs.Empty);
+    }
+
     private void OnClockTick(object? sender, EventArgs e)
     {
         if (_closed) return;
-        BooruWatcherListModel watchers = _model.Watchers;
+        if (!ClockSurfaceShown)
+        {
+            _clock.Stop();
+            _clockParked = true;
+            return;
+        }
+        ClockWorkTicks++;
+        BooruWatcherListModel watchers = DisplayedWatchers;
         bool paused = _model.Search.IsPaused;
         string cooling = string.Join('|', watchers.View.Rows.Where(row => watchers.ActiveCooldown(row.Watcher) is not null).Select(row => row.WatcherId));
         if (paused != _paused || cooling != _cooling) Render(force: true);
+        // Relative times age with the clock: refresh only their text once a minute, so focus and expanded reports stay put.
+        DateTimeOffset now = _model.Services.Clock.GetUtcNow();
+        long minute = now.Ticks / TimeSpan.TicksPerMinute;
+        if (minute == _watcherTimesMinute) return;
+        _watcherTimesMinute = minute;
+        foreach (Action<DateTimeOffset> refresh in _watcherRelativeTimes) refresh(now);
     }
 
     /// <summary>Clears only the draft field; never submits, retries or cancels a running search.</summary>
@@ -512,8 +1010,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal bool TryCancelRemoval()
     {
         if (_closed || !ReferenceEquals(_tabs.SelectedItem, _watchersTab)
-            || _model.Watchers.View.Rows.FirstOrDefault(row => row.ConfirmingRemoval) is not { } asking) return false;
-        _model.Watchers.CancelRemoval(asking.WatcherId);
+            || DisplayedWatchers.View.Rows.FirstOrDefault(row => row.ConfirmingRemoval) is not { } asking) return false;
+        DisplayedWatchers.CancelRemoval(asking.WatcherId);
         return true;
     }
 
@@ -521,30 +1019,66 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private void Render(bool force)
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.Post(() => Render(force), DispatcherPriority.Send);
+            return;
+        }
         if (_closed) return;
+        // Closing a popup or moving focus can run another notification during a tree change.
+        if (_rendering)
+        {
+            _renderAfterCurrent = force || _renderAfterCurrent == true;
+            return;
+        }
+        _rendering = true;
+        bool wasApplying = _applying;
         _applying = true;
         try
         {
             BooruSearchView search = _model.Search.View;
-            BooruWatcherListView watchers = _model.Watchers.View;
+            BooruWorkbenchModel.WatcherBinding watcherBinding = DisplayedWatcherBinding;
+            BooruWatcherListView watchers = watcherBinding.List.View;
             RenderChrome();
             RenderSearch(search, force);
-            RenderWatchers(watchers, force);
+            RenderWatchers(watcherBinding, watchers, force);
             RenderSearchTabs(search, watchers);
+            QueueTabScroll(search);
             RefreshWorkViewPresentation();
         }
-        finally { _applying = false; }
+        finally
+        {
+            _applying = wasApplying;
+            _rendering = false;
+            if (_renderAfterCurrent is { } pendingForce)
+            {
+                _renderAfterCurrent = null;
+                Dispatcher.Post(() => Render(pendingForce), DispatcherPriority.Send);
+            }
+        }
     }
 
     private void RenderChrome()
     {
-        _title.Text = Texts.T("booru.ui.title");
-        if (_linkNoteScope is { } scope && !IsCurrentResultLink(scope))
+        // The title names the binding the shown tab uses (the same one the watcher intro names) and follows a source switch on
+        // the next render; without a usable active source it shows the neutral page name instead of a raw id or hard-coded provider.
+        bool watchersShown = ReferenceEquals(_tabs.SelectedItem, _watchersTab);
+        BooruSearchView titleView = _model.Search.View;
+        string pageName = Texts.T("nav.booru");
+        TitleText = BooruWorkbenchModel.TitleSourceName(watchersShown, DisplayedWatcherBinding.Source.ProviderName,
+            titleView.ProviderName, _model.Search.IsBound(titleView)) ?? pageName;
+        _title.Text = pageName;
+        AutomationProperties.SetName(this, pageName);
+        AutomationProperties.SetName(_tabs, Texts.T("booru.tabs.searchTabs"));
+        RenderPreviewPrivacyButton();
+        if ((_linkNoteScope is { } scope && !IsCurrentResultLink(scope)) || _watcherLinkNoteCurrent?.Invoke() == false)
         {
             _linkNoteScope = null;
+            _watcherLinkNoteCurrent = null;
             _linkNoteState = null;
         }
-        Footer.IsVisible = _linkNote.IsVisible = _linkNoteState is not null;
+        _linkNote.IsVisible = _linkNoteState is not null;
+        Footer.IsVisible = _linkNote.IsVisible || _tabLimitHost.IsVisible;
         _linkNote.Text = _linkNoteState is { } note ? Texts.T(note.Key, note.Argument) : string.Empty;
         _linkNote.Classes.Set("workspace-error", _linkNoteState is { Problem: true });
         ChromeChanged?.Invoke();
@@ -564,168 +1098,269 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             modes = [new ComboBoxItem { Tag = BooruInputMode.Tags, Content = tagsLabel },
                      new ComboBoxItem { Tag = BooruInputMode.Post, Content = postLabel }];
             _mode.ItemsSource = modes;
+            // A long translation ("Ссылка или ID публикации") that the narrow toolbar squeezes ends in an ellipsis instead of being cut mid-letter;
+            // the open list and the tooltip carry the full text.
+            _mode.SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TrimTipTextBlock
+            {
+                Text = (value as ComboBoxItem)?.Content as string ?? value?.ToString(), VerticalAlignment = VerticalAlignment.Center
+            });
         }
         ComboBoxItem selected = modes[view.Mode == BooruInputMode.Post ? 1 : 0];
         if (!ReferenceEquals(_mode.SelectedItem, selected)) _mode.SelectedItem = selected;
         AutomationProperties.SetName(_mode, Texts.T("booru.ui.mode.label"));
+        ToolTip.SetTip(_mode, selected.Content as string);
+        RenderSourcePicker(view);
         if (_input.Text != view.Input) _input.Text = view.Input;
+        if (_localTagDraft is { } draft && draft != ReadLocalTagDraft(view)) DismissLocalTags();
         _input.PlaceholderText = Texts.T(view.Mode == BooruInputMode.Post ? "booru.ui.input.placeholder.post" : "booru.ui.input.placeholder.tags");
         AutomationProperties.SetName(_input, Texts.T("booru.ui.input.label"));
         bool invalid = view.Parsed.Kind == BooruInputKind.Invalid;
         _input.Classes.Set("workspace-invalid", invalid);
         string issue = invalid ? BooruText.Issue(view.Parsed.Issue) : string.Empty;
         _inputIssue.Text = issue;
-        _inputIssue.IsVisible = invalid;
+        _inputIssue.IsVisible = invalid && !IsWatchersTabSelected;
 
         RenderSearchActions(view);
         RenderSearchToolbar(view);
-        _cancel.Content = Texts.T("booru.ui.cancel");
-        _cancel.IsVisible = view.IsBusy;
+        string cancel = Texts.T("booru.ui.cancel");
+        SetSearchCaption(_cancelLabel, cancel);
+        AutomationProperties.SetName(_cancel, cancel);
+        ToolTip.SetTip(_cancel, cancel);
+        _submit.Classes.Set("primary", view.ExecutedQuery is null && view.ExecutedPostId is null && view.Status == BooruSearchStatus.Idle);
 
+        string? executedSearch = ExecutedSearchText(view);
+        string? draftSearch = DraftSearchText(view);
         string help = string.Join(Environment.NewLine, new[]
         {
-            issue, ExecutedSearchText(view), DraftSearchText(view),
-            view.Mode == BooruInputMode.Tags ? Texts.T("booru.ui.query.hint") : null,
-            Texts.T("booru.ui.noFilterNote")
+            issue, executedSearch, draftSearch,
+            view.Mode == BooruInputMode.Tags ? QueryHint(view) : null,
+            view.HasContentRules ? null : Texts.T("booru.ui.noFilterNote")
         }.Where(text => !string.IsNullOrEmpty(text)));
-        ToolTip.SetTip(_input, help);
+        string? draftComparison = executedSearch is not null && draftSearch is not null
+            ? executedSearch + Environment.NewLine + draftSearch : null;
+        ToolTip.SetTip(_input, invalid ? issue : draftComparison);
         AutomationProperties.SetHelpText(_input, help);
         _searchHelp.Refresh();
 
-        string createName = Texts.T("booru.tabs.watchShort");
-        _createWatcher.Content = createName;
-        bool creatingWatcher = _model.Watchers.View.Creating;
-        _createWatcher.IsEnabled = model.CanCreateWatcher && !creatingWatcher;
-        string createHelp = Texts.T(creatingWatcher ? "booru.ui.watcher.creating"
-            : view.Mode == BooruInputMode.Post ? "booru.ui.watcher.createNeedsTags"
-            : model.CanCreateWatcher ? "booru.ui.watcher.createHint"
-            : "booru.ui.watcher.createInvalidTags");
-        if (_createWatcher.IsEnabled) createHelp = AddSearchShortcut(createHelp, WatchSearchCommand);
-        AutomationProperties.SetName(_createWatcher, createName);
-        AutomationProperties.SetHelpText(_createWatcher, createHelp);
-        ToolTip.SetTip(_createWatcher, createHelp);
-
+        if (_renderedResultRevision != view.ResultRevision) _loadMirror = new();
         _loadMirror.Update(view.Rows.Select(row => (row.Post.PostId,
             row.Load == BooruRowLoad.Idle ? default((BooruRowLoad, string?)?) : (row.Load, row.LoadCode))), view.Notice);
-        if (_loadMirror.RowId is { } mirrored && view.Rows.FirstOrDefault(row => row.Post.PostId == mirrored) is { } loadRow
-            && BooruText.Load(loadRow) is { } loadText)
-        {
-            _noticeText.Text = Texts.T("booru.ui.post.title", loadRow.Post.PostId) + ": " + loadText;
-            ApplyTone(_noticeHost, LoadTone(loadRow.Load));
-            _noticeHost.IsVisible = true;
-        }
-        else
-        {
-            if (view.Notice is { } notice)
-            {
-                _noticeText.Text = BooruText.Notice(notice);
-                ApplyTone(_noticeHost, notice.Kind);
-            }
-            _noticeHost.IsVisible = view.Notice is not null;
-        }
-        // The work-view gate owns presentation, while this state remains the model's notice state.
-        WorkViewElement.SetStateVisible(_noticeHost, _noticeHost.IsVisible);
 
         // Errors interrupt (as the dialog error strips do); progress and limits wait their turn. A running build that cannot
         // bind to this SDK replaces the plain failure (and the idle prompt) with its repair route; a confirmed repair is calm.
+        RenderDisabledSourcePanel(view);
         bool repairShown = BooruText.SearchShowsRepair(view, _repair);
-        BooruNoticeKind tone = repairShown ? RepairTone() : ToneOf(view.Status);
+        bool startingSource = !repairShown && view.Status == BooruSearchStatus.Unavailable
+            && _model.FindStartingSource(view.ProviderId, view.InstanceId) is not null;
+        BooruNoticeKind tone = repairShown ? RepairTone() : startingSource ? BooruNoticeKind.Info : ToneOf(view.Status);
         AutomationProperties.SetLiveSetting(_statusText, tone == BooruNoticeKind.Error ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
-        _statusText.Text = repairShown ? BooruText.RepairStatus(_repair) : BooruText.SearchStatus(view, paused);
+        _statusText.Text = repairShown ? BooruText.RepairStatus(_repair, _model.Search.View.ProviderName)
+            : startingSource ? Texts.T("booru.startingSource.state")
+            : BooruText.SearchStatus(view, paused);
+        ImmutableArray<BooruResultRowView> shown = view.VisibleRows;
+        if (_pendingTabScroll is { Position.Cursor: { } cursor } pending && pending.Revision == view.ResultRevision
+            && shown.Any(row => row.Post.PostId == cursor))
+            _cursorPostId = cursor;
+        if (_sidebarPageEntry is { } entry && entry.Revision == view.ResultRevision && entry.Page == view.Page
+            && _resultView != BooruResultView.Gallery && !shown.IsEmpty)
+        {
+            _sidebarPageEntry = null;
+            _cursorPostId = (entry.FromEnd ? shown[^1] : shown[0]).Post.PostId;
+        }
+        RenderResultSelection(view);
+        if (view.HiddenCount > 0)
+        {
+            string hidden = Texts.T("booru.content.hidden", view.HiddenCount);
+            _statusText.Text = view.Rows.IsEmpty ? hidden : _statusText.Text + Environment.NewLine + hidden;
+        }
+        if (LoadFilterSummary(view, shown.Length) is { } summary)
+            _statusText.Text += Environment.NewLine + summary;
         AutomationProperties.SetName(_statusText, _statusText.Text);
         ApplyTone(_statusHost, tone);
-        _retry.Content = Texts.T("booru.ui.status.retry");
-        // Searching again before the restart fails the same way, so the route replaces "Search again".
+        ApplyStatusIcon(tone);
+        bool restoredSearch = view.Status == BooruSearchStatus.Idle && view.NeedsLoad;
+        _retry.Content = Texts.T(restoredSearch ? "booru.ui.search" : view.IsPostResult ? "action.retry" : "booru.ui.status.retry");
+        AutomationProperties.SetName(_retry, (string)_retry.Content);
+        string retryIcon = restoredSearch ? "search" : CardMenuIcons.Retry;
+        if (IconButtons.KeyOf(_retry) != retryIcon) CommandBindings.ShowIconBeforeText(_retry, retryIcon);
+        // Searching again before the restart fails the same way, so the repair route replaces retry.
         _retry.IsVisible = view.CanRetry && !repairShown;
         _retry.IsEnabled = !paused;
+        RenderSearchAccount(view);
         RenderRepairControls(_searchRepair, repairShown);
 
-        bool paging = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && view.ExecutedQuery is not null && !view.IsPostResult;
-        // Keep recovery navigation reachable even when the failed/cancelled page has no results.
-        _pagerRow.IsVisible = _pager.IsVisible = paging || view.HasPreviousPage;
-        // The pager is icon-only like the Archive's: the chevron, with the text as tooltip and accessible name.
-        IconButtons.Apply(_previous, "chevron-left", Texts.T("booru.ui.page.previous"));
-        _previous.IsEnabled = view.HasPreviousPage && !paused;
-        IconButtons.Apply(_next, "chevron-right", Texts.T("booru.ui.page.next"));
-        _next.IsEnabled = view.HasNextPage && !paused;
-        RenderPager(view);
-        RenderResultViewBar(view);
-
         int decodeEdge = _resultView == BooruResultView.List ? ListDecodeEdge : 0;
-        string key = string.Join('\n', Texts.Language, view.Status, view.Page, view.ExecutedPostId, ListLayout, TagsShown(), HiddenTagTooltipLimit, decodeEdge, string.Join('|',
-            view.Rows.Select(row => $"{row.Post.PostId}:{row.Load}:{row.LoadCode}:{row.Preview}:{row.PreviewBytes?.Length}")));
-        if (force || key != _resultsKey || _renderedResultRevision != view.ResultRevision)
+        BooruGallerySampleLimits previews = ReadGallerySampleSettings();
+        // The layout key governs thumbnail rebuilding. Both gallery hosts refresh their own display limits.
+        bool hasThumbnails = _resultView != BooruResultView.Gallery;
+        var layout = (Texts.Language, view.Status, view.Page, view.ExecutedPostId, ListLayout, TagsShown(),
+            HiddenTagTooltipLimit, decodeEdge, hasThumbnails ? previews.Bytes : 0, hasThumbnails ? previews.MaximumPixels : 0);
+        bool mediaEvidenceCurrent = model.ResultMediaEvidenceCurrent(view);
+        bool mediaActionsChanged = _renderedMediaEvidenceCurrent != mediaEvidenceCurrent
+            && shown.Any(row => row.Load == BooruRowLoad.AlreadyLoaded);
+        _renderedMediaEvidenceCurrent = mediaEvidenceCurrent;
+        bool rebuild = force || layout != _resultsLayout || _renderedResultRevision != view.ResultRevision || mediaActionsChanged
+            || ResultActionsChanged(shown);
+        if (rebuild)
         {
-            if (_renderedResultRevision != view.ResultRevision) _more.ContextMenu?.Close();
-            _resultsKey = key;
+            CloseObjectMenus();
+            _resultsLayout = layout;
             _renderedListDecodeEdge = decodeEdge;
-            _selectedResults.IntersectWith(view.Rows.Select(row => row.Post.PostId));
             _expandedTagPosts.IntersectWith(view.Rows.Select(row => row.Post.PostId));
             _resultWorkViewButtons.Clear();
             _resultActions.Clear();
             DisposeResultTagMenus();
-            RebuildResults(view, preserveFocus: _renderedResultRevision == view.ResultRevision);
+            ClearResultPreviewSources();
+            _resultPreviews.Clear();
+            if (_renderedResultRevision != view.ResultRevision || !hasThumbnails) _visiblePreviewAttempts.Clear();
+            else _visiblePreviewAttempts.IntersectWith(shown.Select(row => row.Post.Identity));
+            RebuildResults(view with { Rows = shown }, preserveFocus: _renderedResultRevision == view.ResultRevision);
             _renderedResultRevision = view.ResultRevision;
-            PruneBitmaps(view.Rows);
+            PruneBitmaps();
+            _renderedRows = default;
         }
+        if (_renderedRows != shown)
+        {
+            _renderedRows = shown;
+            foreach (BooruResultRowView row in shown)
+                if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? preview)) UpdatePreview(row, preview, previews);
+            if (!rebuild && _resultView == BooruResultView.Gallery && !shown.IsEmpty) ShowInGallery(view);
+        }
+        RenderPager(view);
+        RenderGalleryActions(view);
+        RenderResultViewBar(view);
+        SyncToolbarTrailingSlots();
         RenderTagDraft(view);
         RenderMediaSidebar(view);
+        RenderSearchNotice(view, shown);
     }
 
-    private void RenderWatchers(BooruWatcherListView view, bool force)
+    /// <summary>
+    /// The active post's load result is a confirmation: it goes out once as a toast, while its state stays in the Details panel's "Original"
+    /// fact, the hit's line and the stage download's tooltip. A tab notice of kind info is a toast too; a warning or an error stays in the
+    /// notice band until it is gone.
+    /// </summary>
+    private void RenderSearchNotice(BooruSearchView view, ImmutableArray<BooruResultRowView> shown)
     {
-        BooruWatcherListModel model = _model.Watchers;
-        _watchersIntro.Text = Texts.T("booru.ui.watchers.intro");
+        string? activePostId = _resultView == BooruResultView.Gallery ? _gallery.CurrentPostId : _cursorPostId;
+        BooruResultRowView? loadRow = _renderedResultRevision == view.ResultRevision
+            && _loadMirror.RowId is { } mirrored && mirrored == activePostId
+            ? shown.FirstOrDefault(row => row.Post.PostId == mirrored) : null;
+        if (loadRow is not null && BooruText.Load(loadRow) is { } loadText
+            && LoadTone(loadRow.Load) is BooruNoticeKind.Success or BooruNoticeKind.Info)
+        {
+            var load = (loadRow.Post.PostId, loadRow.Load, loadRow.LoadCode, view.ResultRevision);
+            if (_toastedLoad != load)
+            {
+                _toastedLoad = load;
+                ShowInfoNotice?.Invoke(Texts.T("booru.ui.post.title", loadRow.Post.PostId) + ": " + loadText);
+            }
+        }
+        BooruNotice? notice = view.Notice;
+        bool band = notice is { Kind: BooruNoticeKind.Warning or BooruNoticeKind.Error };
+        if (notice is { Kind: BooruNoticeKind.Info or BooruNoticeKind.Success } && !ReferenceEquals(notice, _toastedNotice))
+        {
+            _toastedNotice = notice;
+            ShowInfoNotice?.Invoke(BooruText.Notice(notice));
+        }
+        _noticeText.Text = band ? BooruText.Notice(notice!) : string.Empty;
+        if (band) ApplyTone(_noticeHost, notice!.Kind);
+        WorkViewElement.SetStateVisible(_noticeHost, band);
+        if (_workViewRegistered && !_applying) WorkViewGate.Apply(_noticeHost, _workView, band);
+    }
+
+    private bool ResultActionsChanged(ImmutableArray<BooruResultRowView> rows)
+    {
+        if (_renderedRows == rows) return false;
+        if (_renderedRows.IsDefault || _renderedRows.Length != rows.Length) return true;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            BooruResultRowView previous = _renderedRows[i], current = rows[i];
+            if (!ReferenceEquals(previous.Post, current.Post) || previous.Load != current.Load || previous.LoadCode != current.LoadCode
+                || previous.Local != current.Local || previous.Media != current.Media)
+                return true;
+        }
+        return false;
+    }
+
+    private void RenderWatchers(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherListView view, bool force)
+    {
+        BooruWatcherListModel model = binding.List;
+        string provider = binding.Source.ProviderName;
+        var account = ResolveWatcherAccount?.Invoke(binding.Services) ?? default;
+        _watcherSessionPause.IsVisible = _watcherSessionPaused && !view.Rows.IsEmpty;
+        if (_watcherSessionPause.IsVisible) _watcherSessionPause.Text = BooruText.CodeText(BooruCodes.SessionPaused);
+        _watchersIntro.Text = Texts.T("booru.ui.watchers.intro", provider);
         RenderWatcherRepair();
-        _removeNote.Text = Texts.T("booru.ui.watchers.removeNote");
         _watcherMirror.Update(view.Rows.Select(row => (row.WatcherId, row.Message)), view.Notice);
         if (_watcherMirror.RowId is { } mirrored && view.Rows.FirstOrDefault(row => row.WatcherId == mirrored) is { } messageRow)
         {
             // While the row's next command runs it has no message; the line keeps the previous one instead of flashing.
             if (messageRow.Message is { } message)
             {
+                AutomationProperties.SetLiveSetting(_watcherNoticeText, message.Kind == BooruNoticeKind.Error
+                    ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
                 _watcherNoticeText.Text = messageRow.Watcher.Query + ": " + BooruText.Notice(message);
-                ApplyTone(_watcherNoticeHost, message.Kind);
             }
-            _watcherNoticeHost.IsVisible = true;
+            _watcherNoticeText.IsVisible = true;
+            _watcherNoticeHost.IsVisible = false;
         }
         else
         {
             if (view.Notice is { } notice)
             {
-                _watcherNoticeText.Text = BooruText.Notice(notice);
+                AutomationProperties.SetLiveSetting(_watcherNoticeText, notice.Kind == BooruNoticeKind.Error
+                    ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
+                _watcherListNotice.Text = _watcherNoticeText.Text = BooruText.Notice(notice);
                 ApplyTone(_watcherNoticeHost, notice.Kind);
             }
-            _watcherNoticeHost.IsVisible = view.Notice is not null;
+            _watcherNoticeText.IsVisible = _watcherNoticeHost.IsVisible = view.Notice is not null;
         }
         if (view.Storage is { NearLimit: true } storage)
         {
             _storageText.Text = Texts.T("booru.ui.watchers.catalogSize", Size(storage.DocumentBytes), Size(storage.LimitBytes),
-                storage.Percent, storage.PostCount, Texts.T("settings.storageLimits"), Texts.T("budgets.booruCatalog"));
+                storage.Percent, storage.PostCount, Texts.T("settings.storageLimits"), Texts.T("budgets.booruCatalog"), provider);
             ApplyTone(_storageHost, BooruNoticeKind.Warning);
         }
         bool storageVisible = view.Storage is { NearLimit: true };
         WorkViewGate.Apply(_storageHost, _workView, storageVisible, _catalogUsageRevealed);
-        _watchersState.IsVisible = view.Status != BooruWatcherListStatus.Ready;
+        _watchersEmpty.IsVisible = view.Status != BooruWatcherListStatus.Ready;
         _watchersState.Text = view.Status switch
         {
             BooruWatcherListStatus.Loading => Texts.T("booru.ui.watchers.loading"),
-            BooruWatcherListStatus.Empty => Texts.T("booru.ui.watchers.empty"),
+            BooruWatcherListStatus.Empty => Texts.T("booru.ui.watchers.emptySearchHint",
+                Texts.T("booru.toolbar.filter"), Texts.T("booru.toolbar.watchSearch")),
             BooruWatcherListStatus.Failed => Texts.T("booru.ui.watchers.loadFailed", BooruText.CodeText(view.Code)),
             _ => string.Empty
         };
+        _watchersEmpty.IconRole = view.Status == BooruWatcherListStatus.Loading ? "clock" : "eye";
+        _watchersEmpty.IsError = view.Status == BooruWatcherListStatus.Failed;
+        _watchersEmpty.Title = view.Status == BooruWatcherListStatus.Empty ? Texts.T("emptyState.watchers.title") : null;
+        _watchersEmpty.RefreshAutomation();
         _watchersState.Classes.Set("workspace-error", view.Status == BooruWatcherListStatus.Failed);
-        _resetCooldown.Content = Texts.T("booru.ui.watchers.resetCooldown");
+        AutomationProperties.SetLiveSetting(_watchersState, view.Status == BooruWatcherListStatus.Failed
+            ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
+        AutomationProperties.SetName(_watchers, Texts.T("downloads.watcher.tab"));
+        string resetLabel = Texts.T("booru.ui.watchers.resetCooldown", provider);
+        _resetCooldown.Content = resetLabel;
         _resetCooldown.IsEnabled = !view.Resetting && (view.Status is BooruWatcherListStatus.Ready or BooruWatcherListStatus.Empty);
-        AutomationProperties.SetName(_resetCooldown, Texts.T("booru.ui.watchers.resetCooldown"));
-        AutomationProperties.SetHelpText(_resetCooldown, Texts.T("booru.ui.watchers.resetCooldownHint"));
-        ToolTip.SetTip(_resetCooldown, Texts.T("booru.ui.watchers.resetCooldownHint"));
+        string resetHelp = _resetCooldown.IsEnabled ? Texts.T("booru.ui.watchers.resetCooldownHint", provider)
+            : view.Resetting ? Texts.T("menu.unavailable.busy") : _watchersState.Text ?? string.Empty;
+        AutomationProperties.SetName(_resetCooldown, resetLabel);
+        AutomationProperties.SetHelpText(_resetCooldown, resetHelp);
+        ToolTip.SetTip(_resetCooldown, resetHelp);
         _watchersReload.Content = Texts.T("booru.ui.watchers.retry");
         _watchersReload.IsVisible = view.Status == BooruWatcherListStatus.Failed;
 
         _cooling = string.Join('|', view.Rows.Where(row => model.ActiveCooldown(row.Watcher) is not null).Select(row => row.WatcherId));
-        string key = string.Join('\n', Texts.Language, _cooling, string.Join('|', view.Rows.Select(row => string.Join(',',
-            row.WatcherId, row.Watcher, row.Busy, row.ConfirmingRemoval, row.Message?.Key, row.Message is { } message
+        var findings = (Revision: model.FindingsRevision, Filter: binding.Content?.Snapshot.Filter);
+        bool HasCurrentFindings(BooruWatcherView watcher) => watcher.FindingsRevision == findings.Revision
+            && ReferenceEquals(watcher.FindingsFilter, findings.Filter);
+        string key = string.Join('\n', Texts.Language, binding.Source.ProviderId,
+            binding.Source.InstanceId, _cooling, _watcherSessionPaused, account.GrantProblem, account.CheckProblem, string.Join('|',
+            view.Rows.Select(row => string.Join(',', row.WatcherId, row.Watcher, HasCurrentFindings(row.Watcher),
+                row.Busy, row.ConfirmingRemoval,
+                row.Message?.Key, row.Message is { } message
                 ? string.Join(',', message.Args.Select(arg => arg?.ToString())) : string.Empty))));
         // Opening the removal question moves focus to its safe answer; closing it returns focus to "Remove".
         string? confirming = view.Rows.FirstOrDefault(row => row.ConfirmingRemoval)?.WatcherId;
@@ -735,12 +1370,31 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             moveTo = confirming is not null ? RemoveCancelPrefix + confirming : RemovePrefix + _confirmingId;
             _confirmingId = confirming;
         }
-        if (force || key != _watchersKey)
+        if (force || key != _watchersKey || _renderedWatcherFindings != findings
+            || _renderedWatcherAccountScope != account.Scope || !ReferenceEquals(_checkReportBinding, binding))
         {
-            _watchersKey = key;
+            if (ReferenceEquals(_tabs.SelectedItem, _watchersTab))
+            {
+                PopupToggle.Close(_more);
+                foreach (Button action in _watcherWorkViewActions) ToolTip.SetIsOpen(action, false);
+            }
             _watcherWorkViewActions.Clear();
-            RebuildPanel(_watchers, () => NumberHits(view.Rows.Select(CreateWatcherCard).ToList()), moveTo, () => _watchersTab, waitWhileDisabled: true);
+            Dictionary<string, BooruWatcherCheckReportExpander> previousReports = _watcherCheckReports;
+            bool sameBinding = ReferenceEquals(_checkReportBinding, binding);
+            _watcherCheckReports = new(StringComparer.Ordinal);
+            _watcherRelativeTimes.Clear();
+            _watcherTimesMinute = _model.Services.Clock.GetUtcNow().Ticks / TimeSpan.TicksPerMinute;
+            List<Control> cards = NumberHits(view.Rows.Select(row => CreateWatcherCard(binding, row, account, HasCurrentFindings(row.Watcher),
+                sameBinding && previousReports.TryGetValue(row.WatcherId, out var report) && report.IsExpanded)).ToList());
+            RebuildPanel(_watchers, () => cards, moveTo, () => _watchersTab, waitWhileDisabled: true, closeChildMenus: true);
+            _watchersKey = key;
+            _renderedWatcherFindings = findings;
+            _renderedWatcherAccountScope = account.Scope;
+            _checkReportBinding = binding;
         }
+        foreach (BooruWatcherRowView row in view.Rows)
+            if (_watcherCheckReports.TryGetValue(row.WatcherId, out var report))
+                report.Update(row.Watcher, binding.List, binding.Content);
     }
 
     /// <summary>
@@ -748,13 +1402,16 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     /// when given, else on the same named control (or its pause/resume counterpart) when it survives enabled. A surviving but
     /// disabled one is waited for when <paramref name="waitWhileDisabled"/> (a running command), otherwise, and when the
     /// control is gone, focus goes to the first enabled button of the same card or its nearest neighbour, then to
-    /// <paramref name="fallback"/>. Without a fallback a vanished control leaves focus where the platform puts it.
+    /// <paramref name="fallback"/>. When <paramref name="closeChildMenus"/> is set, a focused popup transfers focus from its origin.
+    /// Without a fallback a vanished control leaves focus where the platform puts it.
     /// </summary>
     private void RebuildPanel(Panel panel, Func<List<Control>> build, string? moveTo = null, Func<Control?>? fallback = null,
-        bool waitWhileDisabled = false, bool preserveFocus = true, BooruResultRevision? resultRevision = null)
+        bool waitWhileDisabled = false, bool preserveFocus = true, BooruResultRevision? resultRevision = null, bool closeChildMenus = false)
     {
         var focusManager = TopLevel.GetTopLevel(this)?.FocusManager;
         Visual? focused = preserveFocus ? focusManager?.GetFocusedElement() as Visual : null;
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(focused as Control);
+        if (closeChildMenus) focused = CloseChildMenus(panel, focused);
         int card = -1;
         if (focused is not null)
             for (int index = 0; index < panel.Children.Count; index++)
@@ -766,7 +1423,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             _pendingFocus = null;
             // Focus that fell out of the window when its button was disabled comes back; focus the user moved elsewhere stays.
-            if (card < 0 && (focused is null || ReferenceEquals(focused, TopLevel.GetTopLevel(this)))) { card = pending.Card; focusedName = pending.Name; }
+            if (card < 0 && (focused is null || ReferenceEquals(focused, TopLevel.GetTopLevel(this))))
+            {
+                card = pending.Card;
+                focusedName = pending.Name;
+                method = pending.Method;
+            }
         }
         panel.Children.Clear();
         foreach (Control child in build()) panel.Children.Add(child);
@@ -779,25 +1441,44 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             Control? target = Enabled(panel, moveTo) ?? Enabled(panel, focusedName) ?? Enabled(panel, Counterpart(focusedName))
                 ?? Enabled(panel, hitName);
             if (target is null && waitWhileDisabled && focusedName is not null
-                && panel.GetVisualDescendants().OfType<Control>().Any(control => control.Name == focusedName))
+                && panel.GetVisualDescendants().OfType<Control>().Any(control => control.Name == focusedName
+                    && control.IsEffectivelyVisible && !control.IsEffectivelyEnabled))
             {
-                _pendingFocus = (panel, focusedName, card);
+                _pendingFocus = (panel, focusedName, card, method);
                 return;
             }
             if (target is null && fallback is not null)
             {
                 if (panel.Children.Count > 0)
-                    target = panel.Children[Math.Min(card, panel.Children.Count - 1)].GetVisualDescendants().OfType<Button>()
-                        .FirstOrDefault(button => button.IsEffectivelyEnabled && button.IsEffectivelyVisible && button.Focusable);
+                {
+                    var buttons = panel.Children[Math.Min(card, panel.Children.Count - 1)].GetVisualDescendants().OfType<Button>()
+                        .Where(button => button.IsEffectivelyEnabled && button.IsEffectivelyVisible && button.Focusable);
+                    if (ReferenceEquals(panel, _watchers))
+                        target = buttons.FirstOrDefault(button => button.Name?.StartsWith(WatcherSearchPrefix, StringComparison.Ordinal) == true);
+                    target ??= buttons.FirstOrDefault();
+                }
                 target ??= fallback();
             }
             if (resultRevision != null) target?.BringIntoView();
-            target?.Focus(NavigationMethod.Tab);
+            target?.Focus(method);
         }, DispatcherPriority.Loaded);
     }
 
+    private static Visual? CloseChildMenus(Panel panel, Visual? focused)
+    {
+        // An open popup still inherits from its origin. Close it while that origin is parented.
+        foreach (Control origin in panel.GetVisualDescendants().OfType<Control>().Where(control => control.ContextMenu is { IsOpen: true }).ToArray())
+        {
+            if (ContextMenuHost.InstalledOn(origin) is not { OpenMenu: { } menu } host) continue;
+            if (focused is not null && (ReferenceEquals(focused, menu) || menu.IsVisualAncestorOf(focused))) focused = origin;
+            host.Close();
+        }
+        return focused;
+    }
+
     private static Control? Enabled(Panel panel, string? name) => name is null ? null
-        : panel.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == name && control.IsEffectivelyEnabled);
+        : panel.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == name
+            && control.IsEffectivelyEnabled && control.IsEffectivelyVisible && control.Focusable);
 
     private static string? Counterpart(string? name) =>
         name is null ? null
@@ -830,71 +1511,105 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         host.Classes.Set("workspace-error", kind == BooruNoticeKind.Error);
     }
 
+    private void ApplyStatusIcon(BooruNoticeKind kind)
+    {
+        if (_statusIconTone == kind) return;
+        _statusIconTone = kind;
+        (string role, string brush) = kind switch
+        {
+            BooruNoticeKind.Error => (WorkspaceIcons.SeverityError, "Workspace.Error"),
+            BooruNoticeKind.Warning => (WorkspaceIcons.SeverityWarning, "Workspace.Warning"),
+            BooruNoticeKind.Success => (WorkspaceIcons.SeveritySuccess, "Workspace.Success"),
+            _ => (WorkspaceIcons.SeverityInfo, "Workspace.Accent")
+        };
+        _statusIcon.Role = role;
+        _statusIcon[!IconGlyph.ForegroundProperty] = new DynamicResourceExtension(brush);
+    }
+
     // ---- result cards ----------------------------------------------------------------------------------
 
-    private Button CreateShowInMediaAction(string name, string accessibleName, string postId)
+    private Button CreateShowInMediaAction(string name, string accessibleName, BooruPostKey identity, Func<bool> isCurrent,
+        Func<Task<bool>> authorize)
     {
         Button show = new() { Name = name, Content = Texts.T("booru.ui.result.showInMedia") };
         CommandBindings.EnsureIconBeforeText(show, CommandCatalog.Get("thread.show-in-media").Icon);
         show.Classes.Add("ghost");
         AutomationProperties.SetName(show, accessibleName);
         ToolTip.SetTip(show, accessibleName);
-        show.Click += async (_, _) => await ShowInMediaAsync(postId);
+        AutomationProperties.SetAutomationId(show, name);
+        show.Click += async (_, _) =>
+        {
+            if (await authorize()) await ShowInMediaAsync(identity, isCurrent);
+        };
         return show;
     }
 
-    private async Task ShowInMediaAsync(string postId, BooruResultTarget? target = null)
+    private async Task ShowInMediaAsync(BooruPostKey identity, Func<bool> isCurrent, ResultLinkScope? scope = null)
     {
+        if (!isCurrent()) return;
         if (_showInMedia is not { } navigate || !TryBeginLinkAction(out long revision)) return;
-        ResultLinkScope? scope = CaptureResultLink(target);
+        Func<bool>? watcherCurrent = scope is null ? isCurrent : null;
         try
         {
-            if (!await navigate(postId))
-                SetLinkNote(("booru.crossLinks.missingLocal", postId, true), revision, scope);
+            if (!await navigate(identity, isCurrent))
+                SetLinkNote(("booru.crossLinks.missingLocal", identity.PostId, true), revision, scope, watcherCurrent);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            Log.Warning(exception, "Could not show a Danbooru post in local media");
-            SetLinkNote(("booru.crossLinks.navigationFailed", postId, true), revision, scope);
+            Log.Warning(exception, "Could not show a Booru post in local media");
+            SetLinkNote(("booru.crossLinks.navigationFailed", identity.PostId, true), revision, scope, watcherCurrent);
+        }
+    }
+
+    private async Task FindSimilarAsync(BooruPostKey identity, Func<bool> isCurrent, ResultLinkScope? scope = null)
+    {
+        if (!isCurrent()) return;
+        if (_findSimilar is not { } find || !TryBeginLinkAction(out long revision)) return;
+        Func<bool>? watcherCurrent = scope is null ? isCurrent : null;
+        try
+        {
+            if (!await find(identity, isCurrent))
+                SetLinkNote(("booru.crossLinks.missingLocal", identity.PostId, true), revision, scope, watcherCurrent);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Log.Warning(exception, "Could not open local similarity results for a Booru post");
+            SetLinkNote(("booru.crossLinks.navigationFailed", identity.PostId, true), revision, scope, watcherCurrent);
         }
     }
 
     /// <summary>"Open in browser" and "Copy link" for one canonical post URL; nothing else is ever opened or copied.</summary>
     private Control CreateLinkActions(string openName, string copyName, string url, string openAccessibleName, string copyAccessibleName,
-        ICollection<Button> workViewActions)
-    {
-        WrapPanel actions = new() { Classes = { "workspace-toolbar" } };
-        foreach (Button button in CreateLinkButtons(openName, copyName, url, openAccessibleName, copyAccessibleName, workViewActions))
-            actions.Children.Add(button);
-        return actions;
-    }
-
-    // The buttons without a panel of their own: a card that already has a toolbar adds them to it. Handing out the panel's children instead
-    // would reparent controls that still belong to it, which Avalonia refuses ("already has a visual parent").
-    private IReadOnlyList<Button> CreateLinkButtons(string openName, string copyName, string url, string openAccessibleName, string copyAccessibleName,
-        ICollection<Button> workViewActions)
+        string provider, Func<Task<bool>> authorize)
     {
         Button open = new() { Name = openName, Content = Texts.T("booru.ui.post.open") };
         open.Classes.Add("ghost");
         CommandBindings.ShowIconBeforeText(open, "external-link");
-        RegisterWorkViewAction(open, "booru.result.open", workViewActions);
+        RegisterWorkViewAction(open, "booru.result.open", _watcherWorkViewActions);
         AutomationProperties.SetName(open, openAccessibleName);
-        ToolTip.SetTip(open, Texts.T("booru.ui.post.openTip", url));
-        open.Click += async (_, _) => await OpenLinkAsync(url);
+        ToolTip.SetTip(open, Texts.T("booru.ui.post.openTip", url, provider));
+        open.Click += async (_, _) =>
+        {
+            if (await authorize()) await OpenLinkAsync(url);
+        };
         Button copy = new() { Name = copyName, Content = Texts.T("booru.ui.post.copy") };
         copy.Classes.Add("ghost");
         CommandBindings.ShowIconBeforeText(copy, "copy");
-        RegisterWorkViewAction(copy, "booru.result.copy-link", workViewActions);
+        RegisterWorkViewAction(copy, "booru.result.copy-link", _watcherWorkViewActions);
         AutomationProperties.SetName(copy, copyAccessibleName);
         ToolTip.SetTip(copy, url);
-        copy.Click += async (_, _) => await CopyLinkAsync(url);
-        return new[] { open, copy };
+        copy.Click += async (_, _) =>
+        {
+            if (await authorize()) await CopyLinkAsync(url, includeUrlInConfirmation: false);
+        };
+        return new WrapPanel { Classes = { "workspace-toolbar" }, Children = { open, copy } };
     }
 
     private async Task OpenLinkAsync(string url, BooruResultTarget? target = null,
         string failureKey = "booru.ui.link.openFailed")
     {
         // Canonical URLs are built locally from post ids, tag names or executed searches. Show launcher failures without logging the URL.
+        if (target is not null && _model.Search.ResultRow(target) is null) return;
         if (!TryBeginLinkAction(out long revision)) return;
         ResultLinkScope? scope = CaptureResultLink(target);
         try
@@ -909,21 +1624,28 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
     }
 
-    private async Task CopyLinkAsync(string url, BooruResultTarget? target = null)
+    private Task CopyLinkAsync(string url, BooruResultTarget? target = null, bool includeUrlInConfirmation = true) =>
+        CopyBooruTextAsync(url, target,
+            includeUrlInConfirmation ? ("booru.ui.link.copied", url, false) : ("booru.media.copied", string.Empty, false),
+            "booru.ui.link.copyFailed");
+
+    private async Task CopyBooruTextAsync(string text, BooruResultTarget? target,
+        (string Key, string Argument, bool Problem) confirmation, string failureKey)
     {
+        if (target is not null && _model.Search.ResultRow(target) is null) return;
         if (!TryBeginLinkAction(out long revision)) return;
         ResultLinkScope? scope = CaptureResultLink(target);
         try
         {
-            if (_model.Services.Links.Copy is { } copy) await copy(url);
-            else if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(url);
+            if (_model.Services.Links.Copy is { } copy) await copy(text);
+            else if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(text);
             else throw new InvalidOperationException("The clipboard is unavailable.");
-            SetLinkNote(("booru.ui.link.copied", url, false), revision, scope);
+            SetLinkNote(confirmation, revision, scope);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            Log.Warning(exception, "Could not copy a Danbooru post link");
-            SetLinkNote(("booru.ui.link.copyFailed", string.Empty, true), revision, scope);
+            Log.Warning("Could not copy Booru text ({FailureType})", exception.GetType().Name);
+            SetLinkNote((failureKey, string.Empty, true), revision, scope);
         }
     }
 
@@ -951,77 +1673,261 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         return () => Interlocked.CompareExchange(ref _linkActionRevision, unchecked(revision + 1), revision);
     }
 
-    private void SetLinkNote((string Key, string Argument, bool Problem)? state, long revision, ResultLinkScope? scope = null)
+    private void SetLinkNote((string Key, string Argument, bool Problem)? state, long revision, ResultLinkScope? scope = null,
+        Func<bool>? watcherCurrent = null)
     {
-        if (!IsCurrentLinkAction(revision) || (scope is { } bound && !IsCurrentResultLink(bound))) return;
+        if (!IsCurrentLinkAction(revision) || (scope is { } bound && !IsCurrentResultLink(bound))
+            || watcherCurrent?.Invoke() == false) return;
         _linkNoteState = state;
         _linkNoteScope = state != null ? scope : null;
+        _watcherLinkNoteCurrent = state != null ? watcherCurrent : null;
+        bool wasApplying = _applying;
         _applying = true;
         try { RenderChrome(); }
-        finally { _applying = false; }
+        finally { _applying = wasApplying; }
     }
 
-    private Border CreatePreview(BooruResultRowView row, double size, int decodeWidth = 0)
+    private Border CreatePreview(BooruResultRevision revision, BooruResultRowView row, double size, int decodeEdge,
+        Stretch? tileStretch = null)
     {
         Border frame = new()
         {
             Name = "BooruPreviewFrame:" + row.Post.PostId,
-            Width = size, Height = size, VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true,
-            CornerRadius = new CornerRadius(5)
+            Width = size, Height = size, ClipToBounds = true,
+            VerticalAlignment = tileStretch.HasValue ? VerticalAlignment.Stretch : VerticalAlignment.Top,
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control")
         };
         AutomationProperties.SetAutomationId(frame, frame.Name);
-        if (row.Preview == BooruPreviewState.Ready && PreviewBitmap(row, decodeWidth) is { } bitmap)
+        Image image = tileStretch is { } stretch
+            ? new() { Stretch = stretch, StretchDirection = StretchDirection.Both }
+            : new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+        if (!tileStretch.HasValue)
         {
-            // D3: the thumbnail is flat on the card (no box, no edge of its own); only the placeholder has a quiet slot.
-            // Decorative next to the card's title line; not a second "Post #n".
-            // Never enlarged beyond its own pixels: a small thumbnail stays small (and sharp) in a big frame.
-            Image image = new() { Source = bitmap, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
-            AutomationProperties.SetAutomationId(image, "BooruPreview:" + row.Post.PostId);
-            AutomationProperties.SetAccessibilityView(image, AccessibilityView.Raw);
-            frame.Child = image;
+            image.HorizontalAlignment = HorizontalAlignment.Center;
+            image.VerticalAlignment = VerticalAlignment.Center;
         }
-        else
+        AutomationProperties.SetAutomationId(image, "BooruPreview:" + row.Post.PostId);
+        AutomationProperties.SetAccessibilityView(image, AccessibilityView.Raw);
+        TextBlock placeholder = new()
         {
-            frame.Classes.Add("workspace-thumb-placeholder");
-            string key = row.Preview switch
+            Classes = { "workspace-meta" }, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8)
+        };
+        AutomationProperties.SetAccessibilityView(placeholder, AccessibilityView.Raw);
+        // booru-design-final 3.4: a masked tile or row shows only the eye badge; its sentence is the tooltip and the name.
+        BooruPreviewPresentation presentation = new(image, () =>
+            _resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current.Row is { } bound
+            && PreviewTreatment(bound.Post) != BooruPreviewTreatment.Hide, hint: BooruPreviewHint.Badge)
+        {
+            RevealScope = _previewReveals
+        };
+        TileLoadingSkeleton skeleton = new();
+        Panel placeholderHost = new() { Children = { skeleton, placeholder } };
+        ResultPreview preview = new(frame, image, presentation, placeholderHost, skeleton, placeholder,
+            new ThumbnailTarget(decodeEdge, tileStretch == Stretch.UniformToFill));
+        presentation.SetResultTreatment(revision, row.Post.Identity, PreviewTreatment(row.Post));
+        _resultPreviews.Add(row.Post.Identity, preview);
+        ThumbnailViewport.Track(frame, visible =>
+        {
+            if (preview.IsInViewport == visible) return;
+            preview.IsInViewport = visible;
+            if (visible)
             {
-                BooruPreviewState.Loading => "booru.ui.post.previewLoading",
-                BooruPreviewState.None => "booru.ui.post.noPreview",
-                _ => "booru.ui.post.previewUnavailable"
-            };
-            TextBlock placeholder = new()
-            {
-                Text = Texts.T(key), Classes = { "workspace-meta" }, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8)
-            };
-            AutomationProperties.SetAccessibilityView(placeholder, AccessibilityView.Raw);
-            frame.Child = placeholder;
-        }
+                if (preview.Row is { } currentRow) RecordSavedTabVisibility(currentRow, preview.Image.Source is not null);
+                ResumeResultPreview(preview);
+            }
+            else if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current == preview)
+                _visiblePreviewAttempts.Remove(row.Post.Identity);
+        }, resumeAfterInput: true);
+        // A rebuilt frame starts without a viewport. Keep the attempt until layout proves it left the viewport.
+        frame.EffectiveViewportChanged += (_, e) =>
+        {
+            if (!new Rect(frame.Bounds.Size).Intersects(e.EffectiveViewport)
+                && _resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current == preview)
+                _visiblePreviewAttempts.Remove(row.Post.Identity);
+        };
         return frame;
     }
 
-    /// <summary>
-    /// I7: fixed corners on the result preview, from the post data already shown (no request): the type (GIF, video) at the top
-    /// right and a "deleted"/"banned" mark at the bottom left. Static borders over the preview; the card keeps its size.
-    /// </summary>
-    private static Control WithPreviewCorners(Control preview, BooruPostView post, double size)
+    private bool AcceptVisiblePreview(BooruResultRevision revision, BooruResultRowView row) =>
+        row.Preview is BooruPreviewState.Loading or BooruPreviewState.Ready
+        || _model.Search.RequestVisiblePreview(revision, row.Post.Identity);
+
+    private void RequestResultPreview(BooruResultRowView row)
     {
-        string? kind = post.Original?.Extension?.TrimStart('.').ToLowerInvariant() switch
+        if (!_visiblePreviewAttempts.Contains(row.Post.Identity) && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide
+            && AcceptVisiblePreview(_renderedResultRevision, row))
+            _visiblePreviewAttempts.Add(row.Post.Identity);
+    }
+
+    private void ResumeResultPreview(ResultPreview preview)
+    {
+        if (_bitmapsHidden || !IsCurrentSearchSurface() || preview.Row is not { } row
+            || !_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) || current != preview) return;
+        RequestResultPreview(row);
+        var key = (row.Post.Identity, preview.Target);
+        if (_bitmaps.TryGetValue(key, out CachedBitmap? cached) && cached.State == BooruPreviewState.Pending
+            && PreviewBudgetHasRoom(cached.RejectedBitmapBytes))
         {
-            "gif" => Texts.T("media.tile.kind.gif"),
-            "mp4" or "webm" or "zip" => Texts.T("media.tile.kind.video"),
-            _ => null
-        };
+            _bitmaps.Remove(key);
+            cached.Dispose();
+            preview.Row = null;
+            UpdatePreview(row, preview, ReadGallerySampleSettings());
+        }
+    }
+
+    private static bool PreviewBudgetHasRoom(long bytes) =>
+        bytes <= Config.MediaDecoderOptions.Current.ActivePreviewMiB * 1048576L - PreviewPixelBudget.Shared.PreviewBytes;
+
+    private void UpdatePreview(BooruResultRowView row, ResultPreview preview, BooruGallerySampleLimits limits, bool resetReveal = false)
+    {
+        using var bind = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.Bind);
+        BooruResultRowView? previous = preview.Row;
+        preview.Row = row;
+        BooruPreviewTreatment treatment = PreviewTreatment(row.Post);
+        bool postChanged = !ReferenceEquals(previous?.Post, row.Post);
+        if (postChanged || treatment != BooruPreviewTreatment.Show) _tileHoverPreview.Clear(preview.Frame);
+        preview.SetTreatment(treatment, resetReveal: postChanged || resetReveal);
+        if (treatment == BooruPreviewTreatment.Hide)
+        {
+            WithdrawResultPreview(preview);
+            return;
+        }
+        if (preview.IsInViewport && !_bitmapsHidden && IsCurrentSearchSurface()) RequestResultPreview(row);
+        if (previous is not null && previous.Preview == row.Preview && ReferenceEquals(previous.PreviewBytes, row.PreviewBytes)) return;
+        BindPreviewBitmap(row, preview, limits);
+    }
+
+    private void BindPreviewBitmap(BooruResultRowView row, ResultPreview preview, BooruGallerySampleLimits limits)
+    {
+        var key = (Post: row.Post.Identity, preview.Target);
+        if (_bitmapsHidden)
+        {
+            preview.Row = null;
+            ShowPreview(preview, null, row.Preview);
+            if (_bitmaps.Remove(key, out CachedBitmap? hiddenCached)) hiddenCached.Dispose();
+            return;
+        }
+        if (row.Preview != BooruPreviewState.Ready || !_model.Search.IsMediaAllowed(row.Post)
+            || row.PreviewBytes is not { Length: > 0 } bytes)
+        {
+            ShowPreview(preview, null, row.Preview == BooruPreviewState.Ready ? BooruPreviewState.None : row.Preview);
+            if (_bitmaps.Remove(key, out CachedBitmap? removed)) removed.Dispose();
+            return;
+        }
+        if (bytes.Length > limits.Bytes)
+        {
+            ShowPreview(preview, null, BooruPreviewState.ByteLimit);
+            if (_bitmaps.Remove(key, out CachedBitmap? removed)) removed.Dispose();
+            return;
+        }
+        if (key.Target.Edge == 0)
+        {
+            // Grid thumbnails wait for the first arranged image frame.
+            ShowPreview(preview, null, BooruPreviewState.Loading);
+            return;
+        }
+
+        if (_bitmaps.TryGetValue(key, out CachedBitmap? cached) && ReferenceEquals(cached.Bytes, bytes)
+            && cached.MaximumPixels == limits.MaximumPixels
+            && (cached.State != BooruPreviewState.Loading || cached.Revision == _renderedResultRevision)
+            && (cached.State != BooruPreviewState.Pending || !preview.IsInViewport || !PreviewBudgetHasRoom(cached.RejectedBitmapBytes)))
+        {
+            if (cached.Bitmap is not null) ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
+            ShowPreview(preview, cached.Bitmap, cached.State);
+            return;
+        }
+
+        using var request = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest);
+        ShowPreview(preview, null, BooruPreviewState.Loading);
+        cached?.Dispose();
+        BooruResultRevision revision = _renderedResultRevision;
+        CachedBitmap pending = _bitmaps[key] = new(bytes, limits.MaximumPixels, revision);
+        OpenActions.Start(() => BooruPreviewWork.RunAsync(Dispatcher,
+            () => DecodeThumbnail(bytes, key.Target, limits.MaximumPixels),
+            decoded =>
+            {
+                if (_closed || _bitmapsHidden || _model.Search.View.ResultRevision != revision
+                    || !_bitmaps.TryGetValue(key, out CachedBitmap? current) || current != pending
+                    || !_resultPreviews.TryGetValue(key.Post, out ResultPreview? live) || live.Target != key.Target
+                    || live.Row is not { } latest || !ReferenceEquals(latest.PreviewBytes, bytes)) return false;
+                BooruPreviewTreatment currentTreatment = PreviewTreatment(latest.Post);
+                live.SetTreatment(currentTreatment);
+                if (currentTreatment == BooruPreviewTreatment.Hide)
+                {
+                    WithdrawResultPreview(live);
+                    return false;
+                }
+                bool accepted = decoded.Bitmap is { } bitmap && PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.BooruGrid, direct: true);
+                pending.Bitmap = accepted ? decoded.Bitmap : null;
+                if (!accepted && decoded.Bitmap is { } rejected)
+                    pending.RejectedBitmapBytes = MediaTileThumbnails.BitmapBytes(rejected);
+                if (decoded.Bitmap is null && !decoded.PixelLimit)
+                    _model.Search.ReportPreviewDecodeFailure(revision, key.Post, bytes);
+                pending.State = accepted ? BooruPreviewState.Ready : decoded.PixelLimit ? BooruPreviewState.PixelLimit
+                    : decoded.Bitmap is null ? BooruPreviewState.Unavailable : BooruPreviewState.Pending;
+                ShowPreview(live, pending.Bitmap, pending.State);
+                return accepted;
+            }, decoded => decoded.Bitmap?.Dispose(), pending.Cancellation.Token), "booru.thumbnail.decode");
+    }
+
+    private void ShowPreview(ResultPreview preview, Bitmap? bitmap, BooruPreviewState state)
+    {
+        if (!ReferenceEquals(preview.Image.Source, bitmap)) _tileHoverPreview.Clear(preview.Frame);
+        preview.Frame.Classes.Set("workspace-thumb-placeholder", bitmap is null);
+        if (preview.Target.Edge > 0)
+        {
+            if (bitmap is null) preview.Frame.ClearValue(Border.BackgroundProperty);
+            else preview.Frame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
+        }
+        preview.Image.Source = bitmap;
+        preview.Skeleton.IsLoading = bitmap is null && state == BooruPreviewState.Loading;
+        preview.Placeholder.Text = bitmap is not null ? null : BooruText.PreviewPlaceholder(state);
+        preview.Frame.Child = bitmap is null && preview.Presentation.Treatment != BooruPreviewTreatment.Hide
+            ? preview.PlaceholderHost : preview.Presentation;
+        if (preview.IsInViewport && preview.Row is { } row) RecordSavedTabVisibility(row, bitmap is not null);
+    }
+
+    private void WithdrawResultPreview(ResultPreview preview)
+    {
+        if (preview.Row is not { } row) return;
+        _visiblePreviewAttempts.Remove(row.Post.Identity);
+        preview.Row = null; // A later allowance must rebind the preview even when its encoded bytes are unchanged.
+        ShowPreview(preview, null, BooruPreviewState.None);
+        if (_bitmaps.Remove((row.Post.Identity, preview.Target), out CachedBitmap? cached)) cached.Dispose();
+    }
+
+    private void ClearResultPreviewSources()
+    {
+        _tileHoverPreview.Clear();
+        foreach (ResultPreview preview in _resultPreviews.Values)
+        {
+            preview.Image.Source = null;
+            preview.SetTreatment(BooruPreviewTreatment.Hide, resetReveal: true);
+        }
+    }
+
+    /// <summary>
+    /// Marks media type and withdrawal status on the result preview. The grid supplies a separate layer so its marks
+    /// follow the same privacy treatment as its caption.
+    /// </summary>
+    private static Control WithPreviewCorners(Control preview, BooruPostView post, double size, Panel? overlay = null)
+    {
+        string? kind = BooruText.PreviewKind(post);
         string? withdrawn = post.IsDeleted ? Texts.T("booru.post.deleted") : post.IsBanned ? Texts.T("booru.post.banned") : null;
         if (kind == null && withdrawn == null) return preview;
-        Panel corners = new() { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Top, Children = { preview } };
-        Border badge = WorkspaceChips.CreateCornerBadge("BooruResultKind:" + post.PostId, HorizontalAlignment.Right, VerticalAlignment.Top);
-        badge.Margin = new Thickness(0, 4, 4, 0);
+        Panel corners = overlay ?? new() { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Top, Children = { preview } };
+        Border badge = WorkspaceChips.CreateCornerBadge("BooruResultKind:" + post.PostId,
+            overlay is null ? HorizontalAlignment.Right : HorizontalAlignment.Left, VerticalAlignment.Top);
+        badge.Margin = overlay is null ? new Thickness(0, 4, 4, 0) : new Thickness(4, 4, 0, 0);
         badge.IsVisible = kind != null;
         ((TextBlock)badge.Child!).Text = kind;
         corners.Children.Add(badge);
-        Border mark = WorkspaceChips.CreateCornerMark("BooruResultWithdrawn:" + post.PostId, HorizontalAlignment.Left, VerticalAlignment.Bottom);
-        mark.Margin = new Thickness(4, 0, 0, 4);
+        Border mark = WorkspaceChips.CreateCornerMark("BooruResultWithdrawn:" + post.PostId, HorizontalAlignment.Left,
+            overlay is null ? VerticalAlignment.Bottom : VerticalAlignment.Top);
+        mark.Margin = overlay is null
+            ? new Thickness(WorkspaceMetrics.Space4, 0, 0, WorkspaceMetrics.Space4)
+            : new Thickness(WorkspaceMetrics.Space4, kind is null ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space24 + WorkspaceMetrics.Space4, 0, 0);
         WorkspaceChips.SetCornerMark(mark, withdrawn == null ? null : WorkspaceChips.MarkWithdrawn, withdrawn);
         corners.Children.Add(mark);
         return corners;
@@ -1029,102 +1935,294 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private static string Size(long bytes) => SizeText.Format(bytes);
 
-    private Bitmap? PreviewBitmap(BooruResultRowView row, int decodeWidth)
+    private static (Bitmap? Bitmap, bool PixelLimit) DecodeThumbnail(byte[] bytes, ThumbnailTarget target, int maximumPixels)
     {
-        if (row.PreviewBytes is not { Length: > 0 } bytes || bytes.Length > MaximumPreviewBytes) return null;
-        var key = (row.Post.PostId, decodeWidth);
-        if (_bitmaps.TryGetValue(key, out CachedBitmap? cached) && ReferenceEquals(cached.Bytes, bytes)) return cached.Bitmap;
         try
         {
             using MemoryStream stream = new(bytes, writable: false);
             using SKManagedStream managedStream = new(stream, disposeManagedStream: false);
             using SKCodec? codec = SKCodec.Create(managedStream);
-            if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0
-                || (long)codec.Info.Width * codec.Info.Height > 40_000_000) return null;
-            stream.Position = 0;
+            if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0) return default;
+            if ((long)codec.Info.Width * codec.Info.Height > maximumPixels) return (null, true);
             PixelSize display = ImageOrientation.DisplaySize(codec);
-            int width = decodeWidth == 0 ? Math.Min(display.Width, PreviewDecodeWidth)
-                : Math.Max(1, (int)Math.Ceiling(display.Width * Math.Min(1.0, (double)decodeWidth / Math.Max(display.Width, display.Height))));
-            Bitmap bitmap = ImageOrientation.DecodeToWidth(stream, width);
-            if (cached is not null) cached.Bitmap.Dispose();
-            _bitmaps[key] = new CachedBitmap(bytes, bitmap);
-            return bitmap;
+            return (ImageOrientation.DecodeScaled(codec, ThumbnailDecodeSize(display, target.Edge, target.Crop)), false);
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            return null;
-        }
+        catch (Exception exception) when (exception is not OutOfMemoryException) { return default; }
     }
 
-    private void PruneBitmaps(IEnumerable<BooruResultRowView> rows)
+    internal static PixelSize ThumbnailDecodeSize(PixelSize image, int edge, bool crop)
     {
-        HashSet<string> keep = rows.Select(row => row.Post.PostId).ToHashSet(StringComparer.Ordinal);
-        foreach (var key in _bitmaps.Keys.Where(key => !keep.Contains(key.PostId) || !UsedDecodeWidth(key.DecodeWidth)).ToArray())
+        int longest = Math.Max(image.Width, image.Height);
+        int shortest = Math.Min(image.Width, image.Height);
+        // Keep the entire bitmap for the hover preview. Give common crop ratios enough
+        // pixels to fill the slot while bounding the extra pixels for panoramas.
+        double scale = Math.Min(1d, crop ? Math.Min((double)edge / shortest, 2d * edge / longest) : (double)edge / longest);
+        return new PixelSize(Math.Max(1, (int)Math.Ceiling(image.Width * scale)), Math.Max(1, (int)Math.Ceiling(image.Height * scale)));
+    }
+
+    private void PruneBitmaps()
+    {
+        foreach (var key in _bitmaps.Keys.Where(key => !_resultPreviews.TryGetValue(key.Post, out ResultPreview? preview)
+            || preview.Target != key.Target && (preview.Target.Edge != 0 || preview.Target.Crop != key.Target.Crop
+                || _bitmaps[key].State != BooruPreviewState.Pending)).ToArray())
         {
-            // The old cards are already detached by the rebuild, so the image can be released.
-            _bitmaps[key].Bitmap.Dispose();
+            _bitmaps[key].Dispose();
             _bitmaps.Remove(key);
         }
     }
 
+    internal int DecodedBitmapCountForTests => _bitmaps.Count;
+    internal bool BitmapsHiddenForTests => _bitmapsHidden;
+    internal BooruMediaSidebar MediaSidebarForTests => _mediaSidebar;
+
+    /// <summary>
+    /// Releases all decoded result thumbnails, inline gallery bitmaps and sidebar preview bitmaps while
+    /// the Booru page or main window is hidden. Keeps search rows and their active encoded preview bytes.
+    /// </summary>
+    internal void ReleaseHiddenBitmaps()
+    {
+        if (_closed || _bitmapsHidden) return;
+        _bitmapsHidden = true;
+        _resultViewer?.SuspendPlayback(true);
+        _visiblePreviewAttempts.Clear();
+        _tileHoverPreview.Clear();
+        foreach (ResultPreview preview in _resultPreviews.Values)
+        {
+            preview.Skeleton.IsLoading = false;
+            preview.Image.Source = null;
+            preview.Row = null;
+            preview.Frame.Child = preview.PlaceholderHost;
+            preview.Frame.Classes.Set("workspace-thumb-placeholder", true);
+        }
+        foreach (CachedBitmap cached in _bitmaps.Values) cached.Dispose();
+        _bitmaps.Clear();
+        _gallery.ReleaseHiddenPictures();
+        _mediaSidebar.ReleaseHiddenPicture();
+        _sidebarPreviewTarget = _galleryPreviewTarget = null;
+        _model.Search.ReleaseParkedPreviews();
+        _sidebarContent = null;
+    }
+
+    /// <summary>Re-decodes retained previews and resumes visible preview requests after memory release.</summary>
+    internal void RestoreVisibleBitmaps()
+    {
+        if (_closed || !_bitmapsHidden) return;
+        _bitmapsHidden = false;
+        _resultViewer?.SuspendPlayback(false);
+        BooruSearchView view = _model.Search.View;
+        if (_renderedResultRevision != view.ResultRevision)
+        {
+            Render(force: false);
+            _gallery.RestoreHiddenPictures();
+            return;
+        }
+        ImmutableArray<BooruResultRowView> shown = view.VisibleRows;
+        BooruGallerySampleLimits limits = ReadGallerySampleSettings();
+        foreach (BooruResultRowView row in shown)
+            if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? preview))
+                UpdatePreview(row, preview, limits);
+        if (_resultView == BooruResultView.Gallery && !shown.IsEmpty)
+        {
+            RebuildGallery(view);
+            _gallery.RestoreHiddenPictures();
+        }
+        RenderMediaSidebar(view);
+    }
+
     // ---- watcher cards ------------------------------------------------------------------------------------
 
-    private Control CreateWatcherCard(BooruWatcherRowView row)
+    private static bool WatcherFindingsCurrent(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherView watcher) =>
+        watcher.FindingsRevision == binding.List.FindingsRevision
+        && ReferenceEquals(watcher.FindingsFilter, binding.Content?.Snapshot.Filter);
+
+    private Control CreateWatcherCard(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherRowView row,
+        (BooruAccountScope? Scope, string? GrantProblem, string? CheckProblem) account, bool findingsCurrent, bool checkReportExpanded)
     {
-        BooruWatcherListModel model = _model.Watchers;
+        BooruWatcherListModel model = binding.List;
         BooruWatcherView watcher = row.Watcher;
         DateTimeOffset? cooling = model.ActiveCooldown(watcher);
         // The query line names the card; the border itself carries no name, so the query is read once.
         Border card = new() { Name = "BooruWatcher:" + watcher.WatcherId };
         card.Classes.Add("workspace-card");
-        StackPanel panel = new() { Spacing = 8 };
+        StackPanel panel = new() { Spacing = WorkspaceTokens.Space(8) };
 
-        Grid head = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        Grid head = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceTokens.Space(8) };
         head.Children.Add(new SelectableTextBlock
         {
             Text = watcher.Query, Classes = { "mono", "card-title" }, TextWrapping = TextWrapping.Wrap
         });
-        Border chip = new() { Child = new TextBlock { Text = BooruText.WatcherStatus(row, cooling is not null) }, VerticalAlignment = VerticalAlignment.Top };
-        chip.Classes.Add("workspace-status");
-        chip.Classes.Add(watcher.Status switch
+        bool accountBlocked = BooruWatcherPresentation.AccountProblem(watcher, account.GrantProblem) is not null;
+        BooruWatcherStatus status = BooruWatcherPresentation.Status(watcher.Status, accountBlocked, _watcherSessionPaused);
+        Border chip = new()
         {
-            BooruWatcherStatus.Active or BooruWatcherStatus.Checking => "workspace-status-active",
-            BooruWatcherStatus.Cooldown => cooling is not null ? "workspace-status-warning" : "workspace-status-active",
-            BooruWatcherStatus.Error => "workspace-status-error",
-            _ => "workspace-status-none"
-        });
+            Child = new TextBlock { Text = status == BooruWatcherStatus.Error && accountBlocked
+                ? Texts.T("downloads.watcher.state.Blocked") : BooruText.WatcherStatus(status, cooling is not null) },
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        chip.Classes.Add("workspace-status");
+        chip.Classes.Add("status-pill");
+        switch (status)
+        {
+            case BooruWatcherStatus.Active or BooruWatcherStatus.Checking:
+                chip.Classes.Add("status-watching");
+                chip.Classes.Add("workspace-status-active");
+                break;
+            case BooruWatcherStatus.Paused:
+                chip.Classes.Add("status-paused");
+                chip.Classes.Add("workspace-status-warning");
+                break;
+            case BooruWatcherStatus.Cooldown:
+                if (cooling is not null)
+                {
+                    chip.Classes.Add("status-paused");
+                    chip.Classes.Add("workspace-status-warning");
+                }
+                else
+                {
+                    chip.Classes.Add("status-watching");
+                    chip.Classes.Add("workspace-status-active");
+                }
+                break;
+            case BooruWatcherStatus.Error:
+                chip.Classes.Add("status-error");
+                chip.Classes.Add("workspace-status-error");
+                break;
+            default:
+                chip.Classes.Add("workspace-status-none");
+                break;
+        }
         Grid.SetColumn(chip, 1);
         head.Children.Add(chip);
         panel.Children.Add(head);
 
-        string next = watcher.Status == BooruWatcherStatus.Paused ? Texts.T("booru.ui.watcher.pausedNext")
-            : BooruText.Time(watcher.NextCheckAt, "booru.ui.watcher.notScheduled");
-        panel.Children.Add(new TextBlock
+        DateTimeOffset now = _model.Services.Clock.GetUtcNow();
+        TextBlock schedule = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
+        bool showNext = !_watcherSessionPaused && (status != BooruWatcherStatus.Error || !accountBlocked);
+        void ShowSchedule(DateTimeOffset at) => schedule.Text = FormatWatcherSchedule(watcher, showNext, at);
+        ShowSchedule(now);
+        _watcherRelativeTimes.Add(ShowSchedule);
+        if (watcher.LastCheckedAt is not null || watcher.NextCheckAt is not null || watcher.PauseUntilUtc is not null)
         {
-            Text = Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never"))
-                + " · " + Texts.T("booru.ui.watcher.nextCheck", next),
-            Classes = { "workspace-meta" }
-        });
-        panel.Children.Add(new TextBlock
+            // The exact times also for keyboard and screen reader: the line itself is no focus stop.
+            string exact = WatcherSchedule(watcher, showNext, DisplayTime.Exact, DisplayTime.Exact);
+            ToolTip.SetTip(ViewportToolTip.OpenAbove(schedule), exact);
+            AutomationProperties.SetHelpText(schedule, exact);
+        }
+        panel.Children.Add(schedule);
+        BooruWatcherCheckReportExpander checkReport = new()
         {
-            Text = Texts.T("booru.ui.watcher.hits", watcher.HitCount, watcher.QueuedCount), Classes = { "workspace-meta" }
-        });
-        if (watcher.LatestPostId is { } latest)
+            Name = "BooruWatcherCheckReport:" + watcher.WatcherId, IsExpanded = checkReportExpanded
+        };
+        _watcherCheckReports.Add(watcher.WatcherId, checkReport);
+        panel.Children.Add(checkReport);
+        if (findingsCurrent)
+            panel.Children.Add(new TextBlock
+            {
+                Text = Texts.T("booru.ui.watcher.hits", watcher.HitCount, watcher.LocalLinkCount), Classes = { "workspace-meta" }
+            });
+        if (findingsCurrent && watcher.HiddenCount > 0)
+            panel.Children.Add(new TextBlock { Text = Texts.T("booru.content.hidden", watcher.HiddenCount),
+                Classes = { "workspace-meta" } });
+        if (findingsCurrent && watcher.LatestPostId is { } latest)
         {
-            panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.latest", latest), Classes = { "workspace-meta" } });
-            if (_showInMedia != null && _isPostSavedInMedia?.Invoke(latest) == true)
+            TextBlock latestFinding = new()
+            {
+                Name = $"BooruWatcherLatest:{watcher.WatcherId}:{latest}",
+                Text = Texts.T("booru.ui.watcher.latest", latest),
+                Classes = { "workspace-meta" }, Focusable = true,
+                [!Control.FocusAdornerProperty] = new DynamicResourceExtension("Workspace.InsetViewportFocusAdorner")
+            };
+            panel.Children.Add(latestFinding);
+            BooruPostKey identity = new(binding.Source.ProviderId, binding.Source.InstanceId, latest);
+            bool CurrentFinding() => !_closed && card.IsAttachedToVisualTree() && IsEffectivelyVisible && ReferenceEquals(_tabs.SelectedItem, _watchersTab)
+                && ReferenceEquals(DisplayedWatcherBinding, binding) && WatcherFindingsCurrent(binding, watcher)
+                && CanNavigateWatcher?.Invoke(binding.Source) != false
+                && model.View is { Status: BooruWatcherListStatus.Ready } current
+                && current.Rows.Any(item => item.WatcherId == watcher.WatcherId && item.Watcher.LatestPostId == latest);
+            async Task<bool> AuthorizeFindingAsync() =>
+                CurrentFinding() && await model.CanOpenFindingAsync(watcher.WatcherId, identity) && CurrentFinding();
+            bool MayOpenFinding() => CurrentFinding() && !model.SourceWithheld;
+            async Task OpenFindingGalleryAsync()
+            {
+                if (!MayOpenFinding() || !await AuthorizeFindingAsync()) return;
+                long revision = model.FindingsRevision;
+                await OpenExactInputAsync(binding.Source, BooruInputMode.Post, latest,
+                    () => !_closed && model.FindingsRevision == revision && !model.SourceWithheld);
+            }
+            bool HasSavedOriginal() => watcher.LatestPostSaved ?? _isPostSavedInMedia?.Invoke(identity) ?? false;
+            string? findingUrl = BooruPostLinks.TryCanonical(identity, out string address) ? address : null;
+            ContextMenuHost.InstallForMedia(latestFinding, () =>
+            {
+                var shell = TopLevel.GetTopLevel(latestFinding) as MainWindow;
+                bool pending = shell != null && MayOpenFinding() && HasSavedOriginal();
+                ContextMenu Build(GalleryEntry? entry, bool resolving, ContextMenu? existing = null)
+                {
+                    Dictionary<MediaMenuAction, Func<Task>> handlers = new();
+                    if (entry != null) shell!.AddResolvedMediaActions(handlers, entry, latestFinding, MayOpenFinding);
+                    if (MayOpenFinding()) handlers[MediaMenuAction.Open] = OpenFindingGalleryAsync;
+                    if (findingUrl is { } url)
+                    {
+                        handlers[MediaMenuAction.OpenProviderPost] = async () => { if (await AuthorizeFindingAsync()) await OpenLinkAsync(url); };
+                        handlers[MediaMenuAction.CopyProviderPost] = async () => { if (await AuthorizeFindingAsync()) await CopyLinkAsync(url); };
+                    }
+                    var target = entry != null ? MediaMenuTarget.Of(entry)
+                        : new MediaMenuTarget(BooruMediaIdentity.Thread(identity), null, null, latest, null, null, null, null);
+                    return MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, target, CurrentFinding, handlers,
+                        present: MediaFileActions.IsPresent(entry), hasProviderPost: findingUrl != null,
+                        configure: facts => (entry != null ? shell!.ResolvedMediaMenuFacts(facts, entry) : facts) with
+                        {
+                            GalleryUsesRemotePreview = MayOpenFinding(),
+                            FileUnavailableReason = resolving ? Texts.T("reader.sidebar.loading") : null
+                        }, existingMenu: existing, showLocalRows: pending);
+                }
+                ContextMenu menu = Build(null, pending);
+                if (pending)
+                    MediaSurfaceMenu.ResolveWhenOpened(menu, MayOpenFinding, async token =>
+                        await AuthorizeFindingAsync() ? await shell!.ResolveBooruMenuOriginalAsync(identity, token) : null,
+                        entry => Build(entry, resolving: false, existing: menu));
+                return menu;
+            });
+            latestFinding.DoubleTapped += (_, e) =>
+            {
+                e.Handled = true;
+                OpenActions.Start(OpenFindingGalleryAsync, "booru.watcher.gallery");
+            };
+            latestFinding.KeyDown += (_, e) =>
+            {
+                if (!ItemActivation.IsPrimaryKey(e)) return;
+                e.Handled = true;
+                OpenActions.Start(OpenFindingGalleryAsync, "booru.watcher.gallery");
+            };
+            if (ShowWatcherFindings is null && _showInMedia != null
+                && HasSavedOriginal())
                 panel.Children.Add(CreateShowInMediaAction(WatcherShowInMediaPrefix + watcher.WatcherId,
-                    Texts.T("booru.ui.watcher.showInMediaFor", latest, watcher.Query), latest));
-            if (BooruPostLinks.TryCanonical(latest, out string latestUrl))
+                    Texts.T("booru.ui.watcher.showInMediaFor", latest, watcher.Query), identity,
+                    CurrentFinding, AuthorizeFindingAsync));
+            if (findingUrl is { } latestUrl)
                 panel.Children.Add(CreateLinkActions(WatcherOpenPrefix + watcher.WatcherId, WatcherCopyPrefix + watcher.WatcherId, latestUrl,
-                    Texts.T("booru.ui.watcher.latestOpenFor", latest, watcher.Query), Texts.T("booru.ui.watcher.latestCopyFor", latest, watcher.Query), _watcherWorkViewActions));
+                    Texts.T("booru.ui.watcher.latestOpenFor", latest, watcher.Query),
+                    Texts.T("booru.ui.watcher.latestCopyFor", latest, watcher.Query), binding.Source.ProviderName, AuthorizeFindingAsync));
         }
         if (!watcher.BaselineEstablished)
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.baseline"), Classes = { "workspace-help" } });
         if (watcher.BudgetLimited)
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.budget"), Classes = { "workspace-help" } });
         if (cooling is { } until)
-            panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.cooldown", BooruText.Time(until)), Classes = { "workspace-warning" } });
+        {
+            TextBlock cooldown = new()
+            {
+                Text = Texts.T("booru.ui.watcher.cooldown", DisplayTime.Compact(until, now)),
+                TextWrapping = TextWrapping.Wrap, Classes = { "workspace-warning" }
+            };
+            _watcherRelativeTimes.Add(at => cooldown.Text = Texts.T("booru.ui.watcher.cooldown", DisplayTime.Compact(until, at)));
+            string exactCooldown = Texts.T("booru.ui.watcher.cooldown", DisplayTime.Exact(until));
+            ToolTip.SetTip(ViewportToolTip.OpenAbove(cooldown), exactCooldown);
+            AutomationProperties.SetHelpText(cooldown, exactCooldown);
+            panel.Children.Add(cooldown);
+        }
+        if (model.SourceWithheld)
+            panel.Children.Add(new TextBlock { Text = BooruText.WatcherBlock(BooruWatcherBlock.SourceWithheld, null),
+                TextWrapping = TextWrapping.Wrap, Classes = { "workspace-warning" } });
         if (watcher.Status == BooruWatcherStatus.Error)
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.error", BooruText.CodeText(watcher.ErrorCode)), Classes = { "workspace-error" } });
         if (row.Message is { } message)
@@ -1142,98 +2240,227 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
 
         WrapPanel actions = new() { Classes = { "workspace-toolbar" } };
+        bool CurrentTarget(BooruWatcherListView current) => !_closed && IsWatchersTabSelected
+            && ReferenceEquals(DisplayedWatcherBinding, binding)
+            && current.Rows.Any(item => item.WatcherId == watcher.WatcherId && item.Watcher.Query == watcher.Query);
+        bool Current() => card.IsAttachedToVisualTree() && IsEffectivelyVisible
+            && model.View is { Status: BooruWatcherListStatus.Ready } current && CurrentTarget(current);
+        bool CanNavigate() => CanNavigateWatcher?.Invoke(binding.Source) ?? true;
+        void ReportUnavailable()
+        {
+            if (TryBeginLinkAction(out long revision)) SetLinkNote(("booru.ui.status.unavailable", string.Empty, true), revision);
+        }
+        Button openSearch = WatcherButton(WatcherSearchPrefix + watcher.WatcherId, "downloads.watcher.runSearch",
+            "downloads.watcher.runSearchFor", watcher.Query, BooruWatcherBlock.None, null, async () =>
+            {
+                if (!Current()) return;
+                if (CanNavigate()) await OpenExactInputAsync(binding.Source, BooruInputMode.Tags, watcher.Query);
+                else ReportUnavailable();
+            }, "search");
+        actions.Children.Add(openSearch);
+        if (ShowWatcherFindings is { } showFindings)
+            actions.Children.Add(WatcherButton(WatcherFindingsPrefix + watcher.WatcherId, "downloads.watcher.viewFindings",
+                "downloads.watcher.viewFindingsFor", watcher.Query, BooruWatcherBlock.None, null, () =>
+                {
+                    if (Current() && (!CanNavigate() || !showFindings(binding.Source, watcher.WatcherId))) ReportUnavailable();
+                    return Task.CompletedTask;
+                }, "list"));
         BooruWatcherBlock checkBlock = model.CheckBlock(row);
-        Button check = WatcherButton(CheckPrefix + watcher.WatcherId, "booru.ui.watcher.checkNow", "booru.ui.watcher.checkNowFor",
-            watcher.Query, checkBlock, cooling, async () => await model.CheckNowAsync(watcher.WatcherId), CommandCatalog.Get("watch.check").Icon);
+        Button check = WatcherButton(CheckPrefix + watcher.WatcherId, "booru.ui.watcher.checkNow", BooruText.WatcherCheckName(watcher),
+            watcher.Query, checkBlock, cooling, async () =>
+            {
+                if (Current() && ResolveWatcherAccount?.Invoke(binding.Services).CheckProblem is null)
+                    await model.CheckNowAsync(watcher.WatcherId);
+            }, CommandCatalog.Get("watch.check").Icon,
+            unavailableReason: account.CheckProblem is null ? null : Texts.T(account.CheckProblem));
         RegisterWorkViewAction(check, "booru.watcher.check-now", _watcherWorkViewActions);
         actions.Children.Add(check);
+        if (accountBlocked && account.Scope is { } scope && OpenWatcherAccount is { } openAccount)
+        {
+            bool StillRequested() => CurrentTarget(model.View) && ResolveWatcherAccount?.Invoke(binding.Services).Scope == scope;
+            actions.Children.Add(WatcherButton(WatcherAccountPrefix + watcher.WatcherId, "downloads.watcher.account",
+                "plugins.list.accountFor", binding.Source.ProviderName, BooruWatcherBlock.None, null, () =>
+                {
+                    if (IsEffectivelyVisible && CanNavigate() && StillRequested()) openAccount(scope, StillRequested);
+                    return Task.CompletedTask;
+                }, "settings"));
+        }
         if (watcher.Status == BooruWatcherStatus.Paused)
         {
-            Button resume = WatcherButton(ResumePrefix + watcher.WatcherId, "booru.ui.watcher.resume", "booru.ui.watcher.resumeFor",
-                watcher.Query, model.ResumeBlock(row), cooling, async () => await model.ResumeAsync(watcher.WatcherId), CardMenuIcons.Resume, ghost: true);
+            Button resume = WatcherButton(ResumePrefix + watcher.WatcherId,
+                "booru.ui.watcher.resume", "booru.ui.watcher.resumeFor",
+                watcher.Query, model.ResumeBlock(row), cooling,
+                async () => { if (Current()) await model.ResumeAsync(watcher.WatcherId); }, CardMenuIcons.Resume);
             RegisterWorkViewAction(resume, "booru.watcher.pause", _watcherWorkViewActions);
             actions.Children.Add(resume);
         }
         else
         {
             Button pause = WatcherButton(PausePrefix + watcher.WatcherId, "booru.ui.watcher.pause", "booru.ui.watcher.pauseFor",
-                watcher.Query, model.PauseBlock(row), cooling, async () => await model.PauseAsync(watcher.WatcherId), CardMenuIcons.Pause, ghost: true);
+                watcher.Query, model.PauseBlock(row), cooling,
+                async () => { if (Current()) await model.PauseAsync(watcher.WatcherId); }, CardMenuIcons.Pause);
             RegisterWorkViewAction(pause, "booru.watcher.pause", _watcherWorkViewActions);
             actions.Children.Add(pause);
         }
         string removeIcon = CommandCatalog.Get("watch.remove").Icon;
-        Button remove = WatcherButton(RemovePrefix + watcher.WatcherId, "booru.ui.watcher.remove", "booru.ui.watcher.removeFor",
-            watcher.Query, model.RemoveBlock(row), cooling, () => { model.RequestRemoval(watcher.WatcherId); return Task.CompletedTask; }, removeIcon);
-        remove.Classes.Add("danger");
+        Button remove = WatcherButton(RemovePrefix + watcher.WatcherId, "command.watch.remove", "booru.ui.watcher.removeFor",
+            watcher.Query, model.RemoveBlock(row), cooling,
+            () => { if (Current()) model.RequestRemoval(watcher.WatcherId); return Task.CompletedTask; }, removeIcon);
+        AutomationProperties.SetName(remove, CommandCatalog.Label("watch.remove") + " · " + watcher.Query);
         RegisterWorkViewAction(remove, "booru.watcher.remove", _watcherWorkViewActions);
         actions.Children.Add(remove);
         if (BooruWatcherListModel.CanRestartFromNow(watcher))
         {
             Button restart = WatcherButton(RestartPrefix + watcher.WatcherId, "booru.ui.watcher.restart", "booru.ui.watcher.restartFor",
-                watcher.Query, model.RestartBlock(row), cooling, async () => await model.RestartFromNowAsync(watcher.WatcherId), CardMenuIcons.Restart, ghost: true);
+                watcher.Query, model.RestartBlock(row), cooling,
+                async () => { if (Current()) await model.RestartFromNowAsync(watcher.WatcherId); }, CardMenuIcons.Restart);
             RegisterWorkViewAction(restart, "booru.watcher.restart", _watcherWorkViewActions);
             actions.Children.Add(restart);
         }
+        Button watcherMenu = new() { Name = "BooruWatcherActions:" + watcher.WatcherId };
+        string watcherMenuName = Texts.T("plugins.actions") + " · " + watcher.Query;
+        IconButtons.Apply(watcherMenu, "more-horizontal", watcherMenuName);
+        actions.Children.Add(watcherMenu);
         panel.Children.Add(actions);
 
         if (row.ConfirmingRemoval)
         {
             Border confirm = new();
             confirm.Classes.Add("workspace-warning");
-            StackPanel confirmPanel = new() { Spacing = 8 };
+            StackPanel confirmPanel = new() { Spacing = WorkspaceTokens.Space(8) };
             confirmPanel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.removeAsk", watcher.Query), TextWrapping = TextWrapping.Wrap });
+            confirmPanel.Children.Add(new TextBlock
+            {
+                Name = RemoveNoteName,
+                Text = Texts.T("booru.ui.watchers.removeNote"),
+                TextWrapping = TextWrapping.Wrap
+            });
             WrapPanel confirmActions = new() { Classes = { "workspace-toolbar" } };
             // Safe answer first; it also gets the focus when the question opens (RenderWatchers).
+            string removeHelp = Texts.T("booru.ui.watcher.removeAsk", watcher.Query) + " " + Texts.T("booru.ui.watchers.removeNote");
             Button no = new() { Name = RemoveCancelPrefix + watcher.WatcherId, Content = Texts.T("booru.ui.cancel") };
             CommandBindings.EnsureIconBeforeText(no, "x");
+            AutomationProperties.SetHelpText(no, removeHelp);
             no.Click += (_, _) => model.CancelRemoval(watcher.WatcherId);
-            Button yes = new() { Name = RemoveConfirmPrefix + watcher.WatcherId, Content = Texts.T("booru.ui.watcher.removeConfirm") };
+            Button yes = new() { Name = RemoveConfirmPrefix + watcher.WatcherId, Content = CommandCatalog.Label("watch.remove") };
             CommandBindings.EnsureIconBeforeText(yes, removeIcon);
             yes.Classes.Add("danger");
             AutomationProperties.SetName(yes, Texts.T("booru.ui.watcher.removeFor", watcher.Query));
-            yes.IsEnabled = !row.Busy;
-            yes.Click += async (_, _) => await model.ConfirmRemovalAsync(watcher.WatcherId);
-            confirmActions.Children.Add(no);
-            confirmActions.Children.Add(yes);
+            AutomationProperties.SetHelpText(yes, removeHelp);
+            yes.IsEnabled = model.RemoveBlock(row) == BooruWatcherBlock.None;
+            yes.Click += async (_, _) =>
+            {
+                if (Current()) await model.ConfirmRemovalAsync(watcher.WatcherId);
+            };
+            foreach (Control action in DialogFooter.Order(yes, [no])) confirmActions.Children.Add(action);
             confirmPanel.Children.Add(confirmActions);
             confirm.Child = confirmPanel;
             panel.Children.Add(confirm);
         }
         card.Child = panel;
-        AttachCardMenu(card, () => ComposeWatcherMenu(card, watcher.WatcherId, watcher.Query));
-        ConfigureWatcherCard(card, watcher.Query);
+        bool MenuCurrent() => Current() && (!findingsCurrent || WatcherFindingsCurrent(binding, watcher));
+        AttachCardMenu(card, watcherMenu, fromTrigger =>
+            MenuCurrent() ? ComposeWatcherMenu(card, watcher.WatcherId, watcherMenuName, MenuCurrent, fromTrigger) : null);
+        ConfigureWatcherCard(card, watcher.Query, () =>
+        {
+            if (!Current()) return;
+            if (CanNavigate()) TryPrepareExactInput(binding.Source, BooruInputMode.Tags, watcher.Query);
+            else ReportUnavailable();
+        });
         return card;
     }
 
-    private static Button WatcherButton(string name, string labelKey, string nameKey, string query, BooruWatcherBlock block,
-        DateTimeOffset? cooling, Func<Task> action, string icon, bool ghost = false)
+    internal static string FormatWatcherSchedule(BooruWatcherView watcher, bool showNext, DateTimeOffset now) =>
+        WatcherSchedule(watcher, showNext, value => WatcherListTime(value, now), value => DisplayTime.Compact(value, now),
+            value => WatcherListTime(NextCheckShown(value, now), now, roundHours: watcher.Status == BooruWatcherStatus.Active));
+
+    private static string WatcherSchedule(BooruWatcherView watcher, bool showNext, Func<DateTimeOffset, string> formatCheck,
+        Func<DateTimeOffset, string> formatUntil, Func<DateTimeOffset, string>? formatNext = null)
     {
-        Button button = new() { Name = name, Content = Texts.T(labelKey), IsEnabled = block == BooruWatcherBlock.None };
-        CommandBindings.EnsureIconBeforeText(button, icon);
-        // Check now keeps its outline as the card's one findable action, Remove keeps its red one; the rest is quiet (UX round 3).
-        if (ghost) button.Classes.Add("ghost");
+        string last = watcher.LastCheckedAt is { } checkedAt ? formatCheck(checkedAt) : Texts.T("booru.ui.watcher.never");
+        string lastCheck = Texts.T("booru.ui.watcher.lastCheck", last);
+        if (watcher.PauseUntilUtc is { } pausedUntil)
+            return lastCheck + " · " + Texts.T("downloads.watcher.pausedUntil", formatUntil(pausedUntil));
+        if (!showNext) return lastCheck;
+        string next = watcher.Status == BooruWatcherStatus.Paused ? Texts.T("booru.ui.watcher.pausedNext")
+            : watcher.NextCheckAt is { } nextAt ? (formatNext ?? formatCheck)(nextAt) : Texts.T("booru.ui.watcher.notScheduled");
+        return lastCheck + " · " + Texts.T("booru.ui.watcher.nextCheck", next);
+    }
+
+    /// <summary>A next check that is already due is shown as "in 1 min", never as a past time ("next check: 3 min ago").</summary>
+    internal static DateTimeOffset NextCheckShown(DateTimeOffset nextAt, DateTimeOffset now) =>
+        nextAt <= now ? now + TimeSpan.FromMinutes(1) : nextAt;
+
+    private static string WatcherListTime(DateTimeOffset value, DateTimeOffset now, bool roundHours = false)
+    {
+        TimeSpan remaining = value - now;
+        if (remaining.Duration() >= TimeSpan.FromDays(1))
+        {
+            DateTimeOffset local = value.ToLocalTime();
+            string pattern = local.Year == now.ToLocalTime().Year
+                ? DisplayTime.MonthDayPattern(Texts.Culture) : DisplayTime.DatePattern(Texts.Culture);
+            return local.ToString(pattern, Texts.Culture);
+        }
+        if (remaining <= TimeSpan.Zero) return DisplayTime.List(value, now);
+        (long amount, string unitKey) = ReaderDateText.DurationParts(remaining);
+        // Round approximate future hours so a six-hour cadence does not read as five hours just after a check.
+        if (roundHours && remaining.TotalHours >= 1)
+            amount = (long)Math.Round(remaining.TotalHours, MidpointRounding.AwayFromZero);
+        return Texts.T("booru.watcher.time.future", Texts.T(unitKey, Math.Max(1L, amount)));
+    }
+
+    private static Button WatcherButton(string name, string labelKey, string nameKey, string query, BooruWatcherBlock block,
+        DateTimeOffset? cooling, Func<Task> action, string icon, string? unavailableReason = null)
+    {
+        string? why = unavailableReason ?? (block == BooruWatcherBlock.None ? null : BooruText.WatcherBlock(block, cooling));
+        Button button = new() { Name = name, Content = Texts.T(labelKey), IsEnabled = why is null };
+        CommandBindings.EnsureIconBeforeText(button, icon, wrapLabel: true);
         string accessible = Texts.T(nameKey, query);
+        AutomationProperties.SetAutomationId(button, name);
         AutomationProperties.SetName(button, accessible);
-        string why = BooruText.WatcherBlock(block, cooling);
-        ToolTip.SetTip(button, block == BooruWatcherBlock.None ? accessible : why);
+        ToolTip.SetTip(button, why ?? accessible);
         ToolTip.SetShowOnDisabled(button, true);
-        if (block != BooruWatcherBlock.None) AutomationProperties.SetHelpText(button, why);
+        if (why is not null) AutomationProperties.SetHelpText(button, why);
         button.Click += async (_, _) => await action();
         return button;
     }
 
     // ---- lifetime ----------------------------------------------------------------------------------------------
 
+    /// <summary>Drops derived local-tag indexes, popups and unshown decoded bitmaps while hidden in the tray.</summary>
+    internal void ReleaseHiddenState()
+    {
+        if (_closed) return;
+        DismissLocalTags();
+        _localTags.Clear();
+        _tileHoverPreview.Clear();
+        PruneBitmaps();
+    }
+
     public void Dispose()
     {
         if (_closed) return;
         _closed = true;
+        DetachSuggestionEvents();
+        DisposePreviewPrivacy();
+        CancelTabDrag();
+        CloseSearchMemory();
+        DismissSearchPopups();
+        _pageMenu.Dispose();
+        _galleryMenu.Dispose();
+        _selectionMenu.Dispose();
+        _previousPageMenu?.Dispose();
+        _inlineToolbarFocus?.Dispose();
         DismissResultViewer();
         _gallery.Dispose();
         DisposeMediaSidebar();
+        DismissTileHoverPreview();
+        _hoverPlayback?.Dispose();
         Interlocked.Increment(ref _linkActionRevision);
         _clock.Stop();
         _clock.Tick -= OnClockTick;
+        LayoutUpdated -= OnClockLayoutUpdated;
+        DetachGridPreviewLayout();
         _keyContextHost.Dispose();
         DisposeResultTagMenus();
         foreach (SearchTabControl tab in _searchItems.Values) tab.Dispose();
@@ -1245,8 +2472,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         Texts.Changed -= OnTextsChanged;
         ShortcutService.Changed -= OnModelChanged;
         _model.Search.Changed -= OnModelChanged;
-        _model.Watchers.Changed -= OnModelChanged;
-        foreach (CachedBitmap cached in _bitmaps.Values) cached.Bitmap.Dispose();
+        _model.WatchersChanged -= OnModelChanged;
+        _tileHoverPreview.Configure(false);
+        ClearResultPreviewSources();
+        foreach (CachedBitmap cached in _bitmaps.Values) cached.Dispose();
+        _resultPreviews.Clear();
         _bitmaps.Clear();
         if (_ownsModel) _model.Dispose();
     }

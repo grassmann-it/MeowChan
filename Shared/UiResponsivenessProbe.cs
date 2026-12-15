@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace MeowChan.Diagnostics;
 
@@ -25,12 +26,16 @@ internal sealed record UiResponsivenessSummary(int Samples, long DroppedSamples,
 /// </summary>
 internal sealed class UiResponsivenessProbe : IDisposable
 {
+    internal const int MinCapacity = 16;
+    internal const int DefaultCapacity = 8192;
+
     private readonly Action<Action> _postToUi;
     private readonly TimeSpan _interval;
     private readonly TimeSpan _hardDeadline;
     private readonly Action<UiStallReport>? _onHardStall;
     private readonly int _capacity;
     private readonly Action<UiPingSample>? _onAnswer;
+    private readonly Action? _onThreadStarted;
     private int _disposed;
     private readonly object _sync = new();
     private readonly Queue<UiPingSample> _samples = new();
@@ -41,14 +46,17 @@ internal sealed class UiResponsivenessProbe : IDisposable
     private long _lastExecutedAt, _maxGapTicks;
     private bool _hardStallReported;
     private bool _started;
+    private TaskCompletionSource? _parked;
 
     public UiResponsivenessProbe(Action<Action> postToUi, TimeSpan interval, TimeSpan hardDeadline,
-        Action<UiStallReport>? onHardStall = null, int capacity = 8192, Action<UiPingSample>? onAnswer = null)
+        Action<UiStallReport>? onHardStall = null, int capacity = DefaultCapacity, Action<UiPingSample>? onAnswer = null,
+        Action? onThreadStarted = null)
     {
         if (interval <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(interval));
         if (hardDeadline <= interval) throw new ArgumentOutOfRangeException(nameof(hardDeadline));
-        if (capacity < 16) throw new ArgumentOutOfRangeException(nameof(capacity));
+        if (capacity < MinCapacity) throw new ArgumentOutOfRangeException(nameof(capacity));
         _onAnswer = onAnswer;
+        _onThreadStarted = onThreadStarted;
         _postToUi = postToUi ?? throw new ArgumentNullException(nameof(postToUi));
         _interval = interval; _hardDeadline = hardDeadline; _onHardStall = onHardStall; _capacity = capacity;
         _thread = new Thread(Run) { IsBackground = true, Name = "MeowChan UI responsiveness probe" };
@@ -66,15 +74,48 @@ internal sealed class UiResponsivenessProbe : IDisposable
         }
     }
 
+    /// <summary>Stops sending pings and acknowledges when the producer has reached its untimed wait.</summary>
+    public Task ParkAsync()
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed != 0, this);
+            if (!_started) throw new InvalidOperationException("The probe has not started.");
+            _outstandingSequence = 0;
+            return (_parked ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+        }
+    }
+
+    public void Resume()
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed != 0, this);
+            if (_parked == null) return;
+            _parked.TrySetCanceled();
+            _parked = null;
+            _lastExecutedAt = Stopwatch.GetTimestamp();
+            Monitor.PulseAll(_sync);
+        }
+    }
+
     private void Run()
     {
+        try { _onThreadStarted?.Invoke(); } catch (Exception) { /* Observers cannot stop the probe. */ }
         while (!_stop.IsSet)
         {
-            long now = Stopwatch.GetTimestamp();
+            long now;
             long sequence = 0;
             bool send = false;
             lock (_sync)
             {
+                while (_parked != null && _disposed == 0)
+                {
+                    _parked.TrySetResult();
+                    Monitor.Wait(_sync);
+                }
+                if (_disposed != 0) return;
+                now = Stopwatch.GetTimestamp();
                 if (_outstandingSequence == 0)
                 {
                     sequence = ++_sequence;
@@ -130,10 +171,15 @@ internal sealed class UiResponsivenessProbe : IDisposable
     {
         UiPingSample[] samples;
         long dropped, maxGap, last;
-        lock (_sync) { samples = _samples.ToArray(); dropped = _dropped; maxGap = _maxGapTicks; last = _lastExecutedAt; }
+        bool observing;
+        lock (_sync)
+        {
+            samples = _samples.ToArray(); dropped = _dropped; maxGap = _maxGapTicks; last = _lastExecutedAt;
+            observing = _started && _parked == null;
+        }
         double[] lags = samples.Select(sample => sample.LagMilliseconds).OrderBy(value => value).ToArray();
         double Percentile(double fraction) => lags.Length == 0 ? 0 : lags[Math.Max(0, (int)Math.Ceiling(fraction * lags.Length) - 1)];
-        double ongoing = _started ? Stopwatch.GetElapsedTime(last).TotalMilliseconds : 0;
+        double ongoing = observing ? Stopwatch.GetElapsedTime(last).TotalMilliseconds : 0;
         double mean = lags.Length == 0 ? 0 : lags.Average();
         double deviation = lags.Length == 0 ? 0 : Math.Sqrt(lags.Average(value => (value - mean) * (value - mean)));
         return new UiResponsivenessSummary(samples.Length, dropped, Percentile(0.5), Percentile(0.95),
@@ -149,6 +195,8 @@ internal sealed class UiResponsivenessProbe : IDisposable
             if (_disposed != 0) return;
             _disposed = 1;
             started = _started;
+            _parked?.TrySetCanceled();
+            Monitor.PulseAll(_sync);
             _stop.Set();
         }
         // A thread that does not end in time is a background thread and ends with the process; do not dispose under it.

@@ -72,7 +72,8 @@ public sealed class ApiReleaseReviewTests
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         SessionStore sessions = new(profile.Path, lease);
         WorkStateStore work = new(profile.Path, lease);
-        await using Registry registry = new([], new DownloadQueue(1, 1024 * 1024), profile.Path,
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        await using Registry registry = new([], queue, profile.Path,
             TimeSpan.FromMinutes(1), 60, sessionStore: sessions, workStore: work);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => registry.RestoreAsync());

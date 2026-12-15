@@ -1,3 +1,4 @@
+using MeowChan.Admission;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Updates;
 using MeowChan.PluginHost.Activation;
@@ -8,6 +9,38 @@ namespace MeowChan.DesktopTests;
 public sealed class ExperimentalSourceActivationHostTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(45);
+
+    [Theory]
+    [InlineData("https://endchan.org/demo/res/123.html#124", "https://endchan.net/demo/res/123.html", "endchan", "Endchan")]
+    [InlineData("https://magrathea.endchan.net/demo/thread/123.html#124", "https://magrathea.endchan.net/demo/thread/123.html", "magrathea", "Endchan Magrathea")]
+    public async Task EndchanAndMagratheaDownloadsRouteToTheirOwnSources(string input, string canonical, string sourceId, string name)
+    {
+        using TempDirectory profile = new();
+        using DesktopPluginFixtures network = new() { RejectAll = true };
+        await using DesktopSessionHost host = await StartAsync(profile.Path, network);
+
+        var disabled = Assert.IsType<DisabledSourceMatch>(host.FindDisabledSourceForUrl(input));
+        Assert.Equal(sourceId, disabled.SourceId);
+        Assert.Equal(name, disabled.DisplayName);
+        Assert.Equal(canonical, disabled.CanonicalUrl);
+        var projection = await host.ProjectExperimentalSourceActivationAsync(input);
+        Assert.Equal(ExperimentalSourceActivationProjectionStatus.ConfirmationRequired, projection.Status);
+        var target = Assert.IsType<ExperimentalSourceActivationTarget>(projection.Target);
+        Assert.Equal("meowchan.source.endchan", target.PluginOwnerId);
+        Assert.Equal(sourceId, target.SourceId);
+        Assert.Equal(canonical, target.Url);
+        Assert.Equal(ExperimentalSourceActivationStatus.Succeeded,
+            (await host.ActivateAndAllowExperimentalSourceAsync(target).WaitAsync(Deadline)).Status);
+
+        var lookup = Assert.IsType<DownloadLinkResolution>(Assert.Single(await host.ReadDownloadLinkTargetsAsync([input], CancellationToken.None)));
+        Assert.Equal(DownloadLinkState.Ready, lookup.State);
+        Assert.Equal(new DownloadLinkTarget(canonical, name, "demo"), lookup.Target);
+        Assert.Equal(AdmissionStatus.Added, (await host.AddAsync(input)).Status);
+        var watch = Assert.Single(host.GetView().Threads);
+        Assert.Equal(sourceId, watch.Snapshot.Id.Source);
+        Assert.Equal(canonical, watch.Snapshot.Url);
+        Assert.Empty(network.Requests);
+    }
 
     [Fact]
     public async Task ProjectionIsPassiveExactAndActiveStrictUrlsNeverRegrant()

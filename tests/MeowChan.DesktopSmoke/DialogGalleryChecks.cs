@@ -10,13 +10,16 @@ namespace MeowChan.DesktopSmoke;
 // listed under "Not captured" and the run goes on. Closing is always Cancel/Escape/Close, never a confirmation.
 internal static partial class DialogGalleryChecks
 {
-    private static readonly (string Language, string Theme)[] Cells =
-        [("en", "Light"), ("en", "Dark"), ("de", "Light"), ("de", "Dark")];
+    // MEOWCHAN_DIALOG_GALLERY_CELLS="ru:Dark,ja:Dark", "packs" / "packs:Light" (all ten bundled packs), or "all"
+    // replaces the default Light/Dark x EN/DE cells, for length and glyph checks in other languages.
+    private static (string Language, string Theme)[] ReadCells() =>
+        DialogGalleryCells.Parse(Environment.GetEnvironmentVariable(DialogGalleryCells.EnvironmentVariable));
 
     private static readonly (string Group, string Name, Func<MainWindow, Task> Run)[] Scenes = BuildScenes();
 
     internal static async Task RunAsync(MainWindow owner)
     {
+        (string Language, string Theme)[] cells = ReadCells();
         string output = Environment.GetEnvironmentVariable("MEOWCHAN_DIALOG_GALLERY_OUTPUT") is { Length: > 0 } configured
             ? configured : Path.Combine(AppContext.BaseDirectory, "dialog-gallery");
         string only = Environment.GetEnvironmentVariable("MEOWCHAN_DIALOG_GALLERY_SCENES") ?? "";
@@ -26,7 +29,7 @@ internal static partial class DialogGalleryChecks
         DialogGallery.Begin(output);
         try
         {
-            foreach ((string cellLanguage, string cellTheme) in Cells)
+            foreach ((string cellLanguage, string cellTheme) in cells)
             {
                 Texts.SetLanguage(cellLanguage);
                 Application.Current.RequestedThemeVariant = cellTheme == "Light" ? ThemeVariant.Light : ThemeVariant.Dark;

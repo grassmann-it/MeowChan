@@ -1,4 +1,5 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -7,9 +8,11 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Interfaces;
+using MeowChan.Storage;
 using MeowChan.Testing;
 
 namespace MeowChan.DesktopSmoke;
@@ -33,9 +36,9 @@ internal static partial class DialogFrameChecks
                 host.Show(owner);
                 await Program.WaitUntilAsync(() => host.IsVisible && page.Bounds.Height > 0);
                 await ExportOverlayFrameAsync(owner, host, page);
-                await FavoritesFrameAsync(host, page);
-                await OriginalExportFrameAsync(host, page, root);
                 await MetadataFrameAsync(host, page);
+                await FavoritesFrameAsync(host, page, root);
+                await OriginalExportFrameAsync(host, page, root);
             }
             finally { host.Close(); }
         }
@@ -44,9 +47,10 @@ internal static partial class DialogFrameChecks
 
     private static async Task CleanupFrameAsync(MainWindow owner)
     {
+        const string rawFailure = "fixture cleanup inventory failure";
         int previews = 0;
         ArchiveCleanupDialog dialog = new((ids, token) => ++previews == 1
-                ? Task.FromException<ArchiveCleanupPreview>(new IOException("fixture cleanup inventory failure"))
+                ? Task.FromException<ArchiveCleanupPreview>(new IOException(rawFailure))
                 : owner.SessionHost.PrepareArchiveCleanupAsync(ids, token),
             (_, _, _) => Task.FromException<ArchiveCleanupExecutionPlan>(new InvalidOperationException("No cleanup plan in frame smoke.")),
             (_, _) => Task.FromException<ArchiveCleanupExecutionResult>(new InvalidOperationException("No cleanup execution in frame smoke.")),
@@ -54,16 +58,46 @@ internal static partial class DialogFrameChecks
         Button refresh = dialog.FindControl<Button>("ArchiveCleanupRefresh")!;
         Task closed = dialog.ShowDialog(owner);
         await Program.WaitUntilAsync(() => dialog.IsVisible && previews == 1 && refresh.IsEnabled);
-        await VerifyErrorStripAsync(dialog, "archive cleanup inventory failure", "fixture cleanup inventory failure");
+        string expected = Texts.T("archive.cleanup.error.inventory") + "\n" + Texts.T("error.detail", Texts.T("error.cause.io"));
+        await VerifyErrorStripAsync(dialog, "archive cleanup inventory failure", expected);
+        TextBlock summary = dialog.FindControl<TextBlock>("ArchiveCleanupError")!;
+        TextBlock reason = dialog.FindControl<TextBlock>("ArchiveCleanupErrorReason")!;
+        Require(summary.Text == Texts.T("archive.cleanup.error.inventory") && reason.IsEffectivelyVisible
+            && reason.Text == Texts.T("error.detail", Texts.T("error.cause.io"))
+            && AutomationProperties.GetHelpText(summary) == reason.Text
+            && BoundsIn(summary, dialog).Bottom < BoundsIn(reason, dialog).Top,
+            "Cleanup did not show the short failure above the separate reason.");
+        Require(summary.Text?.Contains(rawFailure, StringComparison.Ordinal) == false
+            && reason.Text?.Contains(rawFailure, StringComparison.Ordinal) == false,
+            "Cleanup displayed the raw inventory error.");
+        VerifyCleanupSelectShownLayout(dialog);
         Capture(dialog, "archive-cleanup-error");
         Click(refresh);
         await Program.WaitUntilAsync(() => previews == 2 && refresh.IsEnabled);
-        Require(string.IsNullOrEmpty(dialog.FindControl<TextBlock>("ArchiveCleanupError")!.Text), "Cleanup kept a stale inventory error after a clean check.");
+        Require(string.IsNullOrEmpty(summary.Text) && string.IsNullOrEmpty(reason.Text) && !reason.IsEffectivelyVisible,
+            "Cleanup kept a stale inventory error after a clean check.");
         await VerifyFrameAsync(dialog, "archive cleanup", "archive-cleanup");
         await ResizeAsync(dialog, dialog.MinWidth, dialog.MinHeight);
         await VerifyFrameAsync(dialog, "archive cleanup minimum", "archive-cleanup-min");
+        VerifyCleanupSelectShownLayout(dialog);
         Escape(dialog);
         await closed;
+    }
+
+    private static void VerifyCleanupSelectShownLayout(ArchiveCleanupDialog dialog)
+    {
+        Button select = dialog.FindControl<Button>("ArchiveCleanupSelectShown")!;
+        ComboBox filter = dialog.FindControl<ComboBox>("ArchiveCleanupFilter")!;
+        Rect button = BoundsIn(select, dialog), field = BoundsIn(filter, dialog);
+        Require(button.Width > 0 && Math.Abs(button.Left - field.Left) <= 1 && Math.Abs(button.Right - field.Right) <= 1,
+            "Cleanup selection must fill the same width as the filter.");
+        IconLabel content = select.GetVisualDescendants().OfType<IconLabel>().Single();
+        Rect mark = BoundsIn(content.IconSlot, dialog), label = BoundsIn(content.Label, dialog);
+        Require(mark.Width > 0 && label.Width > 0 && mark.Right < label.Left
+            && Math.Abs((mark.Left + label.Right) / 2 - button.Center.X) <= 1,
+            "Cleanup selection must center the icon and label together.");
+        Require(AutomationProperties.GetName(select) == Texts.T("archive.cleanup.selectShown"),
+            "Cleanup selection needs its full accessible name.");
     }
 
     private static async Task UrlTextFrameAsync(MainWindow owner, string root)
@@ -75,7 +109,7 @@ internal static partial class DialogFrameChecks
             ?? throw new InvalidOperationException("URL text fixture plan was rejected.");
         string target = Path.Combine(root, "urltext-target.txt");
         int writes = 0;
-        UrlTextExportDialog dialog = new(plan, () => Task.FromResult<string?>(target), (_, _, _) =>
+        await using UrlTextExportDialog dialog = new(plan, () => Task.FromResult<string?>(target), (_, _, _) =>
         {
             writes++;
             return Task.FromResult(new UrlTextExportFileWriteResult(UrlTextExportFileWriteStatus.Failed, UrlTextExportFileWriteError.DestinationExists));
@@ -118,28 +152,66 @@ internal static partial class DialogFrameChecks
         await ResizeAsync(host, 1000, 750);
     }
 
-    private static async Task FavoritesFrameAsync(Window host, ArchivePage page)
+    private static async Task FavoritesFrameAsync(Window host, ArchivePage page, string root)
     {
-        FavoriteEntry[] entries = Enumerable.Range(0, 40).Select(index => new FavoriteEntry(
-            new FavoriteAssetKey(new ResourceId("4chan", "g", "123"), "asset" + index, "original", new string('a', 64)),
-            1024 + index, "dialog-frame-" + index + ".png")).ToArray();
+        List<MediaAssetReference> assets = new();
+        for (int index = 0; index < 40; index++)
+        {
+            string name = $"dialog-frame-{index}.png";
+            string path = Path.Combine(root, name);
+            byte[] png = ReviewFixtureData.Image(index, 3);
+            await File.WriteAllBytesAsync(path, png);
+            string id = "asset" + index;
+            assets.Add(new(id, id, "original", name, path, png.Length, ReviewFixtureData.Hex(png), "", name, true));
+        }
+        ResourceId thread = new("4chan", "g", "123");
+        MediaAssetSnapshot manifest = new(root, MediaManifestStatus.Available, null, null, assets);
+        FavoriteExportAsset[] available = assets.Select(asset => FavoriteExportAsset.From(thread, manifest, asset)).ToArray();
+        FavoriteEntry[] entries = available.Select(asset => new FavoriteEntry(asset.Key, asset.Length, asset.OriginalFileName)).ToArray();
         bool fail = true;
         page.GetFavorites = () => entries;
         page.ResolveFavoriteAssets = (requested, _) => fail
             ? Task.FromException<FavoriteResolutionSnapshot>(new IOException("fixture favorite resolution failure"))
-            : Task.FromResult(new FavoriteResolutionSnapshot(Array.Empty<FavoriteExportAsset>(), Array.Empty<FavoriteEntry>()));
+            : Task.FromResult(new FavoriteResolutionSnapshot(available, Array.Empty<FavoriteEntry>()));
         Task shown = page.OpenFavoritesOverviewAsync();
         await Program.WaitUntilAsync(() => host.OwnedWindows.Any(window => window.Name == "FavoritesOverviewDialog"));
         Window dialog = host.OwnedWindows.Single(window => window.Name == "FavoritesOverviewDialog");
-        await Program.WaitUntilAsync(() => Find<TextBlock>(dialog, "FavoritesError")?.Text?.Contains("fixture favorite resolution failure") == true);
-        await VerifyErrorStripAsync(dialog, "favorites overview failure", "fixture favorite resolution failure");
+        string summary = Texts.T("viewer.favorites.loadFailed") + " " + Texts.T("dialog.error.fileAccess");
+        await Program.WaitUntilAsync(() => Find<TextBlock>(dialog, "FavoritesError")?.Text == summary);
+        await VerifyErrorStripAsync(dialog, "favorites overview failure", summary);
         Capture(dialog, "favorites-overview-error");
+        await VerifyErrorDetailsAsync(dialog, "favorites overview failure", "IOException: fixture favorite resolution failure");
         fail = false;
-        ComboBox scope = Find<ComboBox>(dialog, "FavoritesScope")!;
-        scope.SelectedIndex = 0; scope.SelectedIndex = 3;
+        SmokeActionClick.Execute(Part<Button>(dialog, "FavoritesReload", "favorites overview failure"));
         ListBox list = Find<ListBox>(dialog, "FavoritesList")!;
         await Program.WaitUntilAsync(() => list.ItemCount == entries.Length && string.IsNullOrEmpty(Find<TextBlock>(dialog, "FavoritesError")!.Text));
         await VerifyFrameAsync(dialog, "favorites overview", "favorites-overview");
+        var tile = (Control)list.ContainerFromIndex(0)!;
+        Require(Equals(ToolTip.GetTip(tile), "dialog-frame-0.png")
+            && AutomationProperties.GetName(tile) == "dialog-frame-0.png",
+            "favorites overview: tile did not expose only the filename in its tooltip and accessible name.");
+        list.SelectedIndex = 0;
+        var stage = Part<DialogMediaStage>(dialog, "FavoritesStage", "favorites overview");
+        var stagePicture = Part<ReaderMediaSidebar>(stage, "FavoritesStagePicture", "favorites overview");
+        await Program.WaitUntilAsync(() => stagePicture.Picture is { IsEffectivelyVisible: true, Source: not null });
+        await Settle();
+        if (DialogGallery.Active)
+            DialogGallery.Record(dialog, "favorites-overview-stage", "default size", "Selected local favorite above the preview grid");
+        stage.Dismiss();
+        await Settle();
+        var firstDetails = Part<SelectableTextBlock>(dialog, "FavoriteRowDetails", "favorites overview");
+        var firstToggle = Part<Expander>(dialog, "FavoriteRowDetailsToggle", "favorites overview");
+        bool DetailsVisible() => TopLevel.GetTopLevel(firstDetails) == dialog && firstDetails.IsEffectivelyVisible;
+        Require(!firstToggle.IsExpanded && !DetailsVisible(), "favorites overview: Details was initially open.");
+        firstToggle.IsExpanded = true;
+        await Settle();
+        Require(DetailsVisible()
+            && (firstDetails.Text ?? string.Empty).Contains("asset0", StringComparison.Ordinal)
+            && (firstDetails.Text ?? string.Empty).Contains(entries[0].Key.Sha256, StringComparison.Ordinal),
+            "favorites overview: Details did not reveal the asset ID and SHA-256 checksum.");
+        firstToggle.IsExpanded = false;
+        await Settle();
+        Require(!DetailsVisible(), "favorites overview: closing Details did not hide the checksum.");
         await ResizeAsync(dialog, dialog.MinWidth, dialog.MinHeight);
         await VerifyFrameAsync(dialog, "favorites overview minimum", "favorites-overview-min");
         Escape(dialog);
@@ -174,12 +246,36 @@ internal static partial class DialogFrameChecks
     private static async Task MetadataFrameAsync(Window host, ArchivePage page)
     {
         const string title = "Dialog frame metadata fixture";
-        string content = string.Join(Environment.NewLine, Enumerable.Range(1, 40).Select(line => "Metadata line " + line));
+        IReadOnlyList<DialogSections.FactGroup> groups =
+        [
+            new(Texts.T("gallery.thread"),
+            [
+                (Texts.T("archive.textScope.title"), "Hardware thread"),
+                (Texts.T("gallery.thread"), "4chan /g/ 123456")
+            ]),
+            new(Texts.T("detail.status"),
+            [
+                (Texts.T("detail.status"), "Archived · 42 posts"),
+                (Texts.T("archive.filter.state"), "Active"),
+                (Texts.T("archive.columns.lastCapture"), "2026-12-10 21:30")
+            ]),
+            new(Texts.T("archive.details.group.storage"),
+            [
+                (Texts.T("detail.url"), "https://boards.4chan.org/g/thread/123456"),
+                (Texts.T("detail.folder"), "/srv/archive/4chan/g/123456"),
+                (Texts.T("media.fact.sha256"), "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"),
+                (Texts.T("archive.details.path"), "/srv/archive/4chan/g/123456/diagram-overview-final.png")
+            ])
+        ];
         MethodInfo show = typeof(ArchivePage).GetMethod("ShowArchiveMetadataAsync", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Archive metadata dialog entry is missing.");
-        Task shown = (Task)show.Invoke(page, [title, content])!;
+        Task shown = (Task)show.Invoke(page, [title, groups])!;
         await Program.WaitUntilAsync(() => host.OwnedWindows.Any(window => window.Title == title));
         Window dialog = host.OwnedWindows.Single(window => window.Title == title);
+        List<Grid> lists = dialog.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == DialogSections.FactListName).ToList();
+        Require(lists.Count == 3, $"Archive metadata did not render three grouped fact tables (found {lists.Count}).");
+        Require(lists.SelectMany(list => list.Children.OfType<SelectableTextBlock>()).All(value => value.Focusable),
+            "Archive metadata values must stay focusable and selectable.");
         await VerifyFrameAsync(dialog, "archive metadata", "archive-metadata");
         await ResizeAsync(dialog, dialog.MinWidth, dialog.MinHeight);
         await VerifyFrameAsync(dialog, "archive metadata minimum", "archive-metadata-min");

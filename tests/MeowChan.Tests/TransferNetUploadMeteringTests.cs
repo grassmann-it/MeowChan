@@ -9,7 +9,20 @@ public sealed class TransferNetUploadMeteringTests
 {
     private readonly SourceRegistry _registry = new(TransferMeter.MaximumSources);
 
-    private MeteringHandler Metered(HttpMessageHandler inner) => new(inner, _registry);
+    private static MeteringHandler Metered(SourceRegistry registry,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendAsync,
+        Func<HttpRequestMessage, CancellationToken, HttpResponseMessage>? send = null)
+    {
+        Handler? handler = null;
+        try
+        {
+            handler = new Handler(sendAsync, send);
+            MeteringHandler meter = new(handler, registry);
+            handler = null; // The metering handler owns the transport.
+            return meter;
+        }
+        finally { handler?.Dispose(); }
+    }
 
     private static string NewKey() => "upload-" + Guid.NewGuid().ToString("N");
     private static long Read(ref long field) => Volatile.Read(ref field);
@@ -38,7 +51,7 @@ public sealed class TransferNetUploadMeteringTests
     {
         string key = NewKey();
         byte[] payload = Encoding.UTF8.GetBytes("aä😀z");
-        HttpContent original = kind switch
+        using HttpContent original = kind switch
         {
             "string" => new StringContent("aä😀z", Encoding.UTF8, "text/plain"),
             "stream" => new StreamContent(new MemoryStream(payload)),
@@ -51,7 +64,7 @@ public sealed class TransferNetUploadMeteringTests
         long? length = original.Headers.ContentLength;
         string headers = original.Headers.ToString();
         using MemoryStream sent = new();
-        using HttpClient client = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             Assert.Equal(length, request.Content!.Headers.ContentLength);
             Assert.Equal(headers, request.Content.Headers.ToString());
@@ -65,7 +78,8 @@ public sealed class TransferNetUploadMeteringTests
             Assert.Equal(0, Read(ref _registry.For(key).NetUp));
             request.Content.CopyTo(sent, null, token);
             return Response();
-        })));
+        });
+        using HttpClient client = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, original);
         using HttpResponseMessage response = sync
             ? client.Send(request, HttpCompletionOption.ResponseHeadersRead)
@@ -94,7 +108,7 @@ public sealed class TransferNetUploadMeteringTests
         string key = NewKey();
         using MixedWritesContent content = new();
         using YieldingSink sent = new();
-        using HttpClient client = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             await request.Content!.CopyToAsync(sent, token);
             return Response();
@@ -102,7 +116,8 @@ public sealed class TransferNetUploadMeteringTests
         {
             request.Content!.CopyTo(sent, null, token);
             return Response();
-        })));
+        });
+        using HttpClient client = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, content);
         using HttpResponseMessage response = sync
             ? client.Send(request, HttpCompletionOption.ResponseHeadersRead)
@@ -117,7 +132,7 @@ public sealed class TransferNetUploadMeteringTests
     {
         string firstKey = NewKey(), secondKey = NewKey();
         using ScriptedContent content = new([1, 2, 3]);
-        using HttpMessageInvoker invoker = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             for (int attempt = 0; attempt < 2; attempt++)
             {
@@ -126,7 +141,8 @@ public sealed class TransferNetUploadMeteringTests
                 Assert.Equal(new byte[] { 1, 2, 3 }, sent.ToArray());
             }
             return Response();
-        })));
+        });
+        using HttpMessageInvoker invoker = new(meter, disposeHandler: false);
         // HttpClient prohibits resending a message; HttpMessageInvoker exercises the handler's retry contract.
         using HttpRequestMessage request = Request(firstKey, content);
         using (await invoker.SendAsync(request, CancellationToken.None)) { }
@@ -142,11 +158,12 @@ public sealed class TransferNetUploadMeteringTests
     public async Task ANonReplayableStreamStillFailsOnTheNextAttemptWithoutInventingBytes()
     {
         string key = NewKey();
-        using HttpMessageInvoker invoker = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             await request.Content!.CopyToAsync(Stream.Null, token);
             return Response();
-        })));
+        });
+        using HttpMessageInvoker invoker = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, new StreamContent(new NonSeekableStream([1, 2, 3])));
         using (await invoker.SendAsync(request, CancellationToken.None)) { }
         await Assert.ThrowsAsync<InvalidOperationException>(() => invoker.SendAsync(request, CancellationToken.None));
@@ -158,12 +175,13 @@ public sealed class TransferNetUploadMeteringTests
     {
         string key = NewKey();
         using ScriptedContent content = new([1, 2, 3]);
-        using HttpMessageInvoker invoker = new(Metered(new Handler(async (request, _) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
-            Assert.Equal(new byte[] { 1, 2, 3 }, await request.Content!.ReadAsByteArrayAsync());
-            Assert.Equal(new byte[] { 1, 2, 3 }, await request.Content.ReadAsByteArrayAsync());
+            Assert.Equal(new byte[] { 1, 2, 3 }, await request.Content!.ReadAsByteArrayAsync(token));
+            Assert.Equal(new byte[] { 1, 2, 3 }, await request.Content.ReadAsByteArrayAsync(token));
             return Response();
-        })));
+        });
+        using HttpMessageInvoker invoker = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, content);
         using (await invoker.SendAsync(request, CancellationToken.None)) { }
         using (await invoker.SendAsync(request, CancellationToken.None)) { }
@@ -178,14 +196,15 @@ public sealed class TransferNetUploadMeteringTests
     {
         string key = NewKey();
         using ScriptedContent content = new([1, 2, 3]);
-        using HttpClient client = new(Metered(new Handler(async (request, _) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
-            using Stream source = sync ? request.Content!.ReadAsStream() : await request.Content!.ReadAsStreamAsync();
+            using Stream source = sync ? request.Content!.ReadAsStream(token) : await request.Content!.ReadAsStreamAsync(token);
             using MemoryStream sent = new();
-            await source.CopyToAsync(sent);
+            await source.CopyToAsync(sent, token);
             Assert.Equal(new byte[] { 1, 2, 3 }, sent.ToArray());
             return Response();
-        })));
+        });
+        using HttpClient client = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, content);
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(1, content.Serializations);
@@ -199,12 +218,13 @@ public sealed class TransferNetUploadMeteringTests
         using ScriptedContent content = new([1, 2, 3]);
         content.Headers.ContentLength = 99;
         List<long?> lengths = new();
-        using HttpMessageInvoker invoker = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             lengths.Add(request.Content!.Headers.ContentLength);
             await request.Content.CopyToAsync(Stream.Null, token);
             return Response();
-        })));
+        });
+        using HttpMessageInvoker invoker = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, content);
         using (await invoker.SendAsync(request, CancellationToken.None)) { }
         request.Content!.Headers.ContentLength = null;
@@ -218,11 +238,12 @@ public sealed class TransferNetUploadMeteringTests
     public async Task HeaderEditsBetweenSendsAreNotLostWhenReplacingThePreviousMeter()
     {
         string key = NewKey();
-        using HttpMessageInvoker invoker = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             await request.Content!.CopyToAsync(Stream.Null, token);
             return Response();
-        })));
+        });
+        using HttpMessageInvoker invoker = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, new ByteArrayContent([1, 2]));
         using (await invoker.SendAsync(request, CancellationToken.None)) { }
         request.Content!.Headers.ContentType = new("application/example");
@@ -241,9 +262,9 @@ public sealed class TransferNetUploadMeteringTests
     public async Task GetAndHeadWithoutContentNeverInventUploadBytes(string method, bool sync)
     {
         string key = NewKey();
-        HttpResponseMessage reply = Response();
+        using HttpResponseMessage reply = Response();
         HttpContent originalResponseContent = reply.Content;
-        using HttpClient client = new(Metered(new Handler((request, _) =>
+        using MeteringHandler meter = Metered(_registry, (request, _) =>
         {
             Assert.Null(request.Content);
             return Task.FromResult(reply);
@@ -251,7 +272,8 @@ public sealed class TransferNetUploadMeteringTests
         {
             Assert.Null(request.Content);
             return reply;
-        })));
+        });
+        using HttpClient client = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, method: new HttpMethod(method));
         using HttpResponseMessage response = sync
             ? client.Send(request, HttpCompletionOption.ResponseHeadersRead)
@@ -265,11 +287,12 @@ public sealed class TransferNetUploadMeteringTests
     public async Task ContentWhichTheTransportNeverConsumesCountsNothingEvenWithAKnownLength()
     {
         string key = NewKey();
-        using HttpClient client = new(Metered(new Handler((request, _) =>
+        using MeteringHandler meter = Metered(_registry, (request, _) =>
         {
             Assert.Equal(1234, request.Content!.Headers.ContentLength);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
-        })));
+        });
+        using HttpClient client = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, new ByteArrayContent(new byte[1234]));
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -285,7 +308,7 @@ public sealed class TransferNetUploadMeteringTests
         InvalidOperationException failure = new("synthetic producer failure");
         using ScriptedContent content = new([1, 2, 3], failure: failure);
         using MemoryStream sent = new();
-        using HttpClient client = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             await request.Content!.CopyToAsync(sent, token);
             return Response();
@@ -293,7 +316,8 @@ public sealed class TransferNetUploadMeteringTests
         {
             request.Content!.CopyTo(sent, null, token);
             return Response();
-        })));
+        });
+        using HttpClient client = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, content);
         if (sync)
             Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => client.Send(request, HttpCompletionOption.ResponseHeadersRead)));
@@ -314,7 +338,7 @@ public sealed class TransferNetUploadMeteringTests
         using CancellationTokenSource cancellation = new();
         using ScriptedContent content = new([1, 2, 3], afterPrefix: cancellation.Cancel);
         using MemoryStream sent = new();
-        using HttpMessageInvoker invoker = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             await request.Content!.CopyToAsync(sent, token);
             return Response();
@@ -322,7 +346,8 @@ public sealed class TransferNetUploadMeteringTests
         {
             request.Content!.CopyTo(sent, null, token);
             return Response();
-        })));
+        });
+        using HttpMessageInvoker invoker = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, content);
         OperationCanceledException observed;
         if (sync)
@@ -347,7 +372,7 @@ public sealed class TransferNetUploadMeteringTests
         using CancellationTokenSource cancellation = new();
         using MixedWritesContent content = new();
         using YieldingSink sent = new(failAfterFirstWrite: true, cancellation: cancel ? cancellation : null);
-        using HttpClient client = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             await request.Content!.CopyToAsync(sent, token);
             return Response();
@@ -355,7 +380,8 @@ public sealed class TransferNetUploadMeteringTests
         {
             request.Content!.CopyTo(sent, null, token);
             return Response();
-        })));
+        });
+        using HttpClient client = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, content);
         if (sync)
         {
@@ -375,12 +401,13 @@ public sealed class TransferNetUploadMeteringTests
     public async Task EmptyContentAndFailureBeforeConsumptionNeverCountTheDeclaredLength()
     {
         string key = NewKey();
-        using HttpClient client = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             if (request.Content!.Headers.ContentLength > 0) throw new HttpRequestException("before serialization");
             await request.Content.CopyToAsync(Stream.Null, token);
             return Response();
-        })));
+        });
+        using HttpClient client = new(meter, disposeHandler: false);
         using HttpRequestMessage empty = Request(key, new ByteArrayContent([]));
         using (await client.SendAsync(empty, HttpCompletionOption.ResponseHeadersRead)) { }
         using HttpRequestMessage unread = Request(key, new ByteArrayContent([1, 2, 3]));
@@ -394,11 +421,12 @@ public sealed class TransferNetUploadMeteringTests
         string key = NewKey();
         SourceCounters counters = _registry.For(key);
         Interlocked.Exchange(ref counters.NetUp, long.MaxValue - 1);
-        using HttpClient client = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             await request.Content!.CopyToAsync(Stream.Null, token);
             return Response();
-        })));
+        });
+        using HttpClient client = new(meter, disposeHandler: false);
         using HttpRequestMessage request = Request(key, new ByteArrayContent([1, 2, 3]));
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         AssertCounters(key, long.MinValue + 1, requests: 1, errors: 0);
@@ -408,12 +436,13 @@ public sealed class TransferNetUploadMeteringTests
     public async Task ParallelUploadsAddUpAndKeepDiskCountersUntouched()
     {
         string key = NewKey();
-        using HttpClient client = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             using YieldingSink sent = new();
             await request.Content!.CopyToAsync(sent, token);
             return Response();
-        })));
+        });
+        using HttpClient client = new(meter, disposeHandler: false);
         await Task.WhenAll(Enumerable.Range(0, 16).Select(async _ =>
         {
             using HttpRequestMessage request = Request(key, new MixedWritesContent());
@@ -426,11 +455,12 @@ public sealed class TransferNetUploadMeteringTests
     public async Task UploadUsesTheExistingHostFallbackWhenThereIsNoSourceOption()
     {
         string host = NewKey() + ".test";
-        using HttpClient client = new(Metered(new Handler(async (request, token) =>
+        using MeteringHandler meter = Metered(_registry, async (request, token) =>
         {
             await request.Content!.CopyToAsync(Stream.Null, token);
             return Response();
-        })));
+        });
+        using HttpClient client = new(meter, disposeHandler: false);
         using HttpRequestMessage request = new(HttpMethod.Post, "https://" + host + "/body") { Content = new ByteArrayContent([1, 2]) };
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         AssertCounters(host, 2, requests: 1, errors: 0);
@@ -449,8 +479,10 @@ public sealed class TransferNetUploadMeteringTests
 
         SourceRegistry isolated = new(1);
         SourceCounters kept = isolated.For("kept");
-        using HttpMessageInvoker foreign = new(CreateMeter(saturated));
-        using HttpMessageInvoker local = new(CreateMeter(isolated));
+        using MeteringHandler foreignMeter = CreateMeter(saturated);
+        using MeteringHandler localMeter = CreateMeter(isolated);
+        using HttpMessageInvoker foreign = new(foreignMeter, disposeHandler: false);
+        using HttpMessageInvoker local = new(localMeter, disposeHandler: false);
         await Send(foreign, "kept", [1, 2, 3]);
         await Send(local, "kept", [1, 2, 3]);
         await Send(local, "overflow-a", [4, 5]);
@@ -475,7 +507,7 @@ public sealed class TransferNetUploadMeteringTests
         Assert.Equal(TransferMeter.MaximumSources + 1, saturated.All.Count);
         Assert.Equal(new[] { "kept", TransferMeter.OtherKey }, isolated.All.Select(pair => pair.Key).Order());
 
-        static MeteringHandler CreateMeter(SourceRegistry registry) => new(new Handler(async (request, token) =>
+        static MeteringHandler CreateMeter(SourceRegistry registry) => Metered(registry, async (request, token) =>
         {
             await request.Content!.CopyToAsync(Stream.Null, token);
             return Response();
@@ -483,7 +515,7 @@ public sealed class TransferNetUploadMeteringTests
         {
             request.Content!.CopyTo(Stream.Null, null, token);
             return Response();
-        }), registry);
+        });
 
         async Task Send(HttpMessageInvoker invoker, string key, byte[] payload)
         {

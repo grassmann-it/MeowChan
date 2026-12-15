@@ -89,7 +89,9 @@ internal static class BooruPreviewDecodeChecks
             completed.TrySetResult();
             return stale;
         });
-        await using BooruResultViewerWindow ownedViewer = new(model.Search, "801", new(), () => { }, decoder);
+        BooruSearchView view = model.Search.View;
+        BooruResultTarget target = BooruResultTarget.From(view, view.Rows.Single(row => row.Post.PostId == "801"));
+        await using BooruResultViewerWindow ownedViewer = new(model.Search, target, new(), () => { }, decoder);
         BooruResultViewerWindow viewer = ownedViewer;
         try
         {

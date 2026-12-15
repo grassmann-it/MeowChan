@@ -2,11 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -14,7 +19,9 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
+using MeowChan.Ratings;
 using MeowChan.Tags;
 
 namespace MeowChan;
@@ -35,7 +42,7 @@ public sealed partial class MediaPage
     // after the last edit. Up to SearchImmediateEntries entries filtering is cheap and follows every keystroke.
     private static readonly TimeSpan NameFilterDebounce = TimeSpan.FromMilliseconds(200);
     private int _searchImmediateEntries = 2000;
-    internal int SearchImmediateEntries { get => _searchImmediateEntries; set { _searchImmediateEntries = value; UpdateSearchResult(); } }
+    internal int SearchImmediateEntries { get => _searchImmediateEntries; set { _searchImmediateEntries = value; UpdateSearchPresentation(); } }
     private readonly SearchBox _nameFilter = new() { Name = "MediaNameFilter", MinWidth = 180, MaxLength = MediaLibraryFilter.MaximumNameLength };
     private readonly SearchScopeChip _searchScope = new() { Name = "MediaSearchScope", Scopes = new[] { SearchScope.Media } };
     private readonly SearchCarryOffer _searchCarryOffer = new() { Name = "MediaSearchCarryOffer" };
@@ -45,6 +52,14 @@ public sealed partial class MediaPage
     private readonly CheckBox _favoritesOnly = new() { Name = "MediaFavoritesOnly" };
     private readonly CheckBox _withoutMediaTags = new() { Name = "MediaWithoutMediaTags" };
     private readonly ComboBox _minRating = new() { Name = "MediaMinRating" };
+    private static readonly MediaFilterTerm[] RatingChoices =
+    [
+        .. Enumerable.Range(1, 5).Select(MediaFilterTerm.Rating),
+        MediaFilterTerm.Unrated(),
+        .. Enumerable.Range(1, 5).Select(MediaFilterTerm.ExactRating)
+    ];
+    private readonly ComboBox _orientationFilter = new() { Name = "MediaOrientationFilter" };
+    private readonly ComboBox _labelFilter = new() { Name = "MediaLabelFilter" };
     // The tag part of the surface: one "Add tag…" popover with search; the tags in the filter are the chips of the header row.
     private readonly TagFilterPicker _tagAdd = new() { Name = "MediaTagAdd" };
     // The tag mode is a switch "all | any" beside the tag button (M5); index 0 = every included tag, 1 = at least one.
@@ -69,17 +84,41 @@ public sealed partial class MediaPage
     private readonly TextBlock _untaggedText = new() { TextWrapping = Avalonia.Media.TextWrapping.NoWrap };
     private readonly Button _untaggedLink = new() { Name = "MediaUntaggedCount", Padding = new Thickness(0), MinHeight = 0, BorderThickness = new Thickness(0),
         Classes = { "link" }, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
-    private MediaLibrarySnapshot? _optionsFor;
+    private FilterOptions? _filterOptions;
+    private Lazy<FilterOptions>? _filterOptionsWork;
+    private long _filterOptionsRevision;
+    private SourceOptionsView? _optionsFor;
     private bool _filterFailed;
     private bool _filterActive;
     private Window? _owner;
+    private readonly Border _filterFieldsSlot = new() { Name = "MediaFilterFieldsSlot" };
+    private bool _filterFieldsBuilt, _filterFieldsLocalized, _filterFieldsSyncPending;
+    private CancellationTokenSource? _userDataPreparing;
+    private MediaLibraryUserDataSources _userDataPreparingSources;
+    private long _userDataRevision;
+    private Task _userDataTask = Task.CompletedTask;
 
     // Summary: the entry a combo shows while the set holds more than one value of its field ("2 types", "Excluded: 1"); it adds nothing.
-    private sealed record Choice(string? Value, string Label, bool Summary = false) { public override string ToString() => Label; }
+    private sealed record SourceChoice(MediaFilterTerm? Term, string Label, MediaSourceKind? Group = null, bool Summary = false, int? Count = null)
+    {
+        public override string ToString() => Count is { } count ? Texts.T("media.filter.sourceKind.count", Label, count) : Label;
+    }
     private sealed record BoardChoice(string? Source, string? Board, string Label, bool Summary = false) { public override string ToString() => Label; }
 
-    /// <summary>Reads the profile's own tags, favorites and ratings; null parts are unavailable.</summary>
+    internal bool PersonFilterEnabled { get; set; }
+    private bool ShowFilterAdd => ActiveFilterCount > 0 || _userData.PersonSnapshot?.Persons.Count > 0
+        || (PersonFilterEnabled && _userData.PersonSnapshot == null);
+
+    /// <summary>Reads the published profile metadata. Null parts are unavailable.</summary>
     internal Func<MediaLibraryUserData>? ReadUserData { get; set; }
+    /// <summary>Reads the immutable published source snapshots before any lookup dictionary is built.</summary>
+    internal Func<MediaLibraryUserDataSources>? ReadUserDataSources { get; set; }
+    /// <summary>Returns the host's last cached lookup view so unchanged sources reuse it in O(1).</summary>
+    internal Func<MediaLibraryUserData?>? TryGetCachedUserData { get; set; }
+    /// <summary>Publishes a newly built lookup view back to the host cache.</summary>
+    internal Action<MediaLibraryUserData>? CacheUserData { get; set; }
+    /// <summary>Completes when any off-dispatcher user-data lookup preparation finishes or is superseded.</summary>
+    internal Task UserDataTask => _userDataTask;
     internal string? FilterError => _filterError.IsVisible ? _filterError.Text : null;
     internal Button FilterRetryButton => _filterRetry;
     internal WrapPanel FilterChips => _filterChips;
@@ -127,15 +166,42 @@ public sealed partial class MediaPage
 
     private Control BuildFilterRow()
     {
-        Control row = BuildFilterFields(); // the grid of the fields (MediaPage.FilterGrid.cs)
         InstallFilterHandoffInterruption();
         AutomationProperties.SetLiveSetting(_filterError, AutomationLiveSetting.Assertive);
         _filterRetry.Click += (_, _) => RetryFilterData();
+        _nameFilter.QueryChanged += (_, _) => { if (!_lifetime.IsCancellationRequested) { ClearQueryHint(); FilterEdited(); } };
+        _searchScope.CarryActions = SearchCarryActions;
+        AttachedToVisualTree += (_, _) =>
+        {
+            _owner = TopLevel.GetTopLevel(this) as Window;
+            if (_owner != null) _owner.Activated += OnOwnerActivated;
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (_owner != null) _owner.Activated -= OnOwnerActivated;
+            _owner = null;
+        };
+        _filters.IsCheckedChanged += (_, _) =>
+        {
+            if (_filters.IsChecked == true)
+            {
+                BeginFilterOpenMeasurement();
+                EnsureFilterFieldsBuilt();
+            }
+            else EndFilterOpenMeasurement();
+        };
+        if (!_deferSetup) return EnsureFilterFieldsBuilt();
+        return _filterFieldsSlot;
+    }
+
+    private Control EnsureFilterFieldsBuilt()
+    {
+        if (_filterFieldsBuilt) return _filterFieldsSlot.Child ?? _filterFieldsSlot;
+        _filterFieldsBuilt = true;
+        Control row = BuildFilterFields(); // the grid of the fields (MediaPage.FilterGrid.cs)
         _tagAdd.Snapshot = () => _userData.TagSnapshot;
         _tagAdd.Used = UsedTags;
         _tagAdd.Picked = (id, exclude) => TryIncludeOrExclude(id, !exclude);
-        _nameFilter.QueryChanged += (_, _) => { if (!_lifetime.IsCancellationRequested) { ClearQueryHint(); FilterEdited(); } };
-        _searchScope.CarryActions = SearchCarryActions;
         _tagMode.SelectionChanged += (_, _) => FilterEdited();
         // The fields write the term set; a sound choice implies videos (MediaFilterTermSet), and another type drops the sound.
         _kindFilter.SelectionChanged += (_, _) =>
@@ -144,17 +210,36 @@ public sealed partial class MediaPage
             if (_localizing || index is < 0 or > (int)MediaLibraryKindFilter.Other) return; // the "2 types" summary adds nothing
             EditTerms(terms => index == 0 ? MediaFilterTermSet.WithTypes(terms) : MediaFilterTermSet.WithTypes(terms, (MediaLibraryKindFilter)index));
         };
+        _orientationFilter.SelectionChanged += (_, _) =>
+        {
+            int index = _orientationFilter.SelectedIndex;
+            if (_localizing || index < 0 || index > MediaFilterTerm.Orientations.Count) return;
+            EditTerms(terms => index == 0 ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Orientation)
+                : MediaFilterTermSet.With(terms, MediaFilterTerm.Orientation(MediaFilterTerm.Orientations[index - 1])));
+        };
         _soundFilter.SelectionChanged += (_, _) =>
         {
             if (_localizing || _soundFilter.SelectedIndex < 0) return;
             EditTerms(terms => _soundFilter.SelectedIndex == 0 ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Sound)
                 : MediaFilterTermSet.With(terms, MediaFilterTerm.Sound((MediaLibrarySoundFilter)_soundFilter.SelectedIndex)));
         };
+        _sourceFilter.SelectionBoxItemTemplate = new FuncDataTemplate<SourceChoice>((choice, _) => new TextBlock { Text = choice?.ToString() });
+        _sourceFilter.ItemTemplate = new FuncDataTemplate<SourceChoice>((choice, _) =>
+        {
+            CountedPopupOption option = new();
+            option.Update(choice?.Label ?? string.Empty, choice?.Count);
+            return new ContentPresenter
+            {
+                Content = option,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Margin = choice is { Term.Field: MediaFilterField.Source, Group: not null } ? new Thickness(16, 0, 0, 0) : default,
+                [!ContentPresenter.ContentTemplateProperty] = new DynamicResourceExtension("Workspace.CountedPopupOption")
+            };
+        });
         _sourceFilter.SelectionChanged += (_, _) =>
         {
-            if (_localizing || _sourceFilter.SelectedItem is not Choice { Summary: false } choice) return;
-            EditTerms(terms => choice.Value == null ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Source, exclude: false)
-                : MediaFilterTermSet.With(terms, MediaFilterTerm.Source(choice.Value)));
+            if (_localizing || _sourceFilter.SelectedItem is not SourceChoice { Summary: false } choice) return;
+            EditTerms(terms => SelectSource(terms, choice));
         };
         _boardFilter.SelectionChanged += (_, _) =>
         {
@@ -166,21 +251,35 @@ public sealed partial class MediaPage
         {
             if (_localizing || _minRating.SelectedIndex < 0) return;
             EditTerms(terms => _minRating.SelectedIndex == 0 ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Rating)
-                : MediaFilterTermSet.With(terms, MediaFilterTerm.Rating(_minRating.SelectedIndex)));
+                : MediaFilterTermSet.With(terms, RatingChoices[_minRating.SelectedIndex - 1]));
+        };
+        _labelFilter.SelectionChanged += (_, _) =>
+        {
+            if (_localizing || _labelFilter.SelectedIndex < 0) return;
+            EditTerms(terms => _labelFilter.SelectedIndex == 0 ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Label)
+                : MediaFilterTermSet.With(terms, MediaFilterTerm.Label(MediaLabelColors.All[_labelFilter.SelectedIndex - 1])));
         };
         WireFlag(_favoritesOnly, MediaFilterField.Favorite);
         WireFlag(_withoutMediaTags, MediaFilterField.Untagged);
         WireFlag(_missing, MediaFilterField.Missing);
-        AttachedToVisualTree += (_, _) =>
+        if (_deferSetup)
         {
-            _owner = TopLevel.GetTopLevel(this) as Window;
-            if (_owner != null) _owner.Activated += OnOwnerActivated;
-        };
-        DetachedFromVisualTree += (_, _) =>
-        {
-            if (_owner != null) _owner.Activated -= OnOwnerActivated;
-            _owner = null;
-        };
+            _filterFieldsSlot.Child = row;
+            if (_filterSurface is { Child: null } surface)
+            {
+                MountFilterSurfaceContent(surface, _filterFieldsSlot);
+                LocalizeFilterSurfaceContent();
+            }
+            if (Bounds.Height > 0) ApplyFilterSurfaceHeight(Bounds.Height);
+            if (_filterFieldsLocalized) LocalizeFilterFields();
+            if (_filterFieldsSyncPending)
+            {
+                _filterFieldsSyncPending = false;
+                SyncFilterControls();
+                RenderTagOptions();
+            }
+            if (!_deferSetupPending) RefreshWorkView();
+        }
         return row;
     }
 
@@ -205,7 +304,13 @@ public sealed partial class MediaPage
     {
         // TextChanged is deferred until rendering: IME/accessibility/paste must revoke the handoff now,
         // even while QueryChanged is debounced. Programmatic term/control synchronization is _localizing.
-        _nameFilter.TextChanging += (_, _) => NoteBooruHandoffInteraction();
+        _nameFilter.TextChanging += (_, _) =>
+        {
+            NoteBooruHandoffInteraction();
+            if (_localizing || _lifetime.IsCancellationRequested) return;
+            InvalidateMatchQuery();
+            Dispatcher.UIThread.Post(() => { if (!_lifetime.IsCancellationRequested) UpdateSelectionBar(); });
+        };
         // Click can be delivered by accessibility/commands without a page pointer/key event. These
         // actions change the ordering, not the filter terms, so they do not go through FilterEdited.
         _sortDirection.Click += (_, _) => NoteBooruHandoffInteraction();
@@ -218,18 +323,129 @@ public sealed partial class MediaPage
         if (IsEffectivelyVisible) RefreshUserData();
     }
 
-    /// <summary>Re-reads tags, favorites and ratings; filters again only when one of them changed.</summary>
+    internal void RefreshPeopleIfChanged(MediaPersonSnapshot? published)
+    {
+        if (!ReferenceEquals(published, _userData.PersonSnapshot)) RefreshUserData();
+    }
+
+    /// <summary>Refreshes the published user metadata and refilters when a source changed.</summary>
     internal void RefreshUserData()
     {
-        if (ReadUserData == null || _lifetime.IsCancellationRequested) return;
+        if (_lifetime.IsCancellationRequested) return;
+        using var phase = PerformanceDiagnostics.Measure("media.userdata.refresh");
+        if (ReadUserDataSources is { } readSources)
+        {
+            MediaLibraryUserDataSources sources;
+            try { sources = readSources(); }
+            catch (Exception error) when (error is IOException or InvalidDataException or ObjectDisposedException) { return; }
+            if (sources.SameAs(_userData))
+            {
+                CancelUserDataPreparation();
+                return;
+            }
+            if (_userDataPreparing != null && sources.SameAs(_userDataPreparingSources)) return;
+            if (TryGetCachedUserData?.Invoke() is { } cached && sources.SameAs(cached))
+            {
+                CancelUserDataPreparation();
+                ApplyUserData(cached);
+                return;
+            }
+            bool tagsChanged = !ReferenceEquals(sources.TagSnapshot, _userData.TagSnapshot);
+            int changedUserEntries = (!ReferenceEquals(sources.FavoriteSource, _userData.FavoriteSource) ? sources.FavoriteSource?.Count ?? 0 : 0)
+                + (!ReferenceEquals(sources.RatingSource, _userData.RatingSource) ? sources.RatingSource?.Count ?? 0 : 0)
+                + (!ReferenceEquals(sources.LabelSource, _userData.LabelSource) ? sources.LabelSource?.Count ?? 0 : 0);
+            bool prepareOffUi = (tagsChanged && sources.TagAssignmentCount > 0)
+                || changedUserEntries >= BackgroundPresentEntries;
+            if (!prepareOffUi)
+            {
+                CancelUserDataPreparation();
+                MediaLibraryUserData built = MediaLibraryUserData.Create(sources, _userData);
+                CacheUserData?.Invoke(built);
+                ApplyUserData(built);
+                return;
+            }
+            CancelUserDataPreparation();
+            long revision = ++_userDataRevision;
+            CancellationTokenSource preparing = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
+            _userDataPreparing = preparing;
+            _userDataPreparingSources = sources;
+            MediaLibraryUserData baseline = _userData;
+            Task<Task> work = PrepareUserDataAsync(sources, baseline, revision, preparing);
+            _userDataTask = work;
+            if (_snapshot != null) PresentTask = work.Unwrap();
+            return;
+        }
+        if (ReadUserData == null) return;
         MediaLibraryUserData next;
         try { next = ReadUserData(); }
         catch (Exception error) when (error is IOException or InvalidDataException or ObjectDisposedException) { return; }
+        ApplyUserData(next);
+    }
+
+    private void CancelUserDataPreparation()
+    {
+        CancellationTokenSource? preparing = _userDataPreparing;
+        _userDataPreparing = null;
+        if (preparing == null) return;
+        try { preparing.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private async Task<Task> PrepareUserDataAsync(MediaLibraryUserDataSources sources, MediaLibraryUserData baseline,
+        long revision, CancellationTokenSource preparing)
+    {
+        try
+        {
+            MediaLibraryUserData built = await Task.Run(() =>
+            {
+                using var workPhase = PerformanceDiagnostics.Measure("media.userdata.prepare", revision: revision);
+                return MediaLibraryUserData.Create(sources, baseline, preparing.Token);
+            }, preparing.Token);
+            if (preparing.IsCancellationRequested || _lifetime.IsCancellationRequested
+                || !ReferenceEquals(_userDataPreparing, preparing) || revision != _userDataRevision)
+            {
+                PerformanceDiagnostics.Record("media.userdata.apply", "stale", revision: revision);
+                return Task.CompletedTask;
+            }
+            if (ReadUserDataSources is { } readSources)
+            {
+                MediaLibraryUserDataSources latest;
+                try { latest = readSources(); }
+                catch (Exception error) when (error is IOException or InvalidDataException or ObjectDisposedException) { return Task.CompletedTask; }
+                if (!latest.SameAs(sources))
+                {
+                    PerformanceDiagnostics.Record("media.userdata.apply", "stale", revision: revision);
+                    if (ReferenceEquals(_userDataPreparing, preparing)) _userDataPreparing = null;
+                    RefreshUserData();
+                    return _snapshot != null ? PresentTask : Task.CompletedTask;
+                }
+            }
+            if (ReferenceEquals(_userDataPreparing, preparing)) _userDataPreparing = null;
+            CacheUserData?.Invoke(built);
+            using var applyPhase = PerformanceDiagnostics.Measure("media.userdata.apply", revision: revision);
+            ApplyUserData(built);
+            return _snapshot != null ? PresentTask : Task.CompletedTask;
+        }
+        catch (OperationCanceledException) when (preparing.IsCancellationRequested || _lifetime.IsCancellationRequested)
+        {
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            if (ReferenceEquals(_userDataPreparing, preparing)) _userDataPreparing = null;
+            preparing.Dispose();
+        }
+    }
+
+    private void ApplyUserData(MediaLibraryUserData next)
+    {
         if (next.SameSourcesAs(_userData)) return;
+        bool peopleChanged = !ReferenceEquals(_userData.PersonSnapshot, next.PersonSnapshot);
         _userData = next;
+        if (peopleChanged && _queryPersonPicker.IsVisible) UpdateQueryPersonChoices();
         RenderTagOptions();
         RenderFilterChips();
-        if (_snapshot != null) Present(keepView: true); // PF-05: a favorite, rating or tag changed, not the query: the view stays
+        if (_snapshot != null) Present(keepView: true); // PF-05: a favorite, rating, colour label or tag changed, not the query: the view stays
     }
 
     private void WireFlag(CheckBox box, MediaFilterField field) => box.IsCheckedChanged += (_, _) =>
@@ -245,13 +461,27 @@ public sealed partial class MediaPage
     /// <summary>Shows the term set in the section's fields, without their change reactions.</summary>
     private void SyncFilterControls()
     {
+        if (!_filterFieldsBuilt)
+        {
+            _filterFieldsSyncPending = true;
+            return;
+        }
         bool localizing = _localizing;
         _localizing = true;
         try
         {
             RenderKindOptions();
+            string? orientation = Included(MediaFilterField.Orientation)?.Value;
+            int orientationIndex = MediaFilterTerm.Orientations.TakeWhile(value => value != orientation).Count();
+            _orientationFilter.SelectedIndex = orientationIndex < MediaFilterTerm.Orientations.Count ? orientationIndex + 1 : 0;
             _soundFilter.SelectedIndex = _terms.FirstOrDefault(term => term.Field == MediaFilterField.Sound)?.Value switch { "with" => 1, "without" => 2, _ => 0 };
-            _minRating.SelectedIndex = Included(MediaFilterField.Rating) is { } rating ? int.Parse(rating.Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+            string? ratingValue = Included(MediaFilterField.Rating)?.Value;
+            if (ratingValue is not null)
+                ratingValue = ratingValue.StartsWith('=') ? "=" + ratingValue[1..].TrimStart('0') : ratingValue.TrimStart('0');
+            _minRating.SelectedIndex = Array.FindIndex(RatingChoices, choice => choice.Value == ratingValue) + 1;
+            string? label = Included(MediaFilterField.Label)?.Value;
+            int labelIndex = MediaLabelColors.All.TakeWhile(color => color != label).Count();
+            _labelFilter.SelectedIndex = labelIndex < MediaLabelColors.All.Count ? labelIndex + 1 : 0;
             _favoritesOnly.IsChecked = HasField(MediaFilterField.Favorite);
             _withoutMediaTags.IsChecked = HasField(MediaFilterField.Untagged);
             _missing.IsChecked = HasField(MediaFilterField.Missing);
@@ -260,7 +490,7 @@ public sealed partial class MediaPage
         finally { _localizing = localizing; }
     }
 
-    // The type combo: All types, the four types, and while the set holds anything else than one included type a summary
+    // The type combo: Any type, the four types, and while the set holds anything else than one included type a summary
     // ("2 types", "3 types" for "without videos") that stays selected until the user picks a single type again.
     private void RenderKindOptions()
     {
@@ -292,12 +522,12 @@ public sealed partial class MediaPage
         // One line is as high as a button (Workspace.Size.Control, 32): the selection actions swap with this line in the same place (MediaPage.Selection.cs).
         // The minimum line height centres a one-line text in that height; a status that needs two lines (a narrow window, a long language) gets
         // both: a WrapPanel's ItemHeight measured it into one line's height and its second line vanished (narrow-window sweep, 16.11.2026).
-        MinLineWrapPanel row = new() { ItemSpacing = 8, LineSpacing = 2 };
-        row[!Layoutable.MinHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Size.Control");
-        row[!MinLineWrapPanel.MinLineHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Size.Control");
+        MinLineWrapPanel row = new() { ItemSpacing = ToolbarGap, LineSpacing = 2, KeepPairOnOneLine = true };
+        row[!Layoutable.MinHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(WorkspaceTokens.SizeInput);
+        row[!MinLineWrapPanel.MinLineHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(WorkspaceTokens.SizeInput);
         status.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(status); row.Children.Add(_untaggedLink);
-        return row;
+        return _statusContext = new MatchContextLine(row) { Name = "MediaStatusRow" };
     }
 
     private void UpdateUntaggedLink()
@@ -306,7 +536,7 @@ public sealed partial class MediaPage
         bool shown = _snapshot != null && !_filterFailed && count > 0;
         WorkViewGate.Apply(_untaggedLink, _workView, shown); // the view may leave the count out (Barebones); state is `shown`
         if (!shown) return;
-        _untaggedText.Text = Texts.T("media.untagged.count", count);
+        _untaggedText.Text = Texts.T("media.untagged.count", Texts.Number(count));
         string hint = Texts.Count("media.untagged.hint", count);
         ToolTip.SetTip(_untaggedLink, hint);
         AutomationProperties.SetName(_untaggedLink, hint);
@@ -315,6 +545,7 @@ public sealed partial class MediaPage
     /// <summary>Applies "without media tags" on top of the current filters: the starting point for tagging.</summary>
     internal void ShowUntagged()
     {
+        EnsureFilterFieldsBuilt();
         bool focused = _untaggedLink.IsFocused;
         _withoutMediaTags.IsChecked = true;
         // The link hides once the filter is on; keyboard focus continues on the tiles to tag.
@@ -340,12 +571,14 @@ public sealed partial class MediaPage
         if (focused) FocusGrid();
     }
 
-    /// <summary>Thread as a meta tag: only the media of this thread.</summary>
+    internal void FilterToBoard(string source, string board) =>
+        EditTerms(terms => MediaFilterTermSet.With(terms, MediaFilterTerm.Board(source, board)));
+
     /// <summary>Shows only one import batch (or any borrowed thread identity) by its identity and title.</summary>
     internal void FilterToThread(ResourceId thread, string title)
     {
         ArgumentNullException.ThrowIfNull(thread);
-        _threadTitle = string.IsNullOrWhiteSpace(title) ? "#" + thread.Thread : title;
+        _threadTitle = ThreadTitlePresentation.Display(thread, title);
         EditTerms(terms => MediaFilterTermSet.With(terms, MediaFilterTerm.InThread(thread)));
     }
 
@@ -364,6 +597,7 @@ public sealed partial class MediaPage
 
     internal void ResetFilters()
     {
+        SetAlbumScope(null);
         _localizing = true;
         try
         {
@@ -458,9 +692,9 @@ public sealed partial class MediaPage
     {
         if (term.Field == MediaFilterField.Tag) return ToggleTagFilter(Guid.Parse(term.Value));
         IReadOnlyList<MediaFilterTerm> next = MediaFilterTermSet.Toggled(_terms.ToArray(), term);
-        // MP4: a source tag that switches lists counts against the tags-per-list limit of its new list.
-        if (term.Field == MediaFilterField.SourceTag && _terms.FirstOrDefault(other => MediaFilterTermSet.Identity(other) == MediaFilterTermSet.Identity(term)) is { } held
-            && SourceTagRefusal(held.Toggled()) is { } limit)
+        // A tag, artist or kind term that switches lists counts against its new list.
+        if (_terms.FirstOrDefault(other => MediaFilterTermSet.Identity(other) == MediaFilterTermSet.Identity(term)) is { } held
+            && TagListTermRefusal(held.Toggled()) is { } limit)
         {
             ShowFilterError(limit);
             return limit;
@@ -527,23 +761,32 @@ public sealed partial class MediaPage
     /// What the "+ Filter" picker offers besides the own tags: every type, sound, source and board of the index, the ratings and the
     /// three flags, without what the set already holds. Read from the index snapshot; no store access.
     /// </summary>
-    private IReadOnlyList<FilterTermChoice> PickerChoices()
+    internal IReadOnlyList<FilterTermChoice> PickerChoices()
     {
         List<FilterTermChoice> choices = new();
+        if (_userData.PersonSnapshot is { } people)
+            foreach (MediaPerson person in people.Persons.OrderBy(person => person.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(person => person.Qualifier, StringComparer.CurrentCultureIgnoreCase).ThenBy(person => person.PersonId))
+            {
+                MediaFilterTerm term = MediaFilterTerm.Person(person.PersonId);
+                if (!MediaFilterTermSet.Contains(_terms, term))
+                    choices.Add(new FilterTermChoice(term.Field, people.Label(person), term,
+                        SearchNames: [person.DisplayName, .. person.Aliases, term.Value]));
+            }
         void Offer(MediaFilterTerm term, string label) { if (!MediaFilterTermSet.Contains(_terms, term)) choices.Add(new FilterTermChoice(term.Field, label, term)); }
         foreach (MediaLibraryKindFilter kind in new[] { MediaLibraryKindFilter.Image, MediaLibraryKindFilter.Gif, MediaLibraryKindFilter.Video, MediaLibraryKindFilter.Other })
             Offer(MediaFilterTerm.Type(kind), KindLabel(kind));
+        foreach (string orientation in MediaFilterTerm.Orientations)
+            Offer(MediaFilterTerm.Orientation(orientation), Texts.T("media.filter.orientation." + orientation));
         Offer(MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithSound), Texts.T("media.filter.sound.with"));
         Offer(MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithoutSound), Texts.T("media.filter.sound.without"));
-        IReadOnlyList<MediaLibraryEntry> entries = _snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>();
-        foreach (string source in entries.Select(entry => entry.Thread.Source).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
-            Offer(MediaFilterTerm.Source(source), SourceLabel(source));
+        foreach (SourceChoice choice in SourceChoices(showCounts: false).DistinctBy(choice => choice.Term))
+            Offer(choice.Term!, choice.Label);
         string? included = Included(MediaFilterField.Source)?.Value;
-        foreach ((string source, string board) in entries.Select(entry => (entry.Thread.Source, entry.Thread.Board)).Distinct()
-            .Where(pair => included == null || pair.Source == included)
-            .OrderBy(pair => pair.Board, StringComparer.Ordinal).ThenBy(pair => pair.Source, StringComparer.Ordinal))
-            Offer(MediaFilterTerm.Board(source, board), BoardLabel(source, board));
-        for (int least = 1; least <= 5; least++) Offer(MediaFilterTerm.Rating(least), Texts.T("media.filter.minRating", least));
+        foreach ((string source, string board) in BoardOptions(IncludedSourceKind(), included))
+            Offer(MediaFilterTerm.Board(source, board), BoardLabel(source, board, included != source));
+        foreach (MediaFilterTerm rating in RatingChoices) Offer(rating, RatingFilterText(rating));
+        foreach (string color in MediaLabelColors.All) Offer(MediaFilterTerm.Label(color), MediaLabelText.Name(color));
         Offer(MediaFilterTerm.Flag(MediaFilterField.Favorite), Texts.T("media.filter.favorites"));
         Offer(MediaFilterTerm.Flag(MediaFilterField.Untagged), Texts.T("media.filter.withoutTags"));
         Offer(MediaFilterTerm.Flag(MediaFilterField.Missing), Texts.T("media.showMissing"));
@@ -551,71 +794,226 @@ public sealed partial class MediaPage
         return choices;
     }
 
+    private static string RatingFilterText(MediaFilterTerm term, bool chip = false)
+    {
+        if (term.Value == "unrated") return Texts.T("media.filter.unrated");
+        if (term.Value.StartsWith('='))
+            return Texts.T("media.filter.exactRating", int.Parse(term.Value.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture));
+        return Texts.T(chip ? "media.filter.ratingChip" : "media.filter.minRating",
+            int.Parse(term.Value, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     private static string KindLabel(MediaLibraryKindFilter kind) => Texts.T("media.filter.kind." + MediaFilterTerm.TypeValue(kind));
 
-    // A board is "/g/" while its source is the included one, else "/g/ (source)", as in the board combo.
+    // A board is "/g/" while its source is the included one, else "/g/ (source)", as in the board combo;
+    // folder sources always show their folder name ("Folder: Holiday"), never their internal id.
     private string BoardLabel(string source, string board) =>
-        Included(MediaFilterField.Source)?.Value == source ? "/" + board + "/" : Texts.T("media.filter.boardOfSource", board, source);
+        BoardLabel(source, board, Included(MediaFilterField.Source)?.Value != source);
 
     private string TagLabel(Guid id) => _userData.TagSnapshot is { } tags && tags.ResolveId(new TagId(id)) is { } current
         ? tags.Find(current)?.Name.Display ?? Texts.T("tags.filter.deleted") : Texts.T("tags.filter.deleted");
 
     // The popovers read the tags and the filter when they open; the buttons only say whether something is left to add.
-    private void RenderTagOptions() { _tagAdd.Refresh(); _filterAdd.Refresh(); }
+    private void RenderTagOptions()
+    {
+        if (_filterFieldsBuilt) _tagAdd.Refresh();
+        else _filterFieldsSyncPending = true;
+        if (!_deferSetupPending && (ShowFilterAdd || _filterAdd.IsPopoverOpen)) _filterAdd.Refresh();
+    }
 
     // Keep a selected identity even if a new index no longer contains it: dropping it would widen the results.
     private static string UnavailableOption(string label) => label + " (" + Texts.T("mediahash.unavailable") + ")";
+    private sealed record SourceOptionsView(FilterOptions? Options, MediaFilterTerm? Kind, MediaFilterTerm? Source,
+        MediaFilterTerm? Board, int ExcludedSources, int ExcludedBoards, bool HasManagedSource, int? ManagedCount);
+
     private void RenderSourceOptions()
     {
-        _optionsFor = _snapshot;
-        IReadOnlyList<MediaLibraryEntry> entries = _snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>();
-        string? selected = Included(MediaFilterField.Source)?.Value;
-        List<Choice> options = new[] { new Choice(null, Texts.T("media.filter.anySource")) }
-            .Concat(entries.Select(entry => entry.Thread.Source).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
-                .Select(source => new Choice(source, SourceLabel(source)))).ToList();
-        if (selected != null && !options.Any(option => option.Value == selected))
-            options.Add(new Choice(selected, UnavailableOption(SourceLabel(selected))));
-        int excluded = _terms.Count(term => term.Field == MediaFilterField.Source && term.Exclude);
-        Choice? summary = selected == null && excluded > 0 ? new Choice(null, Texts.T("media.filter.combo.excluded", excluded), Summary: true) : null;
-        if (summary != null) options.Add(summary);
+        if (!_filterFieldsBuilt)
+        {
+            _filterFieldsSyncPending = true;
+            return;
+        }
+        MediaFilterTerm? kind = Included(MediaFilterField.SourceKind);
+        MediaFilterTerm? selected = Included(MediaFilterField.Source) ?? kind;
+        var view = new SourceOptionsView(_filterOptions, kind, selected, Included(MediaFilterField.Board),
+            _terms.Count(term => term.Exclude && term.Field is (MediaFilterField.Source or MediaFilterField.SourceKind)),
+            _terms.Count(term => term.Exclude && term.Field == MediaFilterField.Board),
+            ReadManagedSource != null, _managedSourceEntries?.Count);
+        if (_optionsFor == view) return;
+        _optionsFor = view;
+
+        List<SourceChoice> options = [new(null, Texts.T("media.filter.anySource")), .. SourceChoices(showCounts: true)];
+        SourceChoice? selectedOption = options.FirstOrDefault(option => option.Term == selected
+            && (kind == null || option.Group == MediaFilterTerm.SourceKindOf(kind.Value)));
+        if (selected != null && selectedOption == null)
+        {
+            selectedOption = new SourceChoice(selected, UnavailableOption(SourceLabel(selected)));
+            options.Add(selectedOption);
+        }
+        if (selected == null && view.ExcludedSources > 0)
+        {
+            selectedOption = new SourceChoice(null, Texts.T("media.filter.combo.excluded", view.ExcludedSources), Summary: true);
+            options.Add(selectedOption);
+        }
         bool localizing = _localizing;
         _localizing = true;
         try
         {
             _sourceFilter.ItemsSource = options;
-            _sourceFilter.SelectedItem = summary ?? options.FirstOrDefault(option => option.Value == selected) ?? options[0];
+            _sourceFilter.SelectedItem = selectedOption ?? options[0];
         }
         finally { _localizing = localizing; }
-        RenderBoardOptions();
+        RenderBoardOptions(view.Board, view.ExcludedBoards);
     }
+
+    private sealed class FilterOptions
+    {
+        internal readonly Dictionary<string, string> Sources = new(StringComparer.OrdinalIgnoreCase);
+        internal readonly Dictionary<string, string> FolderNames = new(StringComparer.Ordinal);
+        internal readonly Dictionary<ResourceId, string> ThreadTitles = new();
+        internal readonly Dictionary<MediaSourceKind, string[]> SourcesByKind;
+        internal readonly Dictionary<MediaSourceKind, int> Counts = new();
+        internal readonly HashSet<ResourceId> ThreadIds = new();
+        internal readonly Dictionary<string, (string Source, string Board)[]> BoardsByName;
+        internal readonly Dictionary<string, ResourceId[]> ThreadsByNumber;
+        internal readonly ILookup<(MediaSourceKind? Kind, string? Source), (string Source, string Board)> BoardsByScope;
+        internal readonly IReadOnlyList<MediaLibraryEntry> Md5Originals;
+
+        internal FilterOptions(IReadOnlyList<MediaLibraryEntry> entries)
+        {
+            HashSet<(MediaSourceKind Kind, string Source)> sources = new();
+            HashSet<(MediaSourceKind Kind, string Source, string Board)> boards = new();
+            List<MediaLibraryEntry> originals = new();
+            foreach (MediaLibraryEntry entry in entries)
+            {
+                ResourceId thread = entry.Thread;
+                MediaSourceKind kind = entry.SourceKind;
+                Counts[kind] = Counts.GetValueOrDefault(kind) + 1;
+                Sources.TryAdd(thread.Source, thread.Source);
+                sources.Add((kind, thread.Source));
+                bool newBoard = boards.Add((kind, thread.Source, thread.Board));
+                if (newBoard && thread.Source == FolderSources.FolderSourceIdentity.Source)
+                    FolderNames.TryAdd(thread.Board, entry.ThreadTitle);
+                ThreadIds.Add(thread);
+                if (!string.IsNullOrWhiteSpace(entry.ThreadTitle)) ThreadTitles.TryAdd(thread, entry.ThreadTitle);
+                if (IsMd5Original(entry)) originals.Add(entry);
+            }
+            SourcesByKind = sources.GroupBy(pair => pair.Kind).ToDictionary(group => group.Key,
+                group => group.Select(pair => pair.Source).Order(StringComparer.Ordinal).ToArray());
+            BoardsByName = boards.Select(board => (board.Source, board.Board)).Distinct()
+                .GroupBy(board => board.Board, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
+            ThreadsByNumber = ThreadIds.Where(thread => thread.Thread is { Length: > 0 })
+                .GroupBy(thread => thread.Thread!, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+
+            // The controls and picker use the same ordering for all boards and for each source and source kind.
+            List<((MediaSourceKind? Kind, string? Source) Scope, (string Source, string Board) Board)> scoped = new();
+            foreach (var board in boards.OrderBy(item => item.Board, StringComparer.Ordinal)
+                .ThenBy(item => item.Source, StringComparer.Ordinal))
+            {
+                var pair = (board.Source, board.Board);
+                scoped.Add(((null, null), pair));
+                scoped.Add(((null, board.Source), pair));
+                scoped.Add(((board.Kind, null), pair));
+                scoped.Add(((board.Kind, board.Source), pair));
+            }
+            BoardsByScope = scoped.Distinct().ToLookup(item => item.Scope, item => item.Board);
+            Md5Originals = originals.AsReadOnly();
+        }
+    }
+
+    private Lazy<FilterOptions>? CaptureFilterOptions(PresentIndexHolder? holder)
+    {
+        if (_filterOptionsHidden || _filterOptions != null || holder == null || !ReferenceEquals(holder.Snapshot, _snapshot)) return null;
+        if (IndexActionsBlocked && _snapshot is { Complete: false }) return null;
+        return _filterOptionsWork ??= new(() => new FilterOptions(holder.Visible.Entries));
+    }
+
+    private void PublishFilterOptions(Lazy<FilterOptions>? work, FilterOptions? options)
+    {
+        if (options == null || !ReferenceEquals(work, _filterOptionsWork)) return;
+        _filterOptionsWork = null;
+        _filterOptions = options;
+        RefreshFilterOptionsControls();
+    }
+
+    private void InvalidateFilterOptions()
+    {
+        _filterOptionsRevision++;
+        _filterOptionsWork = null;
+        if (_filterOptions == null) return;
+        _filterOptions = null;
+        RefreshFilterOptionsControls();
+    }
+
+    private void RefreshFilterOptionsControls()
+    {
+        RenderSourceOptions();
+        if (!_deferSetupPending && (ShowFilterAdd || _filterAdd.IsPopoverOpen)) _filterAdd.Refresh();
+        if (HasField(MediaFilterField.Threads)) RenderFilterChips();
+    }
+
+    private IEnumerable<SourceChoice> SourceChoices(bool showCounts)
+    {
+        foreach (MediaSourceKind kind in Enum.GetValues<MediaSourceKind>())
+        {
+            MediaFilterTerm term = MediaFilterTerm.SourceKind(kind);
+            bool managed = kind == MediaSourceKind.Local && ReadManagedSource != null;
+            bool countKnown = showCounts && _filterOptions != null && (!managed || _managedSourceEntries != null);
+            int count = (_filterOptions?.Counts.GetValueOrDefault(kind) ?? 0) + (managed ? _managedSourceEntries?.Count ?? 0 : 0);
+            yield return new SourceChoice(term, SourceLabel(term), kind, Count: countKnown ? count : null);
+            IEnumerable<string> ids = _filterOptions?.SourcesByKind.GetValueOrDefault(kind) ?? [];
+            if (managed) ids = ids.Append(ManagedImageProjection.Source).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+            foreach (string id in ids)
+                yield return new SourceChoice(MediaFilterTerm.Source(id), SourceLabel(id), kind);
+        }
+    }
+
+    private IReadOnlyList<MediaFilterTerm> SelectSource(IReadOnlyList<MediaFilterTerm> terms, SourceChoice choice)
+    {
+        IReadOnlyList<MediaFilterTerm> next = terms.Where(term => term.Exclude || term.Field is not (MediaFilterField.Source or MediaFilterField.SourceKind)).ToArray();
+        if (choice.Term is not { } term) return next;
+        if (term.Field == MediaFilterField.Source && choice.Group is { } group
+            && (Included(MediaFilterField.SourceKind) == MediaFilterTerm.SourceKind(group)
+                || _sourceFilter.Items.OfType<SourceChoice>().Any(other => other.Term == term && other.Group != null && other.Group != group)))
+            next = MediaFilterTermSet.With(next, MediaFilterTerm.SourceKind(group));
+        return MediaFilterTermSet.With(next, term);
+    }
+
+    private static string SourceLabel(MediaFilterTerm term) => term.Field == MediaFilterField.SourceKind
+        ? Texts.T("media.filter.sourceKind." + term.Value) : SourceLabel(term.Value);
+
+    private MediaSourceKind? IncludedSourceKind() => Included(MediaFilterField.SourceKind) is { } term
+        ? MediaFilterTerm.SourceKindOf(term.Value) : null;
+
+    private IEnumerable<(string Source, string Board)> BoardOptions(MediaSourceKind? kind, string? source) =>
+        _filterOptions?.BoardsByScope[(kind, source)] ?? [];
 
     // The provider source is shown by its name; chan sources keep their identifier.
     private static string SourceLabel(string source) => source == BooruMediaIdentity.Source ? Texts.T("booru.media.source")
         : source == Import.ManualImportIdentity.Source ? Texts.T("import.media.source")
-        : source == FolderSources.FolderSourceIdentity.Source ? Texts.T("folderSource.media.source") : source;
+        : source == FolderSources.FolderSourceIdentity.Source ? Texts.T("folderSource.media.source")
+        : source == ManagedImageProjection.Source ? Texts.T("media.managed.open") : source;
 
     // A folder source is one "board" of the folder source: it is shown by its name ("Folder: Holiday"), never by its id.
     private string BoardLabel(string source, string board, bool withSource)
     {
         if (source == FolderSources.FolderSourceIdentity.Source)
         {
-            string? name = _snapshot?.Entries.FirstOrDefault(entry => entry.Thread.Source == source && entry.Thread.Board == board)?.ThreadTitle;
-            return Texts.T("folderSource.media.board", name ?? Texts.T("folderSource.media.unknown"));
+            string? name = _filterOptions?.FolderNames.GetValueOrDefault(board);
+            return Texts.T("folderSource.media.board", string.IsNullOrWhiteSpace(name) ? Texts.T("folderSource.media.unknown") : name);
         }
         return withSource ? Texts.T("media.filter.boardOfSource", board, source) : "/" + board + "/";
     }
 
-    private void RenderBoardOptions()
+    private void RenderBoardOptions(MediaFilterTerm? board, int excluded)
     {
-        IReadOnlyList<MediaLibraryEntry> entries = _snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>();
         string? source = Included(MediaFilterField.Source)?.Value;
-        BoardChoice? selected = Included(MediaFilterField.Board) is { Scope: { } boardSource } board ? new BoardChoice(boardSource, board.Value, board.Value) : null;
-        List<BoardChoice> options = new[] { new BoardChoice(null, null, Texts.T("media.filter.anyBoard")) }
-            .Concat(entries.Select(entry => (entry.Thread.Source, entry.Thread.Board)).Distinct()
-                .Where(pair => source == null || pair.Source == source)
-                .OrderBy(pair => pair.Board, StringComparer.Ordinal).ThenBy(pair => pair.Source, StringComparer.Ordinal)
-                .Select(pair => new BoardChoice(pair.Source, pair.Board, BoardLabel(pair.Source, pair.Board, source == null))))
-            .ToList();
+        BoardChoice? selected = board is { Scope: { } boardSource } ? new BoardChoice(boardSource, board.Value, board.Value) : null;
+        List<BoardChoice> options = [new(null, null, Texts.T("media.filter.anyBoard")),
+            .. BoardOptions(IncludedSourceKind(), source)
+                .Select(pair => new BoardChoice(pair.Source, pair.Board, BoardLabel(pair.Source, pair.Board, source == null)))];
         if (selected is { Source: not null, Board: not null }
             && (source == null || source == selected.Source)
             && !options.Any(option => option.Board == selected.Board && option.Source == selected.Source))
@@ -623,7 +1021,6 @@ public sealed partial class MediaPage
             string label = BoardLabel(selected.Source, selected.Board, source == null);
             options.Add(new BoardChoice(selected.Source, selected.Board, UnavailableOption(label)));
         }
-        int excluded = _terms.Count(term => term.Field == MediaFilterField.Board && term.Exclude);
         BoardChoice? summary = selected == null && excluded > 0 ? new BoardChoice(null, null, Texts.T("media.filter.combo.excluded", excluded), Summary: true) : null;
         if (summary != null) options.Add(summary);
         bool localizing = _localizing;
@@ -640,27 +1037,47 @@ public sealed partial class MediaPage
 
     private void LocalizeFilters()
     {
+        _nameFilter.PlaceholderText = Texts.T("media.filter.name");
+        _filterRetry.Content = Texts.T("media.filter.retry");
+        CommandBindings.EnsureIconBeforeText(_filterRetry, "refresh-cw");
+        AutomationProperties.SetName(_filterRetry, Texts.T("media.filter.retry"));
+        _optionsFor = null; // The source and board labels follow the language.
+        _queryAliases = null; // the aliases follow the language
+        _queryScopeAliases = null;
+        UpdateScopeChip();
+        RefreshBreakdown();
+        _searchScope.FieldHelpNote = SearchQueryTip().Replace("\n", " "); // the tooltip lists the syntax in lines; the help text reads as one sentence run
+        ClearQueryHint();
+        _searchCarryOffer.Localize();
+        UpdateSearchTip();
+        _filterAdd.ApplyTexts();
+        AutomationProperties.SetName(_nameFilter, Texts.T("media.filter.name"));
+        AutomationProperties.SetName(_filterChips, Texts.T("media.filter.active"));
+        _filterFieldsLocalized = true;
+        if (_filterFieldsBuilt)
+        {
+            LocalizeFilterFields();
+            SyncFilterControls();
+            RenderTagOptions();
+        }
+        else _filterFieldsSyncPending = true;
+        RenderFilterChips();
+    }
+
+    private void LocalizeFilterFields()
+    {
         bool localizing = _localizing;
         _localizing = true;
         try
         {
             RenderKindOptions();
-            SetTexts(_minRating, new[] { Texts.T("media.filter.anyRating") }.Concat(Enumerable.Range(1, 5).Select(value => Texts.T("media.filter.minRating", value))).ToArray());
+            SetTexts(_labelFilter, new[] { Texts.T("media.filter.anyLabel") }.Concat(MediaLabelColors.All.Select(MediaLabelText.Name)).ToArray());
+            SetTexts(_minRating, new[] { Texts.T("media.filter.anyRating") }.Concat(RatingChoices.Select(term => RatingFilterText(term))).ToArray());
+            SetTexts(_orientationFilter, new[] { Texts.T("media.filter.orientation.any") }
+                .Concat(MediaFilterTerm.Orientations.Select(orientation => Texts.T("media.filter.orientation." + orientation))).ToArray());
             SetKeys(_soundFilter, "media.filter.anySound", "media.filter.sound.with", "media.filter.sound.without");
         }
         finally { _localizing = localizing; }
-        _nameFilter.PlaceholderText = Texts.T("media.filter.name");
-        _filterRetry.Content = Texts.T("media.filter.retry");
-        CommandBindings.EnsureIconBeforeText(_filterRetry, "refresh-cw");
-        AutomationProperties.SetName(_filterRetry, Texts.T("media.filter.retry"));
-        _queryAliases = null; // the aliases follow the language
-        _queryScopeAliases = null;
-        UpdateScopeChip();
-        RefreshBreakdown();
-        _searchScope.FieldHelpNote = Texts.T("media.query.tip").Replace("\n", " "); // the tooltip lists the syntax in lines; the help text reads as one sentence run
-        ClearQueryHint();
-        _searchCarryOffer.Localize();
-        UpdateSearchTip();
         _favoritesOnly.Content = Texts.T("media.filter.favorites");
         _withoutMediaTags.Content = Texts.T("media.filter.withoutTags");
         ToolTip.SetTip(_withoutMediaTags, Texts.T("media.filter.withoutTagsHint"));
@@ -668,18 +1085,13 @@ public sealed partial class MediaPage
         _tagAdd.IncludeHint = Texts.T("media.filter.includeHint");
         _tagAdd.ExcludeHint = Texts.T("media.filter.excludeHint");
         _tagAdd.ApplyTexts();
-        _filterAdd.ApplyTexts();
         foreach ((Control control, string key) in new (Control, string)[]
         {
-            (_nameFilter, "media.filter.name"), (_kindFilter, "media.filter.kind"), (_soundFilter, "media.filter.sound"), (_sourceFilter, "media.filter.source"),
-            (_boardFilter, "media.filter.board"), (_minRating, "media.filter.rating"),
-            (_tagMode, "tags.filter.matchLabel"),
-            (_filterChips, "media.filter.active")
+            (_kindFilter, "media.filter.kind"), (_soundFilter, "media.filter.sound"), (_sourceFilter, "media.filter.source"),
+            (_boardFilter, "media.filter.board"), (_minRating, "media.filter.rating"), (_labelFilter, "media.filter.label"),
+            (_tagMode, "tags.filter.matchLabel")
         }) AutomationProperties.SetName(control, Texts.T(key));
         LocalizeFilterGrid();
-        SyncFilterControls();
-        RenderTagOptions();
-        RenderFilterChips();
     }
 
     /// <summary>Primary+F: puts the caret in the file name search field at the head of the tools (AP2: the same
@@ -727,17 +1139,35 @@ public sealed partial class MediaPage
             _nameFilter.Text = query;
             _nameFilter.FlushQuery();
             FocusSearch();
+        },
+        keepCurrent: () =>
+        {
+            if (_lifetime.IsCancellationRequested) return;
+            SetFocusMode(false);
+            void FocusKeep()
+            {
+                if (_lifetime.IsCancellationRequested || !_nameFilter.IsEffectivelyVisible) return;
+                // Focus first because Tab navigation selects all text on focus; collapse the selection to the end afterwards.
+                _nameFilter.Focus(NavigationMethod.Tab);
+                int end = (_nameFilter.Text ?? string.Empty).Length;
+                _nameFilter.SelectionStart = end;
+                _nameFilter.SelectionEnd = end;
+                _nameFilter.CaretIndex = end;
+            }
+            if (_nameFilter.IsEffectivelyVisible) FocusKeep();
+            else Dispatcher.UIThread.Post(FocusKeep, DispatcherPriority.Loaded);
         });
     }
 
     // The shortcut in the tooltip follows the user's current binding.
-    private void UpdateSearchTip() => ToolTip.SetTip(_nameFilter, CommandBindings.Tooltip("input.focus-media-search") + "\n" + Texts.T("media.query.tip"));
+    private void UpdateSearchTip() => ToolTip.SetTip(_nameFilter, CommandBindings.Tooltip("input.focus-media-search") + "\n" + SearchQueryTip());
 
-    // The count belongs to the text that produced it: none for an empty name or a refused filter.
-    private void UpdateSearchResult()
+    private static string SearchQueryTip() => string.Join("\n", Texts.T("media.query.tip"), Texts.T("media.query.tip.sourceKind"),
+        Texts.T("media.query.tip.person"), Texts.T("media.query.tip.sourceCategory"));
+
+    private void UpdateSearchPresentation()
     {
         _nameFilter.Debounce = (_snapshot?.Entries.Count ?? 0) > SearchImmediateEntries ? NameFilterDebounce : TimeSpan.Zero;
-        _nameFilter.ResultText = !MediaLibraryFilter.HasText(_nameFilter.Text) || _filterFailed || _snapshot == null ? null : Texts.Count("search.count", _shown.Count);
         RefreshBreakdown(); // the row where the text was found follows the same text and the same settled result
     }
 

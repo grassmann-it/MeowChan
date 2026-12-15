@@ -65,7 +65,7 @@ public partial class SettingsEditor
         }
         var boardWizardRow = BoardAdmissionWizardInput.GetLogicalAncestors().OfType<Border>()
             .First(row => row.Classes.Contains(SettingsRowFactory.DividerClass));
-        SettingsBehaviorBody.Children.Insert(SettingsBehaviorBody.Children.IndexOf(boardWizardRow) + 1, rows);
+        SettingsBoardsBody.Children.Insert(SettingsBoardsBody.Children.IndexOf(boardWizardRow) + 1, rows);
         UpdateBoardSuggestionTexts();
     }
 
@@ -88,9 +88,7 @@ public partial class SettingsEditor
     }
 
     private IEnumerable<DefaultSetting> BoardSuggestionDefaults() => _boardSuggestionFields.Select(field =>
-        new DefaultSetting(field.Input.Name!, _ => field.Input.Value == field.Setting.Default
-            && decimal.TryParse(field.Input.Text, field.Input.ParsingNumberStyle, field.Input.NumberFormat, out decimal draft)
-            && draft == field.Setting.Default, _ => ResetNumber(field.Input, field.Setting.Default)));
+        Number(field.Input, () => field.Input.Value, value => field.Input.Value = value, config => field.Setting.Read(config)));
 
     private TextBlock? BoardSuggestionError(string name) => _boardSuggestionFields.FirstOrDefault(field => field.Error.Name == name)?.Error;
 

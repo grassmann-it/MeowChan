@@ -200,6 +200,41 @@ public sealed class LocalMediaTagHostTests
     }
 
     [Fact]
+    public async Task RetryPrivateTagCleanupPreservesTagsOnReimportedThread()
+    {
+        using TempDirectory temp = new();
+        Fixture fixture = await SeedAsync(temp);
+        string path = Path.Combine(fixture.Profile, FileName);
+        IReadOnlyList<ResourceId> cleanupThreads;
+        await using (DesktopSessionHost host = new(fixture.Profile, Array.Empty<IImageBoard>()))
+        {
+            await host.StartAsync();
+            await host.DefineAndSetMediaSubjectTagAsync("tag", await SubjectAsync(host, fixture.Loose, "a.png"));
+            await host.DefineAndSetMediaSubjectTagAsync("tag", await SubjectAsync(host, fixture.Other, "c.png"));
+            File.Delete(path + ".bak");
+            Directory.CreateDirectory(path + ".bak");
+            ArchivePermanentDeletionPlan plan = await host.PrepareArchiveDeletionAsync([fixture.Loose, fixture.Other]);
+            ArchivePermanentDeletionResult result = await host.DeleteArchivePermanentlyAsync(plan);
+            cleanupThreads = Assert.IsAssignableFrom<IReadOnlyList<ResourceId>>(result.TagCleanupThreads);
+            Assert.Equal(2, cleanupThreads.Count);
+        }
+
+        // Reimport fixture.Loose before retrying the failed tag cleanup; fixture.Other stays absent.
+        Directory.Delete(path + ".bak");
+        await AssetsAsync(fixture.Directory, new Asset("m1", "original", "a.png", "a.png", Same));
+        await RegisterAsync(fixture.Profile, fixture.Root, fixture.Loose);
+
+        await using DesktopSessionHost restarted = new(fixture.Profile, Array.Empty<IImageBoard>());
+        await restarted.StartAsync();
+        await restarted.RetryPrivateTagCleanupAsync(cleanupThreads);
+
+        PrivateTagStoreSnapshot snapshot = restarted.GetPrivateTagSnapshot().Snapshot!;
+        Assert.Equal("tag", Assert.Single(snapshot.Tags).Name.Display);
+        Assert.Equal(new[] { fixture.Loose }, PrivateTagStore.LocalAssignmentOwners(snapshot));
+        Assert.Equal(fixture.Loose, Assert.Single(snapshot.LocalRegistry.Occurrences).Locator.Thread);
+    }
+
+    [Fact]
     public async Task OrphansOfMissingFilesAreInspectedAndRemovedExplicitlyThroughTheHost()
     {
         using TempDirectory temp = new();
@@ -239,7 +274,8 @@ public sealed class LocalMediaTagHostTests
         MediaTagSubject subject = await SubjectAsync(host, fixture.Loose, "a.png");
         await host.DefineAndSetMediaSubjectTagAsync("one", subject);
         MediaTagSession stale = Session(host, subject); // frozen to the current registration
-        await host.RetryPrivateTagCleanupAsync([fixture.Loose]); // drops the registration (as a deletion would)
+        new PrivateTagStore(fixture.Profile, host.ProfileLeaseForTests).RemoveThreads([fixture.Loose]); // drops the registration (as a deletion + reimport would)
+        host.GetPrivateTagSnapshot();
         await host.DefineAndSetMediaSubjectTagAsync("two", subject); // a new, independent registration of the same place
         host.GetPrivateTagSnapshot();
 

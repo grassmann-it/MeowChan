@@ -25,15 +25,15 @@ internal static class WorkspaceChips
     internal const string Chip = "chip";
     /// <summary>An own tag (filled).</summary>
     internal const string Own = "chip-own";
-    /// <summary>An own tag that is offered, not assigned (solid outline, no fill): "+ name" in the tag bar and dialogs.</summary>
+    /// <summary>An own tag that is offered but unassigned, such as a suggestion in the tag bar.</summary>
     internal const string Available = "chip-available";
     /// <summary>An own tag that comes from the thread, not from the file; the chip shows a small thread mark besides.</summary>
     internal const string Thread = "chip-thread";
-    /// <summary>A provider tag (dashed outline, muted text, category mark). Never one of the user's own tags.</summary>
+    /// <summary>A provider tag with a dashed outline and category mark.</summary>
     internal const string Source = "chip-source";
     /// <summary>An applied or drafted filter value; removable.</summary>
     internal const string Filter = "chip-filter";
-    /// <summary>A filter value that hides matches (error-coloured, thicker outline; its label says "without").</summary>
+    /// <summary>An excluded value in a filter or search draft, with a thicker error-coloured outline.</summary>
     internal const string Exclude = "chip-exclude";
     /// <summary>The small size for tiles and cards.</summary>
     internal const string Compact = "chip-compact";
@@ -58,7 +58,7 @@ internal static class WorkspaceChips
 
     /// <summary>
     /// F05: gives an item of a filter chip row the common height, the common vertical inset (none: the height centres the content) and a
-    /// vertically centred label, so chips, the "+ Filter" pill and the "Reset filters" link stand level whatever their own style says.
+    /// vertically centred label, so the chips, "+ Filter" button and "Reset filters" link stand level.
     /// </summary>
     internal static T MarkRowItem<T>(T control) where T : Control
     {
@@ -82,6 +82,16 @@ internal static class WorkspaceChips
     internal const string TagPillContent = "tag-pill-content";
     /// <summary>A button whose content is a source-tag chip (I8: the chip is the action, e.g. "add to search").</summary>
     internal const string SourceButton = "chip-source-button";
+
+    /// <summary>Keeps the two halves of an assigned tag flush at their shared edge and at the same height.</summary>
+    internal static Grid JoinTagPill(Button chip, Button remove)
+    {
+        chip.Margin = remove.Margin = default;
+        chip.HorizontalAlignment = HorizontalAlignment.Right;
+        remove.HorizontalAlignment = HorizontalAlignment.Left;
+        Grid.SetColumn(remove, 1);
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), Children = { chip, remove } };
+    }
 
     /// <summary>The provider tag categories with their own mark colour; anything else is shown as general.</summary>
     internal static readonly string[] Categories = { "artist", "copyright", "character", "meta", "general" };
@@ -122,16 +132,71 @@ internal static class WorkspaceChips
     /// A provider tag: dashed outline, a 3-px category mark (colour is an addition, the category is also named by the caller)
     /// and the provider's exact spelling. Not focusable; a list item or card around it owns input.
     /// </summary>
-    internal static ChipOutline CreateSourceTag<TCategory>(string name, TCategory category, bool compact) where TCategory : struct, Enum
+    internal static ChipOutline CreateSourceTag<TCategory>(string name, TCategory category, bool compact, bool wrap = false) where TCategory : struct, Enum
     {
         Border mark = new() { Classes = { CategoryMark }, VerticalAlignment = VerticalAlignment.Stretch, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
         TextBlock label = new() { Text = name, Classes = { Label }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        if (wrap)
+        {
+            label.TextWrapping = TextWrapping.Wrap;
+            label.TextTrimming = TextTrimming.None;
+            label.MaxLines = 0;
+        }
         DockPanel content = new() { Children = { mark, label } };
         DockPanel.SetDock(mark, Dock.Left);
         ChipOutline chip = new() { Child = content, Classes = { Chip, Source, CategoryClass(category) }, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
         if (compact) chip.Classes.Add(Compact);
         return chip;
+    }
+
+    // ---- rule 2.7 status tones (polish plan 04.12.2026) ---------------------------------------------------------------
+
+    /// <summary>A plain fact (type, version): raised surface, no accent.</summary>
+    internal const string ToneNeutral = "chip-neutral";
+    /// <summary>A property such as "Experimental", "Preview" or "Beta": neutral like <see cref="ToneNeutral"/>, never a warning colour.</summary>
+    internal const string ToneExperimental = "chip-experimental";
+    /// <summary>Restricted or about to run out (paused, cooldown, little space left).</summary>
+    internal const string ToneWarning = "chip-warning";
+    /// <summary>An error or a state that needs the user ("Needs attention", failed).</summary>
+    internal const string ToneAttention = "chip-attention";
+    /// <summary>Done or already there (saved, already in the library).</summary>
+    internal const string ToneSuccess = "chip-success";
+
+    private static readonly string[] ToneClasses = { ToneNeutral, ToneExperimental, ToneWarning, ToneAttention, ToneSuccess };
+
+    /// <summary>The style classes of <paramref name="tone"/>; an experimental chip is a neutral chip with its own mark.</summary>
+    internal static IReadOnlyList<string> ToneClassesOf(ChipTone tone) => tone switch
+    {
+        ChipTone.Neutral => new[] { ToneNeutral },
+        ChipTone.Experimental => new[] { ToneNeutral, ToneExperimental },
+        ChipTone.Warning => new[] { ToneWarning },
+        ChipTone.Attention => new[] { ToneAttention },
+        ChipTone.Success => new[] { ToneSuccess },
+        _ => throw new ArgumentOutOfRangeException(nameof(tone), tone, null)
+    };
+
+    /// <summary>
+    /// Gives a badge chip exactly one status tone (rule 2.7): every other tone class goes, so a chip that changes from "Needs attention" to
+    /// "Experimental" never keeps the error or warning colour. Colour is only an addition: the caller's label names the state.
+    /// </summary>
+    internal static T SetTone<T>(T control, ChipTone tone) where T : StyledElement
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        IReadOnlyList<string> wanted = ToneClassesOf(tone);
+        foreach (string name in ToneClasses) control.Classes.Set(name, wanted.Contains(name));
+        return control;
+    }
+
+    /// <summary>The tone a chip shows now, read back from its classes (tests and smokes); the strongest tone wins.</summary>
+    internal static ChipTone? ToneOf(StyledElement control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (control.Classes.Contains(ToneAttention)) return ChipTone.Attention;
+        if (control.Classes.Contains(ToneWarning)) return ChipTone.Warning;
+        if (control.Classes.Contains(ToneSuccess)) return ChipTone.Success;
+        if (control.Classes.Contains(ToneExperimental)) return ChipTone.Experimental;
+        return control.Classes.Contains(ToneNeutral) ? ChipTone.Neutral : null;
     }
 
     /// <summary>A static badge (provider, rating, stored version): filled with the accent surface, outlined like a chip.</summary>
@@ -152,7 +217,7 @@ internal static class WorkspaceChips
     {
         Avalonia.Controls.Shapes.Path mark = new() { Classes = { ThreadMark }, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
-        mark.AttachedToVisualTree += (_, _) => mark.Data ??= Geometry.Parse("M1,6 L6,1 L11,6 M2.5,4.8 L2.5,11 L9.5,11 L9.5,4.8");
+        mark.AttachedToVisualTree += (_, _) => mark.Data ??= WorkspaceIcons.SharedGeometry("M1,6 L6,1 L11,6 M2.5,4.8 L2.5,11 L9.5,11 L9.5,4.8");
         return mark;
     }
 
@@ -200,22 +265,26 @@ internal static class WorkspaceChips
     private static void ApplyMark(Avalonia.Controls.Shapes.Path glyph)
     {
         if (!glyph.IsAttachedToVisualTree() || glyph.Parent is not Border { Tag: string geometry }) return;
-        if (!Equals(glyph.Tag, geometry)) { glyph.Data = Geometry.Parse(geometry); glyph.Tag = geometry; }
+        if (!Equals(glyph.Tag, geometry)) { glyph.Data = WorkspaceIcons.SharedGeometry(geometry); glyph.Tag = geometry; }
     }
 
     /// <summary>
-    /// The favourite star of a tile corner: a toggle with the app's one favourite mark (<see cref="FavoriteStar"/>: ☆ outline, ★ filled
-    /// when set). Shown when set, or while the tile is hovered or holds keyboard focus (WorkspaceStyles: opacity only, no extra
-    /// layout). The caller names it and handles Click.
+    /// The Media tile's favourite toggle, with an outline or filled heart on a solid disc. The tile names it and handles Click.
     /// </summary>
     internal static ToggleButton CreateFavoriteToggle(string name)
     {
         ToggleButton toggle = new()
         {
-            Name = name, Classes = { FavoriteToggleClass }, IsVisible = false,
+            Name = name, Classes = { FavoriteToggleClass }, IsVisible = false, BorderThickness = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom
         };
-        void ShowMark() { if (FavoriteStar.MarkOf(toggle.Content) != (toggle.IsChecked == true)) toggle.Content = FavoriteStar.Create(toggle.IsChecked == true, 14); }
+        Border? selected = null, unselected = null;
+        void ShowMark()
+        {
+            // A recycled tile can alternate between both states without rebuilding the icon.
+            toggle.Content = toggle.IsChecked == true
+                ? selected ??= FavoriteStar.Create(true) : unselected ??= FavoriteStar.Create(false);
+        }
         toggle.IsCheckedChanged += (_, _) => ShowMark();
         ShowMark();
         return toggle;
@@ -230,32 +299,64 @@ internal static class WorkspaceChips
     /// alone. A drawn path (not a font glyph); hidden until <see cref="ShowSelection"/>; the tile's own name and the list item's
     /// selection state carry the meaning for assistive technology, so the mark is raw to automation.
     /// </summary>
-    internal static Border CreateSelectionCheck(string name)
+    internal static Border CreateSelectionCheck(string name, bool keepLayout = false)
     {
-        Avalonia.Controls.Shapes.Path glyph = new() { Classes = { "tile-selection-glyph" }, Stretch = Stretch.Uniform, IsHitTestVisible = false };
-        glyph.AttachedToVisualTree += (_, _) => glyph.Data ??= Geometry.Parse(CheckGeometry);
-        Border mark = new() { Name = name, Child = glyph, Classes = { "tile-selection-check" }, IsVisible = false, VerticalAlignment = VerticalAlignment.Top };
+        Border mark = new() { Name = name, Classes = { "tile-selection-check" }, IsVisible = keepLayout, VerticalAlignment = VerticalAlignment.Top };
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
+        if (keepLayout) ShowSelection(mark, false, keepLayout: true);
         return mark;
     }
 
-    /// <summary>Shows or hides the selection check with its tooltip ("Selected").</summary>
-    internal static void ShowSelection(Border check, bool selected)
+    internal static Border CreateTileFrame(string? name = null)
     {
-        check.IsVisible = selected;
+        Border frame = new()
+        {
+            Name = name, Classes = { "tile-selection-ring" }, IsHitTestVisible = false,
+            Child = new Border { Classes = { "tile-selection-gap" } }
+        };
+        AutomationProperties.SetAccessibilityView(frame, AccessibilityView.Raw);
+        return frame;
+    }
+
+    internal static Border CreateTileHover()
+    {
+        Border hover = new()
+        {
+            Classes = { "tile-hover-edge" }, IsHitTestVisible = false
+        };
+        AutomationProperties.SetAccessibilityView(hover, AccessibilityView.Raw);
+        return hover;
+    }
+
+    /// <summary>Shows or hides the selection check and the optional square selection ring with the check's tooltip ("Selected").</summary>
+    internal static void ShowSelection(Border check, bool selected, Border? ring = null, bool keepLayout = false)
+    {
+        if ((selected || keepLayout) && check.Child is null)
+        {
+            Avalonia.Controls.Shapes.Path glyph = new() { Classes = { "tile-selection-glyph" }, Stretch = Stretch.Uniform, IsHitTestVisible = false };
+            glyph.AttachedToVisualTree += (_, _) => glyph.Data ??= WorkspaceIcons.SharedGeometry(CheckGeometry);
+            check.Child = glyph;
+        }
+        if (keepLayout)
+        {
+            check.Opacity = selected ? 1 : 0;
+            check.IsHitTestVisible = selected;
+        }
+        else check.IsVisible = selected;
+        if (ring != null) ring.Classes.Set("tile-frame-visible", selected);
         ToolTip.SetTip(check, selected ? Texts.T("media.tile.selected") : null);
     }
 
-    /// <summary>Keeps <paramref name="check"/> in step with the selection of the list item that hosts <paramref name="tile"/>; null when there is no list item.</summary>
-    internal static IDisposable? ObserveSelection(Control tile, Border check)
+    /// <summary>Keeps <paramref name="check"/> and the optional <paramref name="ring"/> in step with the selection of the list item that hosts <paramref name="tile"/>; null when there is no list item.</summary>
+    internal static IDisposable? ObserveSelection(Control tile, Border check, Border? ring = null, bool keepLayout = false)
     {
         ListBoxItem? item = tile.FindAncestorOfType<ListBoxItem>();
-        return item?.GetObservable(ListBoxItem.IsSelectedProperty).Subscribe(new SelectionObserver(check));
+        return item?.GetObservable(ListBoxItem.IsSelectedProperty).Subscribe(new SelectionObserver(check, ring, keepLayout));
     }
 
-    private sealed class SelectionObserver(Border check) : IObserver<bool>
+    private sealed class SelectionObserver(Border check, Border? ring, bool keepLayout) : IObserver<bool>
     {
-        public void OnNext(bool value) => ShowSelection(check, value);
+        public void OnNext(bool value) => ShowSelection(check, value, ring, keepLayout);
         public void OnError(Exception error) { }
         public void OnCompleted() { }
     }
@@ -302,7 +403,7 @@ internal static class WorkspaceChips
         MarkRowItem(tag);
         MeowChan.Desktop.Commands.CommandPresentation.SetId(tag, "archive.clear-filter");
         if (menu != null)
-            AttachMenu(tag, () => menu.IsSuppressed?.Invoke() == true ? null
+            InstallMenu(tag, () => menu.IsSuppressed?.Invoke() == true ? null
                 : FilterChipMenu.Compose(TermChipLabel(tag), menu.TagName ?? valueName, exclude, negatable ? toggle : null, remove, menu, menu.IsAvailable?.Invoke() ?? true));
         if (!negatable)
         {
@@ -371,13 +472,19 @@ internal static class WorkspaceChips
     /// media page, a tag chip of the archive or a plain archive chip. A chip has one menu; a second call replaces the first.
     /// </summary>
     internal static ContextMenuHost AttachMenu(Control chip, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null)
+        => InstallMenu(chip, compose, fallbackFocus).Host;
+
+    // The chip registration owns the host when the caller has no independent lifetime to manage.
+    internal static void SetMenu(Control chip, Func<ContextMenuBuilder?> compose)
+        => InstallMenu(chip, compose);
+
+    private static ChipMenu InstallMenu(Control chip, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null)
     {
         ArgumentNullException.ThrowIfNull(chip);
         ArgumentNullException.ThrowIfNull(compose);
         if (Menus.TryGetValue(chip, out ChipMenu? previous)) previous.Host.Dispose();
-        ContextMenuHost host = new(chip, compose, fallbackFocus);
-        Menus.AddOrUpdate(chip, new ChipMenu(host, compose));
-        return host;
+        Menus.Remove(chip);
+        return Menus.GetValue(chip, origin => new ChipMenu(new ContextMenuHost(origin, compose, fallbackFocus), compose));
     }
 
     /// <summary>Whether the chip has its context menu already.</summary>
@@ -395,4 +502,19 @@ internal static class WorkspaceChips
             if (name != null && !control.Classes.Contains(name)) control.Classes.Add(name);
         return control;
     }
+}
+
+/// <summary>The meaning of a status chip's colour (rule 2.7); see <see cref="WorkspaceChips.SetTone"/>.</summary>
+internal enum ChipTone
+{
+    /// <summary>A plain fact.</summary>
+    Neutral,
+    /// <summary>A property (Experimental, Preview, Beta): neutral, never the warning colour.</summary>
+    Experimental,
+    /// <summary>Restricted or about to run out.</summary>
+    Warning,
+    /// <summary>An error or a state that needs the user.</summary>
+    Attention,
+    /// <summary>Done or already there.</summary>
+    Success
 }

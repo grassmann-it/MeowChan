@@ -172,6 +172,9 @@ public sealed class MultiTagEntryTests : IDisposable
 
         Assert.Equal(QuickTagStatusKind.AddedSeveral, session.Status.Kind);
         Assert.Equal("Added: green (new) · Already there: red", session.Status.Text);
+        Texts.SetLanguage("de");
+        Assert.Equal("Hinzugefügt: green (neu) · Schon vorhanden: red", session.Status.Text);
+        Texts.SetLanguage("en");
         Assert.Equal(2, session.UndoSteps.Count);
 
         await session.AddAsync("green, red");

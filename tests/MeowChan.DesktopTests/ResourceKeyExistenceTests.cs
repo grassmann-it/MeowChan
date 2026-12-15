@@ -4,7 +4,9 @@ using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using MeowChan.Desktop.Theming;
 using Semi.Avalonia;
+using Semi.Avalonia.ColorPicker;
 using Semi.Avalonia.DataGrid;
 using Ursa.Themes.Semi;
 
@@ -66,12 +68,18 @@ public sealed class ResourceKeyExistenceTests
             Application app = new() { RequestedThemeVariant = variant };
             AvaloniaLocator.CurrentMutable.Bind<Application>().ToConstant(app);
             app.Styles.Add(new SemiTheme());
+            app.Styles.Add(new ColorPickerSemiTheme());
             app.Styles.Add(new DataGridSemiTheme());
             app.Styles.Add(new UrsaSemiTheme());
             app.Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://MeowChan/"))
             {
                 Source = new Uri("avares://MeowChan/Desktop/WorkspaceStyles.axaml"),
             });
+            var theme = new ThemeRuntimeHost(app.Resources,
+                ThemeRuntime.ReadBase(app.Styles, ThemeTokenTheme.Dark),
+                ThemeRuntime.ReadBase(app.Styles, ThemeTokenTheme.Light));
+            Assert.True(theme.TryApplyConfiguration(null, ThemeColorOverrides.Empty, PersonalDesignOverrides.Empty,
+                SystemDesignSignals.None, out _));
 
             bool Resolves(string key) => app.TryGetResource(key, variant, out _);
             missing = collected.Uses

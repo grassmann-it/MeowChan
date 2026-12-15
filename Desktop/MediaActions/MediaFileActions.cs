@@ -27,6 +27,9 @@ internal static class MediaFileActions
     internal static bool CanOpenWithDefaultProgram(string? path) =>
         !string.IsNullOrWhiteSpace(path) && !Runnable.Contains(Path.GetExtension(path));
 
+    internal static bool IsPresent(GalleryEntry? entry) =>
+        entry != null && entry.Manifest.FindById(entry.Asset.AssetId) == entry.Asset && File.Exists(entry.Asset.Path);
+
     internal static string? DefaultProgramBlockedReason(string? path) =>
         !Path.IsPathFullyQualified(path ?? string.Empty) || !File.Exists(path) ? MediaMenuReasons.NotSaved
         : !CanOpenWithDefaultProgram(path) ? Texts.T("gallery.fileOnly.blocked") : null;

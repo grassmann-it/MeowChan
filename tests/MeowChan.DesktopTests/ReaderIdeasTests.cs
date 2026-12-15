@@ -95,10 +95,12 @@ public sealed class ReaderIdeasTests
         ArchivePostId origin = new(new ResourceId("4chan", "g", "100"), "101");
         ArchiveQuote quote = new(origin, new ArchivePostId(origin.Thread, "100"), ">>100", null);
         ArchiveQuoteRow plain = new(quote, true, origin.Thread);
-        Assert.Equal(plain.Label, plain.ReplyCardHeader);
+        Assert.Equal("#101", plain.Label);
+        Assert.Null(plain.ReplyHeader);
         Assert.False(plain.HasReplyExcerpt);
-        ArchiveQuoteRow card = plain with { ReplyHeader = "No. 101 · anon", ReplyExcerpt = "first lines" };
-        Assert.Equal("No. 101 · anon", card.ReplyCardHeader);
+        ArchiveQuoteRow card = plain with { ReplyHeader = "anon", ReplyExcerpt = "first lines" };
+        Assert.Equal("#101", card.Label);
+        Assert.Equal("anon", card.ReplyHeader);
         Assert.True(card.HasReplyExcerpt);
         string cut = ArchivePage.ShortenText(string.Join("\n", Enumerable.Range(1, 9).Select(n => "line " + n)), ReaderDisplayLimits.ReplyLinesDefault, ReaderDisplayLimits.ReplyCharacters(ReaderDisplayLimits.ReplyLinesDefault));
         Assert.Equal("line 1\nline 2\nline 3\nline 4…", cut);

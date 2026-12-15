@@ -1,3 +1,4 @@
+using MeowChan.Desktop.Feedback;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -9,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Boards.EightKun;
 using MeowChan.Boards.FourChan;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
@@ -21,7 +23,7 @@ using MeowChan.Storage;
 namespace MeowChan.DesktopSmoke;
 
 /// <summary>The normal application with a caller-owned offline transport, selected only by the smoke executable.</summary>
-internal sealed class DownloadSessionSmokeApp : App
+internal sealed class DownloadSessionSmokeApp : App, IDisposable
 {
     internal static DownloadSessionSmokeApp? Fixture { get; private set; }
     private readonly HttpClient _client;
@@ -29,12 +31,13 @@ internal sealed class DownloadSessionSmokeApp : App
 
     public DownloadSessionSmokeApp() => _client = new HttpClient(Transport);
 
-    protected override MainWindow CreateMainWindow()
+    protected override MainWindow CreateMainWindow() => MainWindow.CreateWithSessionFactory(() =>
     {
-        DesktopSessionHost session = new DesktopSessionHost(Config.GetConfigDirectory(),
-            new IImageBoard[] { new FourChanImageBoard(_client) });
-        return new MainWindow(session);
-    }
+        IImageBoard[] sources = Environment.GetEnvironmentVariable("MEOWCHAN_W5_DOWNLOADS_ONLY") == "1"
+            ? [new FourChanImageBoard(_client), new EightKunImageBoard(_client)]
+            : [new FourChanImageBoard(_client)];
+        return new DesktopSessionHost(Config.GetConfigDirectory(), sources);
+    });
 
     internal MainWindow CreateRestoredWindow() => CreateMainWindow();
     internal MainWindow CreateFixtureWindow() => CreateMainWindow();
@@ -45,11 +48,11 @@ internal sealed class DownloadSessionSmokeApp : App
     }
     internal static void Uninstall()
     {
-        Fixture?.DisposeFixture();
+        Fixture?.Dispose();
         Fixture = null;
         App.SmokeMainWindowFactory = null;
     }
-    internal void DisposeFixture()
+    public void Dispose()
     {
         Transport.AllowMedia();
         _client.Dispose();
@@ -89,10 +92,12 @@ internal static class DownloadSessionChecks
             Require(Config.LoadConfig(profile).WorkspaceMode == "Barebones"
                 && (initial.FindControl<ComboBox>("WorkspaceModeComboBox")!.SelectedItem as ComboBoxItem)?.Tag as string == "Barebones",
                 "The seeded download profile did not start in Barebones view.");
+            if (OperatingSystem.IsLinux()) await CheckCompactIntakeAsync(initial);
             // Exercise the existing Simple-to-Barebones transition explicitly.
             TraceLayout(initial, "before Simple mode");
             await PresentationChecks.SwitchModeAsync(initial, "Simple");
             TraceLayout(initial, "after Simple mode");
+            await MediaRetryChecks.RunAsync(initial);
             TextBox input = initial.FindControl<TextBox>("UrlInput")!;
             Button add = initial.FindControl<Button>("AddUrlButton")!;
             DataGrid grid = initial.FindControl<DataGrid>("ThreadsDataGrid")!;
@@ -200,7 +205,8 @@ internal static class DownloadSessionChecks
             Require(app.Transport.MediaRequests == 2 && (await File.ReadAllBytesAsync(savedFile)).SequenceEqual(DownloadSessionTransport.Payload),
                 "The real download queue did not produce exactly one verified fixture file.");
             string assignedDirectory = retained.DownloadDirectory;
-            await Program.WaitUntilAsync(() => initial.FindControl<SelectableTextBlock>("InspectorProgress")!.Text == retained.Progress);
+            await Program.WaitUntilAsync(() => initial.FindControl<SelectableTextBlock>("InspectorProgress")!.Text == Texts.T("detail.statistics",
+                retained.CompletedMedia, retained.SelectedMedia, Math.Max(0, retained.SelectedMedia - retained.CompletedMedia), retained.Queued, retained.Active));
             Program.CaptureWindow(initial, "smoke-download-saved.png");
             Console.WriteLine("SMOKE download session: native Add/alias, real provider/queue/storage, retained page drafts during background download, in-flight preferences, dispatcher updates and verified saved file passed.");
 
@@ -242,6 +248,7 @@ internal static class DownloadSessionChecks
             Console.WriteLine("SMOKE restored inspector diagnostic: selection=" + restored.FindControl<DataGrid>("ThreadsDataGrid")!.SelectedItems.Count + "; inspector=" + restored.FindControl<Border>("WorkspaceInspector")!.IsVisible + "; checkvisible=" + check.IsEffectivelyVisible + "; checkenabled=" + check.IsEnabled + "; paused=" + restored.SessionHost.IsPaused);
             Program.CaptureWindow(restored, "smoke-download-inspector-selected.png");
             await Program.WaitUntilAsync(() => check.IsEffectivelyVisible && check.IsEnabled);
+            restored.SessionHost.Config.DownloadToastLevel = ToastLevel.IncludeSuccesses;
             Click(check);
             await Program.WaitUntilAsync(() => restored.GetVisualDescendants()
                 .OfType<Avalonia.Controls.Notifications.NotificationCard>().Any(card => card.IsEffectivelyVisible
@@ -275,7 +282,7 @@ internal static class DownloadSessionChecks
             {
                 if (current.IsVisible) await CloseNormallyAsync(current);
             }
-            finally { app.DisposeFixture(); }
+            finally { app.Dispose(); }
         }
     }
 
@@ -292,7 +299,7 @@ internal static class DownloadSessionChecks
             + $"grid-bounds={grid?.Bounds}; grid-desired={grid?.DesiredSize}; columns=[{columns}].");
     }
 
-    private static async Task CloseNormallyAsync(MainWindow window)
+    internal static async Task CloseNormallyAsync(MainWindow window)
     {
         TaskCompletionSource closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnClosed(object? sender, EventArgs args) => closed.TrySetResult();
@@ -306,6 +313,27 @@ internal static class DownloadSessionChecks
             Require(!window.IsVisible, "A native Closed event left the download window visible.");
         }
         finally { window.Closed -= OnClosed; }
+    }
+
+    private static async Task CheckCompactIntakeAsync(MainWindow window)
+    {
+        double width = window.Width;
+        Grid intake = window.FindControl<Grid>("DownloadsIntake")!;
+        TextBox url = window.FindControl<TextBox>("UrlInput")!;
+        Button add = window.FindControl<Button>("AddUrlButton")!;
+        Button menu = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
+        window.Width = 620;
+        await Program.WaitUntilAsync(() => window.Bounds.Width < 720 && menu.IsEffectivelyVisible);
+        Rect menuInField = new(menu.TranslatePoint(default, url)!.Value, menu.Bounds.Size);
+        Require(url.IsEffectivelyVisible && add.IsEffectivelyVisible
+            && url.Bounds.Right <= add.Bounds.Left && Math.Abs(add.Bounds.Right - intake.Bounds.Width) <= 1
+            && new Rect(url.Bounds.Size).Contains(menuInField)
+            && Math.Abs(url.Bounds.Center.Y - add.Bounds.Center.Y) <= 1
+            && Math.Abs(url.Bounds.Height / 2 - menuInField.Center.Y) <= 1,
+            "Compact Downloads intake must fit the menu inside the URL field and align Add with the row's right edge.");
+        await ClipboardChecks.RunAsync(window);
+        window.Width = width;
+        await Program.WaitUntilAsync(() => Math.Abs(window.Bounds.Width - width) <= 1);
     }
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -324,7 +352,17 @@ internal sealed class DownloadSessionTransport : HttpMessageHandler
     private readonly TaskCompletionSource _mediaRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _mediaCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _mediaRequests;
+    private int _archiveThreadRequests;
+    private int _otherThreadRequests;
+    private int _catalogRequests;
+    private int _eightKunThreadRequests;
+    private int _eightKunCatalogRequests;
 
+    internal int ArchiveThreadRequests => Volatile.Read(ref _archiveThreadRequests);
+    internal int OtherThreadRequests => Volatile.Read(ref _otherThreadRequests);
+    internal int CatalogRequests => Volatile.Read(ref _catalogRequests);
+    internal int EightKunThreadRequests => Volatile.Read(ref _eightKunThreadRequests);
+    internal int EightKunCatalogRequests => Volatile.Read(ref _eightKunCatalogRequests);
     internal Task MediaRequested => _mediaRequested.Task;
     internal Task MediaCancelled => _mediaCancelled.Task;
     internal int MediaRequests => Volatile.Read(ref _mediaRequests);
@@ -350,11 +388,39 @@ internal sealed class DownloadSessionTransport : HttpMessageHandler
             return Json("{\"boards\":[{\"board\":\"g\",\"title\":\"Technology\"}]}");
         if (uri.Host == "a.4cdn.org" && uri.AbsolutePath == "/g/thread/123.json")
         {
+            Interlocked.Increment(ref _archiveThreadRequests);
             return Json(JsonSerializer.Serialize(new
             {
                 posts = new[] { new { no = 123, sub = Title, com = "Offline &amp; readable<br>&gt;&gt;124", time = 1700000000, tim = 777, filename = "fixture", ext = ".png",
                     fsize = Payload.Length, md5 = Convert.ToBase64String(MD5.HashData(Payload)) } }
             }));
+        }
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_W5_DOWNLOADS_ONLY") == "1" && uri.Host == "a.4cdn.org")
+        {
+            if (uri.AbsolutePath == "/g/thread/124.json")
+            {
+                Interlocked.Increment(ref _otherThreadRequests);
+                return Json("""{"posts":[{"no":124,"sub":"W5 regular watcher","com":"W5 normal watch"}]}""");
+            }
+            if (uri.AbsolutePath == "/g/catalog.json")
+            {
+                Interlocked.Increment(ref _catalogRequests);
+                return Json("""[{"page":1,"threads":[]},{"page":2,"threads":[{"no":123},{"no":124}]}]""");
+            }
+        }
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_W5_DOWNLOADS_ONLY") == "1" && uri.Host == "8kun.top")
+        {
+            if (uri.AbsolutePath == "/boards.json") return Json("[]");
+            if (uri.AbsolutePath == "/g/res/126.json")
+            {
+                Interlocked.Increment(ref _eightKunThreadRequests);
+                return Json("""{"posts":[{"no":126,"sub":"W5 8kun watcher"}]}""");
+            }
+            if (uri.AbsolutePath == "/g/catalog.json")
+            {
+                Interlocked.Increment(ref _eightKunCatalogRequests);
+                return Json("""[{"page":1,"threads":[{"no":126}]}]""");
+            }
         }
         throw new InvalidOperationException("Unexpected offline fixture request: " + uri);
     }

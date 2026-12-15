@@ -86,12 +86,12 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         Name = "ArchiveTransferExportDialog";
         // Modals plan MD2: a form (M); the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.M, modal: true);
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
 
-        _intro.Classes.Add("workspace-help");
-        _scopeLabel.Classes.Add("section-title"); _mediaLabel.Classes.Add("section-title"); _destinationLabel.Classes.Add("section-title");
+        DialogSections.Subtitle(_intro);
+        _scopeLabel.Classes.Add("workspace-field-label"); _mediaLabel.Classes.Add("workspace-field-label"); _destinationLabel.Classes.Add("workspace-field-label");
         _mediaHelp.Classes.Add("workspace-help"); _limits.Classes.Add("workspace-help"); _fullHelp.Classes.Add("workspace-help");
         _summary.Classes.Add("workspace-meta"); _destination.Classes.Add("workspace-meta"); _state.Classes.Add("workspace-meta");
         _overLimit.Classes.Add("workspace-warning");
@@ -110,15 +110,29 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
         _folder.Click += (_, _) => OpenFolder();
         _close.Click += (_, _) => Close();
 
-        StackPanel header = new() { Spacing = 8, Children = { _intro } };
-        StackPanel body = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 16) };
-        body.Children.Add(_scopeLabel); body.Children.Add(_scope);
-        body.Children.Add(_mediaLabel); body.Children.Add(_media); body.Children.Add(_mediaHelp);
-        body.Children.Add(_summary); body.Children.Add(_overLimit); body.Children.Add(_limits);
-        body.Children.Add(_full); body.Children.Add(_fullHelp);
-        body.Children.Add(_destinationLabel); body.Children.Add(_destination); body.Children.Add(_result);
-        Border footer = DialogFooter.Build(_close, new Control[] { _choose, _cancel, _folder, _start }, _state, statusAbove: true);
-        DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
+        AutomationProperties.SetLabeledBy(_scope, _scopeLabel);
+        AutomationProperties.SetLabeledBy(_media, _mediaLabel);
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12 };
+        // Three quiet cards: what is exported, what it comes to (counts, limits, splitting), where it goes (path and the file choice beside it).
+        StackPanel choices = new() { Spacing = WorkspaceMetrics.Space12 };
+        choices.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _scopeLabel, _scope } });
+        choices.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _mediaLabel, _media, _mediaHelp } });
+        body.Children.Add(DialogSections.Section(null, choices));
+        StackPanel counts = new() { Spacing = WorkspaceMetrics.Space8 };
+        counts.Children.Add(_summary); counts.Children.Add(_overLimit); counts.Children.Add(_limits);
+        counts.Children.Add(_full); counts.Children.Add(_fullHelp);
+        body.Children.Add(DialogSections.Section(null, counts));
+        Grid destinationRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        _destination.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_choose, 1);
+        destinationRow.Children.Add(_destination); destinationRow.Children.Add(_choose);
+        body.Children.Add(DialogSections.Section(null, new StackPanel
+        {
+            Classes = { "workspace-field" }, Children = { _destinationLabel, destinationRow, _result }
+        }));
+        // Open folder is a managing action of the result (leading); Start is the primary action, Close stays beside it.
+        Border footer = DialogFooter.Build(_start, [_cancel, _close], _state, statusAbove: true, leading: [_folder]);
+        DialogWindow.Frame(this, DialogFrame.Build(_intro, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error)), modal: true);
 
         // Escape first cancels a running count or export, then closes.
         DialogEscape.Attach(this, () =>
@@ -148,6 +162,7 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
     internal TextBlock ResultText => _result;
     internal TextBlock DestinationText => _destination;
     internal ArchiveTransferExportResult? LastResult => _last;
+    internal event Action<ArchiveTransferExportResult>? ExportCompleted;
     internal ArchiveTransferExportCount? Counted => _counted;
     /// <summary>The running count or export; the page awaits it after the window closed so the host operation has ended.</summary>
     internal Task Completion => _completion;
@@ -304,6 +319,7 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
                     _stateKey = "transfer.export.completed"; _errorKey = null;
                     // The same name cannot be used again; the next export needs a new file name.
                     _target = null;
+                    ExportCompleted?.Invoke(result);
                     break;
                 case ArchiveTransferExportError.Canceled:
                     _stateKey = "transfer.export.canceled"; _errorKey = null;
@@ -462,7 +478,6 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
         string text = Texts.T(key);
         button.Content = text; // WithText draws the icon before this string; the string stays the content.
         AutomationProperties.SetName(button, text);
-        ToolTip.SetTip(button, text);
     }
 
     private void ApplyLabels()

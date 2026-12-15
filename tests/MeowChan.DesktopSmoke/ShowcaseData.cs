@@ -15,17 +15,25 @@ internal static class ShowcaseData
     internal static readonly ResourceId Hero = new("4chan", "wg", "900000001");
     internal const int ThreadCount = 56;
     internal const string Search = "landscape";
+    internal const string InspectorLongReply = "900000010";
+    internal const string InspectorImageReply = "900000008";
+    internal const string InspectorEmptyReply = "900000009";
+    internal const string InspectorReplyTail = "The final line belongs to the text-only reply.";
     private static readonly DateTimeOffset Epoch = new(2026, 10, 18, 16, 0, 0, TimeSpan.Zero);
     private static readonly string[] Subjects =
     ["Alpine light", "Quiet coast", "Forest layers", "Desert evening", "Blue hour", "Island reflections", "Autumn valley", "Northern sky"];
 
     // Must run before App/DesktopSessionHost acquires its own lease. The caller owns profile cleanup.
-    internal static async Task SeedAsync(string profile)
+    internal static Task SeedAsync(string profile) => SeedAsync(profile, inspectorPosts: false);
+    internal static Task SeedDownloadsInspectorAsync(string profile) => SeedAsync(profile, inspectorPosts: true);
+
+    private static async Task SeedAsync(string profile, bool inspectorPosts)
     {
         Directory.CreateDirectory(profile);
         using ProfileLease lease = ProfileLease.Acquire(profile);
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
-        using HttpClient client = new(new OfflineOnlyHandler());
+        using OfflineOnlyHandler transport = new();
+        using HttpClient client = new(transport, disposeHandler: false);
         FourChanImageBoard provider = new(client);
         MediaStore store = new();
         byte[][] artwork = Enumerable.Range(0, Subjects.Length).Select(DrawLandscape).ToArray();
@@ -41,7 +49,8 @@ internal static class ShowcaseData
             for (int post = 0; post < count; post++)
             {
                 int art = (index + post) % artwork.Length;
-                string postId = (900000001L + index * 100L + post).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string postId = post == 0 ? threadId
+                    : (900000001L + index * 100L + post).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 string mediaId = "art-" + art.ToString("00");
                 string name = Subjects[art].ToLowerInvariant().Replace(' ', '-') + ".png";
                 string path = Path.Combine(directory, name);
@@ -51,10 +60,9 @@ internal static class ShowcaseData
                     expectedSize: artwork[art].Length, expectedMd5: md5, originalFileName: name);
                 using MemoryStream bytes = new(artwork[art], writable: false);
                 await store.CommitAsync(item, bytes, CancellationToken.None);
-                string firstPostId = (900000001L + index * 100L).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 string body = post == 0
                     ? "A landscape study in light, shape and colour.<br>Warm evening light meets cool mountain silhouettes. Fine horizontal strokes suggest reflections on the lake.<br>Original artwork from the demo sketchbook, saved locally for offline reading."
-                    : $"<a href='#p{firstPostId}'>&gt;&gt;{firstPostId}</a><br>Another view from the landscape sketchbook. Layered ridgelines, soft reflections and a quiet evening sky."
+                    : $"<a href='#p{threadId}'>&gt;&gt;{threadId}</a><br>Another view from the landscape sketchbook. Layered ridgelines, soft reflections and a quiet evening sky."
                         // One greentext line, so reader and export captures show the imageboard formatting.
                         + (post == 2 ? "<br><span class='quote'>&gt;the same lake, one hour later</span>" : string.Empty);
                 posts.Add(new CapturedPost(postId, post, PostFieldPresence.All, Epoch.AddMinutes(index + post),
@@ -62,8 +70,28 @@ internal static class ShowcaseData
                     [new CapturedAttachment(0, mediaId, Url: mediaUrl.AbsoluteUri, OriginalFileName: name,
                         PlannedPath: path, ExpectedSize: artwork[art].Length, ExpectedMd5: md5)]));
             }
+            if (inspectorPosts && index == 0)
+            {
+                posts[^1] = posts[^1] with { Html = null, Subject = null };
+                posts.Add(new(InspectorEmptyReply, count, PostFieldPresence.All));
+                posts.Add(new(InspectorLongReply, count + 1, PostFieldPresence.All,
+                    Html: string.Concat(Enumerable.Repeat("A line in the synthetic drawing journal.<br>", 12)) + InspectorReplyTail));
+            }
             string title = index == 0 ? "Landscape sketchbook — mountains & reflections"
                 : $"Landscape studies {index + 1:00} — {Subjects[index % Subjects.Length]}";
+            if (inspectorPosts && index == 0)
+            {
+                string oldDirectory = directory + "-old";
+                await catalog.RegisterThreadAsync(new(id, url.AbsoluteUri, title, oldDirectory, true, ThreadSourceState.Archived));
+                // A directory in place of the old manifest reliably denies the read without OS-specific ACL setup.
+                Directory.CreateDirectory(Path.Combine(oldDirectory, ".meowchan-manifest.json"));
+                try
+                {
+                    await MediaAssetReader.OpenAsync(oldDirectory);
+                    throw new InvalidOperationException("The synthetic old manifest must fail to open.");
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
             // Current captures require exact attachment-revision receipts, including
             // synthetic offline UI media; a stored asset alone is unassigned.
             CapturedPost[] boundPosts = await StrictMediaFixture.BindAsync(directory, id, posts);

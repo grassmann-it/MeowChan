@@ -35,6 +35,13 @@ internal enum ExternalMediaCancellation
 internal interface IExternalMediaWorkOwner
 {
     /// <summary>
+    /// Called once at the queue's final admission point (outside queue locks, while the caller's durable
+    /// producer admission is held, after capacity, target, stop and cancel checks and before the job enters
+    /// the queue or starts a worker). Returning false rejects admission without starting a worker.
+    /// </summary>
+    bool TryCommitAdmission(DownloadItem item, ProfileAdmissionToken? admission) => true;
+
+    /// <summary>
     /// Called once after a queue execution of <paramref name="item"/> produced a verified, atomically
     /// committed (or strictly restored) media receipt. It runs outside queue locks while the job's
     /// producer admission is still held; <paramref name="admission"/> is that exact token (null only

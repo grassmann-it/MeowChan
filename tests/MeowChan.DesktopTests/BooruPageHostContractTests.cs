@@ -4,9 +4,13 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -35,7 +39,8 @@ public sealed class BooruPageHostContractTests
         Border surface = Assert.IsType<Border>(layout.Children[1]);
         Border notes = Assert.IsType<Border>(layout.Children[2]);
         Assert.Same(view.Header, heading.Child);
-        Assert.Contains("workspace-page-header", view.Header.Classes);
+        Assert.Contains(view.Tabs, view.Header.GetLogicalDescendants());
+        Assert.DoesNotContain(view.Tabs, view.Body.GetLogicalDescendants());
         Assert.Contains("workspace-section-flush", surface.Classes);
         ScrollViewer scroll = Assert.IsType<ScrollViewer>(surface.Child);
         Assert.Same(view.Body, scroll.Content);
@@ -54,35 +59,142 @@ public sealed class BooruPageHostContractTests
     {
         RecordingPorts ports = new();
         using BooruPage page = new(ports.Services);
-        TabControl tabs = Assert.IsType<TabControl>(page.View.Body);
+        TabControl tabs = page.View.Tabs;
         Assert.Equal(BooruWorkbenchView.TabsName, tabs.Name);
         Assert.Equal(BooruWorkbenchView.TabsName, AutomationProperties.GetAutomationId(tabs));
         // A05 exposes the search surface while the strip still has no search tabs.
         Assert.Empty(page.View.SearchTabs.Ids);
-        TabItem start = Assert.IsType<TabItem>(tabs.SelectedItem);
-        Control search = Assert.IsAssignableFrom<Control>(start.Content);
+        Assert.IsType<TabItem>(tabs.SelectedItem);
+        Control search = page.View.SearchContent;
+        Assert.True(search.IsVisible);
         page.View.ShowWatchers();
         TabItem watchersTab = Assert.IsType<TabItem>(tabs.SelectedItem);
         Assert.Equal(BooruWorkbenchView.WatchersTabName, watchersTab.Name);
         Assert.Equal(BooruWorkbenchView.WatchersTabName, AutomationProperties.GetAutomationId(watchersTab));
-        Control watchers = Assert.IsAssignableFrom<Control>(watchersTab.Content);
-        string?[] names = search.GetLogicalDescendants().Concat(watchers.GetLogicalDescendants())
+        Assert.False(search.IsVisible);
+        // The result slots of toolbar row 2 leave the focus and reading order with the search (booru-design-final 3.1).
+        Control slots = Assert.Single(page.View.Header.GetLogicalDescendants().OfType<Control>(), control => control.Name == "BooruResultSlots");
+        Assert.False(slots.IsVisible);
+        string?[] names = page.View.Header.GetLogicalDescendants().Concat(page.View.Body.GetLogicalDescendants())
             .Concat(page.View.Footer.GetLogicalDescendants()).OfType<Control>().Select(control => control.Name).ToArray();
         // Actual content, not aliases to a replacement/placeholder. Dynamic result and watcher
         // cards remain the view's responsibility and are covered by the existing workbench checks.
         foreach (string name in new[] { BooruWorkbenchView.ModeName, BooruWorkbenchView.InputName,
             BooruWorkbenchView.SubmitName, BooruWorkbenchView.CancelName, BooruWorkbenchView.RetryName,
             BooruWorkbenchView.StatusName, BooruWorkbenchView.PreviousName,
-            BooruWorkbenchView.NextName, BooruWorkbenchView.CreateWatcherName, BooruWorkbenchView.ResultsName,
-            BooruWorkbenchView.WatchersName, BooruWorkbenchView.RemoveNoteName,
+            BooruWorkbenchView.NextName, BooruWorkbenchView.SearchOverflowName, BooruWorkbenchView.ResultsName,
+            BooruWorkbenchView.WatchersName,
             BooruWorkbenchView.LinkNoteName, BooruWorkbenchView.InputIssueName, BooruWorkbenchView.NoticeName,
             BooruWorkbenchView.WatcherNoticeName, BooruWorkbenchView.ResetCooldownName, BooruWorkbenchView.CatalogStorageName })
             Assert.Contains(name, names);
-        var input = Assert.Single(search.GetVisualDescendants().OfType<TextBox>(),
+        var input = Assert.Single(page.View.Header.GetVisualDescendants().OfType<TextBox>(),
             box => AutomationProperties.GetAutomationId(box) == BooruWorkbenchView.InputName);
+        Assert.False(input.IsEffectivelyVisible);
         Assert.Contains(MeowChan.Desktop.Localization.Texts.T("booru.ui.noFilterNote"), AutomationProperties.GetHelpText(input));
-        Assert.Equal(AutomationProperties.GetHelpText(input), ToolTip.GetTip(input));
+        Assert.Null(ToolTip.GetTip(input));
         AssertNoRemoteWork(ports);
+    });
+
+    [Fact]
+    public void SearchFieldTooltipSpeaksOnlyForIssuesAndChangedDrafts() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Serve();
+        using BooruPage page = new(harness.Services);
+        BooruSearchModel search = page.Model.Search;
+        TextBox input = Assert.Single(page.View.Header.GetLogicalDescendants().OfType<TextBox>(),
+            box => box.Name == BooruWorkbenchView.InputName);
+
+        search.SetInput("cat");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(ToolTip.GetTip(input));
+        BooruComponentDispatcher.Wait(search.SubmitAsync());
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("cat", search.View.ExecutedQuery);
+        Assert.Null(ToolTip.GetTip(input));
+        string submitted = Texts.T("booru.ui.query.sent", "cat");
+        Assert.Contains(submitted, AutomationProperties.GetHelpText(input));
+        Assert.Contains(Texts.T("booru.ui.query.hint.tagLimit", BooruSourceTagSearch.MaximumTags),
+            AutomationProperties.GetHelpText(input));
+
+        search.SetInput("dog");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(submitted + Environment.NewLine + Texts.T("booru.ui.query.draft", "dog"), ToolTip.GetTip(input));
+
+        search.SetInput("rating:unknown");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(BooruInputKind.Invalid, search.View.Parsed.Kind);
+        Assert.Equal(BooruText.Issue(search.View.Parsed.Issue), ToolTip.GetTip(input));
+
+        search.SetInput("cat");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(ToolTip.GetTip(input));
+    });
+
+    [Fact]
+    public void PageNumberSummaryDoesNotRepeatTheSubmittedQuery() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Serve(perPage: 2);
+        harness.Queue.States["101"] = BooruLocalState.Loaded;
+        using BooruPage page = new(harness.Services);
+        BooruSearchModel search = page.Model.Search;
+        page.ShowQuery("cat");
+        BooruComponentDispatcher.Wait(search.SubmitAsync());
+        search.SetLoadFilter(BooruLoadFilter.Saved);
+        Dispatcher.UIThread.RunJobs();
+
+        TextBox number = Assert.Single(page.View.Header.GetLogicalDescendants().OfType<TextBox>(),
+            box => box.Name == "BooruPageNumber");
+        string status = BooruText.SearchStatus(search.View, paused: false);
+        string summary = Texts.T("booru.ui.loadFilter.summary", 1, 2, Texts.T("booru.ui.loadFilter.saved"), 1);
+        Assert.Equal(status + Environment.NewLine + summary, AutomationProperties.GetHelpText(number));
+        string tooltip = Assert.IsType<string>(ToolTip.GetTip(number));
+        Assert.Contains(status, tooltip);
+        Assert.Contains(summary, tooltip);
+        Assert.DoesNotContain(Texts.T("booru.ui.query.sent", "cat"), tooltip);
+    });
+
+    [Fact]
+    public void TheDialogUsesTheSameHeaderAndRestorationDisablesBothHostsParts() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        using BooruWorkbenchModel model = new(harness.Services);
+        using BooruWorkbenchWindow window = new(model, ownsModel: false);
+        BooruWorkbenchView view = Assert.Single(window.GetLogicalDescendants().OfType<BooruWorkbenchView>());
+        TextBox input = Assert.Single(view.Header.GetLogicalDescendants().OfType<TextBox>(),
+            control => control.Name == BooruWorkbenchView.InputName);
+        Assert.Contains(view.Tabs, view.Header.GetLogicalDescendants());
+        Assert.DoesNotContain(input, view.Body.GetLogicalDescendants());
+        // The dialog host gets the same two chrome rows: the navigation is part of the header, the body starts with the results.
+        Button previous = Assert.Single(view.Header.GetLogicalDescendants().OfType<Button>(),
+            control => control.Name == BooruWorkbenchView.PreviousName);
+        Assert.DoesNotContain(previous, view.Body.GetLogicalDescendants());
+        Control pageStepper = Assert.Single(view.Header.GetLogicalDescendants().OfType<Control>(),
+            control => control.Name == "BooruPageStepper");
+        Control itemStepper = Assert.Single(view.Header.GetLogicalDescendants().OfType<Control>(),
+            control => control.Name == "BooruItemStepper");
+        Control refresh = Assert.Single(view.Header.GetLogicalDescendants().OfType<Control>(),
+            control => control.Name == "BooruRefresh");
+        Assert.Same(pageStepper.Parent, itemStepper.Parent);
+        Assert.Contains(previous, pageStepper.GetLogicalDescendants());
+        Assert.DoesNotContain(refresh, pageStepper.GetLogicalDescendants());
+
+        view.SetSearchTabsRestoring(true);
+        Assert.False(input.IsEffectivelyEnabled);
+        Assert.False(view.Tabs.IsEffectivelyEnabled);
+        Assert.False(view.Body.IsEnabled);
+        view.SetSearchTabsRestoring(false);
+        Assert.True(input.IsEffectivelyEnabled);
+        Assert.True(view.Tabs.IsEffectivelyEnabled);
+        Assert.True(view.Body.IsEnabled);
+
+        view.ShowWatchers();
+        Assert.False(input.IsEffectivelyVisible);
+        Assert.False(view.SearchContent.IsVisible);
+        Assert.Contains(model.Services.Search.ProviderName, window.Title);
+        Assert.Empty(harness.Search.Searches);
     });
 
     [Fact]
@@ -99,11 +211,79 @@ public sealed class BooruPageHostContractTests
     });
 
     [Fact]
+    public void CooldownResetSitsBesideTheWatcherHelpAndPauseKeepsItsFrame() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock));
+        using BooruPage page = new(harness.Services);
+        BooruComponentDispatcher.Wait(page.ActivateAsync());
+        page.View.ShowWatchers();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Control[] controls = page.View.Body.GetLogicalDescendants().OfType<Control>().ToArray();
+        Button reset = Assert.Single(controls.OfType<Button>(), button => button.Name == BooruWorkbenchView.ResetCooldownName);
+        Grid header = Assert.IsType<Grid>(reset.Parent);
+        Assert.Contains(header.Children, child => child is TextBlock && child.Classes.Contains("workspace-help"));
+        Assert.Equal(1, Grid.GetColumn(reset));
+        Assert.Equal(HorizontalAlignment.Right, reset.HorizontalAlignment);
+        Assert.DoesNotContain("primary", reset.Classes);
+        Assert.True(ToolTip.GetShowOnDisabled(reset));
+
+        Button pause = Assert.Single(controls.OfType<Button>(), button => button.Name == BooruWorkbenchView.PausePrefix + "w1");
+        Assert.DoesNotContain("ghost", pause.Classes);
+    });
+
+    [Fact]
+    public void TheLibraryPreservationNoteOnlyAppearsDuringRemovalConfirmation() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock));
+        using BooruPage page = new(harness.Services);
+        BooruComponentDispatcher.Wait(page.ActivateAsync());
+        page.View.ShowWatchers();
+        Assert.Empty(RemovalNotes());
+
+        page.Model.Watchers.RequestRemoval("w1");
+        TextBlock note = Assert.Single(RemovalNotes());
+        Assert.Equal(MeowChan.Desktop.Localization.Texts.T("booru.ui.watchers.removeNote"), note.Text);
+
+        page.Model.Watchers.CancelRemoval("w1");
+        Assert.Empty(RemovalNotes());
+
+        TextBlock[] RemovalNotes()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            return page.View.Body.GetLogicalDescendants().OfType<TextBlock>()
+                .Where(control => control.Name == BooruWorkbenchView.RemoveNoteName).ToArray();
+        }
+    });
+
+    [Fact]
+    public void TheWatcherScheduleShowsRelativeChecksAndExactTimesInItsTooltip() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        BooruWatcherView watcher = BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock);
+        harness.Watchers.Seed(watcher);
+        using BooruPage page = new(harness.Services);
+        BooruComponentDispatcher.Wait(page.ActivateAsync());
+        page.View.ShowWatchers();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        string lastCheck = Texts.T("booru.ui.watcher.lastCheck", Texts.T("reader.date.ago", Texts.T("reader.date.unit.min", 20)));
+        string nextCheck = Texts.T("booru.ui.watcher.nextCheck", Texts.T("booru.watcher.time.future", Texts.T("reader.date.unit.min", 40)));
+        TextBlock schedule = Assert.Single(page.View.Body.GetLogicalDescendants().OfType<TextBlock>(),
+            block => block.Text?.StartsWith(lastCheck, StringComparison.Ordinal) == true);
+        Assert.Equal(lastCheck + " · " + nextCheck, schedule.Text);
+        Assert.Equal(Texts.T("booru.ui.watcher.lastCheck", DisplayTime.Exact(watcher.LastCheckedAt!.Value)) + " · "
+            + Texts.T("booru.ui.watcher.nextCheck", DisplayTime.Exact(watcher.NextCheckAt!.Value)), ToolTip.GetTip(schedule));
+    });
+
+    [Fact]
     public void QueryHandoffTagAdditionAndClearOnlyEditTheRealDraft() => BooruComponentDispatcher.Run(() =>
     {
         RecordingPorts ports = new();
         using BooruPage page = new(ports.Services);
-        TabControl tabs = Assert.IsType<TabControl>(page.View.Body);
+        TabControl tabs = page.View.Tabs;
         Assert.Empty(page.View.SearchTabs.Ids);
         TabItem start = Assert.IsType<TabItem>(tabs.SelectedItem);
         page.View.ShowWatchers();
@@ -292,15 +472,18 @@ public sealed class BooruPageHostContractTests
         // Source/API assertion only: not evidence of native layout, focus, bitmap or timer behavior.
         string source = PageSource();
         Assert.Contains("Content = _view;", source);
-        Assert.Contains("new BooruWorkbenchView(model, ownsModel: true, buildLayout: BuildPageLayout)", source);
+        Assert.Contains("new BooruWorkbenchView(model, ownsModel: true, buildLayout: BuildPageLayout, workspaceHeader: true)", source);
         Assert.Contains("_disposed ? Task.CompletedTask : _view.ActivateAsync()", source);
         Assert.Contains("if (_disposed) return;", source);
         Assert.Contains("KeyDown -= OnKeyDown;", source);
         Assert.Equal(1, source.Split("_view.Dispose();", StringSplitOptions.None).Length - 1);
+        Assert.Contains("_view.ReleaseHiddenBitmaps();", source);
+        Assert.Contains("_view.RestoreVisibleBitmaps();", source);
         foreach (string forbidden in new[] { "WindowChrome.", "DialogFrame.", "DialogFit.", "Close();", "CloseButton", "BackButton",
             "OnAttachedToVisualTree", "OnDetachedFromVisualTree", "AttachedToVisualTree +=", "DetachedFromVisualTree +=",
             "SubmitAsync(", "RefreshAsync(", "CheckNowAsync(", "RetryAsync(", "SourceAdmission", "ShowBooruTools",
-            "Texts.Changed", "DispatcherTimer", "Bitmap", "new BooruWorkbenchWindow" })
+            "Texts.Changed", "DispatcherTimer", "Avalonia.Media.Imaging", "new Bitmap", "WriteableBitmap", "Bitmap?", "Bitmap ",
+            "new BooruWorkbenchWindow" })
             Assert.DoesNotContain(forbidden, source);
     }
 

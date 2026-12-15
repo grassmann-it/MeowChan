@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Platform;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Archive;
 using MeowChan.Interfaces;
 
@@ -91,6 +92,41 @@ public sealed class LargeReaderHostingSafetyTests
     });
 
     [Fact]
+    public void DetachedThreadListKeepsArchivePreviewPrivacyUntilItReturns() => WithPage((page, _, host) =>
+    {
+        using LocalPreviewScope privacy = new();
+        privacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true });
+        page.InstallLocalPreviewPrivacy(privacy);
+        Grid list = page.FindControl<Grid>("ArchiveListPane")!;
+        LocalPreviewPolicy archivePolicy = Assert.IsType<LocalPreviewPolicy>(LocalPreviewPolicy.Get(page));
+        Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
+
+        page.ReaderLargeThreadListShownPreference = true;
+        Size viewport = new(1700, 900);
+        page.Measure(viewport);
+        page.Arrange(new Rect(viewport));
+        page.HostLargeReader(host, () => { }, () => { });
+        Assert.Same(host.Content, list.Parent);
+        Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
+        privacy.ToggleSession(LocalPreviewArea.Archive);
+        Assert.Null(LocalPreviewPolicy.Get(list));
+        privacy.ToggleSession(LocalPreviewArea.Archive);
+        Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
+
+        Control content = Assert.IsAssignableFrom<Control>(host.Content);
+        host.Content = null;
+        host.IsVisible = false;
+        page.AttachReader(content);
+        Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
+        Assert.False(list.IsSet(LocalPreviewPolicy.ActiveProperty));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            page.HostLargeReader(host, () => throw new InvalidOperationException(), () => { }));
+        Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
+        Assert.False(list.IsSet(LocalPreviewPolicy.ActiveProperty));
+    });
+
+    [Fact]
     public void NormalSidebarAndReaderTransfersStayInTheShellPresentation() => WithPage((page, root, host) =>
     {
         Grid pane = page.FindControl<Grid>("ArchiveReaderPane")!;
@@ -98,6 +134,7 @@ public sealed class LargeReaderHostingSafetyTests
             .Invoke(page, [pane]);
         ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
         GridSplitter splitter = Assert.Single(pane.Children.OfType<GridSplitter>());
+        int embeddedColumn = Grid.GetColumn(pane);
         for (int cycle = 0; cycle < 3; cycle++)
         {
             pane.InvalidateMeasure();
@@ -108,10 +145,13 @@ public sealed class LargeReaderHostingSafetyTests
             Assert.Contains(root, sidebar.GetLogicalAncestors());
             Assert.Same(pane.Parent, sidebar.Parent);
             Assert.Same(sidebar.Parent, splitter.Parent);
+            // The bottom dock puts the detached reader in the first column.
+            Grid.SetColumn(pane, 0);
             Control content = Assert.IsAssignableFrom<Control>(host.Content);
             host.Content = null;
             host.IsVisible = false;
             page.AttachReader(content);
+            Assert.Equal(embeddedColumn, Grid.GetColumn(pane));
             // The normal sidebar return is deferred until layout asks to show it.
             typeof(ArchivePage).GetMethod("MoveMediaSidebarTo", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(page, [pane]);
@@ -128,19 +168,49 @@ public sealed class LargeReaderHostingSafetyTests
     });
 
     [Fact]
-    public void GalleryPlacementAlreadyUsesTheOriginalDetachDrainTransaction()
+    public void GalleryPlacementAlreadyUsesTheOriginalDetachDrainTransaction() => BooruComponentDispatcher.Run(() =>
     {
-        string overlay = Source("Desktop/GalleryViewer.Overlay.cs");
-        Assert.Contains("MoveOverlayControl(_contextPanel, overlay ? OverlayHost : _body)", overlay);
-        Assert.Contains("MoveOverlayControl(_chrome,", overlay);
-        Assert.Contains("GalleryControlTransfer.Move(control, target,", overlay);
-        string transfer = Source("Desktop/GalleryControlTransfer.cs");
-        int detach = transfer.IndexOf("parent.Children.Remove(_control);", transfer.IndexOf("private void Execute", StringComparison.Ordinal), StringComparison.Ordinal);
-        int drain = transfer.IndexOf("root.UpdateLayout();", detach, StringComparison.Ordinal);
-        int attach = transfer.IndexOf("target.Children.Add(_control)", drain, StringComparison.Ordinal);
-        Assert.True(detach >= 0 && drain > detach && attach > drain, "Detach, real source-root drain, then attach must retain their order.");
-        Assert.Contains("bool sameRoot =", transfer); // same-presentation moves intentionally need no cross-root drain
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Border chrome = new() { Height = 32 };
+        StackPanel original = new() { Children = { chrome } };
+        StackPanel destination = new();
+        Window source = new() { Content = original, Width = 480, Height = 360 };
+        Window target = new() { Content = destination, Width = 480, Height = 360 };
+        try
+        {
+            source.Show();
+            target.Show();
+            ContextGestures.Settle(source);
+            ContextGestures.Settle(target);
+            Assert.Same(source, TopLevel.GetTopLevel(chrome));
+
+            bool drainedWhileDetached = false;
+            source.LayoutUpdated += (_, _) =>
+            {
+                if (chrome.Parent == null && TopLevel.GetTopLevel(chrome) == null)
+                    drainedWhileDetached = true;
+            };
+            bool moved = false;
+            chrome.InvalidateMeasure();
+            GalleryControlTransfer.Move(chrome, destination, moved: () =>
+            {
+                Assert.True(drainedWhileDetached, "The old presentation must lay out after detach and before attach.");
+                moved = true;
+            });
+            Assert.Same(original, chrome.Parent);
+            ContextGestures.Settle(target);
+
+            Assert.True(moved);
+            Assert.Empty(original.Children);
+            Assert.Same(chrome, Assert.Single(destination.Children));
+            Assert.Same(target, TopLevel.GetTopLevel(chrome));
+        }
+        finally
+        {
+            target.Close();
+            source.Close();
+        }
+    });
 
     [Fact]
     public void RecoveryContinuesAfterARepairThrowsAndRetainsBothFailures()
@@ -226,7 +296,14 @@ public sealed class LargeReaderHostingSafetyTests
         Assert.Null(host.Content);
         Assert.False(host.IsVisible);
         Assert.False(page.IsLargeReader);
-        Assert.Same(page.FindControl<Grid>("ArchiveSplit"), pane.Parent);
+        Grid split = page.FindControl<Grid>("ArchiveSplit")!;
+        Assert.Same(split, pane.Parent);
+        Control list = page.FindControl<Grid>("ArchiveListPane")!;
+        Control splitter = page.FindControl<GridSplitter>("ArchiveSplitter")!;
+        Assert.Same(split, list.Parent);
+        Assert.Same(split, splitter.Parent);
+        AssertOneOwner(root, list);
+        AssertOneOwner(root, splitter);
         Assert.Same(page.FindControl<Grid>("ArchiveRoot"), export.Parent);
         AssertOneOwner(root, pane);
         AssertOneOwner(root, export);

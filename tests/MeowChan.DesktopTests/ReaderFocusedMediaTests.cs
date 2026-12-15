@@ -26,6 +26,7 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
     private const int ReplyCount = 5;
     private const string FileName = "picture.png";
     private const string PosterVideoFileName = "reader-portrait-poster.mp4";
+    private const string PosterFrameFileName = "reader-portrait-poster.png";
     private const string FixtureUrl = "https://example.invalid/";
 
     [Theory]
@@ -148,7 +149,18 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
         const int width = 288, height = 512;
         using TempDirectory profile = new();
         string fileName = video ? PosterVideoFileName : FileName;
-        MediaAssetSnapshot media = video ? WriteMedia(profile.Path, fileName, ReadVideoFixture()) : WritePicture(profile.Path, width, height);
+        MediaAssetSnapshot media = video ? WriteMedia(profile.Path, fileName, ReadFixture(PosterVideoFileName)) : WritePicture(profile.Path, width, height);
+        if (video)
+        {
+            // The first frame of the exact MP4 at source size. The reader still verifies the original and decodes each requested poster size.
+            byte[] poster = ReadFixture(PosterFrameFileName);
+            using SKBitmap? frame = SKBitmap.Decode(poster);
+            Assert.NotNull(frame);
+            Assert.Equal((width, height), (frame.Width, frame.Height));
+            string cache = Path.Combine(profile.Path, "cache", "video-posters-v1");
+            Directory.CreateDirectory(cache);
+            await File.WriteAllBytesAsync(Path.Combine(cache, Assert.Single(media.GetPage()).Sha256 + ".png"), poster);
+        }
         await CaptureThreadAsync(profile.Path, post, embedded: true, width, height, fileName: fileName);
 
         BooruComponentDispatcher.Run(() =>
@@ -184,12 +196,22 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
                 ListBox posts = Posts(window);
                 ArchivePostRow row = Assert.IsType<ArchivePostRow>(posts.SelectedItem);
                 Assert.Equal(postId, row.Id);
-                BooruComponentDispatcher.WaitUntil(() =>
+                string layout = string.Empty;
+                try
                 {
-                    window.UpdateLayout();
-                    return posts.ContainerFromItem(row) is ListBoxItem card
-                        && Picture(card) is { IsArrangeValid: true, Bounds.Width: > 0, Bounds.Height: > 0 };
-                }, "the textless post's portrait preview to be laid out");
+                    BooruComponentDispatcher.WaitUntil(() =>
+                    {
+                        window.UpdateLayout();
+                        ListBoxItem? card = posts.ContainerFromItem(row) as ListBoxItem;
+                        Image? picture = card == null ? null : Picture(card);
+                        layout = $"List {posts.Bounds.Size}, card {card?.Bounds.Size}, sourced preview {picture?.Bounds.Size} DIP.";
+                        return picture is { IsArrangeValid: true, Bounds.Width: > 0, Bounds.Height: > 0 };
+                    }, "the textless post's portrait preview to be laid out");
+                }
+                catch (TimeoutException error)
+                {
+                    throw new TimeoutException($"{error.Message}. {layout}", error);
+                }
 
                 ScrollViewer scroll = Assert.IsType<ScrollViewer>(posts.Scroll);
                 Image CurrentPicture()
@@ -250,8 +272,8 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
     [Theory]
     [InlineData(960, 540, false, 620)]
     [InlineData(540, 960, true, 620)]
-    [InlineData(540, 960, true, 550)]
-    [InlineData(540, 960, true, 500)]
+    [InlineData(540, 960, true, 440)]
+    [InlineData(540, 960, true, 460)]
     public async Task ClickingAPictureInThePostFillsItsColumnWithinTheViewportAndCollapsesAgain(
         int width, int height, bool viewportLimited, int windowHeight)
     {
@@ -277,6 +299,7 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
                 Config config = new()
                 {
                     ReaderThumbnailWidth = thumbnailWidth,
+                    ReaderOpeningMediaWidth = lowReader ? 270 : thumbnailWidth,
                     ReaderTextlessLargeImages = lowReader,
                     ReaderTextlessMediaWidth = 360,
                     ReaderExpandReplies = false,
@@ -444,7 +467,7 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
         const int postCount = 9;
         const int tallPostIndex = 3;
         string longBody = string.Join("<br>", Enumerable.Repeat("A line in a tall post.", 48));
-        string mediaBody = string.Join("<br>", Enumerable.Repeat("A line in the media post.", 12));
+        string mediaBody = string.Join("<br>", Enumerable.Repeat("A line in the media post.", 18));
         CapturedAttachment attachment = new(0, "picture", Url: FixtureUrl + FileName, OriginalFileName: FileName);
         CapturedPost[] captured = Enumerable.Range(0, postCount).Select(index => new CapturedPost(
             (openingPost + index).ToString(), index, PostFieldPresence.All,
@@ -460,7 +483,7 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
             TaskCompletionSource<MediaAssetSnapshot> inventory = new(TaskCreationOptions.RunContinuationsAsynchronously);
             ArchivePage page = new(token => ArchiveReader.OpenAsync(profile.Path, token),
                 (_, _) => Task.CompletedTask, _ => { }, (_, token) => inventory.Task.WaitAsync(token)) { IsReadable = true };
-            Window window = new() { Width = 680, Height = 620 };
+            Window window = new() { Width = 500, Height = 620 };
             try
             {
                 ReaderSettingsPreferences.Apply(page, new Config
@@ -520,6 +543,9 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
                 Image preview = Assert.Single(SelectedCard().GetVisualDescendants().OfType<Image>(),
                     image => AutomationProperties.GetAutomationId(image) == "ReaderAttachmentPreview");
                 ArchiveAttachmentView medium = Assert.IsType<ArchiveAttachmentView>(preview.FindAncestorOfType<ArchiveAttachmentView>());
+                ReaderPostLayout postLayout = Assert.IsType<ReaderPostLayout>(medium.FindAncestorOfType<ReaderPostLayout>());
+                Assert.True(postLayout.Children[1].Bounds.Top >= postLayout.Children[0].Bounds.Bottom,
+                    "The last post needs its text below the portrait so decoding changes the card's height.");
                 Rect frameBeforeLoad = Assert.IsType<Rect>(medium.FrameBoundsIn(viewport));
                 Assert.True(frameBeforeLoad.Intersects(new Rect(scroll.Viewport)),
                     $"The reserved frame {frameBeforeLoad} must intersect the viewport {scroll.Viewport} to load.");
@@ -640,13 +666,13 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
         return new(directory, MediaManifestStatus.Available, 1, "fixture", [asset]);
     }
 
-    private static byte[] ReadVideoFixture()
+    private static byte[] ReadFixture(string fileName)
     {
         for (DirectoryInfo? parent = new(AppContext.BaseDirectory); parent != null; parent = parent.Parent)
         {
-            string candidate = Path.Combine(parent.FullName, "tests", "Fixtures", PosterVideoFileName);
+            string candidate = Path.Combine(parent.FullName, "tests", "Fixtures", fileName);
             if (File.Exists(candidate)) return File.ReadAllBytes(candidate);
         }
-        throw new FileNotFoundException("The portrait MP4 fixture is missing.", PosterVideoFileName);
+        throw new FileNotFoundException("The reader portrait fixture is missing.", fileName);
     }
 }

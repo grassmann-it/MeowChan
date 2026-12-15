@@ -1,8 +1,10 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
 
@@ -12,6 +14,8 @@ namespace MeowChan.DesktopTests;
 public sealed class MotionPolicyTests
 {
     private static readonly XNamespace A = "https://github.com/avaloniaui";
+    private const string ThreadStatusSpinner =
+        ":is(TopLevel):not(.motion-off):not(.motion-reduced) controls|IconGlyph.thread-status-icon.checking";
 
     private static Func<string, string?> Env(string? motion = null, string? reduced = null) => name => name switch
     {
@@ -151,9 +155,13 @@ public sealed class MotionPolicyTests
                 && ((string?)setter.Attribute("Value") == "{x:Null}" || (setter.Element(A + "Transitions") is { } list && !list.HasElements))))
                 Assert.True(selector.StartsWith(":is(TopLevel).motion-off ", StringComparison.Ordinal)
                     || selector.StartsWith(":is(TopLevel):not(.motion-off) ListBoxItem ", StringComparison.Ordinal)
-                    || selector.StartsWith(":is(TopLevel):not(.motion-off) DataGridRow ", StringComparison.Ordinal), selector);
+                    || selector.StartsWith(":is(TopLevel):not(.motion-off) DataGridRow ", StringComparison.Ordinal)
+                    || selector == "ScrollBar /template/ Thumb#thumb", selector);
+            else if (selector == ThreadStatusSpinner)
+                Assert.Single(style.Element(A + "Style.Animations")!.Elements(A + "Animation"));
             else
-                Assert.StartsWith(":is(TopLevel):not(.motion-off) ", selector);
+                // TS-25: a rule may additionally be gated by exactly one category switch; nothing else may sit between the two.
+                Assert.Matches(@"^:is\(TopLevel\):not\(\.motion-off\)(:not\(\.motion-off-(feedback|surfaces|content)\))? ", selector);
         }
     }
 
@@ -162,31 +170,84 @@ public sealed class MotionPolicyTests
     {
         string[] selectors = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Elements(A + "Style")
             .Select(style => (string?)style.Attribute("Selector") ?? "").ToArray();
-        int global = Array.IndexOf(selectors, ":is(TopLevel):not(.motion-off) ToggleButton /template/ ContentPresenter#PART_ContentPresenter");
+        int global = Array.IndexOf(selectors, ":is(TopLevel):not(.motion-off):not(.motion-off-feedback) ToggleButton /template/ ContentPresenter#PART_ContentPresenter");
         Assert.True(global > 0);
         foreach (string container in new[] { "ListBoxItem Button", "ListBoxItem ToggleButton", "DataGridRow Button", "DataGridRow ToggleButton" })
             Assert.True(Array.IndexOf(selectors, ":is(TopLevel):not(.motion-off) " + container + " /template/ ContentPresenter#PART_ContentPresenter") > global, container);
     }
 
-    [Fact]
-    public void MotionBudgetOnlyNamesAllowedPropertiesAndDurations()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MotionBudgetOnlyNamesAllowedPropertiesAndDurations(bool dark) => BooruComponentDispatcher.Run(() =>
     {
         XElement root = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
         string[] allowed = { "Background", "BorderBrush", "Foreground", "Opacity" };
+        ResourceDictionary resources = new();
+        DesignTokenRuntime.WriteResources(resources, DesignTokenCatalog.BuiltIn(dark ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light));
+        TimeSpan budget = TimeSpan.FromMilliseconds(260);
         foreach (XElement transition in root.Elements(A + "Style").SelectMany(style => style.Descendants())
                      .Where(element => element.Name.LocalName.EndsWith("Transition", StringComparison.Ordinal)))
         {
             Assert.Contains((string)transition.Attribute("Property")!, allowed);
-            TimeSpan duration = TimeSpan.Parse((string)transition.Attribute("Duration")!, System.Globalization.CultureInfo.InvariantCulture);
-            Assert.True(duration <= TimeSpan.FromMilliseconds(260), "A transition is longer than 260 ms.");
+            Assert.InRange(Duration(transition), TimeSpan.Zero, budget);
+        }
+        foreach (XElement setter in root.Descendants(A + "Setter").Where(setter =>
+                     (string?)setter.Attribute("Property") == "Transitions"
+                         && ((string?)setter.Attribute("Value"))?.StartsWith("{DynamicResource ", StringComparison.Ordinal) == true))
+        {
+            string value = (string)setter.Attribute("Value")!;
+            var transitions = Assert.IsType<Transitions>(resources[ResourceKey(value)]);
+            Assert.NotEmpty(transitions);
+            foreach (var transition in transitions)
+            {
+                var (property, duration) = transition switch
+                {
+                    BrushTransition brush => (brush.Property!.Name, brush.Duration),
+                    DoubleTransition number => (number.Property!.Name, number.Duration),
+                    _ => throw new InvalidOperationException($"Unexpected transition in {value}: {transition.GetType().Name}")
+                };
+                Assert.Contains(property, allowed);
+                Assert.InRange(duration, TimeSpan.Zero, budget);
+            }
         }
         foreach (XElement animation in root.Descendants(A + "Animation"))
-            Assert.True(TimeSpan.Parse((string)animation.Attribute("Duration")!, System.Globalization.CultureInfo.InvariantCulture) <= TimeSpan.FromMilliseconds(260));
+        {
+            if ((string?)animation.Parent?.Parent?.Attribute("Selector") == ThreadStatusSpinner)
+            {
+                Assert.Equal(TimeSpan.FromMilliseconds(1200), Duration(animation));
+                Assert.Equal("Infinite", (string?)animation.Attribute("IterationCount"));
+                Assert.Collection(animation.Elements(A + "KeyFrame"),
+                    frame => AssertRotation(frame, "0%", "0"),
+                    frame => AssertRotation(frame, "100%", "360"));
+                continue;
+            }
+            Assert.InRange(Duration(animation), TimeSpan.Zero, budget);
+            Assert.All(animation.Descendants(A + "Setter"), setter => Assert.Contains((string)setter.Attribute("Property")!, allowed));
+        }
         // No transition or animation on size, margin, radius or shadow.
         string text = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
         foreach (string forbidden in new[] { "Property=\"Width\" Duration", "Property=\"Height\" Duration", "Property=\"Margin\" Duration", "Property=\"CornerRadius\" Duration", "BoxShadowsTransition" })
             Assert.DoesNotContain(forbidden, text);
-    }
+
+        TimeSpan Duration(XElement element)
+        {
+            string value = (string)element.Attribute("Duration")!;
+            return value.StartsWith("{DynamicResource ", StringComparison.Ordinal)
+                ? Assert.IsType<TimeSpan>(resources[ResourceKey(value)])
+                : TimeSpan.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        static string ResourceKey(string value) => value["{DynamicResource ".Length..^1];
+
+        static void AssertRotation(XElement frame, string cue, string degrees)
+        {
+            Assert.Equal(cue, (string?)frame.Attribute("Cue"));
+            XElement setter = Assert.Single(frame.Elements(A + "Setter"));
+            Assert.Equal("RotateTransform.Angle", (string?)setter.Attribute("Property"));
+            Assert.Equal(degrees, (string?)setter.Attribute("Value"));
+        }
+    });
 
     [Fact]
     public void TheToastCarriesItsMotionClassAndTheInstallHookIsWired()
@@ -195,7 +256,8 @@ public sealed class MotionPolicyTests
         Assert.Contains("MotionPolicy.Install()", File.ReadAllText(Root("App.axaml.cs")));
         string main = File.ReadAllText(Root("Desktop/Shell/MainWindow.axaml.cs"));
         Assert.Contains("MotionPolicy.SetSetting(_config.Animations)", main);
-        Assert.Contains("await OpenAssetGalleryAsync(row, sender as Control)", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs")));
+        Assert.Contains("await OpenActions.RunAsync(() => OpenAssetGalleryAsync(row, e.Source as Control), \"archive.media.open\")",
+            File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.Gallery.cs")));
         OwnedUiDispatcher.Run(() =>
         {
             Image image = new() { Opacity = 0.25 };
@@ -224,8 +286,10 @@ public sealed class MotionPolicyTests
         Assert.Contains("ConditionalWeakTable<TopLevel", policy);
         Assert.Contains("WeakReference<TopLevel>", policy);
         string appearance = File.ReadAllText(Root("Desktop/Shell/MainWindow.axaml.cs"));
-        Assert.Contains("MotionPolicy.WhileThemeChanges(() => app.RequestedThemeVariant = next)", appearance);
-        Assert.Contains("ThemeChangeNeeded(app.RequestedThemeVariant, ThemeForPreference(_config.Theme))", appearance);
+        Assert.Contains("if (next != null || recolor)", appearance);
+        Assert.Contains("MotionPolicy.WhileThemeChanges(() =>", appearance);
+        Assert.Contains("app.RequestedThemeVariant = next", appearance);
+        Assert.Contains("ThemeChangeNeeded(app.RequestedThemeVariant, ThemePreference.Variant(_config))", appearance);
     }
 
     [Fact]

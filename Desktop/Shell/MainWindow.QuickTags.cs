@@ -7,6 +7,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -28,7 +30,9 @@ public partial class MainWindow
     internal Func<GalleryEntry?, Task>? AfterMediaTagResolutionForTests { get; set; }
 
     /// <summary>The saved quick tag limits (TP5) and the panel's ranking adapter over <paramref name="context"/>, for every popover host.</summary>
-    internal QuickTagPopoverOptions TagPopoverDefaults(TagContext context) => QuickTagSettings.PopoverOptions(_config, context, QuickTagRecent, QuickTagStampSet);
+    internal QuickTagPopoverOptions TagPopoverDefaults(TagContext context) =>
+        QuickTagSettings.PopoverOptions(_config, context, QuickTagRecent, QuickTagStampSet) with
+        { UnavailableDelayMs = _config.MediaUnavailableDelayMs, DelayBlockedReason = true };
 
     private QuickTagPopoverOptions PopoverOptions(TagContext context, Func<bool> isCurrent, bool restoreFocus, string name) => TagPopoverDefaults(context) with
     {
@@ -38,6 +42,57 @@ public partial class MainWindow
         Name = name
     };
 
+    private MediaColorLabelEditor? CreateMediaPopoverLabelEditor(MediaLibraryEntry indexed, Func<bool> scopeCurrent,
+        CancellationToken token, bool showOccurrence)
+    {
+        if (MediaLibraryFilterEngine.AssetKey(indexed) is not { } key) return null;
+        Func<bool> hostCurrent = CaptureMediaPageMenuGuard();
+        bool Current() => !token.IsCancellationRequested && hostCurrent() && scopeCurrent();
+        MediaColorLabelEditor editor = new("MediaTagPopoverColorLabel") { TargetName = showOccurrence ? indexed.Name ?? indexed.MediaId : null };
+        bool known = false, writing = false;
+
+        void Read()
+        {
+            string? color = null;
+            try { color = _session.GetMediaLabel(key); known = true; }
+            catch (Exception error) when (error is InvalidDataException or ObjectDisposedException) { known = false; }
+            editor.Configure(() => known && Current(), known, color, WriteAsync);
+        }
+
+        async Task WriteAsync(string? color)
+        {
+            if (!known || writing || !Current()) return;
+            writing = true;
+            try
+            {
+                GalleryEntry? match = await MediaMenuIdentity.ResolveAsync(indexed, _session.OpenArchiveReaderAsync,
+                    _session.OpenMediaManifestAsync, Current, token, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
+                    decisionOnly: true);
+                if (!Current()) return;
+                if (match == null)
+                {
+                    ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "media.label");
+                    return;
+                }
+                await SetMediaLabelAsync(match, color, deferMediaPageRefresh: true, token: token);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+                or Microsoft.Data.Sqlite.SqliteException)
+            {
+                if (Current()) ShowNotification(Texts.T("notification.error"),
+                    MediaRatingText.FormatError(Texts.T("media.label.error.save"), error.Message), NotificationType.Error, operation: "media.label");
+            }
+            finally
+            {
+                writing = false;
+                if (Current()) Read();
+            }
+        }
+
+        Read();
+        return editor;
+    }
+
     private async Task OpenMediaLibraryTagPopoverAsync(MediaLibraryEntry indexed, Control anchor, TagContext context, Func<bool> presentationCurrent,
         RateAndTagRequest request)
     {
@@ -46,10 +101,14 @@ public partial class MainWindow
         if (!Current() || _mediaTagDialogOpen) return;
         // Sidebar requests can be replaced while resolving. Only the one that reaches the UI owns the open flag.
         bool sidebar = request.SidebarToken.CanBeCanceled;
+        Func<bool> personScope = _mediaPage!.CaptureMediaPersonScope(trackSelection: !sidebar);
+        bool PersonCurrent() => hostCurrent() && personScope() && (!sidebar || Current());
         using CancellationTokenSource? popoverWrites = sidebar ? new() : null;
+        using CancellationTokenSource labelLifetime = CancellationTokenSource.CreateLinkedTokenSource(request.SidebarToken);
         bool ownsDialog = !sidebar;
         if (ownsDialog) _mediaTagDialogOpen = true;
         Control? origin = FocusManager?.GetFocusedElement() as Control;
+        NavigationMethod openMethod = WorkspaceFocusInput.ForTransfer(origin);
         QuickTagPopoverCloseReason reason = QuickTagPopoverCloseReason.Stale;
         GalleryEntry? match = null;
         MediaTagSession? session = null;
@@ -67,7 +126,7 @@ public partial class MainWindow
         }
         try
         {
-            match = await MediaMenuIdentity.ResolveAsync(indexed, _session.OpenArchiveReaderAsync, Storage.MediaAssetReader.OpenAsync, Current,
+            match = await MediaMenuIdentity.ResolveAsync(indexed, _session.OpenArchiveReaderAsync, _session.OpenMediaManifestAsync, Current,
                 request.SidebarToken, _session.ReadBooruCatalog, _session.ReadManualImportCatalog);
             if (AfterMediaTagResolutionForTests is { } afterResolve) await afterResolve(match);
             if (!Current() || sidebar && _mediaTagDialogOpen) return;
@@ -82,12 +141,24 @@ public partial class MainWindow
             string label = match.Asset.OriginalFileName ?? Path.GetFileName(match.Asset.Path);
             decision = DecisionFor(new[] { match }, request.InitialFocus);
             // The popover gives the keyboard back at once (↑/↓ and R work right after Esc); the page places it again after it rebuilt its tiles.
-            QuickTagPopoverOptions options = PopoverOptions(context, sidebar ? Current : hostCurrent, restoreFocus: true, "MediaTagPopover") with
+            Func<bool>? labelCurrent = request.ColorLabelCurrent;
+            bool EditorCurrent() => Current() && labelCurrent?.Invoke() == true;
+            QuickTagPopoverOptions options = PopoverOptions(context, labelCurrent != null ? EditorCurrent : sidebar ? Current : hostCurrent,
+                restoreFocus: true, "MediaTagPopover") with
             {
-                Decision = decision, TooltipKeyContext = "media", FocusFallback = request.FocusFallback
+                Decision = decision, TooltipKeyContext = "media", FocusFallback = request.FocusFallback, OpenMethod = openMethod,
+                PerformersAvailable = target != null, MetadataLifetime = request.SidebarToken, DockHeader = request.DockHeader,
+                ReadTargetAsync = target == null ? null : async token =>
+                {
+                    await _session.WaitForPassiveMetadataAsync(token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    session = NewPopoverTagSession(target, Current, request.SidebarToken);
+                    return QuickTagTarget.For(session);
+                },
+                ColorLabelEditor = labelCurrent == null ? null
+                    : CreateMediaPopoverLabelEditor(indexed, labelCurrent, labelLifetime.Token, showOccurrence: false)
             };
-            if (target != null) session = NewPopoverTagSession(target, Current, request.SidebarToken);
-            using QuickTagSession? quickSession = session == null ? null : options.NewSession(QuickTagTarget.For(session));
+            using QuickTagSession? quickSession = target == null ? null : options.NewSession(new GalleryTagUnavailableTarget(null));
             QuickTagPopover popover;
             if (quickSession == null)
             {
@@ -107,6 +178,7 @@ public partial class MainWindow
                 surface.WriteToken = popoverWrites.Token;
                 popover.WhenClosed(popoverWrites.Cancel);
             }
+            popover.WhenClosed(labelLifetime.Cancel);
             popover.WhenClosed(Release);
             reason = await popover.Result;
         }
@@ -122,7 +194,7 @@ public partial class MainWindow
             Release();
             // The page rebuilds its tiles after a change; it places the focus again (a tile that is gone gives it to the grid). A popover opened again in the
             // meantime (R right after Esc) keeps the focus.
-            if (reason != QuickTagPopoverCloseReason.Advanced && !_isClosing)
+            if (reason is not (QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_isClosing)
             {
                 bool changed = session?.Changed == true || decision?.HasChanged?.Invoke() == true;
                 // A sidebar button survives the grid rebuild. The popover already returned focus to that button.
@@ -134,8 +206,13 @@ public partial class MainWindow
                     _mediaPage?.RestoreMediaMenuActionFocus(origin, () => hostCurrent() && QuickTagPopover.Current == null && !OwnedWindows.Any(window => window.IsVisible));
             }
         }
-        if (reason == QuickTagPopoverCloseReason.Advanced && !_isClosing && match != null)
-            await EditMediaLibraryTagsForMenuAsync(indexed, sidebar ? Current : () => true, match, origin, request.SidebarToken);
+        if ((reason is QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_isClosing && match != null)
+        {
+            bool performersOnly = reason == QuickTagPopoverCloseReason.Performers;
+            if (performersOnly && !Current()) return;
+            await EditMediaLibraryTagsForMenuAsync(indexed, sidebar ? Current : performersOnly ? PersonCurrent : () => true,
+                match, origin, request.SidebarToken, performersOnly, PersonCurrent);
+        }
     }
 
     private async Task OpenArchiveMediaTagPopoverAsync(GalleryEntry entry, Control anchor, TagContext context, Func<bool> isCurrent,
@@ -146,12 +223,18 @@ public partial class MainWindow
         MediaTagSubject? target = request.TagsBlocked == null ? MediaTagSubjects.Of(entry, out unavailable) : null;
         string label = entry.Asset.OriginalFileName ?? Path.GetFileName(entry.Asset.Path);
         QuickTagPopoverDecision? decision = DecisionFor(new[] { entry }, request.InitialFocus);
+        MediaColorLabelEditor? colorLabel = request.ColorLabelCurrent is { } labelCurrent
+            ? CreateArchivePopoverLabelEditor(entry, labelCurrent, request.SidebarToken) : null;
+        string keyContext = request.SidebarToken.CanBeCanceled || colorLabel == null ? "reader" : "media";
         if (target == null)
         {
             // Not taggable (a Danbooru medium, a file shared by several posts): the stars stay, the reason is said as text.
             QuickTagPopover.OpenBlocked(anchor, label, request.TagsBlocked
                 ?? MediaMenuReasons.Tags(unavailable, BooruMediaIdentity.IsBooruThread(entry.Key.Thread)),
-                new QuickTagPopoverOptions { IsCurrent = isCurrent, Decision = decision, TooltipKeyContext = "reader", FocusFallback = request.FocusFallback });
+                new QuickTagPopoverOptions { IsCurrent = isCurrent, Decision = decision, ColorLabelEditor = colorLabel,
+                    TooltipKeyContext = keyContext, FocusFallback = request.FocusFallback, Placement = request.Placement, Step = request.Step, DockHeader = request.DockHeader, DockArea = request.DockArea,
+                    FocusAfterAnchorShortcut = request.FocusAfterAnchorShortcut, MetadataLifetime = request.SidebarToken,
+                    UnavailableDelayMs = _config.MediaUnavailableDelayMs, DelayBlockedReason = true });
             return;
         }
         _galleryTagDialogOpen = true;
@@ -169,12 +252,20 @@ public partial class MainWindow
         }
         try
         {
-            MediaTagSession session = NewPopoverTagSession(target, isCurrent, request.SidebarToken);
             QuickTagPopoverOptions options = PopoverOptions(context, isCurrent, restoreFocus: true, "ArchiveTagPopover") with
             {
-                Decision = decision, TooltipKeyContext = "reader", FocusFallback = request.FocusFallback
+                Decision = decision, ColorLabelEditor = colorLabel, TooltipKeyContext = keyContext,
+                FocusFallback = request.FocusFallback, Placement = request.Placement, PerformersAvailable = true, Step = request.Step,
+                DockHeader = request.DockHeader, DockArea = request.DockArea, FocusAfterAnchorShortcut = request.FocusAfterAnchorShortcut,
+                MetadataLifetime = request.SidebarToken,
+                ReadTargetAsync = async token =>
+                {
+                    await _session.WaitForPassiveMetadataAsync(token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    return QuickTagTarget.For(NewPopoverTagSession(target, isCurrent, request.SidebarToken));
+                }
             };
-            using QuickTagSession quickSession = options.NewSession(QuickTagTarget.For(session));
+            using QuickTagSession quickSession = options.NewSession(new GalleryTagUnavailableTarget(null));
             QuickTagPopover popover = QuickTagPopover.Open(anchor, quickSession, label, options);
             origin = popover.Origin;
             shown = popover;
@@ -183,14 +274,48 @@ public partial class MainWindow
             reason = await popover.Result;
         }
         finally { Release(); }
-        if (reason == QuickTagPopoverCloseReason.Advanced && !_isClosing && isCurrent())
-            await EditGalleryMediaTagsAsync(entry, origin, isCurrent, request.SidebarToken);
+        if ((reason is QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_isClosing && isCurrent())
+            await EditGalleryMediaTagsAsync(entry, origin, isCurrent, request.SidebarToken, reason == QuickTagPopoverCloseReason.Performers);
+        if (!_isClosing && request.DockArea != null && isCurrent()) RefreshInspectorTags();
+    }
+
+    private MediaColorLabelEditor CreateArchivePopoverLabelEditor(GalleryEntry entry, Func<bool> current, CancellationToken token)
+    {
+        var editor = new MediaColorLabelEditor("ArchiveTagPopoverColorLabel");
+        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+        bool writing = false;
+        Refresh();
+        return editor;
+
+        void Refresh()
+        {
+            try { editor.Configure(current, true, _session.GetMediaLabel(key), WriteAsync); }
+            catch (Exception error) when (error is InvalidDataException or ObjectDisposedException or ArgumentException)
+            { editor.Configure(current, false, null, null); }
+        }
+
+        async Task WriteAsync(string? value)
+        {
+            if (writing || !current()) return;
+            writing = true;
+            try { await SetMediaLabelAsync(key, value, deferMediaPageRefresh: true, token: token); }
+            finally
+            {
+                writing = false;
+                if (current() && editor.IsAttachedToVisualTree()) Refresh();
+            }
+        }
     }
 
     private MediaTagSession NewPopoverTagSession(MediaTagSubject target, Func<bool> current, CancellationToken sidebarToken)
     {
+        // The popover writes through the same admitted services as the dialogs: the content boundary is checked
+        // under the profile lease immediately before the tag write, so an open popover cannot outlive a tightening.
+        MediaSelectionTagServices services = _session.SelectionTagServices(_session.AllowsLocalMediaSubjects);
         if (!sidebarToken.CanBeCanceled)
-            return new(target, _session.GetPublishedPrivateTagSnapshot, _session.DefineAndSetMediaSubjectTagAsync, _session.SetMediaSubjectTagAsync);
+            return new(target, services.Load,
+                (name, subject, token) => services.DefineAndSetMany(name, [subject], null, token),
+                (tag, subject, assigned, token) => services.SetMany(tag, [subject], assigned, null, token));
 
         async Task<PrivateTagCommit> WriteAsync(CancellationToken token, Func<CancellationToken, Task<PrivateTagCommit>> write)
         {
@@ -198,9 +323,18 @@ public partial class MainWindow
             using CancellationTokenSource writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(token, sidebarToken);
             return await write(writeLifetime.Token);
         }
-        return new(target, _session.GetPublishedPrivateTagSnapshot,
-            (name, subject, token) => WriteAsync(token, ct => _session.DefineAndSetMediaSubjectTagAsync(name, subject, ct)),
-            (tag, subject, assigned, token) => WriteAsync(token, ct => _session.SetMediaSubjectTagAsync(tag, subject, assigned, ct)));
+        return new(target, services.Load,
+            (name, subject, token) => WriteAsync(token, ct => services.DefineAndSetMany(name, [subject], null, ct)),
+            (tag, subject, assigned, token) => WriteAsync(token, ct => services.SetMany(tag, [subject], assigned, null, ct)));
+    }
+
+    /// <summary>Closes tag surfaces that were opened for a medium whose content boundary may have changed.</summary>
+    private void CloseMediaTagSurfaces()
+    {
+        MediaPageTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
+        ArchiveTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
+        MediaPageTagWindow?.CloseForLifetime();
+        GalleryMediaTagWindow?.CloseForLifetime();
     }
 
     // The popover of a filmstrip tile's "Rate and tag…" in the gallery: the same popover as the archive's, on the filmstrip, for that tile's medium.
@@ -208,17 +342,21 @@ public partial class MainWindow
     {
         if (_isClosing || _gallery == null) return Task.CompletedTask;
         GalleryViewer gallery = _gallery;
+        int mediaRequest = gallery.MediaRequestGeneration;
         TagContext context = QuickTagPopoverContext.ContextOf(entry, _galleryEntries, null);
         string? blocked = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason) == null
             ? MediaMenuReasons.Tags(reason, BooruMediaIdentity.IsBooruThread(entry.Key.Thread)) : null;
         // Closed with the focus gone (the filmstrip tile was rebuilt): the gallery's picture takes it, as after its other popups.
-        bool FocusGallery()
+        bool FocusGallery(NavigationMethod method)
         {
             if (_isClosing || !ReferenceEquals(_gallery, gallery)) return false;
-            gallery.FocusGallerySurface();
+            if (WorkspaceFocusInput.IsKeyboard(method)) gallery.FocusGallerySurface();
+            else gallery.ReclaimGallerySurface();
             return true;
         }
-        return OpenArchiveMediaTagPopoverAsync(entry, anchor, context, () => !_isClosing && ReferenceEquals(_gallery, gallery), new RateAndTagRequest(TagsBlocked: blocked, FocusFallback: FocusGallery));
+        return OpenArchiveMediaTagPopoverAsync(entry, anchor, context,
+            () => !_isClosing && !_gallerySuspended && ReferenceEquals(_gallery, gallery) && gallery.MediaRequestGeneration == mediaRequest,
+            new RateAndTagRequest(TagsBlocked: blocked, FocusFallback: FocusGallery));
     }
 
     // ---- favourite and rating row of the popovers --------------------------------------------------------------------------------
@@ -249,6 +387,12 @@ public partial class MainWindow
             _owner = new(window);
             _session = new(_owner);
             View = () => _session.View(targets);
+            ReadViewAsync = async token =>
+            {
+                await window._session.WaitForPassiveMetadataAsync(token).ConfigureAwait(false);
+                return _session.View(targets, token);
+            };
+            UnavailableDelayMs = window._config.MediaUnavailableDelayMs;
             SetRating = value => _session.SetRatingAsync(targets, value);
             SetFavorite = selected => _session.SetFavoriteAsync(targets, selected);
             InitialFocus = initialFocus;
@@ -269,18 +413,27 @@ public partial class MainWindow
     /// The row for a media page selection: the rating of every selected medium by its identity, no favourite button (the page has no favourites call
     /// for several media). Media without a hashed identity are skipped; none readable shows the row as unavailable.
     /// </summary>
-    internal QuickTagPopoverDecision? DecisionForMediaEntries(IReadOnlyList<MediaLibraryEntry> entries, QuickTagInitialFocus initialFocus)
+    internal QuickTagPopoverDecision? DecisionForMediaEntries(IReadOnlyList<MediaLibraryEntry> entries, QuickTagInitialFocus initialFocus) =>
+        DecisionForMediaEntries(entries, initialFocus, default);
+
+    internal QuickTagPopoverDecision? DecisionForMediaEntries(IReadOnlyList<MediaLibraryEntry> entries, QuickTagInitialFocus initialFocus,
+        CancellationToken token)
     {
         if (_isClosing) return null;
         FavoriteAssetKey[] keys = entries.Where(entry => entry.Sha256 != null && entry.MediaId != null)
             .Select(entry => new FavoriteAssetKey(entry.Thread, entry.MediaId!, entry.Variant, entry.Sha256!.ToLowerInvariant())).Distinct().ToArray();
         bool changed = false;
-        GalleryDecisionView View()
+        GalleryDecisionView View(CancellationToken cancellation)
         {
             if (_isClosing || keys.Length == 0) return GalleryDecisionView.Unavailable;
             try
             {
-                int?[] values = keys.Select(key => _session.GetMediaRating(key)).ToArray();
+                int?[] values = new int?[keys.Length];
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    values[i] = _session.GetMediaRating(keys[i]);
+                }
                 bool mixed = values.Distinct().Count() > 1;
                 return new GalleryDecisionView(keys.Length, GalleryDecisionCoverage.None, mixed ? null : values[0], mixed, true);
             }
@@ -290,8 +443,13 @@ public partial class MainWindow
         {
             foreach (FavoriteAssetKey key in keys)
             {
+                if (token.IsCancellationRequested) break;
                 if (_isClosing || !_ratingChanges.Add(key)) continue;
-                try { await _session.SetMediaRatingAsync(key, value); changed = true; }
+                try
+                {
+                    changed |= (await _session.SetMediaRatingAsync(key, value, token)).Changed;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
                 catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
                 {
                     if (!_isClosing) ShowNotification(Texts.T("notification.error"), MediaRatingText.FormatError(MediaRatingText.Catalog("media.rating.error.save"), error.Message),
@@ -301,7 +459,16 @@ public partial class MainWindow
                 finally { _ratingChanges.Remove(key); }
             }
         }
-        return new QuickTagPopoverDecision { View = View, SetRating = SetRating, InitialFocus = initialFocus, HasChanged = () => changed };
+        return new QuickTagPopoverDecision
+        {
+            View = () => View(default), SetRating = SetRating, InitialFocus = initialFocus, HasChanged = () => changed,
+            UnavailableDelayMs = _config.MediaUnavailableDelayMs,
+            ReadViewAsync = async cancellation =>
+            {
+                await _session.WaitForPassiveMetadataAsync(cancellation).ConfigureAwait(false);
+                return View(cancellation);
+            }
+        };
     }
 
     // What a popover's decision session reads and writes: the gallery panel's reads, the favourites call of the toolbar star, and the rating write

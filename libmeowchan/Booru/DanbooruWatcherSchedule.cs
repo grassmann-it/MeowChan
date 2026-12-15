@@ -15,6 +15,18 @@ internal static class DanbooruWatcherSchedule
     /// <summary>Floor for the scheduler interval; the default is a product decision outside this type.</summary>
     internal static readonly TimeSpan MinimumInterval = TimeSpan.FromSeconds(1);
 
+    internal static DateTimeOffset StartOfTomorrowUtc(DateTimeOffset nowUtc, TimeZoneInfo zone)
+    {
+        DateTime tomorrow = TimeZoneInfo.ConvertTime(nowUtc, zone).Date.AddDays(1);
+        // A zone can skip local midnight or repeat it. Use the first valid minute and, for
+        // a repeated time, the earlier instant so that the pause ends as the new date begins.
+        while (zone.IsInvalidTime(tomorrow)) tomorrow = tomorrow.AddMinutes(1);
+        TimeSpan offset = zone.IsAmbiguousTime(tomorrow)
+            ? zone.GetAmbiguousTimeOffsets(tomorrow).Max()
+            : zone.GetUtcOffset(tomorrow);
+        return new DateTimeOffset(tomorrow, offset).ToUniversalTime();
+    }
+
     /// <summary>
     /// The earliest time an automatic check may start, or <c>null</c> when the watcher is never
     /// started automatically (Paused, Error, Removed or already Checking). Error and Paused need an
@@ -36,10 +48,9 @@ internal static class DanbooruWatcherSchedule
         switch (watcher.State)
         {
             case DanbooruWatcherState.Active:
-                // Budget-limited partial progress continues below its cursor without waiting for a full
-                // interval; a cursor has no page limit, so a backlog of any size is caught up check by check.
-                // Fairness comes from ordering by due time: a just-checked watcher sorts last.
-                if (watcher.Progress.NextPage > 0) return last ?? watcher.CreatedAtUtc;
+                // Gelbooru resumes a partial traversal on the regular schedule to keep automatic
+                // polling bounded even when a saved query has a large backlog.
+                if (watcher.Progress.NextPage > 0 && watcher.SourceId != "gelbooru") return last ?? watcher.CreatedAtUtc;
                 return last is { } checkedAt ? checkedAt + interval : watcher.CreatedAtUtc;
             case DanbooruWatcherState.Cooldown:
                 // The provider-authorised retry time wins over the regular interval.

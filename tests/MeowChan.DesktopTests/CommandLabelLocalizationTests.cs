@@ -19,7 +19,8 @@ public sealed class CommandLabelLocalizationTests : IDisposable
     public void RemovalLabelsAndConsequencesArePresentInEveryLanguage()
     {
         string[] keys = ["command.watch.remove", "watch.removed", "command.archive.delete-permanently",
-            "archive.delete.confirm", "archive.delete.effects", "folderSource.row.remove", "folderSource.remove.ask",
+            "archive.delete.confirm", "archive.delete.effects", "archive.delete.colorLabels",
+            "folderSource.row.remove", "folderSource.remove.ask",
             "folderSource.remove.confirm", "tags.manage.confirmDelete", "tagging.page.group.delete",
             "tagging.page.clear.ask", "tagging.page.clear.yes"];
         foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
@@ -31,6 +32,7 @@ public sealed class CommandLabelLocalizationTests : IDisposable
                 Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), $"{language}: missing {key}");
             Assert.Contains("Test folder", Texts.T("folderSource.remove.ask", "Test folder"));
             Assert.Contains("42", Texts.T("tagging.page.clear.ask", 42));
+            Assert.Contains("42", Texts.T("archive.delete.colorLabels", 42));
         }
     }
 
@@ -64,11 +66,25 @@ public sealed class CommandLabelLocalizationTests : IDisposable
         }
 
         foreach (string key in new[] { "command.reader.close.compact", "command.reader.expand.compact",
-            "command.gallery.open.compact", "command.window.fullscreen.compact" })
+            "command.gallery.open.compact", "command.window.fullscreen.compact",
+            "command.reader.history-back.compact", "command.reader.history-forward.compact" })
         {
             Assert.True(strings.TryGetValue(key, out string? label), $"{language}: missing {key}");
             Assert.False(string.IsNullOrWhiteSpace(label), $"{language}: empty {key}");
             Assert.Equal(label, Texts.T(key));
+        }
+    }
+
+    [Fact]
+    public void CopyListUrlsCommandSharesTheToolbarLabelWithoutItsCount()
+    {
+        foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
+        {
+            Texts.SetLanguage(language);
+            string label = CommandCatalog.Label("watch.copy-all-links");
+            string toolbarLabel = Texts.T("downloads.copyListUrls", 37);
+            Assert.True(toolbarLabel == label + " (37)" || toolbarLabel == label + "(37)" || toolbarLabel == label + "（37）",
+                $"{language}: {label} / {toolbarLabel}");
         }
     }
 
@@ -78,11 +94,14 @@ public sealed class CommandLabelLocalizationTests : IDisposable
         // Only new full-label entries belong to this migration. Existing feature
         // catalogs deliberately have a few context-specific titles differing from
         // CommandDefinition's unused fallback; do not overwrite those titles.
-        var commands = CommandCatalog.All.ToDictionary(command => command.LabelKey, StringComparer.Ordinal);
+        // The retired delete command still has a presentation definition for existing archive callers.
+        CommandDefinition archiveDelete = CommandCatalog.Get(CommandCatalog.RetiredArchiveDelete);
+        Assert.Equal("command.archive.delete-permanently", archiveDelete.LabelKey);
+        var commands = CommandCatalog.All.Append(archiveDelete).ToLookup(command => command.LabelKey, StringComparer.Ordinal);
         foreach (var entry in CommandLabelCatalog.Entries)
         {
             if (entry.Key.EndsWith(".compact", StringComparison.Ordinal)) continue;
-            Assert.True(commands.TryGetValue(entry.Key, out CommandDefinition? definition), entry.Key);
+            Assert.True(commands.Contains(entry.Key), entry.Key);
             // WP deliberately supersedes these two legacy entries. Keep checking both commands and the actual
             // built-in registration, rather than skipping their old rows or accepting arbitrary non-empty titles.
             (string english, string german) = entry.Key switch
@@ -91,8 +110,11 @@ public sealed class CommandLabelLocalizationTests : IDisposable
                 "command.navigation.plugins" => ("Show all plugins", "Alle Plugins anzeigen"),
                 _ => (entry.English, entry.German)
             };
-            Assert.Equal(english, definition!.LabelEn);
-            Assert.Equal(german, definition.LabelDe);
+            Assert.All(commands[entry.Key], definition =>
+            {
+                Assert.Equal(english, definition.LabelEn);
+                Assert.Equal(german, definition.LabelDe);
+            });
             Assert.Equal(english, BuiltInCatalog.English[entry.Key]);
             Assert.Equal(german, BuiltInCatalog.German[entry.Key]);
         }
@@ -161,7 +183,7 @@ public sealed class CommandLabelLocalizationTests : IDisposable
 
     [Theory]
     [InlineData("en", "Close", "Reader", "Gallery", "Full screen")]
-    [InlineData("de", "Schließen", "Reader", "Galerie", "Vollbild")]
+    [InlineData("de", "Schließen", "Leseansicht", "Galerie", "Vollbild")]
     [InlineData("es", "Cerrar", "Lector", "Galería", "Pantalla completa")]
     [InlineData("fr", "Fermer", "Lecteur", "Galerie", "Plein écran")]
     [InlineData("ru", "Закрыть", "Читалка", "Галерея", "Полный экран")]
@@ -176,6 +198,21 @@ public sealed class CommandLabelLocalizationTests : IDisposable
             Assert.Equal(expected, Texts.T("command." + id + ".compact"));
             Assert.Equal(expected, CompactLabel(id));
             Assert.Equal(Texts.T(CommandCatalog.Get(id).LabelKey), CommandCatalog.Label(id));
+        }
+    }
+
+    [Theory]
+    [InlineData("en", "Back", "Forward", "Back in quote history", "Forward in quote history")]
+    [InlineData("de", "Zurück", "Vor", "Im Zitatverlauf zurück", "Im Zitatverlauf vor")]
+    public void TheQuoteHistoryButtonsShowShortWordsAndKeepTheFullTitles(string language, string back, string forward, string backTitle, string forwardTitle)
+    {
+        Texts.SetLanguage(language);
+        foreach (var (id, compact, title) in new[] { ("reader.history-back", back, backTitle), ("reader.history-forward", forward, forwardTitle) })
+        {
+            Assert.Equal(compact, Texts.T("command." + id + ".compact"));
+            Assert.Equal(compact, CompactLabel(id));
+            Assert.Equal(title, CommandCatalog.Label(id));
+            Assert.StartsWith(title, CommandBindings.Tooltip(id), StringComparison.Ordinal);
         }
     }
 
@@ -204,9 +241,7 @@ public sealed class CommandLabelLocalizationTests : IDisposable
 
     private static IReadOnlyDictionary<string, string> ReadBundledStrings(string language)
     {
-        string resource = "MeowChan.Desktop.Localization.Packs." + language + ".json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException("Missing embedded pack: " + resource);
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument document = JsonDocument.Parse(stream);
         Assert.Equal(language, document.RootElement.GetProperty("code").GetString());
         Assert.EndsWith(" (Untested)", document.RootElement.GetProperty("nativeName").GetString());

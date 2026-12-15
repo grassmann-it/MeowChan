@@ -109,6 +109,9 @@ internal sealed record QuickTagOptions
     };
 }
 
+// Captured before any tag writes and invoked immediately before reporting completion.
+internal delegate ValueTask<bool?> StampCompletionCheck(CancellationToken token);
+
 /// <summary>
 /// What the quick tag surface writes to: one exact media file (<see cref="MediaTagSession"/>) or the chosen occurrences of a
 /// selection (<see cref="MediaSelectionTagSession"/>). Both sessions keep their frozen subjects, one-write semantics and errors;
@@ -129,6 +132,8 @@ internal interface IQuickTagTarget
     /// <summary>True for a selection: chips are tri-state and texts count files.</summary>
     bool IsSelection { get; }
     TagCoverage Coverage();
+    /// <summary>Freezes the UI context for the live admission check. A stale check returns null.</summary>
+    StampCompletionCheck? CaptureStampCompletion() => null;
     Task AddAsync(string name, CancellationToken token);
     Task AddExistingAsync(TagId tag, CancellationToken token);
     Task RemoveAsync(TagId tag, CancellationToken token);
@@ -140,10 +145,12 @@ internal interface IQuickTagTarget
 
 internal static class QuickTagTarget
 {
-    internal static IQuickTagTarget For(MediaTagSession session) => new Single(session ?? throw new ArgumentNullException(nameof(session)));
-    internal static IQuickTagTarget For(MediaSelectionTagSession session) => new Selection(session ?? throw new ArgumentNullException(nameof(session)));
+    internal static IQuickTagTarget For(MediaTagSession session, Func<StampCompletionCheck>? captureCompletion = null) =>
+        new Single(session ?? throw new ArgumentNullException(nameof(session)), captureCompletion);
+    internal static IQuickTagTarget For(MediaSelectionTagSession session, Func<StampCompletionCheck>? captureCompletion = null) =>
+        new Selection(session ?? throw new ArgumentNullException(nameof(session)), captureCompletion);
 
-    private sealed class Single(MediaTagSession session) : IQuickTagTarget
+    private sealed class Single(MediaTagSession session, Func<StampCompletionCheck>? captureCompletion) : IQuickTagTarget
     {
         public PrivateTagStoreSnapshot? Snapshot => session.Snapshot;
         public bool Busy => session.Busy;
@@ -152,6 +159,7 @@ internal static class QuickTagTarget
         public bool Undone => session.Undone;
         public bool IsSelection => false;
         public TagCoverage Coverage() => session.Coverage();
+        public StampCompletionCheck? CaptureStampCompletion() => captureCompletion?.Invoke();
         public Task AddAsync(string name, CancellationToken token) => session.AddAsync(name, token);
         public Task AddExistingAsync(TagId tag, CancellationToken token) => session.AddExistingAsync(tag, token);
         public Task RemoveAsync(TagId tag, CancellationToken token) => session.RemoveAsync(tag, token);
@@ -160,7 +168,7 @@ internal static class QuickTagTarget
         public event Action? Updated { add => session.Updated += value; remove => session.Updated -= value; }
     }
 
-    private sealed class Selection(MediaSelectionTagSession session) : IQuickTagTarget
+    private sealed class Selection(MediaSelectionTagSession session, Func<StampCompletionCheck>? captureCompletion) : IQuickTagTarget
     {
         public PrivateTagStoreSnapshot? Snapshot => session.Snapshot;
         public bool Busy => session.Busy;
@@ -169,6 +177,7 @@ internal static class QuickTagTarget
         public bool Undone => session.Undone;
         public bool IsSelection => true;
         public TagCoverage Coverage() => session.Coverage();
+        public StampCompletionCheck? CaptureStampCompletion() => captureCompletion?.Invoke();
         public Task AddAsync(string name, CancellationToken token) => session.AddAsync(name, token);
         public Task AddExistingAsync(TagId tag, CancellationToken token) => session.AddExistingAsync(tag, token);
         public Task RemoveAsync(TagId tag, CancellationToken token) => session.RemoveAsync(tag, token);
@@ -187,11 +196,7 @@ internal enum QuickTagStatusKind
     /// <summary>The stamp is empty or the target already carries all of it: nothing was written.</summary>
     StampEmpty, StampComplete,
     StampAdded, StampRemoved,
-    /// <summary>
-    /// One entry added several tags, or a name an alias mapped, or named tags the target already had: <see cref="QuickTagStatus.Name"/> lists
-    /// the added ones (TagEntryParser.Describe: "(from x)" for a mapped name, "(new)" for a created tag) and <see cref="QuickTagStatus.Detail"/>
-    /// the ones that were there already.
-    /// </summary>
+    /// <summary>One entry added several tags, resolved an alias, or named tags the target already had.</summary>
     AddedSeveral,
     /// <summary>A tag was refused because the stamp holds its most (<see cref="QuickTagStatus.Files"/> = the limit).</summary>
     StampFull
@@ -202,9 +207,9 @@ internal enum QuickTagStampOutcome
 {
     /// <summary>Nothing was tried: the session was busy, the stamp is empty or none of its names is an existing tag.</summary>
     None,
-    /// <summary>Every stamp tag is on every file of the target (tags it carried before count).</summary>
+    /// <summary>Every stamp tag is on every file of the target and the full scope is still admitted.</summary>
     Complete,
-    /// <summary>Some tags were written, but not all stamp tags are on the target (a refused write, a cancel or a target switch).</summary>
+    /// <summary>Some tags were written before the run stopped or the full scope was refused.</summary>
     Partial,
     /// <summary>The run was tried and nothing was written; the status keeps the reason.</summary>
     Refused
@@ -231,7 +236,7 @@ internal sealed record QuickTagStampResult(QuickTagStampOutcome Outcome, int Giv
 /// The status line: the last change (polite), its undo, or a refused write (assertive, kept until the next successful change).
 /// </summary>
 internal sealed record QuickTagStatus(QuickTagStatusKind Kind, string Name = "", int Files = 0, string? MessageKey = null, string? Medium = null,
-    string? Detail = null)
+    string? StampAddedNames = null, IReadOnlyList<TagEntryItem>? AddedTags = null, string? AlreadyPresent = null)
 {
     internal static readonly QuickTagStatus None = new(QuickTagStatusKind.None);
     internal bool IsError => Kind is QuickTagStatusKind.Error or QuickTagStatusKind.Unavailable or QuickTagStatusKind.StampFull;
@@ -243,8 +248,8 @@ internal sealed record QuickTagStatus(QuickTagStatusKind Kind, string Name = "",
         // An undo that reached a step of another medium (the gallery panel moved on) names that medium.
         QuickTagStatusKind.UndoneAdd => Medium == null ? Texts.T("tags.quick.status.undoneAdd", Name) : Texts.T("tags.quick.status.undoneAddOn", Name, Medium),
         QuickTagStatusKind.UndoneRemove => Medium == null ? Texts.T("tags.quick.status.undoneRemove", Name) : Texts.T("tags.quick.status.undoneRemoveOn", Name, Medium),
-        // A refused entry that had already written some of its tags adds what stayed (Detail).
-        QuickTagStatusKind.Error => string.IsNullOrEmpty(Detail) ? Texts.T(MessageKey ?? "tags.error.other") : Texts.T(MessageKey ?? "tags.error.other") + " " + Detail,
+        QuickTagStatusKind.Error => string.Join(" ", new[] { Texts.T(MessageKey ?? "tags.error.other"), ErrorDetail() }
+            .Where(part => !string.IsNullOrEmpty(part))),
         QuickTagStatusKind.Unavailable => Texts.T("tags.unavailable"),
         QuickTagStatusKind.StampApplied => Texts.T("tags.quick.stamp.applied", Name),
         QuickTagStatusKind.StampEmpty => Texts.T("tags.quick.stamp.emptyStatus"),
@@ -253,10 +258,20 @@ internal sealed record QuickTagStatus(QuickTagStatusKind Kind, string Name = "",
         QuickTagStatusKind.StampRemoved => Texts.T("tags.quick.stamp.removed", Name),
         QuickTagStatusKind.StampFull => Texts.T("tags.quick.stamp.full", Files),
         // "Added: piss (from pee), cute (new) · Already there: anal": the names the entry gave and the ones the target carried.
-        QuickTagStatusKind.AddedSeveral => string.Join(" · ", new[] { Name.Length > 0 ? Texts.T("tags.entry.added", Name) : null, Detail }
+        QuickTagStatusKind.AddedSeveral => string.Join(" · ", new[]
+        {
+            AddedTags is { Count: > 0 } added ? Texts.T("tags.entry.added", TagEntryParser.Describe(added)) : null,
+            AlreadyPresent != null ? Texts.T("tags.entry.already", AlreadyPresent) : null
+        }
             .Where(part => !string.IsNullOrEmpty(part))),
         _ => string.Empty
     };
+
+    private string? ErrorDetail()
+    {
+        if (AddedTags is { Count: > 0 } kept) return Texts.T("tags.entry.kept", TagEntryParser.Describe(kept));
+        return StampAddedNames is { } names ? Texts.T("tags.entry.added", names) : null;
+    }
 }
 
 /// <summary>One tag carried by the target: by every file (<see cref="TagToggleState.All"/>) or, in a selection, by some.</summary>
@@ -272,6 +287,7 @@ internal sealed record QuickTagAssignment(PrivateTagDefinition Tag, TagToggleSta
 internal sealed class QuickTagSession : IDisposable
 {
     private readonly List<TagDialogChange> _undo = new();
+    private Func<MediaTagSubject, bool>? _canUndoSubject;
     // Where each step was made (the target and the host's name for it), so an undo can say when it reaches another medium.
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TagDialogChange, StepOrigin> _origins = new();
     private IQuickTagTarget _target;
@@ -309,15 +325,26 @@ internal sealed class QuickTagSession : IDisposable
     internal PrivateTagStoreSnapshot? Snapshot => _target.Snapshot;
     internal bool Busy => _running || _target.Busy;
     internal bool Ready => !_disposed && Snapshot != null && !Busy;
-    internal bool CanUndo => _undo.Count > 0 && Ready;
+    private StepOrigin? UndoOrigin => _undo.Count > 0 && _origins.TryGetValue(_undo[^1], out StepOrigin? origin) ? origin : null;
+    internal bool HasUndoTarget => UndoOrigin?.Target.Snapshot != null;
+    internal bool CanUndo => !_disposed && !Busy && UndoOrigin?.Target is { Snapshot: not null, Busy: false };
     internal bool IsSelection => _target.IsSelection;
-    internal QuickTagStatus Status => Snapshot == null ? new QuickTagStatus(QuickTagStatusKind.Unavailable) : _status;
+    internal QuickTagStatus Status => Snapshot != null || _status.Kind is QuickTagStatusKind.UndoneAdd or QuickTagStatusKind.UndoneRemove or QuickTagStatusKind.Error
+        ? _status : new QuickTagStatus(QuickTagStatusKind.Unavailable);
     private QuickTagStatus _status = QuickTagStatus.None;
 
     /// <summary>Raised after every state change of the session or its target, on the thread that caused it.</summary>
     internal event Action? Updated;
     /// <summary>Every accepted change (not undos): the recently-used memory of the context ranking listens here.</summary>
     internal event Action<TagDialogChange>? Applied;
+
+    internal void RetainUndoSubjects(Func<MediaTagSubject, bool> canUndoSubject)
+    {
+        _canUndoSubject = canUndoSubject;
+        _status = QuickTagStatus.None;
+        if (!_joining) Trim();
+        Updated?.Invoke();
+    }
 
     /// <summary>
     /// Writes to another target from now on (the gallery panel follows the shown medium; marking turns it into a selection).
@@ -371,6 +398,18 @@ internal sealed class QuickTagSession : IDisposable
         return AddEntryAsync(entry, token);
     }
 
+    /// <summary>Assigns existing own tags to the displayed medium as a single undo step.</summary>
+    internal Task ApplyFocusTagsAsync(IReadOnlyList<PrivateTagDefinition> tags, CancellationToken token = default)
+    {
+        if (!Ready || IsSelection || _joining || Snapshot is not { } snapshot) return Task.CompletedTask;
+        TagCoverage coverage = Coverage();
+        TagEntryItem[] missing = tags.Select(tag => tag.Id).Distinct()
+            .Where(id => coverage.StateOf(id) != TagToggleState.All)
+            .Select(snapshot.Find).OfType<PrivateTagDefinition>()
+            .Select(tag => new TagEntryItem(tag.Name.Display, tag.Name, tag.Id, null)).ToArray();
+        return missing.Length == 0 ? Task.CompletedTask : AddEntryAsync(new TagEntry(missing, []), token);
+    }
+
     /// <summary>
     /// Adds the tags of one parsed entry in typed order, bound to the target the entry started on: one write per tag, but ONE undo step
     /// for the whole entry (one Undo takes every tag it gave back). A tag every file already carries is skipped and named as already
@@ -382,7 +421,7 @@ internal sealed class QuickTagSession : IDisposable
     internal async Task AddEntryAsync(TagEntry entry, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        if (!Ready) return;
+        if (!Ready || _joining) return;
         if (entry.TooMany || entry.Invalid.Count > 0)
         {
             _status = new QuickTagStatus(QuickTagStatusKind.Error, MessageKey: entry.TooMany ? "tags.entry.tooMany" : "tags.error.invalidName");
@@ -418,16 +457,21 @@ internal sealed class QuickTagSession : IDisposable
         {
             if (added.Count > 0)
             {
-                _status = _status with { Detail = Texts.T("tags.entry.kept", TagEntryParser.Describe(added)) };
+                _status = _status with { AddedTags = added.ToArray() };
                 Updated?.Invoke();
             }
             return;
         }
-        if (!ReferenceEquals(_target, bound) || added.Count == 0 && already.Count == 0) return;
+        if (!ReferenceEquals(_target, bound) || added.Count == 0 && already.Count == 0)
+        {
+            Updated?.Invoke();
+            return;
+        }
         // A single unmapped tag keeps the ordinary "Added" text of RunAsync.
         if (added is [{ Mapped: false }] && already.Count == 0) return;
-        string? detail = already.Count == 0 ? null : Texts.T("tags.entry.already", string.Join(", ", already.Select(item => item.Name.Display)));
-        _status = new QuickTagStatus(QuickTagStatusKind.AddedSeveral, TagEntryParser.Describe(added), bound.Coverage().Total, Detail: detail);
+        string? alreadyPresent = already.Count == 0 ? null : string.Join(", ", already.Select(item => item.Name.Display));
+        _status = new QuickTagStatus(QuickTagStatusKind.AddedSeveral, Files: bound.Coverage().Total,
+            AddedTags: added.ToArray(), AlreadyPresent: alreadyPresent);
         Updated?.Invoke();
     }
 
@@ -510,21 +554,40 @@ internal sealed class QuickTagSession : IDisposable
     /// <summary>
     /// <see cref="ApplyStampAsync"/> with the verdict a host needs to decide whether the medium is finished: the run is
     /// <see cref="QuickTagStampOutcome.Complete"/> only when, afterwards, every stamp tag is on every file of the target it started on
-    /// (and no write failed). The run is bound to that target: when the session is retargeted meanwhile (the gallery moved on) the
-    /// remaining tags are not written to the new medium and the run ends <see cref="QuickTagStampOutcome.Partial"/>.
+    /// (and no write failed), and the full scope is still admitted. The run is bound to that target. If the gallery moves on,
+    /// the remaining tags are not written to the new medium and an unfinished run ends <see cref="QuickTagStampOutcome.Partial"/>.
     /// </summary>
-    internal async Task<QuickTagStampResult> ApplyStampWithOutcomeAsync(CancellationToken token = default)
+    internal Task<QuickTagStampResult> ApplyStampWithOutcomeAsync(CancellationToken token = default) =>
+        ApplyStampWithOutcomeAsync(null, token);
+
+    /// <summary>Applies the stamp as one undo step, including any writes made before a refusal.</summary>
+    public async Task<QuickTagStampResult> ApplyStampJoinedAsync(CancellationToken token = default)
+    {
+        if (!Ready || _joining) return QuickTagStampResult.None;
+        IQuickTagTarget bound = _target;
+        List<TagDialogChange> steps = new();
+        _joining = true;
+        try { return await ApplyStampWithOutcomeAsync(steps, token); }
+        finally
+        {
+            _joining = false;
+            JoinSteps(steps, bound);
+            Updated?.Invoke();
+        }
+    }
+
+    private async Task<QuickTagStampResult> ApplyStampWithOutcomeAsync(List<TagDialogChange>? steps, CancellationToken token)
     {
         if (!Ready) return QuickTagStampResult.None;
         IQuickTagTarget bound = _target;
         IReadOnlyList<PrivateTagDefinition> pending = StampPending();
-        if (pending.Count == 0)
+        if (pending.Count == 0 && Stamp.Resolve(Snapshot).Count == 0)
         {
-            bool empty = Stamp.Count == 0 || Stamp.Resolve(Snapshot).Count == 0;
-            _status = new QuickTagStatus(empty ? QuickTagStatusKind.StampEmpty : QuickTagStatusKind.StampComplete);
+            _status = new QuickTagStatus(QuickTagStatusKind.StampEmpty);
             Updated?.Invoke();
-            return empty ? QuickTagStampResult.None : new QuickTagStampResult(QuickTagStampOutcome.Complete, 0, false, bound);
+            return QuickTagStampResult.None;
         }
+        StampCompletionCheck? completion = bound.CaptureStampCompletion();
         List<string> given = new();
         bool failed = false;
         foreach (PrivateTagDefinition tag in pending)
@@ -533,18 +596,49 @@ internal sealed class QuickTagSession : IDisposable
             int before = _appliedCount;
             await RunAsync(target => target.AddExistingAsync(tag.Id, token));
             if (_status.IsError) { failed = true; break; }
-            if (_appliedCount != before) given.Add(tag.Name.Display);
+            if (_appliedCount == before) continue;
+            given.Add(tag.Name.Display);
+            steps?.Add(_undo[^1]);
         }
-        bool complete = !failed && StampCovered(bound);
-        if (complete && ReferenceEquals(_target, bound))
+        QuickTagStampOutcome unfinished = given.Count > 0 ? QuickTagStampOutcome.Partial : QuickTagStampOutcome.Refused;
+        if (failed || pending.Count > 0 && !StampCovered(bound))
         {
-            _status = given.Count > 0
-                ? new QuickTagStatus(QuickTagStatusKind.StampApplied, string.Join(", ", given), bound.Coverage().Total)
-                : new QuickTagStatus(QuickTagStatusKind.StampComplete);
+            if (steps != null && given.Count > 0 && failed)
+                _status = _status with { Name = string.Join(", ", given) };
+            return new QuickTagStampResult(unfinished, given.Count, true, bound);
+        }
+
+        ValueTask<bool?> check = completion?.Invoke(token) ?? new(true);
+        bool waiting = !check.IsCompleted;
+        try
+        {
+            if (waiting)
+            {
+                _running = true;
+                if (_status.Kind is QuickTagStatusKind.StampComplete or QuickTagStatusKind.StampApplied) _status = QuickTagStatus.None;
+                Updated?.Invoke();
+            }
+            bool? admitted = await check;
+            bool current = !_disposed && !token.IsCancellationRequested && ReferenceEquals(_target, bound);
+            bool scopeRefused = current && admitted == false;
+            // Both the stamp and its coverage may change during an asynchronous content check.
+            bool complete = current && admitted == true && (!waiting || StampCovered(bound));
+            if (scopeRefused)
+                _status = new QuickTagStatus(QuickTagStatusKind.Error,
+                    MessageKey: bound.IsSelection ? "menu.unavailable.selection" : "menu.unavailable.target",
+                    StampAddedNames: given.Count == 0 ? null : string.Join(", ", given));
+            else if (complete)
+                _status = given.Count > 0
+                    ? new QuickTagStatus(QuickTagStatusKind.StampApplied, string.Join(", ", given), bound.Coverage().Total)
+                    : new QuickTagStatus(QuickTagStatusKind.StampComplete);
+            return new QuickTagStampResult(complete ? QuickTagStampOutcome.Complete : unfinished,
+                given.Count, pending.Count > 0 || scopeRefused, bound);
+        }
+        finally
+        {
+            if (waiting) _running = false;
             Updated?.Invoke();
         }
-        QuickTagStampOutcome outcome = complete ? QuickTagStampOutcome.Complete : given.Count > 0 ? QuickTagStampOutcome.Partial : QuickTagStampOutcome.Refused;
-        return new QuickTagStampResult(outcome, given.Count, true, bound);
     }
 
     // Every existing stamp tag is on every file of the target (a stamp without an existing tag covers nothing).
@@ -564,28 +658,47 @@ internal sealed class QuickTagSession : IDisposable
     /// </summary>
     internal async Task UndoAsync(CancellationToken token = default)
     {
-        if (!CanUndo) return;
+        if (!CanUndo || UndoOrigin is not { } origin || token.IsCancellationRequested) return;
         TagDialogChange change = _undo[^1];
-        IQuickTagTarget target = _target;
-        string? medium = _origins.TryGetValue(change, out StepOrigin? origin) && !ReferenceEquals(origin.Target, target)
-            && !string.IsNullOrWhiteSpace(origin.Label) ? origin.Label : null;
+        IQuickTagTarget target = origin.Target;
+        bool fromAnotherTarget = !ReferenceEquals(target, _target);
+        string? medium = fromAnotherTarget && !string.IsNullOrWhiteSpace(origin.Label) ? origin.Label : null;
         _running = true;
-        Updated?.Invoke();
-        try { await target.RevertAsync(change, token); }
-        finally { _running = false; }
-        if (target.MessageKey is { } key)
+        try
         {
-            _status = new QuickTagStatus(QuickTagStatusKind.Error, change.Name, change.Subjects.Count, key);
-            // A tag that no longer exists has nothing to restore: it leaves the step (an entry's step stays for the others).
-            if (target.Snapshot is { } snapshot) DropGoneTags(change, snapshot);
+            Updated?.Invoke();
+            if (fromAnotherTarget)
+            {
+                // Use the current vocabulary revision, but keep the frozen subjects and the origin's write guards.
+                target.Reload();
+            }
+            if (_disposed || token.IsCancellationRequested || !_undo.Contains(change)) return;
+            if (target.Snapshot == null)
+            {
+                _status = new QuickTagStatus(QuickTagStatusKind.Unavailable);
+                return;
+            }
+            await target.RevertAsync(change, token);
+            if (!_disposed && !ReferenceEquals(target, _target)) _target.Reload();
+            if (_disposed) return;
+            if (target.MessageKey is { } key)
+            {
+                _status = new QuickTagStatus(QuickTagStatusKind.Error, change.Name, change.Subjects.Count, key);
+                // A tag that no longer exists has nothing to restore: it leaves the step (an entry's step stays for the others).
+                if (target.Snapshot is { } snapshot) DropGoneTags(change, snapshot);
+            }
+            else if (!target.Undone) _status = QuickTagStatus.None;
+            else
+            {
+                _undo.Remove(change);
+                _status = new QuickTagStatus(change.Assigned ? QuickTagStatusKind.UndoneAdd : QuickTagStatusKind.UndoneRemove, change.Name, change.Subjects.Count, Medium: medium);
+            }
         }
-        else if (!target.Undone) _status = QuickTagStatus.None;
-        else
+        finally
         {
-            _undo.Remove(change);
-            _status = new QuickTagStatus(change.Assigned ? QuickTagStatusKind.UndoneAdd : QuickTagStatusKind.UndoneRemove, change.Name, change.Subjects.Count, Medium: medium);
+            _running = false;
+            Updated?.Invoke();
         }
-        Updated?.Invoke();
     }
 
     private void DropGoneTags(TagDialogChange change, PrivateTagStoreSnapshot snapshot)
@@ -638,6 +751,7 @@ internal sealed class QuickTagSession : IDisposable
 
     private void Trim()
     {
+        if (_canUndoSubject is { } canUndoSubject) _undo.RemoveAll(step => !step.Subjects.All(canUndoSubject));
         if (_undo.Count > UndoDepth) _undo.RemoveRange(0, _undo.Count - UndoDepth);
     }
 

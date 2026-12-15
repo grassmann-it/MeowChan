@@ -22,6 +22,7 @@ internal sealed class FilmstripThumbnailWindow<T> : IDisposable where T : class
     private readonly Dictionary<int, CancellationTokenSource> _pending = new();
     private readonly HashSet<int> _failed = new();
     private GalleryFilmstripPlan.TileRange _window = GalleryFilmstripPlan.TileRange.Empty;
+    private GalleryFilmstripPlan.TileRange _visible = GalleryFilmstripPlan.TileRange.Empty;
     private bool _disposed;
 
     /// <param name="load">Loads and leases the preview of one tile; null when it has none. Cancellation throws or returns null.</param>
@@ -34,54 +35,87 @@ internal sealed class FilmstripThumbnailWindow<T> : IDisposable where T : class
 
     /// <summary>Raised on the loading continuation (the UI thread in the app) after the preview of a tile arrived.</summary>
     internal event Action<int>? Loaded;
+    /// <summary>Raised on the loading continuation when an in-flight load ended without a preview (unavailable or failed).</summary>
+    internal event Action<int>? Finished;
 
     internal int HeldCount { get { lock (_gate) return _held.Count; } }
     internal int PendingCount { get { lock (_gate) return _pending.Count; } }
 
     internal bool IsHeld(int index) { lock (_gate) return _held.ContainsKey(index); }
+    internal bool IsPending(int index) { lock (_gate) return _pending.ContainsKey(index); }
 
     /// <summary>The preview of a tile, or null while it is not loaded (the caller does not release it; the window owns the lease).</summary>
     internal T? TryGet(int index) { lock (_gate) return _held.GetValueOrDefault(index); }
+
+    /// <summary>Retires revoked leases and lets previously restricted tiles retry after a policy change.</summary>
+    internal void DropRestricted(Func<int, bool> restricted)
+    {
+        List<T> dropped = new();
+        List<CancellationTokenSource> cancelled = new();
+        lock (_gate)
+        {
+            foreach (int index in _held.Keys.Where(restricted).ToArray())
+            {
+                dropped.Add(_held[index]);
+                _held.Remove(index);
+            }
+            foreach (int index in _pending.Keys.Where(restricted).ToArray())
+            {
+                cancelled.Add(_pending[index]);
+                _pending.Remove(index);
+            }
+            _failed.Clear();
+        }
+        foreach (CancellationTokenSource source in cancelled) { source.Cancel(); source.Dispose(); }
+        foreach (T item in dropped) _release(item);
+    }
 
     /// <summary>
     /// Moves the window. Tiles outside it lose their preview and any load in flight; tiles inside it that have neither start loading,
     /// nearest to <paramref name="centre"/> first. A tile whose load failed is tried again once it has been outside the window.
     /// </summary>
-    internal void SetWindow(GalleryFilmstripPlan.TileRange window, int centre)
+    internal void SetWindow(GalleryFilmstripPlan.TileRange window, int centre, GalleryFilmstripPlan.TileRange? visible = null)
     {
         List<T> dropped = new();
         List<CancellationTokenSource> cancelled = new();
-        List<int> start = new();
+        List<(int Index, CancellationTokenSource Source)> start = new();
         lock (_gate)
         {
             if (_disposed) return;
-            // The same window with everything either held, loading or given up on has nothing to do (a pointer move calls this often).
-            if (window == _window && _held.Count + _pending.Count + _failed.Count >= window.Count) return;
+            // A prefetch may have been skipped by the background budget. It gets a
+            // foreground attempt when it enters the viewport, even inside the same window.
+            var shown = visible ?? window;
+            if (window == _window && shown == _visible && _held.Count + _pending.Count + _failed.Count >= window.Count) return;
+            var previouslyVisible = _visible;
             _window = window;
+            _visible = shown;
+            bool BecameVisible(int index) => shown.Contains(index) && !previouslyVisible.Contains(index);
             foreach (int index in _held.Keys.Where(index => !window.Contains(index)).ToArray())
             { dropped.Add(_held[index]); _held.Remove(index); }
-            foreach (int index in _pending.Keys.Where(index => !window.Contains(index)).ToArray())
+            foreach (int index in _pending.Keys.Where(index => !window.Contains(index) || BecameVisible(index)).ToArray())
             { cancelled.Add(_pending[index]); _pending.Remove(index); }
-            _failed.RemoveWhere(index => !window.Contains(index));
+            _failed.RemoveWhere(index => !window.Contains(index) || BecameVisible(index));
             foreach (int index in GalleryFilmstripPlan.OutwardOrder(window, centre))
             {
                 if (_held.ContainsKey(index) || _pending.ContainsKey(index) || _failed.Contains(index)) continue;
                 CancellationTokenSource source = new();
                 _pending[index] = source;
-                start.Add(index);
+                start.Add((index, source));
             }
         }
         foreach (CancellationTokenSource source in cancelled) { source.Cancel(); source.Dispose(); }
         foreach (T item in dropped) _release(item);
-        foreach (int index in start) _ = RunAsync(index);
+        foreach ((int index, CancellationTokenSource source) in start) _ = RunAsync(index, source);
     }
 
-    private async Task RunAsync(int index)
+    private async Task RunAsync(int index, CancellationTokenSource source)
     {
-        CancellationTokenSource? source;
-        lock (_gate) _pending.TryGetValue(index, out source);
-        if (source == null) return;
-        CancellationToken token = source.Token;
+        CancellationToken token;
+        lock (_gate)
+        {
+            if (!_pending.TryGetValue(index, out CancellationTokenSource? current) || !ReferenceEquals(current, source)) return;
+            token = source.Token;
+        }
         T? result = null;
         bool failed = false;
         try { result = await _load(index, token); }
@@ -99,7 +133,11 @@ internal sealed class FilmstripThumbnailWindow<T> : IDisposable where T : class
         // A source that was cancelled was already disposed by whoever cancelled it; only a finished load disposes its own.
         if (registered) source.Dispose();
         if (keep) Loaded?.Invoke(index);
-        else if (result != null) _release(result);
+        else
+        {
+            if (result != null) _release(result);
+            if (registered) Finished?.Invoke(index);
+        }
     }
 
     /// <summary>Drops every preview and every load (the list the tiles belong to changed).</summary>
@@ -112,7 +150,7 @@ internal sealed class FilmstripThumbnailWindow<T> : IDisposable where T : class
             dropped = _held.Values.ToList(); _held.Clear();
             cancelled = _pending.Values.ToList(); _pending.Clear();
             _failed.Clear();
-            _window = GalleryFilmstripPlan.TileRange.Empty;
+            _window = _visible = GalleryFilmstripPlan.TileRange.Empty;
         }
         foreach (CancellationTokenSource source in cancelled) { source.Cancel(); source.Dispose(); }
         foreach (T item in dropped) _release(item);

@@ -47,6 +47,7 @@ def run_peer():
     bus.request_name(name)
     loop = GLib.MainLoop()
     signatures = []
+    about_to_show = []
     failures = []
 
     def inspect_message(connection, message):
@@ -63,6 +64,11 @@ def run_peer():
             return dbus.ObjectPath('/Menu')
 
     class Menu(dbus.service.Object):
+        @dbus.service.method('com.canonical.dbusmenu', in_signature='i', out_signature='b')
+        def AboutToShow(self, parent):
+            about_to_show.append(int(parent))
+            return dbus.Boolean(False)
+
         @dbus.service.method('com.canonical.dbusmenu', in_signature='iias', out_signature='u(ia{sv}av)')
         def GetLayout(self, parent, depth, properties):
             child = dbus.Struct((dbus.Int32(7), dbus.Dictionary({'label': 'Open'}, signature='sv'),
@@ -94,8 +100,9 @@ def run_peer():
                                        reply_handler=registered, error_handler=fail)
     GLib.timeout_add_seconds(10, lambda: (fail('Protocol peer timeout'), False)[1])
     loop.run()
-    if failures or signatures != ['isvu']:
-        raise RuntimeError('; '.join(failures) + '; observed=' + repr(signatures))
+    if failures or about_to_show != [0] or signatures != ['isvu']:
+        raise RuntimeError('; '.join(failures) + '; about_to_show=' + repr(about_to_show)
+                           + '; observed=' + repr(signatures))
 
 
 if __name__ == '__main__':

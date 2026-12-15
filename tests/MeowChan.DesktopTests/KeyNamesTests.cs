@@ -66,7 +66,7 @@ public sealed class KeyNamesTests : IDisposable
             }
             return;
         }
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(code);
         using var pack = System.Text.Json.JsonDocument.Parse(stream);
         var strings = pack.RootElement.GetProperty("strings");
         foreach (string key in KeyNames.Keys)

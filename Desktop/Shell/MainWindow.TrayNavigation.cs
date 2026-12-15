@@ -15,16 +15,38 @@ public partial class MainWindow
     {
         _trayStatusItem = CreateTrayCommandItem("navigation.status");
         _trayStatusItem.Click += (_, _) => ShowStatisticsFromTray();
+        if (LinuxTrayStatisticsShortcut is { } shortcut)
+        {
+            NativeMenuItem fallback = _trayStatusItem;
+            fallback.IsVisible = !shortcut.IsVisible;
+            shortcut.PropertyChanged += (_, args) =>
+            {
+                if (args.Property == NativeMenuItem.IsVisibleProperty) fallback.IsVisible = !shortcut.IsVisible;
+            };
+        }
         menu.Items.Add(_trayStatusItem);
         _traySettingsItem = CreateTrayCommandItem("navigation.settings");
         _traySettingsItem.Click += (_, _) =>
         {
-            if (_isClosing) return;
+            if (!CanRunTrayWindowAction) return;
             RestoreWindow();
-            NavigateWorkspace(WorkspacePage.Settings);
+            if (NavigateWorkspace(WorkspacePage.Settings)) RecordStartupInputAccepted(WorkspacePage.Settings);
         };
         menu.Items.Add(_traySettingsItem);
         menu.Items.Add(new NativeMenuItemSeparator());
+        RefreshTrayNavigationAvailability();
+    }
+
+    private void RefreshTrayNavigationAvailability()
+    {
+        bool canStatus = CanSelectPage(WorkspacePage.Status);
+        bool canSettings = CanSelectPage(WorkspacePage.Settings);
+        if (_trayStatusItem != null && _trayStatusItem.IsEnabled != canStatus)
+            _trayStatusItem.IsEnabled = canStatus;
+        if (LinuxTrayStatisticsShortcut is { } shortcut && shortcut.IsEnabled != canStatus)
+            shortcut.IsEnabled = canStatus;
+        if (_traySettingsItem != null && _traySettingsItem.IsEnabled != canSettings)
+            _traySettingsItem.IsEnabled = canSettings;
     }
 
     private void RefreshTrayNavigationIcons()

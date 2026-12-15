@@ -12,13 +12,20 @@ public sealed class QuickWinsNextUntaggedTests : IDisposable
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
 
     [Fact]
-    public void NextUntaggedIsACatalogCommandOfTheMediaPageWithoutDefaultKey()
+    public void NextUntaggedIsACatalogCommandOfTheMediaPageWithItsK1DefaultKey()
     {
         CommandDefinition command = CommandCatalog.Get("media.next-untagged");
-        Assert.Null(command.Shortcut);
-        Assert.Empty(command.DefaultGestures);
+        Assert.Equal("Primary+N", command.Shortcut);
+        Assert.Single(command.DefaultGestures);
         Assert.Contains("media-page", command.Contexts);
         Assert.True(command.IsImplemented);
+        Assert.Contains("media.next-untagged", EffectiveShortcutBindings.YieldingDefaultCommandIds);
+        foreach (ShortcutPlatform platform in Enum.GetValues<ShortcutPlatform>())
+        {
+            Assert.True(EffectiveShortcutBindings.YieldsOn("media.next-untagged", platform));
+            Assert.Equal(platform == ShortcutPlatform.MacOS ? "⌘N" : "Ctrl+N",
+                EffectiveShortcutBindings.Build(platform: platform).Display("media.next-untagged"));
+        }
         Assert.Equal("Next untagged medium", command.Label);
         Texts.SetLanguage("de");
         Assert.Equal("Nächstes Medium ohne Tags", command.Label);

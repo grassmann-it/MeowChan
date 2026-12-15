@@ -1,3 +1,4 @@
+using MeowChan.Diagnostics;
 using MeowChan.Persistence;
 using System;
 using System.Collections.Generic;
@@ -9,6 +10,23 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class DesktopSessionHost
 {
+    internal Task<ProfileSnapshotStatus> ReadProfileBackupsAsync() =>
+        Task.Run(() => ProfileSnapshotRequest.ReadStatus(ProfileDirectory));
+
+    internal Task ScheduleProfileBackupAsync() => RunInteractiveWithAdmissionAsync("profile.backup.schedule", ProfileDirectory,
+        admission =>
+        {
+            ProfileSnapshotRequest.Schedule(_profileLease, admission);
+            return Task.CompletedTask;
+        }, captureAfter: false);
+
+    internal Task SetProfileBackupRetentionAsync(int retention) => RunInteractiveWithAdmissionAsync("profile.backup.retention", ProfileDirectory,
+        admission =>
+        {
+            ProfileSnapshotRequest.SetRetention(_profileLease, admission, retention);
+            return Task.CompletedTask;
+        }, captureAfter: false);
+
     // One startup lifetime per host/lease, acquired before constructing profile owners.
     // Access is serialized by _lifecycle (or by the not-yet-published constructor).
     private ProfileAdmissionToken? _profileStartupAdmission;
@@ -44,7 +62,13 @@ internal sealed partial class DesktopSessionHost
         Func<ProfileAdmissionToken, Task<ProfileExclusiveOutcome<T>>> operation, CancellationToken token = default)
     {
         EnsureReady();
-        return _registry.RunWithProfileExclusiveAsync(operation, token);
+        return RunAsync();
+
+        async Task<ProfileExclusiveOutcome<T>> RunAsync()
+        {
+            try { return await _registry.RunWithProfileExclusiveAsync(operation, token).ConfigureAwait(false); }
+            finally { WakePhotoLibrary(); }
+        }
     }
 
     private void RequireProfileRecovery(Exception error)
@@ -175,7 +199,7 @@ internal sealed partial class DesktopSessionHost
     // Non-async entry makes the cut synchronous before the Registry can start its drain.
     private Task CutAndDrainFinalWrites()
     {
-        Task uses; Task[] loops; FinalWriteFlushRegistration[] markers;
+        Task uses; Task[] loops; FinalWriteFlushRegistration[] markers; int watermarkEntries;
         lock (_lifecycle)
         lock (_finalWrites)
         {
@@ -188,6 +212,7 @@ internal sealed partial class DesktopSessionHost
                 FreezeWaitingFinalWrites();
             }
             var watermark = SnapshotFinalWriteWatermark();
+            watermarkEntries = watermark.Entries.Length;
             markers = _cutFlushRegistrations;
             foreach (var marker in markers) marker.Watermark ??= watermark;
             _cutFinalWriteEpoch = _finalWriteEpoch;
@@ -195,10 +220,64 @@ internal sealed partial class DesktopSessionHost
             uses = _finalWriteEpoch?.Close() ?? Task.CompletedTask;
             loops = _finalWriteLoops.Values.ToArray();
         }
+        PerformanceDiagnostics.Record("host.final-writes.cut", markers.Length > 0 ? "marked" : "unmarked",
+            epoch: _epoch, revision: markers.Length, value: watermarkEntries);
         foreach (var marker in markers) ObserveCommandFinalWriteFence(marker);
         // Save faults are in the immutable watermark, not evidence of a live owner.
         // Loop/use lifetime, unlike a Save task, must actually end before release.
         return Task.WhenAll(loops.Append(uses));
+    }
+
+    internal string DescribeFinalWriteFlushState()
+    {
+        int acceptedCommands, acceptedControls;
+        bool admissionClosed, flushCommandsClosed;
+        (FinalWriteFlushRegistration? Registration, bool CommandEnded, bool SegmentsEnded)[] flushes;
+        // Never nest _admission with product locks: snapshot admission slots first, then read watermarks under _finalWrites.
+        lock (_admission)
+        {
+            acceptedCommands = _acceptedCommands.Count;
+            acceptedControls = _acceptedControls.Count;
+            admissionClosed = _admissionClosed;
+            flushCommandsClosed = _finalWriteFlushCommandsClosed;
+            flushes = new (FinalWriteFlushRegistration?, bool, bool)[_acceptedFinalWriteFlushes.Length];
+            for (int index = 0; index < flushes.Length; index++)
+            {
+                FinalWriteFlushRegistration? registration = _acceptedFinalWriteFlushes[index];
+                flushes[index] = (registration, registration?.CommandEnded ?? false, registration?.SegmentsEnded ?? false);
+            }
+        }
+        string familyState;
+        int active, pending, failed, frozen, parked, loops;
+        bool hasEpoch;
+        string[] slotStates = new string[flushes.Length];
+        lock (_finalWrites)
+        {
+            familyState = _finalWriteFamilyState.ToString();
+            active = _activeFinalWrites.Count;
+            pending = _pendingFinalWrites.Count;
+            failed = _failedFinalWrites.Count;
+            frozen = _frozenFinalWrites.Values.Sum(a => a.Count(b => b != null));
+            parked = _parkedFinalWrites.Count;
+            loops = _finalWriteLoops.Count;
+            hasEpoch = _finalWriteEpoch != null;
+            for (int index = 0; index < flushes.Length; index++)
+            {
+                FinalWriteFlushRegistration? registration = flushes[index].Registration;
+                if (registration == null) { slotStates[index] = index + ":empty"; continue; }
+                FinalWriteWatermark? watermark = registration.Watermark;
+                string watermarkText = watermark == null
+                    ? "unbound"
+                    : watermark.Entries.Length + "(done=" + watermark.Entries.Count(entry => entry.Task.IsCompleted) + ")";
+                slotStates[index] = index + ":wm=" + watermarkText
+                    + ",cmdEnded=" + flushes[index].CommandEnded
+                    + ",segEnded=" + flushes[index].SegmentsEnded;
+            }
+        }
+        return $"state={State}, phase={_profileLease.Admission.Phase}, family={familyState}, epoch={hasEpoch}, "
+            + $"cmds={acceptedCommands}, ctrls={acceptedControls}, admClosed={admissionClosed}, flushClosed={flushCommandsClosed}, "
+            + $"fw(active={active}, pending={pending}, failed={failed}, frozen={frozen}, parked={parked}, loops={loops}), "
+            + $"slots=[{string.Join("; ", slotStates)}]";
     }
 
     private void FailFinalWriteTransition(Exception error)
@@ -231,13 +310,15 @@ internal sealed partial class DesktopSessionHost
 
     private FinalWriteShutdownPlan BeginFinalWriteShutdown(Task restoration)
     {
+        Task startupDrained = DrainStartupForShutdownAsync(restoration);
         lock (_finalWrites)
         {
+            EndFinalWriteBundling(); // P-093: stopping writes the last view value without waiting for its window
             if (_finalWriteFamilyState == FinalWriteFamilyState.Open)
             {
                 _terminalFinalWriteUse = _finalWriteEpoch!.Enter();
                 _finalWriteFamilyState = FinalWriteFamilyState.TerminalOpen;
-                return new(restoration, Array.Empty<TaskCompletionSource>());
+                return new(startupDrained, Array.Empty<TaskCompletionSource>());
             }
             _finalWriteFamilyState = FinalWriteFamilyState.TerminalNoAuthority;
             var rejected = _parkedFinalWrites.Values.Concat(_pendingFinalWrites.Values.Where(b => b.Use == null))
@@ -249,9 +330,22 @@ internal sealed partial class DesktopSessionHost
             }
             if (_finalWriteStartupState == 0) _finalWriteStartupState = 2;
             _terminalRejectedFinalWrites = _terminalRejectedFinalWrites.Concat(rejected.Select(c => c.Task)).Distinct().ToArray();
-            return new(restoration, rejected);
+            return new(startupDrained, rejected);
         }
     }
+
+    private async Task DrainStartupForShutdownAsync(Task restoration)
+    {
+        CancellationToken token = _startupCancellation.Token;
+        try { await restoration.ConfigureAwait(false); }
+        catch (OperationCanceledException error) when (restoration.IsCanceled
+            && token.IsCancellationRequested && error.CancellationToken == token)
+        {
+            // A queued early read can be canceled before its delegate handles the token.
+            // The read has drained, so shutdown can safely release its profile owners.
+        }
+    }
+
     private void SettleTerminalFinalWriteObservers(FinalWriteShutdownPlan plan)
     {
         BeforeTerminalFinalWriteSettlementForTests?.Invoke();
@@ -287,6 +381,7 @@ internal sealed partial class DesktopSessionHost
                 _finalWriteFamilyState = FinalWriteFamilyState.Suspended;
             }
             uses = cleanupEpoch?.Close() ?? Task.CompletedTask;
+            EndFinalWriteBundling(); // P-093: a waiting view draft is written now, not after its bundling window
             // A handoff excludes ONLY the terminal reservation, not actual writers.
             // Their loops include real I/O, publication, use release and cleanup.
             loops = _finalWriteLoops.Values.ToArray();
@@ -310,6 +405,7 @@ internal sealed partial class DesktopSessionHost
         lock (_finalWrites)
         {
             uses = _finalWriteEpoch?.Close() ?? Task.CompletedTask;
+            EndFinalWriteBundling(); // P-093
             loops = _finalWriteLoops.Values.ToArray();
         }
         await Task.WhenAll(loops.Append(uses)).ConfigureAwait(false);

@@ -2,7 +2,9 @@ using System.Net.Http;
 using MeowChan.Boards.Base;
 using MeowChan.Interfaces;
 using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.PluginHost.Contracts;
+using MeowChan.PluginHost.Runtime;
 using MeowChan.PluginSdk;
 using MeowChan.Storage;
 using Serilog;
@@ -46,6 +48,11 @@ public sealed partial class PluginSourceImageBoard : BaseImageBoard, IProviderDe
     public override string NiceName => Description.Name;
     public override Uri BaseUri => Description.BaseUri;
     internal override bool UsesOpaqueStorageIdentifiers => true;
+    internal override bool AllowsLocalOriginal(Uri uri) => Enabled && OriginalMediaUri.IsAllowed(uri, Description.SourceId)
+        && Description.Capabilities.HasFlag(SourceCapabilities.OriginalMedia)
+        && Description.HttpHosts.Any(host => host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia)
+            && StringComparer.OrdinalIgnoreCase.Equals(host.Host, uri.IdnHost));
+
     public ProviderCapabilities Capabilities => MapCapabilities(Description.Capabilities);
 
     /// <summary>
@@ -95,6 +102,7 @@ public sealed partial class PluginSourceImageBoard : BaseImageBoard, IProviderDe
     public override bool CanHandle(Uri uri) => Router.TryResolve(uri, out _, out _, out _, out _);
     public override bool IsBoardUri(Uri uri) => Router.TryResolve(uri, out SourceResourceKind kind, out _, out _, out _) && kind == SourceResourceKind.Board;
     public override bool IsThreadUri(Uri uri) => Router.TryResolve(uri, out SourceResourceKind kind, out _, out _, out _) && kind == SourceResourceKind.Thread;
+    internal override bool IsArchiveThreadUri(Uri uri) => Router.IsArchiveThread(uri);
     public override IBoard GetBoard(Uri boardUri)
     {
         if (!Router.TryResolve(boardUri, out SourceResourceKind kind, out string board, out _, out Uri? canonical) || kind != SourceResourceKind.Board)
@@ -187,6 +195,20 @@ public sealed partial class PluginSourceImageBoard : BaseImageBoard, IProviderDe
         PluginSourceUnavailableReason.NotActive => "The source plugin is not running" + (string.IsNullOrEmpty(detail) ? "." : ": " + detail),
         _ => "The source plugin is disabled or unavailable."
     };
+
+    internal async Task<ThreadReadResult> ReadValidatedThreadAsync(IPluginWorkerClient worker,
+        ThreadReadRequest request, PluginOperationContext operation, CancellationToken token)
+    {
+        ThreadReadResult result = await worker.ReadThreadAsync(request, operation, token).ConfigureAwait(false);
+        // The production client already validates its result at the protocol boundary.
+        // Alternate clients still need validation before their data reaches the adapter.
+        if (worker is not PluginWorkerClient)
+        {
+            token.ThrowIfCancellationRequested();
+            Validate(SdkValidation.ValidateThreadResult(request, result, Description));
+        }
+        return result;
+    }
 
     internal static void Validate(IReadOnlyList<ValidationIssue> issues)
     {

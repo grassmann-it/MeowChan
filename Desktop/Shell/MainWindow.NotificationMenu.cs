@@ -29,7 +29,10 @@ public partial class MainWindow
     }
 
     /// <summary>Closes every toast; the banner and the diagnostics history keep what they show.</summary>
-    internal void CloseAllNotifications() => _notificationManager.CloseAll();
+    internal void CloseAllNotifications()
+    {
+        WorkspaceToasts.CloseAll();
+    }
 
     /// <summary>Copies a notification's text; a failure is reported as an error toast.</summary>
     internal async Task CopyNotificationTextAsync(string text)

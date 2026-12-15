@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
@@ -19,12 +20,6 @@ namespace MeowChan.Desktop;
 // Built by WindowChrome.Frame or placed in XAML; it attaches to the window it is shown in.
 public sealed class WindowChromeBar : UserControl
 {
-    // Parsed on first use, never in a static initializer: Geometry.Parse needs the render platform, and a type
-    // initializer that throws without Avalonia would break every caller outside the UI (tests).
-    private static Geometry? _maximizeGeometry;
-    private static Geometry? _restoreGeometry;
-    private static Geometry MaximizeGeometry => _maximizeGeometry ??= Geometry.Parse(WindowChromePolicy.MaximizePath);
-    private static Geometry RestoreGeometry => _restoreGeometry ??= Geometry.Parse(WindowChromePolicy.RestorePath);
     private readonly TextBlock _title;
     private readonly Button _minimize;
     private readonly Button _maximize;
@@ -40,7 +35,7 @@ public sealed class WindowChromeBar : UserControl
         Height = WorkspaceMetrics.TitleBarHeight;
         // The system fallback keeps the control (and its names) but shows the platform caption instead.
         IsVisible = WindowChrome.ShowsCaption(WindowChrome.Mode);
-        var frame = new Border { BorderThickness = new Thickness(0, 0, 0, 1) };
+        var frame = MaterialFrame = new Border { BorderThickness = new Thickness(0, 0, 0, 1) };
         frame.Classes.Add("shell-bar");
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Background = Brushes.Transparent };
         WindowDecorationProperties.SetElementRole(header, WindowDecorationsElementRole.User);
@@ -74,6 +69,11 @@ public sealed class WindowChromeBar : UserControl
         Content = frame;
     }
 
+    /// <summary>Fixed-task dialogs may omit the custom maximize button without disabling edge resizing.</summary>
+    internal bool OmitMaximizeButton { get; set; }
+
+    internal Border MaterialFrame { get; }
+
     /// <summary>Which caption commands are offered; maximize also follows <see cref="Window.CanResize"/>.</summary>
     internal WindowChromeKind Kind
     {
@@ -95,8 +95,31 @@ public sealed class WindowChromeBar : UserControl
         _window = window;
         window.PropertyChanged += OnWindowPropertyChanged;
         window.Closed += OnWindowClosed;
+        window.KeyDown += OnWindowKeyDown;
         Texts.Changed += OnTextsChanged;
         Refresh();
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_window is { } window) RouteWindowShortcuts(window, Kind, e);
+    }
+
+    internal static void RouteWindowShortcuts(Window window, WindowChromeKind kind, KeyEventArgs e)
+    {
+        if (!window.IsEnabled || e.Handled
+            || ShortcutService.Current.Platform != ShortcutPlatform.MacOS) return;
+        if (CommandBindings.Matches(e, "window.close"))
+        {
+            e.Handled = true;
+            window.Close();
+        }
+        else if (kind == WindowChromeKind.Window && window.CanMinimize
+            && CommandBindings.Matches(e, "window.minimize"))
+        {
+            e.Handled = true;
+            window.WindowState = WindowState.Minimized;
+        }
     }
 
     private static Button CaptionButton(string name, string path, WindowDecorationsElementRole role)
@@ -169,10 +192,11 @@ public sealed class WindowChromeBar : UserControl
         if (_window is not { } window) return;
         _title.Text = window.Title;
         _minimize.IsVisible = WindowChromePolicy.ShowsMinimize(_kind);
-        _maximize.IsVisible = WindowChromePolicy.ShowsMaximize(window.CanResize);
+        _maximize.IsVisible = !OmitMaximizeButton && WindowChromePolicy.ShowsMaximize(window.CanResize)
+            && (_kind != WindowChromeKind.Dialog || window.CanMaximize || window.WindowState == WindowState.Maximized);
         _minimize.IsEnabled = window.CanMinimize;
         _maximize.IsEnabled = WindowChromePolicy.CanToggleMaximize(window.WindowState, window.CanMaximize, window.CanResize);
-        _maximizeIcon.Data = window.WindowState == WindowState.Maximized ? RestoreGeometry : MaximizeGeometry;
+        _maximizeIcon.Data = WindowChromePolicy.MaximizeIcon(window.WindowState == WindowState.Maximized);
         SetLabel(_minimize, "window.minimize");
         SetLabel(_maximize, WindowChromePolicy.MaximizeLabel(window.WindowState));
         SetLabel(_close, "action.close");
@@ -192,6 +216,7 @@ public sealed class WindowChromeBar : UserControl
         if (_window is not { } window) return;
         window.PropertyChanged -= OnWindowPropertyChanged;
         window.Closed -= OnWindowClosed;
+        window.KeyDown -= OnWindowKeyDown;
         Texts.Changed -= OnTextsChanged;
         _window = null;
     }

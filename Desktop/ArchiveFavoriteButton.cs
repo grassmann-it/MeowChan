@@ -34,6 +34,20 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
     /// file line and of the sidebar's header did nothing (review 15.11.2026); only a routed Click (the old smokes) reached it.
     /// </summary>
     internal const string StarClass = "favorite-star";
+    internal string TintToken { get; init; } = MeowChan.Desktop.Controls.FavoriteStar.Token;
+    internal bool UseStarGlyph { get; init; }
+    private bool _useOverlayTint;
+
+    internal bool UseOverlayTint
+    {
+        get => _useOverlayTint;
+        set
+        {
+            if (_useOverlayTint == value) return;
+            _useOverlayTint = value;
+            Refresh();
+        }
+    }
 
     /// <summary>
     /// Styled as a ToggleButton: a style selector names the exact style key, so without this neither "ToggleButton.favorite-star" nor the tiles'
@@ -44,6 +58,8 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
     private Func<bool>? _marked;
     private Func<Task>? _toggle;
     private bool _running;
+    private bool _displayedMarked;
+    internal Func<bool>? CanChange { get; set; }
     // A reusable sidebar star shares the current medium's write state with its rating buttons.
     internal Func<bool>? TargetSaving { get; set; }
     private bool Saving => TargetSaving?.Invoke() ?? _running;
@@ -78,11 +94,17 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
         // One tooltip source (Refresh): a rebinding re-runs Refresh instead of the catalog's "Add / remove favorite · F", which used to replace the
         // star's own tip (and its name) until the next refresh.
         CommandBindings.ObservePresentation(this, Refresh);
+        Theming.ThemeRuntime.FollowApplied(this, () => { if (_useOverlayTint) Refresh(); });
         Classes.Add(StarClass);
         AutomationProperties.SetLiveSetting(this, AutomationLiveSetting.Assertive);
         Click += async (_, e) =>
         {
             e.Handled = true;
+            if (CanChange?.Invoke() == false)
+            {
+                IsChecked = _displayedMarked;
+                return;
+            }
             if (Saving || _available?.Invoke() != true || _toggle is not { } toggle) return;
             _error = null;
             IsChecked = _marked?.Invoke() == true;
@@ -152,15 +174,17 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
 
     internal void Refresh()
     {
+        if (CanChange?.Invoke() == false) return;
         var state = ReadState(_available, _marked, _errorSource);
-        bool marked = state.Marked;
+        bool marked = _displayedMarked = state.Marked;
         // Only a star that is off has a reason; an available one never asks (the callback belongs to the row's wiring, which may already be gone).
         FavoriteStarHold hold = state.Available ? FavoriteStarHold.None : _hold?.Invoke() ?? FavoriteStarHold.None;
         if (!state.Available || _errorSource != null) _error = state.Error;
         IsEnabled = !Saving && state.Available;
         IsChecked = marked;
-        // A filled heart when marked, an outline otherwise: the same pair as the thread list and the gallery badge.
-        Border star = MeowChan.Desktop.Controls.FavoriteStar.Create(marked, tinted: _error == null);
+        Border star = MeowChan.Desktop.Controls.FavoriteStar.Create(marked, tinted: _error == null, token: TintToken, starGlyph: UseStarGlyph,
+            overlayColor: _useOverlayTint && _error == null
+                ? (UseStarGlyph ? VideoPlayMark.CurrentRatingColor : VideoPlayMark.CurrentFavoriteColor) : null);
         // Dimmed while the saved copy is still being looked up, as the thread star is while its state loads.
         if (hold == FavoriteStarHold.Loading) star.Opacity = 0.5;
         Content = _caption == null ? star : new StackPanel
@@ -176,7 +200,8 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
             _failed = failed;
             if (failed)
             {
-                this[!BorderBrushProperty] = new DynamicResourceExtension("Workspace.Error");
+                this[!BorderBrushProperty] = new DynamicResourceExtension(
+                    string.Equals(TintToken, "Reader.Favorite", StringComparison.Ordinal) ? "Reader.Error" : "Workspace.Error");
                 BorderThickness = new Avalonia.Thickness(1.5);
             }
             else { ClearValue(BorderBrushProperty); ClearValue(BorderThicknessProperty); }

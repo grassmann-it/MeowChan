@@ -22,7 +22,8 @@ internal static class ArchiveCleanupFixtures
             await System.IO.File.WriteAllBytesAsync(Path.Combine(directory, asset.File), asset.Bytes);
             string sha = Convert.ToHexString(SHA256.HashData(asset.Bytes)).ToLowerInvariant();
             object entry = new { MediaIdentifier = asset.Media, asset.Variant, SourceUrl = "https://offline.invalid/" + asset.File,
-                FileName = asset.File, Length = asset.Bytes.Length, Sha256 = sha, Md5 = Convert.ToBase64String(MD5.HashData(asset.Bytes)) };
+                FileName = asset.File, OriginalFileName = asset.Requested, Length = asset.Bytes.Length,
+                Sha256 = sha, Md5 = Convert.ToBase64String(MD5.HashData(asset.Bytes)) };
             string[] identity = asset.Variant == "original" ? [asset.Requested, asset.Media, asset.File, sha]
                 : [asset.Requested, asset.Media, asset.File, sha, asset.Variant];
             string assetId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(identity)))).ToLowerInvariant();

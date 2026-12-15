@@ -70,7 +70,7 @@ public partial class MainWindow
         try { await _session.SaveViewPreferencesAsync(config => config.TaggingCardsDefault = active); }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", error.Message),
+            if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)),
                 Avalonia.Controls.Notifications.NotificationType.Error, context: "gallery", operation: "preferences.tagging-cards");
         }
     }
@@ -124,12 +124,21 @@ public partial class MainWindow
             return new GalleryDecisionState(favorite, rating);
         }
 
-        public Task SetFavoriteAsync(GalleryEntry entry, bool selected, CancellationToken token) => window.SetGalleryFavoriteAsync(entry, selected);
+        public Task SetFavoriteAsync(GalleryEntry entry, bool selected, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return window.SetGalleryFavoriteAsync(entry, selected);
+        }
 
-        public Task SetRatingAsync(GalleryEntry entry, int? value, CancellationToken token) => window.SetGalleryRatingAsync(entry, value);
+        public Task SetRatingAsync(GalleryEntry entry, int? value, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return window.SetGalleryRatingAsync(entry, value, confirmInStatusLine: false);
+        }
 
         public IQuickTagTarget? OpenTarget(GalleryEntry entry, out string? unavailableReason)
         {
+            if (window._gallery is { } viewer && viewer.TryGetTagReadBlock(entry, out unavailableReason)) return null;
             MediaTagSubject? subject = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason);
             if (subject == null)
             {
@@ -143,8 +152,17 @@ public partial class MainWindow
                 return null;
             }
             unavailableReason = null;
-            return QuickTagTarget.For(new MediaTagSession(subject, window._session.GetPublishedPrivateTagSnapshot,
-                window._session.DefineAndSetMediaSubjectTagAsync, window._session.SetMediaSubjectTagAsync));
+            MediaSelectionTagServices services = window._session.SelectionTagServices(window._session.AllowsLocalMediaSubjects);
+            int galleryRequest = window._galleryRequest;
+            // Non-Booru threads have no rating ceiling. The gallery identity still has to match at completion.
+            Func<bool>? allows = BooruMediaIdentity.IsBooruThread(entry.Key.Thread)
+                ? () => window._session.AllowsLocalMediaSubjects([subject]) : null;
+            MediaTagSession.PreparedTags? prepared = window._gallery?.PreparedTagsFor(entry);
+            if (!ReferenceEquals(prepared?.Snapshot, loaded.Snapshot)) prepared = null;
+            return QuickTagTarget.For(new MediaTagSession(subject, services.Load,
+                (name, target, token) => services.DefineAndSetMany(name, [target], null, token),
+                (tag, target, assigned, token) => services.SetMany(tag, [target], assigned, null, token), prepared),
+                () => CaptureCompletion(galleryRequest, entry.EntryKey, allows));
         }
 
         public MediaTagSubject? SubjectOf(GalleryEntry entry, out string? unavailableReason)
@@ -156,7 +174,8 @@ public partial class MainWindow
 
         // The marked media as one selection: one admitted write for all of them, bound to the revision the panel shows (the same
         // services as "Tag the selection" on the media page).
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason)
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null)
         {
             PrivateTagLoadSnapshot loaded = window._session.GetPublishedPrivateTagSnapshot();
             if (loaded.State != PrivateTagLoadState.Ready || loaded.Snapshot == null)
@@ -165,9 +184,41 @@ public partial class MainWindow
                 return null;
             }
             unavailableReason = null;
-            return QuickTagTarget.For(MediaSelectionTagSession.ForSubjects(subjects, window._session.GetPublishedPrivateTagSnapshot,
-                (name, many, revision, token) => window._session.DefineAndSetMediaSubjectTagsAsync(name, many, revision, token),
-                (tag, many, assigned, revision, token) => window._session.SetMediaSubjectTagsAsync(tag, many, assigned, revision, token)));
+            allowsWrite ??= window._session.AllowsLocalMediaSubjects;
+            MediaSelectionTagServices services = window._session.SelectionTagServices(allowsWrite);
+            MediaSelectionTagSession selection = MediaSelectionTagSession.ForSubjects(subjects, services);
+            int galleryRequest = window._galleryRequest;
+            return QuickTagTarget.For(selection, () =>
+            {
+                IReadOnlyList<MediaTagSubject> scope = selection.Subjects();
+                return CaptureCompletion(galleryRequest, window._gallery?.CurrentEntry?.EntryKey, () => allowsWrite(scope));
+            });
+        }
+
+        private StampCompletionCheck CaptureCompletion(int galleryRequest, GalleryEntryKey? shown, Func<bool>? allows)
+        {
+            // A marked target survives paging. Bind the report to the medium shown at the click as well as the frozen write scope.
+            int? mediaRequest = window._gallery?.MediaRequestGeneration;
+            return CheckAsync;
+
+            async ValueTask<bool?> CheckAsync(CancellationToken token)
+            {
+                bool Current() => !token.IsCancellationRequested && !window._isClosing && !window._gallerySuspended
+                    && galleryRequest == window._galleryRequest && mediaRequest == window._gallery?.MediaRequestGeneration
+                    && shown != null && window._galleryEntries.ElementAtOrDefault(window._galleryIndex)?.EntryKey == shown;
+                try
+                {
+                    while (Current())
+                    {
+                        if (allows == null) return true;
+                        long generation = window.GalleryContentGeneration();
+                        bool admitted = await Task.Run(allows);
+                        if (Current() && generation == window.GalleryContentGeneration()) return admitted;
+                    }
+                    return null;
+                }
+                catch (ObjectDisposedException) when (!Current()) { return null; }
+            }
         }
 
         public IReadOnlyList<GalleryEntry> Entries => window._galleryEntries;
@@ -183,11 +234,18 @@ public partial class MainWindow
         public QuickTagOptions Options => QuickTagSettings.SurfaceOptions(window._config);
         public TagContextOptions ContextOptions => QuickTagSettings.ContextOptions(window._config);
 
+        public PrivateTagStoreSnapshot? ReadOwnTags() =>
+            window._session.GetPublishedPrivateTagSnapshot() is { State: PrivateTagLoadState.Ready } loaded ? loaded.Snapshot : null;
+
         public BooruCatalogSnapshot? ReadSourceTags() => window._session.ReadBooruCatalog();
 
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => new(thread, window._session.GetPublishedPrivateTagSnapshot,
-            (name, token) => window._session.DefinePrivateTagAsync(name, token),
-            (tag, owner, assigned, token) => window._session.SetThreadTagAsync(tag, owner, assigned, token));
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) =>
+            new(thread, window._session.GetPublishedPrivateTagSnapshot,
+                (name, token) => window._session.DefineAndSetGalleryThreadTagAsync(thread, name, allowsWrite, token),
+                (tag, token) => window._session.RemoveGalleryThreadTagAsync(thread, tag, allowsWrite, token), writeToken);
+
+        public int ThreadTagCount(ResourceId thread) =>
+            window._session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(thread).Count ?? 0;
 
         public void OpenAdvanced(GalleryEntry entry) =>
             _ = window.RunGalleryActionAsync(() => window.EditGalleryMediaTagsAsync(entry), entry.Key.ToString());
@@ -199,27 +257,53 @@ public partial class MainWindow
 
     private void RefreshGalleryMediaTags()
     {
-        RefreshGalleryFilmstripFlags(); // the filmstrip's "no tags yet" mark follows a tag change made in the gallery
-        if (_gallery == null || _galleryIndex < 0 || _galleryIndex >= _galleryEntries.Count) return;
-        GalleryEntry current = _galleryEntries[_galleryIndex];
-        _gallery.RetargetTagPanel(current); // an open panel follows the shown medium
-        MediaTagSubject? target = MediaTagSubjects.Of(current, out GalleryMediaTagUnavailable reason);
-        if (target == null)
+        RefreshGalleryFilmstripFlags();
+        if (!_gallerySuspended) _gallery?.RefreshMediaDetails();
+    }
+
+    private async Task<GalleryMediaDetails> ReadGalleryMediaDetailsAsync(GalleryEntry entry, CancellationToken token)
+    {
+        await _session.WaitForPassiveMetadataAsync(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
+        int? rating = null;
+        string? label = null;
+        bool ratingKnown = false;
+        try
         {
-            _gallery.SetMediaTags(null, MediaMenuReasons.Tags(reason, BooruMediaIdentity.IsBooruThread(current.Key.Thread)));
-            return;
+            rating = _session.GetMediaRating(key);
+            label = _session.GetMediaLabel(key);
+            ratingKnown = true;
         }
-        PrivateTagLoadSnapshot loaded = _session.GetPublishedPrivateTagSnapshot();
-        if (loaded.State != PrivateTagLoadState.Ready || loaded.Snapshot == null)
+        catch (Exception error) when (error is System.IO.InvalidDataException or ObjectDisposedException or ArgumentException)
         {
-            _gallery.SetMediaTags(null, Texts.T("tags.unavailable"));
-            return;
+            Serilog.Log.Debug(error, "Could not read gallery ratings");
         }
-        _gallery.SetMediaTags(loaded.Snapshot.TagsOf(target).Select(tag => tag.Name.Display).ToArray());
+
+        token.ThrowIfCancellationRequested();
+        MediaTagSubject? subject = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason);
+        string? tagsBlocked = subject == null ? MediaMenuReasons.Tags(reason, BooruMediaIdentity.IsBooruThread(entry.Key.Thread)) : null;
+        MediaTagSession.PreparedTags? prepared = subject != null && _session.GetPublishedPrivateTagSnapshot().Snapshot is { } snapshot
+            ? MediaTagSession.Prepare(subject, snapshot) : null;
+        string[]? tags = prepared?.Assigned.Select(tag => tag.Name.Display).ToArray();
+
+        token.ThrowIfCancellationRequested();
+        IReadOnlyList<string>? provider = null;
+        bool providerKnown = true;
+        if (entry.Post == null && BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
+        {
+            try { provider = BooruGalleryContext(entry); }
+            catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
+            {
+                providerKnown = false;
+                Serilog.Log.Debug(error, "Could not read gallery provider metadata");
+            }
+        }
+        return new(rating, label, ratingKnown, tags, tagsBlocked, provider, providerKnown, prepared);
     }
 
     private async Task EditGalleryMediaTagsAsync(GalleryEntry entry, Control? returnTo = null,
-        Func<bool>? current = null, CancellationToken sidebarToken = default)
+        Func<bool>? current = null, CancellationToken sidebarToken = default, bool performersOnly = false)
     {
         if (_isClosing || _galleryTagDialogOpen || sidebarToken.IsCancellationRequested || current?.Invoke() == false) return;
         MediaTagSubject? target = MediaTagSubjects.Of(entry, out _);
@@ -228,8 +312,14 @@ public partial class MainWindow
         _galleryTagDialogOpen = true;
         try
         {
-            MediaTagSession session = NewPopoverTagSession(target, current ?? (static () => true), sidebarToken);
-            using MediaTagDialog dialog = new(session, entry.Asset.OriginalFileName ?? System.IO.Path.GetFileName(entry.Asset.Path), _session.ReadBooruCatalog);
+            string label = entry.Asset.OriginalFileName ?? System.IO.Path.GetFileName(entry.Asset.Path);
+            bool Current() => !_isClosing && !sidebarToken.IsCancellationRequested && current?.Invoke() != false;
+            MediaPersonEditorRow personRow = MediaPersonEditor.RowOf(entry, target, label);
+            Task ShowPerformers(Window owner) => MediaPersonEditor.ShowAsync(owner, _session, [personRow], Current, sidebarToken, showOccurrences: false);
+            if (performersOnly) { await ShowPerformers(this); return; }
+
+            MediaTagSession session = NewPopoverTagSession(target, Current, sidebarToken);
+            using MediaTagDialog dialog = new(session, label, _session.ReadBooruCatalog, ShowPerformers);
             GalleryMediaTagWindow = dialog;
             Task shown = dialog.ShowDialog(this);
             using CancellationTokenRegistration registration = sidebarToken.Register(() =>

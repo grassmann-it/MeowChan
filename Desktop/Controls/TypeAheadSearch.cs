@@ -101,7 +101,10 @@ internal sealed class TypeAheadSearch
             e.Handled = true;
             select(index);
         }, RoutingStrategies.Tunnel);
-        surface.AddHandler(InputElement.LostFocusEvent, (_, _) => search.Reset(), RoutingStrategies.Bubble);
+        surface.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == InputElement.IsKeyboardFocusWithinProperty && e.NewValue is false) search.Reset();
+        };
         return search;
     }
 }

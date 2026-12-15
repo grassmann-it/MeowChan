@@ -19,6 +19,12 @@ internal sealed class RowFocusDataGrid : DataGrid
 
     public RowFocusDataGrid()
     {
+        AddHandler(GotFocusEvent, (_, e) => Classes.Set("keyboard-row-focus", WorkspaceFocusInput.IsKeyboard(e.NavigationMethod)),
+            RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, _) => Classes.Remove("keyboard-row-focus"),
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, (_, _) => Classes.Set("keyboard-row-focus", IsKeyboardFocusWithin),
+            RoutingStrategies.Tunnel, handledEventsToo: true);
         LoadingRow += (_, e) =>
         {
             _realizedRows.Add(e.Row);
@@ -42,11 +48,9 @@ internal sealed class RowFocusDataGrid : DataGrid
     {
         // Arrow keys still navigate the grid. Tab can enter the action in the current cell.
         if (e.Key != Key.Tab || e.KeyModifiers != KeyModifiers.None
-            || (!ReferenceEquals(e.Source, this) && e.Source is not DataGridCell)) return;
-        DataGridRow? row = _realizedRows.FirstOrDefault(row => row.Classes.Contains(CurrentRowClass));
-        DataGridCell? cell = row?.GetVisualDescendants().OfType<DataGridCell>()
-            .FirstOrDefault(cell => cell.Classes.Contains(":current"));
-        Button? action = cell?.GetVisualDescendants().OfType<Button>()
+            || (!ReferenceEquals(e.Source, this) && e.Source is not (DataGridRow or DataGridCell))) return;
+        Control? cellContent = CurrentItem is { } item ? CurrentColumn?.GetCellContent(item) : null;
+        Button? action = cellContent?.GetSelfAndVisualDescendants().OfType<Button>()
             .FirstOrDefault(button => button.Classes.Contains("row-action") && button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
         if (action?.Focus(NavigationMethod.Tab) == true) e.Handled = true;
     }

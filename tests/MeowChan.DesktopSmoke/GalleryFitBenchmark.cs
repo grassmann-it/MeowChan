@@ -53,6 +53,12 @@ internal static class GalleryFitBenchmark
             await Program.WaitUntilAsync(() => viewer.GetGalleryVisualDescendants().OfType<Image>().Any(c => c.Name == "GalleryImage"));
             Grid viewport = viewer.GetGalleryVisualDescendants().OfType<Grid>().Single(c => c.Name == "GalleryViewport");
             Image displayed = viewer.GetGalleryVisualDescendants().OfType<Image>().Single(c => c.Name == "GalleryImage");
+            if (ScrollComparisonProbe.Enabled || DensityScrollBenchmark.Enabled)
+            {
+                await ScrollComparisonProbe.RunGalleryAsync(window, viewer, entry,
+                    DensityScrollBenchmark.Enabled ? DensityScrollBenchmark.RunAsync : null);
+                return;
+            }
             List<object> samples = new();
             for (int cycle = 0; cycle < 8; cycle++)
             {

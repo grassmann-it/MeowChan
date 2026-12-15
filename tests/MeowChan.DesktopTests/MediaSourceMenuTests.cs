@@ -25,9 +25,9 @@ public sealed class MediaSourceMenuTests
                 () => current, text => { copied.Add(text); return Task.CompletedTask; },
                 url => { opened.Add(url); return Task.CompletedTask; });
             ContextMenu menu = Assert.IsType<ContextMenu>(builder.Build());
-            MenuItem search = ById(menu, MediaSourceMenu.SearchId);
-            Assert.True(search.IsEnabled);
-            Assert.Equal(Texts.T("media.menu.reverseSearch.hint"), ToolTip.GetTip(search));
+            MenuItem heading = ById(menu, MediaSourceMenu.SearchId);
+            Assert.False(heading.IsEnabled);
+            Assert.Contains("menu-group-label", heading.Classes);
             Assert.Empty(opened);
             Assert.Empty(copied);
 
@@ -38,7 +38,9 @@ public sealed class MediaSourceMenuTests
                 ("lens", "lens.google.com", "/uploadbyurl")
             })
             {
-                MenuItem service = ById(search, MediaSourceMenu.SearchId + "." + id);
+                MenuItem service = ById(menu, MediaSourceMenu.SearchId + "." + id);
+                Assert.True(service.IsEnabled);
+                Assert.Equal(Texts.T("media.menu.reverseSearch.hint"), ToolTip.GetTip(service));
                 Assert.Null(service.InputGesture);
                 service.Command!.Execute(null);
                 Uri destination = new(opened[^1]);
@@ -53,7 +55,7 @@ public sealed class MediaSourceMenuTests
             Assert.Equal("zebra blue_eyes artist_name Árbol", Assert.Single(copied));
 
             current = false;
-            ById(search, MediaSourceMenu.SearchId + ".lens").Command!.Execute(null);
+            ById(menu, MediaSourceMenu.SearchId + ".lens").Command!.Execute(null);
             copy.Command.Execute(null);
             Assert.Equal(3, opened.Count);
             Assert.Single(copied);
@@ -79,11 +81,16 @@ public sealed class MediaSourceMenuTests
             MediaSourceMenu.AddTo(builder, new(source, [" ", "\n"]), () => true,
                 _ => throw new InvalidOperationException(), _ => throw new InvalidOperationException());
             ContextMenu menu = Assert.IsType<ContextMenu>(builder.Build());
-            MenuItem search = ById(menu, MediaSourceMenu.SearchId);
-            Assert.False(search.IsEnabled);
-            Assert.Empty(search.Items);
-            Assert.True(ToolTip.GetShowOnDisabled(search));
-            Assert.Equal(Texts.T("media.menu.reverseSearch.noUrl"), AutomationProperties.GetHelpText(search));
+            MenuItem[] services = menu.Items.OfType<MenuItem>()
+                .Where(row => (row.Tag as string)?.StartsWith(MediaSourceMenu.SearchId + ".", StringComparison.Ordinal) == true).ToArray();
+            Assert.Equal(3, services.Length);
+            Assert.All(services, service =>
+            {
+                Assert.False(service.IsEnabled);
+                Assert.Empty(service.Items);
+                Assert.True(ToolTip.GetShowOnDisabled(service));
+                Assert.Equal(Texts.T("media.menu.reverseSearch.noUrl"), AutomationProperties.GetHelpText(service));
+            });
             MenuItem copy = ById(menu, MediaSourceMenu.CopyId);
             Assert.False(copy.IsEnabled);
             Assert.True(ToolTip.GetShowOnDisabled(copy));
@@ -101,15 +108,16 @@ public sealed class MediaSourceMenuTests
             TaskCompletionSource<string?> metadata = new(TaskCreationOptions.RunContinuationsAsynchronously);
             ContextMenuBuilder builder = new();
             MediaSourceMenu.AddTo(builder, new(null, ["my private tag"]), () => true, _ => Task.CompletedTask,
-                url => { opened.Add(url); return Task.CompletedTask; }, () => metadata.Task);
+                url => { opened.Add(url); return Task.CompletedTask; }, _ => metadata.Task);
             ContextMenu menu = Assert.IsType<ContextMenu>(builder.Build());
-            MenuItem search = ById(menu, MediaSourceMenu.SearchId);
+            MenuItem search = ById(menu, MediaSourceMenu.SearchId + ".iqdb");
             Assert.False(search.IsEnabled);
+            menu.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(ContextMenu.OpenedEvent));
             Assert.True(ById(menu, MediaSourceMenu.CopyId).IsEnabled);
             metadata.SetResult("http://images.example.com/photo.jpg");
             await BooruTestSupport.WaitAsync(() => search.IsEnabled, "the original link to be available");
             Assert.Empty(opened);
-            ById(search, MediaSourceMenu.SearchId + ".iqdb").Command!.Execute(null);
+            ById(menu, MediaSourceMenu.SearchId + ".iqdb").Command!.Execute(null);
             Assert.Equal("https://iqdb.org/?url=http%3A%2F%2Fimages.example.com%2Fphoto.jpg", Assert.Single(opened));
         });
     }
@@ -127,6 +135,15 @@ public sealed class MediaSourceMenuTests
         MediaSourceMenuData restricted = MediaSourceMenuData.ForProvider("42", claim with { IsBanned = true },
             "https://cdn.donmai.us/previously-saved.jpg");
         Assert.Equal("https://danbooru.donmai.us/posts/42", restricted.Url);
+    }
+
+    [Fact]
+    public void ARefusedProviderClaimHasNoSourceUrlOrTags()
+    {
+        MediaSourceMenuData refused = MediaSourceMenuData.ForProvider("42", null,
+            "https://cdn.donmai.us/previously-saved.jpg");
+        Assert.Null(refused.Url);
+        Assert.Null(refused.Tags);
     }
 
     [Fact]

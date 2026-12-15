@@ -126,7 +126,6 @@ internal static partial class ArchiveSql
     {
         ArchiveSearchCompiler compiled = PrepareSearch(connection, transaction, request, cancellationToken);
         string where = compiled.Where;
-        string order = compiled.Order;
         int count;
         IReadOnlyList<int>? tierCounts = null;
         if (compiled.Tiered)
@@ -149,7 +148,20 @@ internal static partial class ArchiveSql
             count = checked(Convert.ToInt32(total.ExecuteScalar(), CultureInfo.InvariantCulture));
         }
         cancellationToken.ThrowIfCancellationRequested();
-        using SqliteCommand page = Command(connection, transaction, $"{compiled.With}SELECT {SummaryColumns}{compiled.TierColumn} FROM archive_threads t {where} ORDER BY {order} LIMIT $limit OFFSET $offset");
+        if (offset >= count)
+            return new ArchiveThreadPage(Array.Empty<ArchiveThreadSummary>(), count, offset)
+            {
+                MatchTiers = compiled.Tiered ? Array.Empty<ArchiveSearchMatchTier>() : null,
+                MatchTierCounts = tierCounts
+            };
+
+        // Narrow first (P-095): the predicate, tier and order run over the row ids; the summary columns, with their correlated post
+        // count, are read for the rows of this page only (before, the sorter computed them for every match).
+        // The outer ORDER BY is the same total order; its bare match_tier names this passed-through column.
+        string tierName = compiled.Tiered ? ",page.match_tier AS match_tier" : "";
+        using SqliteCommand page = Command(connection, transaction, $"{compiled.With}SELECT {SummaryColumns}{tierName} FROM "
+            + $"({NarrowPageSelect(compiled.TierColumn, $"{where} ORDER BY {compiled.Order}")}) page "
+            + $"JOIN archive_threads t ON t.rowid=page.id ORDER BY {compiled.Order}");
         compiled.Bind(page);
         page.Parameters.AddWithValue("$limit", limit);
         page.Parameters.AddWithValue("$offset", offset);

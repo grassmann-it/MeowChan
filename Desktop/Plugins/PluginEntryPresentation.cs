@@ -14,7 +14,11 @@ internal enum PluginAvailability { NotLoaded, Disabled, Active, Unavailable }
 internal enum PluginPendingKind { None, Build, Configuration }
 
 /// <summary>A production client observed through its owning desktop session, never a test-worker guess.</summary>
-internal sealed record PluginProductionWorkerSnapshot(string PluginId, PluginWorkerSnapshot Worker);
+internal sealed record PluginProductionWorkerSnapshot(string PluginId, PluginWorkerSnapshot Worker)
+{
+    internal string? Name { get; init; }
+    internal long RegistrationId { get; init; }
+}
 
 /// <summary>
 /// Read-only meanings shared by list, details and actions. Availability describes the local
@@ -36,6 +40,7 @@ internal sealed class PluginEntryPresentation
     internal IReadOnlyList<FilterDescription> Filters => DescriptionMetadata?.Filters ?? Array.Empty<FilterDescription>();
     internal bool IsSource => Sources.Count > 0;
     internal bool HasSourceClassifications => SourceClassifications.Count > 0;
+    internal bool HasBetaSources => SourceClassifications.Any(source => source.Maturity == SourceWordingMaturity.Beta);
     internal bool HasExperimentalSources => SourceClassifications.Any(source => source.Maturity == SourceWordingMaturity.Experimental);
     internal bool IsFilter => Filters.Count > 0;
     internal PluginAvailability Availability { get; private init; }
@@ -65,7 +70,9 @@ internal sealed class PluginEntryPresentation
     /// observed failing with <c>sdk-mismatch</c> in this session (it runs but cannot work until another build is confirmed).
     /// </summary>
     internal bool NeedsRepairReview => HasSdkMismatch
+        || HasBundledChangeReview
         || !IsActiveCandidate && MeowChan.PluginHost.Configuration.PluginActivationProblems.RequiresRepairReview(ActivationProblem);
+    internal bool HasBundledChangeReview { get; private init; }
     /// <summary>The exact active build was observed failing with <c>sdk-mismatch</c> in this session (presentation evidence only).</summary>
     internal bool HasSdkMismatch { get; private init; }
     /// <summary>No build is active in the profile and a build waits for the next start: only a restart remains.</summary>
@@ -74,7 +81,8 @@ internal sealed class PluginEntryPresentation
     /// The activation problem worth showing as a problem. The store's own note after a confirmed new bundled selection is the
     /// confirmation receipt, not a problem: the "confirmed for next start" status line says it in the UI language.
     /// </summary>
-    internal string? VisibleActivationProblem => IsConfirmedForNextStart && ActivationProblem == ReselectionConfirmedNote ||
+    internal string? VisibleActivationProblem => Pending is not null && ActivationProblem is
+        (ReselectionConfirmedNote or PluginActivationProblems.RepairConfirmed or PluginActivationProblems.PermissionsReconfirmed or PluginActivationProblems.ChangeReviewed) ||
         IsPinnedReleaseUpdatedInPlace ? null : ActivationProblem;
     /// <summary>
     /// This start moved the pinned release to its rebuilt bundled build of the same version (#130): a calm one-start notice,
@@ -120,7 +128,7 @@ internal sealed class PluginEntryPresentation
         bool canSelect = pluginId != null && entry.CandidateId != null && candidate is
             { IsPresent: true, Problem: null, Artifact: not null, Description: not null } &&
             candidate.CandidateId == entry.CandidateId && candidate.PluginId == pluginId;
-        bool selected = entry.CandidateId != null && state?.SelectedCandidateId == entry.CandidateId;
+        bool selected = entry.CandidateId != null && state?.StartupCandidateId == entry.CandidateId;
         // Re-selecting the same path is meaningful after rebuilding it, and always releases a pin.
         bool alreadyScheduled = selected && state?.Pinned == null &&
             (state?.Pending is { } pending
@@ -134,10 +142,28 @@ internal sealed class PluginEntryPresentation
             PluginDescriptionOrigin.LastGoodFallback => state?.LastGood?.Artifact,
             _ => null
         };
-        // The compiled hash allowlist is trusted presentation evidence; changed local candidates fail closed.
+        // Only a present, healthy candidate or the active release may bind delivered wording evidence;
+        // LastGood fallbacks and absent/problematic candidates never inherit a delivered seal.
+        string? deliveredExecution = origin switch
+        {
+            PluginDescriptionOrigin.Candidate when candidate is { IsPresent: true, Problem: null } => candidate.Artifact?.ExecutionRevision,
+            PluginDescriptionOrigin.ActiveFallback => state?.Active?.ExecutionRevision,
+            _ => null
+        };
+        string? deliveredCandidateId = origin switch
+        {
+            PluginDescriptionOrigin.Candidate when candidate is { IsPresent: true, Problem: null } => candidate.CandidateId,
+            PluginDescriptionOrigin.ActiveFallback => state?.Active?.CandidateId,
+            _ => null
+        };
+        string? deliveredCandidatePath = origin == PluginDescriptionOrigin.Candidate && candidate is { IsPresent: true, Problem: null }
+            ? candidate.CandidatePath
+            : null;
+        // The compiled hash allowlist and shipped manifest identity are trusted presentation evidence;
+        // changed, stale or local candidates fail closed to their own declarations.
         IReadOnlyList<SourceWordingClassification> classifications =
             maintenanceEvidence == null && maturityEvidence == null
-                ? SourceWordingEvidence.DisplayClassifications(description, displayedArtifact?.ExecutionRevision)
+                ? SourceWordingEvidence.DisplayClassifications(description, deliveredExecution, deliveredCandidateId, deliveredCandidatePath)
                 : null!;
         PluginWorkerSnapshot[] workers = state?.Active is { } release && pluginId != null && state.Enabled
             ? (productionWorkers ?? Array.Empty<PluginProductionWorkerSnapshot>())
@@ -177,6 +203,7 @@ internal sealed class PluginEntryPresentation
             CandidateMissing = candidate?.IsPresent == false,
             HasCandidateConflict = state?.Candidates.Count(item => item.IsPresent) > 1,
             CandidateProblem = candidate?.Problem,
+            HasBundledChangeReview = entry.ChangeReview is { } offer && profileRevision == offer.ProfileRevision,
             ActivationProblem = state?.Problem == PluginActivationProblems.InstalledBuildChanged
                 ? Texts.T("plugins.installedBuildChanged") : state?.Problem,
             HasSdkMismatch = sdkMismatch != null && pluginId != null && state is { Enabled: true, Active: { } running }

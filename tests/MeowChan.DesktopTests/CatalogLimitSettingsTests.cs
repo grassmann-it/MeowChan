@@ -79,7 +79,7 @@ public sealed class CatalogLimitSettingsTests
 
             editor.ComposeRowMenu(boards)!.ToModel().Entries.Single(entry => entry.CommandId == "settings.reset-default").Invoke!();
             Assert.Equal(8, boards.Value);
-            editor.ResetDraft(SettingsEditor.SettingsResetScope.WorkerBudgets);
+            editor.ResetDraft(SettingsEditor.SettingsResetScope.LimitsArchiveIndex);
             Assert.Equal(60, tags.Value);
             ClickSave(editor);
             BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => !editor.IsBusy, "catalog limits settings save"));
@@ -158,8 +158,12 @@ public sealed class CatalogLimitSettingsTests
         }
     });
 
-    private static NumericUpDown Input(SettingsEditor editor, string id) => Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
-        control => AutomationProperties.GetAutomationId(control) == id);
+    private static NumericUpDown Input(SettingsEditor editor, string id)
+    {
+        Assert.True(editor.RevealSetting(id[..^"Input".Length]));
+        return Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
+            control => AutomationProperties.GetAutomationId(control) == id);
+    }
 
     private static void ClickSave(SettingsEditor editor)
     {

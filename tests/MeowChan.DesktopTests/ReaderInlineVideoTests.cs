@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -42,6 +44,16 @@ public sealed class ReaderInlineVideoTests : IDisposable
     private static ReaderInlineVideoOptions On(int players = 2, bool autoplay = false) =>
         ReaderInlineVideoOptions.Default with { Enabled = true, MaxPlayers = players, AutoplayMuted = autoplay };
 
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, true, false)]
+    public void DownloadsHandoffKeepsThePlayingVideosMuteState(bool viewer, bool autoplay, bool sessionChoice, bool muted)
+    {
+        ReaderInlineVideoOptions options = On() with { StartMuted = false, SidebarStartMuted = false };
+        Assert.Equal(muted, ReaderInlineVideoRules.StartMutedForSlot(options, sessionChoice, viewer, autoplay, resumedMuted: muted));
+        Assert.Equal(!muted, ReaderInlineVideoRules.StartMutedForSlot(options, sessionChoice, viewer, autoplay, resumedMuted: null));
+    }
+
     private static async Task<ReaderInlineVideoController> Controller(ReaderInlineVideoOptions options)
     {
         ReaderInlineVideoController controller = new();
@@ -69,8 +81,9 @@ public sealed class ReaderInlineVideoTests : IDisposable
         {
             releases++;
             await controller.ReleaseAllAsync();
-        });
-        Task second = gate.EnterGalleryAsync(() => throw new InvalidOperationException("duplicate gallery handoff"));
+        }, out long firstClaim);
+        Task second = gate.EnterGalleryAsync(() => throw new InvalidOperationException("duplicate gallery handoff"), out long secondClaim);
+        Assert.NotEqual(firstClaim, secondClaim);
 
         Assert.Same(first, second);
         await first;
@@ -93,7 +106,7 @@ public sealed class ReaderInlineVideoTests : IDisposable
         var video = Video();
 
         // The gallery claims the gate before its release handoff; a click queued after that point must not create a new player.
-        Task galleryRelease = gate.EnterGalleryAsync(controller.ReleaseAllAsync);
+        Task galleryRelease = gate.EnterGalleryAsync(controller.ReleaseAllAsync, out _);
         Task<bool> queuedPlay = controller.PlayAsync(video.Owner, video.Create);
         Assert.False(await queuedPlay);
         await galleryRelease;
@@ -101,6 +114,49 @@ public sealed class ReaderInlineVideoTests : IDisposable
         Assert.Equal(0, controller.LiveCount);
         Assert.Empty(video.Players);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RevokedGalleryVisitReturnsPlaybackUnlessASuccessorHasClaimedIt(bool withSuccessor) =>
+        DownloadWindowFixture.Run(async fixture =>
+        {
+            PlaybackArbitrationGate gate = fixture.WindowField<PlaybackArbitrationGate>("_playbackGate");
+            ReaderInlineVideoController reader = await Controller(On());
+            reader.PlaybackGate = gate;
+            var video = Video();
+            Assert.True(await reader.PlayAsync(video.Owner, video.Create));
+
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task releaseTask = gate.EnterGalleryAsync(async () =>
+            {
+                await release.Task;
+                await reader.ReleaseAllAsync();
+            }, out _);
+            bool visitCurrent = true;
+            MeowChan.Gallery.GalleryEntryKey start = new(new(new("offline", "a", "1"), "", "fixture"), null, null);
+            var pending = fixture.Window.OpenMediaGalleryAsync([], start, stillRequested: () => visitCurrent);
+            Assert.False(pending.IsCompleted);
+
+            visitCurrent = false;
+            long successor = 0;
+            if (withSuccessor)
+                Assert.Same(releaseTask, gate.EnterGalleryAsync(
+                    () => throw new InvalidOperationException("The same inline release must be shared."), out successor));
+            release.SetResult();
+            Assert.Null(await pending);
+            Assert.Equal(0, reader.LiveCount);
+            Assert.Equal(withSuccessor, gate.GalleryOwnsPlayback);
+            Assert.Equal(!withSuccessor, await reader.PlayAsync(video.Owner, video.Create));
+
+            if (withSuccessor)
+            {
+                Assert.True(gate.IsCurrentGalleryClaim(successor));
+                gate.ExitGallery(successor);
+                Assert.True(await reader.PlayAsync(video.Owner, video.Create));
+            }
+            await reader.ReleaseAllAsync();
+        });
 
     // ---- settings ----------------------------------------------------------------------------------------------------------
 
@@ -443,12 +499,17 @@ public sealed class ReaderInlineVideoTests : IDisposable
 
     private sealed class SlowPlayer : IReaderInlineVideoPlayer, IDisposable
     {
+        internal readonly TaskCompletionSource Disposing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool IsPlaying { get; private set; }
         public Task StartAsync() { IsPlaying = true; return Task.CompletedTask; }
         public Task PlayAsync() { IsPlaying = true; return Task.CompletedTask; }
         public Task PauseAsync() { IsPlaying = false; return Task.CompletedTask; }
-        public ValueTask DisposeAsync() => new(Disposal.Task);
+        public ValueTask DisposeAsync()
+        {
+            Disposing.TrySetResult();
+            return new(Disposal.Task);
+        }
         public void Dispose() => Disposal.TrySetResult();
     }
 
@@ -466,6 +527,26 @@ public sealed class ReaderInlineVideoTests : IDisposable
         player.Disposal.SetResult();
         await released;
         await controller.WhenReleasedAsync();
+    }
+
+    [Fact]
+    public async Task SingleDownloadsPlayerWaitsForNativeDisposalBeforeStartingAnotherPreview()
+    {
+        ReaderInlineVideoController controller = new() { WaitForPlayerDisposal = true };
+        await controller.ConfigureAsync(On() with { MaxPlayers = 1 });
+        using SlowPlayer first = new();
+        Assert.True(await controller.PlayAsync(new FakeOwner(), () => first));
+        var second = Video();
+        Task<bool> switching = controller.PlayAsync(second.Owner, second.Create);
+        await first.Disposing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, controller.LiveCount);
+        Assert.Empty(second.Players);
+        Assert.False(switching.IsCompleted);
+
+        first.Disposal.SetResult();
+        Assert.True(await switching);
+        Assert.Single(second.Players);
+        await controller.CloseForShutdownAsync();
     }
 
     private sealed class FailingDisposal : IReaderInlineVideoPlayer
@@ -488,6 +569,208 @@ public sealed class ReaderInlineVideoTests : IDisposable
         await controller.WhenReleasedAsync();
         Assert.Equal(1, failing.Releases);
         Assert.Equal(1, controller.LiveCount);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(controller.CloseForShutdownAsync);
+        Assert.Equal("native cleanup failed", error.Message);
+        Assert.Equal(0, controller.LiveCount);
+    }
+
+    [Fact]
+    public async Task ShutdownWaitsForAllDisposalsAndReportsAnInFlightNativeFailure()
+    {
+        ReaderInlineVideoController controller = await Controller(On(2));
+        using SlowPlayer failed = new();
+        using SlowPlayer pending = new();
+        Assert.True(await controller.PlayAsync(new FakeOwner(), () => failed));
+        Assert.True(await controller.PlayAsync(new FakeOwner(), () => pending));
+
+        Task shutdown = controller.CloseForShutdownAsync();
+        var error = new InvalidOperationException("native cleanup failed during shutdown");
+        failed.Disposal.SetException(error);
+        Assert.False(shutdown.IsCompleted);
+        pending.Disposal.SetResult();
+        Assert.Same(error, await Assert.ThrowsAsync<InvalidOperationException>(() => shutdown));
+        Assert.Same(error, await Assert.ThrowsAsync<InvalidOperationException>(controller.CloseForShutdownAsync));
+    }
+
+    [Fact]
+    public void CloseForShutdownSealsYieldingAndSubsequentStartsAndJoinsLiveDisposal() => BooruComponentDispatcher.Run(async () =>
+    {
+        ReaderInlineVideoController controller = await Controller(On(2));
+        using SlowPlayer live = new();
+        FakeOwner first = new();
+        Assert.True(await controller.PlayAsync(first, () => live));
+
+        var yielding = Video();
+        Task<bool> pendingStart = controller.PlayAsync(yielding.Owner, yielding.Create);
+        Task shutdown = controller.CloseForShutdownAsync();
+
+        Assert.False(await pendingStart);
+        Assert.Empty(yielding.Players);
+        Assert.False(shutdown.IsCompleted);
+
+        var late = Video();
+        Assert.False(await controller.PlayAsync(late.Owner, late.Create));
+        Assert.Empty(late.Players);
+
+        live.Disposal.SetResult();
+        await shutdown;
+        Assert.Equal(0, controller.LiveCount);
+        Assert.True(controller.WhenReleasedAsync().IsCompleted);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SlotAndControllerShutdownCancelsAndJoinsPendingManifestActivation(bool nativeReleaseFails) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable scope = BooruReviewTestPlatform.Enter();
+        ReaderInlineVideoController controller = new();
+        BooruComponentDispatcher.Wait(controller.ConfigureAsync(On()));
+        Grid frame = new();
+        ReaderInlineVideoSlot slot = new(frame, activatorWhenIdle: true);
+        Window window = new() { Content = frame };
+        window.Show();
+        try
+        {
+            TaskCompletionSource<MeowChan.Gallery.GalleryEntry?> resolve = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken activationToken = default;
+
+            slot.Offer(controller, "video-1", token => { activationToken = token; return resolve.Task; }, "clip.webm");
+            Assert.True(slot.IsOffered);
+            Task playing = slot.PlayAsync();
+            Assert.False(slot.ActivationTask.IsCompleted);
+            Assert.False(activationToken.IsCancellationRequested);
+
+            Task shutdown = Task.WhenAll(slot.CloseForShutdownAsync(), controller.CloseForShutdownAsync());
+            Assert.True(activationToken.IsCancellationRequested);
+            Assert.False(slot.IsOffered);
+            Assert.False(shutdown.IsCompleted);
+
+            if (nativeReleaseFails)
+            {
+                var failure = new VideoPosterDecoder.NativeReleaseException(new InvalidOperationException());
+                resolve.SetException(failure);
+                Assert.Same(failure, BooruComponentDispatcher.Wait(
+                    Assert.ThrowsAsync<VideoPosterDecoder.NativeReleaseException>(() => shutdown)));
+                Assert.Same(failure, BooruComponentDispatcher.Wait(
+                    Assert.ThrowsAsync<VideoPosterDecoder.NativeReleaseException>(() => playing)));
+            }
+            else
+            {
+                resolve.SetCanceled(activationToken);
+                BooruComponentDispatcher.Wait(shutdown);
+                BooruComponentDispatcher.Wait(playing);
+            }
+            Assert.Equal(0, controller.Created);
+            Assert.Equal(0, controller.LiveCount);
+
+            slot.Offer(controller, "video-2", _ => Task.FromResult<MeowChan.Gallery.GalleryEntry?>(null), "next.webm");
+            Assert.False(slot.IsOffered);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData("navigation")]
+    [InlineData("panel")]
+    [InlineData("minimize")]
+    [InlineData("tray")]
+    [InlineData("detach")]
+    public void HidingPlaybackHostRetiresItsPlayerAndSuppressesAutoplayOnReturn(string transition) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable scope = BooruReviewTestPlatform.Enter();
+            Grid frame = new();
+            Grid panel = new() { Children = { frame } };
+            Grid page = new() { Children = { panel } };
+            ReaderInlineVideoSlot slot = new(frame, activatorWhenIdle: true);
+            panel.Children.Add(slot.Below);
+            Window window = new() { Content = page };
+            window.Show();
+            try
+            {
+                ReaderInlineVideoController controller = new();
+                BooruComponentDispatcher.Wait(controller.ConfigureAsync(On()));
+                int resolutions = 0;
+                Task<MeowChan.Gallery.GalleryEntry?> Resolve(CancellationToken token)
+                {
+                    resolutions++;
+                    return Task.FromResult<MeowChan.Gallery.GalleryEntry?>(null);
+                }
+
+                slot.Offer(controller, "clip", Resolve, "clip.webm");
+                Assert.True(slot.CanAutoplay);
+                FakePlayer player = new();
+                Assert.True(BooruComponentDispatcher.Wait(controller.PlayAsync(slot, () => player)));
+                Assert.True(player.IsPlaying);
+                Assert.Equal(1, controller.LiveCount);
+                switch (transition)
+                {
+                    case "navigation": page.IsVisible = false; break;
+                    case "panel": panel.IsVisible = false; break;
+                    case "minimize": window.WindowState = WindowState.Minimized; break;
+                    case "tray": window.Hide(); break;
+                    case "detach": panel.Children.Remove(frame); break;
+                }
+                Assert.False(VideoPlaybackHost.CanPlay(frame));
+                BooruComponentDispatcher.Wait(controller.WhenReleasedAsync());
+                Assert.False(player.IsPlaying);
+                Assert.True(player.Disposed);
+                Assert.Equal(0, controller.LiveCount);
+                Assert.Equal(1L, controller.Released);
+                Assert.Equal(Texts.T("reader.video.paused", "clip.webm"), slot.LiveText);
+
+                // The shell can discard and reoffer the same selection when it rebuilds the preview.
+                slot.Offer(null, null, null, string.Empty);
+                switch (transition)
+                {
+                    case "navigation": page.IsVisible = true; break;
+                    case "panel": panel.IsVisible = true; break;
+                    case "minimize": window.WindowState = WindowState.Normal; break;
+                    case "tray": window.Show(); break;
+                    case "detach": panel.Children.Insert(0, frame); break;
+                }
+                slot.Offer(controller, "clip", Resolve, "clip.webm");
+                Assert.True(VideoPlaybackHost.CanPlay(frame));
+                Assert.False(slot.CanAutoplay);
+                BooruComponentDispatcher.Wait(slot.AutoplayAsync());
+                Assert.Equal(0, resolutions);
+                BooruComponentDispatcher.Wait(slot.PlayAsync());
+                Assert.Equal(1, resolutions);
+                slot.Offer(controller, "other-clip", Resolve, "next.webm");
+                Assert.True(slot.CanAutoplay);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void ShellShutdownSealsArchiveMediaAndTaggingInlineVideosAndGuardsHiddenAutoplay()
+    {
+        string? root = AppContext.BaseDirectory;
+        while (root != null && !File.Exists(Path.Combine(root, "MeowChan.sln"))) root = Path.GetDirectoryName(root);
+        if (root == null) throw new DirectoryNotFoundException("Repository root not found.");
+        string Read(string relative) => File.ReadAllText(Path.Combine(root, relative)).Replace("\r\n", "\n");
+
+        string shutdown = Read("Desktop/Shell/MainWindow.Shutdown.cs");
+        Assert.Contains("_taggingPage?.ReleasePanelVideosForShutdown()", shutdown);
+        Assert.Contains("_archivePage?.ReleaseInlineVideosForShutdown()", shutdown);
+        Assert.Contains("_mediaPage?.ReleasePanelVideosForShutdown()", shutdown);
+        Assert.Contains("&& inlineVideos.IsCompletedSuccessfully;", shutdown);
+        Assert.Contains("if (!nativeOwnershipReleased) _session.RetainProfileForExternalCleanupFailure();", shutdown);
+
+        string mediaPanel = Read("Desktop/Views/Media/MediaPage.Panel.cs");
+        Assert.Contains("_panelHidden = true;", mediaPanel);
+        Assert.Contains("_panelAutoplay?.Stop();", mediaPanel);
+        Assert.Contains("_panelWindow is null or { IsVisible: true, WindowState: not WindowState.Minimized }", mediaPanel);
+        Assert.Contains("&& IsEffectivelyVisible && PanelWindowVisible", mediaPanel);
+        Assert.Contains("_panelVideo?.CloseForShutdownAsync()", mediaPanel);
+        Assert.Contains("_panelVideoController.CloseForShutdownAsync()", mediaPanel);
+
+        string archiveInline = Read("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
+        Assert.Contains("_inlineVideoWindow?.WindowState == WindowState.Minimized", archiveInline);
+        Assert.Contains("_quotePreviewMedia?.CloseForShutdownAsync()", archiveInline);
+        Assert.Contains("_sidebarVideo?.CloseForShutdownAsync()", archiveInline);
+        Assert.Contains("_inlineVideo.CloseForShutdownAsync()", archiveInline);
     }
 
     // ---- texts, keys and work views ------------------------------------------------------------------------------------------------

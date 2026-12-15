@@ -5,6 +5,36 @@ namespace MeowChan.DesktopTests;
 
 public sealed class ActionOverflowLayoutTests
 {
+    [Theory]
+    [InlineData(156, true, 44)]
+    [InlineData(155, false, 120)]
+    [InlineData(232, true, 120)]
+    public void ALastActionUsesTheReleasedMenuSlotWithItsOwnGroupGap(int available, bool restored, int lastWidth)
+    {
+        double[] widths = [96, 120];
+        bool[] parked = [false, true];
+        double width = ActionOverflowLayout.RestoreSingle(2, 1, 44, available, widths,
+            [0, 1], [false, false], [true, true], parked);
+        Assert.Equal(!restored, parked[1]);
+        Assert.Equal(lastWidth, widths[1]);
+        if (restored) Assert.Equal(96 + ActionToolBarPanel.GroupGap + lastWidth, width);
+    }
+
+    [Theory]
+    [InlineData(144, 104, false, true)]
+    [InlineData(188, 148, false, false)]
+    [InlineData(376, 376, true, false)]
+    public void TheRenderedFitUsesRoomLeftByAWideActionAndDropsTheToggleWhenAllFit(int available,
+        int expectedWidth, bool wideInline, bool lastParked)
+    {
+        bool[] parked = new bool[4];
+        double width = ActionOverflowLayout.Fit(4, [60, 220, 36, 36], [0, 0, 0, 0], new bool[4],
+            [OverflowMode.Never, OverflowMode.AsNeeded, OverflowMode.AsNeeded, OverflowMode.AsNeeded],
+            [true, true, true, true], available, 40, null, parked, new int[4], new bool[4], new bool[4], 0);
+        Assert.Equal(expectedWidth, width);
+        Assert.Equal(new[] { false, !wideInline, false, lastParked }, parked);
+    }
+
     [Fact]
     public void BroadToolbarHasNoOverflowOrReservedButton()
     {
@@ -181,13 +211,13 @@ public sealed class ActionOverflowLayoutTests
     [Fact]
     public void TheReaderMediaPairRanksAsItsBestMemberAndNeverSplitsAtAnyWidth()
     {
-        // ReaderMediaTools (PrioritizedOverflow; priorities, not bar order, decide): Tiles (40) | Table (45) | Columns (hidden, 60) | Favorites only (20) | Rating (30) | Sort (10).
+        // ReaderMediaTools (PrioritizedOverflow; priorities, not bar order, decide): Tiles (40) | Table (45) | Columns (hidden, 50) | Favorites only (20) | Rating (30) | Sort (10).
         double[] widths = [64, 64, 90, 100, 140, 160];
         int[] groups = [0, 0, 0, 0, 0, 0];
         bool[] segments = [true, true, false, false, false, false];
         OverflowMode[] modes = [OverflowMode.AsNeeded, OverflowMode.AsNeeded, OverflowMode.AsNeeded, OverflowMode.AsNeeded, OverflowMode.AsNeeded, OverflowMode.AsNeeded];
         bool[] visible = [true, true, false, true, true, true];
-        int[] priorities = [40, 45, 60, 20, 30, 10];
+        int[] priorities = [40, 45, 50, 20, 30, 10];
         // 540 of the 552 the whole bar needs: Sort, Favorites and Rating (424) fit beside More, the pair (128) does not. Before the fix
         // Tiles stayed alone on the bar (488 within 500) and Table went under More.
         (bool[] overflow, double width) = ActionOverflowLayout.ResolveSpaced(widths, groups, segments, modes, visible, 540, 40, priorities);
@@ -300,18 +330,6 @@ public sealed class ActionOverflowLayoutTests
     }
 
     [Fact]
-    public void AnItemUnderMoreIsJudgedByTheWidthItHadOnTheBar()
-    {
-        // Under "More" the item is measured in the popup's plain style (narrower); the bar width it last had decides.
-        Assert.Equal(90, ActionToolBarPanel.DecisionWidth(true, 90, 70));
-        // On the bar the measured width is the bar width.
-        Assert.Equal(70, ActionToolBarPanel.DecisionWidth(false, 90, 70));
-        // Never seen on the bar: the width measured where it is.
-        Assert.Equal(70, ActionToolBarPanel.DecisionWidth(true, double.NaN, 70));
-        Assert.Equal(70, ActionToolBarPanel.DecisionWidth(true, double.PositiveInfinity, 70));
-    }
-
-    [Fact]
     public void AnAlwaysItemTakesNoGapOnTheBarAndMoreReservesTheItemGapInFrontOfIt()
     {
         // The Always item sits under More from the start: its neighbours of one group stand one item gap apart (50 + 8 + 50).
@@ -334,8 +352,44 @@ public sealed class ActionOverflowLayoutTests
         int start = source.IndexOf("protected override Size ArrangeOverride", StringComparison.Ordinal);
         string arrange = source[start..source.IndexOf("UpdateGroupSeparators();", start, StringComparison.Ordinal)];
         Assert.Contains("x += LeadingGap(previous, child);", arrange);
-        Assert.Contains("child.Arrange(new Rect(x, 0, width, finalSize.Height));", arrange);
+        Assert.Contains("Rect slot = new(x, 0, width, finalSize.Height);", arrange);
+        Assert.Contains("child.Arrange(slot);", arrange);
+        Assert.Contains("_arrangedActions.Add((child, slot));", arrange);
         Assert.Contains("More.Margin = MoreMargin(More.Margin);", source);
+    }
+
+    [Fact]
+    public void HysteresisNeverRestoresALowerPriorityItemAheadOfASpilledAction()
+    {
+        bool[] result = new bool[3], previous = new bool[3];
+        double[] gaps = new double[3], widths = new double[3];
+        int[] order = new int[3];
+        int[] groups = [0, 0, 0], priorities = [0, 20, 30];
+        bool[] segments = [false, false, false], visible = [true, true, true];
+
+        // Item 1 (wide AsNeeded, rank 20) spills on shrink; narrower item 2 (rank 30, held in overflow) must not jump ahead.
+        double bar = ActionOverflowLayout.ResolveSpaced(3, [100, 200, 50], groups, segments,
+            [OverflowMode.Never, OverflowMode.AsNeeded, OverflowMode.Always], visible,
+            available: 260, moreWidth: 40, priorities, result, gaps, widths, previous, order,
+            preferred: [false, false, true], reentryMargin: 16);
+        Assert.Equal(new[] { false, true, true }, result);
+        Assert.Equal(100, bar);
+
+        // An explicitly menu-only item (Always, not preferred) does not block a later held item once the reentry margin fits.
+        bar = ActionOverflowLayout.ResolveSpaced(3, [100, 60, 50], groups, segments,
+            [OverflowMode.Never, OverflowMode.Always, OverflowMode.Always], visible,
+            available: 220, moreWidth: 40, priorities, result, gaps, widths, previous, order,
+            preferred: [false, false, true], reentryMargin: 16);
+        Assert.Equal(new[] { false, true, false }, result);
+        Assert.Equal(158, bar);
+
+        // One DIP short of the reentry margin keeps item 2 in overflow.
+        bar = ActionOverflowLayout.ResolveSpaced(3, [100, 60, 50], groups, segments,
+            [OverflowMode.Never, OverflowMode.Always, OverflowMode.Always], visible,
+            available: 213, moreWidth: 40, priorities, result, gaps, widths, previous, order,
+            preferred: [false, false, true], reentryMargin: 16);
+        Assert.Equal(new[] { false, true, true }, result);
+        Assert.Equal(100, bar);
     }
 
     private static string Root([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>

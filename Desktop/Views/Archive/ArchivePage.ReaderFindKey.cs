@@ -1,6 +1,7 @@
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 
@@ -20,11 +21,21 @@ public partial class ArchivePage
     {
         // The gesture first: this runs for every key the window sees while the Archive page or the large reader is shown.
         if (_ended || _thread == null || IsReaderDialogOpen || ShortcutService.IsCapturing || !ShortcutService.Current.Matches(e, "reader.find")) return false;
-        if (e.Source is not Avalonia.Visual source) return false;
-        Avalonia.Visual[] path = source.GetSelfAndVisualAncestors().ToArray();
-        if (!path.Contains(ArchiveReaderPane) && (_mediaSidebar == null || !path.Contains(_mediaSidebar))) return false;
-        if (path.Any(node => node is TextBox) && (!IsThreadFindSource(source)
-            || !CommandBindings.IsTextSafeChord(e) || ReaderInputIsComposing(source))) return false;
+        if (e.Source is not Avalonia.Visual source || !IsReaderFindContext(source)) return false;
+        if (ReaderEditorOwnsFindInput(source, CommandBindings.IsTextSafeChord(e))) return false;
         return ToggleThreadFind(e);
+    }
+
+    internal bool IsReaderFindContext(object? source) => source is Avalonia.Visual visual
+        && visual.GetSelfAndVisualAncestors().Any(node => ReferenceEquals(node, ArchiveReaderPane) || ReferenceEquals(node, _mediaSidebar));
+
+    private bool ReaderEditorOwnsFindInput(object? source, bool textSafe) => source is Avalonia.Visual visual
+        && visual.GetSelfAndVisualAncestors().Any(node => node is TextBox)
+        && (!IsThreadFindSource(source) || !textSafe || ReaderInputIsComposing(source));
+
+    internal void ToggleThreadFindFromMenu(object? focused)
+    {
+        // A menu invocation types nothing, but still must not take over another editor or an IME.
+        if (!ReaderEditorOwnsFindInput(focused, textSafe: true)) ToggleThreadFind(new RoutedEventArgs());
     }
 }

@@ -147,7 +147,7 @@ public sealed class SmokeScenariosTests
     // Replaces the former Program.cs source guards for reader find and the local search modes.
     [Theory]
     [InlineData("reader-find", "MEOWCHAN_READER_FIND_ONLY", "mainWindow => ReaderThreadFindChecks.RunAsync(mainWindow)",
-        "reader find: actual offline404 native controls, whole-thread hits and managed routed keys; no OS keyboard or Windows/macOS acceptance")]
+        "reader find: actual offline404 native controls, whole-thread hits, list toggle via private XTest Space or accessible Toggle, and managed routed Find keys")]
     [InlineData("filename-search", "MEOWCHAN_FILENAME_SEARCH_ONLY", "mainWindow => FilenameSearchChecks.RunAsync(mainWindow)",
         "filename search standalone dialog:")]
     [InlineData("media-hash-search", "MEOWCHAN_MEDIA_HASH_SEARCH_ONLY", "mainWindow => MediaHashSearchChecks.RunAsync(mainWindow)",
@@ -203,7 +203,17 @@ public sealed class SmokeScenariosTests
         {
             Assert.Contains(focused, SmokeSelectors.RootNames);
             foreach (string other in SmokeSelectors.KnownNames.Where(name => name != focused))
-                Assert.NotNull(SmokeSelectors.Check([], Variables((focused, "1"), (other, "1")), false, out _));
+            {
+                string? error = SmokeSelectors.Check([], Variables((focused, "1"), (other, "1")), false, out _, out SmokeScenario? selected);
+                if (focused == "MEOWCHAN_MEDIA_PAGE_ONLY"
+                    && other is ("MEOWCHAN_MEDIA_COLLECTIONS_ONLY" or "MEOWCHAN_MEDIA_COLOR_LABELS_ONLY" or "MEOWCHAN_MEDIA_SIZE_OVERVIEW_ONLY"))
+                {
+                    Assert.Null(error);
+                    Assert.Equal("media-page", selected?.Id);
+                }
+                else
+                    Assert.NotNull(error);
+            }
             foreach ((string name, string value) in SmokeSelectors.BranchSelectors)
                 Assert.NotNull(SmokeSelectors.Check([], Variables((focused, "1"), (name, value)), false, out _));
             foreach (string mode in modes)

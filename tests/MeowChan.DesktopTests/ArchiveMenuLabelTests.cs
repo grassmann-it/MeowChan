@@ -69,6 +69,18 @@ public sealed class ArchiveMenuLabelTests : IDisposable
     }
 
     [Theory]
+    [InlineData("archive")]
+    [InlineData("downloads")]
+    public void TheThreadRowAdvertisesEnterOnlyForReading(string context)
+    {
+        var bindings = EffectiveShortcutBindings.Build(new ShortcutBindingsSection(), ShortcutPlatform.Linux);
+        Assert.Contains("Enter", CommandCatalog.TooltipGestures("thread.read", false, context, bindings));
+        Assert.DoesNotContain("Enter", CommandCatalog.TooltipGestures("gallery.open", false, context, bindings));
+        Assert.Contains("Shift+Enter", CommandCatalog.TooltipGestures("gallery.open", false, context, bindings));
+        Assert.Contains("Enter", CommandCatalog.TooltipGestures("gallery.open", false, "media", bindings));
+    }
+
+    [Theory]
     [InlineData("en")]
     [InlineData("de")]
     [InlineData("es")]

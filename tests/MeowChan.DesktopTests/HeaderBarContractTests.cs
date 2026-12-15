@@ -3,8 +3,14 @@ using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
+using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
 
@@ -17,6 +23,7 @@ namespace MeowChan.DesktopTests;
 /// the one shared <see cref="HeaderBar"/>. Layout runs without an Avalonia application (plain borders); the page rows are checked in their
 /// XAML. The × of window dialogs (caption) stays at the right.
 /// </summary>
+[Collection("Localization")]
 public sealed class HeaderBarContractTests
 {
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
@@ -198,7 +205,6 @@ public sealed class HeaderBarContractTests
     public static TheoryData<string, string> InlineCloses => new()
     {
         { "Desktop/Views/Archive/ArchivePage.axaml", "ClosePreviewButton" },
-        { "Desktop/Shell/MainWindow.axaml", "InspectorCloseButton" },
     };
 
     [Theory]
@@ -247,6 +253,42 @@ public sealed class HeaderBarContractTests
     }
 
     [Fact]
+    public void TheDownloadsInspectorKeepsItsCloseAfterTheDockActions() => AssertDownloadsInspectorCloseOrder();
+
+    internal static void AssertDownloadsInspectorCloseOrder() => DownloadWindowFixture.Run(fixture =>
+    {
+        fixture.ShowThreads([DownloadWindowFixture.Thread(1, directory: "downloads")], 1);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+        fixture.Layout();
+
+        var header = fixture.Find<Grid>("InspectorHeader");
+        var buttons = fixture.Find<StackPanel>("InspectorHeaderButtons");
+        var controls = fixture.Find<StackPanel>("DownloadsDetailsControls");
+        Button inMedia = Assert.Single(buttons.Children.OfType<Button>(), button => button.Name == "DownloadsHeaderInMedia");
+        var read = fixture.Find<Button>("InspectorReadPosts");
+        var layout = fixture.Find<Button>("DownloadsDockLayoutButton");
+        var close = fixture.Find<Button>("InspectorCloseButton");
+        Assert.Same(header, buttons.GetVisualParent());
+        Assert.Equal(1, Grid.GetColumn(buttons));
+        Assert.True(buttons.Children.IndexOf(controls) < buttons.Children.IndexOf(layout));
+        Assert.Equal(new[] { inMedia, read, layout, close }, buttons.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible));
+        Assert.True(layout.Bounds.Width > 0 && close.Bounds.Width > 0);
+        Assert.True(layout.Bounds.Right <= close.Bounds.Left);
+        Assert.Equal(buttons.Bounds.Right, buttons.Bounds.Left + close.Bounds.Right, precision: 3);
+
+        Assert.True(layout.Focus(NavigationMethod.Tab));
+        fixture.Window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+        fixture.Window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+        Assert.True(close.IsFocused);
+        close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        fixture.Layout();
+        Assert.False(fixture.Find<Border>("WorkspaceInspector").IsEffectivelyVisible);
+        return Task.CompletedTask;
+    }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
+
+    [Fact]
     public void EveryHeaderBarIsEitherAPageRowWithABackSlotFirstOrAnInlineRowWithOnlyEndButtons()
     {
         int bars = 0, withBack = 0, inline = 0;
@@ -283,14 +325,23 @@ public sealed class HeaderBarContractTests
     }
 
     // The ways back of the reader are the first controls of its header row (left to right: the state returns, the narrow list return, the large reader's
-    // "Back to {origin}"), then the title; the toolbar below keeps no way out.
+    // "Back to {origin}"), followed by the favorite button, title, metadata and tabs. The toolbar below keeps no way out.
     [Fact]
     public void TheReaderHeaderStartsWithTheWaysBackAndTheToolbarKeepsNoWayOut()
     {
         XElement page = XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Root!;
         XElement header = page.Descendants().Single(element => (string?)element.Attribute(X + "Name") == "ReaderHeaderBar");
-        Assert.Equal(["ArchiveGalleryReturn", "ArchiveMediaReturn", "ArchiveBackButton", "ArchiveCloseReader", "ArchiveReaderTitle"],
+        Assert.Equal(["ArchiveMediaReturn", "ArchiveGalleryReturn", "ArchiveBackButton", "ArchiveCloseReader", null],
             header.Elements().Select(element => (string?)element.Attribute(X + "Name")));
+        XElement content = Assert.Single(header.Elements(), element => element.Name.LocalName == "PageHeader");
+        XElement details = content.Elements().First();
+        Assert.Equal("ReaderHeaderDetails", details.Name.LocalName);
+        Assert.Equal(["ArchiveReaderTitleFavorite", "ArchiveReaderTitle", "ReaderHeaderMetadataLine", "ArchiveReaderThreadStatus"],
+            details.Elements().Select(element => (string?)element.Attribute(X + "Name")));
+        XElement tabs = Assert.Single(content.Elements().Skip(1));
+        Assert.Equal("TabControl", tabs.Name.LocalName);
+        Assert.Equal("ArchiveContentTabs", (string?)tabs.Attribute(X + "Name"));
+        Assert.Equal("TrailingTabs", (string?)tabs.Attributes().Single(attribute => attribute.Name.LocalName == "PageHeader.Role"));
         XElement toolbar = page.Descendants().Single(element => (string?)element.Attribute(X + "Name") == "ReaderToolbar");
         string[] ids = toolbar.Descendants().Select(element => (string?)element.Attribute(XName.Get("WorkViewElement.Id", Wv))).OfType<string>().ToArray();
         foreach (string wayOut in new[] { "reader.toolbar.close", "reader.toolbar.gallery-return", "reader.toolbar.media-return", "reader.header.back" })

@@ -1,3 +1,8 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -5,11 +10,16 @@ using System.Text.RegularExpressions;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Tests.Shared;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.PluginSdk;
 using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
@@ -28,6 +38,10 @@ public sealed class BooruMediaHostTests : IDisposable
     private readonly string _previous = Texts.Language;
     public BooruMediaHostTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage(_previous); }
+
+    private static void WriteContentChoice(string profile) => File.WriteAllText(
+        Path.Combine(profile, BooruContentProfileStore.FileName),
+        """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"explicit","globalBlacklist":"","sourceBlacklists":[]}}""");
 
     private static BooruPostClaim Claim(string id) => new("danbooru", id, BooruPostClaimPresence.All,
         $"https://danbooru.donmai.us/posts/{id}", CreatedAtUtc: Observed.AddHours(-2), Rating: BooruPostClaimRating.General, Score: 11, FavoriteCount: 4,
@@ -76,6 +90,7 @@ public sealed class BooruMediaHostTests : IDisposable
     {
         using TempDirectory temp = new();
         new Config().SaveConfig(temp.Path);
+        WriteContentChoice(temp.Path);
         string assetId = await SeedAsync(temp.Path);
         FavoriteAssetKey? favorite = null;
 
@@ -137,10 +152,89 @@ public sealed class BooruMediaHostTests : IDisposable
     }
 
     [Fact]
+    public void SavedBooruHitsKeepTheirLocalFavoriteAndRatingWhenBrowsingWithSingleKeys() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            new Config
+            {
+                DownloadPath = temp.Path, FirstRunSetupVersion = 1,
+                WorkspaceMode = "Advanced", Language = "en", ShowBooruTools = true
+            }.SaveConfig(temp.Path);
+            WriteContentChoice(temp.Path);
+            await SeedAsync(temp.Path);
+            BooruUiHarness harness = new();
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("123"))));
+            harness.Queue.States["123"] = BooruLocalState.Loaded;
+            await using DesktopSessionHost session = new(temp.Path, [],
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+            session.BooruServices = harness.Services;
+            await using MainWindow host = new(session) { Width = 1280, Height = 800, Classes = { MotionPolicy.OffClass } };
+            host.Show();
+            host.PlatformImpl!.Activated?.Invoke();
+            await host.StartupTimingRestoreTask;
+
+            Button navigation = host.FindControl<Button>("BooruNavigationButton")!;
+            await BooruTestSupport.WaitAsync(() => navigation.IsEffectivelyEnabled, "the Booru page");
+            navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            BooruPage page = Assert.IsType<BooruPage>(host.BooruPageForTests);
+            await page.SearchTabsReady;
+            await BooruTestSupport.SearchAsync(page.Model.Search, "cat");
+            await BooruTestSupport.WaitAsync(() => page.Model.Search.View.Rows.Any(row => row.Load == BooruRowLoad.AlreadyLoaded),
+                "the saved Booru result");
+            MediaLibrarySnapshot snapshot = await BuildAsync(session);
+            GalleryEntry original = Assert.Single(await MediaLibraryGallery.ResolveAsync(snapshot.Entries, session.OpenArchiveReaderAsync,
+                MediaAssetReader.OpenAsync, default, session.ReadBooruCatalog));
+            FavoriteAssetKey key = FavoriteAssetKey.From(original.Key.Thread, original.Asset)!;
+            Assert.True(await session.SetFavoriteAsync(original, true));
+            var before = session.GetMediaRating(key);
+
+            BooruWorkbenchView view = page.View;
+            ContextGestures.Settle(host);
+            Border hit = BooruMediaSidebarTests.Hit(view, "123");
+            Assert.True(hit.Focus(NavigationMethod.Tab));
+            PressLocalEditKeys(host);
+            AssertLocalState();
+
+            Assert.True(view.OpenGallery("123"));
+            ContextGestures.Settle(host);
+            Assert.True(view.Gallery.Stage.Focus(NavigationMethod.Tab) || view.Gallery.Stage.IsFocused);
+            PressLocalEditKeys(host);
+            AssertLocalState();
+
+            Assert.True(view.OpenResultViewer("123"));
+            BooruResultViewerWindow viewer = Assert.Single(host.OwnedWindows.OfType<BooruResultViewerWindow>());
+            viewer.PlatformImpl!.Activated?.Invoke();
+            PressLocalEditKeys(viewer);
+            AssertLocalState();
+            viewer.Close();
+            await viewer.Cleanup;
+
+            void AssertLocalState()
+            {
+                Assert.True(session.IsFavorite(original));
+                Assert.Equal(before, session.GetMediaRating(key));
+                Assert.Empty(session.GetPrivateTagSnapshot().Snapshot!.Tags);
+            }
+
+            static void PressLocalEditKeys(Window window)
+            {
+                foreach (PhysicalKey key in new[] { PhysicalKey.F, PhysicalKey.R, PhysicalKey.Digit0, PhysicalKey.Digit1,
+                    PhysicalKey.Digit2, PhysicalKey.Digit3, PhysicalKey.Digit4, PhysicalKey.Digit5, PhysicalKey.Digit6,
+                    PhysicalKey.Digit7, PhysicalKey.Digit8, PhysicalKey.Digit9 })
+                    window.KeyPressQwerty(key, RawInputModifiers.None);
+                ContextGestures.Settle(window);
+            }
+        });
+
+    [Fact]
     public async Task AnUnreadableCatalogNeverTurnsAnExistingFavoriteIntoMissingMedia()
     {
         using TempDirectory temp = new();
         new Config().SaveConfig(temp.Path);
+        WriteContentChoice(temp.Path);
         string assetId = await SeedAsync(temp.Path);
         await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(temp.Path, Array.Empty<IImageBoard>()));
         await host.StartAsync();
@@ -179,6 +273,37 @@ public sealed class BooruMediaHostTests : IDisposable
             MediaLibraryTileRow ordinary = new(new MediaLibraryTile(chan, new[] { chan }), 0);
             Assert.False(ordinary.IsProviderMedium);
             Assert.DoesNotContain(Texts.T("booru.media.tile.post", "123"), ordinary.ThreadLabel);
+        }
+    }
+
+    [Fact]
+    public void SavedBooruLabelsUseExactSourcesAndInstancesInEveryLanguage()
+    {
+        BooruPostKey e926 = BooruPostKey.FromLegacy("e926", "420101");
+        BooruPostKey gelbooru = BooruPostKey.FromLegacy("gelbooru", "420101");
+        BooruPostKey custom = new("custom-booru", "north", "420101");
+        BooruPostKey otherInstance = custom with { InstanceId = "south" };
+        (BooruPostKey Post, string Source)[] cases =
+            [(e926, "e926"), (gelbooru, "Gelbooru (gelbooru.com)"), (custom, "custom-booru (north)")];
+        foreach (LanguageInfo language in Texts.Languages)
+        {
+            Texts.SetLanguage(language.Code);
+            foreach (var (post, source) in cases)
+            {
+                MediaLibraryEntry entry = new(BooruMediaIdentity.Thread(post), "Old caption", 0, Observed, Observed,
+                    null, null, null, null, null, "/x", "asset", null, 123, null, "original", "example.png",
+                    SavedMediaKind.Image, MediaLibraryPresence.Present, true, false) { BooruPostId = post.PostId };
+                MediaLibraryTileRow row = new(new MediaLibraryTile(entry, [entry]), 0);
+                Assert.Equal(Texts.T("booru.media.detail.title", post.PostId, source), row.ThreadLabel);
+                Assert.Contains(source, row.ThreadLabel);
+                Assert.Contains("420101", row.ThreadLabel);
+                Assert.Equal(source + " · " + Texts.T("media.menu.details.posts", 1), BooruText.SavedGalleryScope([post]));
+            }
+            Assert.Equal(Texts.T("media.menu.details.posts", 2), BooruText.SavedGalleryScope([e926, gelbooru]));
+            Assert.Equal(Texts.T("media.menu.details.posts", 2), BooruText.SavedGalleryScope([custom, otherInstance]));
+            Assert.Equal("Local artwork (north)", BooruText.ProviderDisplayName(custom, "Local artwork"));
+            Assert.DoesNotContain("Danbooru", Texts.Count("booru.media.statusCount", 1), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Danbooru", Texts.Count("booru.media.statusCount", 4), StringComparison.OrdinalIgnoreCase);
         }
     }
 

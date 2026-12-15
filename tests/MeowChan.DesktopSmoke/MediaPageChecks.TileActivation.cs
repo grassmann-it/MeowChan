@@ -11,7 +11,7 @@ namespace MeowChan.DesktopSmoke;
 // Interaction audit 1.1.0, inside the registered "media-page" journey (MEOWCHAN_MEDIA_PAGE_ONLY): a real double click (two left presses,
 // the second with click count 2, through Avalonia's gesture recognizer) on a tile opens the gallery at that tile, not at whatever was
 // selected before; Enter on the same tile opens the same window at the same start (parity); a double click on the tile's star or on
-// empty grid space opens nothing; Ctrl+wheel steps the tile size and Ctrl+Minus steps it back. Managed input only.
+// empty grid space opens nothing; Ctrl+wheel steps the tile size and the smaller-tiles shortcut steps it back. Managed input only.
 internal static partial class MediaPageChecks
 {
     private static async Task TileActivationParityAsync(MediaPage page, Window window,
@@ -69,12 +69,12 @@ internal static partial class MediaPageChecks
             Require(opened.Count == count, "A double click on empty grid space must open nothing.");
         }
 
-        // Ctrl+wheel up: one size larger; Ctrl+Minus: back. The three sizes of the Layout menu are the only ones.
+        // Ctrl+wheel up grows one step; the smaller-tiles shortcut steps back through the same sizes.
         MediaTileSize size = page.PageLayout.TileSize;
         Wheel(second, window, new Vector(0, 1), KeyModifiers.Control);
         Require(page.PageLayout.TileSize == MediaPage.StepTileSize(size, 1), "Ctrl+wheel up must step the tile size up: " + page.PageLayout.TileSize);
-        grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.OemMinus, KeyModifiers = KeyModifiers.Control, Source = second });
-        Require(page.PageLayout.TileSize == MediaPage.StepTileSize(MediaPage.StepTileSize(size, 1), -1), "Ctrl+Minus must step the tile size down.");
+        grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.OemMinus, KeyModifiers = PrimaryModifier, Source = second });
+        Require(page.PageLayout.TileSize == MediaPage.StepTileSize(MediaPage.StepTileSize(size, 1), -1), "The smaller-tiles shortcut must step the tile size down.");
         page.ApplyLayout(page.PageLayout with { TileSize = size }, save: false);
     }
 

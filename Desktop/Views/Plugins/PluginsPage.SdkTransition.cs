@@ -14,11 +14,12 @@ public partial class PluginsPage
     {
         if (_ended || _busy || _services is null || _catalog is null || Selected is not { } entry ||
             _selectedKey is not { } key || !Included(entry)) return;
+        if (!IsLiveInventoryReady) { ErrorLocalized("plugins.early.waitLiveInventory"); return; }
         PluginEntryPresentation presentation = PluginEntryPresentation.Create(entry);
         if (!presentation.HasAutomaticSdkTransition || presentation.AutomaticSdkTransition is not { } transition ||
             presentation.PluginId is not { } pluginId) return;
 
-        _sdkTransitionConfirmation ??= new DraftDiscardConfirmation(C<Button>("PluginApproveSdkTransition"));
+        _sdkTransitionConfirmation ??= CreatePluginConfirmation(C<Button>("PluginApproveSdkTransition"));
         long capturedRevision = _catalog.Profile.Revision;
         string capturedExecution = transition.ExecutionRevision;
         string capturedPluginId = pluginId;

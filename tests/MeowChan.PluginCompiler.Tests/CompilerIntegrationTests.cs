@@ -385,8 +385,9 @@ public sealed class CompilerIntegrationTests : IDisposable
         CopyDirectory(_bundle, copy);
         PluginCompilationService importer = Service(bundle: copy);
         IPluginBundleInstaller installer = importer;
-        // Appending bytes preserves a valid managed PE, like a damaged but loadable reference.
-        string reference = Path.Combine(copy, "references", "System.Runtime.dll");
+        // Appending bytes preserves a valid managed PE, like a damaged but loadable SDK. Imports hash the manifest and the
+        // SDK file (P-078); compiler/reference files are covered by WarmImportsAndCachedBuildsDeferCompilerHashing.
+        string reference = Path.Combine(copy, "MeowChan.PluginSdk.dll");
         byte[] original = await File.ReadAllBytesAsync(reference);
         async Task DamageAsync() { await using FileStream stream = new(reference, FileMode.Append); await stream.WriteAsync(new byte[] { 42 }); }
         using (IPluginBundleImportBatch pass = installer.BeginImportBatch())
@@ -399,7 +400,7 @@ public sealed class CompilerIntegrationTests : IDisposable
             await File.WriteAllBytesAsync(reference, original);
             Assert.True((await pass.ImportBundleAsync(bundle.ManifestPath)).CacheHit);
         }
-        // A new pass and a plain import always verify the whole toolchain again.
+        // A new pass and a plain import always verify the manifest and SDK again.
         await DamageAsync();
         using (IPluginBundleImportBatch next = installer.BeginImportBatch())
         {
@@ -421,17 +422,28 @@ public sealed class CompilerIntegrationTests : IDisposable
         PluginCompilationService importer = Service(bundle: copy);
         IPluginBundleInstaller installer = importer;
         Success(await importer.ImportBundleAsync(bundle.ManifestPath));
-        string reference = Path.Combine(copy, "references", "System.Runtime.dll");
+        // The SDK is the toolchain file an import hashes (P-078).
         string sdk = Path.Combine(copy, "MeowChan.PluginSdk.dll");
+        string reference = sdk;
         byte[] original = await File.ReadAllBytesAsync(reference);
         byte[] damaged = (byte[])original.Clone();
         damaged[^1] ^= 1;
 
+        string changedSdk = Path.Combine(copy, "changed-sdk.tmp");
+        await File.WriteAllBytesAsync(changedSdk, damaged);
         // Changed right after the batch began hashing (in the background, outside the build gate): whether the hash saw
         // the old or the new bytes, the import must not accept the toolchain.
         using (IPluginBundleImportBatch pass = installer.BeginImportBatch())
         {
-            await File.WriteAllBytesAsync(reference, damaged);
+            // Publish complete bytes so the verifier sees either version. Windows may
+            // keep the old name pinned until its hashing handle closes.
+            for (int attempt = 0; ; attempt++)
+            {
+                try { File.Move(changedSdk, reference, overwrite: true); break; }
+                catch (Exception error) when (OperatingSystem.IsWindows() && error is IOException or UnauthorizedAccessException
+                    && (error.HResult & 0xffff) is 5 or 32 && attempt < 100)
+                { await Task.Delay(10); }
+            }
             AssertToolchainRejected(await pass.ImportBundleAsync(bundle.ManifestPath));
         }
         await File.WriteAllBytesAsync(reference, original);
@@ -443,7 +455,8 @@ public sealed class CompilerIntegrationTests : IDisposable
             DateTime written = File.GetLastWriteTimeUtc(reference);
             await File.WriteAllBytesAsync(reference, damaged);
             File.SetLastWriteTimeUtc(reference, written);
-            if (OperatingSystem.IsLinux()) AssertToolchainRejected(await pass.ImportBundleAsync(bundle.ManifestPath));
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+                AssertToolchainRejected(await pass.ImportBundleAsync(bundle.ManifestPath));
             await File.WriteAllBytesAsync(reference, original);
             Assert.True((await pass.ImportBundleAsync(bundle.ManifestPath)).CacheHit);
         }
@@ -469,6 +482,43 @@ public sealed class CompilerIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task WarmImportsAndCachedBuildsDeferCompilerHashingUntilTheFirstCompile()
+    {
+        PrebuiltFixture bundle = await PrebuiltBundleAsync("deferred toolchain bundle");
+        string copy = Path.Combine(_root, "deferred toolchain");
+        CopyDirectory(_bundle, copy);
+        string path = await SourceAsync();
+        PluginCompilationService service = Service(bundle: copy);
+        Success(await service.ImportBundleAsync(bundle.ManifestPath));
+        PluginBuildResult built = await service.BuildAsync(path);
+        Success(built);
+        // A damaged reference is never used by an import or a cached build: neither hashes it.
+        string reference = Path.Combine(copy, "references", "System.Runtime.dll");
+        byte[] original = await File.ReadAllBytesAsync(reference);
+        await using (FileStream stream = new(reference, FileMode.Append)) { await stream.WriteAsync(new byte[] { 42 }); }
+        using (IPluginBundleImportBatch pass = ((IPluginBundleInstaller)service).BeginImportBatch())
+            Assert.True((await pass.ImportBundleAsync(bundle.ManifestPath)).CacheHit);
+        PluginBuildResult cached = await Service(bundle: copy).BuildAsync(path);
+        Success(cached);
+        Assert.True(cached.CacheHit);
+        Assert.Equal(built.CompilationFingerprint, cached.CompilationFingerprint);
+        // The first build that starts the compiler hashes every file and fails closed before compiling.
+        await File.WriteAllTextAsync(path, ValidSource + "\n// needs the compiler\n");
+        PluginBuildResult compiled = await Service(bundle: copy).BuildAsync(path);
+        Assert.Equal(PluginBuildStatus.ReferenceError, compiled.Status);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == "MCREF" && d.Message.Contains("toolchain integrity", StringComparison.OrdinalIgnoreCase));
+        Assert.Null(compiled.Artifact);
+        await File.WriteAllBytesAsync(reference, original);
+        PluginBuildResult repaired = await Service(bundle: copy).BuildAsync(path);
+        Success(repaired);
+        Assert.False(repaired.CacheHit);
+        // A damaged SDK is still rejected for a cached build, because the artifact binds to it.
+        string sdk = Path.Combine(copy, "MeowChan.PluginSdk.dll");
+        await using (FileStream stream = new(sdk, FileMode.Append)) { await stream.WriteAsync(new byte[] { 42 }); }
+        Assert.Equal(PluginBuildStatus.ReferenceError, (await Service(bundle: copy).BuildAsync(path)).Status);
+    }
+
+    [Fact]
     public async Task DisposingDuringTheBackgroundToolchainVerificationLeavesNothingRunning()
     {
         PrebuiltFixture bundle = await PrebuiltBundleAsync("disposed pass bundle");
@@ -483,7 +533,8 @@ public sealed class CompilerIntegrationTests : IDisposable
         Assert.Equal(PluginBuildStatus.Cancelled, (await pass.ImportBundleAsync(bundle.ManifestPath)).Status);
         pass.Dispose();
         // A service that is stopping starts no verification for a new pass.
-        Assert.Equal(PluginBuildStatus.Cancelled, (await installer.BeginImportBatch().ImportBundleAsync(bundle.ManifestPath)).Status);
+        using IPluginBundleImportBatch stopped = installer.BeginImportBatch();
+        Assert.Equal(PluginBuildStatus.Cancelled, (await stopped.ImportBundleAsync(bundle.ManifestPath)).Status);
     }
 
     private static void AssertToolchainRejected(PluginBuildResult result)
@@ -539,7 +590,7 @@ public sealed class CompilerIntegrationTests : IDisposable
         PluginBuildResult first = await Service().BuildAsync(firstPath);
         Success(first);
         string otherPath = Path.Combine(_root, "other path.cs"); await File.WriteAllTextAsync(otherPath, source);
-        PluginCompilationService independent = new(new PluginCompilerOptions(Executable, _bundle, Path.Combine(_root, "independent cache")));
+        await using PluginCompilationService independent = new(new PluginCompilerOptions(Executable, _bundle, Path.Combine(_root, "independent cache")));
         PluginBuildResult other = await independent.BuildAsync(otherPath);
         Success(other);
         Assert.Equal(first.CompilationFingerprint, other.CompilationFingerprint);

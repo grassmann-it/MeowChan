@@ -1,3 +1,4 @@
+using MeowChan.Desktop.Feedback;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
@@ -13,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
@@ -27,9 +29,41 @@ namespace MeowChan.DesktopSmoke;
 // fake ports. No provider, queue, scheduler or network exists in this run; every fake counts its calls.
 internal static partial class BooruWorkbenchChecks
 {
+    internal static async Task CapturePrefixedTabsAsync(MainWindow owner)
+    {
+        BooruUiHarness fixture = new();
+        fixture.Serve(pages: 1, perPage: 3);
+        using BooruPage page = new(fixture.Services);
+        Window window = new() { Content = page, Width = 1040, Height = 720, Title = page.View.TitleText };
+        try
+        {
+            window.Show(owner);
+            page.ApplyWorkView(WorkView.Advanced, viewChanged: true);
+            Require(page.View.TryShowQueryInNewTab("landscape", fixture.Search, isSafebooru: true),
+                "The fixture could not open its Safebooru search tab.");
+            await page.View.SubmitSearchAsync();
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 3);
+            foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                window.RequestedThemeVariant = theme;
+                await Program.WaitUntilAsync(() => window.ActualThemeVariant == theme);
+                window.UpdateLayout();
+                Require(page.GetVisualDescendants().OfType<TabItem>().Any(tab => tab.IsEffectivelyVisible
+                    && AutomationProperties.GetName(tab) == "Safe: landscape"), "The prefixed tab title was not visible.");
+                Program.CaptureWindow(window, $"smoke-booru-tab-prefix-{theme.ToString().ToLowerInvariant()}.png");
+            }
+        }
+        finally { window.Close(); }
+    }
+
     internal static async Task RunAsync(MainWindow owner)
     {
         Dispatcher.UIThread.VerifyAccess();
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_DOGFOOD_SHOTS") is { Length: > 0 } dogfoodShots)
+        {
+            await CaptureDogfoodDetailsAsync(owner, dogfoodShots);
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_SIDEBAR_SHOTS") is { Length: > 0 } sidebarShots)
         {
             await CaptureMediaSidebarAsync(owner, sidebarShots);
@@ -53,18 +87,25 @@ internal static partial class BooruWorkbenchChecks
             // MEOWCHAN_BOORU_VIEWER_CHECKS=only. "skip" replays the older workbench checks
             // without the viewer fixture, so unrelated native-repair failures can be compared.
             string? viewerChecks = Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_VIEWER_CHECKS");
+            if (viewerChecks == "video")
+            {
+                await BooruResultViewerChecks.RunVideoAsync(owner);
+                return;
+            }
             if (viewerChecks != "skip") await BooruResultViewerChecks.RunAsync(owner);
             if (viewerChecks == "only") return;
+            await CheckLocalLoadFilterAndFollowTagAsync(owner, shots);
+            await CheckAttributionAfterFilterAndRuleChangesAsync(owner, shots);
             MenuItem menu = owner.FindControl<MenuItem>("WorkspaceMenuItem")!;
             await CheckMenuHiddenWithoutPortsAsync(owner, menu);
 
             BooruUiHarness h = new();
             h.Serve(pages: 3, perPage: 3);
             h.Watchers.Seed(
-                BooruUiFixtures.Watcher("w-active", "cat blue_eyes", clock: h.Clock, hits: 6, queued: 5) with { LatestPostId = "9001" },
-                BooruUiFixtures.Watcher("w-paused", "landscape", BooruWatcherStatus.Paused, h.Clock, hits: 2, queued: 2),
+                BooruUiFixtures.Watcher("w-active", "cat blue_eyes", clock: h.Clock, hits: 6, localLinks: 5) with { LatestPostId = "9001" },
+                BooruUiFixtures.Watcher("w-paused", "landscape", BooruWatcherStatus.Paused, h.Clock, hits: 2, localLinks: 2),
                 BooruUiFixtures.Watcher("w-cooling", "scenery sky", BooruWatcherStatus.Cooldown, h.Clock,
-                    cooldownUntil: h.Clock.GetUtcNow() + TimeSpan.FromMinutes(7), hits: 1, queued: 1),
+                    cooldownUntil: h.Clock.GetUtcNow() + TimeSpan.FromMinutes(7), hits: 1, localLinks: 1),
                 BooruUiFixtures.Watcher("w-error", "ruins", BooruWatcherStatus.Error, h.Clock, errorCode: "http-network"));
             owner.SessionHost.BooruServices = h.Services;
             // The old standalone tool exposed all actions. Exercise that same complete surface on
@@ -80,20 +121,24 @@ internal static partial class BooruWorkbenchChecks
             Require(h.Search.Requests == 0 && h.Queue.Loads.Count == 0 && h.Watchers.Checks == 0,
                 "Opening the page made a provider, queue or check request.");
             Require(h.Watchers.Calls.All(call => call == "list"), "Opening the page did more than read the watcher list.");
-            Require(Text(page).Contains("Nothing is requested until you do."), "Idle state does not say that nothing is requested.");
+            WorkspaceEmptyState idle = Find<WorkspaceEmptyState>(page, "BooruNewTabState");
+            Require(idle.IsEffectivelyVisible && idle.Title == Texts.T("booru.empty.newTab.title", page.Model.Search.View.ProviderName)
+                && idle.Sentence?.Text == Texts.T("booru.empty.newTab.example", "cat blue_eyes"),
+                "A fresh tab must show its source and an example before the first search.");
             TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
             string searchNote = Texts.T("booru.ui.noFilterNote");
-            Require(!Text(page).Contains(searchNote) && AutomationProperties.GetHelpText(input)!.Contains(searchNote)
-                && (ToolTip.GetTip(input) as string)!.Contains(searchNote), "The no-rating-filter note belongs to the search field's help.");
+            Require(!Text(page).Contains(searchNote)
+                && AutomationProperties.GetHelpText(input)?.Contains(searchNote, StringComparison.Ordinal) == true,
+                "The no-rating-filter note belongs to the search field's help.");
+            Require(ToolTip.GetTip(input) is null, "The idle search field has a tooltip.");
             Require(!Text(page).Contains("18+"), "An 18+ notice appeared.");
-            // The former tool caption is now exactly one page heading, not another window's
-            // chrome. The body must not repeat it, and the hosted page must fit the shell viewport.
-            string title = page.View.TitleText;
-            Require(!string.IsNullOrEmpty(title)
-                && page.View.Header.GetVisualDescendants().OfType<TextBlock>().Count(block => block.Text == title
-                    && block.Classes.Contains("page-title")) == 1
-                && !page.View.Body.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == title),
-                "The page heading is missing or repeated in the body.");
+            TextBlock heading = page.GetVisualDescendants().OfType<TextBlock>()
+                .Single(block => AutomationProperties.GetHeadingLevel(block) == 1);
+            Require(heading.IsEffectivelyVisible && heading.Bounds.Height == 0 && heading.Opacity == 0
+                && heading.Text == Texts.T("nav.booru") && AutomationProperties.GetName(page.View) == heading.Text
+                && owner.Title == heading.Text + " – MeowChan"
+                && page.View.Header.IsVisualAncestorOf(page.View.Tabs),
+                "Booru lost its accessible page name or the tabs moved out of the action row.");
             ContentControl pageHost = owner.FindControl<ContentControl>("BooruPageHost")!;
             Require(page.Bounds.Width > 0 && page.Bounds.Height > 0
                 && page.Bounds.Width <= pageHost.Bounds.Width + 1 && page.Bounds.Height <= pageHost.Bounds.Height + 1,
@@ -106,40 +151,48 @@ internal static partial class BooruWorkbenchChecks
             // ---- search: the query is visible exactly as sent -------------------------------------------------------
             // This state walkthrough deliberately reuses a single search tab.
             await CheckSearchRowResizeAsync(owner, shots);
-            await CheckLiveGalleryAsync(owner);
+            await CheckLiveGalleryAsync(owner, shots);
             await CheckPopoutBoundsAfterShutdownAsync(owner);
             await CheckTabStripAsync(owner, page, shots);
             await CheckInvalidInputAsync(page, input);
             input.Text = "cat blue_eyes";
             await Program.WaitUntilAsync(() => AutomationProperties.GetHelpText(input)!.Contains("Draft: cat blue_eyes"),
                 () => "the unsent query was not shown as a draft");
-            Require(!AutomationProperties.GetHelpText(input)!.Contains("Query sent to Danbooru"), "The draft was shown as a submitted query.");
+            Require(!AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.sent", string.Empty)), "The draft was shown as a submitted query.");
             Require(h.Search.Requests == 0, "Typing into the field sent a request.");
             Click(Find<Button>(page, BooruWorkbenchView.SubmitName));
             await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 3 && Previews(page) == 3,
                 () => "cards=" + Cards(page, "BooruResult:").Count + " previews=" + Previews(page));
             Require(h.Search.Searches.Single() == ("cat blue_eyes", 1), "The search did not send the exact query.");
+            BooruSearchView searchView = page.Model.Search.View;
+            int sourceLimit = BooruSourceTagSearch.MaximumTagsFor(searchView.ProviderId, page.Model.Search.ProfileFor(searchView));
             Require(!AutomationProperties.GetHelpText(input)!.Contains("Draft:")
-                && AutomationProperties.GetHelpText(input)!.Contains("Query sent to Danbooru: cat blue_eyes")
-                && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.hint")),
+                && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.sent", "cat blue_eyes"))
+                && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.hint.tagLimit", sourceLimit)),
                 "The submitted query and syntax guidance must remain in the search field's accessible help.");
             Require(!h.Search.Searches[0].Query.Contains("rating"), "A rating term was added to the query.");
             string text = Text(page);
             await SettleAsync(owner);
-            foreach (string expected in new[] { "Post #101", "Page 1+" })
-                Require(text.Contains(expected, StringComparison.Ordinal), "Result card lacks '" + expected + "'.");
+            Require(text.Contains("Post #101", StringComparison.Ordinal), "Result card lacks the post number.");
+            Require(AutomationProperties.GetName(FindById<Button>(page, BooruWorkbenchView.NextName)) == CommandCatalog.Label("pagination.next")
+                    && FindById<PageStepper>(page, "BooruPageStepper").DisplayText == "1",
+                "The pager did not offer to load more when the last page was unknown.");
+            Require(FindById<TextBox>(page, "BooruPageNumber").IsEffectivelyVisible && searchView.PagerLimits.PostsPerPage == 20,
+                "The unfiltered first page should use the default page size and show the page number inline.");
             // Astra W112-69 B, high finding 2: compact visible facts, full accessible facts, and source provenance on the tag group.
             TextBlock details = FindById<TextBlock>(page, BooruWorkbenchView.DetailsPrefix + "101");
             string[] facts = details.Text!.Split(" · ", StringSplitOptions.None);
             string detailName = AutomationProperties.GetName(details) ?? string.Empty;
-            Require(details.IsEffectivelyVisible && facts.Contains("General (g)") && facts.Contains("1920×1080 png")
-                && facts.Contains("1.2 MiB") && facts.Contains("Score 12") && facts.Contains("Favs 3"),
+            DateTimeOffset created = new(2026, 11, 1, 8, 0, 0, TimeSpan.Zero);
+            Require(details.IsEffectivelyVisible && facts.Contains("General (g)") && facts.Contains("1920×1080 PNG")
+                && facts.Contains("1.2 MiB") && facts.Contains("Score 12") && facts.Contains("Favs 3")
+                && facts.Contains(TimestampText.List(created)),
                 "The visible facts are missing or incomplete: " + details.Text);
-            Require(detailName.Contains("Danbooru rating: General (g)", StringComparison.Ordinal)
-                && detailName.Contains("Danbooru score: 12", StringComparison.Ordinal)
-                && detailName.Contains("1920×1080 png 1.2 MiB", StringComparison.Ordinal)
+            Require(detailName.Contains("Source rating: General (g)", StringComparison.Ordinal)
+                && detailName.Contains("Source score: 12", StringComparison.Ordinal)
+                && detailName.Contains("1920×1080 PNG 1.2 MiB", StringComparison.Ordinal)
                 && detailName.Contains(Texts.T("booru.ui.post.field.favorites") + ": 3", StringComparison.Ordinal)
-                && detailName.Contains(Texts.T("booru.ui.post.field.created") + ": ", StringComparison.Ordinal)
+                && detailName.Contains(Texts.T("booru.ui.post.field.created") + ": " + TimestampText.Detail(created), StringComparison.Ordinal)
                 && Equals(detailName, ToolTip.GetTip(details)),
                 "The full post facts are missing from the accessible name or tooltip: " + detailName);
             Require(!text.Contains("https://danbooru.donmai.us/posts/101", StringComparison.Ordinal), "The post address is still shown as a text line.");
@@ -168,11 +221,11 @@ internal static partial class BooruWorkbenchChecks
             Require(Math.Abs(actionBounds.Bottom - previewBounds.Bottom) <= 1 && Math.Abs(actionBounds.Height - 24) <= 1,
                 $"The action row does not meet the bottom of the preview: row={actionBounds}, preview={previewBounds}.");
             double priorRight = actionBounds.Left;
-            foreach ((string prefix, string label) in new[] { (BooruWorkbenchView.LoadPrefix, "Download"),
-                (BooruWorkbenchView.OpenPostPrefix, "Open post"), (BooruWorkbenchView.CopyLinkPrefix, "Copy link"),
-                ("BooruView:", Texts.T("booru.gallery.name")) })
+            foreach ((string prefix, string label) in new[] { (BooruWorkbenchView.LoadPrefix, Texts.T("booru.ui.load")),
+                ("BooruView:", CommandCatalog.Label("gallery.open")) })
             {
                 Button button = FindById<Button>(page, prefix + "101");
+                Require(!button.Classes.Contains("primary"), $"The list action {label} is primary.");
                 Rect bounds = SearchLayoutBounds(button, owner);
                 Require(button.IsEffectivelyVisible && button.Opacity > 0 && button.IsHitTestVisible
                     && bounds.Left >= priorRight - 1 && Math.Abs(bounds.Top - actionBounds.Top) <= 1
@@ -184,27 +237,20 @@ internal static partial class BooruWorkbenchChecks
             }
             Require(Find<Button>(page, BooruWorkbenchView.PreviousName).IsVisible == false
                 || !Find<Button>(page, BooruWorkbenchView.PreviousName).IsEnabled, "Previous page enabled on page 1.");
-            await CheckResultsFooterAsync(owner, page);
+            await CheckResultsLayoutAsync(owner, page);
             Capture(owner, shots, "search-light");
 
             // ---- post link actions: canonical page only, explicit clicks, keyboard reachable --------------------------------
             Require(h.Links.Opened.Count == 0 && h.Links.Copied.Count == 0, "Showing results opened or copied a link.");
-            Button openPost = FindById<Button>(page, BooruWorkbenchView.OpenPostPrefix + "101");
-            Button copyPost = FindById<Button>(page, BooruWorkbenchView.CopyLinkPrefix + "101");
-            Require(!openPost.IsTabStop && !copyPost.IsTabStop, "The labeled actions should use the card menu for keyboard access.");
-            Require(AutomationProperties.GetName(openPost) == "Open post 101 in the browser"
-                && AutomationProperties.GetName(copyPost) == "Copy link of post 101", "The link buttons lack their automation names.");
-            Require((ToolTip.GetTip(openPost) as string)?.Contains("https://danbooru.donmai.us/posts/101", StringComparison.Ordinal) == true
-                && (ToolTip.GetTip(copyPost) as string)?.StartsWith("Copy link", StringComparison.Ordinal) == true, "The labeled link buttons lack their tooltips.");
             Require(!Text(page).Contains("Original available"), "The original status line is shown although the original is available.");
-            Click(openPost);
+            Border hit = FindById<Border>(page, "BooruResult:101");
+            await ClickLinkFromCardMenuAsync(BooruWorkbenchView.MenuOpenPost);
             await Program.WaitUntilAsync(() => h.Links.Opened.Count == 1, () => "open not requested");
             Require(h.Links.Opened[0] == "https://danbooru.donmai.us/posts/101", "The browser got another URL: " + h.Links.Opened[0]);
-            Click(copyPost);
+            await ClickLinkFromCardMenuAsync(BooruWorkbenchView.MenuCopyLink);
             await Program.WaitUntilAsync(() => h.Links.Copied.Count == 1 && Text(page).Contains("Link copied: https://danbooru.donmai.us/posts/101"),
                 () => "copy note missing");
             Require(h.Links.Copied[0] == "https://danbooru.donmai.us/posts/101", "The clipboard got another text: " + h.Links.Copied[0]);
-            Border hit = FindById<Border>(page, "BooruResult:101");
             await InvokeResultMenuAsync(hit, BooruWorkbenchView.MenuOpenPost, Key.F10, KeyModifiers.Shift);
             await Program.WaitUntilAsync(() => h.Links.Opened.Count == 2, () => "The keyboard menu did not open the post exactly once.");
             await InvokeResultMenuAsync(hit, BooruWorkbenchView.MenuCopyLink, Key.Apps, KeyModifiers.None);
@@ -215,6 +261,20 @@ internal static partial class BooruWorkbenchChecks
             Require(h.Search.Requests == 1 && h.Queue.Loads.Count == 0, "A link action caused a provider or queue request.");
             Capture(owner, shots, "search-links-light");
 
+            async Task ClickLinkFromCardMenuAsync(string actionId)
+            {
+                using MediaNativeInput native = new(owner);
+                await native.RightClickAsync(hit, new Point(4, hit.Bounds.Height / 2));
+                await Program.WaitUntilAsync(() => hit.ContextMenu is { IsOpen: true });
+                MenuItem action = hit.ContextMenu!.Items.OfType<MenuItem>()
+                    .Single(item => AutomationProperties.GetAutomationId(item) == actionId);
+                string label = Texts.T(actionId == BooruWorkbenchView.MenuOpenPost ? "booru.media.openPost" : "booru.media.copyPost");
+                Require(action.IsEffectivelyEnabled && Equals(action.Header, label), "The card menu link action is unavailable: " + label);
+                action.BringIntoView();
+                await SettleAsync(owner);
+                await native.ClickAsync(action);
+            }
+
             // ---- I8: a source tag chip adds its tag to the search field, never a request -------------------------------
             Click(chips101[0]); // the field already holds two tags: refused and said, the field is unchanged
             await Program.WaitUntilAsync(() => Text(page).Contains("A search takes at most 2 tags"), () => "full search note missing");
@@ -224,20 +284,27 @@ internal static partial class BooruWorkbenchChecks
             Click(chips101[0]);
             Click(Find<Button>(page, BooruWorkbenchView.ResultTagPrefix + "101:cat"));
             await Program.WaitUntilAsync(() => input.Text == "sky cat" && page.Model.Search.View.Input == "sky cat", () => "chips did not fill the field: " + input.Text);
-            await Program.WaitUntilAsync(() => AutomationProperties.GetHelpText(input)!.Contains("Draft: sky cat")
-                && AutomationProperties.GetHelpText(input)!.Contains("Query sent to Danbooru: cat blue_eyes"),
+            string submitted = Texts.T("booru.ui.query.sent", "cat blue_eyes");
+            string draft = Texts.T("booru.ui.query.draft", "sky cat");
+            await Program.WaitUntilAsync(() => AutomationProperties.GetHelpText(input) is { } help
+                && help.Contains(draft, StringComparison.Ordinal) && help.Contains(submitted, StringComparison.Ordinal),
                 () => "the draft replaced the executed query in search help");
+            Require(Equals(ToolTip.GetTip(input), submitted + Environment.NewLine + draft),
+                "The changed query tooltip must show both the submitted query and the draft.");
             Click(Find<Button>(page, BooruWorkbenchView.ResultTagPrefix + "101:cat"));
             await Program.WaitUntilAsync(() => Text(page).Contains("cat is already in the search."), () => "duplicate note missing");
             Require(h.Search.Requests == 1, "A tag chip sent a request.");
             Capture(owner, shots, "search-tag-chips-light");
             input.Text = "cat blue_eyes";
             await Program.WaitUntilAsync(() => page.Model.Search.View.Input == "cat blue_eyes", () => "field not restored");
+            Border otherResult = FindById<Border>(page, "BooruResult:102");
+            otherResult.BringIntoView();
+            await SettleAsync(owner);
             h.Links.OnOpen = _ => throw new InvalidOperationException("no browser");
-            Click(Find<Button>(page, BooruWorkbenchView.OpenPostPrefix + "102"));
+            await InvokeResultMenuAsync(otherResult, BooruWorkbenchView.MenuOpenPost, Key.Apps, KeyModifiers.None);
             await Program.WaitUntilAsync(() => Text(page).Contains("could not be opened in your browser"), () => "open failure not shown");
             h.Links.OnOpen = null;
-            Click(Find<Button>(page, BooruWorkbenchView.OpenPostPrefix + "102"));
+            await InvokeResultMenuAsync(otherResult, BooruWorkbenchView.MenuOpenPost, Key.Apps, KeyModifiers.None);
             await Program.WaitUntilAsync(() => !Text(page).Contains("could not be opened in your browser") && h.Links.Opened.Count == 4,
                 () => "open failure note not cleared");
             // The real clipboard path (no injected copier): the shell's own top-level clipboard receives exactly the canonical link.
@@ -253,13 +320,18 @@ internal static partial class BooruWorkbenchChecks
             await CheckGalleryToolbarAsync(owner, page, shots);
 
             // ---- load original: one explicit handover ----------------------------------------------------------------
-            Click(Find<Button>(page, BooruWorkbenchView.LoadPrefix + "101"));
+            Button load101 = Find<Button>(page, BooruWorkbenchView.LoadPrefix + "101");
+            List<string> pageToasts = CaptureToasts(page);
+            load101.BringIntoView();
+            await SettleAsync(owner);
+            using (MediaNativeInput native = new(owner)) await native.ClickButtonAsync(load101);
             await Program.WaitUntilAsync(() => Text(page).Contains("Added to the download queue."), () => "queued state not shown");
             Require(h.Queue.Loads.Count == 1 && h.Queue.Loads[0] == ("101", BooruLoadOrigin.Search), "Load original did not hand over exactly once.");
             Button queuedAction = ResultAction(page, "101");
             Require(queuedAction.Name == BooruWorkbenchView.CancelLoadPrefix + "101" || !queuedAction.IsEnabled,
                 "The result action did not enter its queued/cancelled state after loading.");
-            await CheckResultAnnouncementsAsync(page);
+            await CapturePaletteStateAsync(page, shots, "queued", "Added to the download queue.");
+            await CheckResultAnnouncementsAsync(page, pageToasts);
 
             // ---- a non-loadable original is explained and disabled ----------------------------------------------------
             h.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, number, true,
@@ -274,14 +346,14 @@ internal static partial class BooruWorkbenchChecks
                 "Original availability is not explained.");
             TextBlock restrictedFacts = FindById<TextBlock>(page, BooruWorkbenchView.DetailsPrefix + "303");
             Require(restrictedFacts.IsEffectivelyVisible && restrictedFacts.Text?.StartsWith("Explicit (e)", StringComparison.Ordinal) == true
-                && AutomationProperties.GetName(restrictedFacts)?.StartsWith("Danbooru rating: Explicit (e)", StringComparison.Ordinal) == true,
+                && AutomationProperties.GetName(restrictedFacts)?.StartsWith("Source rating: Explicit (e)", StringComparison.Ordinal) == true,
                 "The provider rating is missing from the visible facts or accessible metadata.");
             Require(h.Queue.Loads.Count == 1, "A search or a disabled button queued something.");
 
             // ---- states ----------------------------------------------------------------------------------------------------
-            await CheckStateAsync(page, h, BooruCallStatus.Offline, "Danbooru could not be reached", null, shots, "state-offline-light");
+            await CheckStateAsync(page, h, BooruCallStatus.Offline, "The source could not be reached", null, shots, "state-offline-light");
             DateTimeOffset retry = h.Clock.GetUtcNow() + TimeSpan.FromMinutes(5);
-            await CheckStateAsync(page, h, BooruCallStatus.RateLimited, "asked for a pause (HTTP 429)", retry, shots, "state-429-light");
+            await CheckStateAsync(page, h, BooruCallStatus.RateLimited, "asked for a pause", retry, shots, "state-429-light");
             int requests = h.Search.Requests;
             Require(!Find<Button>(page, BooruWorkbenchView.SubmitName).IsEnabled, "Search stayed enabled during the 429 pause.");
             Require(h.Search.Requests == requests, "A request was made during the pause.");
@@ -304,10 +376,9 @@ internal static partial class BooruWorkbenchChecks
             Click(Find<Button>(page, BooruWorkbenchView.SubmitName));
             await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 1 && Text(page).Contains("Post #4242"), () => "one-shot card missing");
             Require(h.Search.PostReads.Single() == "4242", "The post link was not read as a single post.");
-            Require(AutomationProperties.GetHelpText(input)!.Contains("Post requested from Danbooru: #4242"),
+            Require(AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.post.sent", "4242")),
                 "The looked-up post was not shown as requested.");
-            Button createWatcher = Find<Button>(page, BooruWorkbenchView.CreateWatcherName);
-            RequireWatcherBlock(createWatcher, "booru.ui.watcher.createNeedsTags");
+            RequireWatcherBlock(page, "booru.ui.watcher.createNeedsTags");
             Click(Find<Button>(page, BooruWorkbenchView.LoadPrefix + "4242"));
             await Program.WaitUntilAsync(() => h.Queue.Loads.Count == 2, () => "one-shot load missing");
             Require(h.Queue.Loads[1] == ("4242", BooruLoadOrigin.OneShot), "One-shot load has the wrong origin.");
@@ -329,16 +400,19 @@ internal static partial class BooruWorkbenchChecks
             h.Watchers.CreateGate = createGate.Task;
             try
             {
-                Click(createWatcher);
-                await Program.WaitUntilAsync(() => page.Model.Watchers.View.Creating && !createWatcher.IsEnabled);
-                RequireWatcherBlock(createWatcher, "booru.ui.watcher.creating");
+                InvokeFilterCommand(page, "booru.search.watch");
+                await Program.WaitUntilAsync(() => page.Model.Watchers.View.Creating);
+                RequireWatcherBlock(page, "booru.ui.watcher.creating");
             }
             finally
             {
                 createGate.SetResult();
                 h.Watchers.CreateGate = null;
             }
-            await Program.WaitUntilAsync(() => Text(page).Contains("Watcher created for"), () => "created notice missing");
+            string createdNotice = Texts.T("booru.ui.watcher.created", "solo moon");
+            await Program.WaitUntilAsync(() => pageToasts.Contains(createdNotice), () => "watcher creation toast missing");
+            foreach (NotificationCard card in owner.GetVisualDescendants().OfType<NotificationCard>().ToArray())
+                if (card.Content is FeedbackToastContent creationToast && creationToast.Message == createdNotice) card.Close();
             Require(h.Watchers.Calls.Contains("create:solo moon"), "The watcher was not created for the exact query.");
             Require(h.Watchers.Checks == 0, "Creating a watcher ran a check.");
             Require(h.Queue.Loads.Count == 2, "Creating a watcher downloaded existing posts.");
@@ -349,7 +423,7 @@ internal static partial class BooruWorkbenchChecks
             await Program.WaitUntilAsync(() => Cards(page, "BooruWatcher:").Count == 5, () => "watcher cards=" + Cards(page, "BooruWatcher:").Count);
             string watcherText = Text(page);
             foreach (string expected in new[] { "cat blue_eyes", "landscape", "scenery sky", "ruins", "Active", "Paused", "Cooling down", "Error",
-                "Last check:", "Next check:", "Hits: 6 · added to the download queue: 5", "Danbooru paused requests until",
+                "Last check:", "Next check:", "Hits: 6 · linked locally: 5", "The provider paused requests until",
                 // The app points the code seam at the booru message catalog, so the code reads as a sentence.
                 Texts.T("booru.ui.watcher.error", BooruText.CodeText("http-network")), "none while paused", "Removing a watcher only stops watching" })
                 Require(watcherText.Contains(expected), "Watcher list lacks '" + expected + "'.");
@@ -371,17 +445,28 @@ internal static partial class BooruWorkbenchChecks
 
             // ---- notification after an automatic check that queued originals ----------------------------------------------------
             Require(Toasts(owner).Count == 0, "A notification was visible before any check.");
-            h.Watchers.RaiseCheckQueued(new BooruWatcherCheckNotice("w-active", "cat blue_eyes", 3));
-            await Program.WaitUntilAsync(() => Toasts(owner).Count == 1, () => "no notification for the queued originals");
-            FeedbackToastContent toast = Toasts(owner)[0];
-            Require(toast.Title == "Danbooru watcher" && toast.Message == "Watcher “cat blue_eyes” found new posts. Originals added to the download queue: 3.",
-                "Unexpected notification text: " + toast.Title + " / " + toast.Message);
-            Capture(owner, shots, "watcher-notification-light");
-            foreach (NotificationCard card in owner.GetVisualDescendants().OfType<NotificationCard>().ToArray()) card.Close();
-            await Program.WaitUntilAsync(() => Toasts(owner).Count == 0, () => "notification not closed");
-            h.Watchers.RaiseCheckQueued(new BooruWatcherCheckNotice("w-active", "cat blue_eyes", 0));
-            await Task.Delay(200);
-            Require(Toasts(owner).Count == 0, "A check that queued nothing was announced.");
+            Config toastConfig = owner.SessionHost.Config;
+            ToastLevel previousToastLevel = toastConfig.SourceToastLevel;
+            try
+            {
+                toastConfig.SourceToastLevel = ToastLevel.Important;
+                h.Watchers.RaiseCheckQueued(new BooruWatcherCheckNotice("w-active", "cat blue_eyes", 3));
+                await DialogFrameChecks.Settle();
+                Require(Toasts(owner).Count == 0, "A routine watcher result interrupted Important only mode.");
+                toastConfig.SourceToastLevel = ToastLevel.IncludeSuccesses;
+                h.Watchers.RaiseCheckQueued(new BooruWatcherCheckNotice("w-active", "cat blue_eyes", 3));
+                await Program.WaitUntilAsync(() => Toasts(owner).Count == 1, () => "no notification for the queued originals");
+                FeedbackToastContent toast = Toasts(owner)[0];
+                Require(toast.Title == "Booru watcher" && toast.Message == "Watcher “cat blue_eyes” found new posts. Originals added to the download queue: 3.",
+                    "Unexpected notification text: " + toast.Title + " / " + toast.Message);
+                Capture(owner, shots, "watcher-notification-light");
+                foreach (NotificationCard card in owner.GetVisualDescendants().OfType<NotificationCard>().ToArray()) card.Close();
+                await Program.WaitUntilAsync(() => Toasts(owner).Count == 0, () => "notification not closed");
+                h.Watchers.RaiseCheckQueued(new BooruWatcherCheckNotice("w-active", "cat blue_eyes", 0));
+                await Task.Delay(200);
+                Require(Toasts(owner).Count == 0, "A check that queued nothing was announced.");
+            }
+            finally { toastConfig.SourceToastLevel = previousToastLevel; }
 
             // a paused watcher: one explicit check, it stays paused
             int pausedChecks = h.Watchers.Checks;
@@ -400,6 +485,8 @@ internal static partial class BooruWorkbenchChecks
             string expectedCheck = Texts.T("booru.ui.watcher.msg.checked", 2, 2);
             await Program.WaitUntilAsync(() => h.Watchers.Checks == checks + 1 && Text(page).Contains(expectedCheck),
                 () => "check result missing: " + Text(page));
+            await Program.WaitUntilAsync(() => Text(page).Contains("Hits: 8 · linked locally: 5"),
+                () => "Queued originals changed the local link count: " + Text(page));
             await Program.WaitUntilAsync(() => Find<TextBlock>(page, BooruWorkbenchView.WatcherNoticeName).Text?.StartsWith("cat blue_eyes: " + expectedCheck, StringComparison.Ordinal) == true
                     && Find<TextBlock>(page, BooruWorkbenchView.WatcherNoticeName).IsEffectivelyVisible,
                 () => "watcher notice line does not repeat the check result: " + Find<TextBlock>(page, BooruWorkbenchView.WatcherNoticeName).Text);
@@ -420,7 +507,7 @@ internal static partial class BooruWorkbenchChecks
 
             // removal: inline confirmation, notice about local media, nothing deleted
             Click(Find<Button>(page, BooruWorkbenchView.RemovePrefix + "w-error"));
-            await Program.WaitUntilAsync(() => Text(page).Contains("Downloaded files, source tags and your own tags are not deleted."),
+            await Program.WaitUntilAsync(() => Text(page).Contains(Texts.T("booru.ui.watchers.removeNote")),
                 () => "removal confirmation missing");
             Require(!h.Watchers.Calls.Contains("remove:w-error"), "Opening the confirmation removed the watcher.");
             Click(Find<Button>(page, BooruWorkbenchView.RemoveCancelPrefix + "w-error"));
@@ -443,9 +530,11 @@ internal static partial class BooruWorkbenchChecks
             foreach (string language in new[] { "de", "es", "fr", "ru", "en" })
             {
                 Texts.SetLanguage(language);
-                string expectedTitle = Texts.T("booru.tabs.watchShort");
-                await Program.WaitUntilAsync(() => Find<Button>(page, BooruWorkbenchView.CreateWatcherName).Content as string == expectedTitle,
-                    () => "language " + language + " not applied");
+                await SettleAsync(owner);
+                MenuFlyout filter = OpenFilter(page);
+                Require((FilterEntry(filter, "booru.search.watch").Header as string)?.StartsWith(Texts.T("booru.toolbar.watchSearch"),
+                    StringComparison.Ordinal) == true, "Watch label not localized to " + language);
+                filter.Hide();
                 Require(!Text(page).Contains("booru.ui."), "A raw key is visible in " + language + ".");
             }
             Application.Current.RequestedThemeVariant = ThemeVariant.Dark;
@@ -480,6 +569,7 @@ internal static partial class BooruWorkbenchChecks
             h.Clock.Advance(TimeSpan.FromHours(3));
             await Task.Delay(300);
             Require(h.ProviderRequests == total, "A request happened after the page lifetime ended.");
+            await SourceOnboardingSmokeChecks.RunBooruInlineEnableAsync(owner);
             Console.WriteLine("SMOKE booru workbench accessibility: invalid input explained under the field and on the disabled Search; load and watcher results repeated once in the persistent polite notice lines, rebuilt cards silent and unnamed; URL line keeps its text; removal question focuses Cancel first, Escape cancels it (shell and page stay), focus returns to Remove and stays in the list after removal.");
             Console.WriteLine("SMOKE booru workbench: menu hidden without ports and shown with fakes; no request on open; exact query visible; 3 result cards with previews, provider rating and original availability; bounded paging; one explicit load; offline, 429 (disabled and not retried), restricted, error and empty states; post link one-shot; canonical post link open/copy on result and watcher cards with failure note; watcher notification for queued originals (none for zero); watcher create/check/pause/resume/remove with confirmation and local-media notice; EN/DE/ES/FR/RU live; light and dark shell screenshots in " + shots + "; navigation retains the page; service replacement disposes it without later requests.");
         }
@@ -563,7 +653,8 @@ internal static partial class BooruWorkbenchChecks
 
     private static async Task<BooruPage> OpenPageAsync(MainWindow owner, MenuItem menu)
     {
-        IClassicDesktopStyleApplicationLifetime lifetime = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        var lifetime = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
+            ?? throw new InvalidOperationException("Desktop smoke requires a classic desktop lifetime.");
         Window[] windowsBefore = lifetime.Windows.ToArray();
         MenuItem entry = Entry(menu);
         menu.IsSubMenuOpen = true;
@@ -603,6 +694,32 @@ internal static partial class BooruWorkbenchChecks
         await Program.WaitUntilAsync(() => Text(page).Contains(expected), () => "state '" + expected + "' not shown: " + BooruText.SearchStatus(page.Model.Search.View, false));
         Require(Cards(page, "BooruResult:").Count == 0, "Result cards stayed visible in the " + status + " state.");
         Capture(Shell(page), shots, shot);
+        await CapturePaletteStateAsync(page, shots, shot.Replace("-light", "", StringComparison.Ordinal), expected);
+    }
+
+    private static async Task CapturePaletteStateAsync(BooruPage page, string shots, string state, string expected)
+    {
+        if (!ThemePresetChecks.ExtraEvidence) return;
+        Application app = Application.Current!;
+        ThemeVariant? previous = app.RequestedThemeVariant;
+        try
+        {
+            foreach (ThemeVariant variant in ThemePresetChecks.WorkspaceVariants)
+            {
+                app.RequestedThemeVariant = variant;
+                await Program.WaitUntilAsync(() => page.ActualThemeVariant == variant);
+                Window window = Shell(page);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                TextBlock label = page.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => text.IsEffectivelyVisible && text.Text?.Contains(expected, StringComparison.Ordinal) == true);
+                ThemePresetChecks.Readable(label.Foreground, ThemePresetChecks.Backdrop(label), state + " " + variant);
+                Capture(window, shots, state + "-" + variant.ToString().ToLowerInvariant());
+            }
+        }
+        finally
+        {
+            app.RequestedThemeVariant = previous;
+        }
     }
 
     // ---- accessibility (1.1.0 audit H1-H3, M2, M3) ---------------------------------------------------------------------------
@@ -658,6 +775,7 @@ internal static partial class BooruWorkbenchChecks
                     await SettleAsync(window);
                     Require(Math.Abs(window.ClientSize.Width - width) <= 1, $"The sidebar capture is not {width} DIP wide.");
                     Image image = FindById<Image>(page, "BooruMediaPreview");
+                    await Program.WaitUntilAsync(() => image.Source != null, () => $"the sidebar preview for {mode} at {width} DIP");
                     IImage preview = image.Source ?? throw new InvalidOperationException("The sidebar preview did not arrive.");
                     string stem = $"booru-sidebar-{width}-{mode}-{theme}".ToLowerInvariant();
                     Capture(window, shots, stem + "-preview");
@@ -668,6 +786,22 @@ internal static partial class BooruWorkbenchChecks
                         "The Booru sidebar did not show the fixture sample.");
                     await SettleAsync(window);
                     Capture(window, shots, stem + "-sample");
+
+                    BooruMediaSidebar sidebar = page.View.MediaSidebarForTests;
+                    Require(sidebar.Tags.IsEffectivelyVisible && !sidebar.Facts.IsEffectivelyVisible,
+                        $"{stem}: the source tags should start open and Info closed.");
+                    sidebar.ToggleFacts();
+                    await SettleAsync(window);
+                    Require(sidebar.Facts.IsEffectivelyVisible && sidebar.Facts.Bounds.Height > 0,
+                        $"{stem}: the inline facts did not open.");
+                    Capture(window, shots, stem + "-info-open");
+                    Rect openFrame = sidebar.PreviewFrameForTests.Bounds;
+                    sidebar.ToggleFacts();
+                    await SettleAsync(window);
+                    Rect closedFrame = sidebar.PreviewFrameForTests.Bounds;
+                    Require(!sidebar.Facts.IsEffectivelyVisible && closedFrame.Width == openFrame.Width
+                        && closedFrame.Height >= openFrame.Height,
+                        $"{stem}: folding the inline facts reduced the space for the preview.");
                 }
             }
         }
@@ -691,14 +825,12 @@ internal static partial class BooruWorkbenchChecks
             ComboBox mode = FindById<ComboBox>(page, BooruWorkbenchView.ModeName);
             Button submit = FindById<Button>(page, BooruWorkbenchView.SubmitName);
             Button overflow = FindById<Button>(page, BooruWorkbenchView.SearchOverflowName);
-            Button create = FindById<Button>(page, BooruWorkbenchView.CreateWatcherName);
             Button alternate = FindById<Button>(page, BooruWorkbenchView.AlternateSubmitName);
-            Button[] secondary = { alternate, create, FindById<Button>(page, BooruWorkbenchView.DownloadAllName) };
             Control row = FindById<Control>(page, "BooruSearchToolbar");
             MenuFlyout menu = (MenuFlyout)overflow.Flyout!;
             foreach ((string nextLanguage, bool post, int narrowWidth) in new[]
             {
-                ("en", false, 760), ("de", false, 760), ("ru", true, 640)
+                ("en", false, 800), ("de", false, 800), ("ru", true, 420)
             })
             {
                 Texts.SetLanguage(nextLanguage);
@@ -706,67 +838,41 @@ internal static partial class BooruWorkbenchChecks
                 input.Text = post ? "https://danbooru.donmai.us/posts/4242" : "cat blue_eyes";
                 string modeKey = post ? "booru.ui.mode.post" : "booru.ui.mode.tags";
                 string submitKey = post ? "booru.ui.lookup" : "booru.ui.search";
-                await Program.WaitUntilAsync(() => create.Content as string == Texts.T("booru.tabs.watchShort")
-                    && mode.SelectionBoxItem as string == Texts.T(modeKey) && submit.Content as string == Texts.T(submitKey)
-                    && submit.IsEffectivelyEnabled && create.IsEffectivelyEnabled == !post,
-                    () => "Search resize fixture did not apply language/mode: " + nextLanguage);
-                Require(AutomationProperties.GetName(create) == create.Content as string,
-                    "The localized Watch action does not expose its visible label: " + nextLanguage);
                 double wideWidth = 0;
-                double[] fullWidths = [];
                 int pass = 0;
                 foreach (int requestedWidth in new[] { 1920, narrowWidth, 1920 })
                 {
                     await ResizeAsync(requestedWidth);
-                    Rect modeBounds = SearchLayoutBounds(mode, window);
+                    await Program.WaitUntilAsync(() => AutomationProperties.GetName(submit) == Texts.T(submitKey),
+                        () => $"Search action after language change to {nextLanguage}: {AutomationProperties.GetName(submit)}");
+                    // r30-booru-nav-unified: row 2 reserves the unified item/page navigation alongside Search;
+                    // mode stays inline at 1920 DIP and moves into Filter at 800/420 DIP (CompactFieldMinimum = 96 at single-row 800 DIP).
+                    bool showMode = requestedWidth >= 1920;
+                    double minInputWidth = requestedWidth >= 1920 ? 320 : requestedWidth == 800 ? 96 : 160;
                     Rect inputBounds = SearchLayoutBounds(input, window);
                     Rect submitBounds = SearchLayoutBounds(submit, window);
-                    Rect rowBounds = SearchLayoutBounds(row, window);
-                    string measured = $"{nextLanguage}/{requestedWidth}: row={rowBounds}, mode={modeBounds}, input={inputBounds}, submit={submitBounds}";
-                    Require(ReferenceEquals(TopLevel.GetTopLevel(input), window) && input.IsEffectivelyVisible
-                        && mode.IsEffectivelyVisible && inputBounds.Width >= 160, "Search controls are not realized: " + measured);
-                    Require(Math.Abs(inputBounds.Left - modeBounds.Right - 8) <= 1
-                        && Math.Abs(submitBounds.Left - inputBounds.Right - 8) <= 1
-                        && Math.Abs(submitBounds.Center.Y - inputBounds.Center.Y) <= 1,
-                        "The primary action did not stay beside the search field: " + measured);
-
-                    int inlineCount = secondary.TakeWhile(action => action.IsEffectivelyVisible).Count();
-                    Require(secondary.Skip(inlineCount).All(action => !action.IsEffectivelyVisible)
-                        && overflow.IsEffectivelyVisible == (requestedWidth == narrowWidth)
-                        && overflow.IsEffectivelyVisible == (inlineCount < secondary.Length),
-                        "Search actions did not overflow from the right: " + measured);
-                    if (overflow.IsEffectivelyVisible)
-                    {
-                        Require(Math.Abs(SearchLayoutBounds(overflow, window).Left - submitBounds.Right - 8) <= 1,
-                            "The overflow button is not next to Search: " + measured);
-                        Require(ToolTip.GetTip(overflow) as string == Texts.T("booru.tabs.moreActions"),
-                            "The overflow button has the wrong tooltip: " + measured);
-                    }
-
-                    Require(inputBounds.Width <= 512, "Search input exceeded its maximum width: " + measured);
-                    if (pass == 0)
-                    {
-                        wideWidth = inputBounds.Width;
-                        fullWidths = secondary.Select(action => action.Bounds.Width).ToArray();
-                    }
-                    else if (pass == 1) Require(inputBounds.Width < wideWidth - 8, "The input did not shrink: " + measured);
-                    else Require(Math.Abs(inputBounds.Width - wideWidth) <= 1 && (!post || wideWidth > 240),
-                        "The input did not recover its wider size: " + measured);
-                    Rect prior = inputBounds;
-                    foreach (Button action in new[] { submit, overflow }.Concat(secondary).Where(action => action.IsEffectivelyVisible))
-                    {
-                        Rect bounds = SearchLayoutBounds(action, window);
-                        Require(!action.Focusable && !action.IsTabStop && bounds.Width > 0 && bounds.Left >= prior.Right - 1
-                            && bounds.Right <= rowBounds.Right + 1 && bounds.Top >= rowBounds.Top - 1
-                            && bounds.Bottom <= rowBounds.Bottom + 1 && Math.Abs(bounds.Center.Y - prior.Center.Y) <= 1
-                            && ToolTip.GetTip(action) is string { Length: > 0 },
-                            "Search action is clipped or off the row: " + AutomationProperties.GetAutomationId(action) + " " + bounds + "; " + measured);
-                        int secondaryIndex = Array.IndexOf(secondary, action);
-                        if (secondaryIndex >= 0)
-                            Require(Math.Abs(bounds.Width - fullWidths[secondaryIndex]) <= 1, "Search action lost width: " + measured);
-                        Require(!action.Focus(NavigationMethod.Tab), "Search action took keyboard focus: " + AutomationProperties.GetAutomationId(action));
-                        prior = bounds;
-                    }
+                    Rect filterBounds = SearchLayoutBounds(overflow, window);
+                    Rect rowBounds = SearchLayoutBounds(row, window).Inflate(1);
+                    string measured = $"{nextLanguage}/{requestedWidth} (pass {pass}, first wide input={wideWidth}): "
+                        + $"row={rowBounds}, input={inputBounds}, search={submitBounds}, filter={filterBounds}";
+                    Require(input.IsEffectivelyVisible && inputBounds.Width >= minInputWidth
+                        && submit.IsEffectivelyEnabled && AutomationProperties.GetName(submit) == Texts.T(submitKey)
+                        && mode.IsEffectivelyVisible == showMode && !alternate.IsEffectivelyVisible, measured);
+                    Require(rowBounds.Contains(inputBounds) && rowBounds.Contains(submitBounds) && rowBounds.Contains(filterBounds)
+                        && Math.Abs(rowBounds.Right - 1 - filterBounds.Right) <= 1
+                        && Math.Abs(submitBounds.Left - inputBounds.Right - 6) <= 1
+                        && Math.Abs(filterBounds.Left - submitBounds.Right - 6) <= 1
+                        && Math.Abs(submitBounds.Center.Y - inputBounds.Center.Y) <= 1
+                        && Math.Abs(filterBounds.Center.Y - inputBounds.Center.Y) <= 1, measured);
+                    Require(overflow.Focus(NavigationMethod.Tab), "The filter cannot take focus.");
+                    menu.ShowAt(overflow);
+                    await Program.WaitUntilAsync(() => menu.IsOpen);
+                    Require(menu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, Texts.T(modeKey))) == !showMode,
+                        "The mode must appear in the filter when its picker is hidden.");
+                    menu.Hide();
+                    if (pass == 0) wideWidth = inputBounds.Width;
+                    else if (pass == 1) Require(inputBounds.Width < wideWidth, measured);
+                    else Require(Math.Abs(inputBounds.Width - wideWidth) <= 1, measured);
                     Capture(window, shots, $"search-layout-{nextLanguage}-{requestedWidth}" + (pass == 2 ? "-restored" : ""));
                     pass++;
                 }
@@ -780,23 +886,26 @@ internal static partial class BooruWorkbenchChecks
             input.Text = "cat";
             await ResizeAsync(640);
             using MediaNativeInput native = new(window);
-            await native.ClickAsync(submit);
+            window.Activate();
+            await Program.WaitUntilAsync(native.OwnerHasInputFocus);
+            await SettleAsync(window);
+            await native.ClickButtonAsync(submit);
             await Program.WaitUntilAsync(() => page.Model.Search.View.ExecutedQuery == "cat");
             input.Text = "dog";
             await Program.WaitUntilAsync(() => alternate.IsEnabled);
             await native.ClickAsync(overflow);
             await Program.WaitUntilAsync(() => menu.IsOpen);
-            string[] entryIds = secondary.Select(button => AutomationProperties.GetAutomationId(button) + "Overflow").ToArray();
-            MenuItem[] entries = menu.Items.OfType<MenuItem>().Where(item => item.IsEffectivelyVisible).ToArray();
-            Require(entries.Select(AutomationProperties.GetAutomationId).SequenceEqual(entryIds), "Narrow overflow did not list all three search actions.");
-            MenuItem alternateEntry = entries.Single(item => AutomationProperties.GetAutomationId(item) == BooruWorkbenchView.AlternateSubmitName + "Overflow");
+            foreach (string id in new[] { "booru.toolbar.draft", "booru.toolbar.displayed", "booru.toolbar.searchActions",
+                         "booru.search.watch", "booru.search.download-all", "booru.search.download-page",
+                         BooruWorkbenchView.OpenSearchName + "Overflow" })
+                _ = FilterEntry(menu, id);
+            MenuItem alternateEntry = FilterEntry(menu, BooruWorkbenchView.AlternateSubmitName + "Overflow");
             Require(alternateEntry.InputGesture is { Key: Key.Enter, KeyModifiers: KeyModifiers.Shift }, "The alternate-search menu gesture is missing.");
             Capture(window, shots, "search-overflow-en-640");
             await native.ClickAsync(alternateEntry);
             await Program.WaitUntilAsync(() => !menu.IsOpen && input.IsFocused && page.Model.Search.View.ExecutedQuery == "dog",
-                () => "Choosing the overflow action did not search in a new tab and refocus the search field.");
-            Require(page.View.SearchTabs.Ids.Count == 2, "The overflow action did not open a second search tab.");
-            Console.WriteLine("SMOKE booru search layout: EN/DE tags and RU post stay on one row at wide and narrow sizes; native overflow activates a new-tab search and returns focus.");
+                () => "Choosing the filter action did not search in a new tab and refocus the search field.");
+            Require(page.View.SearchTabs.Ids.Count == 2, "The filter action did not open a second search tab.");
 
             async Task ResizeAsync(int width)
             {
@@ -828,14 +937,19 @@ internal static partial class BooruWorkbenchChecks
         TabItem first = (TabItem)tabs.SelectedItem!;
         Rect firstBounds = SearchLayoutBounds(first, owner);
         Rect addBounds = SearchLayoutBounds(add, owner);
-        Require(Math.Abs(firstBounds.Height - addBounds.Height) <= 1 && addBounds.Width >= 44 && addBounds.Left > firstBounds.Right,
+        Require(Math.Abs(firstBounds.Center.Y - addBounds.Center.Y) <= 1
+            && addBounds.Size == new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight) && addBounds.Left >= firstBounds.Right - 1,
             $"Add-tab button does not line up with the tabs: first={firstBounds}, add={addBounds}");
         Click(add);
         await SettleAsync(owner);
+        Border Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_RootBorder");
         Require(tabs.SelectedItem is TabItem active && active != first && active.Tag is int
-            && active.BorderThickness.Bottom == 0 && first.BorderThickness.Bottom > 0, "The new tab did not take the connected selected style.");
+            && Marker(active).BorderThickness.Bottom == 3
+            && Marker(active).BorderBrush is ISolidColorBrush activeMark && activeMark.Color.A != 0
+            && Marker(first).BorderBrush is ISolidColorBrush previousMark && previousMark.Color.A == 0,
+            "The accent marker did not move to the new search tab.");
         Button close = ((TabItem)tabs.SelectedItem!).GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("booru-tab-close"));
-        Require(close.Bounds.Size == new Size(24, 24) && !string.IsNullOrEmpty(AutomationProperties.GetName(close)),
+        Require(close.Bounds.Size == new Size(28, 28) && !string.IsNullOrEmpty(AutomationProperties.GetName(close)),
             "The close button lost its compact target or accessible name.");
         Capture(owner, shots, "tabs-light");
         ThemeVariant? theme = Application.Current!.RequestedThemeVariant;
@@ -845,14 +959,14 @@ internal static partial class BooruWorkbenchChecks
             TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
             input.Focus(NavigationMethod.Tab);
             await SettleAsync(owner);
-            Border Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "BooruTabSelection");
             TabItem selected = (TabItem)tabs.SelectedItem!;
             Border marker = Marker(selected);
             static string Rgb(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
             Require(page.ActualThemeVariant == ThemeVariant.Dark && ReferenceEquals(Focused(page), input)
-                && marker.IsEffectivelyVisible && !Marker(first).IsEffectivelyVisible
-                && marker.Background is ISolidColorBrush mark && selected.Background is ISolidColorBrush activeFill
-                && first.Background is ISolidColorBrush inactiveFill
+                && marker.IsEffectivelyVisible && marker.BorderThickness.Bottom == 3
+                && Marker(first).BorderBrush is ISolidColorBrush inactiveMark && inactiveMark.Color.A == 0
+                && marker.BorderBrush is ISolidColorBrush mark && selected.Background is ISolidColorBrush activeFill
+                && page.FindResource(page.ActualThemeVariant, "Workspace.Background") is ISolidColorBrush inactiveFill
                 && ContrastRules.Contrast(Rgb(mark.Color), Rgb(activeFill.Color)) >= 3
                 && ContrastRules.Contrast(Rgb(mark.Color), Rgb(inactiveFill.Color)) >= 3,
                 "The selected search tab lacks its accent marker after focus moves to the search input in Dark.");
@@ -867,23 +981,27 @@ internal static partial class BooruWorkbenchChecks
             "Closing the last tab did not return to the empty search field.");
     }
 
-    private static async Task CheckResultsFooterAsync(MainWindow owner, BooruPage page)
+    private static async Task CheckResultsLayoutAsync(MainWindow owner, BooruPage page)
     {
         await SettleAsync(owner);
         string summary = BooruText.SearchStatus(page.Model.Search.View, paused: false);
-        Require(Controls(page).OfType<TextBlock>().Count(block => block.IsEffectivelyVisible && block.Text == summary) == 1,
-            "The search result summary must be exposed exactly once.");
-        Button previous = FindById<Button>(page, BooruWorkbenchView.PreviousName);
-        Button next = FindById<Button>(page, BooruWorkbenchView.NextName);
-        TextBlock info = FindById<TextBlock>(page, "BooruPageInfo");
-        Button jump = FindById<Button>(page, "BooruPageJump");
-        Rect left = SearchLayoutBounds(previous, owner), right = SearchLayoutBounds(next, owner), label = SearchLayoutBounds(info, owner);
-        Rect footer = SearchLayoutBounds(FindById<Control>(page, "BooruResultsFooter"), owner);
-        Require(left.Size == new Size(24, 24) && right.Size == left.Size && Math.Abs(left.Top - right.Top) <= 1
-            && Math.Abs(label.Width - info.DesiredSize.Width) <= 1
-            && Math.Abs(label.Left - left.Right - 8) <= 1 && Math.Abs(right.Left - label.Right - 8) <= 1
-            && Math.Abs((left.Left + SearchLayoutBounds(jump, owner).Right) / 2 - footer.Center.X) <= 1,
-            $"The pager is not centered and symmetric: previous={left}, label={label}, next={right}, footer={footer}");
+        PageStepper navigation = FindById<PageStepper>(page, "BooruPageStepper");
+        TextBox number = navigation.Number;
+        Require(AutomationProperties.GetHelpText(number)?.Contains(summary, StringComparison.Ordinal) == true
+            && !Controls(page).OfType<TextBlock>().Any(block => block.IsEffectivelyVisible && block.Text == summary),
+            "The search result summary must be available from the page number without a separate visible line.");
+        Rect left = SearchLayoutBounds(navigation.Previous, owner), right = SearchLayoutBounds(navigation.Next, owner);
+        Rect field = SearchLayoutBounds(number, owner);
+        Rect group = SearchLayoutBounds(navigation, owner);
+        Rect search = SearchLayoutBounds(Find<Control>(page, "BooruSearchToolbar"), owner);
+        Rect tools = SearchLayoutBounds(Find<Control>(page, "BooruResultSlots"), owner);
+        Rect view = SearchLayoutBounds(Find<Control>(page, "BooruViewSlot"), owner);
+        Rect viewport = SearchLayoutBounds(Find<ScrollViewer>(page, "BooruResultScroll"), owner);
+        Require(left.Width >= left.Height && right.Size == left.Size && group.Height == tools.Height
+            && left.Right <= field.Left && field.Right <= right.Left && group.Contains(field) && group.Right < view.Left
+            && Math.Abs(tools.Center.Y - search.Center.Y) <= 1 && tools.Left >= search.Right
+            && Math.Abs(viewport.Top - search.Bottom - 8) <= 2 && !FindById<Control>(page, BooruWorkbenchView.NoticeBandName).IsVisible,
+            $"The pager is misaligned or a line stands under the results: previous={left}, field={field}, next={right}, search={search}, tools={tools}, viewport={viewport}");
     }
 
     private static Rect SearchLayoutBounds(Control control, Window owner)
@@ -898,8 +1016,7 @@ internal static partial class BooruWorkbenchChecks
         TextBlock issue = Find<TextBlock>(page, BooruWorkbenchView.InputIssueName);
         Button submit = Find<Button>(page, BooruWorkbenchView.SubmitName);
         Require(!issue.IsVisible, "An input issue is visible for an empty field.");
-        Button create = Find<Button>(page, BooruWorkbenchView.CreateWatcherName);
-        RequireWatcherBlock(create, "booru.ui.watcher.createInvalidTags");
+        RequireWatcherBlock(page, "booru.ui.watcher.createInvalidTags");
         input.Text = "cat blue_eyes red_hair";
         await Program.WaitUntilAsync(() => page.Model.Search.View.Parsed.Kind == BooruInputKind.Invalid && issue.IsEffectivelyVisible,
             () => "invalid input not explained under the field: " + issue.Text);
@@ -909,24 +1026,65 @@ internal static partial class BooruWorkbenchChecks
         Require(!submit.IsEnabled && AutomationProperties.GetHelpText(submit) == expected && ToolTip.GetTip(submit) as string == expected
             && ToolTip.GetShowOnDisabled(submit), "The disabled Search does not name its reason.");
         Require(AutomationProperties.GetHelpText(input)!.StartsWith(expected, StringComparison.Ordinal), "The field lost its issue help text.");
-        RequireWatcherBlock(create, "booru.ui.watcher.createInvalidTags");
+        RequireWatcherBlock(page, "booru.ui.watcher.createInvalidTags");
         input.Text = string.Empty;
         await Program.WaitUntilAsync(() => !issue.IsVisible && string.IsNullOrEmpty(AutomationProperties.GetHelpText(submit)),
             () => "the input issue stayed after clearing the field");
     }
 
-    private static void RequireWatcherBlock(Button create, string reasonKey)
+    private static void RequireWatcherBlock(BooruPage page, string reasonKey)
     {
+        MenuFlyout menu = OpenFilter(page);
+        MenuItem create = FilterEntry(menu, "booru.search.watch");
         string reason = Texts.T(reasonKey);
-        Require(!create.IsEnabled && ToolTip.GetShowOnDisabled(create) && ToolTip.GetTip(create) as string == reason
-            && AutomationProperties.GetHelpText(create) == reason, "The disabled Watch action did not explain " + reasonKey);
+        Require(!create.IsEnabled && ToolTip.GetShowOnDisabled(create)
+            && (ToolTip.GetTip(create) as string)?.Contains(reason, StringComparison.Ordinal) == true
+            && AutomationProperties.GetHelpText(create)?.Contains(reason, StringComparison.Ordinal) == true,
+            "The disabled Watch action did not explain " + reasonKey);
+        menu.Hide();
     }
 
-    private static async Task CheckResultAnnouncementsAsync(BooruPage page)
+    private static MenuFlyout OpenFilter(BooruPage page)
     {
+        Button anchor = FindById<Button>(page, BooruWorkbenchView.SearchOverflowName);
+        MenuFlyout menu = (MenuFlyout)anchor.Flyout!;
+        menu.ShowAt(anchor);
+        return menu;
+    }
+
+    private static MenuItem FilterEntry(MenuFlyout menu, string id) => menu.Items.OfType<MenuItem>()
+        .Single(item => AutomationProperties.GetAutomationId(item) == id);
+
+    internal static void InvokeFilterCommand(BooruPage page, string id)
+    {
+        MenuFlyout menu = OpenFilter(page);
+        MenuItem entry = FilterEntry(menu, id);
+        Require(entry.Command?.CanExecute(null) == true, "Filter command unavailable: " + id);
+        entry.Command!.Execute(null);
+        menu.Hide();
+    }
+
+    /// <summary>The page's confirmation toasts, still passed on to the shell's toast host when there is one.</summary>
+    private static List<string> CaptureToasts(BooruPage page)
+    {
+        List<string> toasts = new();
+        Action<string>? host = page.View.ShowInfoNotice;
+        page.View.ShowInfoNotice = message =>
+        {
+            toasts.Add(message);
+            host?.Invoke(message);
+        };
+        return toasts;
+    }
+
+    private static async Task CheckResultAnnouncementsAsync(BooruPage page, List<string> toasts)
+    {
+        // booru-design-final 3: a load confirmation is a toast, said once; no notice line opens under the results.
         TextBlock notice = Find<TextBlock>(page, BooruWorkbenchView.NoticeName);
-        await Program.WaitUntilAsync(() => notice.Text == "Post #101: Added to the download queue." && notice.IsEffectivelyVisible,
-            () => "the search notice line does not repeat the load result: " + notice.Text);
+        await Program.WaitUntilAsync(() => toasts.Contains("Post #101: Added to the download queue."),
+            () => "the load result was not confirmed by a toast: " + string.Join(" | ", toasts));
+        Require(toasts.Count(text => text == "Post #101: Added to the download queue.") == 1 && !notice.IsEffectivelyVisible,
+            "The load confirmation was repeated or also took a notice line.");
         Require(AutomationProperties.GetLiveSetting(notice) == AutomationLiveSetting.Polite, "The search notice line is not a polite live region.");
         RequireSilentCards(page, "BooruResult:");
         Control card = Cards(page, "BooruResult:").First(control => control.Name == "BooruResult:101");
@@ -983,7 +1141,7 @@ internal static partial class BooruWorkbenchChecks
     // ---- helpers ------------------------------------------------------------------------------------------------------------
 
     // The programmatic workbench names are not registered in the shell's XAML namescope.
-    // Only inspect the current view's visual tree; inactive TabItem.Content is not a visible surface.
+    // Search the current view's visual tree. Presentation checks also test effective visibility.
     private static IEnumerable<Control> Controls(Control root) =>
         (root is BooruPage page ? page.View : root).GetVisualDescendants().OfType<Control>();
 
@@ -998,7 +1156,7 @@ internal static partial class BooruWorkbenchChecks
         Controls(root).OfType<T>().SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == id)
         ?? throw new InvalidOperationException("Automation control not found: " + id);
 
-    private static async Task InvokeResultMenuAsync(Border hit, string actionId, Key key, KeyModifiers modifiers)
+    private static async Task InvokeResultMenuAsync(Control hit, string actionId, Key key, KeyModifiers modifiers)
     {
         Require(hit.Focus(NavigationMethod.Tab), "The result card did not take keyboard focus.");
         hit.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
@@ -1012,6 +1170,166 @@ internal static partial class BooruWorkbenchChecks
             item.Command!.Execute(null);
         }
         finally { menu.Close(); }
+    }
+
+    private static async Task CheckLocalLoadFilterAndFollowTagAsync(Window owner, string shots)
+    {
+        BooruUiHarness fixture = new();
+        fixture.Queue.States["101"] = BooruLocalState.NotLoaded;
+        fixture.Queue.States["102"] = BooruLocalState.Loaded;
+        fixture.Queue.States["103"] = BooruLocalState.Unknown;
+        fixture.Queue.States["104"] = BooruLocalState.Queued;
+        fixture.Queue.States["105"] = BooruLocalState.DownloadFailed;
+        fixture.Queue.States["106"] = BooruLocalState.NotLoaded;
+        fixture.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(page == 1
+            ? BooruUiFixtures.Page(query, page, false, BooruUiFixtures.Post("101"), BooruUiFixtures.Post("102"),
+                BooruUiFixtures.Post("103"), BooruUiFixtures.Post("104"), BooruUiFixtures.Post("105"),
+                BooruUiFixtures.Post("106", original: BooruOriginalAccess.Restricted))
+            : BooruUiFixtures.Page(query, page, true)));
+        using BooruPage page = new(fixture.Services);
+        Window window = new() { Content = page, Width = 1040, Height = 720 };
+        try
+        {
+            window.Show(owner);
+            page.ApplyWorkView(WorkView.Advanced, viewChanged: true);
+            page.ShowQuery("cat blue_eyes");
+            await page.View.SubmitSearchAsync();
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 6
+                && page.Model.Search.View.Rows.Any(row => row.Load == BooruRowLoad.DownloadFailed));
+            Require(Text(page).Contains(Texts.T("booru.ui.loadFilter.unknown")), "The result without local data lost its unknown state.");
+            CaptureState("load-all");
+
+            Button filter = FindById<Button>(page, BooruWorkbenchView.SearchOverflowName);
+            TextBlock notice = Find<TextBlock>(page, BooruWorkbenchView.NoticeName);
+            List<string> toasts = CaptureToasts(page);
+            Require(Find<Border>(page, "BooruResult:104").Focus(), "The result receiving a load notice could not take focus.");
+            fixture.Queue.States["104"] = BooruLocalState.Loaded;
+            fixture.Queue.RaiseLocalStatesChanged();
+            await Program.WaitUntilAsync(() => toasts.Contains("Post #104: Already in your library."));
+            Require(!notice.IsEffectivelyVisible, "The load confirmation of post #104 also took a notice line.");
+            Require(Find<Border>(page, "BooruResult:101").Focus(), "A different result could not take focus.");
+            Require(toasts.Count == 1 && !notice.IsEffectivelyVisible, "Moving to #101 repeated the confirmation of post #104.");
+            fixture.Queue.States["104"] = BooruLocalState.Queued;
+            fixture.Queue.RaiseLocalStatesChanged();
+            await Program.WaitUntilAsync(() => page.Model.Search.View.Rows.Any(row => row.Post.PostId == "104" && row.Load == BooruRowLoad.AlreadyQueued));
+            await MarkAsync("101");
+            await MarkAsync("102");
+            await SelectFilterAsync(BooruLoadFilter.Saved, "102");
+            Require(Selected("102"), "Saved lost the selection of its visible hit.");
+            CaptureState("load-saved");
+            ChooseFilter(BooruLoadFilter.All);
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 6);
+            Require(Selected("101") && Selected("102"), "All did not recover both marked hits.");
+            await SelectFilterAsync(BooruLoadFilter.Saved, "102");
+
+            Require(page.View.OpenResultViewer("102"), "The saved result did not open in its own window.");
+            BooruResultViewerWindow viewer = window.OwnedWindows.OfType<BooruResultViewerWindow>().Single();
+            await Program.WaitUntilAsync(() => viewer.IsVisible && !Find<Button>(viewer, "BooruViewerNext").IsEnabled);
+            fixture.Queue.States["104"] = BooruLocalState.Loaded;
+            fixture.Queue.RaiseLocalStatesChanged();
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 2);
+            await Program.WaitUntilAsync(() => viewer.IsVisible && Find<Button>(viewer, "BooruViewerNext").IsEnabled,
+                () => "The saved viewer closed or did not add its newly visible neighbor.");
+            Require(viewer.CurrentPostId == "102", "A different download changed the viewer's current post.");
+            Click(Find<Button>(viewer, "BooruViewerNext"));
+            Require(viewer.CurrentPostId == "104", "Next did not reach the newly visible result.");
+            Click(Find<Button>(viewer, "BooruViewerPrevious"));
+            Require(viewer.CurrentPostId == "102", "Previous did not return to the still-visible result.");
+
+            await SelectFilterAsync(BooruLoadFilter.ToLoad, "101");
+            await Program.WaitUntilAsync(() => !viewer.IsVisible);
+            await viewer.Cleanup;
+            Require(Selected("101"), "To load lost the selection of its visible hit.");
+            CaptureState("load-to-download");
+            page.View.SetResultView(BooruResultView.Grid, save: false);
+            await SettleAsync(window);
+            Require(Cards(page, "BooruResult:").Single().Name == "BooruResult:101", "The grid lost the filter.");
+            CaptureState("load-grid");
+            page.View.SetResultView(BooruResultView.Gallery, save: false);
+            await SettleAsync(window);
+            Require(page.View.Gallery.CurrentPostId == "101", "The gallery lost the filter.");
+            // The filter explanation is available on the page number and the filter.
+            Require(AutomationProperties.GetHelpText(FindById<TextBox>(page, "BooruPageNumber"))?.Contains(LoadSummary(1)) == true
+                && AutomationProperties.GetHelpText(filter)?.Contains(LoadSummary(1)) == true
+                && !notice.IsEffectivelyVisible, "The gallery hid the filter explanation or showed another post’s notice.");
+            CaptureState("load-gallery");
+            page.View.SetResultView(BooruResultView.List, save: false);
+            await SettleAsync(window);
+            Require(fixture.Search.Requests == 1 && fixture.Queue.Loads.Count == 0,
+                "A local filter change searched the source or queued an original.");
+
+            Button chip = FindById<Button>(page, BooruWorkbenchView.ResultTagPrefix + "101:cat");
+            await InvokeResultMenuAsync(chip, BooruWorkbenchView.MenuTagFollow, Key.F10, KeyModifiers.Shift);
+            await Program.WaitUntilAsync(() => page.Model.Watchers.HasWatcherFor("cat"));
+            Require(fixture.Watchers.Snapshot.Single().Query == "cat" && fixture.Watchers.Checks == 0
+                && fixture.Queue.Loads.Count == 0 && fixture.Search.Requests == 1 && page.Model.Search.View.Input == "cat blue_eyes",
+                "Following the tag changed the draft, ran a check, or used a query other than the tag.");
+            page.View.ShowWatchers();
+            await SettleAsync(window);
+            CaptureState("follow-watcher");
+            page.View.CloseWatchers();
+
+            fixture.Queue.States["101"] = BooruLocalState.Queued;
+            fixture.Queue.RaiseLocalStatesChanged();
+            string filterEmpty = Texts.T("booru.ui.loadFilter.noMatches", Texts.T("booru.ui.loadFilter.toLoad"));
+            await Program.WaitUntilAsync(() => filter.IsEffectivelyVisible && Cards(page, "BooruResult:").Count == 0
+                && Text(page).Contains(LoadSummary(0)) && Text(page).Contains(filterEmpty, StringComparison.Ordinal));
+            Require(page.Model.Search.View.HasNextPage && fixture.Search.Requests == 1,
+                "A local state transition affected the source paging.");
+            CaptureState("load-empty-filter");
+
+            ChooseFilter(BooruLoadFilter.All);
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 6);
+            Require(Selected("101") && Selected("102"), "A queue event cleared a mark hidden by the active filter.");
+            ChooseFilter(BooruLoadFilter.ToLoad);
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 0);
+            await SettleAsync(window);
+            // List and grid carry the page number inline (r27), also while the local filter hides every hit.
+            TextBox jump = FindById<TextBox>(page, "BooruPageNumber");
+            Require(jump.Focus(), "The empty local filter lost keyboard access to the page number.");
+            jump.Text = "2";
+            Press(jump, Key.Enter);
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 0 && filter.IsEffectivelyVisible
+                && !Text(page).Contains(LoadSummary(0)) && !Text(page).Contains(filterEmpty, StringComparison.Ordinal));
+            Require(page.Model.Search.View.Status == BooruSearchStatus.Empty && page.Model.Search.View.LoadFilter == BooruLoadFilter.ToLoad,
+                "The actual empty page lost the filter or the source's empty result.");
+            CaptureState("load-empty-page");
+
+            bool Selected(string id) => Find<CheckBox>(page, "BooruSelect:" + id).IsChecked == true;
+            static string LoadSummary(int shown) => Texts.T("booru.ui.loadFilter.summary",
+                shown, 6, Texts.T("booru.ui.loadFilter.toLoad"), 6 - shown);
+
+            async Task MarkAsync(string id)
+            {
+                Control hit = Find<Border>(page, "BooruResult:" + id);
+                Require(hit.Focus(), "The result did not take focus for selection.");
+                Press(hit, Key.Space);
+                await SettleAsync(window);
+                Require(Selected(id), "Space did not mark " + id);
+            }
+
+            static void Press(Control source, Key key) =>
+                source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = source, Key = key });
+
+            void ChooseFilter(BooruLoadFilter choice)
+            {
+                MenuFlyout menu = OpenFilter(page);
+                FilterEntry(menu, "BooruLoadFilter:" + choice).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                menu.Hide();
+            }
+
+            async Task SelectFilterAsync(BooruLoadFilter choice, string postId)
+            {
+                await SettleAsync(window);
+                ChooseFilter(choice);
+                await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Select(card => card.Name)
+                    .SequenceEqual(new[] { "BooruResult:" + postId }));
+                Require(page.Model.Search.View.HasNextPage, "A local filter removed the next source page.");
+            }
+        }
+        finally { window.Close(); }
+
+        void CaptureState(string state) => Program.CaptureWindow(window, $"smoke-booru-r1b-{state}-light-en.png", shots);
     }
 
     private static bool Exists(Control root, string name) => Controls(root).Any(control => control.Name == name);

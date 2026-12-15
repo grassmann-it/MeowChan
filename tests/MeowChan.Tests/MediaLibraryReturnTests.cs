@@ -115,6 +115,25 @@ public sealed class MediaLibraryReturnTests
     }
 
     [Fact]
+    public void KeptPositionDoesNotAllocateKeysOrMapSpaceForTheNewGrid()
+    {
+        MediaLibraryEntry beforePivot = Entry("old", "1", 'a');
+        MediaLibraryEntry newPivot = Entry("new", "1", 'A'); // same bytes, another representative
+        MediaLibraryEntry other = Entry("other", "1", 'b');
+        MediaLibraryTile[] before = [new(beforePivot, [beforePivot])];
+        MediaLibraryTile[] after = new MediaLibraryTile[32_768];
+        Array.Fill(after, new MediaLibraryTile(other, [other]));
+        after[^2] = after[^1] = new(newPivot, [newPivot]);
+
+        Assert.Equal(after.Length - 2, MediaLibraryReturn.LocateKept(before, 0, after)); // first equal key wins
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        int found = MediaLibraryReturn.LocateKept(before, 0, after);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(after.Length - 2, found);
+        Assert.InRange(bytes, 0L, 16 * 1024L);
+    }
+
+    [Fact]
     public void ALostKeptTileGivesWayToItsNearestSurvivingNeighbourAfterItFirst()
     {
         MediaLibraryEntry a = Entry("a", "1", 'a', 4), b = Entry("b", "1", 'b', 3), c = Entry("c", "1", 'c', 2), d = Entry("d", "1", 'd', 1), e = Entry("e", "1", 'e', 0);

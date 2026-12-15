@@ -13,7 +13,7 @@ public sealed class UserPriorityLifetimeTests
         WorkStateStore store = new(directory.Path, lease);
         using StubImageBoard board = new();
         var thread = new ProbeThread(board.Board, new Uri("https://stub.test/g/thread/123"));
-        DownloadQueue queue = new(2, 1L << 20);
+        await using DownloadQueue queue = new(2, 1L << 20);
         try
         {
             await queue.SetPausedAsync(true);
@@ -42,7 +42,7 @@ public sealed class UserPriorityLifetimeTests
         WorkStateStore store = new(directory.Path, lease);
         using StubImageBoard board = new();
         var thread = new ProbeThread(board.Board, new Uri("https://stub.test/g/thread/123"));
-        DownloadQueue queue = new(1, 1L << 20);
+        await using DownloadQueue queue = new(1, 1L << 20);
         try
         {
             queue.ConfigureWorkState(store);

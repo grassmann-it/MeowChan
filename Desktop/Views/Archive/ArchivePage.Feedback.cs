@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -14,17 +15,24 @@ public partial class ArchivePage
     // Display-only channels. Busy, request generations and cancellation remain owned by each operation.
     private readonly Dictionary<string, string> _operationErrors = new(StringComparer.Ordinal);
     // ARCH-DENSE-01: informational messages float over the content, so they expire instead of
-    // covering the last rows indefinitely. Errors stay in the in-flow banner until resolved;
-    // loading indicators stay while their operation runs.
+    // covering the last rows indefinitely. Errors stay in the in-flow banner until resolved.
     private readonly DispatcherTimer _statusMessageTimer = new();
     private bool _statusMessageExpired;
     private bool _statusOverlayHovered;
+    private string _archiveLoadingStatus = string.Empty;
+    private StartupCapabilities _startupCapabilities = StartupCapabilities.Initial;
+    internal Action? OpenStartupStatus { get; set; }
+
 
     internal static TimeSpan StatusMessageDuration(string text) =>
         TimeSpan.FromMilliseconds(Math.Clamp(5000 + 50 * text.Length, 5000, 15000));
 
     private void InitializeStatusOverlay()
     {
+        ArchiveListPane.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == IsVisibleProperty) RefreshArchiveLoadingStatus();
+        };
         _statusMessageTimer.Tick += (_, _) => ExpireStatusMessage();
         Border overlay = ArchiveStatusOverlay;
         // Hovering keeps the message (and its tooltip) readable; leaving restarts its time.
@@ -89,7 +97,7 @@ public partial class ArchivePage
         // Without an error the status row is empty and the split spans it, so the boxes end
         // at the page margin instead of above an unused spacing.
         ArchiveStatusStrip.IsVisible = ArchiveErrorBanner.IsVisible;
-        Grid.SetRowSpan(ArchiveSplit, ArchiveStatusStrip.IsVisible ? 1 : 2);
+        ArchiveRoot.RowDefinitions[1].Height = ArchiveStatusStrip.IsVisible ? GridLength.Auto : new GridLength(0);
         RefreshStatusLine();
     }
     private void RestartStatusMessageTimer()
@@ -108,31 +116,36 @@ public partial class ArchivePage
         _statusMessageExpired = true;
         RefreshStatusLine();
     }
-    // Text first, then visibility, like the other archive live regions. Empty
-    // channels leave the shared line so no spacing or blank wrap is reserved;
-    // the overlay itself is shown only while any channel has something to show.
     private void RefreshStatusLine()
     {
-        ArchiveContentLoadingText.IsVisible = !string.IsNullOrWhiteSpace(ArchiveContentLoadingText.Text);
-        ArchiveMessage.IsVisible = !_statusMessageExpired && !string.IsNullOrWhiteSpace(ArchiveMessage.Text);
-        ArchiveMediaLoadingText.IsVisible = !string.IsNullOrWhiteSpace(ArchiveMediaLoadingText.Text);
-        TextBlock[] texts = { ArchiveContentLoadingText, ArchiveMessage, ArchiveMediaLoadingText };
-        bool any = ArchiveContentLoading.IsVisible || ArchiveMediaLoading.IsVisible || texts.Any(text => text.IsVisible);
-        // The message is capped at a few lines; the tooltip always carries the full text.
-        string tip = string.Join(Environment.NewLine, texts.Where(text => text.IsVisible).Select(text => text.Text));
-        ToolTip.SetTip(ArchiveStatusOverlay, tip.Length == 0 ? null : tip);
-        if (any) PlaceStatusOverlay();
-        ArchiveStatusOverlay.IsVisible = any;
-        if (!any) _statusOverlayHovered = false;
+        bool show = !_statusMessageExpired && !string.IsNullOrWhiteSpace(ArchiveMessage.Text);
+        ArchiveMessage.IsVisible = show;
+        ToolTip.SetTip(ArchiveStatusOverlay, show ? ArchiveMessage.Text : null);
+        if (show) PlaceStatusOverlay();
+        ArchiveStatusOverlay.IsVisible = show;
+        if (!show) _statusOverlayHovered = false;
     }
+
+    private void RefreshArchiveLoadingStatus()
+    {
+        string text = _ended ? string.Empty : _archiveLoadingStatus;
+        bool show = text.Length > 0;
+        bool useDock = _mediaSidebarShown;
+        bool useList = !useDock && ArchiveListPane.IsVisible;
+        ArchiveListLoadingStatus.Text = useList ? text : string.Empty;
+        ArchiveListLoadingStatus.IsVisible = show && useList;
+        ArchiveReaderLoadingStatus.Text = !useDock && !useList ? text : string.Empty;
+        ArchiveReaderLoadingStatus.IsVisible = show && !useDock && !useList;
+        _mediaSidebar?.ShowDockLoadingStatus(useDock ? text : string.Empty);
+    }
+
     // The overlay floats at the bottom left of the column that shows the reader (side by side)
-    // or the stacked list, above that column's docked footer (result pager, media
-    // or reference footer), so it never covers a control the user needs to reach.
+    // or the stacked list, above that column's docked footer so it leaves its controls clickable.
     private void PlaceStatusOverlay()
     {
         Grid split = ArchiveSplit;
         double bottom = 8;
-        Control[] footers = { ArchiveResultsBar, ArchiveMediaFooter, ArchiveReferencesNavigation };
+        Control[] footers = { ArchiveResultsBar, ArchiveMediaFooter, ArchiveReferencesNavigation, ArchiveMediaStampResult, ReaderReplyDraftPanel };
         foreach (Control footer in footers)
         {
             if (!footer.IsEffectivelyVisible || footer.Bounds.Height <= 0 || footer.TranslatePoint(default, split) is not Point top) continue;
@@ -145,12 +158,34 @@ public partial class ArchivePage
         Thickness margin = new(8, 8, 8, bottom);
         if (ArchiveStatusOverlay.Margin != margin) ArchiveStatusOverlay.Margin = margin;
     }
+
+    void IStartupCapabilityObserver.UpdateStartupCapabilities(StartupCapabilities capabilities)
+    {
+        if (_startupCapabilities == capabilities) return;
+        _startupCapabilities = capabilities;
+        UpdateFeedbackVisuals();
+    }
+
+    private void OnArchiveStartupStatusClick(object? sender, RoutedEventArgs e) => OpenStartupStatus?.Invoke();
+
     private void UpdateFeedbackVisuals()
     {
-        ArchiveContentLoading.IsLoading = ArchiveContentLoading.IsVisible = _busy && !_ended;
-        ArchiveMediaLoading.IsLoading = ArchiveMediaLoading.IsVisible = _mediaLoading && !_ended;
-        ArchiveContentLoadingText.Text = _busy && !_ended ? Texts.T("archive.loading") : string.Empty;
-        ArchiveMediaLoadingText.Text = _mediaLoading ? Texts.T("archive.loadingMedia") : string.Empty;
+        bool contentLoading = !_ended && (_busy || _archiveListProvisional || _activationPending && !CanRead);
+        bool starting = !_ended && !_listLoaded && !_archiveListProvisional && !_startupCapabilities.SessionReady
+            && OpenStartupStatus != null && (contentLoading || _startupCapabilities.RecoveryFailed);
+        ArchiveStartupState.IsVisible = starting;
+        if (starting)
+        {
+            ArchiveStartupState.IsError = _startupCapabilities.RecoveryFailed;
+            ArchiveStartupText.Text = StartupPagePlaceholder.PhaseText(_startupCapabilities);
+            StartupPagePlaceholder.ApplyStatusButtonText(ArchiveStartupStatus);
+        }
+        bool indexLoading = !_ended && (_archiveListProvisional || _archiveIndexListRequest == _contentRequest);
+        string content = !starting && (contentLoading || indexLoading)
+            ? Texts.T(indexLoading ? "archive.index.updating" : "archive.loading") : string.Empty;
+        string media = !_ended && _mediaLoading ? Texts.T("archive.loadingMedia") : string.Empty;
+        _archiveLoadingStatus = content.Length == 0 ? media : media.Length == 0 ? content : content + " · " + media;
+        RefreshArchiveLoadingStatus();
         if (_ended) _statusMessageTimer.Stop();
         RefreshStatusLine();
     }

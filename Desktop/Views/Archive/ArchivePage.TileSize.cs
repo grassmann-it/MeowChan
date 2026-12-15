@@ -36,7 +36,9 @@ public partial class ArchivePage
         ArchiveMediaTiles.ItemsPanel = new FuncTemplate<Panel?>(() =>
         {
             ArchiveTileAppearance appearance = ArchiveTileMetrics.For(_tileSize);
-            return new MediaTilePanel { ColumnWidth = appearance.CellWidth, ItemHeight = appearance.CellHeight, FillColumns = true };
+            var panel = new MediaTilePanel { ColumnWidth = appearance.CellWidth, ItemHeight = appearance.CellHeight };
+            panel.SetMediaGridGeometry(WorkspaceMetrics.Space8, ArchiveTileMetrics.CaptionHeight);
+            return panel;
         });
         ArchiveMediaTileView.SetTileSize(ArchiveMediaTiles, _tileSize);
         _tileSizeInput = TileSizeInput.Install(ArchiveMediaTiles, TileSizeCommands.Archive, () => _tileSize, ChooseMediaTileSize);
@@ -62,7 +64,7 @@ public partial class ArchivePage
     {
         size = Enum.IsDefined(size) ? size : MediaTileSize.Medium;
         MediaTilePanel? panel = TilePanel();
-        if (size == _tileSize && (panel == null || panel.ItemHeight == ArchiveTileMetrics.For(size).CellHeight)) return;
+        if (size == _tileSize) return;
         (int Index, double Offset)? anchor = panel?.CaptureAnchor();
         _tileSize = size;
         ArchiveMediaTileView.SetTileSize(ArchiveMediaTiles, size);

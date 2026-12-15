@@ -5,6 +5,8 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using Avalonia.Platform;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.Desktop;
 
@@ -42,8 +44,28 @@ internal static class VideoPlayMark
     /// <summary>The dark disc (about 80 percent of 0D1016) and the ring around it (70 percent white).</summary>
     internal static readonly Color DiscColor = Color.FromArgb(205, 13, 16, 22), RingColor = Color.FromArgb(180, 255, 255, 255);
     internal static readonly IBrush DiscBrush = new ImmutableSolidColorBrush(DiscColor);
+    internal static readonly IBrush RingBrush = new ImmutableSolidColorBrush(RingColor);
     /// <summary>The glyph and text on the disc.</summary>
     internal static readonly IBrush GlyphBrush = Brushes.White;
+
+    internal static bool IsHighContrast(Control? owner = null)
+    {
+        if (owner != null && TopLevel.GetTopLevel(owner)?.Classes.Contains("high-contrast") == true) return true;
+        try { return Application.Current?.PlatformSettings?.GetColorValues().ContrastPreference == ColorContrastPreference.High; }
+        catch { return false; }
+    }
+
+    internal static IBrush ResolveMediaOverlayScrim(Control owner) =>
+        owner.TryFindResource("Workspace.MediaOverlayScrim", owner.ActualThemeVariant, out object? resource) && resource is IBrush brush
+            ? brush : DiscBrush;
+
+    internal static IBrush ResolveMediaOverlayBorder(Control owner) =>
+        owner.TryFindResource("Workspace.MediaOverlayBorder", owner.ActualThemeVariant, out object? resource) && resource is IBrush brush
+            ? brush : RingBrush;
+
+    internal static IBrush ResolveOnMediaOverlayScrim(Control owner) =>
+        owner.TryFindResource("Workspace.OnMediaOverlayScrim", owner.ActualThemeVariant, out object? resource) && resource is IBrush brush
+            ? brush : GlyphBrush;
     /// <summary>
     /// The favourite heart (red) and the rating star (gold) on the disc: the Dark tones of Workspace.Favorite and Workspace.Rating, because the
     /// disc is dark in both themes (at least 3.5:1 and 7.5:1 on the disc over a white picture). <see cref="GlyphColor"/> is the white of every
@@ -108,9 +130,21 @@ internal sealed class VideoPlayMarkView : Border
         BorderBrush = new SolidColorBrush(VideoPlayMark.RingColor);
         _glyph.Fill = VideoPlayMark.GlyphBrush;
         // Parsed on first use from the UI path: Geometry.Parse needs the render platform, never a static initializer.
-        _glyph.AttachedToVisualTree += (_, _) => _glyph.Data ??= Geometry.Parse("M 0,0 L 0,18 L 14,9 Z");
+        IconRole.FollowGlyph(_glyph, "video-play");
         Child = _glyph;
         Diameter = VideoPlayMark.MaximumDiameter;
+        AttachedToVisualTree += (_, _) => RefreshThemeBrushes();
+        ActualThemeVariantChanged += (_, _) => RefreshThemeBrushes();
+        Theming.ThemeRuntime.FollowApplied(this, RefreshThemeBrushes);
+    }
+
+    private void RefreshThemeBrushes()
+    {
+        Background = this.TryFindResource("Workspace.MediaOverlayScrim", ActualThemeVariant, out object? scrim) && scrim is IBrush scrimBrush
+            ? scrimBrush : new SolidColorBrush(VideoPlayMark.DiscColor);
+        BorderBrush = this.TryFindResource("Workspace.MediaOverlayBorder", ActualThemeVariant, out object? border) && border is IBrush borderBrush
+            ? borderBrush : new SolidColorBrush(VideoPlayMark.RingColor);
+        _glyph.Fill = VideoPlayMark.ResolveOnMediaOverlayScrim(this);
     }
 
     /// <summary>The circle's diameter (dip); the triangle and its optical offset follow.</summary>

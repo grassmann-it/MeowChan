@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -7,6 +8,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
@@ -15,7 +18,17 @@ namespace MeowChan.Desktop;
 /// Enter inside one of the three inputs is the keyboard form of the Accept button; Escape is the keyboard form of Later.</summary>
 internal partial class FirstRunSetupWindow : Window
 {
+    // Both footer actions carry an icon before the label. The L step's 480 dip minimum is
+    // narrower than the pair in German, French, Polish, Portuguese and Russian, so the
+    // WrapPanel used to move the primary action onto a second row and shift the footer.
+    // This dialog's own minimum keeps both actions on one line in every bundled language;
+    // it stays below the width at which the wrapped destination error would lose its
+    // second line. The preferred 760 x 640 opening size is unchanged.
+    internal const double FooterActionsMinimumWidth = 576;
     private readonly Config _baseline;
+    // Keep the numeric draft's culture for this dialog's lifetime: relabeling
+    // must not reinterpret a pending decimal or rewrite text under the caret.
+    private readonly CultureInfo _inputCulture;
     private readonly Func<FirstRunSetupValues, Task<FirstRunSetupCommitResult>> _accept;
     private readonly DownloadDestinationValidator _validator;
     private CancellationTokenSource? _checkWait;
@@ -38,22 +51,35 @@ internal partial class FirstRunSetupWindow : Window
     public FirstRunSetupWindow() : this(new Config(), _ => Task.FromResult(new FirstRunSetupCommitResult(false))) { }
 
     internal FirstRunSetupWindow(Config baseline, Func<FirstRunSetupValues, Task<FirstRunSetupCommitResult>> accept,
-        DownloadDestinationValidator? validator = null)
+        DownloadDestinationValidator? validator = null,
+        IReadOnlyList<BundledSourceInfo>? bundledSources = null,
+        Func<Window, Task>? openContentSettings = null)
     {
         InitializeComponent();
+        SetupEmptyState.IsCompact = true;
+        DialogFooter.Fill(DialogFrameFooter, SetupAcceptButton, [SetupLaterButton], SetupStatus);
+        CommandBindings.ShowIconBeforeText(SetupBrowseButton, "folder");
+        CommandBindings.ShowIconBeforeText(SetupCheckButton, "check");
+        CommandBindings.ShowIconBeforeText(SetupCancelCheckButton, "x-circle", wrapLabel: true);
+        CommandBindings.ShowIconBeforeText(SetupLaterButton, "skip-forward", wrapLabel: true);
+        CommandBindings.ShowIconBeforeText(SetupAcceptButton, "check", wrapLabel: true);
         WindowChrome.Apply(this);
-        // Modals plan MD3: a modal dialog on the L step (size, centring, screen fit, no taskbar entry, no minimize).
-        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: true);
+        DialogSize size = bundledSources is { Count: > 0 } ? DialogSize.XL : DialogSize.L;
+        MeowChan.Desktop.Controls.DialogWindow.Configure(this, size, modal: true, maximize: false);
+        MinWidth = Math.Max(MinWidth, FooterActionsMinimumWidth);
+        AppCaption.OmitMaximizeButton = true;
         AppCaption.Kind = MeowChan.Desktop.Controls.DialogWindow.KindFor(modal: true);
         AppCaption.Attach(this);
         ThemeLogo.Follow(this);
         _baseline = baseline.Clone();
+        _inputCulture = Texts.Culture;
         _accept = accept;
         _validator = validator ?? DownloadDestinationValidator.Shared;
         SetupFolderInput.Text = baseline.DownloadPath;
-        SetupBandwidthInput.Text = (baseline.BandwidthLimiter / (1024m * 1024m)).ToString(CultureInfo.CurrentCulture);
-        SetupParallelInput.Text = baseline.MaxParallelDownloads.ToString(CultureInfo.CurrentCulture);
+        SetupBandwidthInput.Text = ((decimal)baseline.BandwidthLimiter / Config.BytesPerMiB).ToString(_inputCulture);
+        SetupParallelInput.Text = baseline.MaxParallelDownloads.ToString(_inputCulture);
         _draft = new(ReadRawDraft());
+        InitializeSourceStep(bundledSources, openContentSettings);
         _initializing = false;
         RefreshLabels();
         RefreshPreview();
@@ -61,8 +87,20 @@ internal partial class FirstRunSetupWindow : Window
         DownloadDestinationValidator.Shared.CleanupFailed += OnCleanupFailure;
         Opened += (_, _) => { if (!_closed && !_hasAction) SetupFolderInput.Focus(); };
         KeyDown += OnWindowKeyDown;
-        // Escape is the keyboard form of Later and never commits; it is ignored while an admitted write runs.
-        MeowChan.Desktop.Controls.DialogEscape.Attach(this, isBusy: () => _committing, close: () => { if (!_closed) Close(); });
+        // Escape cancels a running destination check first (MD1); when idle it is the keyboard form of Later and never commits, and it is ignored while an admitted write runs.
+        MeowChan.Desktop.Controls.DialogEscape.Attach(this,
+            tryCancelLocal: () =>
+            {
+                // A cancelled check stays registered until CheckAsync unwinds; Escape must not close the dialog in that window.
+                if (_checkWait is { } wait)
+                {
+                    if (!wait.IsCancellationRequested) wait.Cancel();
+                    return true;
+                }
+                return false;
+            },
+            isBusy: () => _committing,
+            close: () => { if (!_closed) Close(); });
     }
 
     // Escape never commits and is ignored while an admitted write runs; Enter in an input accepts only when idle.
@@ -123,18 +161,26 @@ internal partial class FirstRunSetupWindow : Window
     private void RefreshPreview()
     {
         DownloadDestinationResult syntax = DownloadDestinationValidator.Normalize(_draft.Current.Folder, _baseline.DownloadPathBaseDirectory);
-        SetupNormalizedPath.Text = syntax.NormalizedPath == null ? Texts.T("destination.noPreview")
-            : Texts.T("destination.normalized", syntax.NormalizedPath);
+        SetupNormalizedPath.Text = syntax.NormalizedPath == null ? Texts.T("setup.folderPreviewInvalid")
+            : Texts.T("setup.folderPreview", syntax.NormalizedPath);
         RefreshParallelLimitPreview();
+        // A-FR: the compact welcome band is the empty state of the path draft. It yields as
+        // soon as a path text exists, so the empty path keeps exactly one focusable entry to
+        // fill it (the auto-focused input) beside the named Browse and Check actions.
+        SetupEmptyState.IsVisible = string.IsNullOrWhiteSpace(_draft.Current.Folder);
     }
 
     private void RefreshParallelLimitPreview()
     {
-        SetupEffectiveParallelLimit.Text = FormatParallelLimitPreview(SetupParallelInput.Text,
-            _baseline.ParallelDownloadsSafetyLimit, CultureInfo.CurrentCulture);
+        SetupEffectiveParallelLimit.Text = FormatParallelLimitHint(SetupParallelInput.Text,
+            _baseline.ParallelDownloadsSafetyLimit, _inputCulture);
         AutomationProperties.SetHelpText(SetupParallelInput, Texts.T("setup.positiveLimits") + " "
             + SetupEffectiveParallelLimit.Text + " " + Texts.T("setup.parallelSafetyHint"));
     }
+
+    internal static string FormatParallelLimitHint(string? parallel, int safetyLimit, IFormatProvider inputCulture) =>
+        FormatParallelLimitPreview(parallel, safetyLimit, inputCulture) + " "
+        + Texts.T("setup.parallelRange", Config.MaxParallelDownloadsDefault, Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
 
     // Presentation only: share the accept parser's parallel-number rules without
     // depending on a valid bandwidth/path draft or changing either raw input.
@@ -149,34 +195,55 @@ internal partial class FirstRunSetupWindow : Window
     {
         Title = Texts.T("setup.title");
         SetupIntroduction.Text = Texts.T("setup.intro");
+        SetupEmptyState.Title = Texts.T("emptyState.welcome.title");
+        SetupEmptyDescription.Text = Texts.T("emptyState.welcome.description");
+        SetupEmptyState.RefreshAutomation();
         SetupFolderLabel.Text = Texts.T("settings.downloadPath");
         SetupBandwidthLabel.Text = Texts.T("setup.bandwidth");
+        SetupBandwidthHint.Text = Texts.T("settings.bandwidthHint", Config.BandwidthLimiterDefaultMiB, Config.BandwidthLimiterMinimumMiB, Config.BandwidthLimiterMaximumMiB);
+        SetupDetails.Header = Texts.T("action.details");
         SetupParallelLabel.Text = Texts.T("setup.parallelRequested");
         SetupParallelSafetyHint.Text = Texts.T("setup.parallelSafetyHint");
-        SetupBrowseButton.Content = Texts.T("settings.browse");
-        SetupCheckButton.Content = Texts.T("destination.check");
-        SetupAcceptButton.Content = Texts.T("setup.accept");
-        SetupLaterButton.Content = Texts.T(_result.Outcome == FirstRunSetupOutcome.Completed ? "setup.close" : "setup.later");
-        SetupCancelCheckButton.Content = Texts.T("destination.cancel");
+        SetActionLabel(SetupBrowseButton, "settings.browse");
+        SetActionLabel(SetupCheckButton, "destination.check");
+        SetActionLabel(SetupAcceptButton, "setup.accept");
+        RefreshLaterLabel();
+        SetActionLabel(SetupCancelCheckButton, "destination.cancel");
         SetupReserveHint.Text = Texts.T("setup.reserve", _baseline.MinimumFreeSpaceGiB);
         SetupScopeHint.Text = Texts.T("destination.scope");
-        SetupProbePolicy.Text = Texts.T("destination.policy");
+        SetupProbePolicy.Text = Texts.T("setup.destinationPolicy", Texts.T("setup.accept"), Texts.T("setup.later"));
         RefreshCommitStatus();
         RefreshFolderStatus();
         if (SetupLimitsError.IsVisible) SetupLimitsError.Text = Texts.T("setup.positiveLimits");
         if (SetupPathError.IsVisible && _pathErrorKey != null) SetupPathError.Text = Texts.T(_pathErrorKey);
         if (SetupError.IsVisible && _errorKey != null) SetupError.Text = Texts.T(_errorKey);
         AutomationProperties.SetName(SetupFolderInput, SetupFolderLabel.Text);
-        AutomationProperties.SetName(SetupBandwidthInput, SetupBandwidthLabel.Text);
+        AutomationProperties.SetName(SetupBandwidthInput, SetupBandwidthLabel.Text + " (MiB/s)");
         AutomationProperties.SetName(SetupParallelInput, SetupParallelLabel.Text);
         AutomationProperties.SetHelpText(SetupFolderInput, SetupProbePolicy.Text);
-        AutomationProperties.SetHelpText(SetupBandwidthInput, Texts.T("setup.positiveLimits"));
+        AutomationProperties.SetHelpText(SetupBandwidthInput, SetupBandwidthHint.Text);
+        RefreshSourceStepLabels();
         RefreshCleanupWarning();
+    }
+
+    private static void SetActionLabel(Button button, string key)
+    {
+        string label = Texts.T(key);
+        button.Content = label;
+        AutomationProperties.SetName(button, label);
+    }
+
+    private void RefreshLaterLabel()
+    {
+        bool completed = _result.Outcome == FirstRunSetupOutcome.Completed;
+        SetActionLabel(SetupLaterButton, completed ? "setup.close" : "setup.later");
+        if (completed && IconButtons.KeyOf(SetupLaterButton) != "x")
+            CommandBindings.ShowIconBeforeText(SetupLaterButton, "x", wrapLabel: true);
     }
 
     private void RefreshFolderStatus() => SetupFolderStatus.Text = _checkWait is { IsCancellationRequested: false }
         ? Texts.T("setup.checking")
-        : Texts.T("destination." + (_checkStatus?.ToString() ?? "NotChecked"));
+        : _checkStatus is { } status ? Texts.T("destination." + status) : Texts.T("setup.folderHint");
 
     private void RefreshCommitStatus() => SetupStatus.Text = _result.Outcome == FirstRunSetupOutcome.Completed
         ? Texts.T("setup.savedWithWarning", _result.Message)
@@ -200,6 +267,7 @@ internal partial class FirstRunSetupWindow : Window
         SetupBrowseButton.IsEnabled = SetupCheckButton.IsEnabled = SetupAcceptButton.IsEnabled = !busy;
         SetupLaterButton.IsEnabled = !_committing;
         SetupCancelCheckButton.IsVisible = checking;
+        SetupCheckButton.IsVisible = !checking;
     }
 
     private bool TryReadDraft(FirstRunSetupRawDraft raw, out FirstRunSetupValues? values)
@@ -212,12 +280,11 @@ internal partial class FirstRunSetupWindow : Window
             return false;
         }
         if (!FirstRunSetupCoordinator.TryParseLimits(raw.Bandwidth, raw.Parallel,
-            CultureInfo.CurrentCulture, out long rate, out int parallel))
+            _inputCulture, out long rate, out int parallel))
         {
             SetupLimitsError.Text = Texts.T("setup.positiveLimits");
             SetupLimitsError.IsVisible = true;
-            bool bandwidthValid = FirstRunSetupCoordinator.TryParseLimits(raw.Bandwidth, "1",
-                CultureInfo.CurrentCulture, out _, out _);
+            bool bandwidthValid = FirstRunSetupCoordinator.TryParseBandwidth(raw.Bandwidth, _inputCulture, out _);
             Reveal(bandwidthValid ? SetupParallelInput : SetupBandwidthInput);
             return false;
         }
@@ -247,13 +314,14 @@ internal partial class FirstRunSetupWindow : Window
     {
         if (_busy || _closed) return;
         _hasAction = true;
-        SynchronizeDraft();
+        FirstRunSetupRawDraft raw = SynchronizeDraft();
         long revision = _revision;
         SetupError.IsVisible = false;
         SetWorking(true);
         try
         {
-            LocalFolderPickResult result = await LocalFolderPicker.PickAsync(StorageProvider, Texts.T("settings.pickerTitle"));
+            LocalFolderPickResult result = await LocalFolderPicker.PickAsync(StorageProvider, Texts.T("settings.pickerTitle"),
+                DownloadDestinationValidator.Normalize(raw.Folder, _baseline.DownloadPathBaseDirectory).NormalizedPath);
             if (_closed) return;
             SynchronizeDraft();
             if (revision != _revision) return;
@@ -271,7 +339,7 @@ internal partial class FirstRunSetupWindow : Window
         finally { SetWorking(false); }
     }
 
-    private async Task<bool> CheckAsync(string path)
+    private async Task<DownloadDestinationResult?> CheckAsync(string path, bool createSuggestedFolder = false)
     {
         long folderRevision = _draft.FolderRevision;
         long revision = _revision;
@@ -286,11 +354,15 @@ internal partial class FirstRunSetupWindow : Window
         SetupCancelCheckButton.BringIntoView();
         try
         {
-            DownloadDestinationResult result = await _validator.CheckAsync(path, _baseline.DownloadPathBaseDirectory,
-                checked((long)_baseline.MinimumFreeSpaceGiB * (1L << 30)), TimeSpan.FromSeconds(5), wait.Token);
-            if (_closed) return false;
+            long reserve = checked((long)_baseline.MinimumFreeSpaceGiB * (1L << 30));
+            TimeSpan timeout = TimeSpan.FromSeconds(5);
+            string baseDirectory = _baseline.DownloadPathBaseDirectory;
+            DownloadDestinationResult result = createSuggestedFolder
+                ? await _validator.CheckOrCreateSuggestedFolderAsync(path, baseDirectory, reserve, timeout, wait.Token)
+                : await _validator.CheckAsync(path, baseDirectory, reserve, timeout, wait.Token);
+            if (_closed) return null;
             SynchronizeDraft();
-            if (folderRevision != _draft.FolderRevision || (_accepting && revision != _revision)) return false;
+            if (folderRevision != _draft.FolderRevision || (_accepting && revision != _revision)) return null;
             if (wait.IsCancellationRequested) result = new(DownloadDestinationStatus.Cancelled, path);
             _checkStatus = result.Status;
             if (!result.CanApply)
@@ -298,7 +370,7 @@ internal partial class FirstRunSetupWindow : Window
                 ShowPathError("destination." + result.Status);
                 Reveal(SetupFolderInput);
             }
-            return result.CanApply;
+            return result;
         }
         finally
         {
@@ -332,15 +404,22 @@ internal partial class FirstRunSetupWindow : Window
         if (!TryReadDraft(raw, out FirstRunSetupValues? values)) return;
         _accepting = true;
         long revision = _revision;
+        bool focusLater = false;
         try
         {
-            if (!await CheckAsync(values!.DownloadPath) || _closed) return;
+            bool suggested = string.Equals(values!.DownloadPath, Config.GetDefaultDownloadPath(),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+            DownloadDestinationResult? check = await CheckAsync(values.DownloadPath, createSuggestedFolder: suggested);
+            if (check?.CanApply != true || _closed) return;
             SynchronizeDraft();
             if (revision != _revision) return;
             _committing = true;
             SetWorking(true);
             RefreshCommitStatus();
-            _commitTask = _accept(values!);
+            values = values! with { VerifiedRoot = check.VerifiedRoot };
+            if (CaptureSourceChoices() is { Count: > 0 } sourceChoices)
+                values = values with { SourceChoices = sourceChoices };
+            _commitTask = _accept(values);
             FirstRunSetupCommitResult completion = await _commitTask;
             if (!completion.Persisted)
             {
@@ -356,7 +435,8 @@ internal partial class FirstRunSetupWindow : Window
                 // The atomic snapshot is already durable. Do NOT offer Accept/retry.
                 SetupAcceptButton.IsVisible = false;
                 SetupFields.IsVisible = false;
-                SetupLaterButton.Content = Texts.T("setup.close");
+                RefreshLaterLabel();
+                focusLater = true;
             }
         }
         catch (Exception) { if (!_closed) ShowError("setup.saveUnconfirmed"); }
@@ -365,7 +445,11 @@ internal partial class FirstRunSetupWindow : Window
             _accepting = false;
             _committing = false;
             SetWorking(false);
-            if (!_closed) RefreshCommitStatus();
+            if (!_closed)
+            {
+                RefreshCommitStatus();
+                if (focusLater) SetupLaterButton.Focus(NavigationMethod.Tab);
+            }
         }
     }
 

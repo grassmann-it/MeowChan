@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Tags;
@@ -22,6 +23,7 @@ internal static class TaggingCommands
     internal const string MarkOpen = "tagging.mark-open";
     internal const string MarkSkipped = "tagging.mark-skipped";
     internal const string OpenGallery = "gallery.open";
+    internal const string FindSimilar = PhotoSimilarityMenu.CommandId;
     internal const string ShowInThread = "gallery.show-in-thread";
     internal const string ShowInMedia = "tagging.show-in-media";
     internal const string ShowInFolder = "media.show-in-folder";
@@ -46,7 +48,7 @@ internal static class TaggingCommands
     [
         [ContinueHere, Tag, TagTogether, ApplyStamp],
         [MarkDone, MarkOpen, MarkSkipped],
-        [OpenGallery, ShowInThread, ShowInMedia, ShowInFolder],
+        [OpenGallery, FindSimilar, ShowInThread, ShowInMedia, ShowInFolder],
         [CopyPath, CopyFileName],
         [MoveUp, MoveDown, MoveFirst, MoveLast],
         [Remove]
@@ -58,9 +60,9 @@ internal static class TaggingCommands
 
 /// <summary>What the host can do for the page right now (the shell wires these; a page without the shell has none of the optional ones).</summary>
 internal sealed record TaggingCapabilities(bool CanChange, bool CanContinue, bool CanTag, bool StampHasTags, bool CanOpenGallery,
-    bool CanShowInThread, bool CanShowInMedia, bool CanShowInFolder, bool CanCopy)
+    bool CanShowInThread, bool CanShowInMedia, bool CanShowInFolder, bool CanCopy, bool CanFindSimilar = false)
 {
-    internal static TaggingCapabilities None { get; } = new(false, false, false, false, false, false, false, false, false);
+    internal static TaggingCapabilities None { get; } = new(false, false, false, false, false, false, false, false, false, false);
 }
 
 /// <summary>Everything the availability of a selection command depends on, as plain data (no control, no host).</summary>
@@ -82,9 +84,11 @@ internal readonly record struct TaggingCommandState(bool Available, string? Reas
 /// </summary>
 internal static class TaggingRowCommands
 {
-    /// <summary>The selected entries a tag action can reach: a provider (Danbooru) medium has no own-tag target.</summary>
+    private static bool CanTagItem(TagQueueItem item) => item.BooruPost == null || item.LocalSlot != null;
+
+    /// <summary>The selected entries a tag action can reach. Saved provider originals use their private local tag slot.</summary>
     internal static IReadOnlyList<TaggingQueueRow> Taggable(IEnumerable<TaggingQueueRow> rows) =>
-        rows.Where(row => row.Item.BooruPost == null).ToArray();
+        rows.Where(row => CanTagItem(row.Item)).ToArray();
 
     /// <summary>True for an entry that comes from a chan thread with a post (not an own import, a provider medium or a folder file).</summary>
     internal static bool HasThread(TagQueueItem item) =>
@@ -101,11 +105,16 @@ internal static class TaggingRowCommands
         {
             case TaggingCommands.ContinueHere:
                 if (!can.CanContinue || !can.CanChange) return TaggingCommandState.No("tagging.menu.reason.busy");
-                return lead.Item.State == TagQueueState.Open ? TaggingCommandState.Yes : TaggingCommandState.No("tagging.page.continue.notOpen");
+                int index = queue.IndexOf(lead.Key);
+                if (index >= 0 && queue.Items[index] is { State: not TagQueueState.Open })
+                    return TaggingCommandState.No("tagging.page.continue.notOpen");
+                return index >= 0 && TaggingQueueView.Shows(context.Filter, queue.Items[index].State)
+                    && context.Scope?.Invoke(queue.Items[index]) != false
+                    ? TaggingCommandState.Yes : TaggingCommandState.No("tagging.page.start.noVisibleOpen");
             case TaggingCommands.Tag:
                 if (selected.Count > 1) return TaggingCommandState.No("tagging.menu.reason.useTogether");
                 if (!can.CanTag) return TaggingCommandState.No("tagging.menu.reason.noTagging");
-                return lead.Item.BooruPost == null ? TaggingCommandState.Yes : TaggingCommandState.No("booru.media.tags.unavailable");
+                return CanTagItem(lead.Item) ? TaggingCommandState.Yes : TaggingCommandState.No("booru.media.tags.unavailable");
             case TaggingCommands.TagTogether:
                 if (selected.Count < 2) return TaggingCommandState.No("tagging.menu.reason.needTwo");
                 if (!can.CanTag) return TaggingCommandState.No("tagging.menu.reason.noTagging");
@@ -119,6 +128,11 @@ internal static class TaggingRowCommands
             case TaggingCommands.MarkSkipped: return Mark(can, selected, TagQueueState.Skipped);
             case TaggingCommands.OpenGallery:
                 return can.CanOpenGallery ? TaggingCommandState.Yes : TaggingCommandState.No("tagging.menu.reason.notReady");
+            case TaggingCommands.FindSimilar:
+            {
+                (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(lead.Item.ToLibraryEntry(), several: selected.Count != 1, wired: can.CanFindSimilar);
+                return available ? TaggingCommandState.Yes : new TaggingCommandState(false, reason);
+            }
             case TaggingCommands.ShowInThread:
                 if (selected.Count != 1) return TaggingCommandState.No("tagging.menu.reason.needOne");
                 if (!HasThread(lead.Item)) return TaggingCommandState.No("tagging.menu.reason.noThread");
@@ -176,7 +190,7 @@ internal static class TaggingQueueMenu
     /// <param name="context">The selection and what is possible now.</param>
     /// <param name="action">What the entry of a command does (called when it is clicked).</param>
     internal static ContextMenuBuilder Compose(TaggingCommandContext context, Func<string, Action> action,
-        Action<ContextMenuBuilder>? mediaSource = null)
+        Action? openSuggestions = null, Action<ContextMenuBuilder>? mediaSource = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(action);
@@ -194,8 +208,10 @@ internal static class TaggingQueueMenu
                 TaggingCommandState state = TaggingRowCommands.Evaluate(id, context);
                 menu.Command(id, action(id), state.Available, state.Reason, dangerous: id == TaggingCommands.Remove, keyContext: "tagging");
             }
+            if (section == 0 && openSuggestions is not null && context.Selected.Count == 1)
+                menu.Item("tagging.suggestions", Texts.T("tagging.page.suggestions.open"), openSuggestions, icon: "search");
             // Groups sit between decisions and navigation in the row menu.
-            if (section == 1) AddGroups(menu.Section(), context, action);
+            if (section == 1) AddGroups(menu.Section(), context, action, heading: true);
         }
         return menu;
     }
@@ -219,7 +235,7 @@ internal static class TaggingQueueMenu
         return menu;
     }
 
-    private static void AddGroups(ContextMenuBuilder menu, TaggingCommandContext context, Func<string, Action> action)
+    private static void AddGroups(ContextMenuBuilder menu, TaggingCommandContext context, Func<string, Action> action, bool heading = false)
     {
         bool available = context.Capabilities.CanChange;
         string label = Texts.T("tagging.page.group.assign");
@@ -230,11 +246,13 @@ internal static class TaggingQueueMenu
         {
             string groupId = TaggingCommands.GroupPrefix + group.Id;
             bool assigned = context.Selected.Count > 0 && context.Selected.All(row => row.Item.GroupId == group.Id);
-            groups.Radio("tagging-groups", groupId, group.Name, assigned, action(groupId), available);
+            groups.Radio("tagging-groups", groupId, group.Name, assigned, action(groupId), available,
+                icon: TaggingCommands.GroupMenuIcon);
         }
         groups.Item(TaggingCommands.GroupRemove, Texts.T("tagging.page.group.remove"), action(TaggingCommands.GroupRemove),
-            available && context.Selected.Any(row => row.Item.GroupId != null), icon: TaggingCommands.GroupRemoveIcon);
-        menu.Submenu(TaggingCommands.GroupMenu, label, groups.ToModel(), available,
-            Texts.T("tagging.menu.reason.busy"), TaggingCommands.GroupMenuIcon);
+            available && context.Selected.Any(row => row.Item.GroupId != null),
+            reason: Texts.T("tagging.page.group.ungrouped"), icon: TaggingCommands.GroupRemoveIcon);
+        menu.Choices(TaggingCommands.GroupMenu, label, groups.ToModel(), TaggingCommands.GroupMenuIcon, available,
+            Texts.T("tagging.menu.reason.busy"), heading);
     }
 }

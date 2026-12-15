@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.PluginSdk;
 using MeowChan.PluginHost.Http;
@@ -29,11 +30,11 @@ internal static class BooruUiFixtures
         bool deleted = false, bool banned = false, string? rawRating = null, bool sample = false)
     {
         List<BooruMediaVariant> media = new();
-        if (preview) media.Add(new BooruMediaVariant(BooruMediaRole.Preview, new Uri($"https://cdn.donmai.us/180x180/{id}.jpg"), "jpg", null, 180, 180));
+        if (preview) media.Add(new BooruMediaVariant(BooruMediaRole.Preview, new Uri($"https://cdn.donmai.us/180x180/{id}.jpg"), ".jpg", null, 180, 180));
         if (original != BooruOriginalAccess.NotOffered)
             media.Add(new BooruMediaVariant(BooruMediaRole.Original,
                 original == BooruOriginalAccess.Available ? new Uri($"https://cdn.donmai.us/original/{id}.png") : null,
-                "png", 1_234_567, 1920, 1080));
+                ".png", 1_234_567, 1920, 1080));
         if (sample) media.Add(new BooruMediaVariant(BooruMediaRole.Sample, new Uri($"https://cdn.donmai.us/sample/{id}.jpg")));
         string[] names = tags ?? new[] { "cat", "blue_eyes", "sky" };
         BooruTag[] tagList = names.Select((name, index) => new BooruTag(name, index switch
@@ -50,13 +51,13 @@ internal static class BooruUiFixtures
 
     internal static BooruWatcherView Watcher(string id, string query, BooruWatcherStatus status = BooruWatcherStatus.Active,
         BooruManualClock? clock = null, DateTimeOffset? cooldownUntil = null, string? errorCode = null,
-        int hits = 0, int queued = 0, bool baseline = true)
+        int hits = 0, int localLinks = 0, bool baseline = true)
     {
         DateTimeOffset now = clock?.GetUtcNow() ?? new DateTimeOffset(2026, 11, 12, 10, 0, 0, TimeSpan.Zero);
         return new BooruWatcherView(id, query, status, now - TimeSpan.FromDays(2),
             baseline ? now - TimeSpan.FromMinutes(20) : null,
             status == BooruWatcherStatus.Active ? now + TimeSpan.FromMinutes(40) : null,
-            cooldownUntil, errorCode, hits, queued, baseline);
+            cooldownUntil, errorCode, hits, localLinks, baseline);
     }
 
     /// <summary>A small deterministic PNG so previews render without any request.</summary>
@@ -81,16 +82,22 @@ internal sealed class FakeBooruSearchPort : IBooruSearchPort
     internal Func<string, int, CancellationToken, Task<BooruCallResult<BooruResultPage>>>? OnSearch { get; set; }
     internal Func<string, CancellationToken, Task<BooruCallResult<BooruPostView>>>? OnPost { get; set; }
     internal List<(string Query, int Page)> Searches { get; } = new();
+    internal List<int> SearchLimits { get; } = new();
     internal List<string> PostReads { get; } = new();
 
-    public string ProviderId => BooruUiFixtures.Source;
-    public string ProviderName => "Danbooru";
+    public string ProviderId { get; init; } = BooruUiFixtures.Source;
+    public string ProviderName { get; init; } = "Danbooru";
+    public string InstanceId { get; init; } = BooruPostKey.DefaultInstance;
 
     internal int Requests { get { lock (_gate) return Searches.Count + PostReads.Count; } }
 
     public Task<BooruCallResult<BooruResultPage>> SearchAsync(string canonicalQuery, int page, int limit, CancellationToken cancellationToken)
     {
-        lock (_gate) Searches.Add((canonicalQuery, page));
+        lock (_gate)
+        {
+            Searches.Add((canonicalQuery, page));
+            SearchLimits.Add(limit);
+        }
         return OnSearch?.Invoke(canonicalQuery, page, cancellationToken)
             ?? Task.FromResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(canonicalQuery, page, true)));
     }
@@ -106,6 +113,7 @@ internal sealed class FakeBooruSearchPort : IBooruSearchPort
 internal sealed class FakeBooruQueuePort : IBooruQueuePort
 {
     private readonly object _gate = new();
+    internal Func<BooruPostView, BooruPostView?>? OnResolveContent { get; set; }
     internal Func<BooruPostView, BooruLoadOrigin, Task<BooruLoadResult>>? OnLoad { get; set; }
     internal Func<string, Task<bool>>? OnCancel { get; set; }
     internal Func<string, Task<BooruLoadResult>>? OnRetry { get; set; }
@@ -113,12 +121,22 @@ internal sealed class FakeBooruQueuePort : IBooruQueuePort
     internal List<string> Cancellations { get; } = new();
     internal List<string> Retries { get; } = new();
     internal Dictionary<string, BooruLocalState> States { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, long> SavedLengths { get; } = new(StringComparer.Ordinal);
     internal List<(string PostId, BooruLoadOrigin Origin)> Loads { get; } = new();
     /// <summary>The query each load carried as provenance (null for a one-shot), parallel to <see cref="Loads"/>.</summary>
     internal List<string?> LoadQueries { get; } = new();
     internal int StateReads { get; private set; }
 
+    internal Action? BeforeFindingOutcomes { get; set; }
+    public IReadOnlyDictionary<string, BooruOriginalDownloadOutcome> GetFindingOutcomes(IEnumerable<string> postIds)
+    {
+        BeforeFindingOutcomes?.Invoke();
+        return new Dictionary<string, BooruOriginalDownloadOutcome>();
+    }
+
     public event Action? LocalStatesChanged;
+
+    public BooruPostView? ResolveContent(BooruPostView post) => OnResolveContent is null ? post : OnResolveContent(post);
 
     public Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken) =>
         LoadOriginalAsync(post, origin, null, cancellationToken);
@@ -150,6 +168,23 @@ internal sealed class FakeBooruQueuePort : IBooruQueuePort
             return OnGetStates?.Invoke() ?? Task.FromResult<IReadOnlyDictionary<string, BooruLocalState>>(
                 postIds.Where(States.ContainsKey).ToDictionary(id => id, id => States[id], StringComparer.Ordinal));
         }
+    }
+
+    public async Task<IReadOnlyDictionary<string, BooruResultLocalState>> GetResultLocalStatesAsync(
+        IReadOnlyList<BooruPostView> posts, CancellationToken cancellationToken)
+    {
+        Task<IReadOnlyDictionary<string, BooruLocalState>>? pending;
+        lock (_gate)
+        {
+            StateReads++;
+            pending = OnGetStates?.Invoke();
+            if (pending is null)
+                return posts.ToDictionary(post => post.PostId, post => new BooruResultLocalState(
+                    States.GetValueOrDefault(post.PostId, BooruLocalState.NotLoaded),
+                    SavedLengths.TryGetValue(post.PostId, out long length) ? length : null), StringComparer.Ordinal);
+        }
+        var states = await pending.ConfigureAwait(false);
+        return states.ToDictionary(pair => pair.Key, pair => new BooruResultLocalState(pair.Value), StringComparer.Ordinal);
     }
 
     internal void RaiseLocalStatesChanged() => LocalStatesChanged?.Invoke();
@@ -198,10 +233,13 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
     private readonly BooruManualClock _clock;
     private readonly List<BooruWatcherView> _watchers = new();
     private int _next = 1;
+    private long _findingsRevision;
 
     internal BooruCatalogUsageView? CatalogUsage { get; set; }
     public Task<BooruCatalogUsageView?> GetCatalogUsageAsync(CancellationToken cancellationToken) =>
         Task.FromResult(CatalogUsage);
+
+    public bool IsWithheld { get; set; }
 
     internal FakeBooruWatcherPort(BooruManualClock clock) => _clock = clock;
 
@@ -211,8 +249,11 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
     internal Func<string, BooruWatcherCommandResult>? OnCreate { get; set; }
     internal Func<IReadOnlyList<BooruWatcherView>>? OnList { get; set; }
     internal Func<string, BooruWatcherCommandResult>? OnRemove { get; set; }
+    internal Func<string, BooruPostKey, bool>? OnOpenFinding { get; set; }
 
     public event Action? Changed;
+    public event Action? FindingsChanged;
+    public long FindingsRevision => Interlocked.Read(ref _findingsRevision);
     public event Action<BooruWatcherCheckNotice>? CheckQueued;
 
     internal void RaiseCheckQueued(BooruWatcherCheckNotice notice) => CheckQueued?.Invoke(notice);
@@ -226,12 +267,29 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
 
     internal void RaiseChanged() => Changed?.Invoke();
 
+    public event Action<WatcherFindingInvalidation>? FindingInvalidated;
+
+    internal void RaiseFindingsChanged(BooruPostKey? key = null, bool contentChanged = false)
+    {
+        long revision = Interlocked.Increment(ref _findingsRevision);
+        if (key is { } post) FindingInvalidated?.Invoke(new(post, contentChanged, revision));
+        FindingsChanged?.Invoke();
+    }
+
     private void Record(string call) { lock (_gate) Calls.Add(call); }
 
     public Task<IReadOnlyList<BooruWatcherView>> ListAsync(CancellationToken cancellationToken)
     {
         Record("list");
         lock (_gate) return Task.FromResult(OnList?.Invoke() ?? (IReadOnlyList<BooruWatcherView>)_watchers.ToArray());
+    }
+
+    public Task<bool> CanOpenFindingAsync(string watcherId, BooruPostKey post, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+            return Task.FromResult(OnOpenFinding?.Invoke(watcherId, post)
+                ?? _watchers.Any(item => item.WatcherId == watcherId && item.LatestPostId == post.PostId));
     }
 
     public Task<BooruWatcherCommandResult> CreateAsync(string canonicalQuery, CancellationToken cancellationToken)
@@ -259,16 +317,28 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
                 LastCheckedAt = _clock.GetUtcNow(),
                 // A one-time check of a paused watcher schedules nothing (scheduler rule since 1a8d770a).
                 NextCheckAt = watcher.Status == BooruWatcherStatus.Paused ? null : _clock.GetUtcNow() + TimeSpan.FromMinutes(30),
-                BaselineEstablished = true, HitCount = watcher.HitCount + 2, QueuedCount = watcher.QueuedCount + 2
+                BaselineEstablished = true, HitCount = watcher.HitCount + 2
             });
         }
         return Task.FromResult(BooruWatcherCommandResult.Success(2, 2));
     }
 
-    public Task<BooruWatcherCommandResult> PauseAsync(string watcherId, CancellationToken cancellationToken)
+    public Task<BooruWatcherCommandResult> PauseAsync(string watcherId, CancellationToken cancellationToken) =>
+        Pause(watcherId, "pause");
+
+    public Task<BooruWatcherCommandResult> PauseForOneHourAsync(string watcherId, CancellationToken cancellationToken) =>
+        Pause(watcherId, "pause-hour", _clock.GetUtcNow().AddHours(1));
+
+    public Task<BooruWatcherCommandResult> PauseUntilTomorrowAsync(string watcherId, CancellationToken cancellationToken) =>
+        Pause(watcherId, "pause-tomorrow", DanbooruWatcherSchedule.StartOfTomorrowUtc(_clock.GetUtcNow(), _clock.LocalTimeZone));
+
+    private Task<BooruWatcherCommandResult> Pause(string watcherId, string command, DateTimeOffset? deadline = null)
     {
-        Record("pause:" + watcherId);
-        lock (_gate) Update(watcherId, watcher => watcher with { Status = BooruWatcherStatus.Paused, NextCheckAt = null });
+        Record(command + ":" + watcherId);
+        lock (_gate) Update(watcherId, watcher => watcher with
+        {
+            Status = BooruWatcherStatus.Paused, NextCheckAt = null, PauseUntilUtc = deadline
+        });
         return Task.FromResult(BooruWatcherCommandResult.Success());
     }
 
@@ -277,7 +347,7 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
         Record("resume:" + watcherId);
         lock (_gate) Update(watcherId, watcher => watcher with
         {
-            Status = BooruWatcherStatus.Active, NextCheckAt = _clock.GetUtcNow() + TimeSpan.FromMinutes(30)
+            Status = BooruWatcherStatus.Active, NextCheckAt = _clock.GetUtcNow() + TimeSpan.FromMinutes(30), PauseUntilUtc = null
         });
         return Task.FromResult(BooruWatcherCommandResult.Success());
     }

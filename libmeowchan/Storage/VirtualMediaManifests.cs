@@ -8,7 +8,7 @@ namespace MeowChan.Storage;
 
 /// <summary>
 /// Media folders whose manifest is not a file but answered by a catalog: the items of a read-only folder source
-/// (<see cref="FolderSources.FolderSourceManifests"/>). A provider owns every folder below its root; <see cref="MediaAssetReader.OpenAsync"/>
+/// (<see cref="FolderSources.FolderSourceManifests"/>). A provider owns every folder below its root; <see cref="MediaAssetReader.OpenAsync(string, CancellationToken)"/>
 /// asks it before reading anything from disk, so every view (thumbnails, gallery, export, revalidation) reads such a file
 /// through the ordinary verified path. Other folders are read as before. One registration per profile and process.
 /// A preview (<see cref="MediaAssetReader.OpenForPreviewAsync"/>: tiles, the sound check) asks the provider not to read a
@@ -39,14 +39,19 @@ internal static class VirtualMediaManifests
     internal static bool TryOpen(string fullDirectory, CancellationToken cancellationToken, out Task<MediaAssetSnapshot> snapshot,
         bool preview = false)
     {
+        Provider? provider = FindProvider(fullDirectory);
+        snapshot = provider == null ? null! : provider.Open(fullDirectory, preview, cancellationToken);
+        return provider != null;
+    }
+
+    internal static bool OwnsDirectory(string fullDirectory) => FindProvider(fullDirectory) != null;
+
+    private static Provider? FindProvider(string fullDirectory)
+    {
         foreach (Provider provider in s_providers)
             if (fullDirectory.StartsWith(provider.Root + Path.DirectorySeparatorChar, Comparison))
-            {
-                snapshot = provider.Open(fullDirectory, preview, cancellationToken);
-                return true;
-            }
-        snapshot = null!;
-        return false;
+                return provider;
+        return null;
     }
 
     private sealed class Registration(Provider provider) : IDisposable

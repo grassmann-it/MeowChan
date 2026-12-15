@@ -14,7 +14,19 @@ namespace MeowChan.Tags;
 /// One earlier attachment revision key whose media tags move on to <see cref="To"/>. The bytes are named
 /// by <see cref="Sha256"/>; a tag target with other bytes never matches.
 /// </summary>
-internal sealed record MediaTagKeyHandover(string FromRevisionKey, AttachmentRevisionReference To, string Sha256);
+internal sealed record MediaTagKeyHandover(string FromRevisionKey, AttachmentRevisionReference To, string Sha256)
+{
+    internal string? MediaId { get; init; }
+    internal string? Variant { get; init; }
+
+    internal PrivateMediaTagTarget? PredecessorOf(PrivateMediaTagTarget current)
+    {
+        if (To != current.Reference || MediaId != current.MediaId || Variant != current.Variant || Sha256 != current.Sha256)
+            return null;
+        return PrivateMediaTagTarget.TryCreate(To with { RevisionKey = FromRevisionKey }, MediaId, Variant,
+            current.Role, Sha256, out var predecessor, out _) ? predecessor : null;
+    }
+}
 
 /// <summary>
 /// The attachment revision key hashes provider metadata, so a source that changes what it reports (for
@@ -25,7 +37,7 @@ internal sealed record MediaTagKeyHandover(string FromRevisionKey, AttachmentRev
 /// assignments over: the same tags are added for the new key. Nothing is removed or rewritten, the operation
 /// is a no-op when the assignments already exist, and different bytes are a different attachment version.
 /// </summary>
-internal static class MediaTagKeyCarryOver
+internal static partial class MediaTagKeyCarryOver
 {
     internal static IReadOnlyList<MediaTagKeyHandover> Handovers(MediaAssetSnapshot manifest,
         IEnumerable<AttachmentRevisionReference> committed)
@@ -50,21 +62,28 @@ internal static class MediaTagKeyCarryOver
             foreach (MediaAttachmentBinding earlier in bindings.Values)
             {
                 if (earlier.Reference.RevisionKey == reference.RevisionKey || !SameAttachmentAndBytes(earlier, current)) continue;
-                result.Add(new MediaTagKeyHandover(earlier.Reference.RevisionKey, reference, current.Actual.Sha256.ToLowerInvariant()));
+                result.Add(new MediaTagKeyHandover(earlier.Reference.RevisionKey, reference, current.Actual.Sha256.ToLowerInvariant())
+                { MediaId = current.Provider.MediaId, Variant = current.Provider.Variant });
             }
         }
         return Array.AsReadOnly(result.ToArray());
     }
 
-    private static bool SameAttachmentAndBytes(MediaAttachmentBinding earlier, MediaAttachmentBinding current)
+    internal static bool SameAttachmentAndBytes(MediaAttachmentBinding earlier, MediaAttachmentBinding current)
         => earlier.Reference.Resource == current.Reference.Resource && earlier.Reference.PostId == current.Reference.PostId
             && earlier.Reference.Position == current.Reference.Position
             && earlier.Provider.MediaId == current.Provider.MediaId && earlier.Provider.Variant == current.Provider.Variant
             && earlier.Provider.Url == current.Provider.Url && earlier.AssetId == current.AssetId
             && string.Equals(earlier.Actual.Sha256, current.Actual.Sha256, StringComparison.OrdinalIgnoreCase);
 
-    private readonly record struct ChainKey(ResourceId Resource, string PostId, int Position, string MediaId, string Variant,
-        string Url, string AssetId, string Sha256);
+    internal readonly record struct ChainKey(ResourceId Resource, string PostId, int Position, string MediaId, string Variant,
+        string Url, string AssetId, string Sha256)
+    {
+        /// <summary>The hand-over key: two bindings can hand over exactly when their chain keys are equal.</summary>
+        internal static ChainKey Of(MediaAttachmentBinding binding) => new(binding.Reference.Resource, binding.Reference.PostId,
+            binding.Reference.Position, binding.Provider.MediaId, binding.Provider.Variant, binding.Provider.Url, binding.AssetId,
+            binding.Actual.Sha256.ToLowerInvariant());
+    }
 
     /// <summary>
     /// Hand-overs that complete the tags of every chain of bindings (same attachment, same bytes, several keys)
@@ -80,9 +99,7 @@ internal static class MediaTagKeyCarryOver
         Dictionary<ChainKey, List<MediaAttachmentBinding>> chains = new();
         foreach (MediaAttachmentBinding binding in bindings.Values)
         {
-            ChainKey key = new(binding.Reference.Resource, binding.Reference.PostId, binding.Reference.Position,
-                binding.Provider.MediaId, binding.Provider.Variant, binding.Provider.Url, binding.AssetId,
-                binding.Actual.Sha256.ToLowerInvariant());
+            ChainKey key = ChainKey.Of(binding);
             (chains.TryGetValue(key, out var list) ? list : chains[key] = new()).Add(binding);
         }
         List<MediaTagKeyHandover> result = new();
@@ -94,7 +111,8 @@ internal static class MediaTagKeyCarryOver
                 if (!taggedKeys.Contains(from.Reference.RevisionKey)) continue;
                 foreach (MediaAttachmentBinding to in chain)
                     if (to.Reference.RevisionKey != from.Reference.RevisionKey)
-                        result.Add(new MediaTagKeyHandover(from.Reference.RevisionKey, to.Reference, to.Actual.Sha256.ToLowerInvariant()));
+                        result.Add(new MediaTagKeyHandover(from.Reference.RevisionKey, to.Reference, to.Actual.Sha256.ToLowerInvariant())
+                        { MediaId = to.Provider.MediaId, Variant = to.Provider.Variant });
             }
         }
         return Array.AsReadOnly(result.ToArray());
@@ -105,15 +123,16 @@ internal static class MediaTagKeyCarryOver
     /// Untagged threads are not touched, so the cost follows the number of tagged threads, not the archive.
     /// Unreadable manifests are skipped. Cooperative: yields between manifests so it never holds a thread.
     /// </summary>
-    internal static async Task<IReadOnlyList<MediaTagKeyHandover>> FindPendingAsync(PrivateTagStoreSnapshot tags,
+    internal static Task<IReadOnlyList<MediaTagKeyHandover>> FindPendingAsync(PrivateTagStoreSnapshot tags,
+        Func<ResourceId, CancellationToken, Task<IReadOnlyList<string>>> mediaDirectoriesOf, CancellationToken cancellationToken)
+        => FindPendingAsync(tags.MediaAssignments.Select(a => a.Target), mediaDirectoriesOf, cancellationToken);
+
+    internal static async Task<IReadOnlyList<MediaTagKeyHandover>> FindPendingAsync(IEnumerable<PrivateMediaTagTarget> targets,
         Func<ResourceId, CancellationToken, Task<IReadOnlyList<string>>> mediaDirectoriesOf, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(tags);
-        ArgumentNullException.ThrowIfNull(mediaDirectoriesOf);
         Dictionary<ResourceId, HashSet<string>> keysByThread = new();
-        foreach (PrivateMediaTagAssignment assignment in tags.MediaAssignments)
+        foreach (PrivateMediaTagTarget target in targets)
         {
-            PrivateMediaTagTarget target = assignment.Target;
             (keysByThread.TryGetValue(target.Reference.Resource, out var set) ? set : keysByThread[target.Reference.Resource] = new(StringComparer.Ordinal))
                 .Add(target.Reference.RevisionKey);
         }

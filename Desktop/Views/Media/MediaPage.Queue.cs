@@ -4,8 +4,12 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Tags;
@@ -14,7 +18,7 @@ using System.IO;
 namespace MeowChan;
 
 // "Add to tagging queue" on the media page: the selection (button, menu, shortcut), the tile of a menu, and everything the filter shows
-// ("Add all shown to the tagging queue…"). Above the confirmation limit (a setting) the page asks first, inline and without blocking,
+// ("Add all matches to the tagging queue…"). Above the confirmation limit (a setting) the page asks first, inline and without blocking,
 // like "export all"; the tiles are frozen when the user clicks, and a pending question is dropped when the grid changes under it.
 // The queue only remembers which media to walk through; nothing is tagged, favorited or rated by adding.
 public sealed partial class MediaPage
@@ -25,6 +29,8 @@ public sealed partial class MediaPage
     private readonly Button _queueAskNo = new() { Name = "MediaQueueConfirmNo" };
     private readonly WrapPanel _queueAsk = new() { Name = "MediaQueueConfirm", ItemSpacing = 8, LineSpacing = 8, IsVisible = false };
     private IReadOnlyList<MediaLibraryEntry>? _queuePending;
+    private bool _queueAskFromSelection;
+    private long _queueAskQuery, _queueAskBoundary, _queueAskSelection;
 
     /// <summary>Adds the media index entries to the tagging queue and returns the sentence for the status line; null disables every queue action.</summary>
     internal Func<IReadOnlyList<MediaLibraryEntry>, Task<string>>? AddToTagQueue { get; set; }
@@ -49,6 +55,7 @@ public sealed partial class MediaPage
 
     /// <summary>The last committed tagging queue (the host's passive view; null before it was loaded). Throws InvalidDataException while unreadable.</summary>
     internal Func<TagQueueSnapshot?>? ReadTagQueue { get; set; }
+    internal Func<TagQueueSnapshot, TagQueueSnapshot>? ProjectTagQueue { get; set; }
     /// <summary>Loads the queue file once when nothing was loaded yet (the host's command; the page asks when it is shown).</summary>
     internal Func<Task>? LoadTagQueue { get; set; }
     /// <summary>"Walk through tagging queue" under More (the shell's walk; null hides the entry).</summary>
@@ -57,7 +64,7 @@ public sealed partial class MediaPage
     internal Func<bool>? OpenTaggingPage { get; set; }
     private readonly Button _queueWalk = new() { Name = "MediaQueueWalk", IsVisible = false };
     private readonly Button _taggingPageOpen = new() { Name = "MediaTaggingPageOpen", IsVisible = false };
-    // QW-A #10: "Add all shown to the tagging queue…" under More; the executor is the chip menu's (AddAllShownToQueueAsync), which asks above the limit.
+    // Header More and the chip menu share AddAllShownToQueueAsync, which asks above the limit.
     private readonly Button _queueAll = new() { Name = "MediaQueueAll", IsVisible = false };
     private TagQueueSnapshot? _queueSnapshot;
     // The keys of the queue (every state) for the badges and the queue term; null while the queue is unreadable.
@@ -67,6 +74,7 @@ public sealed partial class MediaPage
     // What the badges and the status line were last refreshed for: the snapshot, or this sentinel while the queue is unreadable.
     private static readonly object QueueUnreadable = new();
     private object? _queueSignature;
+    private long _queueReadRevision;
 
     /// <summary>How many queue entries are open (the status line counts them).</summary>
     internal int QueueOpenCount => _queueOpen;
@@ -83,7 +91,7 @@ public sealed partial class MediaPage
     /// the same snapshot. A change refreshes the badges of the tiles that are realized now (never the whole grid) and the status line;
     /// only a filter with the queue term presents again, since its results changed.
     /// </summary>
-    internal void RefreshTagQueue(bool load = false)
+    internal void RefreshTagQueue(bool load = false, bool contentChanged = false)
     {
         if (ReadTagQueue is not { } read || _lifetime.IsCancellationRequested) return;
         TagQueueSnapshot? snapshot;
@@ -98,11 +106,39 @@ public sealed partial class MediaPage
         // Compared by signature: the session ticks all the time (downloads), and an unreadable queue must not refresh the badges, the status line
         // and, with the queue term, the whole grid again for every tick; the next change of state (readable again) does.
         object? signature = unreadable ? QueueUnreadable : snapshot;
-        if (ReferenceEquals(signature, _queueSignature)) return;
+        if (!contentChanged && ReferenceEquals(signature, _queueSignature)) return;
         _queueSignature = signature;
+        long revision = ++_queueReadRevision;
+        if (snapshot != null && ProjectTagQueue is { } project)
+        {
+            if (contentChanged) ApplyQueue(null, null);
+            OpenActions.Start(() => ProjectQueueAsync(snapshot, project, revision), "media.queue.project");
+        }
+        else ApplyQueue(snapshot, unreadable ? null : snapshot == null ? new HashSet<TagQueueKey>() : TagQueueKeys.Set(snapshot));
+    }
+
+    private async Task ProjectQueueAsync(TagQueueSnapshot stored, Func<TagQueueSnapshot, TagQueueSnapshot> project, long revision)
+    {
+        TagQueueSnapshot? snapshot = null;
+        IReadOnlySet<TagQueueKey>? keys = null;
+        try
+        {
+            (snapshot, keys) = await Task.Run(() =>
+            {
+                TagQueueSnapshot visible = project(stored);
+                return (visible, (IReadOnlySet<TagQueueKey>)TagQueueKeys.Set(visible));
+            }, _lifetime);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ObjectDisposedException) { }
+        if (!_lifetime.IsCancellationRequested && revision == _queueReadRevision) ApplyQueue(snapshot, keys);
+    }
+
+    private void ApplyQueue(TagQueueSnapshot? snapshot, IReadOnlySet<TagQueueKey>? keys)
+    {
         QueueChangesApplied++;
         _queueSnapshot = snapshot;
-        _queueKeys = unreadable ? null : snapshot == null ? new HashSet<TagQueueKey>() : TagQueueKeys.Set(snapshot);
+        _queueKeys = keys;
         _queueOpen = snapshot?.Open ?? 0;
         RefreshQueueBadges();
         if (HasField(MediaFilterField.Queue) && _snapshot != null) Present(keepView: true);
@@ -129,8 +165,10 @@ public sealed partial class MediaPage
     {
         string walk = Texts.T("command.media.queue.open"), page = Texts.T("media.toolbar.taggingPage");
         _queueWalk.Content = walk;
+        IconButtons.Record(_queueWalk, CommandCatalog.Get("media.queue.open").Icon);
         Avalonia.Automation.AutomationProperties.SetName(_queueWalk, walk);
         _taggingPageOpen.Content = page;
+        IconButtons.Record(_taggingPageOpen, CommandCatalog.Get("navigation.tagging").Icon);
         string all = Texts.T("media.queue.all");
         _queueAll.Content = all;
         Avalonia.Automation.AutomationProperties.SetName(_queueAll, all);
@@ -160,7 +198,7 @@ public sealed partial class MediaPage
         _selQueue.Click += async (_, _) => await AddSelectionToQueueAsync();
         _queueAskYes.Click += async (_, _) => await ConfirmQueueAsync();
         _queueAskNo.Click += (_, _) => DismissQueueAsk();
-        return _queueAsk;
+        return WarningCard(_queueAsk);
     }
 
     private void LocalizeQueue()
@@ -173,43 +211,56 @@ public sealed partial class MediaPage
 
     private void UpdateQueueActions(bool ready, string? reason)
     {
+        if (_queuePending != null && !QueueConfirmationIsCurrent()) DismissQueueAsk();
         bool wired = AddToTagQueue != null;
-        SetAction(_selQueue, ready && wired, reason, wired, "media.selection.queue.hint");
-        // The page-wide entry does not depend on the selection: it needs shown tiles and an index that is not being built.
-        string? allReason = _building != null ? Texts.T("media.selection.reason.building") : _tiles.Count == 0 ? Texts.T("media.queueAll.reason.none") : null;
+        SetAction(_selQueue, ready && wired, reason, wired, "media.selection.queue.hint", command: "media.queue.add");
+        string? allReason = !MatchProjectionReady ? Texts.T("media.selection.reason.building")
+            : _tiles.Count == 0 ? Texts.T("media.queueAll.reason.none") : null;
         SetAction(_queueAll, allReason == null && wired && !_selectionBusy && !_lifetime.IsCancellationRequested, allReason, wired, "media.queueAll.hint");
     }
 
     private void DismissQueueAsk()
     {
+        bool focused = _queueAsk.IsKeyboardFocusWithin;
         _queuePending = null;
         _queueAsk.IsVisible = false;
+        if (focused) FocusBulkActionOrigin(_queueAskFromSelection);
     }
 
     /// <summary>Adds the selected tiles (the tile each one shows) to the tagging queue, in page order.</summary>
     internal Task AddSelectionToQueueAsync()
     {
         if (!_selQueue.IsEnabled) return Task.CompletedTask;
-        return AddTilesToQueueAsync(SelectedTiles);
+        return AddTilesToQueueAsync(SelectedTiles, fromSelection: true);
     }
 
     /// <summary>Adds every tile the active filter shows right now. Asks first above <see cref="TagQueueConfirmAbove"/>.</summary>
     internal Task AddAllShownToQueueAsync()
     {
-        if (AddToTagQueue == null || _selectionBusy || _building != null || _lifetime.IsCancellationRequested || _tiles.Count == 0) return Task.CompletedTask;
+        if (AddToTagQueue == null || _selectionBusy || !MatchProjectionReady || _lifetime.IsCancellationRequested || _tiles.Count == 0)
+            return Task.CompletedTask;
         return AddTilesToQueueAsync(_tiles); // Replaced, never changed in place: a frozen view of what is shown now.
     }
 
-    private async Task AddTilesToQueueAsync(IReadOnlyList<MediaLibraryTile> tiles)
+    private async Task AddTilesToQueueAsync(IReadOnlyList<MediaLibraryTile> tiles, bool fromSelection = false)
     {
         if (AddToTagQueue == null || _selectionBusy || _lifetime.IsCancellationRequested || tiles.Count == 0) return;
+        DismissStampAsk();
         IReadOnlyList<MediaLibraryEntry> entries = tiles.Select(tile => tile.Entry).ToArray();
         if (entries.Count > TagQueueConfirmAbove)
         {
             _queuePending = entries;
+            _queueAskFromSelection = fromSelection;
+            _queueAskQuery = _queryVersion;
+            _queueAskBoundary = _stampBoundaryVersion;
+            _queueAskSelection = _selectionStamp;
             _queueAskText.Text = Texts.Count("queue.ask", entries.Count, entries.Count.ToString("N0", Texts.Culture));
             _queueAsk.IsVisible = true;
-            _queueAskYes.Focus();
+            // Let the overflow close and restore its anchor before focusing Cancel.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_queuePending, entries)) _queueAskNo.Focus(NavigationMethod.Tab);
+            }, DispatcherPriority.Background);
             return;
         }
         await RunQueueAddAsync(entries);
@@ -218,9 +269,14 @@ public sealed partial class MediaPage
     private async Task ConfirmQueueAsync()
     {
         IReadOnlyList<MediaLibraryEntry>? entries = _queuePending;
+        bool current = QueueConfirmationIsCurrent();
         DismissQueueAsk();
-        if (entries != null) await RunQueueAddAsync(entries);
+        if (entries != null && current && MatchProjectionReady && !_selectionBusy) await RunQueueAddAsync(entries);
     }
+
+    private bool QueueConfirmationIsCurrent() => !_lifetime.IsCancellationRequested && IsEffectivelyVisible
+        && _queueAskQuery == _queryVersion && _queueAskBoundary == _stampBoundaryVersion
+        && (!_queueAskFromSelection || _queueAskSelection == _selectionStamp);
 
     /// <summary>Adds one occurrence (the tile a menu was opened on) to the tagging queue.</summary>
     internal Task AddEntryToQueueAsync(MediaLibraryEntry entry) =>
@@ -239,7 +295,7 @@ public sealed partial class MediaPage
     /// </summary>
     internal Task RemoveSelectionFromQueueAsync()
     {
-        if (RemoveFromTagQueue == null || _selectionBusy || _building != null || _lifetime.IsCancellationRequested || _queueKeys is not { Count: > 0 }
+        if (RemoveFromTagQueue == null || _selectionBusy || IndexActionsBlocked || _lifetime.IsCancellationRequested || _queueKeys is not { Count: > 0 }
             || _grid.Selection.Count == 0)
         {
             ExplainSelectionUnavailable();
@@ -272,12 +328,13 @@ public sealed partial class MediaPage
     private async Task RunQueueAddAsync(IReadOnlyList<MediaLibraryEntry> entries, string? groupId = null)
     {
         Func<IReadOnlyList<MediaLibraryEntry>, Task<string>>? add = groupId == null ? AddToTagQueue
-            : AddToTagQueueInGroup == null ? null : values => AddToTagQueueInGroup(values, groupId);
+            : AddToTagQueueInGroup is { } addToGroup ? values => addToGroup(values, groupId) : null;
         if (add is not { } addEntries) return;
+        MediaLibraryEntry[] frozen = entries.ToArray();
         _selectionBusy = true;
         UpdateSelectionBar();
         string? message = null;
-        try { message = await addEntries(entries); }
+        try { message = await addEntries(frozen); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally
         {

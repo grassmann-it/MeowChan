@@ -5,15 +5,21 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginSdk;
 using Ursa.Controls;
 
@@ -27,30 +33,37 @@ public partial class SourcesPage : UserControl
     private readonly Action? _addToDownloads;
     private readonly Action? _openDownloads;
     private IReadOnlyList<SourceListRow> _rows = Array.Empty<SourceListRow>();
-    private sealed record SourceCard(SelectionListItem Control, TextBlock Name, WrapPanel Chips, TextBlock Address, TextBlock Observation,
-        Desktop.Controls.StatFooterRow Footer)
-    {
-        internal string ChipSignature { get; set; } = string.Empty;
-    }
     private sealed record SourceMediaIntegritySaveError(string PluginOwnerId, string SourceId, string Message);
     private SourceMediaIntegritySaveError? _sourceMediaIntegritySaveError;
-    private readonly Dictionary<string, SourceCard> _sourceCards = new Dictionary<string, SourceCard>(StringComparer.Ordinal);
+    private PluginSelectionList SourceList => this.FindControl<PluginSelectionList>("SourceCards")!;
     private string? _selectedId;
     private bool _available;
+    private bool _rulesReadable;
+    private bool _pluginsReady = true;
+    private bool _chanSourcesUnreadable;
+    private bool _earlySourcesStateActive;
     private bool _busy;
     private bool _ended;
     private bool _showDetails;
     private bool _narrow;
     private readonly double _wideColumnSpacing;
+    internal static readonly SplitSpec ListSplitSpec = new("sources.split.left", Default: PluginsPage.ListPaneWidth, Minimum: 240, Maximum: 640);
+    private readonly SplitMemory _listSplit = new(ListSplitSpec);
+    private readonly IDisposable _pageKeyContext;
     internal Func<IReadOnlyList<SourceMediaIntegrityPolicyView>>? GetSourceMediaIntegrityPolicies { get; set; }
     internal Func<string, string, bool, long, Task>? SetSourceMediaIntegrityPermission { get; set; }
     /// <summary>A family site's own switch (owner, source → on/off, null without one) and its setter.</summary>
-    internal Func<string, string, bool?>? GetChanSiteEnabled { get; set; }
-    internal Func<string, bool, Task<bool>>? SetChanSiteEnabled { get; set; }
+    internal Func<string, string, bool?>? GetSourceSiteEnabled { get; set; }
+    internal Func<string, string, bool>? IsBooruSourceActive { get; set; }
+    internal Action<string>? OpenBooruWatchers { get; set; }
+    internal Func<bool>? CanOpenBooruWatchers { get; set; }
+    internal Func<string, bool, Task<bool>>? SetSourceSiteEnabled { get; set; }
     /// <summary>The "Sources page: watch rows per source" setting; read on every render so a saved change shows on the next visit.</summary>
     internal Func<int>? GetWatchPreviewRows { get; set; }
+    /// <summary>External browser handoff seam (tests); defaults to <see cref="ExternalLauncher.OpenAsync"/>.</summary>
+    internal Func<string, Task>? OpenExternalAddress { get; set; }
     private Action? _openMediaFolders;
-    /// <summary>Opens Settings at the media folders group; set by the shell. While it is null the pointer under the source list stays hidden.</summary>
+    /// <summary>Opens Settings at the media folders group; set by the shell. While it is null the link in the overview stays hidden.</summary>
     internal Action? OpenMediaFolders
     {
         get => _openMediaFolders;
@@ -64,13 +77,24 @@ public partial class SourcesPage : UserControl
     {
         // Every key of the page runs in the "sources" context (S3 P2-4), the plugin management inside it in "plugins" (its own host, nearer the key): a
         // default that a saved binding took away only elsewhere (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
-        MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "sources");
+        _pageKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "sources");
         InitializeComponent(); InitializeContextMenus(); InitializeMergedSources(); InstallWatchEnter();
+        this.FindControl<ListBox>("SourceWatchesList")!.ContainerPrepared += (_, e) =>
+        {
+            if (e.Container.DataContext is SourceWatchRow watch)
+                AutomationProperties.SetName(e.Container, watch.Resource + " · " + watch.Status);
+        };
+        WorkViewMoreSurface.PrepareKeyboardToggle(SourcesMoreButton);
         _wideColumnSpacing = this.FindControl<Grid>("SourcesSplit")!.ColumnSpacing;
+        InitializeSplit();
+        LocalizeSplitGrip();
         AddHandler(GotFocusEvent, (_, _) =>
         {
             if (!_applyingSourceFocus) ++_focusRequest;
         }, RoutingStrategies.Bubble, handledEventsToo: true);
+        // A pointer gesture owns its target from press through release. A queued
+        // detail handoff can otherwise clear a pressed button before its Click.
+        AddHandler(PointerPressedEvent, (_, _) => ++_focusRequest, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     /// <param name="openDiagnostics">Opens Status › Diagnostics with the source filter preset to the canonical id of the source.</param>
@@ -86,177 +110,191 @@ public partial class SourcesPage : UserControl
         _openDownloads = openDownloads;
     }
 
+    private bool _restoringDownloads;
+
     internal void Refresh(IReadOnlyList<ProviderDescriptor> providers, DesktopSessionView view, bool available)
     {
         if (_ended) return;
         _available = available;
+        _restoringDownloads = view.State == DesktopSessionState.Starting;
+        if (available)
+        {
+            _rulesReadable = true;
+            _pluginsReady = true;
+            SourcePluginManagement.SetLiveInventoryReady(true);
+        }
         _registeredRows = SourcesSnapshot.From(providers, view, GetSourceMediaIntegrityPolicies?.Invoke());
         RefreshSourceRows();
+    }
+
+    /// <summary>
+    /// Updates early startup readiness for Sources and its embedded Plugins view. When <c>chan-sources.json</c>
+    /// is unreadable, switches remain fail-closed with an explicit error notice instead of showing an empty state.
+    /// </summary>
+    internal void SetEarlySourcesState(bool rulesReadable, bool pluginsReady, bool sessionReady, bool chanSourcesUnreadable)
+    {
+        if (_ended) return;
+        _earlySourcesStateActive = true;
+        _rulesReadable = rulesReadable || sessionReady;
+        _pluginsReady = pluginsReady || sessionReady;
+        _available = sessionReady;
+        _chanSourcesUnreadable = chanSourcesUnreadable;
+        SourcePluginManagement.SetLiveInventoryReady(_pluginsReady);
+        if (_chanSourcesUnreadable)
+            SetActionError(RulesPluginsEarlyCatalog.T("plugins.early.chanSourcesUnreadable"));
+        PresentSourceRows();
+        RenderDetails();
     }
 
     private void RefreshSourceRows()
     {
         if (_ended) return;
-        _rows = SourceListRows.Merge(_registeredRows, SourcePluginManagement.CatalogEntries);
-        if (!_rows.Any(row => row.Id == _selectedId)) SetSelectedSource(_rows.FirstOrDefault()?.Id);
-        SourcePluginManagement.SetSourceCount(_rows.Count, _rows.Count(row => row.IsActive));
-        this.FindControl<TextBlock>("SourcesEmpty")!.IsVisible = _rows.Count == 0;
-        this.FindControl<Desktop.Controls.WorkspaceEmptyState>("SourcesEmptyState")!.IsVisible = _rows.Count == 0;
-        SelectionList cards = this.FindControl<SelectionList>("SourceCards")!;
-        _projectingSources = true;
-        try
-        {
-            foreach (string removed in _sourceCards.Keys.Where(id => !_rows.Any(row => row.Id == id)).ToArray())
-            {
-                cards.Items.Remove(_sourceCards[removed].Control);
-                _sourceCards.Remove(removed);
-            }
-            foreach (SourceListRow row in _rows)
-            {
-                if (!_sourceCards.TryGetValue(row.Id, out SourceCard? card))
-                {
-                    TextBlock name = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap }; name.Classes.Add("section-title");
-                    TextBlock address = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap }; address.Classes.Add("workspace-meta");
-                    TextBlock observation = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap }; observation.Classes.Add("workspace-help");
-                    WrapPanel chips = new WrapPanel { ItemSpacing = 8, LineSpacing = 4, IsVisible = false };
-                    StackPanel labels = new StackPanel { Spacing = 4 };
-                    // The counts close the card as a footer row (fixed slots, tabular figures); the sentence is only for "no observation", "stopped" and "not active".
-                    Desktop.Controls.StatFooterRow footer = new() { IsVisible = false };
-                    labels.Children.Add(name); labels.Children.Add(chips); labels.Children.Add(address); labels.Children.Add(observation); labels.Children.Add(footer);
-                    SelectionListItem select = new PluginSelectionItem { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-                        HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
-                    select.Classes.Add("workspace-list-card");
-                    string sourceId = row.Id;
-                    select.PointerReleased += (_, args) =>
-                    {
-                        if (args.InitialPressMouseButton is not (MouseButton.Left or MouseButton.None)) return;
-                        if (_selectedId != sourceId) SetActionError(string.Empty);
-                        SetSelectedSource(sourceId);
-                        _showDetails = true;
-                        RenderDetails();
-                        FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!);
-                    };
-                    select.Content = labels;
-                    AttachSourceContextMenu(select, sourceId);
-                    card = new SourceCard(select, name, chips, address, observation, footer);
-                    _sourceCards.Add(row.Id, card); cards.Items.Add(select);
-                }
-                card.Name.Text = row.Name;
-                RenderChips(card, row);
-                card.Address.Text = row.Address;
-                card.Observation.Text = row.Summary;
-                card.Observation.IsVisible = row.Stats == null;
-                card.Footer.IsVisible = row.Stats != null;
-                if (row.Stats is { } stats) card.Footer.Update(SourceStatFooter.Items(stats));
-                card.Control.IsEnabled = !IsBusy;
-                AutomationProperties.SetName(card.Control, row.Name + ". " + SourceWording.DescribeMeta(row.Badges) + ". " + row.Summary);
-            }
-            // Active first, then maturity/name; a change of maturity or name moves the card, it never rebuilds it.
-            for (int index = 0; index < _rows.Count; index++)
-            {
-                SelectionListItem control = _sourceCards[_rows[index].Id].Control;
-                int current = cards.Items.IndexOf(control);
-                if (current != index) { cards.Items.Remove(control); cards.Items.Insert(index, control); }
-            }
-            cards.SelectedItem = _selectedId != null ? _sourceCards.GetValueOrDefault(_selectedId)?.Control : null;
-        }
-        finally { _projectingSources = false; }
+        _rows = SourceListRows.Merge(_registeredRows, SourcePluginManagement.CatalogEntries, IsBooruSourceActive);
+        if (_selectedId != null && !_rows.Any(row => row.Id == _selectedId)) SetSelectedSource(_rows.FirstOrDefault()?.Id);
+        PresentSourceRows();
         RenderDetails();
     }
 
-    /// <summary>A chip only where the source deviates from the norm; a source that is fine shows no chip at all.</summary>
-    private void RenderChips(SourceCard card, SourceListRow row)
+    internal Action? OpenStartupStatus { get; set; }
+    private void OnSourcesStartupStatusClick(object? sender, RoutedEventArgs e) => OpenStartupStatus?.Invoke();
+
+    private void PresentSourceRows()
     {
-        SourceBadge[] deviating = row.Badges.Where(badge => badge.Deviates).ToArray();
-        bool problem = row.Plugin is { } plugin && SourcePluginManagement.SourcePluginNeedsAttention(plugin);
-        string signature = (problem ? "problem|" : string.Empty) + string.Join("|", deviating.Select(badge => (badge.Warning ? "!" : "") + badge.ChipText));
-        card.Chips.IsVisible = deviating.Length > 0 || problem;
-        if (signature == card.ChipSignature) return;
-        card.ChipSignature = signature;
-        card.Chips.Children.Clear();
-        if (problem)
+        bool empty = _rows.Count == 0;
+        Grid.SetColumnSpan(this.FindControl<Grid>("SourcesListPane")!, empty && !_narrow ? 2 : 1);
+        this.FindControl<TextBlock>("SourcesEmpty")!.Text = _chanSourcesUnreadable
+            ? RulesPluginsEarlyCatalog.T("plugins.early.chanSourcesUnreadable")
+            : _earlySourcesStateActive && !_pluginsReady
+                ? RulesPluginsEarlyCatalog.T("plugins.early.sourcesLoading")
+                : Texts.T(SourcePluginManagement.HasPluginInventory && SourcePluginManagement.CatalogEntries.Count == 0
+                    ? "plugins.noPlugins" : "sources.empty");
+        SourceList.IsVisible = !empty;
+        var emptyState = this.FindControl<Desktop.Controls.WorkspaceEmptyState>("SourcesEmptyState")!;
+        emptyState.IsError = _chanSourcesUnreadable;
+        emptyState.IconRole = _earlySourcesStateActive && !_pluginsReady ? "clock" : "list";
+        emptyState.IsVisible = empty;
+        Button status = this.FindControl<Button>("SourcesStartupStatus")!;
+        status.IsVisible = empty && _earlySourcesStateActive && !_pluginsReady && OpenStartupStatus != null;
+        this.FindControl<Button>("SourcesEmptyAdd")!.IsVisible = !status.IsVisible;
+        if (status.IsVisible) StartupPagePlaceholder.ApplyStatusButtonText(status);
+        _sourceListRows = _rows.OrderBy(row => row.Name, StringComparer.Create(Texts.Culture, ignoreCase: true))
+            .ThenBy(row => row.Id, StringComparer.Ordinal).Select(CreateListRow).ToArray();
+        SourcePluginManagement.PresentSourceRows(_sourceListRows);
+        ApplySourcesSplitLayout();
+        LocalizeSplitGrip();
+    }
+
+    private PluginListRow CreateListRow(SourceListRow row)
+    {
+        var entry = row.Plugin;
+        bool dirty = false, repair = false;
+        string? details = null;
+        string? status = row.Ambiguous ? Texts.T("plugins.problem") : null;
+        bool problem = row.Ambiguous;
+        if (entry != null)
         {
-            Border attention = Desktop.Controls.WorkspaceChips.CreateBadge("SourcePluginProblem", Texts.T("plugins.problem"), compact: true);
-            attention.Classes.Add("chip-warning"); card.Chips.Children.Add(attention);
+            status = SourcePluginManagement.SourcePluginRowStatus(entry, out dirty, out repair, out details, out bool pluginProblem) ?? status;
+            problem |= pluginProblem;
         }
-        foreach (SourceBadge badge in deviating)
-        {
-            Border chip = Desktop.Controls.WorkspaceChips.CreateBadge("SourceChip", badge.ChipText, compact: true);
-            if (badge.Warning) chip.Classes.Add("chip-warning");
-            card.Chips.Children.Add(chip);
-        }
+        var warning = row.Badges.Where(badge => badge.Deviates && badge.Kind != SourceBadgeKind.Status)
+            .OrderByDescending(badge => badge.Warning).FirstOrDefault();
+        bool? site = entry?.PluginId is { } owner ? GetSourceSiteEnabled?.Invoke(owner, row.Id) : null;
+        bool? enabled = entry?.Activation is { } activation ? activation.Enabled && (site ?? true) : null;
+        string? help = entry?.Activation?.Enabled == false && site.HasValue
+            ? Texts.T("plugins.list.family", entry.Name) : entry?.Activation == null ? Texts.T("plugins.reason.noActivation") : null;
+        bool chan = row.Descriptor.Capabilities is { } caps && (caps & (ProviderCapabilities.ThreadWatch | ProviderCapabilities.BoardCatalog)) != 0;
+        PluginListGroup group = row.SupportsPostSearch ? PluginListGroup.Boorus : chan ? PluginListGroup.Chans : PluginListGroup.Other;
+        string activationText = Texts.T(row.IsActive ? "plugins.list.filter.Active" : "plugins.list.filter.Inactive");
+        return new(row.Id, row.Id, group, row.Name,
+            string.Join(' ', new[] { row.Id, row.Name, row.Address, entry?.Name, entry?.PluginId }.Concat(row.Descriptor.SupportedHosts)),
+            status ?? SourceWording.RowStatusText(row.Classification),
+            row.IsActive, problem, row.AccountAccess == BooruAccountAccess.Required, enabled, help,
+            Details: details ?? (warning != null ? activationText + " · " + warning.ChipText : null),
+            Warning: problem, Dirty: dirty, CanToggle: entry != null || row.Ambiguous, Repair: repair);
     }
 
     private void SetSelectedSource(string? sourceId)
     {
         if (_selectedId == sourceId) return;
+        SetActionError(string.Empty);
         _selectedId = sourceId;
-        if (!_projectingSources && sourceId != null && _sourceCards.TryGetValue(sourceId, out var card))
-            this.FindControl<SelectionList>("SourceCards")!.SelectedItem = card.Control;
+        SourceList.SelectId(sourceId, reveal: true);
     }
 
     private SourceListRow? Selected => _rows.FirstOrDefault(row => row.Id == _selectedId);
     private void RenderDetails()
     {
         RenderOperationFeedback();
-        foreach (KeyValuePair<string, SourceCard> source in _sourceCards)
-        {
-            source.Value.Control.Classes.Set("selected", source.Key == _selectedId);
-            source.Value.Control.IsEnabled = !IsBusy;
-        }
         SourceListRow? row = Selected;
         Border details = this.FindControl<Border>("SourceDetailsPanel")!;
-        StackPanel list = this.FindControl<StackPanel>("SourcesListPane")!;
+        Grid list = this.FindControl<Grid>("SourcesListPane")!;
         Button back = this.FindControl<Button>("SourceBackButton")!;
+        Button overview = this.FindControl<Button>("SourceShowOverview")!;
         Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         bool ContainsFocus(Control container) => focused != null
             && (ReferenceEquals(focused, container) || focused.GetVisualAncestors().Contains(container));
         bool listHadFocus = ContainsFocus(list);
         bool detailsHadFocus = ContainsFocus(details);
-        bool backHadFocus = ContainsFocus(back);
-        details.IsVisible = row != null && (!_narrow || _showDetails);
-        list.IsVisible = !_narrow || !_showDetails || row == null;
-        back.IsVisible = _narrow;
+        bool navigationHadFocus = ContainsFocus(back) || ContainsFocus(overview);
+        bool pluginDetails = SourcePluginManagement.ShowingSourcePluginDetails;
+        details.IsVisible = row != null && _showDetails && !pluginDetails;
+        list.IsVisible = !_narrow || (!details.IsVisible && !pluginDetails);
+        back.IsVisible = details.IsVisible && !list.IsVisible;
+        overview.IsVisible = details.IsVisible && list.IsVisible;
+        overview.IsEnabled = !IsBusy;
+        SourcePluginManagement.SetSourceListHidden(back.IsVisible);
+        RenderSourceOverview();
+        ApplySourcesSplitLayout();
+        LocalizeSplitGrip();
         if (listHadFocus && !list.IsVisible)
             FocusSourceControlAfterLayout(back);
-        else if (detailsHadFocus && !details.IsVisible && _selectedId is string id && _sourceCards.TryGetValue(id, out SourceCard? selectedCard))
-            FocusSourceControlAfterLayout(selectedCard.Control);
-        else if (backHadFocus && !back.IsVisible && details.IsVisible)
-            FocusSourceControlAfterLayout(this.FindControl<Button>("SourceWebsiteButton")!);
+        else if (detailsHadFocus && !details.IsVisible && !pluginDetails)
+            SourcePluginManagement.FocusListOrFilter();
+        else if (navigationHadFocus && focused?.IsEffectivelyVisible == false && details.IsVisible)
+            FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!);
         foreach (Control control in this.GetLogicalDescendants().OfType<Control>())
         {
             if (control.Tag is not string key || !control.Classes.Contains("localized")) continue;
             if (control is TextBlock text) text.Text = Texts.T(key);
             if (control is Button button && !button.Classes.Contains("command-icon")) button.Content = Texts.T(key);
         }
-        CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceBackButton")!, "sources.back", CommandCatalog.Label("sources.back"));
+        CommandBindings.ApplyLabeled(back, "sources.back", CommandCatalog.Label("sources.back"));
+        string overviewLabel = Texts.T("sources.overview.title");
+        overview.Content = overviewLabel;
+        CommandBindings.EnsureIconBeforeText(overview, "list");
+        AutomationProperties.SetName(overview, overviewLabel);
+        string overviewTip = IsBusy ? overviewLabel + "\n" + Texts.T("menu.unavailable.busy") : overviewLabel;
+        ToolTip.SetShowOnDisabled(overview, true);
+        ToolTip.SetTip(overview, overviewTip);
+        AutomationProperties.SetHelpText(overview, overviewTip);
         CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceRulesButton")!, "rules.edit-scope", Texts.T("sources.rules"));
         CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceDiagnosticsButton")!, "navigation.diagnostics", Texts.T("sources.diagnostics"));
         Button addToDownloads = this.FindControl<Button>("SourceAddToDownloadsButton")!;
-        CommandBindings.ApplyLabeled(addToDownloads, "input.focus-url", Texts.T("sources.addInDownloads"));
         // The explanation belongs to the hover, not to a sentence on the page; the shortcut stays visible.
-        ToolTip.SetTip(addToDownloads, Texts.T("sources.addInDownloadsHint")
-            + (CommandCatalog.ShortcutDisplay("input.focus-url") is string shortcut ? " (" + shortcut + ")" : string.Empty));
-        CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceOpenWatchButton")!, "watch.show-in-downloads", Texts.T("diagnostics.openWatch"));
+        CommandBindings.ApplyLabeled(addToDownloads, "input.focus-url", Texts.T("sources.addInDownloads"),
+            tip => tip + "\n" + Texts.T("sources.addInDownloadsHint"));
+        string addToDownloadsTip = ToolTip.GetTip(addToDownloads) as string ?? Texts.T("sources.addInDownloadsHint");
+        AutomationProperties.SetHelpText(addToDownloads, addToDownloadsTip);
         AutomationProperties.SetName(this.FindControl<Button>("SourcesMediaFoldersLink")!, Texts.T("sources.mediaFoldersLink"));
-        Button emptyAdd = this.FindControl<Button>("SourcesEmptyAdd")!;
-        emptyAdd.Content = PluginsPage.IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, Texts.T("plugins.add.help"));
-        if (row == null) return;
-        RenderSourcePluginBlock();
+        UpdateSourceAddButton(this.FindControl<Button>("SourcesEmptyAdd")!);
+        if (row == null || !details.IsVisible) { RefreshWatchSelection(); return; }
         this.FindControl<TextBlock>("SourceHeading")!.Text = row.Name;
+        RenderSourceAttention(row);
+        RenderSourcePluginBlock();
         RenderSourceMediaIntegrity(row);
+        RenderSourceAccount(row);
         this.FindControl<TextBlock>("SourceIdentity")!.Text = Texts.T("sources.identity", row.Id, row.Address);
         Button website = this.FindControl<Button>("SourceWebsiteButton")!;
         // The address is in the card and under "Technical details"; the label stays one short verb phrase, the address is the hover and the help text.
-        CommandBindings.ApplyLabeled(website, "location.open-source", Texts.T("sources.website"));
-        ToolTip.SetTip(website, row.Address + (CommandCatalog.ShortcutDisplay("location.open-source") is string websiteShortcut ? " · " + websiteShortcut : string.Empty));
-        AutomationProperties.SetHelpText(website, row.Address);
+        string address = row.Address;
+        CommandBindings.ApplyLabeled(website, "location.open-source", Texts.T("sources.website"),
+            tip => tip + "\n" + address);
         website.IsEnabled = !IsBusy;
         this.FindControl<TextBlock>("SourceHosts")!.Text = Texts.T("sources.hosts", row.Descriptor.SupportedHosts.Count > 0
             ? string.Join(", ", row.Descriptor.SupportedHosts) : Texts.T("sources.unspecified"));
         this.FindControl<TextBlock>("SourceVersion")!.Text = Texts.T("sources.version", row.Descriptor.AdapterVersion ?? Texts.T("sources.unspecified"));
         this.FindControl<Expander>("AdapterDetails")!.Header = Texts.T("sources.details");
-        WrapPanel capabilities = this.FindControl<WrapPanel>("CapabilityCards")!;
+        UniformGrid capabilities = this.FindControl<UniformGrid>("CapabilityCards")!;
         capabilities.Children.Clear();
         foreach ((ProviderCapabilities capability, string label) in new[]
         {
@@ -265,17 +303,41 @@ public partial class SourcesPage : UserControl
             (ProviderCapabilities.Previews, "sources.previews")
         })
         {
+            if (row.IsBooruOnly && capability is ProviderCapabilities.ThreadWatch or ProviderCapabilities.BoardCatalog
+                or ProviderCapabilities.PostCapture) continue;
             string state = row.Descriptor.Capabilities is not ProviderCapabilities supported ? "sources.unspecified"
                 : supported.HasFlag(capability) ? "sources.supported" : "sources.unsupported";
-            StackPanel labels = new StackPanel { Spacing = 4 };
-            TextBlock capabilityLabel = new() { Text = Texts.T(label) }; capabilityLabel.Classes.Add("workspace-field-label"); labels.Children.Add(capabilityLabel);
-            TextBlock value = new TextBlock { Text = Texts.T(state) }; value.Classes.Add("workspace-meta"); labels.Children.Add(value);
-            Border card = new Border { Child = labels, Padding = new Thickness(0, 4, 12, 4), Width = 205 };
+            AddCapability(label, state);
+        }
+        if (row.SupportsPostSearch) AddCapability("sources.postSearch", "sources.supported");
+        capabilities.Columns = capabilities.Children.Count;
+
+        void AddCapability(string label, string state)
+        {
+            StackPanel labels = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
+            TextBlock capabilityLabel = new() { Text = Texts.T(label), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
+            TextBlock value = new() { Text = Texts.T(state), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
+            labels.Children.Add(capabilityLabel);
+            labels.Children.Add(value);
+            Border card = new Border
+            {
+                Child = labels,
+                [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card"),
+                BorderThickness = new Thickness(0),
+                [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
+                Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)
+            };
             capabilities.Children.Add(card);
         }
-        this.FindControl<TextBlock>("SourceCaptureAvailability")!.Text = Texts.T(row.Descriptor.CaptureAvailable
+        SourceCaptureAvailability.IsVisible = !row.IsBooruOnly;
+        SourceCaptureAvailability.Text = Texts.T(row.Descriptor.CaptureAvailable
             ? "sources.captureAvailable" : "sources.captureUnavailable");
-        this.FindControl<TextBlock>("SourceWatchSummary")!.Text = row.Summary;
+        TextBlock watchSummary = this.FindControl<TextBlock>("SourceWatchSummary")!;
+        bool loadingWatches = _restoringDownloads && row.IsActive && !row.IsBooruOnly;
+        watchSummary.Text = loadingWatches ? Texts.T("reader.sidebar.loading") : row.Summary;
+        watchSummary.IsVisible = loadingWatches || row.Stats == null;
+        SourceStats.IsVisible = !loadingWatches && row.Stats != null;
+        if (SourceStats.IsVisible && row.Stats is { } stats) SourceStats.Update(SourceStatFooter.Items(stats));
         ListBox watchList = this.FindControl<ListBox>("SourceWatchesList")!;
         int previewRows = Math.Clamp(GetWatchPreviewRows?.Invoke() ?? Config.SourcesWatchPreviewRowsDefault,
             Config.SourcesWatchPreviewRowsMinimum, Config.SourcesWatchPreviewRowsMaximum);
@@ -287,11 +349,20 @@ public partial class SourcesPage : UserControl
             watchList.SelectedItem = shownWatches.FirstOrDefault(watch => watch.Target == selected);
         }
         watchList.IsVisible = shownWatches.Count > 0;
+        SourceAddToDownloadsButton.IsVisible = SourceOpenWatchButton.IsVisible = !row.IsBooruOnly;
+        SourceBooruWatchersButton.IsVisible = row.IsBooruOnly && row.IsActive && row.SupportsBooruWatchers;
+        bool booruWatchersEnabled = _available && !IsBusy && CanOpenBooruWatchers?.Invoke() == true;
+        SourceBooruWatchersButton.IsEnabled = booruWatchersEnabled;
+        ToolTip.SetShowOnDisabled(SourceBooruWatchersButton, true);
+        string? booruWatchersUnavailable = booruWatchersEnabled ? null : Texts.T(IsBusy ? "menu.unavailable.busy" : "menu.unavailable.target");
+        CommandBindings.ApplyLabeled(SourceBooruWatchersButton, "navigation.booru", Texts.T("sources.booruWatchers"),
+            tip => booruWatchersUnavailable is null ? tip : tip + "\n" + booruWatchersUnavailable);
         Button allWatches = this.FindControl<Button>("SourceAllWatchesButton")!;
         allWatches.IsVisible = row.Watches.Count > shownWatches.Count;
         CommandBindings.ApplyLabeled(allWatches, "navigation.downloads", Texts.T("sources.showAll", row.Watches.Count));
         allWatches.IsEnabled = _available && !IsBusy && _openDownloads != null;
-        foreach (string name in new[] { "SourceRulesButton", "SourceDiagnosticsButton", "SourceAddToDownloadsButton" })
+        this.FindControl<Button>("SourceRulesButton")!.IsEnabled = (_available || _rulesReadable) && !IsBusy;
+        foreach (string name in new[] { "SourceDiagnosticsButton", "SourceAddToDownloadsButton" })
             this.FindControl<Button>(name)!.IsEnabled = _available && !IsBusy;
         RefreshWatchSelection();
         RefreshWorkViewPresentation();
@@ -301,13 +372,13 @@ public partial class SourcesPage : UserControl
     {
         SourceMediaIntegrityPolicyView? policy = row.MediaIntegrityPolicy;
         TextBlock classificationText = this.FindControl<TextBlock>("SourceExperimental")!;
-        // The meta line is always complete; the sentence below explains "Experimental" and is there only for it.
+        // The meta line is always complete; the note below explains Beta and Experimental sources only.
         TextBlock metaText = this.FindControl<TextBlock>("SourceMeta")!;
         metaText.Text = SourceWording.DescribeMeta(row.Badges);
+        if (row.Ambiguous) metaText.Text += " · " + Texts.T("plugins.list.ambiguous");
         AutomationProperties.SetName(metaText, metaText.Text);
-        bool experimental = row.Classification?.Maturity == SourceWordingMaturity.Experimental;
-        string classification = experimental ? Texts.T("sources.experimentalNote") : string.Empty;
-        classificationText.IsVisible = experimental;
+        string classification = SourceWording.DetailNote(row.Classification);
+        classificationText.IsVisible = classification.Length > 0;
         classificationText.Text = classification;
         AutomationProperties.SetName(classificationText, classification);
         this.FindControl<StackPanel>("SourceMediaIntegrityPanel")!.IsVisible = policy != null
@@ -323,7 +394,7 @@ public partial class SourcesPage : UserControl
         CheckBox permission = this.FindControl<CheckBox>("SourceAllowProviderMismatch")!;
         AutomationProperties.SetName(permission, label);
         permission.IsChecked = policy.IsGranted;
-        permission.IsEnabled = _available && !IsBusy && SetSourceMediaIntegrityPermission != null && (policy.IsActive || policy.IsGranted);
+        permission.IsEnabled = _available && _pluginsReady && !IsBusy && SetSourceMediaIntegrityPermission != null && (policy.IsActive || policy.IsGranted);
         TextBlock timing = this.FindControl<TextBlock>("SourceMediaIntegrityTiming")!;
         timing.Text = Texts.T("sources.providerMismatchImmediate");
         timing.IsVisible = policy.IsActive;
@@ -459,8 +530,16 @@ public partial class SourcesPage : UserControl
 
     private SourceWatchRow? SelectedWatch => this.FindControl<ListBox>("SourceWatchesList")!.SelectedItem as SourceWatchRow;
     private void OnWatchSelectionChanged(object? sender, SelectionChangedEventArgs e) => RefreshWatchSelection();
-    private void RefreshWatchSelection() =>
-        this.FindControl<Button>("SourceOpenWatchButton")!.IsEnabled = _available && !IsBusy && SelectedWatch != null;
+    private void RefreshWatchSelection()
+    {
+        Button openWatch = this.FindControl<Button>("SourceOpenWatchButton")!;
+        bool enabled = _available && !IsBusy && SelectedWatch != null;
+        openWatch.IsEnabled = enabled;
+        ToolTip.SetShowOnDisabled(openWatch, true);
+        string? unavailable = enabled ? null : Texts.T(IsBusy ? "menu.unavailable.busy" : "menu.unavailable.target");
+        CommandBindings.ApplyLabeled(openWatch, "watch.show-in-downloads", Texts.T("diagnostics.openWatch"),
+            tip => unavailable is null ? tip : tip + "\n" + unavailable);
+    }
     // Double click and Enter on a selected row are the same action as the button below the list.
     // Interaction audit: only a double click on a row counts (not on empty list space below the rows).
     private void OnWatchDoubleTapped(object? sender, TappedEventArgs e)
@@ -474,7 +553,24 @@ public partial class SourcesPage : UserControl
         e.Handled = true;
         OnOpenWatchClick(sender, e);
     }
+    private void UpdateSourceAddButton(Button emptyAdd)
+    {
+        string emptyAddHelp = SourcePluginManagement.IsLiveInventoryReady
+            ? Texts.T("plugins.add.help")
+            : RulesPluginsEarlyCatalog.T("plugins.early.waitLiveInventory");
+        emptyAdd.Content = PluginsPage.IconAndLabel("plus", Texts.T("plugins.add"));
+        emptyAdd.IsEnabled = SourcePluginManagement.IsLiveInventoryReady && !IsBusy;
+        ToolTip.SetShowOnDisabled(emptyAdd, true);
+        AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, emptyAddHelp); AutomationProperties.SetHelpText(emptyAdd, emptyAddHelp);
+    }
+
     private async void OnSourcesEmptyAddClick(object? sender, RoutedEventArgs e) { if (!IsBusy) await SourcePluginManagement.AddPluginAsync(); }
+    private void OnBooruWatchersClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_ended && _available && !IsBusy && Selected is { IsBooruOnly: true, IsActive: true, SupportsBooruWatchers: true } row
+            && CanOpenBooruWatchers?.Invoke() == true) OpenBooruWatchers?.Invoke(row.Id);
+    }
+
     private void OnAllWatchesClick(object? sender, RoutedEventArgs e) { if (_available && !IsBusy) _openDownloads?.Invoke(); }
     private void OnPluginClick(object? sender, RoutedEventArgs e)
     {
@@ -489,57 +585,137 @@ public partial class SourcesPage : UserControl
         if (IsBusy || SourcePluginManagement.IsDiscardConfirmationOpen || !_rows.Any(row => row.Id == sourceId)) return;
         SourcePluginManagement.SetFilter(SourcesPluginsFilter.Sources);
         SetSelectedSource(sourceId);
-        if (_sourceCards.TryGetValue(sourceId, out var card)) this.FindControl<SelectionList>("SourceCards")!.SelectedItem = card.Control;
+        if (!SourceList.Matches.Any(row => row.Id == sourceId)) SourcePluginManagement.ResetListFilters();
+        SourceList.SelectId(sourceId, reveal: true);
         _showDetails = true;
         RenderDetails();
         FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!);
     }
-    private void OnRulesClick(object? sender, RoutedEventArgs e) { if (_available && !IsBusy && Selected is SourceListRow row) _editRules?.Invoke(row.Id); }
+    private void OnRulesClick(object? sender, RoutedEventArgs e) { if ((_available || _rulesReadable) && !IsBusy && Selected is SourceListRow row) _editRules?.Invoke(row.Id); }
+    internal void AttachSplitStore(Func<string, double?>? read, Func<string, double?, Task>? writeAsync)
+    {
+        _listSplit.Attach(read, writeAsync);
+        if (!_ended) ApplySourcesSplitLayout();
+    }
+
+    private void ReloadSplitSize()
+    {
+        _listSplit.Reload();
+        if (!_ended) ApplySourcesSplitLayout();
+    }
+
+    private void InitializeSplit()
+    {
+        SplitMemory.Bind(
+            this.FindControl<PanelResizeGrip>("SourcesSplitGrip")!,
+            active: () => _listSplit,
+            canPersist: CanPersistSourcesSplit,
+            availableMaximum: SourcesSplitAvailableMax,
+            invertDelta: () => FlowDirection == FlowDirection.RightToLeft,
+            apply: ApplySourcesSplitLayout);
+    }
+
+    private double? SourcesSplitAvailableMax()
+    {
+        Grid split = this.FindControl<Grid>("SourcesSplit")!;
+        double width = split.Bounds.Width > 0 ? split.Bounds.Width : Bounds.Width;
+        if (!double.IsFinite(width) || width <= 0) return null;
+        return Math.Max(ListSplitSpec.Minimum, width - _wideColumnSpacing - PluginsPage.DetailPaneMinimumWidth);
+    }
+
+    private bool CanPersistSourcesSplit() =>
+        !_ended && !_narrow && this.FindControl<PanelResizeGrip>("SourcesSplitGrip")!.IsVisible
+        && SourcesSplitAvailableMax() is double max && max > ListSplitSpec.Minimum;
+
+    private void LocalizeSplitGrip() =>
+        this.FindControl<PanelResizeGrip>("SourcesSplitGrip")!.SetText(Texts.T("sources.split.resize"), Texts.T("split.resizeHorizontalHint"));
+
+    private void ApplySourcesSplitLayout()
+    {
+        if (_ended) return;
+        Grid split = this.FindControl<Grid>("SourcesSplit")!;
+        Grid list = this.FindControl<Grid>("SourcesListPane")!;
+        PanelResizeGrip grip = this.FindControl<PanelResizeGrip>("SourcesSplitGrip")!;
+        bool wide = !_narrow;
+        bool pluginDetails = SourcePluginManagement.ShowingSourcePluginDetails;
+        bool spanAll = Grid.GetColumnSpan(list) > 1;
+        split.ColumnDefinitions[0].Width = new GridLength(wide ? _listSplit.Effective(SourcesSplitAvailableMax()) : 0);
+        split.ColumnDefinitions[1].MaxWidth = wide ? PluginsPage.DetailPaneMaxWidth : double.PositiveInfinity;
+        split.ColumnSpacing = wide ? _wideColumnSpacing : 0;
+        bool showGrip = wide && list.IsVisible && !spanAll && !pluginDetails && _rows.Count > 0;
+        if (showGrip) SplitMemory.PlaceInGap(grip, column: 0, row: 1, Orientation.Vertical, _wideColumnSpacing);
+        if (!showGrip && grip.IsFocused) SourcePluginManagement.FocusListOrFilter();
+        grip.IsVisible = showGrip;
+    }
+
     private void OnPageSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         bool ContainsFocus(Control container) => focused != null
             && (ReferenceEquals(focused, container) || focused.GetVisualAncestors().Contains(container));
-        StackPanel list = this.FindControl<StackPanel>("SourcesListPane")!;
+        Grid list = this.FindControl<Grid>("SourcesListPane")!;
         Border details = this.FindControl<Border>("SourceDetailsPanel")!;
         bool listHadFocus = ContainsFocus(list);
         bool detailsHadFocus = ContainsFocus(details);
-        bool backHadFocus = ContainsFocus(this.FindControl<Button>("SourceBackButton")!);
-        // The detail grid needs 520 DIP after list, gutters and panel padding.
-        bool narrow = Bounds.Width - 40 - 280 - _wideColumnSpacing - 32 < 520;
-        if (_narrow == narrow) return;
+        bool narrow = Bounds.Width <= PluginsPage.NarrowPaneWidth;
+        if (_narrow == narrow)
+        {
+            if (!narrow) ApplySourcesSplitLayout();
+            return;
+        }
+        if (narrow) _listSplit.CancelDrag();
         // A focus request queued by the preceding wide layout must not win over the
         // control that owns focus at this breakpoint transition.
         ++_focusRequest;
+        if (narrow && listHadFocus) _showDetails = false;
         _narrow = narrow;
         Grid split = this.FindControl<Grid>("SourcesSplit")!;
         // Preserve the track collection while SizeChanged runs inside layout.
-        split.ColumnDefinitions[0].Width = new GridLength(narrow ? 0 : 280);
-        split.ColumnSpacing = narrow ? 0 : _wideColumnSpacing;
+        split.RowSpacing = narrow ? 8 : 0;
         Grid.SetColumn(list, narrow ? 1 : 0);
+        Grid.SetColumnSpan(list, !narrow && _rows.Count == 0 ? 2 : 1);
+        Grid.SetRow(this.FindControl<Border>("SourceOverviewPanel")!, narrow ? 0 : 1);
+        this.FindControl<ToggleButton>("SourceOverviewDisclosure")!.IsChecked = false;
+        ApplySourcesSplitLayout();
         RenderDetails();
         // RenderDetails schedules the same handoff for ordinary visibility changes;
         // keep this explicit breakpoint path based on the actual FocusManager owner
         // rather than a transient IsKeyboardFocusWithin value during SizeChanged.
         if (narrow && listHadFocus && _showDetails)
             FocusSourceControlAfterLayout(this.FindControl<Button>("SourceBackButton")!);
-        else if (!narrow && backHadFocus && details.IsVisible)
-            FocusSourceControlAfterLayout(this.FindControl<Button>("SourceWebsiteButton")!);
-        else if (narrow && detailsHadFocus && !details.IsVisible && _selectedId is string id
-            && _sourceCards.TryGetValue(id, out SourceCard? selectedCard))
-            FocusSourceControlAfterLayout(selectedCard.Control);
+        else if (narrow && detailsHadFocus && !details.IsVisible)
+            SourceList.FocusCursor();
     }
-    private void OnBackClick(object? sender, RoutedEventArgs e)
+    private void OnBackClick(object? sender, RoutedEventArgs e) => TryReturnToSourceList();
+
+    private bool TryReturnToSourceList()
+    {
+        if (!this.FindControl<Button>("SourceBackButton")!.IsEffectivelyVisible) return false;
+        ShowSourceOverview();
+        return true;
+    }
+
+    private void OnShowSourceOverviewClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_ended && !IsBusy && !SourcePluginManagement.IsDiscardConfirmationOpen) ShowSourceOverview();
+    }
+
+    private void ShowSourceOverview()
     {
         _showDetails = false;
+        SourceList.SelectId(_selectedId, reveal: true);
         RenderDetails();
-        if (_selectedId is string id && _sourceCards.TryGetValue(id, out SourceCard? card)) card.Control.Focus();
+        SourcePluginManagement.FocusListOrFilter();
     }
     private async void OnWebsiteClick(object? sender, RoutedEventArgs e)
     {
         if (_ended || IsBusy || Selected is not SourceListRow row) return;
-        try { await ExternalLauncher.OpenAsync(row.Address); }
-        catch (Exception exception) { if (!_ended && _selectedId == row.Id) SetActionError(exception.Message); }
+        try { await (OpenExternalAddress ?? ExternalLauncher.OpenAsync)(row.Address); }
+        catch (Exception exception)
+        {
+            Serilog.Log.Warning(exception, "Could not open the source address for {SourceId}.", row.Id);
+            if (!_ended && _selectedId == row.Id) SetActionError(Texts.T("sources.openFailed"));
+        }
     }
     private void OnDiagnosticsClick(object? sender, RoutedEventArgs e) { if (_available && !IsBusy && Selected is SourceListRow row) _openDiagnostics?.Invoke(row.Id); }
     private void OnOpenWatchClick(object? sender, RoutedEventArgs e)
@@ -551,6 +727,8 @@ public partial class SourcesPage : UserControl
     private void OnAddToDownloadsClick(object? sender, RoutedEventArgs e) { if (_available && !IsBusy) _addToDownloads?.Invoke(); }
     internal void EndLifetime()
     {
+        _listSplit.CancelDrag();
+        _pageKeyContext.Dispose();
         _ended = true; _available = false; BusyChanged = null; SourcePluginManagement.EndLifetime();
     }
 }

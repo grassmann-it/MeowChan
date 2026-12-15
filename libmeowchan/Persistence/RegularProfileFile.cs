@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using MeowChan.Http;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
@@ -26,30 +28,81 @@ internal static partial class RegularProfileFile
     private const int ErrorLoop = 40; // Linux ELOOP; lstat catches final links first.
     private static readonly bool FileLockingDisabled = ReadFileLockingDisabled();
 
-    internal static FileStream OpenRead(string path)
+    internal static FileStream OpenRead(string path, bool lockSharedOnUnix = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return OperatingSystem.IsWindows() ? OpenWindows(path) : OpenUnix(path);
+        return OperatingSystem.IsWindows() ? OpenWindows(path, FileShare.Read) : OpenUnix(path, lockSharedOnUnix);
     }
 
-    internal static string? ReadBoundedText(string path, int maximumBytes)
+    internal static FileStream OpenForeignProfileRead(string path) => OperatingSystem.IsWindows()
+        ? OpenWindows(path, FileShare.ReadWrite | FileShare.Delete) : OpenUnix(path, lockShared: false);
+
+    // SQLite keeps a write handle while a profile is open. Header and format probes only read
+    // the file and must coexist with it. Keep the final-component and regular-file checks.
+    internal static FileStream OpenSqliteRead(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return OperatingSystem.IsWindows() ? OpenWindows(path, FileShare.ReadWrite) : OpenUnix(path, lockShared: true);
+    }
+
+    internal static bool IsUnixRegularHandle(SafeFileHandle handle) => UnixFStat(handle, out FileStatus status) == 0
+        && (status.Mode & UnixSpecialFileMask) == UnixRegularFileMode;
+
+    internal static void CountLocalDiskRead(long bytes)
+    {
+        if (bytes > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes);
+    }
+
+    internal static byte[]? ReadBoundedBytes(string path, int maximumBytes, bool countDiskRead = true)
     {
         try
         {
             using FileStream file = OpenRead(path);
             long length = file.Length;
             if (length > maximumBytes) throw new ProfileDocumentTooLargeException();
-            byte[] bytes = new byte[checked((int)length)];
-            file.ReadExactly(bytes);
-            if (file.ReadByte() != -1 || file.Length != length)
-                throw new InvalidDataException("The profile document changed while it was being read.");
-            // Retain the BOM handling of File.ReadAllText for existing documents.
-            using MemoryStream input = new(bytes, writable: false);
-            using StreamReader reader = new(input, Encoding.UTF8);
-            return reader.ReadToEnd();
+            byte[] bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
+            long start = file.Position;
+            try
+            {
+                file.ReadExactly(bytes);
+                if (file.ReadByte() != -1 || file.Length != length)
+                    throw new InvalidDataException("The profile document changed while it was being read.");
+                return bytes;
+            }
+            finally
+            {
+                if (countDiskRead) CountLocalDiskRead(file.Position - start);
+            }
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
+    }
+
+    /// <summary>
+    /// Returns UTF-8 JSON bytes without a leading BOM, avoiding UTF-16 string copies on the LOH for normal UTF-8 files
+    /// while still supporting legacy UTF-16 BOM-encoded files like <see cref="ReadBoundedText"/>.
+    /// </summary>
+    internal static ReadOnlyMemory<byte> Utf8JsonMemory(byte[] bytes)
+    {
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return bytes.AsMemory(3);
+        if (bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF)))
+        {
+            using MemoryStream input = new(bytes, writable: false);
+            using StreamReader reader = new(input, Encoding.UTF8);
+            return Encoding.UTF8.GetBytes(reader.ReadToEnd());
+        }
+        return bytes;
+    }
+
+    internal static string? ReadBoundedText(string path, int maximumBytes, bool countDiskRead = true)
+    {
+        byte[]? bytes = ReadBoundedBytes(path, maximumBytes, countDiskRead);
+        if (bytes is null) return null;
+        // Retain the BOM handling of File.ReadAllText for existing documents.
+        using MemoryStream input = new(bytes, writable: false);
+        using StreamReader reader = new(input, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     /// <summary>
@@ -109,7 +162,7 @@ internal static partial class RegularProfileFile
         }
     }
 
-    private static bool TryGetWindowsHandleIdentity(SafeFileHandle handle, out RegularProfileFileIdentity? identity)
+    internal static bool TryGetWindowsHandleIdentity(SafeFileHandle handle, out RegularProfileFileIdentity? identity)
     {
         identity = null;
         if (handle.IsClosed || handle.IsInvalid) return false;
@@ -154,22 +207,20 @@ internal static partial class RegularProfileFile
         }
     }
 
-    private static FileStream OpenWindows(string path)
+    private static FileStream OpenWindows(string path, FileShare share)
     {
         // Inspect the opened object itself, never a second path lookup. Opening
         // the final reparse point rather than its target closes the name-swap gap.
         try
         {
-            SafeFileHandle handle = WindowsCreateFile(path, 0x80000000 /* GENERIC_READ */,
-                1 /* FILE_SHARE_READ */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
+            SafeFileHandle handle = WindowsCreateFile(WindowsReadPath(path), 0x80000000 /* GENERIC_READ */,
+                (uint)share, IntPtr.Zero, 3 /* OPEN_EXISTING */,
                 0x02200000 /* BACKUP_SEMANTICS | OPEN_REPARSE_POINT */, IntPtr.Zero);
             if (handle.IsInvalid)
             {
                 int error = Marshal.GetLastPInvokeError();
                 handle.Dispose();
-                if (error == 2) throw new FileNotFoundException("The profile file is missing.");
-                if (error == 5) throw new UnauthorizedAccessException("The profile file could not be read.");
-                throw new IOException("The profile file could not be read.");
+                throw WindowsOpenError(error);
             }
             try
             {
@@ -191,10 +242,6 @@ internal static partial class RegularProfileFile
         {
             throw new FileNotFoundException("The profile file is missing.");
         }
-        catch (DirectoryNotFoundException)
-        {
-            throw new IOException("The profile file could not be read.");
-        }
         catch (UnauthorizedAccessException)
         {
             throw new UnauthorizedAccessException("The profile file could not be read.");
@@ -203,23 +250,61 @@ internal static partial class RegularProfileFile
         {
             throw;
         }
-        catch (IOException)
+        catch (IOException error)
         {
-            throw new IOException("The profile file could not be read.");
+            // Preserve the numeric cause, not a possibly path-bearing message or inner exception.
+            throw new IOException("The profile file could not be read.", error.HResult);
         }
     }
 
-    private static FileStream OpenUnix(string path)
+    // Only the two CreateFileW reads use this spelling. Callers must still check
+    // reservations and links against their original path; this neither resolves links
+    // nor provides a new canonical name for storage or identity comparisons.
+    internal static string WindowsReadPath(string path)
+    {
+        // Managed copy/restore can create paths beyond MAX_PATH even when the host
+        // has not opted in to long paths for native Win32 calls. Normalize before
+        // adding the prefix, which disables Win32's normal path processing.
+        if (IsWindowsDevicePath(path)) return path;
+        if (path.Length < 260 && Path.IsPathFullyQualified(path)) return path;
+        string full = Path.GetFullPath(path);
+        if (full.Length < 260 || IsWindowsDevicePath(full)) return full;
+        return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
+    }
+
+    private static bool IsWindowsDevicePath(string path) =>
+        path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal)
+        || path.StartsWith(@"\??\", StringComparison.Ordinal);
+
+    internal static Exception WindowsOpenError(int error) => error switch
+    {
+        2 /* ERROR_FILE_NOT_FOUND */ => new FileNotFoundException("The profile file is missing."),
+        5 /* ERROR_ACCESS_DENIED */ => new UnauthorizedAccessException("The profile file could not be read."),
+        // ERROR_PATH_NOT_FOUND is a read failure for an established profile, like a missing parent on Unix.
+        _ => new IOException("The profile file could not be read.", unchecked((int)0x80070000) | error)
+    };
+
+    private static FileStream OpenUnix(string path, bool lockShared)
     {
         if ((!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
             || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
             throw new PlatformNotSupportedException("Safe profile reads are unavailable on this platform.");
-        try { return OpenUnixCore(path); }
+        try { return OpenUnixCore(path, lockShared); }
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
         { throw new PlatformNotSupportedException("The runtime cannot safely inspect profile files."); }
     }
 
-    private static FileStream OpenUnixCore(string path)
+    private static int UnixReadFlags => GetUnixReadFlags(OperatingSystem.IsMacOS(), RuntimeInformation.ProcessArchitecture);
+
+    internal static int GetUnixReadFlags(bool macOS, Architecture architecture)
+    {
+        // O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC. Linux arm64 overrides the generic O_NOFOLLOW bit.
+        if (macOS) return 0x0004 | 0x0100 | 0x1000000;
+        int noFollow = architecture == Architecture.Arm64 ? 0x8000 : 0x20000;
+        return 0x0800 | noFollow | 0x80000;
+    }
+
+    private static FileStream OpenUnixCore(string path, bool lockShared)
     {
         FileStatus status;
         if (UnixLStat(path, out status) != 0)
@@ -230,43 +315,37 @@ internal static partial class RegularProfileFile
         // O_NONBLOCK is deliberately supplied to the real open. The lstat check is
         // needed for fail-closed diagnostics, while this handle-open boundary means
         // a path swap to a FIFO cannot park the thread before fstat can reject it.
-        int flags = OperatingSystem.IsMacOS()
-            ? 0x0004 | 0x0100 | 0x1000000 // O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC (Darwin)
-            : 0x0800 | 0x20000 | 0x80000; // same flags on Linux
-        int descriptor = UnixOpen(path, flags, 0);
+        int descriptor = UnixOpen(path, UnixReadFlags, 0);
         if (descriptor == -1)
             ThrowUnixError(Marshal.GetLastPInvokeError(), path);
 
-        SafeFileHandle handle = new((IntPtr)descriptor, ownsHandle: true);
+        SafeFileHandle? handle = null;
         try
         {
+            handle = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
             if (UnixFStat(handle, out status) != 0)
                 ThrowUnixError(Marshal.GetLastPInvokeError(), path);
             if ((status.Mode & UnixSpecialFileMask) != UnixRegularFileMode)
                 throw new InvalidDataException("The profile file is not a regular file.");
 
-            // Match FileStream's cooperative sharing boundary. Constructing a
-            // stream from an existing handle does not acquire its usual shared
-            // advisory lock, so acquire a nonblocking PAL LOCK_SH ourselves.
-            if (!FileLockingDisabled && UnixFLock(handle, 1 | 4 /* LOCK_SH | LOCK_NB */) != 0)
-            {
-                int error = Marshal.GetLastPInvokeError();
-                // Like .NET FileStream, sharing locks are best-effort on Unix.
-                // Unsupported/denied advisory locking must not break readable
-                // regular files; only actual contention rejects this read.
-                if (error == (OperatingSystem.IsMacOS() ? 35 : 11) /* EWOULDBLOCK */)
-                    throw new IOException("The profile file could not be read.");
-            }
+            if (lockShared) LockUnixRead(handle);
 
             // The descriptor points at the object validated by fstat, not merely at
             // the name that happened to pass lstat. FileStream owns this handle.
-            return new FileStream(handle, FileAccess.Read, 4096, isAsync: false);
+            FileStream stream = new(handle, FileAccess.Read, 4096, isAsync: false);
+            handle = null;
+            return stream;
         }
-        catch
-        {
-            handle.Dispose();
-            throw;
-        }
+        finally { handle?.Dispose(); }
+    }
+
+    private static void LockUnixRead(SafeFileHandle handle)
+    {
+        // Match FileStream's cooperative sharing boundary for streams built from existing handles.
+        // Like FileStream, only actual contention rejects the read.
+        if (!FileLockingDisabled && UnixFLock(handle, 1 | 4 /* LOCK_SH | LOCK_NB */) != 0
+            && Marshal.GetLastPInvokeError() == (OperatingSystem.IsMacOS() ? 35 : 11) /* EWOULDBLOCK */)
+            throw new IOException("The profile file could not be read.");
     }
 
     private static bool ReadFileLockingDisabled()
@@ -296,19 +375,19 @@ internal static partial class RegularProfileFile
     }
 
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle WindowsCreateFile(string path, uint access, uint share,
+    internal static extern SafeFileHandle WindowsCreateFile(string path, uint access, uint share,
         IntPtr security, uint disposition, uint flags, IntPtr template);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileType", SetLastError = true)]
-    private static extern uint WindowsGetFileType(SafeFileHandle handle);
+    internal static extern uint WindowsGetFileType(SafeFileHandle handle);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool WindowsGetAttributeTag(SafeFileHandle handle, int informationClass,
+    internal static extern bool WindowsGetAttributeTag(SafeFileHandle handle, int informationClass,
         out WindowsAttributeTag information, uint size);
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct WindowsAttributeTag
+    internal struct WindowsAttributeTag
     {
         internal FileAttributes Attributes;
         internal uint ReparseTag;
@@ -341,7 +420,20 @@ internal static partial class RegularProfileFile
 
 /// <summary>
 /// Cache-validation identity of a regular profile file (see <see cref="RegularProfileFile.TryGetIdentity(string)"/>).
-/// <see cref="InodeHigh"/> is the high half of a 128-bit Windows file id and zero elsewhere.
+/// <see cref="InodeHigh"/> is the high half of a 128-bit Windows file id and zero elsewhere. Receipt versions
+/// (<see cref="MeowChan.Storage.MediaReceiptFile.Capture"/>) add <see cref="ChangeJournal"/> and <see cref="ChangeSequence"/>,
+/// and on Linux <see cref="ReceiptMetadata"/>, a digest of the statx mode, owner, group, link count, inode flags and
+/// birth time.
 /// </summary>
 internal readonly record struct RegularProfileFileIdentity(long Device, long Inode, long Size,
-    long ModifiedSeconds, long ModifiedNanoseconds, long ChangedSeconds, long ChangedNanoseconds, long InodeHigh = 0);
+    long ModifiedSeconds, long ModifiedNanoseconds, long ChangedSeconds, long ChangedNanoseconds, long InodeHigh = 0,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    long? ChangeSequence = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ulong? ChangeJournal = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ulong? ReceiptMetadata = null)
+{
+    /// <summary>The cache identity without the receipt version (change journal, sequence and Linux statx metadata).</summary>
+    internal RegularProfileFileIdentity WithoutReceiptVersion => this with { ChangeSequence = null, ChangeJournal = null, ReceiptMetadata = null };
+}

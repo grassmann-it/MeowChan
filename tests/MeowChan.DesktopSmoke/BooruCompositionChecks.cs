@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -13,6 +15,7 @@ using MeowChan.Testing;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
 using MeowChan.Interfaces;
 using MeowChan.Tests.Shared;
 
@@ -36,18 +39,30 @@ internal static class BooruCompositionChecks
     internal static async Task RunAsync(MainWindow owner)
     {
         Dispatcher.UIThread.VerifyAccess();
+        string workspace = TemporaryWorkspacePaths.CreateDirectory("booru-composition-");
+        try { await RunInWorkspaceAsync(owner, workspace); }
+        finally { Directory.Delete(workspace, recursive: true); }
+    }
+
+    private static async Task RunInWorkspaceAsync(MainWindow owner, string workspace)
+    {
         string originalLanguage = Texts.Language;
         ThemeVariant? originalTheme = Application.Current!.RequestedThemeVariant;
         string shots = Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_SHOTS") ?? AppContext.BaseDirectory;
         Directory.CreateDirectory(shots);
-        string profile = TemporaryWorkspacePaths.CreateDirectory("booru-composition-");
-        string media = Path.Combine(profile, "media");
+        string profile = Path.Combine(workspace, "profile");
+        string media = Path.Combine(workspace, "media");
+        Directory.CreateDirectory(media);
+        DownloadRootBinding target = DownloadRootBinding.Capture(media)
+            ?? throw new InvalidOperationException("Could not identify the temporary download volume for the Booru composition smoke.");
         // This scenario checks the in-memory page lifetime. Persisted tabs are covered separately.
-        new Config { DownloadPath = media, AutomaticUpdateChecks = false, SaveUrlsOnExit = false, FirstRunSetupVersion = 1,
+        new Config { DownloadPath = media, StoredDownloadRoot = target, AutomaticUpdateChecks = false, SaveUrlsOnExit = false, FirstRunSetupVersion = 1,
             MinimumFreeSpaceGiB = 0, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Advanced", MaxParallelDownloads = 1,
             RestoreBooruSearchTabs = false }
             .SaveConfig(profile);
-        Directory.CreateDirectory(media);
+        // The isolated profile has made its content choice, as required before the Add line may read a post.
+        File.WriteAllText(Path.Combine(profile, BooruContentProfileStore.FileName),
+            """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"explicit","globalBlacklist":"","sourceBlacklists":[]}}""");
         using DanbooruStub stub = new();
         uint[] colors = { 0xFFD9534F, 0xFF5CB85C, 0xFF428BCA, 0xFFF0AD4E };
         for (int index = 0; index < colors.Length; index++)
@@ -55,7 +70,7 @@ internal static class BooruCompositionChecks
                 General: "cat_ears solo", Restricted: index == 3, Color: colors[index]));
         stub.Publish("cat_ears", 8004, 8003, 8002, 8001);
         stub.HoldOriginals(); // the explicit load stays visibly queued until the end
-        using DanbooruTestBinding binding = new(stub, enabled: false);
+        using DanbooruTestBinding binding = new(stub, enabled: false, pluginId: "meowchan.official.danbooru");
         DesktopSessionHost? host = null;
         MainWindow? shell = null;
         BooruPage? page = null;
@@ -82,8 +97,14 @@ internal static class BooruCompositionChecks
             await RequireEntryVisibleAsync(menu, visible: false);
             // A Danbooru address in the Add line while the plugin is disabled: the normal "no source" feedback plus the hint, no request.
             await SubmitAddLineAsync(shell, "https://danbooru.donmai.us/posts/8003?q=secret");
-            Require(Find<SelectableTextBlock>(shell, "AdmissionRepairText").Text?.Contains("enable the Danbooru plugin under Plugins") == true,
-                "The disabled Danbooru address lacks the enable hint: " + Find<SelectableTextBlock>(shell, "AdmissionRepairText").Text);
+            ScrollViewer report = await DownloadsFeedbackChecks.OpenReportAsync(shell);
+            string? repair = report.GetVisualDescendants().OfType<SelectableTextBlock>().Single(block => block.Name == "AdmissionRepairText").Text;
+            Require(repair?.Contains("enable the Danbooru plugin under Plugins", StringComparison.Ordinal) == true
+                && repair.Contains("[Danbooru address]", StringComparison.Ordinal)
+                && !repair.Contains("https://danbooru.donmai.us/posts/8003", StringComparison.Ordinal)
+                && !repair.Contains("q=secret", StringComparison.Ordinal),
+                "The repair must retain the enable hint and hide the original address: " + repair);
+            shell.AdmissionFlyoutForTests.Hide();
             Require(stub.Requests.IsEmpty && host.BooruServices is null && page is null, "A disabled Danbooru address caused a request or a page.");
             Require(shell.FindControl<TextBox>("UrlInput")!.Text == "https://danbooru.donmai.us/posts/8003?q=secret", "A refused address was cleared from the Add line.");
             shell.FindControl<TextBox>("UrlInput")!.Text = string.Empty;
@@ -204,22 +225,38 @@ internal static class BooruCompositionChecks
             Capture(shell, shots, "composition-results-light");
 
             // ---- copy link through the shell's own top-level clipboard (the harness fixture; opening would start a browser: covered with fakes in booru-workbench) ----
+            ToggleButton details = Find<ToggleButton>(page, "BooruMediaToggle");
+            if (details.IsChecked == true) Click(details);
+            await Program.WaitUntilAsync(() => details.IsChecked != true);
             const string copiedPostUrl = "https://danbooru.donmai.us/posts/8004";
-            Button copyLink = Find<Button>(page, BooruWorkbenchView.CopyLinkPrefix + "8004");
-            bool copiedLink = await ClipboardChecks.CheckIsolatedCopyAsync(shell, () =>
+            bool copiedLink = await ClipboardChecks.CheckIsolatedCopyAsync(shell, async () =>
             {
-                Click(copyLink);
-                return Task.CompletedTask;
+                Border card = Cards(page).Single(card => card.Name == "BooruResult:8004");
+                Require(card.IsEffectivelyVisible && card.Focus(NavigationMethod.Tab), "Result 8004 could not take keyboard focus.");
+                card.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+                await Program.WaitUntilAsync(() => card.ContextMenu is { IsOpen: true });
+                ContextMenu menu = card.ContextMenu!;
+                MenuItem Entry(string id) => menu.Items.OfType<MenuItem>()
+                    .Single(item => AutomationProperties.GetAutomationId(item) == id);
+                MenuItem copy = Entry(BooruWorkbenchView.MenuCopyLink);
+                await Program.WaitUntilAsync(() => copy.IsEffectivelyVisible && copy.Bounds.Width > 0);
+                Require(copy.IsEffectivelyEnabled && Entry(BooruWorkbenchView.MenuOpenPost).IsEffectivelyEnabled,
+                    "Result 8004 did not offer Copy link and Open post in its menu.");
+                SmokeActionClick.Execute(copy);
+                menu.Close();
             }, new[] { copiedPostUrl }, new[] { "cat_ears", "draft_kept_across_hide", "draft_discarded_on_service_replacement", "draft_discarded_on_service_loss" }, exactText: copiedPostUrl);
             if (copiedLink)
                 await Program.WaitUntilAsync(() => Text(page).Contains("Link copied: " + copiedPostUrl), () => "copy note missing: " + Text(page));
-            Require(Find<Button>(page, BooruWorkbenchView.OpenPostPrefix + "8004").IsEffectivelyEnabled, "Open post in browser is missing on the result card.");
             Require(stub.Requests.Count(url => url.StartsWith("https://danbooru.donmai.us/", StringComparison.Ordinal)) == 1, "Copying a link sent a request.");
             Capture(shell, shots, "composition-link-copied-light");
 
             // ---- one explicit original into the shared queue ----------------------------------------------------------------
             Click(Find<Button>(page, BooruWorkbenchView.LoadPrefix + "8004"));
-            await Program.WaitUntilAsync(() => Text(page).Contains("Added to the download queue."), () => "queued notice missing");
+            await Program.WaitUntilAsync(() => Text(page).Contains("Added to the download queue."), () =>
+            {
+                BooruResultRowView? row = page.Model.Search.View.Rows.FirstOrDefault(item => item.Post.PostId == "8004");
+                return $"post 8004: load={row?.Load}, code={row?.LoadCode}, local={row?.LocalState}, active originals={host.BooruComposition?.Originals.ActiveCount}";
+            });
             Require(host.BooruComposition.Originals.ActiveCount == 1, "Load original did not admit exactly one queue job.");
             Button queuedAction = ResultAction(page, "8004");
             Require(queuedAction.Name == BooruWorkbenchView.CancelLoadPrefix + "8004" || !queuedAction.IsEnabled,
@@ -233,7 +270,7 @@ internal static class BooruCompositionChecks
             Capture(shell, shots, "composition-queued-light");
 
             // ---- watcher through the real scheduler -------------------------------------------------------------------------
-            Click(Find<Button>(page, BooruWorkbenchView.CreateWatcherName));
+            BooruWorkbenchChecks.InvokeFilterCommand(page, "booru.search.watch");
             await Program.WaitUntilAsync(() => Text(page).Contains("Watcher created for"), () => "created notice missing");
             Require(host.BooruComposition.Originals.ActiveCount == 1, "Creating the watcher queued existing posts.");
             TabControl tabs = Find<TabControl>(page, BooruWorkbenchView.TabsName);
@@ -328,7 +365,6 @@ internal static class BooruCompositionChecks
             Application.Current!.RequestedThemeVariant = originalTheme;
             Texts.SetLanguage(originalLanguage);
             owner.Activate();
-            try { Directory.Delete(profile, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -343,13 +379,13 @@ internal static class BooruCompositionChecks
         await Program.WaitUntilAsync(() => add.IsEffectivelyVisible && add.IsEffectivelyEnabled,
             () => "Add is not ready: visible=" + add.IsEffectivelyVisible + ", enabled=" + add.IsEnabled);
         Click(add);
-        await Program.WaitUntilAsync(() => !add.IsEnabled || shell.FindControl<Border>("AdmissionResultsPanel")!.IsVisible
+        await Program.WaitUntilAsync(() => !add.IsEnabled || DownloadsFeedbackChecks.Status(shell).IsVisible
             || (shell.SelectedPage == MainWindow.WorkspacePage.Booru && shell.BooruPageForTests is not null), () => "Add did not start");
         await Program.WaitUntilAsync(() => add.IsEnabled, () => "Add stayed busy");
         await SettleAsync();
     }
 
-    private static string AdmissionSummary(MainWindow shell) => shell.FindControl<TextBlock>("AdmissionResultsTitle")?.Text ?? string.Empty;
+    private static string AdmissionSummary(MainWindow shell) => shell.FindControl<TextBlock>("AdmissionStatusText")?.Text ?? string.Empty;
 
     private static MenuItem Entry(MenuItem menu) => menu.Items.OfType<MenuItem>()
         .FirstOrDefault(item => item.Header as string == MeowChan.Desktop.Commands.CommandCatalog.Label("booru.open"))
@@ -380,7 +416,8 @@ internal static class BooruCompositionChecks
 
     private static async Task<BooruPage> OpenAsync(MainWindow shell, MenuItem menu)
     {
-        IClassicDesktopStyleApplicationLifetime lifetime = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        var lifetime = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
+            ?? throw new InvalidOperationException("Desktop smoke requires a classic desktop lifetime.");
         Window[] windowsBefore = lifetime.Windows.ToArray();
         MenuItem entry = Entry(menu);
         menu.IsSubMenuOpen = true;
@@ -431,7 +468,12 @@ internal static class BooruCompositionChecks
     private static List<Border> Named(Control root, string prefix) => Controls(root).OfType<Border>()
         .Where(border => border.Name is { } name && name.StartsWith(prefix, StringComparison.Ordinal)).ToList();
 
-    private static int Previews(Control root) => Controls(root).OfType<Image>().Count(image => image.Source is Bitmap);
+    private static int Previews(Control root) => Cards(root).Count(card =>
+    {
+        string postId = card.Name!["BooruResult:".Length..];
+        return card.GetVisualDescendants().OfType<Image>().Count(image =>
+            AutomationProperties.GetAutomationId(image) == "BooruPreview:" + postId && image.Source is Bitmap) == 1;
+    });
 
     private static string Text(Control root) => string.Join('\n', Controls(root).Where(control => control.IsEffectivelyVisible)
         .Select(control => control switch

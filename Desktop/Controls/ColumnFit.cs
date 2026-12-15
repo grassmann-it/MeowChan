@@ -63,14 +63,19 @@ internal static class ColumnFit
     }
 
     /// <summary>
-    /// Date patterns of a culture: the general short pattern "g" of the longest date of the year and both ends of the day, so a culture
-    /// with a 12-hour clock is measured with PM as well as AM.
+    /// Date patterns of a culture: the unambiguous detail format of day 28 for every month of the year and both ends of the day,
+    /// so abbreviated month names that are wider than December (e.g. "Sept.", "сент.", "juil.") and 12-hour AM/PM markers are all measured.
     /// </summary>
-    internal static string[] DatePatterns(CultureInfo culture) =>
-    [
-        new DateTime(2026, 12, 28, 23, 58, 0).ToString("g", culture),
-        new DateTime(2026, 12, 28, 11, 58, 0).ToString("g", culture)
-    ];
+    internal static string[] DatePatterns(CultureInfo culture)
+    {
+        string[] patterns = new string[24];
+        for (int month = 1; month <= 12; month++)
+        {
+            patterns[(month - 1) * 2] = TimestampText.Detail(new DateTime(2026, month, 28, 23, 58, 0), culture);
+            patterns[(month - 1) * 2 + 1] = TimestampText.Detail(new DateTime(2026, month, 28, 11, 58, 0), culture);
+        }
+        return patterns;
+    }
 
     /// <summary>Cache key of one measurement: what changes the text or its font changes the key.</summary>
     internal static string CacheKey(string gridName, string language, string culture, string fontFamily, double bodySize, double headerSize) =>
@@ -122,7 +127,7 @@ internal static class ColumnFit
 /// text is actually shortened (a value that fits needs no tooltip). The state is read after each arrange from the layout that was already
 /// built, so nothing is measured a second time.
 /// </summary>
-internal sealed class TrimTipTextBlock : TextBlock
+internal class TrimTipTextBlock : TextBlock
 {
     protected override Type StyleKeyOverride => typeof(TextBlock);
 
@@ -135,7 +140,7 @@ internal sealed class TrimTipTextBlock : TextBlock
     private bool _alwaysTip;
 
     /// <summary>
-    /// Keeps the full text as the tooltip while it fits too (a compact list row's file line, whose tooltip is always its name). Off by default:
+    /// Keeps the full text as the tooltip while it fits too. Off by default:
     /// the tip exists only while the text is shortened. The text may also wrap (set TextWrapping and MaxLines after construction): a text cut
     /// after its last allowed line counts as shortened.
     /// </summary>
@@ -145,16 +150,46 @@ internal sealed class TrimTipTextBlock : TextBlock
         set { if (_alwaysTip == value) return; _alwaysTip = value; InvalidateArrange(); }
     }
 
+    private string? _tipSuffix;
+    private string? _fixedTip;
+
+    internal string? FixedTip
+    {
+        get => _fixedTip;
+        set
+        {
+            if (_fixedTip == value) return;
+            _fixedTip = value;
+            UpdateTip();
+        }
+    }
+
+    internal string? TipSuffix
+    {
+        get => _tipSuffix;
+        set
+        {
+            if (_tipSuffix == value) return;
+            _tipSuffix = value;
+            UpdateTip();
+        }
+    }
+
     /// <summary>Whether the text is shortened in the current layout (its last line collapsed by the ellipsis).</summary>
     internal bool IsTrimmed => !string.IsNullOrEmpty(Text) && TextLayout.TextLines.Any(line => line.HasCollapsed);
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         Size arranged = base.ArrangeOverride(finalSize);
-        bool trimmed = IsTrimmed;
-        // Recycled rows change the text, so the tip is compared with the current text, not only with the trimmed state.
-        object? tip = trimmed || (_alwaysTip && !string.IsNullOrEmpty(Text)) ? Text : null;
-        if (!Equals(ToolTip.GetTip(this), tip)) ToolTip.SetTip(this, tip);
+        UpdateTip();
         return arranged;
+    }
+
+    private void UpdateTip()
+    {
+        string? tip = string.IsNullOrEmpty(Text) ? null
+            : _fixedTip ?? (_tipSuffix != null ? Text + Environment.NewLine + _tipSuffix
+            : _alwaysTip || IsTrimmed ? Text : null);
+        if (!Equals(ToolTip.GetTip(this), tip)) ToolTip.SetTip(this, tip);
     }
 }

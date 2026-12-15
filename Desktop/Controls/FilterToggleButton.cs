@@ -11,6 +11,7 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>
 /// S2: the toggle of a filter surface, the same on Archive and Media. A <see cref="ToggleButton"/> (not an Expander) with the
 /// filters icon, a text and, while at least one filter is active, a count badge in the chip language (<c>chip-badge chip-compact</c>).
+/// The icon, label and badge are centered as a group (Hug).
 /// It has the frame, height and corner radius of the combo box beside it (<c>filter-toggle</c> in WorkspaceStyles.axaml);
 /// <see cref="ToggleButton.IsChecked"/> says whether the surface is open. The owner sets what it shows through <see cref="Show"/>;
 /// the accessible name is the owner's sentence ("Filters, 3 active"), because the badge alone is not read as a name.
@@ -23,8 +24,9 @@ public sealed class FilterToggleButton : ToggleButton
     private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
     private readonly TextBlock _badgeText = new() { Classes = { "chip-label" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _badge;
-    private readonly StackPanel _content = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+    private readonly IconLabel _content;
     private Control? _icon;
+    private bool _stripCompactStyle;
 
     public FilterToggleButton()
     {
@@ -32,11 +34,9 @@ public sealed class FilterToggleButton : ToggleButton
         Classes.Add("toolbar-toggle");
         _badge = new Border { Classes = { "chip-badge", "chip-compact" }, Child = _badgeText, VerticalAlignment = VerticalAlignment.Center, IsVisible = false, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(_badge, AccessibilityView.Raw);
-        _content.Children.Add(_label);
-        _content.Children.Add(_badge);
+        _content = new IconLabel(new Border(), _label, trailingIcon: _badge);
         Content = _content;
         VerticalAlignment = VerticalAlignment.Center;
-        HorizontalContentAlignment = HorizontalAlignment.Left;
     }
 
     /// <summary>The visible text.</summary>
@@ -56,6 +56,23 @@ public sealed class FilterToggleButton : ToggleButton
     /// <summary>The badge (test and capture seam).</summary>
     internal Border Badge => _badge;
 
+    /// <summary>Flat archive-strip tool layout: left-aligned icon + label, right-aligned accent count without pill chrome.</summary>
+    internal bool StripCompactStyle
+    {
+        get => _stripCompactStyle;
+        set
+        {
+            if (_stripCompactStyle == value) return;
+            _stripCompactStyle = value;
+            _content.SlotThenCenter = value;
+            _content.LabelGap = value ? 4 : WorkspaceMetrics.IconTextGap;
+            _label.TextAlignment = value ? Avalonia.Media.TextAlignment.Left : Avalonia.Media.TextAlignment.Center;
+            HorizontalContentAlignment = value ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+            Classes.Set("thread-strip-filter", value);
+            if (!value) ClearValue(HorizontalContentAlignmentProperty);
+        }
+    }
+
     /// <summary>
     /// Sets the text, the count and the accessible name. <paramref name="hint"/> is a tooltip and help text (the "unapplied draft"
     /// explanation of the archive); null removes it.
@@ -69,6 +86,7 @@ public sealed class FilterToggleButton : ToggleButton
         string badge = count > 0 ? count.ToString(System.Globalization.CultureInfo.CurrentCulture) : string.Empty;
         if (_badgeText.Text != badge) _badgeText.Text = badge;
         _badge.IsVisible = count > 0;
+        Classes.Set("has-active-filters", count > 0);
         AutomationProperties.SetName(this, accessibleName);
         ToolTip.SetTip(this, hint);
         AutomationProperties.SetHelpText(this, hint ?? string.Empty);
@@ -78,9 +96,9 @@ public sealed class FilterToggleButton : ToggleButton
     {
         base.OnAttachedToVisualTree(e);
         if (_icon != null) return;
-        _icon = CommandBindings.NamedIcon("sliders");
+        _icon = CommandBindings.NamedIcon("filter");
         _icon.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetAccessibilityView(_icon, AccessibilityView.Raw);
-        _content.Children.Insert(0, _icon);
+        _content.Icon = _icon;
     }
 }

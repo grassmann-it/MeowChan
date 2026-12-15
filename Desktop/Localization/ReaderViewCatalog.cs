@@ -7,7 +7,7 @@ internal static class ReaderViewCatalog
     public static readonly (string Key, string English, string German)[] Entries =
     {
         // RL1: the gear next to "Thread" (the former "View" menu and the quick settings in one popover; a dot says a session filter is on).
-        ("reader.settings.button", "Settings", "Einstellungen"),
+        ("reader.settings.button", "Reader settings", "Reader-Einstellungen"),
         ("reader.settings.active", "A view filter is on", "Ein Ansichtsfilter ist aktiv"),
         // R2: the "Thread" menu next to "View" (capture, check now, retry media, media rules, details, folder, source, link, watch).
         ("reader.thread.menu", "Thread", "Thread"),
@@ -25,17 +25,24 @@ internal static class ReaderViewCatalog
         ("command.reader.sidebar.toggle", "Media sidebar", "Medienleiste"),
         ("reader.sidebar.compact", "Media", "Medien"),
         ("archive.threadList.compact", "Threads", "Threads"),
+        ("archive.threadList.left", "Thread list on the left", "Threadliste links"),
+        ("archive.threadList.right", "Thread list on the right", "Threadliste rechts"),
+        ("archive.threadList.top", "Thread list as a strip at the top", "Threadliste als Streifen oben"),
+        ("archive.threadList.bottom", "Thread list as a strip at the bottom", "Threadliste als Streifen unten"),
+        ("archive.threadList.resize", "Resize the thread strip", "Höhe des Threadstreifens ändern"),
+        ("archive.threadList.dragHint", "Drag the header to move the thread list. Press Esc to cancel.", "Ziehe am Kopf der Threadliste, um sie zu verschieben. Esc bricht ab."),
         ("archive.threadList.hide", "Hide the thread list", "Threadliste ausblenden"),
         ("archive.threadList.show", "Show the thread list", "Threadliste einblenden"),
+        ("archive.reader.continue", "Continue in the large reader", "Im großen Reader weiterlesen"),
         ("command.reader.sidebar.previous-media", "Previous media of the post", "Voriges Medium des Posts"),
         ("command.reader.sidebar.next-media", "Next media of the post", "Nächstes Medium des Posts"),
-        ("reader.sidebar.title", "Post media", "Medien des Posts"),
+        ("reader.sidebar.title", "Media sidebar", "Medienleiste"),
         ("reader.sidebar.close", "Close media sidebar", "Medienleiste schließen"),
         ("reader.sidebar.open", "Open in gallery", "In der Galerie öffnen"),
         ("reader.sidebar.position", "{0} of {1}", "{0} von {1}"),
         ("thread.media.total", "Thread attachments: {0}", "Thread-Anhänge: {0}"),
         ("thread.media.unavailable", "Unavailable here: {0}", "Hier nicht verfügbar: {0}"),
-        ("reader.sidebar.empty", "Select a post to see its media here.", "Wähle einen Post aus, um seine Medien hier zu sehen."),
+        ("reader.sidebar.empty", "Select a post to see its media here.", "Wähle einen Post, um seine Medien hier zu sehen."),
         ("reader.sidebar.postDetail", "Post details for No. {0}", "Details zu Post Nr. {0}"),
         ("reader.sidebar.noPosts", "No posts to show.", "Keine Posts zum Anzeigen."),
         ("reader.sidebar.hidden", "The view hides the media of No. {0}", "Die Ansicht blendet die Medien von Nr. {0} aus"),
@@ -44,6 +51,7 @@ internal static class ReaderViewCatalog
         ("reader.sidebar.regionEmpty", "Post media: none", "Medien des Posts: keine"),
         ("reader.sidebar.largeOnly", "Shown in the Reader.", "Wird im Reader angezeigt."),
         ("reader.sidebar.collapsed", "Hidden while the reader is narrower than {0} px.", "Ausgeblendet, solange der Reader schmaler als {0} px ist."),
+        ("reader.sidebar.collapsedHeight", "Hidden while neither the reader width nor the height ({0} px) fits the media sidebar.", "Ausgeblendet, solange weder die Reader-Breite noch die Höhe ({0} px) für die Medienleiste reicht."),
         ("reader.sidebar.splitter", "Media sidebar width", "Breite der Medienleiste"),
         ("reader.sidebar.loading", "Loading…", "Wird geladen…"),
         // Several files in one post (R11): the strip's name, its items and the hint on the View menu entry.

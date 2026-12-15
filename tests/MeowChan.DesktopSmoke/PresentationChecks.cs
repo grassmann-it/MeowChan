@@ -1,5 +1,7 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
@@ -7,7 +9,9 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Admission;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -25,9 +29,6 @@ internal static class PresentationChecks
             .SequenceEqual(new[] { "Barebones", "Simple", "Advanced" }),
             "The view choices were not ordered Barebones, Simple, Advanced.");
         Require(initial.WorkspaceMode == "Barebones" && Mode(modes) == "Barebones", "The seeded smoke profile did not open in Barebones view.");
-        TextBlock version = window.FindControl<TextBlock>("WorkspaceVersion")!;
-        Require(version.IsVisible && !string.IsNullOrWhiteSpace(version.Text),
-            "Barebones did not display the application version in the title bar.");
         Require(initial.Theme == "Dark" && initial.Language == "en", "A new profile did not use the English dark presentation.");
         Require(Avalonia.Automation.AutomationProperties.GetName(window.FindControl<Button>("ThemeToggleButton")!) == "Switch to light theme",
             "The dark view's theme action did not display a translated Light label.");
@@ -48,19 +49,28 @@ internal static class PresentationChecks
         await CheckModeColumnProfilesAsync(window, grid);
 
         await SwitchModeAsync(window, "Advanced");
-        double advancedWidth = window.Bounds.Width;
-        await SwitchModeAsync(window, "Barebones");
-        await WaitForLayoutAsync(window, () => window.Bounds.Width < advancedWidth && InViewport(window, input)
-            && InViewport(window, add) && InViewport(window, modes)
-            && InViewport(window, window.FindControl<MenuItem>("WorkspaceMenuItem")!));
-        Require(!window.FindControl<Border>("WorkspaceInspector")!.IsVisible,
-            "Barebones opened with the large inspector visible.");
-        Require(input.Text == draft && window.UrlList.Count == 1 && window.BoardsList.Count == 1
-            && ReferenceEquals(grid.SelectedItem, retained),
-            "Changing view changed the draft input, displayed watches or selection.");
+        Size entryClient = window.ClientSize;
+        PixelPoint entryPosition = window.Position;
+        Size advancedClient = await PrepareBarebonesResizeAsync(window);
+        MenuItem workspaceMenu = window.FindControl<MenuItem>("WorkspaceMenuItem")!;
+        Control[] intakeControls = [input, add, modes, workspaceMenu];
+
+        await SetBarebonesShrinkAsync(window, enabled: false);
+        await CheckBarebonesSwitchAsync(shrink: false);
+        await SwitchModeAsync(window, "Advanced");
+        RequireNormalSize("Returning to Advanced with shrink disabled");
+
+        await SetBarebonesShrinkAsync(window, enabled: true);
+        await CheckBarebonesSwitchAsync(shrink: true);
         Program.CaptureWindow(window, "smoke-barebones.png");
 
         await SwitchModeAsync(window, "Simple");
+        RequireNormalSize("Leaving Barebones with shrink enabled");
+        if (!initial.ShrinkWindowForBarebones)
+            await SetBarebonesShrinkAsync(window, enabled: false);
+        window.RequestNormalWindowSize(entryClient);
+        window.Position = entryPosition;
+        await WaitForLayoutAsync(window, () => MatchesRequestedSize(window, entryClient.Width, entryClient.Height));
         Click(window.FindControl<Button>("ThemeToggleButton")!);
         await Program.WaitUntilAsync(() => PersistedConfigMatches(config => config.Theme == "Light")
             && Application.Current?.RequestedThemeVariant == ThemeVariant.Light && add.IsEnabled);
@@ -94,6 +104,124 @@ internal static class PresentationChecks
         await synthetic.DisposeAsync();
         await R08dPresentationChecks.RunAsync(window);
         Console.WriteLine("SMOKE presentation: Barebones default; Simple/Advanced/Barebones persisted; compact controls reachable; Light/Dark and EN/DE roundtrip retained pending input and selected passive row.");
+
+        async Task CheckBarebonesSwitchAsync(bool shrink)
+        {
+            RequireNormalSize("Before Advanced to Barebones");
+            string before = DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls);
+            Console.WriteLine($"SMOKE Advanced to Barebones starting: {before}.");
+            try
+            {
+                await SwitchModeAsync(window, "Barebones");
+            }
+            catch (TimeoutException)
+            {
+                Console.Error.WriteLine($"SMOKE applying Barebones failed: {DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls)}.");
+                throw;
+            }
+            await Program.WaitUntilAsync(() =>
+            {
+                window.UpdateLayout();
+                return window.WindowState == WindowState.Normal
+                    && (shrink ? window.ClientSize.Width < advancedClient.Width
+                        : MatchesRequestedSize(window, advancedClient.Width, advancedClient.Height))
+                    && intakeControls.All(control => InViewport(window, control));
+            }, () => $"Advanced to Barebones. Before: {before}. After: {DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls)}");
+            var savedNormal = SavedBarebonesGeometry(window);
+            bool savedAsExpected = shrink
+                ? savedNormal is { State: WindowState.Normal } saved && Math.Abs(saved.Width - advancedClient.Width) <= 1
+                    && Math.Abs(saved.Height - advancedClient.Height) <= 1
+                : savedNormal is null;
+            Require(savedAsExpected, $"Barebones saved the wrong Normal geometry. Before: {before}. "
+                + $"After: {DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls)}");
+            Require(!window.FindControl<Border>("WorkspaceInspector")!.IsVisible,
+                "Barebones opened with the large inspector visible.");
+            Require(input.Text == draft && window.UrlList.Count == 1 && window.BoardsList.Count == 1
+                && ReferenceEquals(grid.SelectedItem, retained) && grid.SelectedItems.Contains(retained),
+                "Changing view changed the draft input, displayed watches or selection.");
+            Require(Mode(modes) == "Barebones"
+                && AutomationProperties.GetName(workspaceMenu) == CommandCatalog.Label("navigation.app-menu"),
+                "The mode chooser or the work menu lost its accessible identity.");
+            MenuItem exit = window.FindControl<MenuItem>("ExitMenuItem")!;
+            workspaceMenu.IsSubMenuOpen = true;
+            try
+            {
+                await Program.WaitUntilAsync(() => workspaceMenu.IsSubMenuOpen && exit.IsEffectivelyVisible && exit.IsEffectivelyEnabled,
+                    () => $"The Barebones work menu did not expose its Exit action. {DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls)}");
+            }
+            finally { workspaceMenu.IsSubMenuOpen = false; }
+            Console.WriteLine($"SMOKE Advanced to Barebones passed. Before: {before}. After: {DescribeBarebonesLayout(window, advancedClient, shrink, intakeControls)}.");
+        }
+
+        void RequireNormalSize(string stage)
+        {
+            if (window.WindowState == WindowState.Normal && MatchesRequestedSize(window, advancedClient.Width, advancedClient.Height))
+                return;
+            throw new InvalidOperationException($"{stage}: {DescribeBarebonesLayout(window, advancedClient,
+                window.SessionHost.Config.ShrinkWindowForBarebones, intakeControls)}");
+        }
+    }
+
+    private static async Task<Size> PrepareBarebonesResizeAsync(MainWindow window)
+    {
+        window.WindowState = WindowState.Normal;
+        await Program.WaitUntilAsync(() => window.WindowState == WindowState.Normal);
+        Avalonia.Platform.Screen screen = window.Screens.ScreenFromWindow(window)
+            ?? throw new InvalidOperationException("The Barebones resize fixture has no native screen.");
+        Size client = window.ClientSize;
+        Size frame = window.FrameSize ?? client;
+        Size desired = new(1160, 650);
+        WindowStartupFit fit = WindowStartupGeometry.Fit(desired,
+            new Size(desired.Width + Math.Max(0, frame.Width - client.Width),
+                desired.Height + Math.Max(0, frame.Height - client.Height)),
+            new Size(window.MinWidth, window.MinHeight), screen.WorkingArea, window.RenderScaling,
+            window.Position, WindowStartupGeometry.NormalFrameInsetPixels);
+        Require(fit.Client.Width > 850, $"The working area cannot fit the larger Normal fixture: client={fit.Client}, area={screen.WorkingArea}, scale={window.RenderScaling}.");
+        window.RequestNormalWindowSize(fit.Client);
+        window.Position = fit.Position;
+        await Program.WaitUntilAsync(() => MatchesRequestedSize(window, fit.Client.Width, fit.Client.Height)
+            && window.ClientSize.Width > 850,
+            () => $"Larger Normal fixture: requested={fit.Client}, actual={window.ClientSize}, bounds={window.Bounds.Size}, state={window.WindowState}, area={screen.WorkingArea}.");
+        return window.ClientSize;
+    }
+
+    private static async Task SetBarebonesShrinkAsync(MainWindow window, bool enabled)
+    {
+        window.FindControl<MenuItem>("SettingsMenuItem")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Program.WaitUntilAsync(() => window.SettingsPageVisible);
+        SettingsEditor settings = window.SettingsEditor;
+        settings.FindControl<ToggleSwitch>("ShrinkWindowForBarebonesInput")!.IsChecked = enabled;
+        Click(settings.FindControl<Button>("SaveSettingsButton")!);
+        await Program.WaitUntilAsync(() => !settings.IsBusy
+            && PersistedConfigMatches(config => config.ShrinkWindowForBarebones == enabled)
+            && window.SessionHost.Config.ShrinkWindowForBarebones == enabled);
+        window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Program.WaitUntilAsync(() => !window.SettingsPageVisible);
+    }
+
+    private static string DescribeBarebonesLayout(MainWindow window, Size advancedClient, bool shrink, Control[] controls)
+    {
+        const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var restore = SavedBarebonesGeometry(window);
+        object? normalClient = typeof(MainWindow).GetField("_lastNormalClient", Fields)!.GetValue(window);
+        Config config = window.SessionHost.Config;
+        string layout = string.Join("; ", controls.Select(control =>
+        {
+            Point? origin = control.TranslatePoint(default, window);
+            Rect? rootRect = origin is Point point ? new Rect(point, control.Bounds.Size) : null;
+            return $"{control.Name}: root-rect={rootRect}, visible={control.IsEffectivelyVisible}, enabled={control.IsEffectivelyEnabled}, in-viewport={InViewport(window, control)}";
+        }));
+        return $"advanced-client={advancedClient}, current-client={window.ClientSize}, bounds={window.Bounds.Size}, requested={window.Width}x{window.Height}, "
+            + $"state={window.WindowState}, shrink-requested={shrink}, shrink-applied={config.ShrinkWindowForBarebones}, "
+            + $"last-normal-client={normalClient}, saved-normal-restore={restore?.ToString() ?? "(none)"}, "
+            + $"configured-window={config.WindowWidth}x{config.WindowHeight}, configured-maximized={config.WindowMaximized}, {layout}";
+    }
+
+    private static (double Width, double Height, WindowState State)? SavedBarebonesGeometry(MainWindow window)
+    {
+        const System.Reflection.BindingFlags Fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object geometry = typeof(MainWindow).GetField("_barebonesGeometry", Fields)!.GetValue(window)!;
+        return ((double Width, double Height, WindowState State)?)geometry.GetType().GetField("_captured", Fields)!.GetValue(geometry);
     }
 
     private static async Task CheckCompactAdmissionMatrixAsync(MainWindow window, ThreadRow selected)
@@ -146,14 +274,15 @@ internal static class PresentationChecks
         Require(completion.IsVisible && !grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.Status)).IsVisible,
             "Barebones download columns did not start with compact defaults.");
         await OpenColumnsAsync();
-        ContextMenu menu = columnsButton.ContextMenu ?? throw new InvalidOperationException("Download columns menu did not open.");
-        MenuItem completionItem = menu.Items.OfType<MenuItem>().ElementAt(grid.Columns.IndexOf(completion));
-        Require(completionItem.IsChecked && completionItem.ToggleType == MenuItemToggleType.CheckBox,
-            "Download columns menu did not expose checked native items.");
-        completionItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        ViewFlyout view = window.DownloadsView;
+        Require(view.IsOpen, "Downloads View did not open.");
+        var completionItem = (ToggleButton)view.EditorOf("ThreadsDataGrid.Completion")!;
+        Require(completionItem.IsChecked == true, "The completion column chip is unchecked.");
+        SmokeActionClick.Execute(completionItem);
         await Program.WaitUntilAsync(() => !completion.IsVisible &&
             PersistedConfigMatches(config => config.GetLayoutProfile("Barebones").ColumnVisibility.TryGetValue("ThreadsDataGrid.Completion", out bool visible) && !visible));
-        menu.Close();
+        Require(view.IsOpen, "Toggling a column closed View.");
+        view.Hide();
         if (toolbar.More != null) toolbar.More.IsChecked = false;
 
         await SwitchModeAsync(window, "Advanced");
@@ -163,11 +292,10 @@ internal static class PresentationChecks
         Require(!completion.IsVisible, "The Barebones column choice did not return after switching modes.");
 
         await OpenColumnsAsync();
-        MenuItem reset = columnsButton.ContextMenu!.Items.OfType<MenuItem>().Last();
-        reset.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        SmokeActionClick.Execute((Button)view.EditorOf(MediaLayoutMenu.ResetId)!);
+        Require(!view.IsOpen, "Reset view left the Downloads flyout open.");
         await Program.WaitUntilAsync(() => completion.IsVisible &&
             PersistedConfigMatches(config => !config.GetLayoutProfile("Barebones").ColumnVisibility.ContainsKey("ThreadsDataGrid.Completion")));
-        columnsButton.ContextMenu?.Close();
         if (toolbar.More != null) toolbar.More.IsChecked = false;
         Config restarted = Config.LoadConfig();
         Require(restarted.WorkspaceMode == "Barebones" &&
@@ -230,9 +358,9 @@ internal static class PresentationChecks
         Button add = window.FindControl<Button>("AddUrlButton")!;
         DataGrid grid = window.FindControl<DataGrid>("ThreadsDataGrid")!;
         Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
-        ScrollViewer intake = window.FindControl<ScrollViewer>("WorkspaceIntakeScroll")!;
-        Border results = window.FindControl<Border>("AdmissionResultsPanel")!;
-        ScrollViewer resultViewport = window.FindControl<ScrollViewer>("AdmissionResultsScroll")!;
+        Grid intake = window.FindControl<Grid>("DownloadsIntake")!;
+        Button status = DownloadsFeedbackChecks.Status(window);
+        ScrollViewer resultViewport = DownloadsFeedbackChecks.ReportViewport(window);
         Border downloads = window.FindControl<Border>("DownloadsPanel")!;
         string? draft = input.Text;
         try
@@ -257,24 +385,19 @@ internal static class PresentationChecks
             string rejectedInput = string.Join(Environment.NewLine, Enumerable.Range(1, 6)
                 .Select(index => "https://unsupported.invalid/small-window-" + index));
             input.Text = rejectedInput;
-            Expander resultExpander = results.Child as Expander
-                ?? throw new InvalidOperationException("The URL results expander is missing.");
-            resultExpander.IsExpanded = true;
             Click(add);
-            await WaitForLayoutAsync(window, () => add.IsEnabled && results.IsEffectivelyVisible && results.Bounds.Height > 0
-                && resultViewport.Bounds.Height > 0 && InViewport(window, resultViewport)
-                && FitsVertically(resultViewport, results)
-                && results.GetVisualDescendants().OfType<TextBox>().Any(box => box.Name == "AdmissionReport"
-                    && box.IsEffectivelyVisible && box.Bounds.Height > 0 && !string.IsNullOrWhiteSpace(box.Text)));
-            Require(resultExpander.IsExpanded, "The small-window fixture did not exercise expanded URL results.");
-            SelectableTextBlock repair = window.FindControl<SelectableTextBlock>("AdmissionRepairText")!;
-            ScrollViewer repairViewport = window.FindControl<ScrollViewer>("AdmissionRepairScroll")!;
-            TextBox report = results.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "AdmissionReport");
+            await WaitForLayoutAsync(window, () => add.IsEnabled && status.IsEffectivelyVisible && status.Bounds.Height > 0);
+            Require(!window.AdmissionFlyoutForTests.IsOpen, "The repair opened without a user action.");
+            double heightWithoutReport = grid.Bounds.Height;
+            await DownloadsFeedbackChecks.OpenReportAsync(window);
+            SelectableTextBlock repair = resultViewport.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Single(block => block.Name == "AdmissionRepairText");
+            TextBox report = DownloadsFeedbackChecks.Report(resultViewport);
             SelectableTextBlock sources = resultViewport.GetVisualDescendants().OfType<SelectableTextBlock>()
                 .Single(block => block.Name == "AdmissionSourcesHelp");
             Require(input.Text == rejectedInput, "The small-window rejection discarded the editable URL batch.");
             string repairText = repair.Text ?? string.Empty;
-            string repairPrefix = Texts.T("admission.repairUnsupported") + Environment.NewLine
+            string repairPrefix = "https://unsupported.invalid/small-window-1 · " + Texts.T("admission.repairUnsupported") + Environment.NewLine
                 + Texts.T("admission.repairFormat", string.Empty);
             Require(repairText.StartsWith(repairPrefix, StringComparison.Ordinal),
                 "The small-window repair did not retain its complete immediate cause and localized URL-example label.");
@@ -289,29 +412,38 @@ internal static class PresentationChecks
                 && example != null && example.Url == exampleUrl
                 && exampleUri.Host == "boards.4chan.org" && exampleUri.AbsolutePath.StartsWith("/board/", StringComparison.Ordinal),
                 "The displayed repair example was not a canonical URL accepted by a registered source: " + exampleUrl);
-            Require(InViewport(window, repairViewport) && FitsVertically(repair, repairViewport),
-                "The small-window repair clipped the immediate cause or URL example.");
+            Require(FitsVertically(repair, resultViewport) && resultViewport.Bounds.Height <= 260
+                && resultViewport.Bounds.Width <= window.Bounds.Width - 16,
+                $"The small-window popup clipped the immediate cause or exceeds its bounds: repair={repair.Bounds}, viewport={resultViewport.Bounds}.");
             Require(Enumerable.Range(1, 6).All(index => report.Text?.Contains("https://unsupported.invalid/small-window-" + index, StringComparison.Ordinal) == true)
                 && sources.Text?.Contains("https://boards.4chan.org/", StringComparison.Ordinal) == true
                 && sources.Text.Contains("https://8kun.top/", StringComparison.Ordinal)
                 && providers.All(provider => sources.Text.Contains(provider.DisplayName + " (" + provider.BaseUri.AbsoluteUri + ")", StringComparison.Ordinal)),
                 "The scrollable results lost rejected URLs or the separate registered-source help.");
-            // The intake clips its scrollable content. Compare the visible viewports with the table.
-            await WaitForLayoutAsync(window, () => FitsVertically(input, intake) && FitsVertically(add, intake)
+            // Opening feedback overlays the list and leaves its first complete row in place.
+            await WaitForLayoutAsync(window, () => InViewport(window, input) && InViewport(window, add)
+                && FitsVertically(input, intake) && FitsVertically(add, intake)
                 && grid.IsEffectivelyVisible && grid.Bounds.Height >= grid.RowHeight
-                && FitsVertically(resultViewport, intake) && IsBelow(intake, downloads, window)
+                && Math.Abs(heightWithoutReport - grid.Bounds.Height) <= 1 && IsBelow(intake, downloads, window)
                 && grid.GetVisualDescendants().OfType<DataGridRow>().Any(row => row.IsEffectivelyVisible
                     && ReferenceEquals(row.DataContext, selected) && FitsVertically(row, grid)));
             double tableHeight = grid.Bounds.Height;
-            Console.WriteLine($"SMOKE {scenario} compact admission: repair={repairViewport.Bounds.Height}; results={resultViewport.Bounds.Height}; table={tableHeight}; row={grid.GetVisualDescendants().OfType<DataGridRow>().Single(row => row.IsEffectivelyVisible && ReferenceEquals(row.DataContext, selected)).Bounds.Height}.");
+            Console.WriteLine($"SMOKE {scenario} compact admission: repair={repair.Bounds.Height}; results={resultViewport.Bounds.Height}; table={tableHeight}; row={grid.GetVisualDescendants().OfType<DataGridRow>().Single(row => row.IsEffectivelyVisible && ReferenceEquals(row.DataContext, selected)).Bounds.Height}.");
             Program.CaptureWindow(window, "smoke-" + scenario + "-window.png");
+            window.AdmissionFlyoutForTests.Hide();
 
             Click(window.FindControl<Button>("DetailsToggleButton")!);
             Button close = window.FindControl<Button>("InspectorCloseButton")!;
             await WaitForLayoutAsync(window, () => inspector.IsEffectivelyVisible && InViewport(window, close)
                 && inspector.Bounds.Height > 0 && FitsVertically(inspector, window));
-            Require(ReferenceEquals(grid.SelectedItem, selected) && grid.Bounds.Height >= tableHeight - 1,
-                "The small-window details drawer replaced the selected watch or consumed the table height.");
+            Require(ReferenceEquals(grid.SelectedItem, selected),
+                "Opening the bottom details panel replaced the selected watch.");
+            Require(ReferenceEquals(inspector.GetVisualParent(), window.FindControl<Grid>("WorkspaceContentGrid"))
+                && Grid.GetRow(inspector) == 2
+                && IsBelow(downloads, inspector, window)
+                && grid.GetVisualDescendants().OfType<DataGridRow>().Any(row => row.IsEffectivelyVisible
+                    && ReferenceEquals(row.DataContext, selected) && FitsVertically(row, grid)),
+                "The bottom details panel overlapped the list or obscured the selected watch.");
             Program.CaptureWindow(window, "smoke-" + scenario + "-details.png");
             Click(close);
             await Program.WaitUntilAsync(() => !inspector.IsVisible);
@@ -319,9 +451,10 @@ internal static class PresentationChecks
             await Program.WaitUntilAsync(() => inspector.IsVisible);
             window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             await Program.WaitUntilAsync(() => !inspector.IsVisible);
-            Require(ReferenceEquals(grid.SelectedItem, selected), "Closing compact details discarded the selection.");
+            await WaitForLayoutAsync(window, () => ReferenceEquals(grid.SelectedItem, selected)
+                && grid.Bounds.Height >= tableHeight - 1);
             Console.WriteLine("SMOKE " + scenario + " window: " + width + "×" + height
-                + " with expanded batch results retains intake and a visible table row; details Close/Escape remains reachable.");
+                + " with the admission flyout retains intake and a visible table row; details Close/Escape remains reachable.");
         }
         catch
         {
@@ -334,7 +467,7 @@ internal static class PresentationChecks
                 inputInViewport = InViewport(window, input), addInViewport = InViewport(window, add),
                 grid.IsEffectivelyVisible, gridHeight = grid.Bounds.Height.ToString(), rowHeight = grid.RowHeight.ToString(),
                 gridAtLeastOneRow = grid.Bounds.Height >= grid.RowHeight,
-                reportViewportFitsIntake = FitsVertically(resultViewport, intake),
+                reportOpen = window.AdmissionFlyoutForTests.IsOpen,
                 intakeBeforeDownloads = IsBelow(intake, downloads, window),
                 selectedMatches = ReferenceEquals(grid.SelectedItem, selected),
                 selectedRows = grid.GetVisualDescendants().OfType<DataGridRow>()
@@ -347,14 +480,13 @@ internal static class PresentationChecks
                             control.ClipToBounds, clip = control.Clip?.Bounds.ToString() }).ToArray()
                     }).ToArray()
             }));
-            foreach (string name in new[] { "WorkspaceHeader", "WorkspacePages", "ShellActionErrorBanner", "WorkspaceBody", "WorkspaceIntakeCard",
-                "WorkspaceContentGrid", "WorkspaceIntakeScroll", "UrlInput", "AddUrlButton", "AdmissionResultsPanel",
-                "AdmissionResultsScroll", "DownloadsPanel", "DownloadsTabs", "ThreadsDataGrid", "WorkspaceInspector", "InspectorCloseButton" })
+            foreach (string name in new[] { "WorkspaceHeader", "WorkspacePages", "ShellActionErrorBanner", "WorkspaceBody", "DownloadsIntake",
+                "WorkspaceContentGrid", "UrlInput", "AddUrlButton", "AdmissionStatusButton", "DownloadsPanel", "DownloadsTabs", "ThreadsDataGrid", "WorkspaceInspector", "InspectorCloseButton" })
             {
                 Control? control = window.FindControl<Control>(name);
                 if (control != null) DumpLayout(window, name, control);
             }
-            foreach (TextBox report in results.GetVisualDescendants().OfType<TextBox>().Where(box => box.Name == "AdmissionReport"))
+            foreach (TextBox report in resultViewport.GetVisualDescendants().OfType<TextBox>().Where(box => box.Name == "AdmissionReport"))
                 DumpLayout(window, "AdmissionReport", report);
             foreach (DataGridRow row in grid.GetVisualDescendants().OfType<DataGridRow>())
                 DumpLayout(window, "DataGridRow " + (row.DataContext as ThreadRow)?.ThreadId, row);
@@ -363,9 +495,7 @@ internal static class PresentationChecks
         }
         finally
         {
-            Expander? resultExpander = results.GetVisualDescendants().OfType<Expander>().FirstOrDefault();
-            if (resultExpander != null)
-                resultExpander.IsExpanded = false;
+            window.AdmissionFlyoutForTests.Hide();
             input.Text = draft;
             window.WindowState = WindowState.Normal;
             window.Width = originalWidth;
@@ -432,17 +562,21 @@ internal static class PresentationChecks
         if (!inspector.IsVisible)
             Click(window.FindControl<Button>("DetailsToggleButton")!);
         await Program.WaitUntilAsync(() => inspector.IsVisible
-            && window.FindControl<SelectableTextBlock>("InspectorTitle")!.Text == thread.Title);
+            && window.FindControl<TextBlock>("InspectorThreadTitleLink")!.Text == thread.Title);
         Require(window.FindControl<SelectableTextBlock>("InspectorUrl")!.Text == thread.Url
             && window.FindControl<SelectableTextBlock>("InspectorDirectory")!.Text == thread.DownloadDirectory
-            && window.FindControl<SelectableTextBlock>("InspectorError")!.Text == thread.IssueDetails
+            && window.FindControl<TabItem>("InspectorProblemsTab")!.IsEffectivelyVisible == (thread.IssueDetails.Length > 0)
             && window.FindControl<SelectableTextBlock>("InspectorContext")!.Text == thread.ContextDetails,
             "The inspector did not display the selected snapshot's exact URL, assigned directory and error.");
-        Require(window.FindControl<SelectableTextBlock>("InspectorStatus")!.Text == thread.Status,
+        Require(window.FindControl<ThreadStatus>("InspectorThreadStatus")!.Label ==
+                ThreadStatusPresenter.Present(thread, window.SessionHost.Projection.IsPaused).Label,
             "The inspector hid or changed the selected thread's retained status.");
-        Require(window.FindControl<TextBlock>("WorkspaceCounts")!.Text == Texts.T("downloads.statusSummary", 1, 1, 3, 2),
-            "The summary confused tracked watch counts with queued or running downloads.");
-        Require(window.FindControl<TextBlock>("InspectorQueue")!.Text == Texts.T("detail.queue") + ": 3 / 2",
+        await Program.WaitUntilAsync(() => ToolTip.GetTip(window.FindControl<Button>("TitleBarActiveDownloads")!) is string tip
+            && tip.Split(Environment.NewLine).SequenceEqual(new[]
+                { Texts.Count("footer.statistics.active.count", 2), Texts.Count("footer.statistics.queued.count", 3) }),
+            () => "The title bar confused tracked watch counts with queued or running downloads.");
+        Require(window.FindControl<SelectableTextBlock>("InspectorProgress")!.Text == Texts.T("detail.statistics",
+                thread.CompletedMedia, thread.SelectedMedia, Math.Max(0, thread.SelectedMedia - thread.CompletedMedia), 3, 2),
             "The inspector omitted typed queued and active counts.");
         Program.CaptureWindow(window, "smoke-inspector.png");
         Click(window.FindControl<Button>("DetailsToggleButton")!);
@@ -462,7 +596,7 @@ internal static class PresentationChecks
         await Program.WaitUntilAsync(() => window.FindControl<SelectableTextBlock>("InspectorTitle")!.Text == board.NiceName);
         Require(window.FindControl<SelectableTextBlock>("InspectorUrl")!.Text == board.Url
             && window.FindControl<SelectableTextBlock>("InspectorDirectory")!.Text == board.DownloadDirectory
-            && window.FindControl<SelectableTextBlock>("InspectorStatus")!.Text == board.Status,
+            && window.FindControl<ThreadStatus>("InspectorThreadStatus")!.Label == board.Status,
             "The board inspector reused a thread action target or displayed a different folder/status.");
         Require(!window.FindControl<StackPanel>("InspectorMediaSection")!.IsVisible,
             "The board inspector displayed the previous thread's media counts.");
@@ -525,9 +659,7 @@ internal static class PresentationChecks
     private static string? Mode(ComboBox modes) => (modes.SelectedItem as ComboBoxItem)?.Tag as string;
 
     private static bool HasIconLabel(Button button, string expected) =>
-        button.Content is StackPanel panel && panel.Children.Count == 2
-        && panel.Children[0] is Control
-        && panel.Children[1] is TextBlock label && label.Text == expected
+        button.Content is IconLabel { Icon: not null } content && content.Text == expected
         && Avalonia.Automation.AutomationProperties.GetName(button) == expected;
 
     private static void RequireIconLabel(Button button, string expected) =>

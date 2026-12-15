@@ -191,7 +191,8 @@ public sealed partial class ThreadFavoriteStore
         if (status != PrivateStoreBatchInspection.ExactBefore) throw PrivateStoreBatchFiles.Invalid();
         try
         {
-            AtomicJsonFile.WriteAllText(_path, StrictUtf8.GetString(batch.CopyAfterBytes()), backupCurrentFile: true, token);
+            AtomicJsonFile.WriteAllText(_path, StrictUtf8.GetString(batch.CopyAfterBytes()), backupCurrentFile: true, token,
+                allowEquivalentWindowsAcl: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {

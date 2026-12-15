@@ -1,9 +1,9 @@
 using System;
 using System.IO;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using MeowChan.FolderSources;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 using Serilog;
 
@@ -56,21 +56,31 @@ internal sealed class ProfileSwitchService
     private readonly ILogger _logger;
 
     internal string CurrentProfile { get; }
+    internal string? CurrentProfileAlias { get; }
     internal string CurrentDownloadPath { get; }
     internal ProfileRegistry? Registry => _registry;
     private readonly Func<int> _limit;
+    private readonly bool _temporarySession;
 
     internal ProfileSwitchService(ProfileRegistry? registry, IProfileLauncher launcher, string currentProfile, string currentDownloadPath,
-        Func<int> limit, ILogger? logger = null)
+        Func<int> limit, ILogger? logger = null, bool temporarySession = false)
     {
         _registry = registry; _launcher = launcher; _limit = limit; _logger = logger ?? Log.Logger;
         CurrentProfile = ProfileLease.NormalizeDirectory(currentProfile);
+        CurrentProfileAlias = ProfileUpgrade.WorkingDirectoryAlias(CurrentProfile);
         CurrentDownloadPath = ProfileLease.NormalizeDirectory(currentDownloadPath);
+        _temporarySession = temporarySession;
     }
+
+    internal string SuggestDownloadFolder(string slug) => ProfileOpenPolicy.SuggestDownloadFolder(
+        _temporarySession ? Config.GetDefaultDownloadPath() : CurrentDownloadPath, slug);
 
     /// <summary>The list as it is; an empty list without a known registry location.</summary>
     internal ProfileRegistrySnapshot ReadList() =>
         _registry?.Read() ?? new ProfileRegistrySnapshot(Array.Empty<ProfileRegistryEntry>(), ProfileRegistryState.Missing);
+
+    internal bool IsCurrent(string folder) => ProfileRegistry.SamePath(folder, CurrentProfile)
+        || CurrentProfileAlias != null && ProfileRegistry.SamePath(folder, CurrentProfileAlias);
 
     /// <summary>The first problem of a "New profile" form as a text key, or null when it can be created.</summary>
     internal string? Validate(string? name, string? folder, string? downloadFolder, string? mediaFolder = null)
@@ -112,7 +122,12 @@ internal sealed class ProfileSwitchService
         if (_registry == null) return folders;
         try
         {
-            folders.AddRange(ReadList().Entries.Select(entry => entry.Path));
+            foreach (ProfileRegistryEntry entry in ReadList().Entries)
+            {
+                folders.Add(entry.Path);
+                string working = ProfileUpgrade.WorkingDirectoryFor(entry.Path);
+                if (!ProfileRegistry.SamePath(entry.Path, working)) folders.Add(working);
+            }
             if (Path.GetDirectoryName(_registry.FilePath) is { Length: > 0 } listFolder) folders.Add(listFolder);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
@@ -126,7 +141,7 @@ internal sealed class ProfileSwitchService
         if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder.Trim())) return "profile.error.folderAbsolute";
         string target = ProfileLease.NormalizeDirectory(folder.Trim());
         if (target.Length > ProfileRegistry.MaximumPathLength) return "profile.error.folderAbsolute";
-        if (ProfileRegistry.SamePath(target, CurrentProfile)) return "profile.error.folderCurrent";
+        if (IsCurrent(target)) return "profile.error.folderCurrent";
         if (ProfileOpenPolicy.Overlaps(target, CurrentProfile)) return "profile.error.folderNested";
         if (_registry != null && ProfileOpenPolicy.Overlaps(target, Path.GetDirectoryName(_registry.FilePath)!)) return "profile.error.folderNested";
         ProfileFolderKind kind = ProfileOpenPolicy.Classify(target);
@@ -174,7 +189,7 @@ internal sealed class ProfileSwitchService
                 id = null;
             }
         }
-        (string? note, object? argument) = List(target, request.Name, id, includeCurrent: true);
+        (string? note, object? argument) = List(target, request.Name, id);
         ProfileActionResult started = Start(target, request.MediaFolder == null ? null : ProfileLease.NormalizeDirectory(request.MediaFolder.Trim()));
         return started.Status == ProfileActionStatus.Started ? started with { ListNoteKey = note, ListNoteArgument = argument } : started;
     }
@@ -200,7 +215,7 @@ internal sealed class ProfileSwitchService
     /// <see cref="ForgetAsync"/>.</summary>
     internal ProfileForgetOutcome TryForget(string folder)
     {
-        if (_registry == null || ProfileRegistry.SamePath(folder, CurrentProfile)) return ProfileForgetOutcome.NotListed;
+        if (_registry == null || IsCurrent(folder)) return ProfileForgetOutcome.NotListed;
         try { return _registry.Forget(folder) ? ProfileForgetOutcome.Removed : ProfileForgetOutcome.NotListed; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -219,7 +234,7 @@ internal sealed class ProfileSwitchService
     internal ProfileRegistryChange? RecordCurrent(Guid? id)
     {
         if (_registry == null) return null;
-        try { return _registry.Register(CurrentProfile, null, id, DateTimeOffset.UtcNow, _limit()); }
+        try { return RegisterCurrent(id, DateTimeOffset.UtcNow, _limit()); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
             _logger.Warning(error, "The profile list could not be updated.");
@@ -227,13 +242,17 @@ internal sealed class ProfileSwitchService
         }
     }
 
-    private (string? Note, object? Argument) List(string target, string name, Guid? id, bool includeCurrent)
+    private ProfileRegistryChange RegisterCurrent(Guid? id, DateTimeOffset? time, int limit) =>
+        _registry!.Register(CurrentProfile, null, id, time, limit,
+            ProfileUpgrade.SnapshotFor(CurrentProfile) == null ? null : CurrentProfileAlias);
+
+    private (string? Note, object? Argument) List(string target, string name, Guid? id)
     {
         if (_registry == null) return ("profile.note.listUnavailable", null);
         try
         {
             int limit = _limit();
-            if (includeCurrent) _registry.Register(CurrentProfile, null, null, null, limit);
+            if (!_temporarySession) RegisterCurrent(null, null, limit);
             return _registry.Register(target, name, id, null, limit) switch
             {
                 ProfileRegistryChange.LimitReached => ("profile.note.listFull", limit),
@@ -272,14 +291,19 @@ internal sealed class ProfileSwitchService
     {
         if (ProfileOpenPolicy.Classify(folder) != ProfileFolderKind.New)
             throw new InvalidOperationException("Only a new or empty folder becomes a new profile.");
-        using ProfileLease lease = ProfileLease.Acquire(folder);
+        using ProfileLease lease = ProfileUpgrade.Open(folder, downloadFolder);
         Config config = Config.LoadConfig(lease.ProfileDirectory, lease);
         if (config.Origin != ProfileOrigin.ConfirmedNew)
             throw new InvalidOperationException("The folder changed while the new profile was prepared.");
         config.DownloadPath = downloadFolder;
+        config.StoredDownloadRoot = DownloadRootBinding.Capture(downloadFolder);
         if (!string.IsNullOrWhiteSpace(language)) config.Language = language;
+        // The new window will load existing settings. Record the source defaults while new-profile provenance is known.
+        if (!new ChanSiteSwitches(lease.ProfileDirectory).EnableBundledDefaultsForNewProfile())
+            throw new IOException("The bundled source defaults could not be saved.");
         config.SaveConfig(lease.ProfileDirectory);
-        return ProfileInstanceIdentity.ReadOrCreate(lease).Id;
+        ProfileUpgrade.Complete(lease, [downloadFolder]);
+        return ProfileInstanceIdentity.TryRead(lease.ProfileDirectory)!.Id;
     }
 }
 

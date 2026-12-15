@@ -1,9 +1,14 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 
@@ -12,12 +17,30 @@ namespace MeowChan;
 public partial class DiagnosticsPage
 {
     private SessionFeedbackStore? _feedback;
-    internal void AttachFeedback(SessionFeedbackStore feedback)
+    private Func<Task>? _openTrashFromFeedback;
+    internal void AttachFeedback(SessionFeedbackStore feedback, Func<Task>? openTrash = null)
     {
         if (_feedback != null) _feedback.Changed -= RefreshFeedback;
         _feedback = feedback;
+        _openTrashFromFeedback = openTrash;
         _feedback.Changed += RefreshFeedback;
         RefreshFeedback();
+    }
+
+    internal void RevealSessionFeedback(long id)
+    {
+        if (_ended || _feedback?.Entries.FirstOrDefault(entry => entry.Id == id) is not { } entry) return;
+        Expander section = this.FindControl<Expander>("SessionFeedbackSection")!;
+        DataGrid grid = this.FindControl<DataGrid>("SessionFeedbackGrid")!;
+        section.IsExpanded = true;
+        grid.SelectedItem = entry;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_ended || !grid.IsEffectivelyVisible || grid.SelectedItem is not SessionFeedback selected || selected.Id != id) return;
+            grid.ScrollIntoView(selected, null);
+            grid.Focus();
+            grid.BringIntoView();
+        }, DispatcherPriority.Loaded);
     }
     private void RefreshFeedback()
     {
@@ -30,7 +53,19 @@ public partial class DiagnosticsPage
         grid.Columns[0].Header = Texts.T("feedback.time");
         grid.Columns[1].Header = Texts.T("diagnostics.category");
         grid.Columns[2].Header = Texts.T("diagnostics.message");
-        this.FindControl<Expander>("SessionFeedbackSection")!.Header = Texts.T("feedback.title") + " (" + entries.Length + ")";
+        Expander section = this.FindControl<Expander>("SessionFeedbackSection")!;
+        section.Header = DiagnosticGroupHeading(Texts.T("feedback.title"), entries.Length);
+        // "Clear" empties the list and the section leaves with the focused button: hand focus to the diagnostics list (or "Check now").
+        bool focusLeaves = entries.Length == 0 && section.IsVisible && section.IsKeyboardFocusWithin;
+        NavigationMethod method = WorkspaceFocusInput.Current;
+        section.IsVisible = entries.Length > 0;
+        SyncDiagnosticsSectionHosts();
+        if (focusLeaves)
+        {
+            Control diagnostics = this.FindControl<Control>("DiagnosticsGrid")!;
+            if (!(diagnostics.IsEffectivelyVisible && diagnostics.Focus(method)))
+                this.FindControl<Button>("RetryDiagnosticButton")!.Focus(method);
+        }
         this.FindControl<TextBlock>("SessionFeedbackEmpty")!.Text = Texts.T("feedback.empty");
         this.FindControl<TextBlock>("SessionFeedbackEmpty")!.IsVisible = entries.Length == 0;
         this.FindControl<Button>("ClearSessionFeedbackButton")!.IsEnabled = entries.Length != 0;
@@ -49,23 +84,17 @@ public partial class DiagnosticsPage
         AutomationProperties.SetHelpText(copy, Texts.T("diagnostics.copyPrivacy"));
         SetIconLabel(this.FindControl<Button>("DismissSessionFeedbackButton")!, "check", Texts.T("feedback.markRead"));
         SetIconLabel(this.FindControl<Button>("ClearSessionFeedbackButton")!, "x-circle", Texts.T("feedback.clear"));
+        SetIconLabel(this.FindControl<Button>("OpenTrashFromSessionFeedbackButton")!, "trash-2", Texts.T("mediaTrash.open"));
     }
 
     /// <summary>A button of icon and text (catalog icon by file name): the content is built once, a language change only renames it.</summary>
     private static void SetIconLabel(Button button, string icon, string label)
     {
         button.Classes.Set("command-icon", true);
-        if (button.Content is StackPanel { Tag: string current, Children: [_, TextBlock text] } && current == icon)
-        { if (text.Text != label) text.Text = label; }
+        if (button.Content is IconLabel { Tag: string current } content && current == icon)
+            content.Text = label;
         else
-            button.Content = new StackPanel
-            {
-                Orientation = Avalonia.Layout.Orientation.Horizontal,
-                Spacing = 8,
-                Tag = icon,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                Children = { CommandBindings.NamedIcon(icon), new TextBlock { Text = label, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center } }
-            };
+            button.Content = new IconLabel(CommandBindings.NamedIcon(icon), new TextBlock { Text = label }) { Tag = icon };
         AutomationProperties.SetName(button, label);
     }
 
@@ -77,7 +106,15 @@ public partial class DiagnosticsPage
         this.FindControl<Button>("CopySessionFeedbackButton")!.IsEnabled = !_ended && _copy != null && entry != null;
         this.FindControl<Button>("DismissSessionFeedbackButton")!.IsEnabled = !_ended && entry != null
             && _feedback != null && !_feedback.IsDismissed(entry);
+        this.FindControl<Button>("OpenTrashFromSessionFeedbackButton")!.IsVisible = !_ended && _openTrashFromFeedback != null
+            && entry?.Operation == MainWindow.MediaTrashMoveFailureOperation;
         RenderDiagnosticActionFeedback();
+    }
+    private void OnOpenTrashFromSessionFeedback(object? sender, RoutedEventArgs e)
+    {
+        if (!_ended && _openTrashFromFeedback is { } openTrash
+            && this.FindControl<DataGrid>("SessionFeedbackGrid")!.SelectedItem is SessionFeedback { Operation: MainWindow.MediaTrashMoveFailureOperation })
+            OpenActions.Start(openTrash, "diagnostics.feedback.trash");
     }
     private void OnDismissFeedback(object? sender, RoutedEventArgs e)
     {
@@ -93,12 +130,18 @@ public partial class DiagnosticsPage
     {
         if (_ended || _copy == null || this.FindControl<DataGrid>("SessionFeedbackGrid")!.SelectedItem is not SessionFeedback entry) return;
         int generation = BeginDiagnosticAction();
-        try { await _copy(entry.DetailText); }
+        ActionContext context = new(ActionContextKind.SessionFeedback, FeedbackId: entry.Id);
+        try
+        {
+            await _copy(entry.DetailText);
+            ShowDiagnosticActionFeedback(generation, context, Texts.T("startup.messageCopied"),
+                failed: false, messageKey: "startup.messageCopied");
+        }
         catch (Exception)
         {
             if (_ended) return;
-            string message = Texts.T("clipboard.writeFailed");
-            ShowDiagnosticActionFeedback(generation, new(ActionContextKind.SessionFeedback, FeedbackId: entry.Id), message);
+            string message = Texts.T("ctxmenu.copyFailed");
+            ShowDiagnosticActionFeedback(generation, context, message, messageKey: "ctxmenu.copyFailed");
             _feedback?.Record(FeedbackCategory.Error, "diagnostics.copy-message", entry.Id.ToString(), message);
         }
     }

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using MeowChan.Desktop.Commands;
 using static MeowChan.Desktop.WorkViews.Presence;
 
 namespace MeowChan.Desktop.WorkViews;
@@ -45,7 +46,7 @@ public static partial class WorkViewPolicy
     /// </summary>
     public static bool GalleryCommandReduced(string commandId, WorkView view) => Entries.FirstOrDefault(entry =>
         entry.Page == WorkViewPage.Gallery && entry.Kind == WorkViewKind.Action && entry.CommandId == commandId) is { } row
-        && Rank(row.For(view)) < Rank(Collapsed);
+        && Rank(Resolve(row.Id, view)) < Rank(Collapsed); // R15: through Resolve, so the person's toolbar layout counts
 
     private static int GalleryOrder(string id) => 10 * (System.Array.IndexOf(GalleryMovable(), id) + 1);
 
@@ -64,11 +65,12 @@ public static partial class WorkViewPolicy
         Same("gallery.nav.next", WorkViewPage.Gallery, WorkViewKind.Action, Required, "gallery.next"),
         Same("gallery.position", WorkViewPage.Gallery, WorkViewKind.Element, Required),
         Same("gallery.favorite", WorkViewPage.Gallery, WorkViewKind.Action, Required, "favorites.toggle"),
+        Same("gallery.toolbar.move-to-trash", WorkViewPage.Gallery, WorkViewKind.Action, Required, CommandCatalog.MoveMediaToTrash),
         // The passive saved/not-saved mark beside the way back; a state, so never reduced.
         Same("gallery.favorite.indicator", WorkViewPage.Gallery, WorkViewKind.Element, Required, safety: true),
         // Play/pause, seek, volume and mute, repeat and speed of a shown video or GIF (GalleryVideoPlayer's one transport).
         Same("gallery.video.transport", WorkViewPage.Gallery, WorkViewKind.Element, Required),
-        // The transport's own "⋯" (speed choices, audio track, save frame, repeat): part of the transport, never reduced.
+        // The video options (speed, audio track, frame and repeat) stay with the transport.
         Same("gallery.video.player-menu", WorkViewPage.Gallery, WorkViewKind.Action, Required),
         // The tools toggle brings the hidden tools back; "More" is the way to everything a view moved; "Read posts" appears
         // only for an empty gallery (state) and is then the way on.
@@ -123,12 +125,10 @@ public static partial class WorkViewPolicy
         GalleryMenuRow("gallery.menu.zoom-out", "gallery.zoom-out", 120),
         // Turns the shown picture or video by 90° (a view transform, upright again with every new medium).
         GalleryMenuRow("gallery.menu.rotate", "gallery.rotate", 125),
-        GalleryMenuRow("gallery.menu.manage-ratings", "media.rating.manage", 130),
+        GalleryMenuRow("gallery.menu.find-similar", "media.similar.find", 135),
         GalleryMenuRow("gallery.menu.export-original", "media.export-original", 140),
         GalleryMenuRow("gallery.menu.save-frame", "video.snapshot", 150),
         GalleryMenuRow("gallery.menu.video-repeat", "video.loop", 160),
-        // The per-video slideshow rule (what a running slideshow does with a video) and its number: a setting of the flyout.
-        GalleryMenuRow("gallery.menu.video-rule", null, 170),
         GalleryMenuRow("gallery.menu.overlay-toggle", "gallery.overlay-toggle", 180),
         GalleryMenuRow("gallery.menu.post-overlay-toggle", "gallery.post-overlay-toggle", 190),
         GalleryMenuRow("gallery.menu.filmstrip-toggle", "gallery.filmstrip-toggle", 195),

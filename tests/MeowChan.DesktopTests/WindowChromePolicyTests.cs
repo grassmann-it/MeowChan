@@ -68,7 +68,10 @@ public sealed class WindowChromePolicyTests
     public void SettingsKeepsBusyCloseGuardAndEditorLifetime()
     {
         string source = File.ReadAllText(Source("Desktop/Views/Settings/SettingsWindow.axaml.cs"));
-        Assert.Contains("if (Editor.IsBusy && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true;", source);
+        Assert.Contains("if (e.CloseReason != WindowCloseReason.WindowClosing) return;", source);
+        Assert.Contains("if (Editor.IsBusy) { e.Cancel = true; return; }", source);
+        Assert.True(source.IndexOf("if (Editor.IsBusy) { e.Cancel = true; return; }", StringComparison.Ordinal)
+            < source.IndexOf("if (_allowClose) return;", StringComparison.Ordinal));
         Assert.Contains("Editor.EndLifetime();", source);
         Assert.Contains("Editor.Saved -= OnFinished;", source);
         Assert.Contains("Editor.Cancelled -= OnFinished;", source);

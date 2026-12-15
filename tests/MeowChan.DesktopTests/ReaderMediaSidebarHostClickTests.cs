@@ -94,9 +94,9 @@ public sealed class ReaderMediaSidebarHostClickTests
     }
 
     [Theory]
-    [InlineData("ReaderMediaSidebarDecisionRating3")]
-    [InlineData("ReaderMediaSidebarEditTags")]
-    public void FreshSidebarClickWaitsForTheSelectedPost(string actionId) =>
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FreshSidebarClickWaitsForTheSelectedPost(bool keyboardRating) =>
         SavedMediaReaderTests.RunWithShell(async (page, window, _, _) =>
         {
             page.UseManualReaderTicks(static () => 0);
@@ -110,29 +110,50 @@ public sealed class ReaderMediaSidebarHostClickTests
             page.TickMediaSidebarFollow();
             await page.MediaSidebarTask;
             var sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
-            Assert.Contains("post.png", sidebar.HeaderLine);
-            Button action = SidePanelDesignTests.ById<Button>(sidebar, actionId);
-            Assert.True(action.IsEffectivelyEnabled);
+            Button action = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarRateAndTag");
+            await WaitForAction("post.png");
+            string previousKey = Assert.IsType<string>(sidebar.DescribedMediumKey);
 
             posts.SelectedItem = b;
-            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Invoke();
             Assert.Empty(targets);
 
             page.TickMediaSidebarFollow();
-            await page.MediaSidebarTask;
-            Assert.Contains("same.png", sidebar.HeaderLine);
-            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForAction("same.png");
+            Assert.NotEqual(previousKey, sidebar.DescribedMediumKey);
+            Invoke();
             // 73-2: the action first checks the shown original, then writes.
             await BooruTestSupport.WaitAsync(() => targets.Count > 0, "the click on the followed post's medium");
             var attachment = Assert.Single(b.Attachments);
             GalleryEntry expected = Assert.IsType<GalleryEntry>(await attachment.ResolveEntry!(CancellationToken.None));
             Assert.Equal(expected.Asset.Sha256, Assert.Single(targets));
+
+            Task WaitForAction(string name) => BooruTestSupport.WaitAsync(() =>
+            {
+                window.UpdateLayout();
+                return sidebar.HeaderLine.Contains(name, StringComparison.Ordinal)
+                    && sidebar.DescribedMediumKey is { } key && sidebar.Load.ShownKey == key
+                    && !sidebar.IsShowingStalePicture && sidebar.CanUseMediaActions && sidebar.MetadataTask.IsCompleted
+                    && action.IsEffectivelyVisible && action.IsEffectivelyEnabled;
+            }, $"the verified {name} and its enabled rating and tagging action");
+
+            void Invoke()
+            {
+                if (!keyboardRating) action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else
+                {
+                    Assert.True(sidebar.Frame.Focus());
+                    window.KeyPress(Key.D3, RawInputModifiers.Shift, PhysicalKey.Digit3, "#");
+                    window.KeyRelease(Key.D3, RawInputModifiers.Shift, PhysicalKey.Digit3, "#");
+                }
+            }
         }, replyHasMedia: true);
 
     [Fact]
     public void PostPopoverChipAfterSelectionChangePreservesBothTagAssignments() =>
         SavedMediaReaderTests.RunWithShell(async (page, window, host, subjects) =>
         {
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { Sidebar = false });
             TagId offered = (await host.DefinePrivateTagAsync("post-chip")).Tag;
             await host.SetThreadTagAsync(offered, page.CurrentThread!.Summary.Id, true);
             ListBox posts = SidePanelDesignTests.ById<ListBox>(window, "ArchivePosts");
@@ -170,7 +191,8 @@ public sealed class ReaderMediaSidebarHostClickTests
         using var media = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false);
         ArchivedThreadView baseThread = RateAndTagWindowFixture.View(media);
         ArchivedThreadView thread = new(baseThread.Summary with { PostCount = 3 },
-            [.. baseThread.GetPosts(), new("45", 2, PostFieldPresence.All,
+            [baseThread.Posts[0], baseThread.Posts[1] with { Html = "Text only <a href=\"#43\" class=\"quotelink\">&gt;&gt;43</a>" },
+              new("45", 2, PostFieldPresence.All,
                 Html: "<a href=\"#44\" class=\"quotelink\">&gt;&gt;44</a> Sidebar reply")],
             baseThread.MediaDirectories, decimalPostOrder: true);
         await RateAndTagWindowFixture.SeedAsync(profile.Path, thread);
@@ -178,6 +200,7 @@ public sealed class ReaderMediaSidebarHostClickTests
         PrivateTagStore tags = new(profile.Path, lease);
         ArchivePage page = new(token => ArchiveReader.OpenAsync(profile.Path, token), (_, _) => Task.CompletedTask,
             _ => { }, (_, _) => Task.FromResult(media.Snapshot)) { IsAvailable = true };
+        page.ReaderExpandRepliesPreference = false;
         page.ApplyReaderMediaPreferences(ReaderMediaPreferences.Default with { Sidebar = true, SidebarAlways = true });
         ContentControl host = new() { IsVisible = false };
         Window window = new() { Width = 1920, Height = 900, Content = new Grid { Children = { page, host } } };
@@ -219,10 +242,29 @@ public sealed class ReaderMediaSidebarHostClickTests
             await BooruTestSupport.WaitAsync(() => detail.GetVisualDescendants().OfType<Button>().Any(button =>
                 AutomationProperties.GetAutomationId(button) == "ReaderSidebarReply" && button.IsEffectivelyVisible), "the text post's reply in the sidebar");
             ReaderBodyTextBlock body = SidePanelDesignTests.ById<ReaderBodyTextBlock>(detail, "ReaderSidebarPostBody");
-            Assert.Equal("Text only", body.Document?.Text);
+            Assert.StartsWith("Text only >>43", body.Document!.Text);
             Button reply = SidePanelDesignTests.ById<Button>(detail, "ReaderSidebarReply");
             Assert.Contains("Sidebar reply", Assert.IsType<ArchiveQuoteRow>(reply.DataContext).ReplyExcerpt);
             Assert.False(text.RepliesExpanded);
+
+            var preview = page.FindControl<MiniReaderQuotePreview>("SidebarQuotePreview")!;
+            var segment = Assert.Single(body.Document!.Segments, item => item.Quote?.Quote.Target?.PostId == "43");
+            ContextGestures.Settle(window);
+            ContextGestures.CommitRender(window);
+            Point link = body.TextLayout.HitTestTextRange(segment.Start, segment.Length).First(rect => rect.Width > 2).Center
+                + new Vector(body.Padding.Left, body.Padding.Top);
+            window.MouseMove(body.TranslatePoint(link, window)!.Value);
+            await BooruTestSupport.WaitAsync(() => preview.IsOpen && preview.Media.Shown != null, "the sidebar's quoted image");
+            Assert.Same(body, preview.PlacementTarget);
+            Assert.False(page.IsQuotePreviewOpen);
+
+            preview.Hide();
+            ContextGestures.CommitRender(window);
+            Point replyPoint = reply.TranslatePoint(new Rect(reply.Bounds.Size).Center, window)!.Value;
+            window.MouseMove(replyPoint);
+            await BooruTestSupport.WaitAsync(() => preview.IsOpen && ReferenceEquals(preview.PlacementTarget, reply), "the sidebar reply preview");
+            Assert.False(preview.Media.ShowsMedium);
+            Assert.False(ToolTip.GetIsOpen(reply));
 
             ArchivePostRow picture = Assert.Single(posts.Items.OfType<ArchivePostRow>(), row => row.Id == "43");
             posts.SelectedItem = picture;
@@ -230,6 +272,7 @@ public sealed class ReaderMediaSidebarHostClickTests
             await BooruTestSupport.WaitAsync(() => sidebar.HeaderLine.Contains(media.Asset.OriginalFileName!, StringComparison.Ordinal),
                 "the selected picture in the sidebar");
             Assert.False(detail.IsEffectivelyVisible);
+            Assert.False(preview.IsOpen);
             Assert.True(sidebar.Open.IsEffectivelyVisible);
             window.UpdateLayout();
             var card = Assert.IsType<ReaderPostItem>(posts.ContainerFromItem(picture));
@@ -274,7 +317,7 @@ public sealed class ReaderMediaSidebarHostClickTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void InfoClicksRecoverLegacyProfilesAndKeepBothHostActionRows(bool mediaPage, bool legacyOff) =>
+    public void FactsPopupIgnoresLegacyStateAndKeepsTagsAvailable(bool mediaPage, bool legacyOff) =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -297,6 +340,26 @@ public sealed class ReaderMediaSidebarHostClickTests
             await using DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>());
             var snapshot = Assert.IsType<PrivateTagStoreSnapshot>(host.GetPrivateTagSnapshot().Snapshot);
             var preferences = ReaderMediaPreferences.From(settings);
+            Task ShowEditor(MediaTagSubject subject, Control anchor, Func<bool> current)
+            {
+                var targetSession = new MediaTagSession(subject, () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, snapshot, null),
+                    (_, _, _) => throw new InvalidOperationException("Unexpected tag write."),
+                    (_, _, _, _) => throw new InvalidOperationException("Unexpected tag write."));
+                QuickTagSession session = new(QuickTagTarget.For(targetSession));
+                return QuickTagPopover.Open(anchor, session, "picture.png", new QuickTagPopoverOptions { IsCurrent = current }).Result;
+            }
+            async Task CheckPopups(ReaderMediaSidebar sidebar)
+            {
+                await DockedMediaFlyoutTests.CheckFactsAsync(sidebar);
+                Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
+                ContextGestures.Click(SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarRateAndTag"));
+                await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current?.Surface?.AssignedButtons.Count == names.Length, "all assigned tags in the popup");
+                QuickTagPopover opened = QuickTagPopover.Current!;
+                Assert.Equal(names.Order(), opened.Surface!.AssignedButtons.Select(chip => snapshot.Find(chip.Tag)!.Name.Display).Order());
+                opened.Close();
+                Assert.Null(QuickTagPopover.Current);
+                Assert.False(settings.MediaSidebarPinned);
+            }
             Window window = new() { Width = 1600, Height = 850 };
             Task<ArchiveReader> OpenReader(CancellationToken token) => ArchiveReader.OpenAsync(profile.Path, token);
             if (mediaPage)
@@ -304,7 +367,8 @@ public sealed class ReaderMediaSidebarHostClickTests
                 MediaLibraryUserData data = new(snapshot, [], []);
                 MediaPage page = new(OpenReader)
                 {
-                    IsAvailable = true, SavePanelSetting = update => update(settings), ReadUserData = () => data
+                    IsAvailable = true, SavePanelSetting = update => update(settings), ReadUserData = () => data,
+                    TagPopoverAsync = (entry, anchor, _, current, _) => ShowEditor(MediaTagSubjects.Of(entry)!, anchor, current)
                 };
                 try
                 {
@@ -317,8 +381,7 @@ public sealed class ReaderMediaSidebarHostClickTests
                     await BooruTestSupport.WaitAsync(() => page.IsPanelShown && page.PanelRow != null, "selected Media tile");
                     await page.PanelTask;
                     var sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
-                    CheckFacts(window, sidebar, legacyOff);
-                    CheckTagExpansion(window, sidebar, () => (page.MediaMenu, page.MediaMenuSession), settings, names);
+                    await CheckPopups(sidebar);
                 }
                 finally { window.Close(); page.EndLifetime(); }
             }
@@ -326,6 +389,7 @@ public sealed class ReaderMediaSidebarHostClickTests
             {
                 ArchivePage page = new(OpenReader, (_, _) => Task.CompletedTask, _ => { }) { IsAvailable = true };
                 page.AttachPrivateTags(host);
+                page.TagPopoverAsync = (entry, anchor, _, current, _) => ShowEditor(MediaTagSubjects.Of(entry)!, anchor, current);
                 bool marked = false;
                 List<GalleryEntry> writes = [];
                 page.IsArchiveFavorite = _ => marked;
@@ -342,12 +406,16 @@ public sealed class ReaderMediaSidebarHostClickTests
                     await page.MediaSidebarTask;
                     ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
                     Assert.True(page.IsMediaSidebarShown);
-                    CheckFacts(window, sidebar, legacyOff);
+                    await BooruTestSupport.WaitAsync(() =>
+                    {
+                        window.UpdateLayout();
+                        return sidebar.CanUseMediaActions && sidebar.MetadataTask.IsCompleted;
+                    }, "the verified Reader picture and its metadata");
+                    await CheckPopups(sidebar);
                     Assert.True(sidebar.FavoriteButton.IsEffectivelyEnabled);
                     Click(window, sidebar.FavoriteButton);
                     Assert.Equal(media.Asset.AssetId, Assert.Single(writes).Asset.AssetId);
                     Assert.True(sidebar.FavoriteButton.IsChecked);
-                    CheckTagExpansion(window, sidebar, () => (page.ArchiveMediaMenu, page.ArchiveMediaMenuSession), settings, names);
                 }
                 finally { window.Close(); page.EndLifetime(); }
             }
@@ -387,33 +455,6 @@ public sealed class ReaderMediaSidebarHostClickTests
         finally { window.Close(); page.EndLifetime(); }
     });
 
-    private static void CheckFacts(Window window, ReaderMediaSidebar sidebar, bool legacyOff)
-    {
-        window.UpdateLayout();
-        var facts = SidePanelDesignTests.ById<MediaSidebarFacts>(sidebar, "ReaderMediaSidebarFacts");
-        var tags = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarMoreTags");
-        var edit = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarEditTags");
-        void Expect(bool visible)
-        {
-            Assert.Equal(visible, facts.IsEffectivelyVisible);
-            Assert.Equal(visible, sidebar.InfoToggle.IsChecked);
-            Assert.True(sidebar.DecisionRow.StarButtons.All(star => star.IsEffectivelyVisible));
-            Assert.True(tags.IsEffectivelyVisible);
-            Assert.True(edit.IsEffectivelyVisible);
-            Assert.True(sidebar.Details.TranslatePoint(default, sidebar)!.Value.Y >=
-                sidebar.Card.TranslatePoint(new Point(0, sidebar.Card.Bounds.Height), sidebar)!.Value.Y);
-            Assert.True(sidebar.Details.Bounds.Height >= (visible ? 100 : 40));
-        }
-        Expect(!legacyOff);
-        double initial = sidebar.Details.Bounds.Height;
-        Click(window, sidebar.InfoToggle);
-        Expect(legacyOff);
-        Assert.True(legacyOff ? sidebar.Details.Bounds.Height > initial : sidebar.Details.Bounds.Height < initial);
-        Click(window, sidebar.InfoToggle);
-        Expect(!legacyOff);
-        Assert.Equal(initial, sidebar.Details.Bounds.Height);
-    }
-
     private static void Click(Window window, Control button)
     {
         window.UpdateLayout();
@@ -425,72 +466,4 @@ public sealed class ReaderMediaSidebarHostClickTests
         window.UpdateLayout();
     }
 
-    private static void CheckTagExpansion(Window window, ReaderMediaSidebar sidebar,
-        Func<(ContextMenu? Menu, MediaMenuSession? Session)> openMenu, Config settings, string[] names)
-    {
-        window.UpdateLayout();
-        var more = SidePanelDesignTests.ById<Button>(sidebar, "ReaderMediaSidebarMoreTags");
-        var frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
-        var expanded = SidePanelDesignTests.ById<ScrollViewer>(sidebar, "ReaderMediaSidebarExpanded");
-        Assert.True(more.IsEffectivelyVisible);
-        Assert.False(expanded.IsEffectivelyVisible);
-        Assert.Equal(Texts.T("media.sidebar.showAllTags"), ToolTip.GetTip(more));
-        Click(window, more);
-        CheckRevealed();
-
-        Click(window, SidePanelDesignTests.ById<ToggleButton>(sidebar, "ReaderMediaSidebarExpand"));
-        Assert.False(expanded.IsEffectivelyVisible);
-        Assert.True(frame.Focus(NavigationMethod.Tab));
-        ActivateWithKeyboard("media.sidebar.showAllTags");
-        CheckRevealed();
-        ActivateWithKeyboard("action.hideDetails");
-        Assert.False(expanded.IsEffectivelyVisible);
-        CheckFocusAndPin();
-
-        void ActivateWithKeyboard(string label)
-        {
-            window.KeyPressQwerty(PhysicalKey.F10, RawInputModifiers.Shift);
-            window.KeyReleaseQwerty(PhysicalKey.F10, RawInputModifiers.Shift);
-            Dispatcher.UIThread.RunJobs();
-            var (popup, menuSession) = openMenu();
-            ContextMenu menu = Assert.IsType<ContextMenu>(popup);
-            MediaMenuSession session = Assert.IsType<MediaMenuSession>(menuSession);
-            Assert.True(menu.IsOpen);
-            MenuItem action = Assert.Single(menu.Items.OfType<MenuItem>(),
-                item => AutomationProperties.GetAutomationId(item) == "media.sidebar.showAllTags");
-            Assert.Equal(Texts.T(label), action.Header);
-            Assert.True(action.Focus(NavigationMethod.Tab));
-            if (session.Surface == MediaMenuSurface.MediaPage)
-            {
-                var copy = SidePanelDesignTests.ById<MenuItem>(menu, MediaSourceMenu.CopyId);
-                Assert.True(copy.IsEffectivelyEnabled);
-                // Avalonia raises this hover event when layout moves a row under a stationary pointer.
-                copy.RaiseEvent(new RoutedEventArgs(MenuItem.PointerEnteredItemEvent));
-            }
-            Dispatcher.UIThread.RunJobs();
-            Assert.Same(action, menu.SelectedItem);
-            Assert.Same(action, window.FocusManager!.GetFocusedElement());
-            Assert.True(session.IsCurrent);
-            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-            Dispatcher.UIThread.RunJobs();
-            window.UpdateLayout();
-            Assert.False(menu.IsOpen);
-        }
-
-        void CheckRevealed()
-        {
-            Assert.True(expanded.IsEffectivelyVisible);
-            var allTags = SidePanelDesignTests.ById<WrapPanel>(expanded, "ReaderMediaSidebarAllTags");
-            Assert.Equal(names, allTags.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text));
-            CheckFocusAndPin();
-        }
-
-        void CheckFocusAndPin()
-        {
-            Assert.Same(frame, window.FocusManager!.GetFocusedElement());
-            Assert.Null(QuickTagPopover.Current);
-            Assert.False(settings.MediaSidebarPinned);
-        }
-    }
 }

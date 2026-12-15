@@ -8,6 +8,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
 
 namespace MeowChan;
 
@@ -17,6 +18,7 @@ public partial class ExperimentalActivationDialog : Window
 {
     private readonly ExperimentalSourceActivationTarget _original;
     private readonly Func<ExperimentalSourceActivationTarget, Task<ExperimentalSourceActivationResult>> _activate;
+    private readonly SourceWordingMaturity _maturity;
     private ExperimentalSourceActivationTarget? _next;
     private ExperimentalSourceActivationResult? _failure;
     private string? _unexpectedError;
@@ -25,13 +27,20 @@ public partial class ExperimentalActivationDialog : Window
     private T C<T>(string name) where T : Control => this.FindControl<T>(name)!;
 
     internal ExperimentalActivationDialog(ExperimentalSourceActivationTarget target,
-        Func<ExperimentalSourceActivationTarget, Task<ExperimentalSourceActivationResult>> activate)
+        Func<ExperimentalSourceActivationTarget, Task<ExperimentalSourceActivationResult>> activate,
+        SourceWordingMaturity? maturity = null)
     {
         _original = _next = target; _activate = activate;
+        _maturity = maturity ?? SourceWordingEvidence.ResolveDeliveredMaturity(
+            target.PluginOwnerId, target.SourceId, target.ExecutionRevision, target.AssemblySha256, target.CandidateId);
         AvaloniaXamlLoader.Load(this);
         // Modals plan MD3: a modal dialog on the M step (size, centring, screen fit, no taskbar entry, no minimize).
-        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.M, modal: true);
+        // The height follows the content: a short question must not open with 350 dip of empty space.
+        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true);
         MeowChan.Desktop.Controls.DialogWindow.Wrap(this, modal: true);
+        // One action row in the platform's order instead of two stacked full-width buttons; the busy status stands above it.
+        MeowChan.Desktop.Controls.DialogFooter.Fill(C<Border>("DialogFrameFooter"), C<Button>("ActivationConfirm"),
+            new Control[] { C<Button>("ActivationCancel") }, C<Grid>("ActivationBusyPanel"), statusAbove: true);
         C<Button>("ActivationCancel").Click += (_, _) => Dismiss();
         C<Button>("ActivationConfirm").Click += async (_, _) => await ActivateAsync();
         // A queued initial error reveal must not override a newer user scroll,
@@ -53,8 +62,9 @@ public partial class ExperimentalActivationDialog : Window
             if (Owner != null)
             {
                 MaxWidth = Math.Max(MinWidth, Owner.Bounds.Width);
+                Width = Math.Min(Width, MaxWidth);
+                // The height follows the content; only the ceiling is fitted to the owner.
                 MaxHeight = Math.Max(MinHeight, Owner.Bounds.Height);
-                Width = Math.Min(Width, MaxWidth); Height = Math.Min(Height, MaxHeight);
             }
             C<Button>("ActivationCancel").Focus();
         };
@@ -73,9 +83,9 @@ public partial class ExperimentalActivationDialog : Window
 
     private void Localize()
     {
-        Title = Texts.T("activation.title", _original.SourceName);
-        C<TextBlock>("ActivationHeading").Text = Title;
-        C<TextBlock>("ActivationExplanation").Text = Texts.T(_original.RequestsMismatchPermission ? "activation.explanation" : "activation.strictExplanation", _original.SourceName);
+        Title = SourceWording.ActivationTitle(_maturity, _original.SourceName);
+        C<TextBlock>("ActivationExplanation").Text = SourceWording.ActivationExplanation(
+            _maturity, _original.RequestsMismatchPermission, _original.SourceName);
         C<TextBlock>("ActivationScope").Text = Texts.T(_original.RequestsMismatchPermission ? "activation.scope" : "activation.strictScope", _original.SourceId, _original.PluginOwnerId);
         string cancel = Texts.T(_failure != null || _unexpectedError != null ? "activation.close" : "wizard.cancel");
         C<Button>("ActivationCancel").Content = cancel;
@@ -96,6 +106,11 @@ public partial class ExperimentalActivationDialog : Window
         C<Grid>("ActivationBusyPanel").IsVisible = _busy;
         C<TextBlock>("ActivationBusyStatus").Text = _busy ? Texts.T(_original.RequestsMismatchPermission ? "activation.saving" : "activation.strictSaving") : null;
         string? status = _busy ? null : FailureMessage();
+        // Leave room for the scrollable error above the fixed action row, even with a small owner.
+        double minimum = status == null ? WorkspaceMetrics.DialogContentMinimumHeight
+            : WorkspaceMetrics.DialogMinimumSize(DialogSize.M).Height;
+        if (MaxHeight < minimum) MaxHeight = minimum;
+        MinHeight = minimum;
         C<Border>("DialogFrameErrorStrip").IsVisible = C<Border>("ActivationStatusPanel").IsVisible = status != null;
         C<TextBlock>("ActivationStatus").Text = status;
     }

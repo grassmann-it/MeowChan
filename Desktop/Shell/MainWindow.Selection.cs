@@ -60,15 +60,16 @@ public partial class MainWindow
     {
         ThreadRow[] frozen = selection.Where(isCurrent).DistinctBy(row => row.WatchId).ToArray();
         bool available = ready && canExecute();
-        bool CanExecute() => available && canExecute();
         foreach (bool high in new[] { true, false })
         {
             ThreadRow[] affected = frozen.Where(row => row.IsHighPriority != high).ToArray();
             if (affected.Length == 0) continue;
+            bool CanExecute() => available && canExecute() && affected.Any(row => IsUserPriorityTarget(row, high, isCurrent));
             string key = high ? "priority.menuHigh" : "priority.menuNormal";
             string label = Texts.T(key, affected.Length);
             menu.Item(key, label, () =>
             {
+                if (!CanExecute()) return;
                 // Never expand to a later selection, a newly eligible row, or a
                 // replacement watch. State may have changed while the menu was open.
                 ThreadRow[] targets = affected.Where(row => IsUserPriorityTarget(row, high, isCurrent)).ToArray();
@@ -96,9 +97,15 @@ public partial class MainWindow
 
     private void InitializeSelectionCommands()
     {
+        Deactivated += (_, _) => ++_downloadContextFocusRevision;
         foreach (string name in new[] { "ThreadsDataGrid", "BoardsDataGrid" })
         {
             DataGrid grid = this.FindControl<DataGrid>(name)!;
+            grid.PropertyChanged += (_, args) =>
+            {
+                if (args.Property == IsKeyboardFocusWithinProperty && !grid.IsKeyboardFocusWithin)
+                    ++_downloadContextFocusRevision;
+            };
             grid.AddHandler(KeyDownEvent, OnDownloadListKeyDown, RoutingStrategies.Tunnel);
             grid.AddHandler(ContextRequestedEvent, OnDownloadContextRequested, RoutingStrategies.Tunnel);
             if (grid.ContextMenu is ContextMenu menu) menu.Opening += (_, args) =>
@@ -117,6 +124,15 @@ public partial class MainWindow
         InitializeDownloadTypeAhead(); // audit V7 (MainWindow.MouseKeyboard.cs)
         InitializeDownloadMiddleClick(); // audit V5 (MainWindow.MouseKeyboard.cs)
         InitializeDownloadHeaderMenus(); // right-click on a column header (MainWindow.Columns.cs)
+        if (_archivePage != null) AttachArchiveSelectionCommands();
+    }
+
+    private bool _archiveSelectionCommandsAttached;
+
+    private void AttachArchiveSelectionCommands()
+    {
+        if (_archiveSelectionCommandsAttached || _archivePage == null) return;
+        _archiveSelectionCommandsAttached = true;
         ArchivePage.RemoveSelectedWatches = RemoveArchiveWatchesAsync;
         ArchivePage.DeletePermanentlyRequested = DeleteArchivePermanentlyAsync;
         ArchivePage.CanRemoveWatch = id => !_sessionRowsApplying && _threadRows.Values.Any(row => row.Snapshot.Id == id);
@@ -124,7 +140,8 @@ public partial class MainWindow
         // Which watches "Check now" / "Retry missing media" of the archive list (menu entries, F5 and Shift+F5) may act on: the Downloads page's own rules.
         // Without these two the list's check entries were disabled for every thread.
         ArchivePage.CanCheckWatch = id => ArchiveWatchRow(id) is { } row && _session.CanRequestCheck(new DiagnosticTarget(DiagnosticTargetKind.Thread, row.WatchId));
-        ArchivePage.CanRetryWatch = id => ArchiveWatchRow(id)?.CanRetryMedia == true;
+        ArchivePage.CanRetryWatch = id => ArchiveWatchRow(id)?.CanRetryMedia == true
+            || !_sessionRowsApplying && FindCompletedTargetIntervention(ArchivePage.ArchiveUrlFor(id)) != null;
         ArchivePage.CopySelectedUrls = urls => CopyUrlsAsync(urls, ArchivePage.CaptureActionErrorReporter());
         ArchivePage.OpenThirdPartyArchive = target => OpenThirdPartyArchive(target, ArchivePage.CaptureActionErrorReporter());
         ArchivePage.SelectionLeadAction = (id, action) =>
@@ -132,7 +149,7 @@ public partial class MainWindow
             if (_sessionRowsApplying) return;
             ThreadRow? row = _threadRows.Values.FirstOrDefault(row => row.Snapshot.Id == id);
             if (action == "browser") { OpenTarget(row?.Url ?? ArchivePage.ArchiveUrlFor(id), ArchivePage.CaptureActionErrorReporter()); return; }
-            if (action == "folder") { string? directory = row?.DownloadDirectory ?? ArchivePage.ArchiveDirectoryFor(id); if (directory != null) OpenDirectory(directory, ArchivePage.CaptureActionErrorReporter()); return; }
+            if (action == "folder") { OpenWatchFolders(id, row?.DownloadDirectory ?? ArchivePage.ArchiveDirectoryFor(id), ArchivePage.CaptureActionErrorReporter()); return; }
             if (action == "rules")
             {
                 // From the large reader the page behind it is not reachable: leave it first, without going back to its origin.
@@ -142,7 +159,20 @@ public partial class MainWindow
                     _rulesPage?.EditScope(Rules.MediaRuleScope.ForThread(id.Source, id.Board, id.Thread!));
             }
         };
+        ArchivePage.ReadArtistOverview = token =>
+        {
+            EnsureMediaPage();
+            return _mediaPage is { } page ? page.ReadArtistOverviewAsync(token)
+                : Task.FromCanceled<IReadOnlyList<ArtistOverviewRow>>(new System.Threading.CancellationToken(true));
+        };
+        ArchivePage.ArtistFilterRequested = term =>
+        {
+            if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
+            if (NavigateWorkspace(WorkspacePage.Media)) _mediaPage?.ShowArtistInMedia(term);
+        };
         ArchivePage.ShowThreadInMediaRequested = ShowThreadInMedia; // QW-A #7: the archive list's and the reader's thread menus
+        ArchivePage.ShowBoardInMediaRequested = ShowBoardInMedia;
+        ArchivePage.BoardMediaMenu = BuildBoardMediaMenu;
         ArchivePage.ShowThreadsInMediaRequested = ShowThreadsInMedia; // several threads at once: a selection, or all results of the search
         ArchivePage.SelectionDetailsRequested = id =>
         {
@@ -176,8 +206,12 @@ public partial class MainWindow
         && visual.GetSelfAndVisualAncestors().OfType<DataGridColumnHeader>().Any()
         && !visual.GetSelfAndVisualAncestors().OfType<DataGridRow>().Any();
 
+    private long _downloadPointerGesture;
+    private long _downloadContextFocusRevision;
+
     private void SelectDownloadContextRow(object? sender, PointerPressedEventArgs e)
     {
+        long gesture = ++_downloadPointerGesture;
         if (_sessionRowsApplying) { e.Handled = true; return; }
         if (sender is not DataGrid grid) return;
         _downloadPointerContextHandled.Remove(grid);
@@ -219,16 +253,22 @@ public partial class MainWindow
             // search reconciliation are authoritative. Background is deliberate:
             // DataGrid commits selection at Input and the row projection follows
             // it on the next UI turn.
-            object contextItem = item;
-            Dispatcher.UIThread.Post(() => OpenDownloadContextMenu(grid, contextItem), DispatcherPriority.Background);
+            long focusRevision = _downloadContextFocusRevision;
+            Dispatcher.UIThread.Post(async () => await OpenDownloadContextMenuAsync(grid, item, gesture, focusRevision),
+                DispatcherPriority.Background);
         }
         e.Handled = true;
         RefreshWorkspace();
     }
 
-    private void OpenDownloadContextMenu(DataGrid grid, object contextItem)
+    private async Task OpenDownloadContextMenuAsync(DataGrid grid, object contextItem, long gesture, long focusRevision)
     {
-        if (_sessionRowsApplying || _isClosing || !grid.IsEffectivelyVisible || !grid.IsEffectivelyEnabled
+        // A projection may start after the press but before its deferred menu.
+        // Leaving the grid or deactivating the window retires the request even if focus returns.
+        bool IsCurrent() => gesture == _downloadPointerGesture && focusRevision == _downloadContextFocusRevision && !_isClosing;
+        while (_sessionRowsApplying && IsCurrent())
+            await AwaitSessionRowsAsync();
+        if (!IsCurrent() || !grid.IsKeyboardFocusWithin || !grid.IsEffectivelyVisible || !grid.IsEffectivelyEnabled
             || grid.ItemsSource is not System.Collections.IEnumerable items || !items.Cast<object>().Contains(contextItem)) return;
         if (!grid.SelectedItems.Contains(contextItem))
         {
@@ -278,7 +318,7 @@ public partial class MainWindow
         { e.Handled = true; return; }
         if (sender is not DataGrid grid || e.Handled || !IsListCommandSource(e.Source, grid)
             || _largeReaderOpen || (_gallery != null && !_gallerySuspended) || !IsEnabled
-            || _selectedPage != WorkspacePage.Downloads || RowCommandBusy || _selectionCommandRunning) return;
+            || _selectedPage != WorkspacePage.Downloads || IsDownloadsWatcherTab || RowCommandBusy || _selectionCommandRunning) return;
         bool boards = ReferenceEquals(grid, DownloadList(true));
         bool contextKey;
         using (EffectiveShortcutBindings.EnterKeyContext("downloads")) contextKey = ContextClick.IsKey(e);
@@ -322,7 +362,12 @@ public partial class MainWindow
         }
         if (DownloadsMatches(e, "selection.copy-links"))
         {
-            e.Handled = true; await CopyUrlsAsync(boards ? SelectedBoards().Select(row => row.Url).ToArray() : SelectedThreads().Select(row => row.Url).ToArray()); return;
+            if (HasVisibleShellDialog() || HasBlockingPageDecision()) return;
+            string[] urls = boards ? SelectedBoards().Select(row => row.Url).ToArray() : SelectedThreads().Select(row => row.Url).ToArray();
+            if (!urls.Any(url => !string.IsNullOrWhiteSpace(url))) return;
+            e.Handled = true;
+            await CopyUrlsAsync(urls);
+            return;
         }
         if (DownloadsMatches(e, "export.open-html-dialog") && !boards)
         { e.Handled = true; await ExportDownloadSelectionAsync(grid); return; }
@@ -365,9 +410,10 @@ public partial class MainWindow
         { e.Handled = true; if (boards) OnOpenBoardInBrowserClick(sender, new RoutedEventArgs()); else OnOpenThreadInBrowserClick(sender, new RoutedEventArgs()); }
     }
 
-    private async Task RunSelectionCommandAsync<T>(IReadOnlyList<T> frozen, Func<T, Task> command)
+    private async Task RunSelectionCommandAsync<T>(IReadOnlyList<T> frozen, Func<T, Task> command,
+        Func<Exception, string>? describeFailure = null)
     {
-        if (_selectionCommandRunning || !_restoreCompleted || RowCommandBusy || frozen.Count == 0) return;
+        if (_selectionCommandRunning || _massRetryConfirming || !_restoreCompleted || RowCommandBusy || frozen.Count == 0) return;
         _selectionCommandRunning = true;
         var failures = new List<string>();
         try
@@ -381,7 +427,8 @@ public partial class MainWindow
                 } while (_sessionRowsApplying && !_isClosing);
                 if (_isClosing) return;
                 try { await command(id); }
-                catch (Exception error) { failures.Add(error.Message); }
+                catch (OperationCanceledException) when (describeFailure != null) { }
+                catch (Exception error) { failures.Add(describeFailure?.Invoke(error) ?? error.Message); }
             }
             if (failures.Count > 0) ShowNotification(Texts.T("notification.error"),
                 Texts.Count("selection.failed", frozen.Count, failures.Count, frozen.Count, string.Join("; ", failures.Distinct())), NotificationType.Error, context: string.Join(",", frozen), operation: "selection.command");
@@ -391,6 +438,7 @@ public partial class MainWindow
 
     private Task RemoveDownloadSelectionAsync(bool boards)
     {
+        if (IsDownloadsWatcherTab) return Task.CompletedTask;
         long[] ids = boards ? SelectedBoards().Select(row => row.WatchId).ToArray() : SelectedThreads().Select(row => row.WatchId).ToArray();
         return RemoveWatchesWithUndoAsync(ids, boards, id => RemoveVisibleDownloadWatchAsync(id, boards));
     }
@@ -400,13 +448,20 @@ public partial class MainWindow
     private async Task RemoveWatchesWithUndoAsync(IReadOnlyList<long> ids, bool boards, Func<long, Task<bool>> remove)
     {
         List<string> removed = new();
+        int archiveRequestsStopped = 0;
         await RunSelectionCommandAsync(ids, async id =>
         {
-            string? url = boards ? (_boardRows.TryGetValue(id, out BoardRow? board) ? board.Url : null)
-                : _threadRows.TryGetValue(id, out ThreadRow? thread) ? thread.Url : null;
-            if (await remove(id) && url != null) removed.Add(url);
+            ThreadRow? thread = boards ? null : _threadRows.GetValueOrDefault(id);
+            string? url = boards ? _boardRows.GetValueOrDefault(id)?.Url : thread?.Url;
+            bool archiveOnce = thread?.Snapshot.Work?.ArchiveOnce == true;
+            if (!await remove(id) || url == null) return;
+            if (archiveOnce) archiveRequestsStopped++;
+            else removed.Add(url);
         });
-        if (removed.Count > 0 && !_isClosing) ShowWatchRemovedToast(new WatchRemovalUndo(removed, ReadmitRemovedWatchesAsync));
+        if (_isClosing) return;
+        if (removed.Count > 0) ShowWatchRemovedToast(new WatchRemovalUndo(removed, ReadmitRemovedWatchesAsync));
+        if (archiveRequestsStopped > 0)
+            ReportArchiveOnce("stopped", NotificationType.Success, archiveRequestsStopped);
     }
 
     // The undo is an action, not information (DL-03): it is offered whatever the popup settings say. Several watches removed at once
@@ -422,7 +477,7 @@ public partial class MainWindow
         switch (outcome)
         {
             case WatchUndoOutcome.Restored:
-                ShowNotification(Texts.T("notification.session"), Texts.T("watch.undoDone", undo.Restored), NotificationType.Information, operation: "watch.undo");
+                ShowNotification(Texts.T("notification.session"), Texts.T("watch.undoDone", undo.Restored), NotificationType.Success, operation: "watch.undo");
                 break;
             case WatchUndoOutcome.Partial:
                 ShowNotification(Texts.T("notification.session"), Texts.T("watch.undoPartial", undo.Count - undo.Restored, undo.Count), NotificationType.Warning, operation: "watch.undo");
@@ -465,6 +520,7 @@ public partial class MainWindow
 
     private Task CheckDownloadSelectionAsync(bool boards, bool retry)
     {
+        if (IsDownloadsWatcherTab) return Task.CompletedTask;
         DiagnosticTarget[] targets = boards
             ? SelectedBoards().Where(row => _session.CanRequestCheck(new DiagnosticTarget(DiagnosticTargetKind.Board, row.WatchId)))
                 .Select(row => new DiagnosticTarget(DiagnosticTargetKind.Board, row.WatchId)).ToArray()
@@ -473,8 +529,39 @@ public partial class MainWindow
         return RunCheckTargetsAsync(targets, retry, IsCurrentDownloadTarget);
     }
 
-    private async Task RunCheckTargetsAsync(DiagnosticTarget[] frozen, bool retry, Func<DiagnosticTarget, bool>? isCurrent = null)
+    private Task RunCheckTargetsAsync(DiagnosticTarget[] frozen, bool retry, Func<DiagnosticTarget, bool>? isCurrent = null) =>
+        RunCheckTargetsCoreAsync(frozen, retry, isCurrent);
+
+    private async Task<bool> RunCheckTargetsCoreAsync(DiagnosticTarget[] frozen, bool retry, Func<DiagnosticTarget, bool>? isCurrent = null)
     {
+        if (_selectionCommandRunning || _massRetryConfirming || !_restoreCompleted || RowCommandBusy || frozen.Length == 0)
+            return false;
+        if (retry)
+        {
+            DiagnosticTarget[] eligible = frozen
+                .Where(target => target.Kind == DiagnosticTargetKind.Thread && (isCurrent == null || isCurrent(target)))
+                .ToArray();
+            MassRetryPlan plan = MassRetryPlan.ForDownloads(
+                eligible.Select(target => _threadRows.TryGetValue(target.WatchId, out ThreadRow? row) ? row.Snapshot.Work : null),
+                _session.Projection.IsPaused, _config.BulkRetryConfirmTargets);
+            if (plan.RequiresConfirmation)
+            {
+                _massRetryConfirming = true;
+                bool confirmed;
+                try { confirmed = await ConfirmMassRetryAsync(plan); }
+                finally { _massRetryConfirming = false; }
+                if (_isClosing) return false;
+                if (!confirmed)
+                {
+                    ShowNotification(Texts.T("notification.session"), Texts.T("work.massRetry.canceled"),
+                        NotificationType.Information, context: string.Join(",", eligible.Select(target => target.WatchId)),
+                        operation: "selection.media-retry");
+                    return false;
+                }
+                while (_sessionRowsApplying && !_isClosing) await AwaitSessionRowsAsync();
+                if (_isClosing || _selectionCommandRunning || !_restoreCompleted || RowCommandBusy) return false;
+            }
+        }
         var responses = new List<(DiagnosticTarget Target, Interfaces.CheckRequestStatus Status)>();
         int acceptedMedia = 0;
         bool retried = false;
@@ -485,7 +572,7 @@ public partial class MainWindow
         {
             if (isCurrent != null && !isCurrent(target)) return;
             if (retry && target.Kind == DiagnosticTargetKind.Thread)
-            { acceptedMedia += await _session.RetryMissingMediaAsync(target.WatchId); retried = true; }
+            { acceptedMedia += await RetryMissingMediaWithTargetConfirmationAsync(target.WatchId); retried = true; }
             else
             {
                 Interfaces.CheckRequestStatus result = await _session.RequestCheckAsync(target);
@@ -493,17 +580,19 @@ public partial class MainWindow
                     throw new InvalidOperationException(CheckActionText.ForResult(result, target.Kind));
                 responses.Add((target, result));
             }
-        });
+        }, retry ? DescribeMediaRetryFailure : null);
         if (responses.Count > 0)
         {
             string text = CheckActionText.ForResult(responses[0].Status, responses[0].Target.Kind);
             if (frozen.Length > 1) text += " · " + responses.Count + "/" + frozen.Length;
-            ShowNotification(Texts.T("notification.session"), text, NotificationType.Information, context: string.Join(",", frozen.Select(target => target.WatchId)), operation: "selection.check");
+            ShowNotification(Texts.T("notification.session"), text, NotificationType.Success, context: string.Join(",", frozen.Select(target => target.WatchId)), operation: "selection.check");
         }
         if (retried) ShowNotification(Texts.T("notification.session"), acceptedMedia == 0
             ? Texts.T(RetryNoneKey(frozen.Where(target => target.Kind == DiagnosticTargetKind.Thread).Select(target => target.WatchId)))
             : Texts.Count(_session.Projection.IsPaused ? "work.retryPaused" : "work.retryAccepted", acceptedMedia) + (frozen.Length > 1 ? " " + scope.Describe() : string.Empty),
-            NotificationType.Information, context: string.Join(",", frozen.Select(target => target.WatchId)), operation: "selection.media-retry");
+            acceptedMedia == 0 ? NotificationType.Warning : NotificationType.Success,
+            context: string.Join(",", frozen.Select(target => target.WatchId)), operation: "selection.media-retry");
+        return true;
     }
 
     // The reason is read from the current row after the host declined, so the toast names what is true now.
@@ -518,11 +607,18 @@ public partial class MainWindow
             .OfType<long>().Distinct().ToArray();
         return RemoveWatchesWithUndoAsync(watchIds, boards: false, async id => { await _session.RemoveThreadAsync(id); return true; });
     }
-    private Task CheckArchiveWatchesAsync(IReadOnlyList<ResourceId> ids, bool retry)
+    private async Task CheckArchiveWatchesAsync(IReadOnlyList<ResourceId> ids, bool retry)
     {
         DiagnosticTarget[] targets = ids.Select(id => _threadRows.Values.FirstOrDefault(row => row.Snapshot.Id == id)?.WatchId)
             .OfType<long>().Distinct().Select(id => new DiagnosticTarget(DiagnosticTargetKind.Thread, id)).ToArray();
-        return RunCheckTargetsAsync(targets, retry);
+        string[] completed = retry ? ids.Where(id => ArchiveWatchRow(id) == null).Select(ArchivePage.ArchiveUrlFor)
+            .Where(url => FindCompletedTargetIntervention(url) != null).Distinct().ToArray() : [];
+        if (targets.Length > 0 && !await RunCheckTargetsCoreAsync(targets, retry)) return;
+        foreach (string url in completed)
+        {
+            if (_isClosing || WorkspaceCommandBusy) return;
+            await RetryCompletedTargetInterventionAsync(url);
+        }
     }
 
     private async Task OpenDownloadReaderAsync(ResourceId id, Control? origin)

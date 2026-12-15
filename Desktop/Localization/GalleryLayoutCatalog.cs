@@ -9,12 +9,22 @@ internal static class GalleryLayoutCatalog
         ("settings.galleryLayoutResetHint", "Blocks and filmstrip position, for each mode. View and Tag both return to the defaults of the work view.", "Blöcke und Filmstreifen-Position, je Modus. Ansehen und Taggen kehren zum Standard der Arbeitsansicht zurück."),
         ("settings.galleryLayoutResetDone", "The gallery layout of both modes returns to the defaults of the work view when you save.", "Das Galerie-Layout beider Modi kehrt beim Speichern zum Standard der Arbeitsansicht zurück."),
         // GL5c: how long a transient status of the info line stays.
+        ("settings.mediaUnavailableDelay", "Delay for unavailable notices", "Verzögerung für Nicht-verfügbar-Hinweise"),
+        ("settings.mediaUnavailableDelayHint", "Wait after a media information read fails or times out. Default {0} ms, from {1} to {2} ms.", "Wartezeit nach einem Lesefehler oder einer Zeitüberschreitung bei Medieninformationen. Standard {0} ms, von {1} bis {2} ms."),
         ("settings.galleryStatusDwell", "Show status messages for", "Statusmeldungen anzeigen für"),
         ("settings.galleryStatusDwellHint", "How long a short status of the gallery's info line, such as “ready” of the slideshow, stays on the screen. A running slideshow, reasons for a pause and errors stay. Default {0} ms, from {1} to {2} ms.", "Wie lange ein kurzer Status der Infozeile der Galerie, etwa „Bereit“ der Diashow, sichtbar bleibt. Eine laufende Diashow, Pausengründe und Fehler bleiben stehen. Standard {0} ms, von {1} bis {2} ms."),
         // Review 15.11.: how many tags the Post segment lists as chips.
         ("settings.galleryPostTagChipLimit", "Tags listed in the Post panel", "Tags im Post-Panel"),
         ("settings.galleryPostTagChipLimitHint", "How many tags the Post segment of the gallery lists as chips. The rest becomes one “+N more” chip; the whole list is one click away in the Tags segment. Default {0}, from {1} to {2}.", "Wie viele Tags der Post-Abschnitt der Galerie als Chips auflistet. Der Rest wird zu einem einzigen Chip „+N weitere“; die ganze Liste ist im Tags-Abschnitt einen Klick entfernt. Standard {0}, von {1} bis {2}."),
+        // Gallery tag sidebar: maximum height of the expanded thread dock.
+        ("settings.galleryThreadDockHeight", "Maximum height of the thread dock", "Maximale Höhe des Thread-Docks"),
+        ("settings.galleryThreadDockHeightHint", "Maximum height of the expanded thread dock in the gallery tag panel, in dip (capped at half the panel height so media tags remain reachable). Default {0}, from {1} to {2}.", "Maximale Höhe des ausgeklappten Thread-Docks im Tag-Panel der Galerie in DIP (auf die halbe Panelhöhe begrenzt, damit Medien-Tags erreichbar bleiben). Standard {0}, von {1} bis {2}."),
         // GL3: the layout menu (the "Layout" button beside "More" and the right click on free dock area).
+        ("gallery.spread.single", "Single page", "Einzelseite"),
+        ("gallery.spread.ltr", "Two pages left to right", "Doppelseite von links nach rechts"),
+        ("gallery.spread.rtl", "Two pages right to left", "Doppelseite von rechts nach links"),
+        ("gallery.spread.cover", "Start with a single cover", "Titelblatt einzeln anzeigen"),
+        ("gallery.spread.unavailable", "Page unavailable", "Seite nicht verfügbar"),
         ("gallery.layout.button", "Layout", "Layout"),
         ("gallery.layout.help", "Choose which blocks the gallery shows: filmstrip, tools, info line and hints.", "Wähle, welche Blöcke die Galerie zeigt: Filmstreifen, Werkzeuge, Infozeile und Hinweise."),
         ("gallery.layout.mode", "Layout for the mode: {0}", "Layout für den Modus: {0}"),

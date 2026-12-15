@@ -33,6 +33,8 @@ internal sealed class MediaHashSearchOperation
     private readonly CancellationTokenRegistration _parentRegistration;
     private readonly Func<MediaSnapshotHashQuery, CancellationToken, Task<WorkResult>> _execute;
     private readonly List<Task> _runs = new();
+    private readonly int _pageSize;
+    internal int EffectivePageSize => _pageSize;
     private CancellationTokenSource? _requestCancellation;
     private MediaSnapshotHashSearchResult? _result;
     private long _request;
@@ -43,12 +45,13 @@ internal sealed class MediaHashSearchOperation
     internal View Current { get { lock (_gate) return _view; } }
 
     internal MediaHashSearchOperation(MediaAssetSnapshot snapshot, CancellationToken parent = default,
-        Func<MediaSnapshotHashQuery, CancellationToken, Task<WorkResult>>? executeForTests = null)
+        Func<MediaSnapshotHashQuery, CancellationToken, Task<WorkResult>>? executeForTests = null, int pageSize = PageSize)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         _snapshot = snapshot;
         _parent = parent;
         _execute = executeForTests ?? ExecuteAsync;
+        _pageSize = Math.Clamp(pageSize, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum);
         _view = Empty(Status.Ready);
         _parentRegistration = parent.Register(OnParentCanceled);
     }
@@ -87,12 +90,12 @@ internal sealed class MediaHashSearchOperation
             for (int offset = 0; offset < _snapshot.Count && !measured;)
             {
                 token.ThrowIfCancellationRequested();
-                foreach (var reference in _snapshot.GetPage(offset, PageSize))
+                foreach (var reference in _snapshot.GetPage(offset, _pageSize))
                 {
                     token.ThrowIfCancellationRequested();
                     if (IsExactSha256(reference.Sha256)) { measured = true; break; }
                 }
-                offset += Math.Min(PageSize, _snapshot.Count - offset);
+                offset += Math.Min(_pageSize, _snapshot.Count - offset);
             }
         }
         token.ThrowIfCancellationRequested();
@@ -168,7 +171,7 @@ internal sealed class MediaHashSearchOperation
                 };
                 if (status == Status.Available)
                     _view = new(request, status, work.Result.Generation, 0, work.Result.Count,
-                        ImmutableArray.CreateRange(work.Result.GetPage(0, PageSize)));
+                        ImmutableArray.CreateRange(work.Result.GetPage(0, _pageSize)));
                 else _view = Empty(status);
                 Changed?.Invoke();
             }
@@ -202,10 +205,10 @@ internal sealed class MediaHashSearchOperation
         {
             if (_closed || _parent.IsCancellationRequested || _view.Status != Status.Available || _result == null ||
                 direction is not (-1 or 1)) return;
-            long offset = (long)_view.Offset + direction * PageSize;
+            long offset = (long)_view.Offset + direction * _pageSize;
             if (offset < 0 || offset >= _view.Count) return;
             _view = _view with { Offset = (int)offset,
-                Page = ImmutableArray.CreateRange(_result.GetPage((int)offset, PageSize)) };
+                Page = ImmutableArray.CreateRange(_result.GetPage((int)offset, _pageSize)) };
             Changed?.Invoke();
         }
     }
@@ -253,7 +256,7 @@ internal sealed class MediaHashSearchDialog : Window
     private readonly TextBlock _generation = Label("MediaHashSearchGeneration");
     private readonly TextBlock _status = Label("MediaHashSearchStatus");
     private readonly TextBlock _page = Label("MediaHashSearchPage");
-    private readonly StackPanel _rows = new() { Name = "MediaHashSearchResults", Spacing = 8 };
+    private readonly StackPanel _rows = new() { Name = "MediaHashSearchResults", Spacing = WorkspaceMetrics.Space8 };
     private readonly Button _search = new() { Name = "MediaHashSearchStart" };
     private readonly Button _previous = new() { Name = "MediaHashSearchPrevious" };
     private readonly Button _next = new() { Name = "MediaHashSearchNext" };
@@ -264,9 +267,10 @@ internal sealed class MediaHashSearchDialog : Window
     private readonly bool _searchOnOpen;
     // initialHash: the draft of the scoped search field (AP2). A non-empty draft is searched once when the
     // dialog opens, through the same validation as the Search button.
-    internal MediaHashSearchDialog(MediaAssetSnapshot snapshot, CancellationToken lifetime = default, string? initialHash = null)
+    internal MediaHashSearchDialog(MediaAssetSnapshot snapshot, CancellationToken lifetime = default, string? initialHash = null,
+        int pageSize = MediaHashSearchOperation.PageSize)
     {
-        _operation = new(snapshot, lifetime);
+        _operation = new(snapshot, lifetime, pageSize: pageSize);
         if (!string.IsNullOrEmpty(initialHash)) { _input.Text = initialHash; _searchOnOpen = true; }
         Name = "MediaHashSearchDialog";
         // Modals plan MD2: a modal list dialog on the list step; the title stands in the title bar only.
@@ -274,16 +278,23 @@ internal sealed class MediaHashSearchDialog : Window
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        // UX103 P7: draft, search action and request status stay in the fixed header (the title is in the title bar);
-        // scope, captured generation, page range and result rows scroll; paging/close stay fixed.
-        var header = new StackPanel { Spacing = 8 };
-        header.Children.Add(_inputLabel); header.Children.Add(_input);
-        header.Children.Add(_search); header.Children.Add(_status);
-        var body = new StackPanel { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
+        // Keep the draft, Search and request status in the fixed header above the scrolling results.
+        foreach (TextBlock meta in new[] { _scope, _generation, _page, _status }) { meta.Classes.Add("workspace-meta"); meta.Classes.Add("tnum"); }
+        _inputLabel.Classes.Add("workspace-field-label");
+        AutomationProperties.SetLabeledBy(_input, _inputLabel);
+        var inputRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        Grid.SetColumn(_search, 1);
+        _search.VerticalAlignment = VerticalAlignment.Center;
+        inputRow.Children.Add(_input); inputRow.Children.Add(_search);
+        var header = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
+        header.Children.Add(_inputLabel); header.Children.Add(inputRow);
+        header.Children.Add(_status);
+        _search.Classes.Add("primary");
+        var body = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
         body.Children.Add(_scope); body.Children.Add(_generation);
         body.Children.Add(_page); body.Children.Add(_rows);
-        var buttons = DialogFooter.Build(_close, new Control[] { _previous, _next });
-        var frame = DialogFrame.Build(header, body, buttons);
+        var buttons = DialogFooter.Build(_close, leading: new Control[] { _previous, _next });
+        var frame = DialogFrame.Build(header, DialogFrame.Body(body), buttons);
         // The caption bar sits outside the frame; the window keeps cycling Tab through both.
         KeyboardNavigation.SetTabNavigation(frame, KeyboardNavigationMode.Continue);
         DialogWindow.Frame(this, frame, modal: true, captionName: "MediaHashSearchChrome");
@@ -326,6 +337,8 @@ internal sealed class MediaHashSearchDialog : Window
         Title = MediaHashSearchCatalog.T("mediahash.title");
         _scope.Text = MediaHashSearchCatalog.T("mediahash.scope");
         _inputLabel.Text = MediaHashSearchCatalog.T("mediahash.input");
+        string placeholder = Texts.T("search.scope.hash.placeholder");
+        if (_input.PlaceholderText != placeholder) _input.PlaceholderText = placeholder;
         AutomationProperties.SetName(_input, _inputLabel.Text);
         _generation.Text = MediaHashSearchCatalog.T("mediahash.generation", view.Generation == null
             ? MediaHashSearchCatalog.T("mediahash.unavailable") : DisplayToken(view.Generation));
@@ -351,13 +364,14 @@ internal sealed class MediaHashSearchDialog : Window
         _page.Text = view.Page.Length == 0 ? "" : MediaHashSearchCatalog.T("mediahash.page",
             view.Offset + 1, view.Offset + view.Page.Length, view.Count);
         _previous.IsEnabled = view.Status == MediaHashSearchOperation.Status.Available && view.Offset > 0;
-        _next.IsEnabled = view.Status == MediaHashSearchOperation.Status.Available && (long)view.Offset + MediaHashSearchOperation.PageSize < view.Count;
+        _next.IsEnabled = view.Status == MediaHashSearchOperation.Status.Available && (long)view.Offset + _operation.EffectivePageSize < view.Count;
         _rows.Children.Clear();
         for (int index = 0; index < view.Page.Length; index++)
         {
             int capturedIndex = index;
+            // A result row reads like a list row: its text starts at the left edge, not centred in a full-width button (polish 05.12.).
             var button = new Button { Content = new TextBlock { Text = RowLabel(view.Page[index]), TextWrapping = TextWrapping.Wrap },
-                HorizontalAlignment = HorizontalAlignment.Stretch };
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
             AutomationProperties.SetName(button, RowLabel(view.Page[index]));
             button.Click += (_, _) =>
             {

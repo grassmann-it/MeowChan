@@ -14,6 +14,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -63,6 +64,7 @@ internal static class ActionToolBarPresentationChecks
             page.FindControl<Button>("ArchiveReaderGroups")!.IsEnabled = owner.CanOpenReaderGroups;
             await page.ActivateAsync();
             Require(page.FindControl<ListBox>("ArchiveThreads")!.ItemCount == 1, "Real local archive fixture did not load.");
+            await page.SetArchiveViewAsync("Table");
             var downloads = owner.FindControl<ActionToolBar>("WorkspaceListActions")!;
             var archive = page.FindControl<ActionToolBar>("ArchiveResultActions")!;
             Require(archive.Items.OfType<Button>().Any(b => b.Name == "ArchiveReaderGroups")
@@ -119,9 +121,14 @@ internal static class ActionToolBarPresentationChecks
                                 == Texts.Count("workview.moreCount", surface.Toolbar.OverflowHost.Children.Count(c => c.IsVisible)), "Actual overflow toggle label is not localized or does not count its actions.");
                         }
                         if (surface.Name == "downloads")
-                            Require(AutomationProperties.GetName(owner.FindControl<Button>("CopyAllUrlsButton")!)
-                                == Texts.T("downloads.copySessionUrls", owner.UrlList.Count + owner.BoardsList.Count)
-                                && Label(owner.FindControl<Button>("CopyAllUrlsButton")!) == Texts.T("downloads.copySessionUrls", owner.UrlList.Count + owner.BoardsList.Count), "Actual rendered copy-session label mismatch.");
+                        {
+                            Button copy = owner.FindControl<Button>("CopyListUrlsButton")!;
+                            var urls = owner.FindControl<TabControl>("DownloadsTabs")!.SelectedIndex == 1
+                                ? owner.VisibleBoards.Select(row => row.Url) : owner.VisibleThreads.Select(row => row.Url);
+                            int count = urls.Where(url => !string.IsNullOrWhiteSpace(url)).Distinct(StringComparer.Ordinal).Count();
+                            string label = Texts.T(owner.HasActiveDownloadFilter ? "downloads.copyResultUrls" : "downloads.copyListUrls", count);
+                            Require(AutomationProperties.GetName(copy) == label && Label(copy) == label, "Actual rendered copy-list label mismatch.");
+                        }
                         else Require(AutomationProperties.GetName(page.FindControl<Button>("ArchiveResultsGallery")!) == CommandCatalog.Label("gallery.open-results")
                             && Label(page.FindControl<Button>("ArchiveResultsGallery")!) == CommandCatalog.Label("gallery.open-results"), "Actual rendered archive gallery label mismatch.");
                         AssertVisibleActionsInViewport(surface.Toolbar);
@@ -154,49 +161,23 @@ internal static class ActionToolBarPresentationChecks
                         Write();
                     }
                 }
-                // Measured focus transitions on the actual archive controls/commands.
-                host.Width = 1380; host.Height = 850; page.ArchiveSplitPreference = 1000;
+                // The Archive results command is hosted by the page menu.
+                host.Width = 1380; host.Height = 850;
                 await WaitForRequestedSize(owner, host, 1380, 850, expectedScale,
-                    $"{item.Language}/{item.Theme}/{item.Mode}/focus-transition");
-                Button gallery = page.FindControl<Button>("ArchiveResultsGallery")!;
-                // WV2: the List/Table toggles are AsNeeded now (Always in Barebones), so the bar items in front of the gallery that stay on the bar are the required width.
-                // Toolbar UX review 15.11.: with the panel's gaps (none between the two joined segments, the group gap in front of the gallery).
-                double never = 0;
-                Control? previous = null;
-                foreach (Control c in archive.Items.OfType<Control>().TakeWhile(c => !ReferenceEquals(c, gallery))
-                    .Where(c => c.IsVisible && ToolBar.GetOverflowMode(c) != OverflowMode.Always))
-                {
-                    never += ActionToolBarPanel.LeadingGap(previous, c) + c.DesiredSize.Width;
-                    previous = c;
-                }
-                double small = never + archive.MoreWidth() + 1, large = small + ActionToolBarPanel.LeadingGap(previous, gallery) + gallery.DesiredSize.Width + 1;
-                archive.Width = small; await Settle(owner, host);
-                Require(archive.OverflowHost!.Children.Contains(gallery), "Controlled measured small toolbar did not overflow gallery.");
-                archive.More!.IsChecked = true;
-                await Program.WaitUntilAsync(() => gallery.IsEffectivelyVisible);
-                Require(gallery.Focus(NavigationMethod.Tab), "Cannot focus original overflow gallery.");
-                archive.Width = large; await Settle(owner, host);
-                await Program.WaitUntilAsync(() => !archive.OverflowHost.Children.Contains(gallery)
-                    && ReferenceEquals(host.FocusManager?.GetFocusedElement(), gallery));
-                Require(archive.More.IsVisible && archive.OverflowHost.Children.Any(c => c.IsVisible), "Focus case lost remaining overflow.");
-                AssertIdentity(archive, identities);
+                    $"{item.Language}/{item.Theme}/{item.Mode}/results-menu");
+                ItemsControl menu = SmokeActionClick.OpenArchiveMenu(page);
+                MenuItem gallery = menu.Items.OfType<MenuItem>().Single(entry => Equals(entry.Tag, "gallery.open-results"));
+                await Program.WaitUntilAsync(() => gallery.IsEffectivelyVisible && gallery.IsEffectivelyEnabled);
+                Require(gallery.Focus(NavigationMethod.Tab), "Cannot focus the page menu gallery action.");
                 int before = galleryCalls;
-                gallery.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-                gallery.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Enter });
-                Require(galleryCalls == before + 1, "Real original gallery command did not invoke its host boundary exactly once.");
-                string focusStem = $"smoke-action-overflow-archive-{item.Language}-{item.Theme.ToLowerInvariant()}-{item.Mode.ToLowerInvariant()}-focus-return";
-                Capture(host, focusStem + ".png", output);
-                archive.Width = small; await Settle(owner, host);
-                await Program.WaitUntilAsync(() => archive.OverflowHost.Children.Contains(gallery)
-                    && ReferenceEquals(host.FocusManager?.GetFocusedElement(), archive.More));
-                rows.Add(new { source_digest = source, scene = "actual-archive-focus-transition", item.Language, item.Theme, item.Mode,
-                    scale = host.RenderScaling, same_button = ReferenceEquals(archive.Items.OfType<Button>().Single(b => b.Name == gallery.Name), gallery),
-                    same_command = ReferenceEquals(gallery.Command, identities[gallery]), gallery_host_boundary_calls = galleryCalls - before,
-                    grow_focus = "original gallery", shrink_focus = "More", remaining_overflow = true,
-                    controlled_layout = new { small, large, archiveSplit = page.ArchiveSplitPreference }, render = focusStem + ".png",
-                    input = "in-process routed Enter and direct layout properties; not native keyboard; catalog/query not mutated" });
+                SmokeActionClick.Execute(gallery);
+                await Program.WaitUntilAsync(() => galleryCalls == before + 1 && !SmokeActionClick.IsOpen(menu));
+                string menuStem = $"smoke-action-overflow-archive-{item.Language}-{item.Theme.ToLowerInvariant()}-{item.Mode.ToLowerInvariant()}-page-menu";
+                Capture(host, menuStem + ".png", output);
+                rows.Add(new { source_digest = source, scene = "actual-archive-page-menu", item.Language, item.Theme, item.Mode,
+                    scale = host.RenderScaling, gallery_host_boundary_calls = galleryCalls - before,
+                    render = menuStem + ".png", input = "in-process menu action and focus" });
                 Write();
-                archive.Width = double.NaN; page.ArchiveSplitPreference = 270;
             }
             rows.Add(new { source_digest = source, result = "pass", scenes = rows.Count, scale = expectedScale }); Write();
         }
@@ -236,20 +217,25 @@ internal static class ActionToolBarPresentationChecks
         foreach (Button action in toolbar.Items.OfType<Button>())
         {
             Require(identities.TryGetValue(action, out var command) && ReferenceEquals(command, action.Command), "Action or real command replaced.");
-            if (!action.IsVisible) continue;
-            bool inOverflow = overflow.Contains(action);
-            if (ToolBar.GetOverflowMode(action) == OverflowMode.Always) Require(inOverflow, "Always action is not overflowed.");
+            if (!action.IsVisible || ActionToolBar.IsOmitted(action)) continue;
+            Control presentation = toolbar.OverflowPresentation(action);
+            bool inOverflow = overflow.Contains(presentation);
+            if (ToolBar.GetOverflowMode(action) == OverflowMode.Always && !ActionToolBar.IsRequiredInline(action)
+                && toolbar.More?.IsVisible == true) Require(inOverflow, "Eligible forced-menu action is not overflowed.");
             bool direct = action.GetVisualAncestors().Contains(toolbar);
             Require((inOverflow ? 1 : 0) + (direct ? 1 : 0) == 1, "Action must occupy exactly one direct or overflow presentation.");
-            Require(overflow.Count(c => ReferenceEquals(c, action)) <= 1, "Action is duplicated in overflow.");
+            Require(overflow.Count(c => ReferenceEquals(c, presentation)) <= 1, "Action is duplicated in overflow.");
         }
     }
 
     private static void AssertVisibleActionsInViewport(ActionToolBar toolbar)
     {
-        foreach (Button button in toolbar.Items.OfType<Button>().Where(button => button.IsEffectivelyVisible))
+        foreach (Button source in toolbar.Items.OfType<Button>())
         {
-            Control container = toolbar.OverflowHost!.Children.Contains(button) ? toolbar.OverflowHost : toolbar;
+            bool overflow = toolbar.IsInOverflow(source);
+            Control button = overflow ? toolbar.OverflowPresentation(source) : source;
+            if (!button.IsEffectivelyVisible || !button.IsAttachedToVisualTree()) continue;
+            Control container = overflow ? toolbar.OverflowHost! : toolbar;
             Require(Fits(button, container), "Action lies outside its actual toolbar/popup clip: " + button.Name);
             TopLevel root = TopLevel.GetTopLevel(button) ?? throw new InvalidOperationException("Visible action is detached.");
             Point? origin = button.TranslatePoint(default, root);
@@ -274,6 +260,13 @@ internal static class ActionToolBarPresentationChecks
     {
         foreach (Button button in toolbar.Items.OfType<Button>().Where(button => button.IsVisible))
         {
+            if (button.Name == "DownloadSearchButton")
+            {
+                Require(button.Content is IconLabel && Label(button) == Texts.T("downloads.search")
+                    && AutomationProperties.GetName(button) == CommandCatalog.Label("input.focus-download-search")
+                    && ToolTip.GetTip(button) is string { Length: > 0 }, "The Downloads search action lost its localized label, name or tooltip.");
+                continue;
+            }
             string? id = button.Name switch
             {
                 "ArchiveReaderGroups" => "reader-groups.open-manager",
@@ -304,12 +297,12 @@ internal static class ActionToolBarPresentationChecks
 
     private static void AssertPopupContents(ActionToolBar toolbar, Control root)
     {
-        Button[] expected = toolbar.OverflowHost!.Children.OfType<Button>().Where(button => button.IsVisible).ToArray();
-        Button[] materialized = root.GetVisualDescendants().OfType<Button>()
+        Control[] expected = toolbar.OverflowHost!.Children.Where(control => control.IsVisible && control is Button or CascadingMenu).ToArray();
+        Control[] materialized = root.GetVisualDescendants().OfType<Control>()
             .Where(button => button.IsEffectivelyVisible && expected.Contains(button)).ToArray();
         Require(expected.Length > 0 && materialized.Length == expected.Length
-            && materialized.Distinct().Count() == expected.Length, "Captured popup does not contain exactly its expected original action controls.");
-        foreach (Button action in expected)
+            && materialized.Distinct().Count() == expected.Length, "Captured popup does not contain exactly its expected action rows.");
+        foreach (Control action in expected)
         {
             Require(Fits(action, toolbar.OverflowHost) && Fits(action, root), "Expected action is outside captured popup: " + action.Name);
             TextBlock[] labels = action.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible
@@ -327,7 +320,7 @@ internal static class ActionToolBarPresentationChecks
         button.Name, localized_name = AutomationProperties.GetName(button), enabled = button.IsEnabled,
         can_execute = button.Command?.CanExecute(button.CommandParameter), help = AutomationProperties.GetHelpText(button),
         visible = button.IsVisible, effectively_visible = button.IsEffectivelyVisible,
-        in_overflow = toolbar.OverflowHost!.Children.Contains(button),
+        in_overflow = toolbar.IsInOverflow(button),
         actual_theme = button.ActualThemeVariant.ToString(), actual_bounds = button.Bounds.ToString(),
         toolbar_rect = button.TranslatePoint(default, toolbar)?.ToString(),
         popup_rect = button.TranslatePoint(default, toolbar.OverflowHost!)?.ToString(),

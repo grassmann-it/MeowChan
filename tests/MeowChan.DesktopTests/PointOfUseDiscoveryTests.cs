@@ -170,8 +170,9 @@ public sealed class PointOfUseDiscoveryTests
         Button CreateChip()
         {
             Type type = typeof(QuickTagSurface).GetNestedType("SuggestionChip", BindingFlags.NonPublic)!;
+            var gestures = QuickTagKeys.BindingsFor(platform).For(command);
             object chip = type.GetMethod("Create", BindingFlags.Static | BindingFlags.NonPublic)!
-                .Invoke(null, ["DiscoveryChip", suggestion, 0, null, platform])!;
+                .Invoke(null, ["DiscoveryChip", suggestion, 0, null, QuickTagKeys.SuggestionGesture(0, platform), gestures, platform, false])!;
             return (Button)type.GetProperty("Button", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(chip)!;
         }
         var chip = CreateChip();

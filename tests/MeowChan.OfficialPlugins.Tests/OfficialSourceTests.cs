@@ -100,7 +100,8 @@ public sealed class OfficialSourceTests
         using HttpClient client = new(transport, disposeHandler: false);
         FourChanImageBoard provider = new(client);
         IThread thread = provider.GetThread(new Uri("https://boards.4chan.org/g/thread/123"));
-        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(new DownloadQueue(1, 1024)));
+        await using DownloadQueue queue = new(1, 1024);
+        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(queue));
         Assert.Equal(ThreadSourceState.Active, thread.SourceState);
         Assert.Equal(0, thread.TotalMediaCount);
     }
@@ -118,7 +119,8 @@ public sealed class OfficialSourceTests
         using HttpClient client = new(transport, disposeHandler: false);
         IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
         IThread thread = provider.GetThread(new Uri(eightKun ? "https://8kun.top/g/res/123.html" : "https://boards.4chan.org/g/thread/123"));
-        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(new DownloadQueue(1, 1024)));
+        await using DownloadQueue queue = new(1, 1024);
+        await Assert.ThrowsAsync<InvalidDataException>(() => thread.checkThreadAsync(queue));
         Assert.Equal(ThreadSourceState.Active, thread.SourceState);
         Assert.Equal(0, thread.TotalMediaCount);
     }
@@ -208,7 +210,7 @@ public sealed class OfficialSourceTests
             using LibraryTransport transport = new(json, Fixture("catalog.json"));
             using HttpClient client = new(transport, disposeHandler: false);
             IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
-            DownloadQueue queue = new(1, 1L << 30);
+            await using DownloadQueue queue = new(1, 1L << 30);
             await using Registry registry = new([provider], queue, Path.Combine(profile, "media"), TimeSpan.FromHours(1), 60,
                 persistSession: false, contentRuntime: runtime);
             // The registry owns startup admission: it moves the shared lease to Ready so that
@@ -287,6 +289,39 @@ public sealed class OfficialSourceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task HeaderlessOrPartial304MergesEachValidatorFieldWithTheSentBaseline(bool eightKun)
+    {
+        ISourcePlugin plugin = Plugin(eightKun);
+        SourceValidators sent = Validators with { Revision = "r1" };
+        ThreadReadRequest request = Request(eightKun) with { HasSnapshot = true, Validators = sent };
+
+        // A host may report an empty validator object for a headerless 304; it must not shadow the request.
+        FixtureHttp headerless = new(Response(304, "") with { Validators = new SourceValidators() });
+        Assert.Equal(sent, Assert.IsType<ThreadUnchanged>(await plugin.ReadThreadAsync(request, Context(headerless))).Validators);
+        Assert.Equal(sent, Assert.Single(headerless.Requests).Validators);
+
+        FixtureHttp partial = new(Response(304, "") with { Validators = new SourceValidators("\"fixture-v2\"") });
+        Assert.Equal(new SourceValidators("\"fixture-v2\"", Validators.LastModified, "r1"),
+            Assert.IsType<ThreadUnchanged>(await plugin.ReadThreadAsync(request, Context(partial))).Validators);
+
+        CatalogReadRequest catalog = new(new SourceBoardId(request.Thread.SourceId, "g"), Validators: sent, HasSnapshot: true);
+        Assert.Equal(sent, Assert.IsType<CatalogUnchanged>(await plugin.ReadCatalogAsync(catalog, Context(headerless))).Validators);
+
+        // Without an HTTP validator in the accepted baseline no 304 can confirm it, and none is sent.
+        FixtureHttp revisionOnly = new(Response(304, ""));
+        Assert.Equal("unexpected_304", Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(
+            request with { Validators = new(Revision: "r1") }, Context(revisionOnly))).Failure.Code);
+        Assert.Null(Assert.Single(revisionOnly.Requests).Validators);
+        FixtureHttp noBaseline = new(Response(304, ""));
+        Assert.Equal("unexpected_304", Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(
+            request with { HasSnapshot = false }, Context(noBaseline))).Failure.Code);
+        Assert.Null(Assert.Single(noBaseline.Requests).Validators);
+        Assert.IsType<CatalogFailure>(await plugin.ReadCatalogAsync(catalog with { Validators = null }, Context(noBaseline)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task OnlyDocumentedEndSignalsAreTerminal(bool eightKun)
     {
         ISourcePlugin plugin = Plugin(eightKun);
@@ -299,6 +334,33 @@ public sealed class OfficialSourceTests
         foreach (int status in new[] { 206, 403, 410, 429, 500 })
             Assert.Equal(status, Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(request, Context(new FixtureHttp(Response(status, ""))))).Failure.HttpStatusCode);
         Assert.IsType<CatalogFailure>(await plugin.ReadCatalogAsync(new(new SourceBoardId(request.Thread.SourceId, "g")), Context(new FixtureHttp(Response(404, "")))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlyTheRequestedEndpointCanUpdateConfirmOrEndAThread(bool eightKun)
+    {
+        ISourcePlugin plugin = Plugin(eightKun);
+        ThreadReadRequest request = Request(eightKun) with { HasSnapshot = true, Validators = Validators };
+        Uri endpoint = new(Endpoint(eightKun));
+        foreach (Uri target in new[]
+        {
+            new Uri(endpoint, "124.json"),
+            new Uri(endpoint, endpoint.AbsolutePath.Replace("/g/", "/b/", StringComparison.Ordinal)),
+            new Uri(endpoint, "?error=missing"),
+            new Uri("https://foreign.invalid" + endpoint.AbsolutePath)
+        })
+        foreach (int status in new[] { 200, 304, 404 })
+        {
+            FixtureHttp http = new(Response(status, status == 200 ? """{"posts":[{"no":123,"archived":1}]}""" : "")
+                with { FinalUri = target });
+            ThreadFailure failure = Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(request, Context(http)));
+            Assert.Equal("unexpected_endpoint", failure.Failure.Code);
+            Assert.Equal(status, failure.Failure.HttpStatusCode);
+            Assert.Equal(Validators, Assert.Single(http.Requests).Validators);
+            Assert.Empty(SdkValidation.ValidateThreadResult(request, failure, plugin.Describe().Sources.Single()));
+        }
     }
 
     [Theory]
@@ -426,7 +488,7 @@ public sealed class OfficialSourceTests
     private static ThreadReadRequest Request(bool eightKun) => new(new SourceThreadId(eightKun ? "8kun" : "4chan", "g", "123"));
     private static string Endpoint(bool eightKun) => eightKun ? "https://8kun.top/g/res/123.json" : "https://a.4cdn.org/g/thread/123.json";
     private static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
-    private static HostHttpResponse Response(int status, string json) => new(status, new Uri("https://a.4cdn.org/g/thread/123.json"),
+    private static HostHttpResponse Response(int status, string json) => new(status, new Uri("", UriKind.Relative),
         new Dictionary<string, string>(), Encoding.UTF8.GetBytes(json), Validators);
     private static PluginCallContext Context(IHostHttp http) => new(new PluginConfiguration("test", new SettingsSnapshot("1", []),
         new Dictionary<string, SettingsSnapshot>()), http, new NoServices(), new NoServices(), new NoServices());
@@ -440,7 +502,10 @@ public sealed class OfficialSourceTests
             LastToken = cancellationToken;
             cancellationToken.ThrowIfCancellationRequested();
             Requests.Add(request);
-            return Task.FromResult(result);
+            // An empty relative target resolves to the actual request URL for either provider.
+            return Task.FromResult(result is HostHttpResponse response
+                ? response with { FinalUri = new Uri(request.Url, response.FinalUri) }
+                : result);
         }
     }
 

@@ -406,6 +406,37 @@ public sealed class ViewerQuickWinsTests : IDisposable
         Assert.Empty(Directory.GetFiles(profile.Path, ".meowchan-frame-*"));
     }
 
+    [Theory]
+    [InlineData(60_000)]
+    [InlineData(3_600_000)]
+    public void FramesFromMultibyteNamesFitWithCollisionSuffixes(long position)
+    {
+        using Profile profile = new();
+        string fileName = new string('界', 80) + ".mp4";
+        string first = Save("first");
+        string second = Save("second");
+
+        Assert.EndsWith(" (2).png", second, StringComparison.Ordinal);
+        Assert.Equal("first", File.ReadAllText(first));
+        Assert.Equal("second", File.ReadAllText(second));
+        Assert.All(new[] { first, second }, path =>
+        {
+            string name = Path.GetFileName(path);
+            Assert.StartsWith("界", name, StringComparison.Ordinal);
+            Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(name), 1, 255);
+        });
+        Assert.Empty(Directory.GetFiles(profile.Path, ".meowchan-frame-*"));
+
+        string Save(string content)
+        {
+            string temporary = GalleryFrameFile.TemporaryPath(profile.Path);
+            File.WriteAllText(temporary, content);
+            string? saved = GalleryFrameFile.Commit(temporary, profile.Path, fileName, position);
+            Assert.NotNull(saved);
+            return saved;
+        }
+    }
+
     // R17 (review 14.11. night): a folder that refuses the file is "could not be saved" (null, logged), not a general error.
     [Fact]
     public void AFolderThatRefusesTheFrameGivesNullAndLeavesNoTemporaryFile()

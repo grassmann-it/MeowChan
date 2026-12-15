@@ -29,10 +29,14 @@ internal sealed class ApphostStartupSmoke
     internal ApphostPluginWorkflowSmoke? PluginWorkflow { get; }
     internal ApphostIntegrityProcessSmoke? IntegrityProcess { get; }
     internal LinuxVideoPreflightErrorKind? ExpectedVideoError { get; }
+    internal bool IsShortStartup => ExpectedVideoError == null && PlaybackFixture == null &&
+        Workflow == null && PluginWorkflow == null && IntegrityProcess == null;
     private readonly string? _errorProfile;
     private string? _errorMessage;
     private double _errorScaling;
     private bool _passed;
+    internal string LifecycleMilestone => _lifecycleMilestone;
+    private volatile string _lifecycleMilestone = "bootstrapping";
 
     private ApphostStartupSmoke(int seconds, string? playbackFixture = null, ApphostWorkflowSmoke? workflow = null,
         LinuxVideoPreflightErrorKind? expectedVideoError = null, string? errorProfile = null, ApphostPluginWorkflowSmoke? pluginWorkflow = null,
@@ -76,7 +80,8 @@ internal sealed class ApphostStartupSmoke
             : new ApphostStartupSmoke(seconds, playback ? Path.GetFullPath(args[1]) : null);
     }
 
-    internal void Attach(IClassicDesktopStyleApplicationLifetime desktop, Window window, LinuxVideoPreflightResult? video = null)
+    internal void Attach(IClassicDesktopStyleApplicationLifetime desktop, Window window,
+        LinuxVideoPreflightResult? video, ApphostStartupWatchdog? startupWatchdog)
     {
         if (ExpectedVideoError is { } expected)
         {
@@ -86,10 +91,12 @@ internal sealed class ApphostStartupSmoke
                 Dispatcher.UIThread.Post(() => desktop.Shutdown(1));
                 return;
             }
+            _lifecycleMilestone = "waiting-for-error-window";
             error.Opened += async (_, _) =>
             {
                 try
                 {
+                    _lifecycleMilestone = "verifying-error-window";
                     // Opened can fire inside lifetime.StartCore; defer acknowledgment
                     // until the native window's opening stack has returned.
                     await Task.Yield();
@@ -151,16 +158,23 @@ internal sealed class ApphostStartupSmoke
             Dispatcher.UIThread.Post(() => desktop.Shutdown(1));
             return;
         }
+        _lifecycleMilestone = "waiting-for-main-window-opened";
         main.Opened += async (_, _) =>
         {
             try
             {
+                _lifecycleMilestone = "running-acceptance";
                 if (IntegrityProcess != null) await main.CompleteApphostIntegrityProcessSmokeAsync(IntegrityProcess);
                 else if (PluginWorkflow != null) await main.CompleteApphostPluginWorkflowSmokeAsync(PluginWorkflow);
                 else if (Workflow != null) await main.CompleteApphostWorkflowSmokeAsync(Workflow);
-                else if (PlaybackFixture != null) await main.CompleteApphostMediaSmokeAsync(PlaybackFixture);
-                else await main.CompleteApphostStartupSmokeAsync(TimeSpan.FromSeconds(Seconds));
+                else if (PlaybackFixture != null) await main.CompleteApphostMediaSmokeAsync(PlaybackFixture,
+                    startupWatchdog ?? throw new InvalidOperationException("The playback smoke watchdog is missing."),
+                    milestone => _lifecycleMilestone = milestone);
+                else await main.CompleteApphostStartupSmokeAsync(TimeSpan.FromSeconds(Seconds),
+                    startupWatchdog ?? throw new InvalidOperationException("The startup smoke watchdog is missing."),
+                    milestone => _lifecycleMilestone = milestone);
                 _passed = true;
+                _lifecycleMilestone = "waiting-for-lifetime-exit";
                 if (PlaybackFixture != null || Workflow != null || PluginWorkflow != null || IntegrityProcess != null) desktop.Shutdown(0);
             }
             catch (Exception exception)

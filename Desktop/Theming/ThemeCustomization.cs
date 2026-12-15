@@ -97,7 +97,7 @@ internal static class ThemeCustomization
     }
 
     /// <summary>
-    /// The TH2 gate over every pair of <see cref="ContrastRules.For"/>: a text pair (minimum 4.5 or more) below 4.5 : 1 is an
+    /// The TH2 gate over every pair of <see cref="ContrastRules.For"/>: a text pair below 4.5 : 1 is an
     /// error; a text pair between 4.5 and a stricter reviewed minimum, and a border/mark pair below its minimum (3 : 1 or a
     /// reviewed lower value), are warnings. A missing or non-opaque colour in a pair is an error. The built-in palettes have none.
     /// </summary>
@@ -109,7 +109,7 @@ internal static class ThemeCustomization
         foreach (ContrastFailure failure in ContrastRules.Check(palette.ToContrastPalette()))
         {
             ContrastRule rule = failure.Rule;
-            bool text = rule.Minimum >= ContrastGate.TextMinimum;
+            bool text = !rule.Graphic && rule.Minimum >= ContrastGate.TextMinimum;
             bool error = failure.Kind != ContrastFailureKind.InsufficientContrast || text && failure.Ratio < ContrastGate.TextMinimum;
             var issue = new ThemeContrastIssue(error ? ThemeContrastSeverity.Error : ThemeContrastSeverity.Warning, rule.Foreground,
                 rule.Background, rule.Backdrop, error && text ? ContrastGate.TextMinimum : rule.Minimum, failure.Ratio, failure.Kind, failure.Key);
@@ -169,14 +169,83 @@ internal static class ThemeCustomization
         }
     }
 
+    /// <summary>The legacy reader size choice that a profile without a personal size uses.</summary>
+    internal const string DefaultReadingFontSize = "Normal";
+    internal const double SmallReaderFontDip = 13;
+    internal const double DefaultReaderFontDip = 15;
+    internal const double LargeReaderFontDip = 18;
+
+    internal static string NormalizeReadingFontSize(string? value) =>
+        string.Equals(value?.Trim(), "Small", StringComparison.OrdinalIgnoreCase) ? "Small"
+        : string.Equals(value?.Trim(), "Large", StringComparison.OrdinalIgnoreCase) ? "Large"
+        : DefaultReadingFontSize;
+
+    internal static double LegacyReaderFontDip(string? legacy) => NormalizeReadingFontSize(legacy) switch
+    {
+        "Small" => SmallReaderFontDip,
+        "Large" => LargeReaderFontDip,
+        _ => DefaultReaderFontDip,
+    };
+
+    /// <summary>
+    /// TS-11 migration of <c>ReadingFontSize</c>: Small/Normal/Large map to 13/15/18 DIP exactly as before; a personal size
+    /// (<see cref="PersonalAppearance.ReaderFontDip"/>, 11-24) replaces them.
+    /// </summary>
+    internal static double EffectiveReaderFontDip(string? legacy, int? personalDip) => personalDip is { } dip
+        ? Math.Clamp(dip, PersonalAppearance.ReaderFontDipMinimum, PersonalAppearance.ReaderFontDipMaximum)
+        : LegacyReaderFontDip(legacy);
+
+    /// <summary>
+    /// Maps the effective reader size back to the matching Small/Normal/Large choice when it equals one of the three steps
+    /// (or when no personal DIP override is set); returns null for a custom DIP outside 13/15/18.
+    /// </summary>
+    internal static string? EffectiveReadingFontSizeChoice(string? legacy, int? personalDip) => personalDip is { } dip
+        ? Math.Clamp(dip, PersonalAppearance.ReaderFontDipMinimum, PersonalAppearance.ReaderFontDipMaximum) switch
+        {
+            13 => "Small",
+            15 => "Normal",
+            18 => "Large",
+            _ => null,
+        }
+        : NormalizeReadingFontSize(legacy);
+
+    /// <summary>Effective reader body line-height factor (1.15–1.85; default 1.45 when no personal percentage is set).</summary>
+    internal static double EffectiveReaderLineHeightFactor(int? personalPercent) => personalPercent is { } percent
+        ? Math.Clamp(percent, PersonalAppearance.ReaderLineHeightPercentMinimum, PersonalAppearance.ReaderLineHeightPercentMaximum) / 100d
+        : PersonalAppearance.DefaultReaderLineHeightFactor;
+
+    /// <summary>
+    /// The personal part of the resolution order for shape, density, font families and reader typography: a personal value replaces
+    /// the one in <paramref name="overrides"/>; nothing personal leaves it untouched. Never reads the theme, so the result is the
+    /// same for every theme.
+    /// </summary>
+    internal static PersonalDesignOverrides WithAppearance(PersonalDesignOverrides overrides, PersonalAppearance appearance)
+    {
+        ArgumentNullException.ThrowIfNull(overrides);
+        ArgumentNullException.ThrowIfNull(appearance);
+        PersonalAppearance normalized = appearance.Normalize();
+        return overrides with
+        {
+            ShapeScale = normalized.ShapePercent / 100d ?? overrides.ShapeScale,
+            DensityScale = normalized.DensityPercent / 100d ?? overrides.DensityScale,
+            UiFontFamily = normalized.UiFontFamily ?? overrides.UiFontFamily,
+            ReadingFontFamily = normalized.ReadingFontFamily ?? overrides.ReadingFontFamily,
+            MonoFontFamily = normalized.MonoFontFamily ?? overrides.MonoFontFamily,
+            ReaderFontDip = normalized.ReaderFontDip ?? overrides.ReaderFontDip,
+            ReaderLineHeightScale = normalized.ReaderLineHeightPercent / 100d ?? overrides.ReaderLineHeightScale,
+        };
+    }
+
+    internal static Color White { get; } = Color.FromArgb(255, 255, 255, 255);
+    internal static Color Black { get; } = Color.FromArgb(255, 0, 0, 0);
+
     /// <summary>Black or white, whichever has the higher minimum WCAG contrast against all backgrounds (ties: white).</summary>
     internal static Color OnColor(IEnumerable<Color> backgrounds)
     {
         ArgumentNullException.ThrowIfNull(backgrounds);
-        Color white = Color.FromArgb(255, 255, 255, 255), black = Color.FromArgb(255, 0, 0, 0);
         string[] hexes = backgrounds.Select(color => ThemePalette.Hex(Color.FromArgb(255, color.R, color.G, color.B))).ToArray();
         double Worst(Color candidate) => hexes.Length == 0 ? 0 : hexes.Min(hex => ContrastRules.Contrast(ThemePalette.Hex(candidate), hex));
-        return Worst(black) > Worst(white) ? black : white;
+        return Worst(Black) > Worst(White) ? Black : White;
     }
 
     /// <summary>A normalized hex colour (<see cref="ThemeColorOverrides.TryNormalizeHex"/>) as a colour; anything else throws.</summary>

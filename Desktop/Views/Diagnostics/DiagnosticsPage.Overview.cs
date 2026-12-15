@@ -6,23 +6,45 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
-// F14: the table drops the Category column while every row shares one category (it only repeated "Request"), and the detail pane
-// shows an overview (rows per category and message) while nothing is selected instead of an empty prompt.
+internal sealed record DiagnosticOverviewRow(string Label, string CountLabel, int Count)
+{
+    public string FullText => Label + " " + CountLabel;
+}
+
 public partial class DiagnosticsPage
 {
     private void RefreshDiagnosticOverview(bool hasSelection)
     {
         DataGrid grid = this.FindControl<DataGrid>("DiagnosticsGrid")!;
         grid.Columns[0].IsVisible = _visibleDiagnostics.Select(entry => entry.Category).Distinct(StringComparer.Ordinal).Count() > 1;
-        TextBlock title = this.FindControl<TextBlock>("DiagnosticOverviewTitle")!;
-        TextBlock body = this.FindControl<TextBlock>("DiagnosticOverview")!;
-        bool show = !hasSelection && _visibleDiagnostics.Count > 0;
-        title.IsVisible = body.IsVisible = show;
-        if (!show) return;
-        title.Text = Texts.T("diagnostics.overview");
-        body.Text = string.Join(Environment.NewLine, _visibleDiagnostics
-            .GroupBy(entry => (entry.Category, entry.Summary))
-            .OrderByDescending(group => group.Count()).ThenBy(group => group.Key.Category, StringComparer.CurrentCulture)
-            .Select(group => group.Key.Category + " · " + group.Key.Summary + " × " + group.Count()));
+        Expander section = this.FindControl<Expander>("DiagnosticOverviewSection")!;
+        ItemsControl body = this.FindControl<ItemsControl>("DiagnosticOverview")!;
+        section.IsVisible = !hasSelection && _visibleDiagnostics.Count > 0;
+        SyncDiagnosticsSectionHosts();
+        if (!section.IsVisible) return;
+
+        DiagnosticOverviewRow[] rows = _visibleDiagnostics
+            .GroupBy(entry => entry.NeedsStorageConfirmation
+                ? (Category: string.Empty, Summary: string.Empty, StorageConfirmation: true)
+                : (entry.Category, Summary: string.IsNullOrWhiteSpace(entry.Summary) ? string.Empty : entry.Summary,
+                    StorageConfirmation: false))
+            .Select(group =>
+            {
+                if (group.Key.StorageConfirmation)
+                {
+                    int threads = group.Select(entry => entry.Target).OfType<DiagnosticTarget>().Distinct().Count();
+                    return new DiagnosticOverviewRow(Texts.T("work.confirmLocation"),
+                        Texts.T("diagnostics.overviewCount", Texts.Count("diagnostics.overviewThreads", threads)), threads);
+                }
+
+                int count = group.Count();
+                string summary = group.Key.Summary.Length == 0 ? Texts.T("diagnostics.overviewNoMessage") : group.Key.Summary;
+                return new DiagnosticOverviewRow(group.Key.Category + " · " + summary,
+                    Texts.T("diagnostics.overviewCount", count), count);
+            })
+            .OrderByDescending(row => row.Count).ThenBy(row => row.Label, StringComparer.CurrentCulture)
+            .ToArray();
+        if (body.ItemsSource is not DiagnosticOverviewRow[] previous || !previous.SequenceEqual(rows))
+            body.ItemsSource = rows;
     }
 }

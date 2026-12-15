@@ -8,6 +8,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 
 namespace MeowChan.Desktop.Controls;
@@ -41,10 +42,12 @@ internal enum LayoutMenuRowKind
 /// </summary>
 internal sealed record LayoutMenuRow(LayoutMenuRowKind Kind, string Id, string Label)
 {
+    public string? AccessibleName { get; init; }
     public bool Checked { get; init; }
     public string? Group { get; init; }
     public string? CommandId { get; init; }
     public string? IconKey { get; init; }
+    public bool ShowChoiceIcon { get; init; }
     public string? DisabledReason { get; init; }
     /// <summary>Said for a usable row as its tooltip addition (for example "your choice" / "view default").</summary>
     public string? Hint { get; init; }
@@ -87,6 +90,12 @@ internal static class LayoutMenuBuilder
         ArgumentNullException.ThrowIfNull(invoke);
         ContextMenuBuilder builder = new();
         if (!string.IsNullOrEmpty(accessibleName)) builder.Named(accessibleName);
+        AppendTo(builder, model, invoke);
+        return builder;
+    }
+
+    internal static void AppendTo(ContextMenuBuilder builder, LayoutMenuModel model, Action<LayoutMenuRow> invoke)
+    {
         if (!string.IsNullOrEmpty(model.Title)) builder.Note(model.Title).Section();
         foreach (LayoutMenuRow row in model.Rows)
         {
@@ -96,17 +105,19 @@ internal static class LayoutMenuBuilder
                 case LayoutMenuRowKind.Separator: builder.Section(); break;
                 case LayoutMenuRowKind.Note: builder.Note(row.Label); break;
                 case LayoutMenuRowKind.Toggle:
-                    builder.Check(row.Id, row.Label, row.Checked, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon);
+                    builder.Check(row.Id, row.Label, row.Checked, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon,
+                        shortcutCommandId: row.CommandId, showChoiceIcon: row.ShowChoiceIcon);
                     break;
                 case LayoutMenuRowKind.Choice:
-                    builder.Radio(row.Group ?? row.Id, row.Id, row.Label, row.Checked, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon);
+                    builder.Radio(row.Group ?? row.Id, row.Id, row.Label, row.Checked, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon,
+                        shortcutCommandId: row.CommandId, showChoiceIcon: row.ShowChoiceIcon);
                     break;
                 default:
-                    builder.Item(row.Id, row.Label, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon);
+                    builder.Item(row.Id, row.Label, () => invoke(chosen), row.Enabled, row.DisabledReason, icon: row.ActionIcon,
+                        shortcutCommandId: row.CommandId);
                     break;
             }
         }
-        return builder;
     }
 }
 
@@ -121,10 +132,25 @@ internal sealed class LayoutMenuPanel : StackPanel
     private sealed record RowView(LayoutMenuRow Row, Button? Button, MenuStateChip? Icon, TextBlock? Label, TextBlock? Reason,
         TextBlock? Gesture, Control Root);
 
+    private sealed class MenuSubtitle : TextBlock
+    {
+        protected override Type StyleKeyOverride => typeof(TextBlock);
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            double height = base.MeasureOverride(availableSize).Height;
+            return new Size(0, height);
+        }
+    }
+
     private readonly Func<LayoutMenuModel> _source;
     private readonly Action<LayoutMenuRow> _invoke;
     private readonly string _rowClass;
-    private readonly TextBlock _title = new() { Classes = { "workspace-meta" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(16, 8, 16, 4) };
+    private readonly bool _dockMenu;
+    private readonly TextBlock _title = new MenuSubtitle
+    {
+        Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 8, 16, 4)
+    };
     private readonly List<RowView> _views = [];
     private string? _signature;
 
@@ -134,17 +160,26 @@ internal sealed class LayoutMenuPanel : StackPanel
     /// <param name="source">The model as it is now (called at every refresh).</param>
     /// <param name="invoke">Runs with the row a person chose.</param>
     /// <param name="rowClass">The style class of the rows (the gallery menu rows' look by default).</param>
-    internal LayoutMenuPanel(string name, Func<LayoutMenuModel> source, Action<LayoutMenuRow> invoke, string rowClass = "gallery-overflow-item")
+    internal LayoutMenuPanel(string name, Func<LayoutMenuModel> source, Action<LayoutMenuRow> invoke, string rowClass = "gallery-overflow-item", bool dockMenu = false)
     {
         Name = name;
-        Spacing = 2;
-        // Menu width rules (CM1): at least 280 and at most 416 dip (the MenuFlyoutMaxWidth token); a longer label is trimmed, the shortcut stays whole.
-        MinWidth = 280;
+        Spacing = dockMenu ? 0 : 2;
+        _dockMenu = dockMenu;
+        // The popup frame supplies the shared minimum width.
         MaxWidth = MenuLayout.DefaultMaximumWidth;
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _invoke = invoke ?? throw new ArgumentNullException(nameof(invoke));
         _rowClass = rowClass;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        // The label and gesture establish the row width. Measure again at the real
+        // width so the subtitle contributes its wrapped height.
+        Size natural = base.MeasureOverride(availableSize);
+        double width = Math.Min(availableSize.Width, Math.Max(MinWidth, natural.Width));
+        return base.MeasureOverride(new Size(width, availableSize.Height));
     }
 
     /// <summary>An action row ran (or Escape was pressed, <see cref="HandleMenuKey"/>): the owner closes the flyout.</summary>
@@ -163,10 +198,10 @@ internal sealed class LayoutMenuPanel : StackPanel
         Buttons.Where(button => button.Focusable && button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
 
     /// <summary>Puts the keyboard focus on the first usable row (a flyout that just opened); false when there is none.</summary>
-    internal bool FocusFirst()
+    internal bool FocusFirst(NavigationMethod method = NavigationMethod.Tab)
     {
         Button? first = UsableButtons().FirstOrDefault();
-        first?.Focus(NavigationMethod.Tab);
+        first?.Focus(method);
         return first != null;
     }
 
@@ -195,7 +230,7 @@ internal sealed class LayoutMenuPanel : StackPanel
             Key.Down => current < 0 ? 0 : (current + 1) % rows.Length,
             _ => current < 0 ? rows.Length - 1 : (current - 1 + rows.Length) % rows.Length
         };
-        rows[next].Focus(NavigationMethod.Tab);
+        rows[next].Focus(NavigationMethod.Directional);
         return true;
     }
 
@@ -239,7 +274,7 @@ internal sealed class LayoutMenuPanel : StackPanel
                     [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Border")
                 });
             case LayoutMenuRowKind.Note:
-                TextBlock note = new() { Text = row.Label, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(16, 4) };
+                TextBlock note = new MenuSubtitle { Text = row.Label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 4) };
                 note.Classes.Add("workspace-meta");
                 return new RowView(row, null, null, note, null, null, note);
         }
@@ -252,8 +287,9 @@ internal sealed class LayoutMenuPanel : StackPanel
         Button button = kind == MenuItemToggleType.None ? new Button { Name = "LayoutMenuRow" } : new ToggleButton { Name = "LayoutMenuRow" };
         AutomationProperties.SetAutomationId(button, row.Id);
         MenuStateChip icon = MenuLayout.CreateFlyoutChip(button, kind);
+        if (_dockMenu) icon.ShowChoiceIcon = true;
         TextBlock label = new() { TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        TextBlock reason = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false, IsHitTestVisible = false };
+        TextBlock reason = new MenuSubtitle { TextWrapping = TextWrapping.Wrap, IsVisible = false, IsHitTestVisible = false };
         reason.Classes.Add("workspace-meta");
         StackPanel text = new() { Spacing = 0, VerticalAlignment = VerticalAlignment.Center, Children = { label, reason } };
         TextBlock gesture = new();
@@ -261,6 +297,7 @@ internal sealed class LayoutMenuPanel : StackPanel
         AutomationProperties.SetAutomationId(gesture, row.Id + ".shortcut");
         Grid root = MenuLayout.CreateFlyoutRow(icon, text, gesture);
         button.Classes.Add(_rowClass);
+        if (_dockMenu) button.Classes.Add("dock-layout-row");
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Content = root;
@@ -292,7 +329,7 @@ internal sealed class LayoutMenuPanel : StackPanel
         if (view.Button is ToggleButton toggle && toggle.IsChecked != row.Checked) toggle.IsChecked = row.Checked;
         view.Button.IsEnabled = row.Enabled;
         view.Reason!.Text = row.DisabledReason ?? string.Empty;
-        view.Reason.IsVisible = row.DisabledReason != null;
+        view.Reason.IsVisible = !_dockMenu && row.DisabledReason != null;
         MenuLayout.SetFlyoutShortcut(view.Gesture!, row.CommandId == null ? null : CommandCatalog.ShortcutDisplay(row.CommandId));
         string tip = row.DisabledReason ?? row.Hint ?? string.Empty;
         string tooltip = tip.Length == 0 ? row.Label : row.Label + " · " + tip;

@@ -38,7 +38,7 @@ public sealed class DialogWindowTests
         {
             Size preferred = WorkspaceMetrics.DialogPreferredSize(steps[index]), minimum = WorkspaceMetrics.DialogMinimumSize(steps[index]);
             Assert.True(minimum.Width <= preferred.Width && minimum.Height <= preferred.Height, steps[index] + " minimum exceeds its size");
-            // DialogMinimumHeightTests: title bar 48 + heading + footer + a usable body need 260 dip.
+            // DialogMinimumHeightTests: title bar 40 + heading + footer + a usable body need 260 dip.
             Assert.True(minimum.Height >= 260, steps[index] + " minimum is too low for a framed window");
             if (index == 0) continue;
             Size smaller = WorkspaceMetrics.DialogPreferredSize(steps[index - 1]), smallerMinimum = WorkspaceMetrics.DialogMinimumSize(steps[index - 1]);
@@ -151,24 +151,47 @@ public sealed class DialogWindowTests
     }
 
     [Fact]
-    public void FooterPutsThePrimaryActionRightMostAndKeepsTheOtherOrder()
+    public void FooterPutsThePrimaryActionRightMostAndKeepsTheOtherOrder() => BooruComponentDispatcher.Run(() =>
     {
-        Button primary = new() { Name = "Primary" }, first = new() { Name = "First" }, second = new() { Name = "Second" };
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
+        Button primary = new() { Name = "Primary", Content = "Apply" };
+        Button first = new() { Name = "First", Content = "Reload" };
+        Button second = new() { Name = "Second", Content = "Close" };
         primary.Classes.Add("danger");
-        Assert.Equal(new Control[] { first, second, primary }, DialogFooter.Order(primary, new Control[] { first, primary, second }));
-        Assert.Equal(new Control[] { first }, DialogFooter.Order(null, new Control[] { first }));
-        Assert.Equal(new Control[] { primary }, DialogFooter.Order(primary, null));
+        // Explicit order, so the contract holds on every platform; the defaults and the PrimaryLeft case are in PlatformMannersAndModalShellTests.
+        Assert.Equal(new Control[] { first, second, primary }, DialogFooter.Order(primary, new Control[] { first, primary, second }, DialogButtonOrder.PrimaryRight));
+        Assert.Equal(new Control[] { primary, first, second }, DialogFooter.Order(primary, new Control[] { first, primary, second }, DialogButtonOrder.PrimaryLeft));
+        Assert.Equal(new Control[] { first }, DialogFooter.Order(null, new Control[] { first }, DialogButtonOrder.PrimaryRight));
+        Assert.Equal(new Control[] { first }, DialogFooter.Order(null, new Control[] { first }, DialogButtonOrder.PrimaryLeft));
+        Assert.Equal(new Control[] { primary }, DialogFooter.Order(primary, null, DialogButtonOrder.PrimaryRight));
+        Assert.Equal(new Control[] { primary }, DialogFooter.Order(primary, null, DialogButtonOrder.PrimaryLeft));
 
         Border footer = DialogFooter.Build(primary, new Control[] { first, second });
-        Assert.Contains("workspace-dialog-footer", footer.Classes);
-        WrapPanel actions = Assert.IsType<WrapPanel>(footer.Child);
-        Assert.Equal(DialogFooter.ActionsName, actions.Name);
-        Assert.Equal(new Control[] { first, second, primary }, actions.Children.ToArray());
-        Assert.Equal(8d, actions.ItemSpacing);
-        Assert.Equal(Avalonia.Layout.HorizontalAlignment.Right, actions.HorizontalAlignment);
-        Assert.Contains("danger", primary.Classes); // the footer never changes a button's own classes
-        Assert.DoesNotContain("primary", primary.Classes);
-    }
+        Window window = new() { Width = 620, Height = 200, Content = footer };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.Contains("workspace-dialog-footer", footer.Classes);
+            WrapPanel actions = Assert.IsType<WrapPanel>(footer.Child);
+            Assert.Equal(DialogFooter.ActionsName, actions.Name);
+            Assert.Equal(new Control[] { first, second, primary }, actions.Children.ToArray());
+            Assert.Equal(8d, actions.ItemSpacing);
+            Assert.Equal(HorizontalAlignment.Right, actions.HorizontalAlignment);
+            foreach (Button button in new[] { first, second, primary })
+            {
+                Assert.True(button.IsEffectivelyVisible && button.IsEnabled && button.Focusable);
+                Assert.True(button.Bounds.Width > 0 && button.Bounds.Height > 0 && new Rect(actions.Bounds.Size).Contains(button.Bounds),
+                    $"{button.Name}: {button.Bounds}, actions: {actions.Bounds}, theme: {window.ActualThemeVariant}");
+            }
+            Assert.Equal(8d, second.Bounds.Left - first.Bounds.Right, 0.5);
+            Assert.Equal(8d, primary.Bounds.Left - second.Bounds.Right, 0.5);
+            Assert.Contains("danger", primary.Classes);
+            Assert.DoesNotContain("primary", primary.Classes);
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void FooterStatusStandsLeftOfTheActions()
@@ -195,7 +218,6 @@ public sealed class DialogWindowTests
         Grid headerless = DialogFrame.Build(header: null, new TextBlock(), DialogFooter.Build(new Button()));
         Assert.DoesNotContain(headerless.Children, child => child.Name == DialogFrame.HeaderName);
         Assert.Contains(headerless.Children, child => child.Name == DialogFrame.FooterName);
-        Assert.Equal(16d, headerless.Margin.Top); // the body starts one header inset below the title bar
 
         Grid bare = DialogFrame.Build(header: null, new TextBlock(), footer: null);
         Assert.DoesNotContain(bare.Children, child => child.Name == DialogFrame.FooterName);
@@ -220,10 +242,11 @@ public sealed class DialogWindowTests
             window.Show();
             window.UpdateLayout();
 
-            // Padding audit §2, rank 6: the frame owns the 16 dip top inset and the 8 dip gap after a heading.
+            // The frame owns the 16 DIP top inset and the 8 DIP heading gap. Its scroll viewport also reserves a 10 DIP track.
+            Assert.Equal(withHeader ? 0 : 16, frame.Margin.Top);
             Border laidOut = SidePanelDesignTests.ById<Border>(window, "DialogBodyContent");
             Assert.Equal(new Point(16, withHeader ? 16 + 24 + 8 : 16), laidOut.TranslatePoint(default, window)!.Value);
-            Assert.Equal(16, window.ClientSize.Width - 16 - laidOut.Bounds.Width);
+            Assert.Equal(16 + 10, window.ClientSize.Width - 16 - laidOut.Bounds.Width);
             Assert.Equal(16, body.Bounds.Height - laidOut.Bounds.Height);
         }
         finally { window.Close(); }
@@ -256,8 +279,6 @@ public sealed class DialogWindowTests
     // The remaining reference dialogs of MD1: no title repeated in the body, Escape through the policy, the footer through the factory.
     [Theory]
     [InlineData("Desktop/Views/Media/MediaOccurrencesWindow.cs", null, false)]
-    [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs", "internal static class ReaderGroupsPrompt", true)]
-    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs", "private async Task<bool> ConfirmAsync(", true)]
     public void ReferenceDialogsUseTheFactoryAndShowTheTitleOnlyInTheTitleBar(string path, string? anchor, bool footer)
     {
         string source = File.ReadAllText(Source(path));
@@ -268,6 +289,21 @@ public sealed class DialogWindowTests
         Assert.DoesNotContain("Text = Title", part);
         Assert.Equal(footer, part.Contains("DialogFooter.Build(", StringComparison.Ordinal));
         Assert.Matches(@"DialogWindow\.(Configure|Create)\(", part);
+    }
+
+    // R15 modal pass: PostBookmarksDialog and ReaderGroupsDialog delegate confirmations to DialogPrompt
+    // instead of building their own S-step confirmation windows.
+    [Theory]
+    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs", "private async Task<bool> ConfirmAsync(", "DialogPrompt.ConfirmAsync(")]
+    [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs", "internal static class ReaderGroupsPrompt", "DialogPrompt.Build(")]
+    public void CollectionConfirmPromptsDelegateToDialogPrompt(string path, string anchor, string promptCall)
+    {
+        string source = File.ReadAllText(Source(path));
+        string part = source[source.IndexOf(anchor, StringComparison.Ordinal)..];
+        Assert.Contains(promptCall, part);
+        Assert.DoesNotContain("DialogWindow.Create(", part);
+        Assert.DoesNotContain("DialogFooter.Build(", part);
+        Assert.DoesNotContain("Key.Escape", part);
     }
 
     // MD2: the class-based dialogs of the archive, transfer, search, tag and media groups. Each takes its size step and its
@@ -294,7 +330,7 @@ public sealed class DialogWindowTests
     {
         string source = File.ReadAllText(Source(path));
         string kind = modal ? "true" : "false";
-        Assert.Matches(@"DialogWindow\.Configure\(this, DialogSize\.[SMLX], modal: " + kind + @"\)", source);
+        Assert.Matches(@"DialogWindow\.Configure\(this, DialogSize\.(?:[SML]|XL), modal: " + kind + @"(, (heightToContent|maximize): (true|false))*\)", source);
         Assert.Matches(@"DialogWindow\.Frame\(this, [^;]*modal: " + kind + @"[,)]", source);
         Assert.Contains("DialogEscape.Attach(this", source);
         // The tag dialogs and the import dialog keep one Escape rule of their own: the first press closes an open suggestion list.
@@ -344,6 +380,7 @@ public sealed class DialogWindowTests
     [Fact]
     public void AStatusAboveTheActionsKeepsTheFullWidthAndTheActionOrder()
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         TextBlock status = new() { Name = "Outcome" };
         Button first = new(), primary = new();
         Border footer = DialogFooter.Build(primary, new Control[] { first }, status, statusAbove: true);

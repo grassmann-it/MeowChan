@@ -9,8 +9,23 @@ namespace MeowChan.Desktop.Commands;
 /// <summary>Maintained runtime copy of the R09-08d action inventory. No docs filesystem dependency.</summary>
 public static class CommandCatalog
 {
+    public const string MoveMediaToTrash = "media.trash";
+    public const string OpenTrash = "media.trash.open";
+    public const string RestoreFromTrash = "trash.restore";
+    public const string PurgeTrashSelection = "trash.purge";
+    public const string EmptyTrash = "trash.empty";
+    internal const string RetiredArchiveDelete = "archive.delete-permanently";
+    internal const string ReaderGroupsMembersContext = "dialog:reader-groups-members";
+    internal const string TrashContext = "dialog:trash";
+    internal const string BooruSelectResult = "booru.result.select";
+    internal const string BooruRevealPreview = "booru.preview.reveal";
+    internal const string BooruInlineGallery = "booru-inline-gallery";
+    internal const string BooruViewer = "booru-viewer";
+    internal const string MediaStageContext = "media-stage";
+
     private static readonly CommandDefinition[] Entries =
     {
+        new("help.user-guide", "help.userGuide", "User guide", "Anleitung", "help-circle", null, CommandScope.Application, new[] { "shell" }),
         new("sections.open-navigation", "command.sections.open-navigation", "Navigate sections", "Abschnitte öffnen", "list", null, CommandScope.Settings, new[] { "settings" }),
         new("sections.go-to", "command.sections.go-to", "Go to selected section", "Ausgewählten Abschnitt öffnen", "arrow-right", null, CommandScope.Settings, new[] { "settings-sections" }),
         new("reader.skip-unavailable-group-member", "command.reader.skip-unavailable-group-member", "Skip unavailable member", "Fehlendes Mitglied überspringen", "arrow-right", null, CommandScope.Reader, new[] { "large-reader-navigation" }),
@@ -20,38 +35,39 @@ public static class CommandCatalog
         new("reader-groups.delete", "command.reader-groups.delete", "Delete group", "Gruppe löschen", "x-circle", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
         new("reader-groups.add-members", "command.reader-groups.add-members", "Add threads", "Threads hinzufügen", "plus-circle", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
         new("reader-groups.remove-member", "command.reader-groups.remove-member", "Remove thread", "Thread entfernen", "minus", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
-        new("reader-groups.move-up", "command.reader-groups.move-up", "Move thread up", "Thread nach oben", "arrow-up", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
-        new("reader-groups.move-down", "command.reader-groups.move-down", "Move thread down", "Thread nach unten", "arrow-down", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
+        new("reader-groups.move-up", "command.reader-groups.move-up", "Move thread up", "Thread nach oben", "arrow-up", "Alt+Up", CommandScope.Dialog, new[] { "reader-groups-dialog" }, new[] { ReaderGroupsMembersContext }),
+        new("reader-groups.move-down", "command.reader-groups.move-down", "Move thread down", "Thread nach unten", "arrow-down", "Alt+Down", CommandScope.Dialog, new[] { "reader-groups-dialog" }, new[] { ReaderGroupsMembersContext }),
         new("reader-groups.save", "command.reader-groups.save", "Save group", "Gruppe speichern", "save", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
         new("reader-groups.read", "command.reader-groups.read", "Read group", "Gruppe lesen", "book-open", null, CommandScope.Dialog, new[] { "reader-groups-dialog" }),
         new("media.tags.edit", "media.tags.edit", "Edit tags…", "Tags bearbeiten…", "edit-2", "Primary+Shift+T", CommandScope.Media | CommandScope.Reader | CommandScope.Gallery, new[] { "media-context-menu", "reader-attachment-menu" }, new[] { "media", "reader", "gallery" }),
         new("media.copy-booru-tags", "command.media.copy-booru-tags", "Copy tags as Booru text", "Tags als Booru-Text kopieren", "copy", null, CommandScope.None, new[] { "media-context-menu", "reader-attachment-menu", "gallery-menu", "booru-hit", "tagging-list-menu" }, Array.Empty<string>()),
-        new("media.queue.add", "command.media.queue.add", "Add to tagging queue", "Zur Tagging-Warteschlange hinzufügen", "plus", "Q", CommandScope.Media | CommandScope.Reader | CommandScope.Gallery | CommandScope.Archive, new[] { "media-context-menu", "reader-attachment-menu", "gallery-menu" }, new[] { "media", "reader", "gallery" }),
-        // QW4: selects the next shown medium without own media tags (the rule of the "untagged" filter). Deliberately no default key: it is bound in Settings, Shortcuts.
-        new("media.next-untagged", "command.media.next-untagged", "Next untagged medium", "Nächstes Medium ohne Tags", "arrow-right", null, CommandScope.Media, new[] { "media-page" }),
+        new("media.queue.add", "command.media.queue.add", "Add to tagging queue", "Zur Tagging-Warteschlange", "plus", "Q", CommandScope.Media | CommandScope.Reader | CommandScope.Gallery | CommandScope.Archive, new[] { "media-context-menu", "reader-attachment-menu", "gallery-menu" }, new[] { "media", "reader", "gallery" }),
+        // QW4 / K1: selects the next shown medium without own media tags (the rule of the "untagged" filter); Primary+N default since revision 38.
+        new("media.next-untagged", "command.media.next-untagged", "Next untagged medium", "Nächstes Medium ohne Tags", "arrow-right", "Primary+N", CommandScope.Media, new[] { "media-page" }),
         new("media.queue.open", "command.media.queue.open", "Walk through tagging queue", "Tagging-Warteschlange durchgehen", "list", null, CommandScope.Application, new[] { "media-page" }),
         // PT2: the tagging page and the commands of its queue list (execution context "tagging"). The page has a footer button behind
         // Media, a More entry and a ⋯ entry like every main page. The main pages carry no fixed digit here: Ctrl/Cmd+1, 2, 3 ... follow the
         // footer buttons the person chose (MainPageOrder.Numbering, EffectiveShortcutBindings.Defaults).
         new("navigation.tagging", "command.navigation.tagging", "Tagging", "Taggen", "tag", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
-        new("tagging.start", "command.tagging.start", "Start tagging", "Taggen starten", "play", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
-        new("tagging.continue-here", "command.tagging.continue-here", "Continue here", "Hier fortsetzen", "play", "Enter", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
-        // Revision 19 (decision #125): D marks the selected entries done, S skipped, Alt+M shows them in Media (the thread's "Show in Media" key);
+        new("tagging.start", "command.tagging.start", "Start tagging", "Taggen starten", "play", "Primary+P", CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
+        new("tagging.continue-here", "command.tagging.continue-here", "Continue here", "Hier fortsetzen", "play", "Primary+Enter", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
+        // Revision 19 (decision #125) / revision 38 (K1): D marks the selected entries done, O open, S skipped, Alt+M shows them in Media;
         // single letters only act in the queue list, never in a text field (TaggingPage.OnListKeyDown, MainWindow.IsListCommandSource).
         new("tagging.mark-done", "command.tagging.mark-done", "Mark as finished", "Als erledigt markieren", "check", "D", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
-        new("tagging.mark-open", "command.tagging.mark-open", "Mark as open", "Als offen markieren", "circle", null, CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
+        new("tagging.mark-open", "command.tagging.mark-open", "Mark as open", "Als offen markieren", "circle", "O", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.mark-skipped", "command.tagging.mark-skipped", "Mark as skipped", "Als übersprungen markieren", "chevron-right", "S", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-up", "command.tagging.move-up", "Move up", "Nach oben", "arrow-up", "Alt+Up", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-down", "command.tagging.move-down", "Move down", "Nach unten", "arrow-down", "Alt+Down", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.remove", "command.tagging.remove", "Remove from queue", "Aus der Warteschlange entfernen", "x", "Delete", CommandScope.Media, new[] { "tagging-list-menu", "media-grid-keys" }, new[] { "tagging", "media" }),
         // TG1: the rest of the entry menu (list and grid). Tag…, the stamp, the gallery, the thread, the folder and the file path are the
         // existing commands of the media page and the gallery (one id, one key, one binding); these have no counterpart there.
-        new("tagging.tag-together", "command.tagging.tag-together", "Tag together…", "Gemeinsam taggen…", "tag", null, CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
+        new("tagging.tag-together", "command.tagging.tag-together", "Tag together…", "Gemeinsam taggen…", "tag", "Primary+Shift+T", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.show-in-media", "command.tagging.show-in-media", "Show in Media", "In Medien zeigen", "grid", "Alt+M", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-first", "command.tagging.move-first", "Move to the start", "An den Anfang", "chevrons-up", "Alt+Home", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-last", "command.tagging.move-last", "Move to the end", "Ans Ende", "chevrons-down", "Alt+End", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.add", "command.tagging.add", "Add…", "Hinzufügen…", "plus", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.stamp", "command.tagging.stamp", "Stamp", "Stempel", "tag", "F9", CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
+        new("tagging.view", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.preview-column", "command.tagging.preview-column", "Thumbnails", "Vorschaubilder", "image", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.clear-done", "command.tagging.clear-done", "Remove finished", "Erledigte entfernen", "check-square", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.clear", "command.tagging.clear", "Clear queue…", "Warteschlange leeren…", "x-circle", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
@@ -59,7 +75,7 @@ public static class CommandCatalog
         // entries no longer look alike.
         new("media.rating.edit", "command.media.rating.edit", "Rate and tag…", "Bewerten und taggen…", "star-half", "R", CommandScope.Media | CommandScope.Reader | CommandScope.Gallery, new[] { "media-rating" }),
         new("media.rating.clear", "command.media.rating.clear", "Remove rating", "Bewertung entfernen", "star-half", "0", CommandScope.Media | CommandScope.Gallery | CommandScope.Dialog, new[] { "media-rating" }),
-        new("media.rating.manage", "command.media.rating.manage", "Manage saved ratings…", "Gespeicherte Bewertungen verwalten…", "star-half", null, CommandScope.Media | CommandScope.Archive | CommandScope.Gallery, new[] { "media-page", "archive-media-rating", "gallery-overflow" }),
+        new("media.rating.manage", "command.media.rating.manage", "Manage saved ratings…", "Gespeicherte Bewertungen verwalten…", "star-half", null, CommandScope.Dialog, new[] { "tag-manager" }, new[] { "dialog:tag-manager" }),
         new("media.rating.remove-selected", "command.media.rating.remove-selected", "Remove selected rating…", "Ausgewählte Bewertung entfernen…", "star-half", null, CommandScope.Dialog, new[] { "media-ratings-manager" }),
         new("media.rating.cleanup-retry", "command.media.rating.cleanup-retry", "Retry rating cleanup", "Bewertungsbereinigung wiederholen", "star-half", null, CommandScope.Dialog, new[] { "archive-deletion-result" }),
         new("media.rating.set-1", "command.media.rating.set-1", "Rating: 1 of 5", "Bewertung: 1 von 5", "star-half", "1", CommandScope.Media | CommandScope.Gallery | CommandScope.Dialog, new[] { "media-rating" }),
@@ -72,7 +88,7 @@ public static class CommandCatalog
         new("media.label.green", "command.media.label.green", "Label: green", "Farblabel: Grün", "tag", "8", CommandScope.Media | CommandScope.Gallery, new[] { "media-rating" }),
         new("media.label.blue", "command.media.label.blue", "Label: blue", "Farblabel: Blau", "tag", "9", CommandScope.Media | CommandScope.Gallery, new[] { "media-rating" }),
         new("media.label.clear", "command.media.label.clear", "Remove label", "Farblabel entfernen", "tag", null, CommandScope.Media | CommandScope.Gallery, new[] { "media-rating" }),
-        new("post-bookmarks.open-manager", "bookmarks.title", "Post bookmarks", "Post-Lesezeichen", "message-square", null, CommandScope.Application, new[] { "app-menu", "archive-results-toolbar", "archive-card-menu", "archive-table-menu", "reader-thread-menu" }),
+        new("post-bookmarks.open-manager", "bookmarks.title", "Post bookmarks", "Post-Lesezeichen", "bookmark", "Primary+B", CommandScope.Application, new[] { "app-menu", "reader-toolbar" }),
         new("post-bookmarks.edit-post", "bookmarks.edit", "Add / edit post bookmark…", "Post-Lesezeichen hinzufügen / bearbeiten…", "edit-2", null, CommandScope.Reader, new[] { "reader-post-menu" }),
         new("post-bookmarks.open-target", "bookmarks.open", "Open exact local post", "Exakten lokalen Post öffnen", "corner-up-right", null, CommandScope.Dialog, new[] { "post-bookmarks" }),
         new("post-bookmarks.save", "bookmarks.save", "Save bookmark", "Lesezeichen speichern", "save", null, CommandScope.Dialog, new[] { "post-bookmarks" }),
@@ -90,7 +106,7 @@ public static class CommandCatalog
         new("navigation.archive", "command.navigation.archive", "Archive", "Archiv", "archive", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
         new("navigation.media", "command.navigation.media", "Media", "Medien", "grid", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
         new("navigation.booru", "command.navigation.booru", "Booru", "Booru", "search", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
-        new("navigation.rules", "command.navigation.rules", "Rules", "Regeln", "sliders", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
+        new("navigation.rules", "command.navigation.rules", "Rules", "Regeln", "shield", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
         new("navigation.sources", "command.navigation.sources", "Plugins", "Plugins", "globe", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
         // The Diagnostics segment of Status: no main page, no default gesture (MainPageOrder.StatusSegmentCommandIds); the Sources page opens it.
         new("navigation.diagnostics", "command.navigation.diagnostics", "Diagnostics", "Diagnose", "activity", null, CommandScope.Sources | CommandScope.Application, new[] { "sources", "status-segment" }),
@@ -104,6 +120,9 @@ public static class CommandCatalog
         new("plugins.build", "plugins.build", "Build and test", "Bauen und testen", "tool", null, CommandScope.Settings, new[] { "plugins" }),
         new("plugins.cancel", "plugins.cancel", "Cancel operation", "Vorgang abbrechen", "x", null, CommandScope.Settings, new[] { "plugins" }),
         new("plugins.probe", "plugins.probe", "Fetch test URL", "Test-URL abrufen", "download", null, CommandScope.Settings, new[] { "plugins" }),
+        new("plugins.list.filter", "plugins.list.filter", "Show list filters", "Listenfilter einblenden", "filter", null, CommandScope.None, new[] { "plugins" }),
+        new("plugins.list.selection", "plugins.list.selection", "Start selection", "Auswahl beginnen", "check-square", null, CommandScope.None, new[] { "plugins" }),
+        new("plugins.list.done", "plugins.list.done", "End selection", "Auswahl beenden", "check", null, CommandScope.None, new[] { "plugins" }),
         new("plugins.enable", "plugins.enable", "Enable plugin", "Plugin aktivieren", "power", null, CommandScope.Settings, new[] { "plugins" }),
         new("plugins.disable", "plugins.disable", "Disable plugin", "Plugin deaktivieren", "power", null, CommandScope.Settings, new[] { "plugins" }),
         new("plugins.details", "plugins.details", "Show details", "Details anzeigen", "info", null, CommandScope.Settings, new[] { "plugins" }),
@@ -120,13 +139,26 @@ public static class CommandCatalog
         new("navigation.status", "command.navigation.status", "Status", "Status", "activity", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
         // The Statistics segment of Status: no default gesture; the header graph and the tray open it.
         new("navigation.statistics", "command.navigation.statistics", "Statistics", "Statistik", "monitor", null, CommandScope.Application, new[] { "status-segment", "header-graph", "tray" }),
+        new("booru.view", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru" }),
         new("booru.search.submit", "booru.tabs.command.submit", "Submit Booru search", "Booru-Suche starten", "search", "Enter", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.search.alternate", "booru.tabs.command.alternate", "Submit Booru search in a new tab", "Booru-Suche in einem neuen Tab starten", "search", "Shift+Enter", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
+        new("booru.search.refresh", "booru.ui.search.refresh", "Refresh", "Aktualisieren", "refresh-cw", "Primary+R", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru", BooruInlineGallery }),
         new("booru.search.watch", "booru.tabs.command.watch", "Watch a Booru query", "Booru-Suche beobachten", "plus", "Primary+Shift+F7", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.search.download-all", "booru.tabs.command.downloadAll", "Start or stop Booru bulk download", "Booru-Sammeldownload starten oder stoppen", "download", "Primary+Shift+F8", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
-        new("booru.open", "booru.ui.command.open", "Danbooru search and watchers…", "Danbooru-Suche und Suchbeobachtungen…", "search", null, CommandScope.Application, new[] { "app-menu", "tools-menu" }),
+        new("booru.tabs.reopen", "booru.tabs.reopen", "Reopen last closed Booru tab", "Letzten geschlossenen Booru-Tab wieder öffnen", "rotate-ccw", "Primary+Shift+T", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.new", "booru.tabs.new", "New search tab", "Neuer Such-Tab", "plus", "Primary+T", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.close", "booru.tabs.close", "Close tab", "Tab schließen", "x", "Primary+W", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.previous", "booru.tabs.previous", "Previous Booru tab", "Voriger Booru-Tab", "chevron-left", "Primary+PageUp", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.next", "booru.tabs.next", "Next Booru tab", "Nächster Booru-Tab", "chevron-right", "Primary+PageDown", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.source-tags.focus", "booru.toolbar.showTags", "Show source tags", "Quell-Tags anzeigen", "tag", "T", CommandScope.None, new[] { "booru-sidebar" }, new[] { "booru", BooruInlineGallery }),
+        new("booru.preview-privacy", "booru.previewPrivacy.toggle", "Preview privacy", "Privatmodus für Vorschauen", "image", "Primary+Shift+F9", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru" }),
+        new(BooruSelectResult, "booru.shortcuts.select", "Toggle result selection", "Ergebnisauswahl umschalten", "check", "Space", CommandScope.None, new[] { "booru-hit", "booru-gallery" }, new[] { "booru", BooruInlineGallery, BooruViewer }),
+        new(BooruRevealPreview, "booru.shortcuts.reveal", "Reveal blurred preview (hold)", "Unscharfe Vorschau aufdecken (halten)", "eye", "V", CommandScope.None, new[] { "booru-preview" }, new[] { "booru", BooruInlineGallery, BooruViewer, "media", "reader", "gallery", "tagging", "dialog:similar-photos", "archive", "downloads" }),
+        new("booru.open", "booru.ui.command.open", "Booru search and watchers…", "Booru-Suche und Suchbeobachtungen…", "search", null, CommandScope.Application, new[] { "app-menu", "tools-menu" }),
+        new("workspace.command-palette", "command.workspace.command-palette", "Command palette", "Befehlspalette", "search", "Primary+K", CommandScope.Application, new[] { "app-menu" }),
         new("navigation.settings", "command.navigation.settings", "Settings", "Einstellungen", "settings", "Primary+,", CommandScope.Application, new[] { "footer", "app-menu" }),
         new("navigation.about", "command.navigation.about", "About MeowChan", "Über MeowChan", "info", null, CommandScope.Settings | CommandScope.Application, new[] { "app-menu", "settings:planned" }),
+        new("about.whats-new", "about.whatsNew.open", "What's new", "Neu in dieser Version", "file-text", null, CommandScope.About | CommandScope.Application, new[] { "about", "shell" }, new[] { "shell" }),
         new("navigation.tools-menu", "command.navigation.tools-menu", "More", "Mehr", "more-horizontal", null, CommandScope.Application, new[] { "footer" }),
         // R8 of the work-view plan: switches Minimal -> Simple -> Advanced -> Minimal. No default gesture (it would collide with a
         // profile's own bindings); the user assigns one under Shortcuts. The app menu carries it in every view.
@@ -146,14 +178,30 @@ public static class CommandCatalog
         new("watch.import-clipboard", "command.watch.import-clipboard", "Add URLs from clipboard", "URLs aus Zwischenablage hinzufügen", "clipboard", "Primary+V", CommandScope.Downloads, new[] { "tray", "downloads-list-keyboard", "empty-add" }),
         new("selection.select-all", "command.selection.select-all", "Select all", "Alle auswählen", "check-square", "Primary+A", CommandScope.Downloads, new[] { "downloads-thread-list", "downloads-board-list" }),
         new("thread.read", "command.thread.read", "Read posts", "Posts lesen", "eye", "Enter", CommandScope.Archive | CommandScope.Reader | CommandScope.Gallery | CommandScope.Downloads, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar", "gallery-empty-state", "thread-double-click" }),
-        new("gallery.open", "command.gallery.open", "Open in gallery", "In der Galerie öffnen", "image", "Enter", CommandScope.Archive | CommandScope.Reader | CommandScope.Media | CommandScope.Downloads | CommandScope.Gallery, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar", "media-list", "media-tiles", "inline-attachment" }),
+        new("gallery.open", "command.gallery.open", "Open in gallery", "In der Galerie öffnen", "image", "Enter", CommandScope.Archive | CommandScope.Reader | CommandScope.Media | CommandScope.Downloads | CommandScope.Gallery, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar", "media-list", "media-tiles", "inline-attachment", "tagging-list-menu" }, new[] { "archive", "reader", "media", "downloads", "gallery", "tagging" }),
+        new(MoveMediaToTrash, "media.managed.park", "Move to trash", "In den Papierkorb", "trash-2", "Delete",
+            CommandScope.Media | CommandScope.Gallery | CommandScope.Reader, new[] { "media-selection-bar", "media-context-menu", "gallery-toolbar", "gallery-menu", "reader-attachment-menu" },
+            new[] { "media", "gallery", "gallery-tagging" }),
+        new(OpenTrash, "media.managed.trash", "Trash", "Papierkorb", "trash-2", null, CommandScope.Application | CommandScope.Media, new[] { "shell", "app-menu", "media-page-menu" }),
+        new(RestoreFromTrash, "media.managed.restore", "Restore", "Wiederherstellen", "rotate-ccw", null,
+            CommandScope.Dialog, new[] { "trash-selection" }, new[] { TrashContext }),
+        new(PurgeTrashSelection, "media.managed.purge", "Delete permanently…", "Endgültig löschen…", "x-circle", null,
+            CommandScope.Dialog, new[] { "trash-selection" }, new[] { TrashContext }),
+        new(EmptyTrash, "media.managed.purgeAll", "Empty trash…", "Papierkorb leeren…", "x-circle", null,
+            CommandScope.Dialog, new[] { "trash-page-menu" }, new[] { TrashContext }),
         // The empty Media page opens the read-only folder-source flow; keep its presentation in the shared command catalog.
         // QW-A #1: the empty Media page offers "Link folder…"; the page's More menu offers
         // the settings group that manages all linked folders.
         new("media.link-folder", "command.media.link-folder", "Link folder…", "Ordner verknüpfen…", "folder", null, CommandScope.Media, new[] { "media-empty-state" }),
         new("media.folders", "command.media.folders", "Media folders…", "Medienordner…", "folder", null, CommandScope.Media, new[] { "media-page" }),
+        new("media.sort", "media.sort.by", "Sort by", "Sortieren nach", "list", null, CommandScope.Media, new[] { "media-toolbar", "media-page-menu" }, new[] { "media" }),
+        new("media.shuffle", "media.shuffle", "Shuffle again", "Neu mischen", "shuffle", null, CommandScope.Media, new[] { "media-toolbar", "media-page-menu" }, new[] { "media" }),
         new("media.focus-mode", "command.media.focus-mode", "Focus mode", "Fokusmodus", "maximize", "Shift+F", CommandScope.Media, new[] { "media-toolbar", "media-tiles" }, new[] { "media" }),
-        new("media.select-all", "command.media.select-all", "Select all media", "Alle Medien auswählen", "check-square", "Primary+A", CommandScope.Media, new[] { "media-tiles" }),
+        new("media.select-all", "command.media.select-all", "Select all media", "Alle Medien auswählen", "check-square", "Primary+A", CommandScope.Media | CommandScope.Gallery, new[] { "media-tiles", "gallery-tag-panel" }, new[] { "media", "gallery" }),
+        // Primary+Shift+A belongs to navigation.archive (PageKeyScheme) and Primary+Shift+I to import.open (both shell-wide);
+        // Primary+Shift+V (Ctrl+Shift+V / ⇧⌘V) is conflict-free across every context and platform.
+        new("media.view", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.Media, new[] { "media" }),
+        new("media.select-invert", "command.media.select-invert", "Invert selection", "Auswahl umkehren", "refresh-cw", "Primary+Shift+V", CommandScope.Media, new[] { "media-tiles", "media-selection-bar" }, new[] { "media" }),
         // Interaction audit 1.1.0: the Layout menu tile-size steps also have direct Ctrl/Cmd bindings. The tagging page's grid shares the media page's
         // tile size (it is one setting), so these commands also run there (the "tagging" context); the reset key (Ctrl/Cmd+0) is new in revision 20.
         // The Booru page's tile view (context "booru", E1) answers the same three commands: the same keys, no new default, a tile size of its own (Config.BooruTileSize).
@@ -168,29 +216,33 @@ public static class CommandCatalog
         new("gallery.open-results", "command.gallery.open-results", "All matches in gallery", "Alle Treffer in der Galerie", "image", null, CommandScope.Archive, new[] { "archive-results-toolbar" }),
         new("archive.open-results-in-media", "command.archive.open-results-in-media", "All matches in Media", "Alle Treffer in Medien", "grid", null, CommandScope.Archive, new[] { "archive-results-toolbar" }),
         new("thread.show-in-media", "command.thread.show-in-media", "Show in Media", "In Medien zeigen", "grid", "Alt+M", CommandScope.Archive | CommandScope.Reader | CommandScope.Downloads, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-thread-menu" }),
-        new("thread.details", "command.thread.details", "Show details", "Details anzeigen", "info", "Alt+Enter", CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-toolbar", "archive-card-menu", "archive-table-menu", "reader-thread-menu" }),
+        new("thread.details", "command.thread.details", "Show details", "Details anzeigen", "panel-right", "Alt+Enter", CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-toolbar", "archive-card-menu", "archive-table-menu", "reader-thread-menu" }),
+        new("details.size.larger", "command.details.size.larger", "Enlarge details", "Details vergrößern", "arrow-up", "Alt+Up", CommandScope.Downloads, new[] { "downloads-inspector" }),
+        new("details.size.smaller", "command.details.size.smaller", "Shrink details", "Details verkleinern", "arrow-down", "Alt+Down", CommandScope.Downloads, new[] { "downloads-inspector" }),
+        new("details.size.full", "command.details.size.full", "Show details at full height", "Details in voller Höhe anzeigen", "chevrons-up", "Alt+Shift+Enter", CommandScope.Downloads, new[] { "downloads-inspector" }),
         new("inspector.close", "command.inspector.close", "Close details", "Details schließen", "x", null, CommandScope.Downloads, new[] { "downloads-inspector" }),
         new("watch.check", "command.watch.check", "Check now", "Jetzt prüfen", "refresh-cw", "F5", CommandScope.Archive | CommandScope.Diagnostics | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-inspector", "archive-card-menu", "archive-table-menu", "diagnostics", "reader-thread-menu" }),
         new("watch.retry-media", "command.watch.retry-media", "Retry missing media", "Fehlende Medien laden", "download-cloud", "Shift+F5", CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-inspector", "archive-card-menu", "archive-table-menu", "reader-thread-menu" }),
-        new("rules.edit-scope", "command.rules.edit-scope", "Media rules…", "Medienregeln…", "sliders", "Primary+R", CommandScope.Archive | CommandScope.Sources | CommandScope.Downloads | CommandScope.Reader | CommandScope.Media, new[] { "downloads-thread-menu", "downloads-board-menu", "archive-card-menu", "archive-table-menu", "sources", "reader-thread-menu" }),
+        new("rules.edit-scope", "command.rules.edit-scope", "Media rules…", "Medienregeln…", "shield", "Primary+R", CommandScope.Archive | CommandScope.Sources | CommandScope.Downloads | CommandScope.Reader | CommandScope.Media, new[] { "downloads-thread-menu", "downloads-board-menu", "archive-card-menu", "archive-table-menu", "sources", "reader-thread-menu" }),
         new("board.filters", "command.board.filters", "Thread filters…", "Threadfilter…", "filter", "Primary+Shift+F", CommandScope.Downloads, new[] { "downloads-board-menu" }),
         new("board.browse-archive", "boardArchive.browse", "Browse board archive…", "Boardarchiv durchsuchen…", "archive", null, CommandScope.Downloads, new[] { "downloads-board-menu" }),
+        new("board.show-in-media", "media.link.boardMenu", "Show this board in Media", "Dieses Board in Medien anzeigen", "grid", null, CommandScope.None, new[] { "media-origin-link" }, Array.Empty<string>()),
         new("location.open-folder", "command.location.open-folder", "Open folder", "Ordner öffnen", "folder", "Primary+O", CommandScope.Archive | CommandScope.Media | CommandScope.Dialog | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-inspector", "archive-card-menu", "archive-table-menu", "media-preview", "export-result", "tray", "reader-thread-menu" }),
         new("location.open-source", "command.location.open-source", "Open source in browser", "Quelle im Browser öffnen", "external-link", "Primary+Shift+O", CommandScope.Archive | CommandScope.Sources | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-inspector", "archive-card-menu", "archive-table-menu", "sources", "reader-thread-menu" }),
         new("selection.copy-links", "command.selection.copy-links", "Copy link(s)", "Link(s) kopieren", "link", "Primary+C", CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-inspector", "archive-card-menu", "archive-table-menu", "reader-thread-menu" }),
-        new("watch.copy-all-links", "command.watch.copy-all-links", "Copy all URLs", "Alle URLs kopieren", "copy", null, CommandScope.Downloads | CommandScope.Application, new[] { "downloads-footer" }),
+        new("watch.copy-all-links", "command.watch.copy-all-links", "Copy list URLs", "Listen-URLs kopieren", "copy", null, CommandScope.Downloads | CommandScope.Application, new[] { "downloads-table" }),
         new("watch.remove", "command.watch.remove", "Stop watching", "Beobachtung beenden", "eye-off", "Delete", CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-inspector", "archive-card-menu", "archive-table-menu", "reader-thread-menu" }),
-        new("archive.delete-permanently", "command.archive.delete-permanently", "Delete from archive…", "Aus Archiv löschen…", "x-circle", "Shift+Delete", CommandScope.Archive, new[] { "archive-card-menu", "archive-table-menu" }),
         new("archive.previous-page", "command.archive.previous-page", "Previous results page", "Vorherige Ergebnisseite", "chevron-left", "Alt+PageUp", CommandScope.Archive, new[] { "archive-results-list" }),
         new("archive.next-page", "command.archive.next-page", "Next results page", "Nächste Ergebnisseite", "chevron-right", "Alt+PageDown", CommandScope.Archive, new[] { "archive-results-list" }),
         new("archive.select-page", "command.archive.select-page", "Select all on this page", "Alle auf dieser Seite auswählen", "check-square", "Primary+A", CommandScope.Archive, new[] { "archive-results-list" }),
         new("input.focus-download-search", "command.input.focus-download-search", "Search local downloads", "Lokale Downloads durchsuchen", "search", "Primary+F", CommandScope.Downloads, new[] { "downloads" }),
-        new("export.open-all-results-html-dialog", "command.export.open-all-results-html-dialog", "Export all results", "Alle Treffer exportieren", "download", null, CommandScope.Archive, new[] { "archive-results-toolbar" }),
-        new("archive.refresh", "command.archive.refresh", "Refresh archive", "Archiv aktualisieren", "refresh-cw", null, CommandScope.Archive, new[] { "archive-toolbar" }),
-        new("archive.transfer-preview", "transfer.preview.open", "Inspect transfer package…", "Transferpaket prüfen…", "archive", null, CommandScope.Archive, new[] { "archive-header" }),
+        new("export.open-all-results-html-dialog", "command.export.open-all-results-html-dialog", "Export all results", "Alle Treffer exportieren", "upload", null, CommandScope.Archive, new[] { "archive-results-toolbar" }),
+        new("archive.refresh", "command.archive.refresh", "Refresh archive", "Archiv aktualisieren", "refresh-cw", "Primary+F5", CommandScope.Archive, new[] { "archive-toolbar" }),
+        new("archive.post-link", "archive.postLink.open", "Open archived post by link", "Archivierten Post per Link öffnen", "crosshair", null, CommandScope.Archive, new[] { "archive-header" }),
+        new("archive.transfer-preview", "transfer.preview.open", "Inspect transfer package…", "Transferpaket prüfen…", "package", null, CommandScope.Archive, new[] { "archive-header" }),
         // Export labels carry no trailing ellipsis (ExportLabelPunctuationTests); the tooltip names the dialog instead (DialogHint).
-        new("archive.transfer-export", "command.archive.transfer-export", "Export archive", "Archiv exportieren", "download", null, CommandScope.Archive, new[] { "archive-header" }),
-        new("archive.cleanup", "command.archive.cleanup", "Clean up archive…", "Archiv aufräumen…", "archive", null, CommandScope.Archive, new[] { "archive-toolbar" }),
+        new("archive.transfer-export", "command.archive.transfer-export", "Export archive", "Archiv exportieren", "upload", null, CommandScope.Archive, new[] { "archive-header" }),
+        new("archive.cleanup", "command.archive.cleanup", "Clean up archive…", "Archiv aufräumen…", "trash-2", null, CommandScope.Archive, new[] { "archive-toolbar" }),
         new("archive.saved-searches.open-manager", "savedSearch.openManager", "Saved searches…", "Gespeicherte Suchen…", "folder", null, CommandScope.Archive, new[] { "archive-results-toolbar" }),
         new("archive.saved-searches.save-current", "savedSearch.saveCurrent", "Save applied search…", "Angewandte Suche speichern…", "save", null, CommandScope.Archive | CommandScope.Dialog, new[] { "archive-results-toolbar" }),
         new("archive.saved-searches.apply", "savedSearch.apply", "Apply search", "Suche anwenden", "search", null, CommandScope.Dialog, new[] { "saved-searches-dialog" }),
@@ -206,8 +258,9 @@ public static class CommandCatalog
         new("archive.back-to-list", "command.archive.back-to-list", "Back to thread list", "Zurück zur Threadliste", "arrow-left", null, CommandScope.Reader, new[] { "embedded-reader" }),
         new("archive.capture-toggle", "command.archive.capture-toggle", "Start / stop post capture", "Post-Erfassung starten / stoppen", "circle", null, CommandScope.Reader | CommandScope.Application, new[] { "reader-thread-menu" }),
         new("reader.close", "command.reader.close", "Close reader", "Reader schließen", "arrow-left", "Escape", CommandScope.Reader, new[] { "large-reader-toolbar" }),
-        new("reader.expand", "command.reader.expand", "Reader", "Reader", "external-link", "Primary+Alt+Enter", CommandScope.Reader, new[] { "embedded-reader-toolbar" }),
-        new("reader.history-back", "command.reader.history-back", "Back to last read", "Zurück zum Lesestand", "arrow-left", "Alt+Left", CommandScope.Reader, new[] { "reader-toolbar" }, new[] { "reader-history" }),
+        new("reader.expand", "command.reader.expand", "Reader", "Leseansicht", "external-link", "Primary+Alt+Enter", CommandScope.Reader, new[] { "embedded-reader-toolbar" }),
+        new("reader.history-back", "command.reader.history-back", "Back in quote history", "Im Zitatverlauf zurück", "arrow-left", "Alt+Left", CommandScope.Reader, new[] { "reader-toolbar" }, new[] { "reader-history" }),
+        new("reader.history-forward", "command.reader.history-forward", "Forward in quote history", "Im Zitatverlauf vor", "arrow-right", "Alt+Right", CommandScope.Reader, new[] { "reader-toolbar" }),
         new("reader.previous-thread", "command.reader.previous-thread", "Previous thread", "Voriger Thread", "arrow-left", "Left", CommandScope.Reader, new[] { "large-reader-navigation" }),
         new("reader.next-thread", "command.reader.next-thread", "Next thread", "Nächster Thread", "arrow-right", "Right", CommandScope.Reader, new[] { "large-reader-navigation" }),
         new("reader.previous-post", "command.reader.previous-post", "Previous post", "Voriger Post", "arrow-up", "Up", CommandScope.Reader, new[] { "large-reader-navigation" }),
@@ -223,7 +276,12 @@ public static class CommandCatalog
         new("gallery.close", "command.gallery.close", "Close gallery", "Galerie schließen", "x", "Escape", CommandScope.Gallery, new[] { "gallery-toolbar" }),
         new("gallery.previous", "command.gallery.previous", "Previous media", "Voriges Medium", "chevron-left", "Left", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.next", "command.gallery.next", "Next media", "Nächstes Medium", "chevron-right", "Right", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
+        new("gallery.first", "command.gallery.first", "First media", "Erstes Medium", "chevron-left", "Home", CommandScope.Gallery, new[] { "gallery-keyboard" }),
+        new("gallery.last", "command.gallery.last", "Last media", "Letztes Medium", "chevron-right", "End", CommandScope.Gallery, new[] { "gallery-keyboard" }),
         new("gallery.fit", "command.gallery.fit", "Fit", "Einpassen", "image", "Primary+0", CommandScope.Gallery, new[] { "gallery-toolbar", "image-double-click" }),
+        new("gallery.fit-width", "command.gallery.fit-width", "Fit to width", "An Breite anpassen", "image", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
+        new("gallery.fit-height", "command.gallery.fit-height", "Fit to height", "An Höhe anpassen", "image", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
+        new("gallery.fit-fill", "command.gallery.fit-fill", "Fill gallery area", "Galeriefläche füllen", "image", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.actual-size", "command.gallery.actual-size", "1:1", "1:1", "crosshair", "Z", CommandScope.Gallery, new[] { "gallery-toolbar", "image-double-click" }),
         new("gallery.zoom-in", "command.gallery.zoom-in", "Zoom in", "Vergrößern", "zoom-in", "Plus", CommandScope.Gallery, new[] { "gallery-toolbar", "image-wheel" }),
         new("gallery.zoom-out", "command.gallery.zoom-out", "Zoom out", "Verkleinern", "zoom-out", "Minus", CommandScope.Gallery, new[] { "gallery-toolbar", "image-wheel" }),
@@ -237,10 +295,10 @@ public static class CommandCatalog
         new("gallery.slideshow-toggle", "command.gallery.slideshow-toggle", "Start / pause slideshow", "Diashow starten / pausieren", "play", "Shift+D", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.overlay-toggle", "command.gallery.overlay-toggle", "Toggle controls overlay", "Overlay-Bedienelemente umschalten", "sliders", "Shift+O", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.overlay-autohide-toggle", "command.gallery.overlay-autohide-toggle", "Toggle overlay auto-hide", "Automatisches Ausblenden umschalten", "sliders", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
-        new("gallery.post-overlay-toggle", "command.gallery.post-overlay-toggle", "Overlay / dock post panel", "Post-Panel überlagern / andocken", "layers", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
+        new("gallery.post-overlay-toggle", "command.gallery.post-overlay-toggle", "Overlay / dock post panel", "Post-Panel überlagern / andocken", "layers", "Shift+A", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.filmstrip-toggle", "command.gallery.filmstrip-toggle", "Show / hide filmstrip", "Filmstreifen anzeigen / ausblenden", "film", "Shift+L", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         // GL3: the layout menu. All unbound (rebindable); the filmstrip row of the menu is the Shift+L command above.
-        new("gallery.layout-menu", "command.gallery.layout-menu", "Open layout menu", "Layout-Menü öffnen", "columns", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
+        new("gallery.layout-menu", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.layout.tools", "command.gallery.layout.tools", "Layout: show / hide tools", "Layout: Werkzeuge anzeigen / ausblenden", "tool", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.layout.info", "command.gallery.layout.info", "Layout: show / hide info line", "Layout: Infozeile anzeigen / ausblenden", "info", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.layout.hints", "command.gallery.layout.hints", "Layout: show / hide hints", "Layout: Hinweise anzeigen / ausblenden", "help", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
@@ -277,8 +335,8 @@ public static class CommandCatalog
         new("admission.apply", "command.admission.apply", "Apply selection and watch", "Auswahl übernehmen und beobachten", "check", null, CommandScope.Application, new[] { "board-admission-footer" }),
         new("admission.reset-choice", "command.admission.reset-choice", "Use rules again", "Wieder Regeln verwenden", "rotate-ccw", null, CommandScope.Application, new[] { "board-admission-thread-row" }),
         new("admission.remove-rule", "command.admission.remove-rule", "Remove rule", "Regel entfernen", "x", null, CommandScope.Application, new[] { "board-admission-rule-row" }),
-        new("export.open-urltext-dialog", "urltext.export.open", "Export link list", "Linkliste exportieren", "download", null, CommandScope.Archive, new[] { "archive-card-menu", "archive-table-menu" }),
-        new("export.open-html-dialog", "command.export.open-html-dialog", "Export", "Exportieren", "download", "Primary+E", CommandScope.Archive | CommandScope.Reader | CommandScope.Downloads, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar" }),
+        new("export.open-urltext-dialog", "urltext.export.open", "Export link list", "Linkliste exportieren", "upload", null, CommandScope.Archive, new[] { "archive-card-menu", "archive-table-menu" }),
+        new("export.open-html-dialog", "command.export.open-html-dialog", "Export", "Exportieren", "upload", "Primary+E", CommandScope.Archive | CommandScope.Reader | CommandScope.Downloads, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar", "reader-thread-menu" }),
         new("export.open-previous", "command.export.open-previous", "Open previous export", "Früheren Export öffnen", "folder", null, CommandScope.Dialog, new[] { "html-export-dialog" }),
         new("export.associate", "command.export.associate", "Associate export folder…", "Exportordner zuordnen…", "link", null, CommandScope.Dialog, new[] { "html-export-dialog" }),
         new("export.find-legacy", "command.export.find-legacy", "Find older exports", "Ältere Exporte suchen", "search", null, CommandScope.Dialog, new[] { "html-export-legacy-section" }),
@@ -286,7 +344,7 @@ public static class CommandCatalog
         new("export.browse-parent", "command.export.browse-parent", "Choose parent folder", "Übergeordneten Ordner wählen", "folder", null, CommandScope.Dialog, new[] { "html-export-dialog", "original-export-dialog:planned" }),
         new("export.close", "command.export.close", "Close", "Schließen", "x", null, CommandScope.Dialog, new[] { "html-export-dialog" }),
         new("export.cancel", "command.export.cancel", "Cancel export", "Export abbrechen", "x-circle", null, CommandScope.Dialog, new[] { "html-export-progress", "original-export-progress:planned" }),
-        new("export.start-html", "command.export.start-html", "Export", "Exportieren", "download", null, CommandScope.Dialog, new[] { "html-export-dialog" }),
+        new("export.start-html", "command.export.start-html", "Export", "Exportieren", "upload", null, CommandScope.Dialog, new[] { "html-export-dialog" }),
         new("sources.select", "command.sources.select", "Select source", "Quelle auswählen", "globe", null, CommandScope.Sources, new[] { "sources-card" }),
         new("sources.back", "command.sources.back", "Back to Plugins", "Zurück zu Plugins", "arrow-left", null, CommandScope.Sources, new[] { "sources-details-narrow" }),
         new("watch.show-in-downloads", "command.watch.show-in-downloads", "Show in downloads", "In Downloads zeigen", "corner-up-right", null, CommandScope.Sources | CommandScope.Diagnostics | CommandScope.Downloads, new[] { "sources-watch-details", "diagnostics-details" }),
@@ -297,13 +355,14 @@ public static class CommandCatalog
         new("about.close", "command.about.close", "Close", "Schließen", "x", null, CommandScope.About | CommandScope.Application, new[] { "about-footer" }),
         new("viewer.focus-mode", "command.viewer.focus-mode", "Expand workspace / show list", "Arbeitsbereich vergrößern / Liste zeigen", "workspace-expand", null, CommandScope.Reader | CommandScope.Gallery, new[] { "embedded-reader", "embedded-gallery", "large-reader", "large-gallery" }),
         new("window.fullscreen", "command.window.fullscreen", "Enter / exit fullscreen", "Vollbild einschalten / verlassen", "maximize", "F11", CommandScope.Reader | CommandScope.Gallery | CommandScope.Downloads | CommandScope.Application, new[] { "shell", "downloads-threadwatcher", "reader", "gallery", "app-menu" }),
-        new("viewer.shortcut-help", "command.viewer.shortcut-help", "Keyboard shortcuts", "Tastaturhilfe", "help", "F1", CommandScope.Reader | CommandScope.Gallery, new[] { "reader", "gallery", "workspace" }),
+        new("viewer.shortcut-help", "command.viewer.shortcut-help", "Keyboard shortcuts", "Tastaturhilfe", "keyboard", "F1", CommandScope.Reader | CommandScope.Gallery, new[] { "reader", "gallery", "workspace" }),
         new("viewer.shortcut-hints", "command.viewer.shortcut-hints", "Show / hide shortcut hints", "Kurzhilfe anzeigen / ausblenden", "help", null, CommandScope.Reader | CommandScope.Gallery | CommandScope.Media | CommandScope.Settings, new[] { "reader", "gallery", "settings-reading-media" }),
         new("input.focus-search", "command.input.focus-search", "Focus search", "Suche fokussieren", "search", "Primary+F", CommandScope.Archive | CommandScope.Reader, new[] { "archive", "license-reader", "active-search-context" }),
         new("input.focus-media-search", "command.input.focus-media-search", "Search media", "Medien durchsuchen", "search", "Primary+F", CommandScope.Media, new[] { "media" }),
         new("input.focus-settings-search", "command.input.focus-settings-search", "Search settings", "Einstellungen durchsuchen", "search", "Primary+F", CommandScope.Settings, new[] { "settings" }, new[] { "settings" }),
         new("input.focus-diagnostics-search", "command.input.focus-diagnostics-search", "Search diagnostics", "Diagnose durchsuchen", "search", "Primary+F", CommandScope.Diagnostics, new[] { "diagnostics" }),
         new("archive.clear-filter", "command.archive.clear-filter", "Remove filter", "Filter entfernen", "x", null, CommandScope.Archive, new[] { "archive-active-filter-chip" }),
+        new("downloads.view", "view.name", "View", "Ansicht", "sliders", "Alt+V", CommandScope.Downloads, new[] { "downloads-table" }),
         new("table.choose-columns", "command.table.choose-columns", "Choose columns…", "Spalten auswählen…", "columns", null, CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-table", "archive-table" }),
         new("table.reset-layout", "command.table.reset-layout", "Reset table layout", "Tabellenlayout zurücksetzen", "rotate-ccw", null, CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-table", "archive-table", "split-layout" }),
         new("reader.font-size", "command.reader.font-size", "Reading font size", "Leseschriftgröße", "type", null, CommandScope.Reader | CommandScope.Media | CommandScope.Settings, new[] { "reader-toolbar", "settings-reading-media" }),
@@ -324,33 +383,47 @@ public static class CommandCatalog
         new("reader.post-filters", "command.reader.post-filters", "Post filters…", "Postfilter…", "filter", null, CommandScope.Reader, new[] { "reader-settings" }),
         // The reader's settings popover (R7, the toolbar's gear since RL1); a user shortcut opens it too.
         new("reader.thread-menu", "reader.thread.menu", "Thread", "Thread", "file-text", "Primary+Shift+J", CommandScope.Reader, new[] { "reader-toolbar" }),
-        new("reader.quick-settings", "command.reader.quick-settings", "Reader settings…", "Reader-Einstellungen…", "settings", null, CommandScope.Reader, new[] { "reader-settings" }),
+        // R15: the thread overview popover (counts, period, media and links of the open thread). No default gesture: a user can give it one.
+        new("reader.thread-info", "command.reader.thread-info", "Thread overview", "Thread-Übersicht", "info", null, CommandScope.Reader, new[] { "reader-toolbar", "reader-thread-menu" }),
+        // R15: the day calendar of the thread-info popover ("Jump to day"). No default gesture, so no platform conflict; a user can give it one.
+        new("reader.jump-to-day", "command.reader.jump-to-day", "Jump to day…", "Zu Tag springen…", "calendar", null, CommandScope.Reader, new[] { "reader-toolbar", "reader-thread-menu" }),
+        new("reader.quick-settings", "command.reader.quick-settings", "Reader settings…", "Reader-Einstellungen…", "sliders", "Alt+V", CommandScope.Reader, new[] { "reader-settings" }, new[] { "reader", "large-reader" }),
         // R8: the media sidebar of the large reader (a settings-popover switch) and its steps through the focused post's media.
-        new("media.sidebar.autohide", "command.media.sidebar.autohide", "Auto-hide sidebar controls", "Leisten automatisch ausblenden", "eye-off", "Shift+A", CommandScope.Reader | CommandScope.Media | CommandScope.Gallery, new[] { "reader", "media", "gallery-keyboard", "tagging" }, new[] { "reader", "media", "gallery", "tagging" }),
+        new("media.post.toggle", "command.media.post.toggle", "Post and replies", "Post und Antworten", "message-square", "P", CommandScope.Media, new[] { "media" }, new[] { "media" }),
+        new("media.stage.goto", "media.stage.goToNumber", "Go to number…", "Zu Nummer springen…", "list", "Primary+G", CommandScope.Media | CommandScope.Reader | CommandScope.Downloads | CommandScope.Dialog, new[] { "media-stage" }, new[] { MediaStageContext }),
         new("media.sidebar.info", "command.media.sidebar.info", "Show sidebar facts", "Fakten anzeigen", "info", "Shift+I", CommandScope.Reader | CommandScope.Media | CommandScope.Gallery, new[] { "reader", "media", "gallery-keyboard", "booru", "tagging" }, new[] { "reader", "media", "gallery", "booru", "tagging" }),
         new("reader.sidebar.toggle", "command.reader.sidebar.toggle", "Media sidebar", "Medienleiste", "panel-left", "Primary+Shift+M", CommandScope.Reader, new[] { "reader-settings", "reader-media-sidebar" }),
         // The archive's thread list on or off (reader toolbar switch; Config.ArchiveThreadListHidden). No default gesture (21.11. review): each user can give it one.
         new("archive.thread-list.toggle", "command.archive.thread-list.toggle", "Thread list", "Threadliste", "panel-left", null, CommandScope.Archive | CommandScope.Reader, new[] { "reader-toolbar" }),
         new("reader.sidebar.previous-media", "command.reader.sidebar.previous-media", "Previous media of the post", "Voriges Medium des Posts", "chevron-left", "Alt+Shift+Left", CommandScope.Reader, new[] { "reader-media-sidebar" }),
         new("reader.sidebar.next-media", "command.reader.sidebar.next-media", "Next media of the post", "Nächstes Medium des Posts", "chevron-right", "Alt+Shift+Right", CommandScope.Reader, new[] { "reader-media-sidebar" }),
-        // The Media page's media panel (a large medium beside the grid).
+        // The Media page's media panel (a large medium beside or below the grid) and its four placement commands (unbound by default).
         new("media.panel.toggle", "command.media.panel.toggle", "Media sidebar", "Medienleiste", "panel-right", "Primary+Shift+M", CommandScope.Media, new[] { "media-layout-menu", "media-panel", "tagging-page", "booru" }, new[] { "media", "tagging", "booru" }),
+        new("media.panel.placement.left", "media.layout.panelSide.left", "Media sidebar on the left", "Medienleiste links", "panel-left", null, CommandScope.Media | CommandScope.Downloads, new[] { "media-layout-menu", "downloads-inspector" }, new[] { "media", "downloads" }),
+        new("media.panel.placement.right", "media.layout.panelSide.right", "Media sidebar on the right", "Medienleiste rechts", "panel-right", null, CommandScope.Media | CommandScope.Downloads, new[] { "media-layout-menu", "downloads-inspector" }, new[] { "media", "downloads" }),
+        new("media.panel.placement.top", "media.layout.panelPlacement.top", "Media sidebar at the top", "Medienleiste oben", "panel-top", null, CommandScope.Media | CommandScope.Downloads, new[] { "media-layout-menu", "downloads-inspector" }, new[] { "media", "downloads" }),
+        new("media.panel.placement.bottom", "media.layout.panelPlacement.bottom", "Media sidebar at the bottom", "Medienleiste unten", "panel-bottom", null, CommandScope.Media | CommandScope.Downloads, new[] { "media-layout-menu", "downloads-inspector" }, new[] { "media", "downloads" }),
+        new("media.panel.placement.auto", "media.layout.panelPlacement.auto", "Media sidebar: automatic", "Medienleiste: automatisch", "columns", null, CommandScope.Media | CommandScope.Downloads, new[] { "media-layout-menu", "downloads-inspector" }, new[] { "media", "downloads" }),
         // Revision 19: H hides the selected post (ArchivePage.OnPostFilterKeyDown; a text field keeps its letters).
         new("post.hide", "command.post.hide", "Hide post", "Post ausblenden", "eye-off", "H", CommandScope.Reader, new[] { "reader-post-menu" }),
         new("post.unhide", "command.post.unhide", "Show post again", "Post wieder anzeigen", "eye", null, CommandScope.Reader, new[] { "reader-post-menu" }),
-        new("thread.favorite-toggle", "command.thread.favorite-toggle", "Favorite / unfavorite thread", "Threadfavorit markieren / entfernen", "heart", "Primary+D", CommandScope.Archive | CommandScope.Reader, new[] { "archive-card", "archive-table", "archive-thread-menu", "reader-toolbar" }),
-        new("thread.tags", "command.thread.tags", "Thread tags…", "Thread-Tags…", "tag", "Primary+T", CommandScope.Archive | CommandScope.Reader, new[] { "archive-thread-menu" }, new[] { "archive", "reader" }),
+        new("thread.favorite-toggle", "command.thread.favorite-toggle", "Favorite / unfavorite thread", "Threadfavorit markieren / entfernen", "heart", "Primary+D", CommandScope.Archive | CommandScope.Reader, new[] { "archive-card", "archive-table", "archive-thread-menu", "reader-toolbar", "reader-thread-menu" }),
+        new("thread.tags", "command.thread.tags", "Thread tags…", "Thread-Tags…", "tag", "Primary+T", CommandScope.Archive | CommandScope.Reader, new[] { "archive-thread-menu", "reader-thread-menu" }, new[] { "archive", "reader" }),
+        new("thread.tag-media", "command.thread.tag-media", "Tag all media…", "Alle Medien taggen…", "tag", null, CommandScope.Archive | CommandScope.Media | CommandScope.Gallery, new[] { "archive-thread-menu", "archive-media-tiles", "media-tiles", "gallery-tag-panel" }, new[] { "archive", "reader", "media", "gallery" }),
+        new("thread.stamp-media", "command.thread.stamp-media", "Stamp all media", "Stempel auf alle Medien", "check-square", null, CommandScope.Archive | CommandScope.Media | CommandScope.Gallery, new[] { "archive-thread-menu", "archive-media-tiles", "media-tiles", "gallery-tag-panel" }, new[] { "archive", "reader", "media", "gallery" }),
         // Quick tagging (tag panel in the gallery, tag popover elsewhere). Registered ahead of the handlers: QuickTagCommands.AwaitingHandler keeps them inactive and unlisted until
         // the packages that wire them say so. The panel commands act in the gallery only (Ctrl+T there is the thread tags section; thread.tags stays in the archive and the reader);
         // undo and the suggestion toggles also act in the popover on the media page, the reader attachment and the archive tile.
         new("tags.quick.next", "command.tags.quick.next", "Next media (tag panel)", "Nächstes Medium (Tag-Panel)", "chevron-right", "PageDown", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.previous", "command.tags.quick.previous", "Previous media (tag panel)", "Voriges Medium (Tag-Panel)", "chevron-left", "PageUp", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.commit-next", "command.tags.quick.commit-next", "Apply tags and go to next media", "Tags übernehmen und zum nächsten Medium", "check", "Primary+Enter", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
+        new("tags.quick.copy-previous", "command.tags.quick.copy-previous", "Copy tags from previous media", "Tags vom vorigen Medium übernehmen", "copy", "Primary+Shift+V", CommandScope.Gallery, new[] { "gallery-tag-panel", "gallery-tagging" }, new[] { "gallery" }),
         new("tags.quick.mark-next", "command.tags.quick.mark-next", "Mark media for batch and go on", "Medium für Stapel markieren und weiter", "check-square", "Shift+PageDown", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.mark-previous", "command.tags.quick.mark-previous", "Go back and unmark media", "Zurück und Markierung aufheben", "rotate-ccw", "Shift+PageUp", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.thread-section", "command.tags.quick.thread-section", "Thread tags section", "Abschnitt Thread-Tags", "edit-2", "Primary+T", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.undo", "command.tags.quick.undo", "Undo last tag change", "Letzte Tagänderung rückgängig machen", "rotate-ccw", "Primary+Z", CommandScope.Gallery | CommandScope.Media | CommandScope.Reader | CommandScope.Archive, new[] { "gallery-tag-panel", "quick-tag-popover" }, new[] { "gallery", "media", "reader", "archive" }),
-        new("tags.quick.stamp-apply", "command.tags.quick.stamp-apply", "Apply stamp", "Stempel setzen", "check-square", "Primary+Shift+Enter", CommandScope.Gallery | CommandScope.Media | CommandScope.Reader | CommandScope.Archive, new[] { "gallery-tag-panel", "quick-tag-popover" }, new[] { "gallery", "media", "reader", "archive" }),
+        new("tags.quick.stamp-apply", "command.tags.quick.stamp-apply", "Apply stamp", "Stempel setzen", "check-square", "Primary+Shift+Enter", CommandScope.Gallery | CommandScope.Media | CommandScope.Reader | CommandScope.Archive, new[] { "gallery-tag-panel", "quick-tag-popover", "archive-media-tiles", "media-tiles" }, new[] { "gallery", "media", "reader", "archive" }),
+        new(QuickTagCommands.FocusField, "command.tags.quick.focus-field", "Focus the tag field", "Tagfeld fokussieren", "edit-2", "Enter", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { TagKeyScope.WalkContext }),
         new("tags.quick.suggestion-1", "command.tags.quick.suggestion-1", "Toggle tag suggestion 1", "Tagvorschlag 1 umschalten", "check", "Alt+1", CommandScope.Gallery | CommandScope.Media | CommandScope.Reader | CommandScope.Archive, new[] { "gallery-tag-panel", "quick-tag-popover" }, new[] { "gallery", "media", "reader", "archive" }),
         new("tags.quick.suggestion-2", "command.tags.quick.suggestion-2", "Toggle tag suggestion 2", "Tagvorschlag 2 umschalten", "check", "Alt+2", CommandScope.Gallery | CommandScope.Media | CommandScope.Reader | CommandScope.Archive, new[] { "gallery-tag-panel", "quick-tag-popover" }, new[] { "gallery", "media", "reader", "archive" }),
         new("tags.quick.suggestion-3", "command.tags.quick.suggestion-3", "Toggle tag suggestion 3", "Tagvorschlag 3 umschalten", "check", "Alt+3", CommandScope.Gallery | CommandScope.Media | CommandScope.Reader | CommandScope.Archive, new[] { "gallery-tag-panel", "quick-tag-popover" }, new[] { "gallery", "media", "reader", "archive" }),
@@ -383,11 +456,15 @@ public static class CommandCatalog
         new("favorites.remove", "command.favorites.remove", "Remove favorite", "Favorit entfernen", "x", "U", CommandScope.Reader | CommandScope.Gallery | CommandScope.Media | CommandScope.Archive, new[] { "gallery-toolbar", "gallery-keyboard", "reader-inline-media", "media-tile", "archive-media" }),
         new("favorites.filter", "command.favorites.filter", "Favorites only", "Nur Favoriten", "heart", null, CommandScope.Archive | CommandScope.Media, new[] { "thread-media-filter", "archive-media-filter" }),
         new("favorites.open", "command.favorites.open", "Show favorites", "Favoriten anzeigen", "heart", null, CommandScope.Archive, new[] { "archive-favorites-overview" }),
-        new("favorites.export-originals", "command.favorites.export-originals", "Export favorite originals", "Favorisierte Originale exportieren", "download", null, CommandScope.Archive | CommandScope.Gallery | CommandScope.Media, new[] { "gallery", "thread-media", "selected-threads", "archive-results", "favorites-overview" }),
-        new("media.export-original", "command.media.export-original", "Export", "Exportieren", "download", "Primary+E", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
+        new("favorites.export-originals", "command.favorites.export-originals", "Export favorite originals", "Favorisierte Originale exportieren", "upload", null, CommandScope.Archive | CommandScope.Gallery | CommandScope.Media, new[] { "gallery", "thread-media", "selected-threads", "archive-results", "favorites-overview" }),
+        new("media.export-original", "command.media.export-original", "Export", "Exportieren", "upload", "Primary+E", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
         new("media.show-in-folder", "command.media.show-in-folder", "Show in folder", "Im Ordner anzeigen", "folder", "Primary+O", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
         new("media.details", "command.media.details", "Show media details", "Mediendetails anzeigen", "info", "I", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
+        new("media.similar.find", "command.media.similar.find", "Find similar…", "Ähnliche finden…", "search", "Alt+S", CommandScope.Media | CommandScope.Gallery | CommandScope.Reader | CommandScope.Archive,
+            new[] { "media-tile", "media-panel", "gallery-menu", "gallery-keyboard", "reader-inline-media", "reader-media-sidebar", "archive-media", "tagging-list-menu", "booru-results" },
+            new[] { "media", "gallery", "reader", "archive", "tagging", "booru" }),
         new("media.copy-path", "command.media.copy-path", "Copy file path", "Dateipfad kopieren", "copy", "Primary+Shift+C", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
+        new("media.copy-file", "command.media.copy-file", "Copy file", "Datei kopieren", "copy", null, CommandScope.Gallery, new[] { "gallery-media-menu", "gallery-keyboard" }, new[] { "gallery" }),
         new("media.copy-file-name", "command.media.copy-file-name", "Copy file names", "Dateinamen kopieren", "copy", null, CommandScope.Archive | CommandScope.Reader | CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu", "tagging" }),
         new("media.open-external", "command.media.open-external", "Open with default program", "Mit Standardprogramm öffnen", "external-link", "Primary+Shift+O", CommandScope.Gallery, new[] { "gallery-file-only" }),
         // Revision 19: Primary+Shift+C copies the selected post's link, like the file path of a medium (Ctrl/Cmd+C stays text copy).
@@ -402,12 +479,12 @@ public static class CommandCatalog
         new("video.mute", "command.video.mute", "Mute / unmute", "Ton aus / an", "volume-2", "Shift+M", CommandScope.Gallery | CommandScope.Reader | CommandScope.Media, new[] { "gallery-video-controls", "reader-video-keys", "media-video-keys" }),
         // L repeats the shown video (the filmstrip toggle moved to Shift+L for it; both are gallery commands, so they may not share a key).
         new("video.loop", "command.video.loop", "Repeat video", "Video wiederholen", "repeat", "L", CommandScope.Gallery | CommandScope.Reader | CommandScope.Media, new[] { "gallery-video-controls", "gallery-keyboard", "reader-video-keys", "media-video-keys" }),
-        // Left/Right stay previous/next medium; 5-second seeking takes Alt. Far seeking stays Primary+Shift
+        // Left/Right stay previous/next medium; short seeking takes Alt. Far seeking stays Primary+Shift
         // (Alt+Shift+arrows belongs to the reader sidebar; macOS Primary+Left stays back navigation).
-        new("video.seek-back", "command.video.seek-back", "Back 5 seconds", "5 Sekunden zurück", "rotate-ccw", "Alt+Left", CommandScope.Gallery, new[] { "gallery-video-controls", "gallery-keyboard" }),
-        new("video.seek-forward", "command.video.seek-forward", "Forward 5 seconds", "5 Sekunden vor", "rotate-cw", "Alt+Right", CommandScope.Gallery, new[] { "gallery-video-controls", "gallery-keyboard" }),
-        new("video.seek-back-far", "command.video.seek-back-far", "Back 30 seconds", "30 Sekunden zurück", "chevron-left", "Primary+Shift+Left", CommandScope.Gallery, new[] { "gallery-video-controls", "gallery-keyboard" }),
-        new("video.seek-forward-far", "command.video.seek-forward-far", "Forward 30 seconds", "30 Sekunden vor", "chevron-right", "Primary+Shift+Right", CommandScope.Gallery, new[] { "gallery-video-controls", "gallery-keyboard" }),
+        new("video.seek-back", "command.video.seek-back", "Short jump back", "Kurzer Sprung zurück", "rotate-ccw", "Alt+Left", CommandScope.Gallery, new[] { "gallery-video-controls", "gallery-keyboard" }),
+        new("video.seek-forward", "command.video.seek-forward", "Short jump forward", "Kurzer Sprung vor", "rotate-cw", "Alt+Right", CommandScope.Gallery, new[] { "gallery-video-controls", "gallery-keyboard" }),
+        new("video.seek-back-far", "command.video.seek-back-far", "Long jump back", "Langer Sprung zurück", "chevron-left", "Primary+Shift+Left", CommandScope.Gallery, new[] { "gallery-video-controls", "gallery-keyboard" }),
+        new("video.seek-forward-far", "command.video.seek-forward-far", "Long jump forward", "Langer Sprung vor", "chevron-right", "Primary+Shift+Right", CommandScope.Gallery, new[] { "gallery-video-controls", "gallery-keyboard" }),
         // "," and "." jump back and forward by the seek step setting (5 seconds by default, 1 to 60); they act only while a video is shown.
         new("video.step-back", "command.video.step-back", "Back by the seek step", "Um die Sprungweite zurück", "rotate-ccw", "OemComma", CommandScope.Gallery | CommandScope.Reader | CommandScope.Media, new[] { "gallery-video-controls", "gallery-keyboard", "reader-video-keys", "media-video-keys" }),
         new("video.step-forward", "command.video.step-forward", "Forward by the seek step", "Um die Sprungweite vor", "rotate-cw", "OemPeriod", CommandScope.Gallery | CommandScope.Reader | CommandScope.Media, new[] { "gallery-video-controls", "gallery-keyboard", "reader-video-keys", "media-video-keys" }),
@@ -426,12 +503,13 @@ public static class CommandCatalog
         new("about.open-license", "command.about.open-license", "Open license text", "Lizenztext öffnen", "file-text", null, CommandScope.About, new[] { "about-licenses", "component-license-list" }),
         new("about.show-credits", "command.about.show-credits", "Acknowledgements", "Danksagungen", "heart", null, CommandScope.About, new[] { "about-navigation" }),
         new("about.show-licenses", "command.about.show-licenses", "Licenses", "Lizenzen", "file-text", null, CommandScope.About, new[] { "about-navigation" }),
-        new("export.start-originals", "command.export.start-originals", "Export originals", "Originale exportieren", "download", null, CommandScope.Dialog, new[] { "original-export-dialog" }),
+        new("export.start-originals", "command.export.start-originals", "Export originals", "Originale exportieren", "upload", null, CommandScope.Dialog, new[] { "original-export-dialog" }),
         new("rules.toggle-enabled", "command.rules.toggle-enabled", "Enable or disable rule", "Regel aktivieren oder deaktivieren", "power", null, CommandScope.Application, new[] { "rules-overview-row" }),
         new("rules.delete", "command.rules.delete", "Delete rule…", "Regel löschen…", "x-circle", null, CommandScope.Application, new[] { "rules-overview-row" }),
         new("rules.copy-summary", "command.rules.copy-summary", "Copy rule summary", "Regelzusammenfassung kopieren", "copy", null, CommandScope.Application, new[] { "rules-overview-row" }),
         new("statistics.copy-row", "command.statistics.copy-row", "Copy row", "Zeile kopieren", "copy", "Primary+C", CommandScope.Application, new[] { "statistics-table" }, new[] { "statistics" }),
         new("statistics.copy-source", "command.statistics.copy-source", "Copy source name", "Quellennamen kopieren", "copy", null, CommandScope.Application, new[] { "statistics-table" }, new[] { "statistics" }),
+        new("statistics.copy-table", "stats.copyTable", "Copy table (TSV)", "Tabelle kopieren (TSV)", "clipboard", null, CommandScope.Application, new[] { "statistics-table" }, new[] { "statistics" }),
         new("statistics.reset", "command.statistics.reset", "Reset statistics…", "Statistik zurücksetzen…", "rotate-ccw", null, CommandScope.Application, new[] { "statistics-table" }, new[] { "statistics" }),
         new("archive.copy-filter", "command.archive.copy-filter", "Copy filter text", "Filtertext kopieren", "copy", null, CommandScope.Archive, new[] { "archive-active-filter-chip" }),
         new("tags.filter-toggle", "command.tags.filter-toggle", "Switch include / exclude", "Zwischen Einschließen und Ausschließen wechseln", "refresh-cw", null, CommandScope.Archive | CommandScope.Media, new[] { "archive-active-filter-chip" }),
@@ -443,7 +521,7 @@ public static class CommandCatalog
         new("media.filter.edit", "media.filter.chip.edit", "Edit…", "Bearbeiten…", "edit-2", null, CommandScope.Media, new[] { "media-filter-chip" }),
         new("media.filter.copy-query", "media.filter.chip.copyText", "Copy filters as text", "Filter als Text kopieren", "clipboard", null, CommandScope.Media, new[] { "media-filter-chip", "media-filter-row" }),
         new("media.filter.reset-all", "media.filter.resetAll", "Reset all", "Alle zurücksetzen", "rotate-ccw", null, CommandScope.Archive | CommandScope.Media, new[] { "media-filter-chip", "media-filter-row", "archive-active-filter-chip" }),
-        new("media.queue.all", "media.queue.all", "Add all shown to the tagging queue…", "Alle angezeigten zur Tagging-Warteschlange hinzufügen…", "plus", null, CommandScope.Media, new[] { "media-filter-chip" }),
+        new("media.queue.all", "media.queue.all", "Add all matches to the tagging queue…", "Alle Treffer zur Tagging-Warteschlange hinzufügen…", "plus", null, CommandScope.Media, new[] { "media-filter-chip" }),
         new("feedback.copy-text", "command.feedback.copy-text", "Copy message text", "Meldungstext kopieren", "copy", null, CommandScope.Application, new[] { "notification" }),
         new("feedback.dismiss", "feedback.dismiss", "Dismiss message", "Meldung ausblenden", "x", null, CommandScope.Application, new[] { "notification" }),
         new("feedback.dismiss-all", "command.feedback.dismiss-all", "Close all notifications", "Alle Benachrichtigungen schließen", "x", null, CommandScope.Application, new[] { "notification" }),
@@ -452,8 +530,11 @@ public static class CommandCatalog
         // "sources": the merged Sources page's watch rows and source cards open their menu with it too (SourcesPage.ItemEnter, SourcesPage.Plugins).
         new("menu.context-open", "command.menu.context-open", "Open context menu", "Kontextmenü öffnen", "more-horizontal", "Shift+F10", CommandScope.Archive | CommandScope.Downloads | CommandScope.Settings, new[] { "downloads-thread-list", "downloads-board-list", "archive-card-list", "archive-table", "plugins-list", "header-io-monitor", "rules-overview-row", "statistics-table", "settings-row", "archive-active-filter-chip", "tag-filter-picker", "notification", "media-filter-chip", "media-filter-row", "diagnostics-table", "booru-hit", "post-bookmarks-list", "reader-groups-list", "saved-searches-list" }, new[] { "downloads", "archive", "sources", "plugins", "header-io-monitor", "rules", "statistics", "settings", "notification", "diagnostics", "booru", "dialog:post-bookmarks", "dialog:reader-groups", "dialog:saved-searches" }),
     };
+    // Keep presentation lookups working for archive callers while the old surfaces are removed.
+    private static readonly CommandDefinition ArchiveDeletePresentation = new(RetiredArchiveDelete, "command.archive.delete-permanently",
+        "Delete from archive…", "Aus Archiv löschen…", "x-circle", null, CommandScope.None, Array.Empty<string>(), Array.Empty<string>());
     private static readonly IReadOnlyDictionary<string, CommandDefinition> ById =
-        new ReadOnlyDictionary<string, CommandDefinition>(Entries.ToDictionary(x => x.Id, StringComparer.Ordinal));
+        new ReadOnlyDictionary<string, CommandDefinition>(Entries.Append(ArchiveDeletePresentation).ToDictionary(x => x.Id, StringComparer.Ordinal));
 
     internal static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> StateIcons =
         new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal)
@@ -488,7 +569,12 @@ public static class CommandCatalog
     }
 
     // Compatibility lookup only: one catalog entry, label, icon and editable binding.
-    internal static string CanonicalId(string id) => id == "media.open" ? "gallery.open" : id;
+    internal static string CanonicalId(string id) => id switch
+    {
+        "media.open" => "gallery.open",
+        "media.sidebar.autohide" => "gallery.post-overlay-toggle",
+        _ => id
+    };
 
     public static IReadOnlyList<CommandDefinition> All { get; } = Array.AsReadOnly(Entries);
     public static bool TryGet(string id, out CommandDefinition? definition) => ById.TryGetValue(CanonicalId(id), out definition);
@@ -521,7 +607,8 @@ public static class CommandCatalog
         EffectiveShortcutBindings snapshot = bindings ?? ShortcutService.Current;
         var platform = macOS ? ShortcutPlatform.MacOS : ShortcutPlatform.Windows;
         return snapshot.For(id)
-            .Where(g => context == null || ShortcutHelp.ActsHere(id, g, context, snapshot))
+            .Where(g => context == null || EffectiveShortcutBindings.ObjectShortcutApplies(id, context)
+                && ShortcutHelp.ActsHere(id, g, context, snapshot))
             .Select(g => g.Display(platform)).Distinct(StringComparer.Ordinal).ToArray();
     }
 
@@ -547,6 +634,8 @@ public static class CommandCatalog
         return id switch
         {
             "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all" => Texts.T("booru.ui.input.label"),
+            "booru.tabs.reopen" or "booru.tabs.new" or "booru.tabs.close" or "booru.tabs.previous" or "booru.tabs.next" => Texts.T("command.navigation.booru"),
+            BooruSelectResult or "booru.search.refresh" => Texts.T("command.navigation.booru"),
             "archive.select-page" => Texts.T("command.scope.archive.select-page"),
             "archive.previous-page" or "archive.next-page" => Texts.T("command.scope.archive.page-navigation"),
             "selection.select-all" => Texts.T("command.scope.selection.select-all"),

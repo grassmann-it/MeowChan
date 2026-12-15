@@ -63,7 +63,7 @@ public sealed class FirstRunLanguageRefreshTests
         string refresh = Between(source, "private void RefreshLabels()", "private void OnLanguageChanged(");
         foreach (string key in new[] { "setup.saving", "setup.checking", "setup.positiveLimits" })
             Assert.Contains($"Texts.T(\"{key}\")", refresh);
-        Assert.Contains("Texts.T(\"destination.\" + (_checkStatus?.ToString() ?? \"NotChecked\"))", refresh);
+        Assert.Contains("_checkStatus is { } status ? Texts.T(\"destination.\" + status) : Texts.T(\"setup.folderHint\")", refresh);
         Assert.Contains("Texts.T(\"setup.savedWithWarning\", _result.Message)", refresh);
         Assert.Contains("RefreshCleanupWarning();", refresh);
         Assert.Contains("Texts.T(\"destination.cleanupWarning\", DownloadDestinationValidator.Shared.LastCleanupFailurePath", source);

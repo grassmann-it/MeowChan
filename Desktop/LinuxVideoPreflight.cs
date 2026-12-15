@@ -6,6 +6,8 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
 
 namespace MeowChan.Desktop;
 
@@ -136,7 +138,9 @@ internal sealed class LinuxVideoRuntimePolicy
                 throw new InvalidDataException("The Linux VLC bundle is missing its package metadata.");
             return new(directory, rid, false, new());
         }
-        using var json = JsonDocument.Parse(File.ReadAllText(marker));
+        byte[] markerBytes = File.ReadAllBytes(marker);
+        GalleryDiskReadStream.Count(markerBytes.Length);
+        using var json = JsonDocument.Parse(RegularProfileFile.Utf8JsonMemory(markerBytes));
         var root = json.RootElement;
         if (root.GetProperty("SchemaVersion").GetInt32() != 1 ||
             root.GetProperty("RuntimeIdentifier").GetString() != rid || rid is not ("linux-x64" or "linux-arm64"))
@@ -185,7 +189,8 @@ internal sealed class LinuxVideoRuntimePolicy
             string path = Path.Combine(BundleRoot, entry.Key);
             EnsureConfined(path);
             using var stream = File.OpenRead(path);
-            string actual = Convert.ToHexString(SHA256.HashData(stream));
+            using GalleryDiskReadStream metered = new(stream, leaveOpen: true);
+            string actual = Convert.ToHexString(SHA256.HashData(metered));
             if (!actual.Equals(entry.Value, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"Bundled VLC payload checksum mismatch: {entry.Key}");
         }

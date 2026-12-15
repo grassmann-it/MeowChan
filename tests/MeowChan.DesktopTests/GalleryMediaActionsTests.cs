@@ -160,6 +160,8 @@ public sealed class GalleryMediaActionsTests : IDisposable
     [InlineData("4chan", "ftp://boards.4chan.org/g/thread/123", "456", null)]
     [InlineData("4chan", "not a url", "456", null)]
     [InlineData("4chan", null, "456", null)]
+    [InlineData("endchan", "https://endchan.org/g/res/123.html?x=1#9", "456", "https://endchan.org/g/res/123.html#456")]
+    [InlineData("endchan", "https://example.invalid/g/res/123.html", "456", null)]
     [InlineData("wizchan", "https://wizchan.org/demo/res/123.html", "456", null)]
     public void ThePostLinkExistsOnlyWhereTheAddressSchemeIsKnown(string source, string? threadUrl, string post, string? expected) =>
         Assert.Equal(expected, PostMenuText.Link(new ResourceId(source, "g", "123"), threadUrl, post));

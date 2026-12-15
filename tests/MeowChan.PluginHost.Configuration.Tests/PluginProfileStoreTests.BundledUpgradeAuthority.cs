@@ -83,7 +83,8 @@ public sealed partial class PluginProfileStoreTests
         state = await reviewing.ApplyBundledStartupAsync([accepted.Candidate], [accepted.Proof], [], state.Revision);
         Assert.Null(state.Plugins[0].Active);
         var preview = await reviewing.PreviewBundledRepairsAsync();
-        state = await reviewing.ConfirmBundledRepairAsync(Assert.Single(preview.Rows), preview.ProfileRevision);
+        // Confirm from the legacy store without a live permission delegate.
+        state = await Store().ConfirmBundledRepairAsync(Assert.Single(preview.Rows), preview.ProfileRevision);
         byte[] configuration = MeowChan.PluginSdk.SdkJson.Serialize(state.Plugins[0].Pending!.Configuration);
         var rebuiltAgain = await Delivered("confirmed-in-place-loop", "three", source: true);
         for (int restart = 0; restart < 2; restart++)

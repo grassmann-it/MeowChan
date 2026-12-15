@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
@@ -42,27 +43,49 @@ public sealed class GhostButtonStyleTests
     }
 
     [Fact]
-    public void BooruCardsKeepTheirOneFindableActionOutlinedAndRemoveRed()
+    public void BooruCardsKeepCheckAndSearchOutlinedAndRemoveRed()
     {
         string booru = File.ReadAllText(Root("Desktop/Views/Booru/BooruWorkbenchView.cs"));
         Assert.Contains("open.Classes.Add(\"ghost\")", booru);
         Assert.Contains("copy.Classes.Add(\"ghost\")", booru);
-        Assert.Equal(3, booru.Split("ghost: true").Length - 1); // Resume, Pause, Restart
-        Assert.Contains("remove.Classes.Add(\"danger\")", booru);
-        // Check now is not a ghost: its call does not pass the flag.
-        int check = booru.IndexOf("CheckPrefix + watcher.WatcherId", StringComparison.Ordinal);
-        string call = booru[check..booru.IndexOf(");", check, StringComparison.Ordinal)];
-        Assert.DoesNotContain("ghost", call);
+        Assert.Matches("""Button yes = new\(\) \{ Name = RemoveConfirmPrefix \+ watcher\.WatcherId,[^\r\n]+\r?\n\s*CommandBindings\.EnsureIconBeforeText\(yes, removeIcon\);\s*yes\.Classes\.Add\("danger"\);""", booru);
+
+        var source = CSharpSource.Parse(booru);
+        var factory = source.Method("WatcherButton");
+        // B2 (e4d77184c) removed the ghost style from watcher action buttons while keeping ghost on result open/copy and danger on remove.
+        Assert.DoesNotContain("\"ghost\"", factory.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(factory.ParameterList.Parameters, parameter => parameter.Identifier.ValueText == "ghost");
+        InvocationExpressionSyntax[] actions = source.Calls("WatcherButton").ToArray();
+        foreach (string prefix in new[] { "CheckPrefix", "WatcherSearchPrefix", "RemovePrefix", "ResumePrefix", "PausePrefix", "RestartPrefix", "WatcherFindingsPrefix" })
+            Assert.Single(actions, action =>
+                action.ArgumentList.Arguments[0].Expression is BinaryExpressionSyntax { Left: IdentifierNameSyntax id }
+                && id.Identifier.ValueText == prefix);
     }
 
     [Fact]
-    public void TheDownloadsInspectorKeepsCheckNowOutlinedAndQuietensTheNavigationActions()
+    public void TheDownloadsInspectorUsesGhostButtonsAcrossTheDetailsRow()
     {
-        XElement[] buttons = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")).Descendants(A + "Button").ToArray();
+        XDocument window = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"));
+        XElement[] buttons = window.Descendants(A + "Button").ToArray();
         string[] Classes(string name) => ((string?)buttons.Single(button => (string?)button.Attribute(X + "Name") == name).Attribute("Classes") ?? "").Split(' ');
-        foreach (string name in new[] { "InspectorReadPosts", "InspectorGallery", "InspectorHtmlExport", "InspectorOpenFolderButton", "InspectorOpenBrowserButton" })
+        XElement actions = Assert.Single(window.Descendants(), element => (string?)element.Attribute(X + "Name") == "InspectorActionRow");
+        Assert.All(actions.Elements(A + "Button"), button =>
+        {
+            string name = (string)button.Attribute(X + "Name")!;
             Assert.Contains("ghost", Classes(name));
-        Assert.DoesNotContain("ghost", Classes("InspectorCheckButton"));
+            Assert.DoesNotContain("subtle", Classes(name));
+        });
+        // The details row shows icon and label while it has room (ActionLabelRow), so its actions are detail-action, not the fixed icon-square.
+        foreach (string name in new[] { "InspectorReadPosts", "InspectorCheckButton", "InspectorRetryAction" })
+        {
+            Assert.Contains("detail-action", Classes(name));
+            Assert.DoesNotContain("icon-square", Classes(name));
+        }
+        Assert.Contains("primary", Classes("InspectorMediaRetryButton"));
+        XElement more = Assert.Single(buttons, button => (string?)button.Attribute(X + "Name") == "InspectorMoreActions");
+        XElement menu = Assert.Single(more.Descendants(A + "MenuFlyout"));
+        foreach (string name in new[] { "InspectorGallery", "InspectorOpenFolderButton", "InspectorOpenBrowserButton", "InspectorHtmlExport" })
+            Assert.Single(menu.Elements(A + "MenuItem"), item => (string?)item.Attribute(X + "Name") == name);
         // The post-capture switch left the reader bar for the Thread menu (R2): no button of that name remains.
         Assert.DoesNotContain(XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Descendants(A + "Button"),
             button => (string?)button.Attribute(X + "Name") == "CapturePostsButton");

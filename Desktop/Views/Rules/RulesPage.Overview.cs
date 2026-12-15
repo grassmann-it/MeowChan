@@ -4,9 +4,11 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -19,6 +21,9 @@ namespace MeowChan;
 // saves the scope's draft through SaveCurrentAsync, Delete saves the catalog without the rule through the same store callback.
 public partial class RulesPage
 {
+    internal Action? OpenStartupStatus { get; set; }
+    private void OnRulesStartupStatusClick(object? sender, RoutedEventArgs e) => OpenStartupStatus?.Invoke();
+
     private string? _overviewFingerprint;
     private (string Key, string Scope)? _overviewStatus;
     private readonly Dictionary<(MediaRuleScope Scope, string Action), Button> _overviewButtons = new();
@@ -50,8 +55,10 @@ public partial class RulesPage
     /// </summary>
     public bool HasFooter => _wizard.IsOpen || HasError || _busy || _overviewStatus != null;
 
-    private string OverviewStatusMessage => !_available || !_hasConfirmed ? Texts.T("rules.unavailable") : _busy ? Texts.T("rules.saving")
-        : _overviewStatus is { } status ? Texts.T(status.Key, status.Scope) : Texts.Count("rules.changedScopes", _confirmed.Rules.Count);
+    private string OverviewStatusMessage => !_hasConfirmed ? RulesLoadingOrUnavailableText() : _busy ? Texts.T("rules.saving")
+        : _overviewStatus is { } status ? Texts.T(status.Key, status.Scope)
+        : !_available ? RulesPluginsEarlyCatalog.T("rules.early.saveWhenReady")
+        : Texts.Count("rules.changedScopes", _confirmed.Rules.Count);
 
     /// <summary>The rule a draft would save, without the side effects of BuildDraft (no filter validation, no error display).</summary>
     private static MediaRule? DescribeDraft(RuleDraft draft)
@@ -79,8 +86,8 @@ public partial class RulesPage
         if (_ended || _wizard.IsOpen || IsOverviewConfirmationOpen) return;
         RuleOverview overview = CurrentOverview;
         bool templates = _templates?.Templates.Count > 0;
-        string fingerprint = RulesOverviewModel.Fingerprint(overview) + "|" + IsEditable + "|" + _narrowRules + "|" + templates
-            + "|" + _available + "|" + _hasConfirmed;
+        string fingerprint = RulesOverviewModel.Fingerprint(overview) + "|" + IsEditable + "|" + CanPersistRules + "|" + _narrowRules + "|" + templates
+            + "|" + _available + "|" + _rulesReadable + "|" + _hasConfirmed + "|" + (_earlyRulesLoadError ?? string.Empty);
         if (fingerprint == _overviewFingerprint) return;
         _overviewFingerprint = fingerprint;
         (MediaRuleScope Scope, string Action)? focused = FocusedOverviewAction();
@@ -91,19 +98,23 @@ public partial class RulesPage
         foreach (DraftDiscardConfirmation confirmation in _overviewConfirmations) confirmation.Close();
         _overviewConfirmations.Clear();
 
-        bool ready = _available && _hasConfirmed;
-        RulesOverviewEmpty.IsVisible = overview.IsEmpty;
-        // The icon is a catalog mask (the Rules page's own "sliders"); it needs the asset loader, so it is made when first shown.
-        if (overview.IsEmpty) RulesOverviewEmptyIcon.Content ??= CommandBindings.NamedIcon(CommandCatalog.IconForState("navigation.rules", null), 32);
+        bool ready = (_available || _rulesReadable) && _hasConfirmed;
+        RulesOverviewEmpty.IsVisible = overview.IsEmpty || !ready;
+        RulesOverviewEmpty.IconRole = ready ? "list" : "clock";
+        RulesOverviewEmpty.IsError = !ready && HasError;
+        RulesStartupStatus.IsVisible = !ready && !_available && OpenStartupStatus != null;
+        if (RulesStartupStatus.IsVisible) StartupPagePlaceholder.ApplyStatusButtonText(RulesStartupStatus);
         RulesOverviewEmptyTitle.Text = Texts.T("rules.overview.emptyTitle");
         RulesOverviewEmptyTitle.IsVisible = ready;
-        RulesOverviewEmptyText.Text = Texts.T(ready ? "rules.overview.empty" : "rules.unavailable");
+        RulesOverviewEmptyText.Text = ready ? Texts.T("rules.overview.empty")
+            : HasError ? ErrorMessage! : RulesLoadingOrUnavailableText();
         AutomationProperties.SetName(RulesOverviewEmpty, ready ? RulesOverviewEmptyTitle.Text : RulesOverviewEmptyText.Text);
         StartFromTemplateButton.IsVisible = ready && templates;
         CreateFirstRuleButton.IsVisible = ready;
-        if (_overviewEmpty != overview.IsEmpty)
+        bool showEmpty = overview.IsEmpty || !ready;
+        if (_overviewEmpty != showEmpty)
         {
-            _overviewEmpty = overview.IsEmpty;
+            _overviewEmpty = showEmpty;
             Raise(nameof(IsHeaderCreateVisible));
         }
 
@@ -111,8 +122,11 @@ public partial class RulesPage
         RulesOverviewDrafts.IsVisible = overview.Drafts.Count > 0;
         if (overview.Drafts.Count > 0)
         {
-            RulesOverviewDrafts.Children.Add(SectionTitle(Texts.Count("rules.overview.draftsCount", overview.Drafts.Count)));
-            RulesOverviewDrafts.Children.Add(Help(Texts.T("rules.overview.draftsHint")));
+            TextBlock heading = SectionTitle(Texts.Count("rules.overview.draftsCount", overview.Drafts.Count));
+            string hint = Texts.T("rules.overview.draftsHint");
+            ToolTip.SetTip(heading, hint);
+            AutomationProperties.SetHelpText(heading, hint);
+            RulesOverviewDrafts.Children.Add(heading);
             foreach (RuleOverviewRow row in overview.Drafts) RulesOverviewDrafts.Children.Add(OverviewCard(row, draftRow: true));
         }
 
@@ -133,9 +147,10 @@ public partial class RulesPage
         // The baseline is read only: its chips are static badges (no hover, no focus, no menu), the card has no action of its own.
         RulesOverviewDefaultsTitle.Text = Texts.T("rules.overview.defaults");
         RulesOverviewDefaultsChips.Content = Chips(overview.Defaults);
-        RulesOverviewDefaultsHint.Text = Texts.T("rules.overview.defaultsHint");
+        string defaultsHint = Texts.T("rules.overview.defaultsHint");
+        ToolTip.SetTip(RulesOverviewDefaults, defaultsHint);
         AutomationProperties.SetName(RulesOverviewDefaults, Texts.T("rules.overview.defaults") + ": " + string.Join(", ", overview.Defaults.Select(chip => chip.Text)));
-        AutomationProperties.SetHelpText(RulesOverviewDefaults, RulesOverviewDefaultsHint.Text);
+        AutomationProperties.SetHelpText(RulesOverviewDefaults, defaultsHint);
 
         ApplyOverviewEmptyLayout();
         if (focused is { } target) FocusOverviewRow(target.Scope, target.Action);
@@ -187,7 +202,7 @@ public partial class RulesPage
         else AddOverviewAction(actions, scope, "edit", "edit-2", Texts.T("rules.overview.edit"), () => OpenRuleFromOverview(scope));
         if (row.Saved && !row.HasDraft)
             AddOverviewAction(actions, scope, "toggle", "power", Texts.T(row.Enabled ? "rules.overview.disable" : "rules.overview.enable"),
-                () => _ = ToggleRuleAsync(scope));
+                () => _ = ToggleRuleAsync(scope), requiresPersist: true);
         Action removeOrDiscard;
         if (draftRow)
         {
@@ -199,7 +214,7 @@ public partial class RulesPage
         }
         else
         {
-            Button delete = AddOverviewAction(actions, scope, "delete", "x", Texts.T("rules.overview.delete"), () => { });
+            Button delete = AddOverviewAction(actions, scope, "delete", "x", Texts.T("rules.overview.delete"), () => { }, requiresPersist: true);
             DraftDiscardConfirmation confirmation = new(delete);
             _overviewConfirmations.Add(confirmation);
             delete.Click += (_, _) => RequestDeleteRule(scope, confirmation);
@@ -233,15 +248,20 @@ public partial class RulesPage
         return card;
     }
 
-    private Button AddOverviewAction(Panel panel, MediaRuleScope scope, string action, string icon, string label, Action execute)
+    private Button AddOverviewAction(Panel panel, MediaRuleScope scope, string action, string icon, string label, Action execute,
+        bool requiresPersist = false)
     {
-        Button button = new() { Name = "RuleOverview-" + action, IsEnabled = IsEditable };
+        bool allowed = requiresPersist ? CanPersistRules : IsEditable;
+        Button button = new() { Name = "RuleOverview-" + action, IsEnabled = allowed };
         CommandBindings.ShowIconBeforeText(button, icon);
         button.Content = label;
         string name = label + " · " + FormatScope(scope);
         AutomationProperties.SetName(button, name);
-        ToolTip.SetTip(button, name);
-        button.Click += (_, _) => { if (IsEditable) execute(); };
+        string tip = !allowed && requiresPersist && IsEditable
+            ? name + " — " + RulesPluginsEarlyCatalog.T("rules.early.saveWhenReady")
+            : name;
+        ToolTip.SetTip(button, tip);
+        button.Click += (_, _) => { if (requiresPersist ? CanPersistRules : IsEditable) execute(); };
         panel.Children.Add(button);
         _overviewButtons[(scope, action)] = button;
         return button;
@@ -254,13 +274,14 @@ public partial class RulesPage
         {
             TextBlock text = new() { Text = chip.Text, TextWrapping = TextWrapping.Wrap };
             text.Classes.Add("chip-label");
-            Border badge = new() { Child = text, VerticalAlignment = VerticalAlignment.Center };
-            badge.Classes.AddRange(new[] { "chip", "chip-badge", chip.Tone switch
+            Border badge = new() { Child = text, VerticalAlignment = VerticalAlignment.Center, Classes = { "chip", "chip-badge" } };
+            if (chip.Tone == RuleChipTone.Success) badge.Classes.Add("chip-step-done");
+            WorkspaceChips.SetTone(badge, chip.Tone switch
             {
-                RuleChipTone.Success => "chip-step-done",
-                RuleChipTone.Warning => "chip-warning",
-                _ => "chip-neutral"
-            } });
+                RuleChipTone.Warning => ChipTone.Warning,
+                RuleChipTone.Success => ChipTone.Success,
+                _ => ChipTone.Neutral
+            });
             panel.Children.Add(badge);
         }
         return panel;
@@ -271,13 +292,6 @@ public partial class RulesPage
         TextBlock title = new() { Text = text, TextWrapping = TextWrapping.Wrap };
         title.Classes.Add("section-title");
         return title;
-    }
-
-    private static TextBlock Help(string text)
-    {
-        TextBlock help = new() { Text = text, TextWrapping = TextWrapping.Wrap };
-        help.Classes.Add("workspace-help");
-        return help;
     }
 
     private (MediaRuleScope Scope, string Action)? FocusedOverviewAction()
@@ -301,7 +315,7 @@ public partial class RulesPage
     /// <summary>Enable/Disable a saved rule: the scope's clean draft flips Enabled and saves through the editor's own save path.</summary>
     internal async Task ToggleRuleAsync(MediaRuleScope scope)
     {
-        if (_ended || !IsEditable || FindRule(_confirmed, scope) is not { } rule) return;
+        if (_ended || !CanPersistRules || FindRule(_confirmed, scope) is not { } rule) return;
         if (_drafts.TryGetValue(scope, out RuleDraft? existing) && existing.Dirty) { OpenRuleFromOverview(scope); return; }
         if (!SelectScope(scope) || _draft.Dirty) return;
         bool enable = !rule.Enabled;
@@ -325,10 +339,10 @@ public partial class RulesPage
 
     private void RequestDeleteRule(MediaRuleScope scope, DraftDiscardConfirmation confirmation)
     {
-        if (_ended || !IsEditable || FindRule(_confirmed, scope) == null) return;
+        if (_ended || !CanPersistRules || FindRule(_confirmed, scope) == null) return;
         bool drafted = _drafts.TryGetValue(scope, out RuleDraft? draft) && draft.Dirty;
         confirmation.OpenAsync(FormatScope(scope), () => DeleteRuleAsync(scope), Texts.T("rules.overview.delete"),
-            context: () => !_ended && IsEditable && IsEffectivelyVisible && !_wizard.IsOpen,
+            context: () => !_ended && CanPersistRules && IsEffectivelyVisible && !_wizard.IsOpen,
             completedFocus: () => OverviewCreateButton,
             title: Texts.T("rules.overview.deleteTitle", FormatScope(scope)),
             body: Texts.T(drafted ? "rules.overview.deleteDraftBody" : "rules.overview.deleteBody"),
@@ -338,9 +352,9 @@ public partial class RulesPage
     /// <summary>Saves the catalog without the scope's rule (the same store callback as Save); its draft, if any, goes with it.</summary>
     internal async Task DeleteRuleAsync(MediaRuleScope scope)
     {
-        if (_ended || !IsEditable) return;
+        if (_ended || !CanPersistRules) return;
         RefreshConfirmedRules();
-        if (!IsEditable || FindRule(_confirmed, scope) == null) return;
+        if (!CanPersistRules || FindRule(_confirmed, scope) == null) return;
         MediaRule[] proposed = _confirmed.Rules.Where(rule => rule.Scope != scope).ToArray();
         string revision = _confirmed.Revision;
         ClearOperationError();

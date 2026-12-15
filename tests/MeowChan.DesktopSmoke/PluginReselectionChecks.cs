@@ -35,6 +35,7 @@ internal static class PluginReselectionChecks
         store.ModalReady = () => page.IsBusy && !CommandRouter.IsRoutingContextActive(page, page) &&
             owner.OwnedWindows.Any(modal => modal.IsVisible && ReferenceEquals(modal.Owner, owner) &&
                 CommandRouter.IsRoutingContextActive(modal, modal));
+        await SmokeNavigation.GoToAsync(owner, MainWindow.WorkspacePage.Sources);
         ContentControl host = owner.FindControl<ContentControl>("SourcesPageHost")!;
         object? previous = host.Content;
         string language = Texts.Language;
@@ -102,10 +103,9 @@ internal static class PluginReselectionChecks
                     Require(ack.IsChecked == true && confirm.IsEnabled, "Native acknowledgement did not enable confirmation.");
                     await ClickAsync(modal, input, ack);
                     Require(ack.IsChecked == false && !confirm.IsEnabled, "Revoking acknowledgement left confirmation enabled.");
-                    Button blocked = NewConfirm(modal, store.Blocked.PluginId);
-                    Require(!blocked.IsEnabled && !Ack(blocked).IsEnabled, "Blocked row was actionable.");
-                    blocked.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Require(store.Calls == before && modal.IsVisible, "Blocked row handler accepted a forged click.");
+                    Require(!Buttons(modal).Any(button =>
+                        AutomationProperties.GetName(button) == Texts.T("plugins.reselection.confirmNamed", store.Blocked.PluginId)),
+                        "Blocked row offered confirmation.");
                     await ClickAsync(modal, input, Cancel(modal));
                 }
                 await ClosedAsync(page, modal);
@@ -266,7 +266,9 @@ internal static class PluginReselectionChecks
                     await ClickAsync(modal, input, ById(modal, "BundledApprovalSubmit"));
                 }
                 await SavedAsync(page, modal);
-                VerifyNeutralStatus(modal, Texts.T("plugins.approval.reviewAgain"));
+                Require(modal.GetVisualDescendants().OfType<Control>().Any(control =>
+                    AutomationProperties.GetAutomationId(control) == "BundledApprovalSuccess" && control.IsEffectivelyVisible),
+                    "The success banner did not replace the progress message.");
                 Require(ReferenceEquals(modal.FocusManager?.GetFocusedElement(), ById(modal, "BundledApprovalClose")),
                     "Keyboard focus did not move to Close once nothing actionable remained.");
                 VerifyFooter(modal, closePrimary: true);
@@ -329,8 +331,24 @@ internal static class PluginReselectionChecks
     {
         owner.Activate();
         await Program.WaitUntilAsync(() => owner.IsActive && !page.IsBusy);
-        Button review = page.FindControl<Button>("PluginsReviewRepairs")!;
-        using (MediaNativeInput input = new(owner)) await ClickAsync(owner, input, review);
+        Button more = page.FindControl<Button>("PluginsMoreButton")!;
+        using (MediaNativeInput input = new(owner))
+        {
+            bool directAction = AutomationProperties.GetName(more) == Texts.T("plugins.repair.review");
+            await ClickAsync(owner, input, more);
+            if (!directAction)
+            {
+                MenuItem? review = null;
+                await Program.WaitUntilAsync(() =>
+                {
+                    if (page.PluginSurfaceMenu is not { IsOpen: true } menu) return false;
+                    review = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "plugins.repair.review"));
+                    return review.IsAttachedToVisualTree() && review.IsEffectivelyVisible && review.IsEffectivelyEnabled
+                        && review.Bounds.Width > 0 && review.Bounds.Height > 0;
+                }, () => "Repair review is not reachable in the open Plugins menu.");
+                await input.ClickAsync(review!);
+            }
+        }
         Console.WriteLine("PLUGIN_RESELECTION owned " + JsonSerializer.Serialize(owner.OwnedWindows.Select(w => new { w.Title, w.IsVisible, w.IsActive })));
         await Program.WaitUntilAsync(() => owner.OwnedWindows.Any(w => w.IsVisible && w.Title == Texts.T("plugins.repair.review")));
         Window modal = owner.OwnedWindows.Single(w => w.IsVisible && w.Title == Texts.T("plugins.repair.review"));
@@ -344,12 +362,13 @@ internal static class PluginReselectionChecks
     }
     private static async Task VerifyContentsAsync(Window modal, RecordingStore store)
     {
-        VerifyOrder(modal, newFirst: true); // Check initial ordering before scrolling to optional details.
+        Expander help = VerifyOrder(modal, newFirst: true); // Check initial ordering before scrolling to optional details.
+        using MediaNativeInput input = new(modal);
+        await VerifyHelpAsync(modal, input, help);
         Expander technical = modal.GetVisualDescendants().OfType<Expander>().Single(expander =>
             AutomationProperties.GetAutomationId(expander) == "BundledReselectionTechnical:" + store.Row.PluginId);
         Expander configurationDetails = modal.GetVisualDescendants().OfType<Expander>().Single(expander =>
             AutomationProperties.GetAutomationId(expander) == "BundledReselectionConfiguration:" + store.Row.PluginId);
-        using MediaNativeInput input = new(modal);
         foreach (Expander details in new[] { technical, configurationDetails })
         {
             Require(!details.IsExpanded, "Technical details should not overwhelm the initial repair review.");
@@ -357,9 +376,11 @@ internal static class PluginReselectionChecks
             await ClickAsync(modal, input, header);
             await Program.WaitUntilAsync(() => details.IsExpanded && (details.Content as Control)?.IsEffectivelyVisible == true);
         }
-        string[] labels = modal.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
-        Require(labels.Contains(Texts.T("plugins.reselection.repairSection")) && labels.Contains(Texts.T("plugins.reselection.section")),
-            "Proven repair and new selection sections are not separately displayed.");
+        TextBlock[] labels = modal.GetVisualDescendants().OfType<TextBlock>().ToArray();
+        Require(labels.Single(label => AutomationProperties.GetAutomationId(label) == "BundledRepairStatus:" + store.Repair.PluginId)
+            .Text == Texts.T("plugins.repair.status.updated"), "The proven repair update stays in the same folder.");
+        Require(labels.Single(label => AutomationProperties.GetAutomationId(label) == "BundledReselectionStatus:" + store.Row.PluginId)
+            .Text == Texts.T("plugins.repair.status.reselection"), "The new selection needs its own status.");
         string exactDetails = (technical.Content as TextBlock)?.Text ?? "";
         Require(exactDetails.Contains(Texts.T("plugins.repair.identities", store.Row.OldCandidateId, store.Row.NewCandidateId!, store.Row.SlotId!), StringComparison.Ordinal), "Exact IDs/slot missing.");
         Require(exactDetails.Contains(Texts.T("plugins.repair.paths", store.Row.OldPath!, store.Row.NewPath!), StringComparison.Ordinal), "Exact paths missing.");
@@ -370,10 +391,10 @@ internal static class PluginReselectionChecks
             configuration.IsEffectivelyVisible && AutomationProperties.GetName(configuration) == Texts.T("plugins.reselection.configuration"),
             "Full exact configuration is not read-only, copyable and reviewable.");
         await PluginNativeRepairHelper.VerifyRawConfigurationCopyAsync(modal, input, configuration, RecordingStore.Configuration);
-        Require(labels.Contains(Texts.T("plugins.reselection.backup")) && labels.Contains(Texts.T("plugins.reselection.policy")), "Safety/backup explanation missing.");
-        Require(labels.Contains(Texts.T("plugins.reselection.blocked.pinned")), "Blocked reason is not localized.");
+        Require(labels.Any(label => label.Text == Texts.T("plugins.reselection.blocked.pinned")), "Blocked reason is not localized.");
         foreach (BundledCandidateRepair repair in store.RepairRows.Where(row => !row.CanReauthorize))
-            Require(Buttons(modal).Single(b => AutomationProperties.GetName(b) == Texts.T("plugins.repair.confirmNamed", repair.PluginId)).IsEnabled == repair.CanConfirm,
+            Require(Buttons(modal).Any(b => AutomationProperties.GetName(b) == Texts.T("plugins.repair.confirmNamed", repair.PluginId) &&
+                b.IsEnabled) == repair.CanConfirm,
                 "A proven repair row disappeared or changed confirmability.");
         Program.CaptureWindow(modal, "smoke-reselection-exact-details-" + Texts.Language + ".png");
         // A second native click must return to the compact decision without discarding any review data.
@@ -384,27 +405,64 @@ internal static class PluginReselectionChecks
             await Program.WaitUntilAsync(() => !details.IsExpanded);
         }
     }
-    private static void VerifyOrder(Window modal, bool newFirst)
+    private static async Task VerifyHelpAsync(Window modal, MediaNativeInput input, Expander help)
+    {
+        if (help.Content is not ScrollViewer { Content: StackPanel helpBody } helpScroll)
+            throw new InvalidOperationException("The expandable review help has no scrollable explanation.");
+        ScrollViewer body = help.GetVisualAncestors().OfType<ScrollViewer>().Single(scroll => scroll.Name == DialogFrame.BodyName);
+        ToggleButton header = PluginNativeRepairHelper.ExpanderHeader(help);
+        await ClickAsync(modal, input, header);
+        await Program.WaitUntilAsync(() => help.IsExpanded && helpScroll.IsEffectivelyVisible);
+        foreach (string key in new[] { "plugins.repair.intro", "plugins.reselection.policy", "plugins.reselection.backup" })
+        {
+            TextBlock line = helpBody.Children.OfType<TextBlock>().Single(text => text.Text == Texts.T(key));
+            await Program.WaitUntilAsync(() =>
+            {
+                modal.UpdateLayout();
+                line.BringIntoView();
+                modal.UpdateLayout();
+                Point center = new(line.Bounds.Width / 2, line.Bounds.Height / 2);
+                return line.IsEffectivelyVisible && line.Bounds.Width > 0 && line.Bounds.Height > 0
+                    && line.TranslatePoint(center, helpScroll) is Point inHelp && new Rect(helpScroll.Viewport).Contains(inHelp)
+                    && line.TranslatePoint(center, body) is Point inBody && new Rect(body.Viewport).Contains(inBody);
+            }, () => "Expanded review help did not show " + key + ".");
+        }
+        await ClickAsync(modal, input, header);
+        await Program.WaitUntilAsync(() => !help.IsExpanded);
+    }
+    private static Expander VerifyOrder(Window modal, bool newFirst)
     {
         StackPanel selections = modal.GetVisualDescendants().OfType<StackPanel>()
             .Single(p => AutomationProperties.GetAutomationId(p) == "BundledNewSelections");
         StackPanel repairs = modal.GetVisualDescendants().OfType<StackPanel>()
             .Single(p => AutomationProperties.GetAutomationId(p) == "BundledProvenRepairs");
         modal.UpdateLayout();
-        // UX103 P7: the fixed title sits above the scrolling rows, so the scroll origin is the frame body.
-        ScrollViewer body = modal.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "DialogFrameBody");
+        ScrollViewer body = modal.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == DialogFrame.BodyName);
+        Expander help = body.GetVisualDescendants().OfType<Expander>()
+            .Single(expander => AutomationProperties.GetAutomationId(expander) == "BundledApprovalHelp");
+        Border header = modal.GetVisualDescendants().OfType<Border>().Single(border => border.Name == DialogFrame.HeaderName);
+        TextBlock steps = header.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == Texts.T("plugins.repair.steps"));
+        Require(steps.IsEffectivelyVisible && steps.Bounds.Width > 0 && steps.Bounds.Height > 0
+            && steps.TranslatePoint(default, body) is Point stepsOrigin && stepsOrigin.Y + steps.Bounds.Height <= 1,
+            "The review steps should be shown above the scrolling sections.");
+        Require(!help.IsExpanded && help.Header is TextBlock { IsEffectivelyVisible: true } title
+            && title.Text == Texts.T("plugins.repair.help"), "The review help should start collapsed with a visible localized heading.");
         Point selectionOrigin = selections.TranslatePoint(default, body)!.Value;
         Point repairOrigin = repairs.TranslatePoint(default, body)!.Value;
+        double helpBottom = help.TranslatePoint(default, body)!.Value.Y + help.Bounds.Height;
+        double firstSection = newFirst ? selectionOrigin.Y : repairOrigin.Y;
         Require(newFirst ? selectionOrigin.Y < repairOrigin.Y : repairOrigin.Y < selectionOrigin.Y,
             "The usable section was buried below the legacy repair rows.");
-        Require((newFirst ? selectionOrigin.Y : repairOrigin.Y) >= 0 && (newFirst ? selectionOrigin.Y : repairOrigin.Y) < 40,
-            "The first review section is not at the initial scroll origin.");
+        Require(body.Offset.Y <= 1 && help.IsEffectivelyVisible && Math.Abs(firstSection - helpBottom - 16) <= 1
+            && firstSection < body.Viewport.Height,
+            "The review did not start at the top with the first section below the collapsed help.");
+        return help;
     }
     private static IEnumerable<Button> Buttons(Window modal) => modal.GetVisualDescendants().OfType<Button>();
     private static Button NewConfirm(Window modal, string id) => Buttons(modal).Single(b => AutomationProperties.GetName(b) == Texts.T("plugins.reselection.confirmNamed", id));
     private static Button ReauthorizeConfirm(Window modal, string id) => Buttons(modal).Single(b => AutomationProperties.GetName(b) == Texts.T("plugins.repair.reauthorize.confirmNamed", id));
-    private static CheckBox Ack(Button confirm) => ((StackPanel)confirm.Parent!).Children.OfType<CheckBox>().Single();
-    private static Button Cancel(Window modal) => Buttons(modal).Single(b => Equals(b.Content, Texts.T("plugins.repair.cancel")));
+    private static CheckBox Ack(Button confirm) => ((StackPanel)confirm.Parent!).Children.OfType<CheckBox>().First();
+    private static Button Cancel(Window modal) => ById(modal, "BundledApprovalClose");
     private static Task ClickAsync(Window window, MediaNativeInput input, Control control) =>
         PluginNativeRepairHelper.ClickAsync(window, input, control);
     private static Button ById(Window modal, string id) => Buttons(modal).Single(b => AutomationProperties.GetAutomationId(b) == id);
@@ -439,14 +497,17 @@ internal static class PluginReselectionChecks
     {
         modal.UpdateLayout();
         Control footer = modal.GetVisualDescendants().OfType<Control>().Single(c => c.Name == DialogFrame.FooterName);
-        WrapPanel actions = modal.GetVisualDescendants().OfType<WrapPanel>().Single(p => AutomationProperties.GetAutomationId(p) == "BundledApprovalActions");
+        WrapPanel actions = footer.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == DialogFooter.ActionsName);
+        WrapPanel leading = footer.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == DialogFooter.LeadingName);
         Button close = ById(modal, "BundledApprovalClose"), reload = ById(modal, "BundledApprovalReload"), submit = ById(modal, "BundledApprovalSubmit");
+        Require(leading.Children.SequenceEqual(new[] { reload }) && actions.Children.Contains(close) && actions.Children.Contains(submit),
+            "Reload must be in the leading group and the dialog actions in the trailing group.");
         Rect Box(Control c) => new(c.TranslatePoint(default, footer)!.Value, c.Bounds.Size);
         Rect footerBox = new Rect(footer.Bounds.Size).Inflate(0.5);
         Require(closePrimary ? !submit.IsVisible && !submit.IsEnabled : submit.IsEffectivelyVisible,
             "Submit must be visible during review and hidden/disabled once no actionable rows remain.");
-        Button[] visibleActions = closePrimary ? [close, reload] : [close, reload, submit];
-        foreach (Button button in visibleActions)
+        Control[] visibleActions = closePrimary ? [reload, close] : [reload, .. DialogFooter.Order(submit, [close])];
+        foreach (Control button in visibleActions)
             Require(button.IsEffectivelyVisible && footerBox.Contains(Box(button)) && button.Bounds.Width > 0 && button.Bounds.Height > 0,
                 "Footer button is clipped or hidden: " + AutomationProperties.GetAutomationId(button));
         bool oneRow = visibleActions.Zip(visibleActions.Skip(1)).All(pair =>
@@ -456,7 +517,8 @@ internal static class PluginReselectionChecks
             Require(oneRow, "Footer buttons do not share one ordered row.");
             Require(footerBox.Right - Box(visibleActions[^1]).Right < 40, "Footer row is not right-aligned.");
         }
-        Require(actions.Classes.Contains("workspace-actions"), "Footer row does not use the shared action-row style.");
+        Require(actions.Classes.Contains("workspace-actions") && leading.Classes.Contains("workspace-tool-group"),
+            "The footer groups do not use their shared styles.");
         Require(submit.Classes.Contains("primary") == !closePrimary && close.Classes.Contains("primary") == closePrimary &&
             !reload.Classes.Contains("primary"), "Footer emphasis is wrong (close primary expected: " + closePrimary + ").");
         return oneRow;

@@ -1,6 +1,7 @@
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Interfaces;
 
 namespace MeowChan.DesktopTests;
 
@@ -21,6 +22,58 @@ public sealed class ReaderBodyFormattingTests
         Assert.False(document.IsFormatted);
         Assert.Single(document.Segments);
         Assert.False(document.HasUnplacedQuotes);
+    }
+
+    // The source snippets retain the engines' markup and URL structure with fixture post IDs.
+    // LynxChan: https://github.com/Transfusion/LynxChan/blob/2.6.x/doc/Markdown.txt
+    // vichan: https://github.com/vichan-devel/vichan/blob/master/inc/functions.php#L1817-L1958
+    [Theory]
+    [InlineData("endchan", "https://endchan.net/demo/res/123.html",
+        """<a class="quoteLink" href="/demo/res/123.html#123">&gt;&gt;123</a>""")]
+    [InlineData("kohlchan", "https://kohlchan.net/demo/res/123.html",
+        """<a class="quoteLink" href="/demo/res/123.html#123">&gt;&gt;123</a>""")]
+    [InlineData("lainchan", "https://lainchan.org/demo/res/123.html",
+        """<a onclick="highlightReply('123', event);" href="/demo/res/123.html#123">&gt;&gt;123</a>""")]
+    [InlineData("leftypol", "https://leftypol.org/demo/res/123.html", """<span class="quote">&gt;&gt;123</span>""")]
+    [InlineData("magrathea", "https://magrathea.endchan.net/demo/thread/123.html",
+        """<a class="quoteLink" href="/demo/res/123.html#123">&gt;&gt;123</a>""")]
+    [InlineData("magrathea", "https://magrathea.endchan.net/demo/thread/123.html", ">>123")]
+    [InlineData("4chan", "https://boards.4chan.org/demo/thread/123",
+        """<a href="#p123" class="quotelink">&gt;&gt;123</a>""")]
+    [InlineData("8kun", "https://8kun.top/demo/res/123.html",
+        """<a onclick="highlightReply('123', event);" href="/demo/res/123.html#123">&gt;&gt;123</a>""")]
+    public void StoredSourceBodiesProduceInlineReferencesAndReplyGraphEdges(string source, string url, string reply)
+    {
+        ResourceId thread = new(source, "demo", "123");
+        CapturedPost post = new("124", 1, PostFieldPresence.Html,
+            Html: reply + "<br><span class=\"quote\">&gt;&gt;999</span><br>&#62;&#62;&#62;/other/123");
+        ArchivedThreadView view = new(new ArchiveThreadSummary(thread, url, "", "", ThreadSourceState.Archived, true,
+            DateTimeOffset.UnixEpoch, null, 2, 1), [new CapturedPost("123", 0, PostFieldPresence.Html, Html: "opening"), post]);
+        (string text, IReadOnlyList<ArchiveTextMark> marks) = ArchiveText.PlainTextWithMarks(post.Html);
+        ArchiveQuoteRow[] quotes = ArchiveQuoteParser.Parse(thread, url, post, text)
+            .Select(quote => new ArchiveQuoteRow(quote) { IsDead = ArchiveQuoteRow.IsUnavailable(view, quote) }).ToArray();
+        ReaderBodyDocument body = ReaderBodyFormatting.Format(text, quotes, marks, " " + Texts.T("reader.quoteNotCaptured"));
+
+        ReaderBodySegment live = Assert.Single(body.Segments, segment => segment.Kind == ReaderBodySegmentKind.Quote);
+        Assert.Equal(new ArchivePostId(thread, "123"), live.Quote!.Quote.Target);
+        Assert.Equal(new[] { ">>999", ">>>/other/123" }, body.Segments
+            .Where(segment => segment.Kind == ReaderBodySegmentKind.DeadQuote).Select(segment => segment.Quote!.Quote.Label));
+        Assert.Equal(2, body.Segments.Count(segment => segment.Kind == ReaderBodySegmentKind.DeadNote));
+        Assert.NotEmpty(quotes.Single(quote => quote.Quote.Label == ">>999").UnavailableHint!);
+        Assert.False(body.HasUnplacedQuotes);
+        Assert.Equal(new[] { 1 }, ReaderQuoteGraph.Build(view, CancellationToken.None).RepliesTo(0).ToArray());
+    }
+
+    [Fact]
+    public void PlainOccurrenceOfAnAnchorWithASourceMarkerStaysInline()
+    {
+        CapturedPost post = new("105", 1, PostFieldPresence.Html,
+            Html: """<a class="quotelink" href="#p100">&gt;&gt;100 (OP)</a><br>&gt;&gt;100""");
+        ArchiveQuote quote = Assert.Single(ArchiveQuoteParser.Parse(Thread, "https://boards.4chan.org/g/thread/100", post));
+        var body = ReaderBodyFormatting.Format(ArchiveText.PlainText(post.Html), [new ArchiveQuoteRow(quote)]);
+        Assert.Equal(new[] { ">>100 (OP)", ">>100" }, body.Segments.Where(segment => segment.Kind == ReaderBodySegmentKind.Quote)
+            .Select(segment => body.Text.Substring(segment.Start, segment.Length)));
+        Assert.False(body.HasUnplacedQuotes);
     }
 
     [Fact]

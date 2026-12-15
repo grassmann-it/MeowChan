@@ -14,6 +14,7 @@ internal sealed partial class DesktopSessionHost
 {
     private readonly IoStatsHub _ioStats;
     private IDisposable? _ioStatsAttachment;
+    private IoStatsSubscription? _ioStatsHistory;
 
     /// <summary>The hub the header graph, the statistics page and the tray read: the process-wide one unless a test injected its own.</summary>
     internal IoStatsHub IoStats => _ioStats;
@@ -29,6 +30,15 @@ internal sealed partial class DesktopSessionHost
         {
             _logger.Warning(error, "The network and disk statistics could not be connected to the profile.");
         }
+        _ioStatsHistory = _ioStats.Subscribe(IoStatsVisibility.None);
+        RefreshIoStatsHistory();
+    }
+
+    private void RefreshIoStatsHistory()
+    {
+        if (_ioStatsHistory is { } history)
+            history.Visibility = IoStatsDisplay.HeaderIsOff(Config.StatsHeaderGraph)
+                ? IoStatsVisibility.None : IoStatsVisibility.HiddenWindow;
     }
 
     private IoActivity ReadIoActivity()
@@ -52,13 +62,19 @@ internal sealed partial class DesktopSessionHost
         }, this);
     }
 
-    private void ApplyIoStatsOptions() => _ioStats.Configure(IoStatsOptions.FromConfig(Config));
+    private void ApplyIoStatsOptions()
+    {
+        _ioStats.Configure(IoStatsOptions.FromConfig(Config));
+        RefreshIoStatsHistory();
+    }
 
     // Called once the engine has stopped, so the counters are final; writes changed totals and disconnects.
     private void StopIoStats()
     {
         IDisposable? attachment = _ioStatsAttachment;
         _ioStatsAttachment = null;
+        _ioStatsHistory?.Dispose();
+        _ioStatsHistory = null;
         attachment?.Dispose();
     }
 }

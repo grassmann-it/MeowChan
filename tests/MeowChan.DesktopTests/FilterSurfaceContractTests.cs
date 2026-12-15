@@ -54,9 +54,13 @@ public sealed class FilterSurfaceContractTests
     [Fact]
     public void TheMediaHeadFollowsThePageGrid()
     {
-        string page = Source("Desktop/Views/Media/MediaPage.cs");
-        Assert.Contains("Margin = new Thickness(12, PageHeader.PageTopOffset, 12, 8), Classes = { \"workspace-page-header\" }", page); // LY-03
-        Assert.Contains("_headerBody = new() { Spacing = 8 }", page);
+        string layout = Source("Desktop/Views/Media/MediaPage.Layout.cs");
+        Assert.Contains("[!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPageHeading)", layout);
+        Assert.Equal(12d, MediaToolbarLayout.HorizontalMargin);
+        Assert.Contains("Classes = { \"workspace-page-header\" }", layout);
+        Assert.Contains("Grid.SetColumn(_pageHeader, surfaceColumn);", layout);
+        Assert.Contains("Grid.SetColumn(surface, surfaceColumn);", layout);
+        Assert.Contains("_headerBody = new() { Spacing = 8 }", Source("Desktop/Views/Media/MediaPage.cs"));
     }
 
     [Fact]
@@ -119,6 +123,7 @@ public sealed class FilterSurfaceContractTests
         // The toggle and the removal share one search path, so a refused definition and a late draft edit behave the same.
         Assert.Contains("SearchFromAppliedChip(applied.WithTags(filter), \"tags\")", toggle);
         Assert.Contains("await SearchFromAppliedChip(CopySearch(", chips);
-        Assert.Contains("ArchiveTagFilter.MaximumTagsPerList", toggle);
+        Assert.Contains("ToggledTagFilter(tags, id, ArchiveTagFilterTagsPerListPreference)", toggle);
+        Assert.Contains("DraftTagRefusal(included ? tags.Exclude : tags.Include, Array.Empty<Guid>(), id, tagsPerList)", toggle);
     }
 }

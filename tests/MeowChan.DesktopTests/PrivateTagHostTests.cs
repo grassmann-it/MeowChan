@@ -21,6 +21,36 @@ public sealed class PrivateTagHostTests
     }
 
     [Fact]
+    public async Task SelectionEntryAndUndoEachWriteOnceAndKeepMembershipsThatWereAlreadyThere()
+    {
+        using TempDirectory temp = new();
+        await using DesktopSessionHost host = new(temp.Path, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        var first = new MediaTagSubject.Bound(Media());
+        var second = new MediaTagSubject.Bound(Media(Thread with { Thread = "43" }));
+        var initial = await host.DefineAndSetMediaSubjectTagsAsync("existing", [first]);
+        var session = MediaSelectionTagSession.ForSubjects([first, second], host.SelectionTagServices());
+
+        await session.AddEntryAsync(TagEntryParser.Parse("existing, new_tag", session.Snapshot));
+
+        Assert.Null(session.MessageKey);
+        var saved = host.GetPublishedPrivateTagSnapshot().Snapshot!;
+        Assert.Equal(initial.Snapshot.Revision + 1, saved.Revision);
+        Assert.Equal(2, saved.TagsOf(first).Count);
+        Assert.Equal(2, saved.TagsOf(second).Count);
+        Assert.Equal(2, session.LastChange!.Parts.Count);
+
+        session.Choose(1, false); // The undo is for the write, not the new selection.
+        await session.UndoAsync();
+        saved = host.GetPublishedPrivateTagSnapshot().Snapshot!;
+        Assert.True(session.Undone);
+        Assert.Equal(initial.Snapshot.Revision + 2, saved.Revision);
+        Assert.Equal(initial.Tag, Assert.Single(saved.TagsOf(first)).Id);
+        Assert.Empty(saved.TagsOf(second));
+        Assert.NotNull(saved.Resolve("new_tag", out _)); // Manual undo keeps vocabulary.
+    }
+
+    [Fact]
     public async Task ThreadAndMediaTagsSurviveRestartAndLeaveOtherPrivateStoresUntouched()
     {
         using TempDirectory temp = new();

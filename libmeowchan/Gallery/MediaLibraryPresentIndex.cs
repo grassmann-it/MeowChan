@@ -23,7 +23,7 @@ internal sealed class MediaLibraryPresentIndex
     private readonly int _hashless, _hashlessPresent;
     private readonly object _lock = new();
     private int[]? _byThread, _newest, _rank;
-    private Ranked? _name, _size, _references, _tagCount, _rating;
+    private Ranked? _name, _naturalName, _size, _references, _tagCount, _rating;
     private int _randomSeed;
     private int[]? _random;
 
@@ -40,23 +40,28 @@ internal sealed class MediaLibraryPresentIndex
         int[] byThread = _byThread = Sorted(ByThread());
         _group = new int[entries.Count];
         Array.Fill(_group, -1);
-        Dictionary<string, int> ids = new(StringComparer.Ordinal);
-        List<List<MediaLibraryEntry>> lists = new();
+        // Value keys (digest and length), no "hash:length" string per entry; group sizes are counted first so every group, and above
+        // all the many singletons of a large library, is one exact array without a growing list behind it.
+        Dictionary<MediaLibraryByteIdentity, int> ids = new();
+        List<int> sizes = new();
         foreach (int position in byThread)
         {
             MediaLibraryEntry entry = entries[position];
-            if (MediaLibraryGrouping.ByteKey(entry) is not { } key)
+            if (MediaLibraryByteIdentity.Of(entry) is not { } key)
             {
                 _hashless++;
                 if (entry.Presence == MediaLibraryPresence.Present) _hashlessPresent++;
                 continue;
             }
-            if (!ids.TryGetValue(key, out int id)) { ids[key] = id = lists.Count; lists.Add(new List<MediaLibraryEntry>()); }
-            lists[id].Add(entry);
+            if (!ids.TryGetValue(key, out int id)) { ids[key] = id = sizes.Count; sizes.Add(0); }
+            sizes[id]++;
             _group[position] = id;
         }
-        _groups = new MediaLibraryEntry[lists.Count][];
-        for (int i = 0; i < lists.Count; i++) _groups[i] = lists[i].ToArray();
+        _groups = new MediaLibraryEntry[sizes.Count][];
+        int[] filled = new int[sizes.Count];
+        for (int i = 0; i < sizes.Count; i++) _groups[i] = new MediaLibraryEntry[sizes[i]];
+        foreach (int position in byThread)
+            if (_group[position] is var id and >= 0) _groups[id][filled[id]++] = entries[position];
     }
 
     internal IReadOnlyList<MediaLibraryEntry> Entries => _entries;
@@ -109,7 +114,8 @@ internal sealed class MediaLibraryPresentIndex
             int group = _group[position];
             if (group < 0)
             {
-                tiles.Add(new MediaLibraryTile(entry, new[] { entry }, MediaLibraryGrouping.FavoriteOf(new[] { entry }, isFavorite, ref favoritesReadable)));
+                MediaLibraryEntry[] single = [entry];
+                tiles.Add(new MediaLibraryTile(entry, single, MediaLibraryGrouping.FavoriteOf(single, isFavorite, ref favoritesReadable)));
                 continue;
             }
             if (seen[group]) continue;
@@ -137,6 +143,7 @@ internal sealed class MediaLibraryPresentIndex
                     if (_random == null || _randomSeed != seed) { _random = Sorted(Random(seed)); _randomSeed = seed; }
                     return new Ranked(_random, count);
                 case MediaLibrarySort.Name: return _name ??= ByName();
+                case MediaLibrarySort.NaturalName: return _naturalName ??= ByName(natural: true);
                 case MediaLibrarySort.Size: return _size ??= ByKey(Lengths());
                 case MediaLibrarySort.References: return _references ??= ByKey(ReferenceCounts());
                 case MediaLibrarySort.TagCount:
@@ -196,8 +203,9 @@ internal sealed class MediaLibraryPresentIndex
     }
 
     // A to Z (case-insensitive ordinal, then ordinal), entries without a name last; ties in by-thread order.
-    private Ranked ByName() => Arranged(position => !string.IsNullOrEmpty(_entries[position].Name), (a, b) =>
+    private Ranked ByName(bool natural = false) => Arranged(position => !string.IsNullOrEmpty(_entries[position].Name), (a, b) =>
     {
+        if (natural) return MediaNaturalNameComparer.Instance.Compare(_entries[a].Name, _entries[b].Name);
         int result = StringComparer.OrdinalIgnoreCase.Compare(_entries[a].Name, _entries[b].Name);
         return result != 0 ? result : string.CompareOrdinal(_entries[a].Name, _entries[b].Name);
     }, Rank(), null);

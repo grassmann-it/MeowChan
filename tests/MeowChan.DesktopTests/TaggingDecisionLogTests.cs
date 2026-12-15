@@ -1,12 +1,14 @@
 using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
@@ -77,6 +79,20 @@ public sealed class TaggingDecisionLogTests : IDisposable
         Assert.Equal("file-4.png", items[2].Name);
         // Another media folder is another medium: it never pairs with a queue entry of the same asset id.
         Assert.False(TaggingWalk.Matches(queued[0], Entry(1, "/media/other")));
+    }
+
+    [Fact]
+    public void TheAllWalkResolvesChecklistsByQueuedIdentityAfterReordering()
+    {
+        TagQueueItem grouped = Item(1) with { GroupId = "review" };
+        TagQueueItem ungrouped = Item(2);
+        TagQueueGroup group = new("review", "Review", []) { Checklist = ["portrait"] };
+        TagQueueSnapshot snapshot = new(0, 0, [], [ungrouped, grouped], TagQueueLoadState.Ready, [group], ["location"]);
+        var (items, unavailable) = TaggingWalk.Pair([grouped, ungrouped], [Entry(1), Entry(2)]);
+        using TaggingWalk walk = new(items, unavailable, snapshot, new FakeWriter());
+
+        Assert.Equal("portrait", Assert.Single(walk.ChecklistOf(0)));
+        Assert.Equal("location", Assert.Single(walk.ChecklistOf(1)));
     }
 
     // ---- decisions ----------------------------------------------------------------------------------------------------
@@ -335,6 +351,75 @@ public sealed class TaggingDecisionLogTests : IDisposable
 
     // ---- one undo key over queue decisions and favorite/rating steps ----------------------------------------------
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void RatingsStopBeforeWritingTheNextMarkedImageWhenItBecomesBlocked(bool undo, bool refresh) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        CardProfileOwner owner = new(GalleryRatingKeyTests.LayoutOwner(new PrivateTagStore(profile.Path, lease)));
+        GalleryEntry first = owner.Entries[0], second = owner.Entries[1];
+        GalleryEntry[] entries = [first, second];
+        TagQueueItem[] items = entries.Select((entry, index) => Item(index + 1) with
+        {
+            Thread = entry.Key.Thread, Directory = entry.Manifest.Directory, AssetId = entry.Asset.AssetId, PostId = entry.Post?.PostId
+        }).ToArray();
+        TagQueueSnapshot queue = new(1, 0, [], items, TagQueueLoadState.Ready);
+        var (paired, unavailable) = TaggingWalk.Pair(items, entries);
+        using TaggingWalk walk = new(paired, unavailable, queue, new FakeWriter());
+        bool secondAllowed = true;
+        await using GalleryViewer viewer = new() { AllowsMedia = entry => entry.EntryKey != second.EntryKey || secondAllowed };
+        await viewer.ShowAsync(first, entries, 1, BooruComponentDispatcher.Cancellation);
+        viewer.StartTaggingMode(walk, owner);
+        GalleryTagPanelController controller = Assert.IsType<GalleryTagPanelController>(viewer.TagPanelController);
+        Assert.True(controller.Mark(first).Changed);
+        Assert.True(controller.Mark(second).Changed);
+        Assert.Equal(entries, controller.DecisionTargets());
+        GalleryDecisionSession decisions = Assert.IsType<GalleryDecisionSession>(controller.Decisions);
+        if (undo) await decisions.SetRatingAsync(controller.DecisionTargets(), 4);
+        int? originalSecondRating = owner.Read(second)?.Rating;
+        TaskCompletionSource<CancellationToken> entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<GalleryEntryKey> writes = [];
+        owner.BeforeRating = (entry, token) =>
+        {
+            writes.Add(entry.EntryKey);
+            if (entry.EntryKey != first.EntryKey) return Task.CompletedTask;
+            entered.SetResult(token);
+            return release.Task;
+        };
+
+        viewer.SetCardMode(true, persist: false);
+        Task pending = undo
+            ? Assert.IsType<QuickTagSurface>(viewer.TagSurface).UndoAsync()
+            : viewer.ApplyCardAsync(TaggingCardActions.Find("rate-4")!);
+        try
+        {
+            CancellationToken write = await entered.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            secondAllowed = false;
+            if (refresh)
+            {
+                viewer.EndTaggingMode();
+                viewer.RefreshEntries(first, [first], 2);
+                Assert.True(write.IsCancellationRequested);
+            }
+        }
+        finally
+        {
+            release.SetResult();
+            await pending;
+        }
+        Assert.Equal(first.EntryKey, Assert.Single(writes));
+        Assert.Equal(undo ? 3 : 4, owner.Read(first)?.Rating);
+        Assert.Equal(originalSecondRating, owner.Read(second)?.Rating);
+        Assert.Equal(TagQueueState.Open, walk.StateOf(0));
+        Assert.Equal(0, walk.Steps);
+    });
+
     [Fact]
     public void BackButtonAndCardDescribeTheActionThatActuallyRuns() => BooruComponentDispatcher.Run(() =>
     {
@@ -367,8 +452,22 @@ public sealed class TaggingDecisionLogTests : IDisposable
             try
             {
                 viewer.StartTaggingMode(walk, owner);
-                Assert.Equal(new[] { "GalleryTaggingBack", "GalleryTaggingSkip", "GalleryTaggingFavorite", "GalleryTaggingStamp", "GalleryTaggingDone" },
-                    Assert.IsType<WrapPanel>(viewer.TaggingBackButton.Parent).Children.Select(child => child.Name));
+                UniformGrid walkActions = Assert.IsType<UniformGrid>(viewer.TaggingBackButton.Parent);
+                Assert.Equal(1, walkActions.Rows);
+                Assert.Equal(3, walkActions.Columns);
+                Assert.Equal(new[] { "GalleryTaggingBack", "GalleryTaggingSkip", "GalleryTaggingDone" },
+                    walkActions.Children.Select(child => child.Name));
+                MinLineWrapPanel actions = Assert.IsType<MinLineWrapPanel>(walkActions.Parent);
+                MinLineWrapPanel extraActions = Assert.IsType<MinLineWrapPanel>(actions.Children[1]);
+                Assert.Same(walkActions, actions.Children[0]);
+                Assert.Equal(new[] { "GalleryTaggingFavorite", "GalleryTaggingStamp" }, extraActions.Children.Select(child => child.Name));
+                window.UpdateLayout();
+                Assert.All(walkActions.Children.Concat(extraActions.Children), action =>
+                {
+                    Assert.True(action.IsEffectivelyVisible && action.Bounds.Width > 0);
+                    Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(action)));
+                });
+                Assert.All(walkActions.Children, action => Assert.Equal(viewer.TaggingBackButton.Bounds.Width, action.Bounds.Width, 0));
                 Check("command.gallery.previous", enabled: false);
                 GalleryTagPanelController controller = viewer.TagPanelController!;
                 await controller.Session.AddAsync("tagging-flow-test");
@@ -451,6 +550,7 @@ public sealed class TaggingDecisionLogTests : IDisposable
 
             void Check(string key, bool enabled = true)
             {
+                Assert.Equal(Texts.T(key), Assert.IsType<string>(viewer.TaggingBackButton.Content));
                 Assert.Equal(Texts.T(key), AutomationProperties.GetName(viewer.TaggingBackButton));
                 Assert.StartsWith(Texts.T(key), Assert.IsType<string>(ToolTip.GetTip(viewer.TaggingBackButton)));
                 Assert.Equal(enabled, viewer.TaggingBackButton.IsEnabled);
@@ -518,34 +618,34 @@ public sealed class TaggingDecisionLogTests : IDisposable
         using TaggingWalk walk = new(paired, unavailable, queue, writer);
         // The announcement uses the same platform keycaps as shortcut help, not fixed PC key names.
         bool mac = OperatingSystem.IsMacOS();
-        string enter = mac ? "⌘↩" : "Ctrl+Enter", space = "S", back = mac ? "⌫" : "Backspace";
+        string enter = mac ? "⌘↩" : "Ctrl+Enter", skip = mac ? "S / ⌥↩" : "S / Alt+Enter", back = mac ? "⌫" : "Backspace";
         string start = TaggingModeText.Start(walk);
-        Assert.Equal($"Tagging mode: {enter} finishes the medium, {space} skips it, {back} takes back the last decision. "
+        Assert.Equal($"Tagging mode: {enter} finishes the medium, {skip} skips it, {back} takes back the last decision. "
             + "Not shown because the file is missing right now (they stay open in the queue): 2.", start);
         Assert.DoesNotContain(mac ? "Enter" : "↩", start);
         Assert.DoesNotContain(mac ? "Space" : "␣", start);
         Assert.DoesNotContain(mac ? "Backspace" : "⌫", start);
         Assert.Equal(2, walk.OpenOutsideWalk());
         Texts.SetLanguage("de");
-        Assert.StartsWith($"Tagging-Modus: {(mac ? "⌘↩" : "Strg+Enter")} schließt das Medium ab, S überspringt es, "
+        Assert.StartsWith($"Tagging-Modus: {(mac ? "⌘↩" : "Strg+Enter")} schließt das Medium ab, {skip} überspringt es, "
             + $"{(mac ? "⌫" : "Rücktaste")} nimmt die letzte Entscheidung zurück.", TaggingModeText.Start(walk));
         Assert.Equal("Warteschlange 1 von 3", TaggingModeText.Position(walk, 0));
         await Task.CompletedTask;
     }
 
     [Theory]
-    [InlineData(ShortcutPlatform.Windows, "Ctrl+Enter", "S", "Backspace")]
-    [InlineData(ShortcutPlatform.Linux, "Ctrl+Enter", "S", "Backspace")]
-    [InlineData(ShortcutPlatform.MacOS, "⌘↩", "S", "⌫")]
-    public void TheDecisionKeysUseExactPlatformKeycaps(ShortcutPlatform platform, string enter, string space, string back)
+    [InlineData(ShortcutPlatform.Windows, "Ctrl+Enter", "S / Alt+Enter", "Backspace")]
+    [InlineData(ShortcutPlatform.Linux, "Ctrl+Enter", "S / Alt+Enter", "Backspace")]
+    [InlineData(ShortcutPlatform.MacOS, "⌘↩", "S / ⌥↩", "⌫")]
+    public void TheDecisionKeysUseExactPlatformKeycaps(ShortcutPlatform platform, string enter, string skip, string back)
     {
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(platform: platform);
         Assert.Equal(enter, bindings.Display("tags.queue.done-next"));
-        Assert.Equal(space, bindings.Display("tags.queue.skip"));
+        Assert.Equal(skip, bindings.Display("tags.queue.skip"));
         Assert.Equal(back, bindings.Display("tags.queue.back"));
         foreach (string id in new[] { "tags.queue.done-next", "tags.queue.skip", "tags.queue.back" })
         {
-            var gesture = Assert.Single(bindings.For(id)).Resolve(platform);
+            var gesture = (id == TagKeyScope.Skip ? bindings.For(id)[0] : Assert.Single(bindings.For(id))).Resolve(platform);
             Assert.Equal(id == "tags.queue.done-next"
                 ? platform == ShortcutPlatform.MacOS ? Avalonia.Input.KeyModifiers.Meta : Avalonia.Input.KeyModifiers.Control
                 : Avalonia.Input.KeyModifiers.None, gesture.KeyModifiers);
@@ -554,7 +654,10 @@ public sealed class TaggingDecisionLogTests : IDisposable
         }
         Texts.SetLanguage("de");
         Assert.Equal(platform == ShortcutPlatform.MacOS ? "⌘↩" : "Strg+Enter", bindings.Display("tags.queue.done-next"));
-        Assert.Equal("S", bindings.Display("tags.queue.skip"));
+        Assert.Equal(skip, bindings.Display("tags.queue.skip"));
+        var skipAlias = bindings.For(TagKeyScope.Skip)[1].Resolve(platform);
+        Assert.Equal(Avalonia.Input.Key.Enter, skipAlias.Key);
+        Assert.Equal(Avalonia.Input.KeyModifiers.Alt, skipAlias.KeyModifiers);
         Assert.Equal(platform == ShortcutPlatform.MacOS ? "⌫" : "Rücktaste", bindings.Display("tags.queue.back"));
     }
 
@@ -603,22 +706,29 @@ public sealed class TaggingDecisionLogTests : IDisposable
     private sealed class CardProfileOwner(IGalleryTagPanelOwner inner) : IGalleryTagPanelOwner, IGalleryDecisionOwner, ITaggingCardsOwner
     {
         private readonly IGalleryDecisionOwner _decisions = (IGalleryDecisionOwner)inner;
+        internal Func<GalleryEntry, CancellationToken, Task>? BeforeRating { get; set; }
         public TaggingCardSettings Cards { get; } = TaggingCardSettings.From(false, ["done", "back", "rate-4", "skip"], 4);
         public void SaveCardsActive(bool active) { }
         public IQuickTagTarget? OpenTarget(GalleryEntry entry, out string? unavailableReason) => inner.OpenTarget(entry, out unavailableReason);
         public MediaTagSubject? SubjectOf(GalleryEntry entry, out string? unavailableReason) => inner.SubjectOf(entry, out unavailableReason);
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason) =>
-            inner.OpenSelectionTarget(subjects, out unavailableReason);
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
+            inner.OpenSelectionTarget(subjects, out unavailableReason, allowsWrite);
         public IReadOnlyList<GalleryEntry> Entries => inner.Entries;
         public GalleryTagPanelPosition? Position => inner.Position;
         public TagRecentList Recent => inner.Recent;
         public QuickTagOptions Options => inner.Options;
         public TagContextOptions ContextOptions => inner.ContextOptions;
         public BooruCatalogSnapshot? ReadSourceTags() => inner.ReadSourceTags();
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => inner.OpenThreadTags(thread);
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) =>
+            inner.OpenThreadTags(thread, allowsWrite, writeToken);
         public void OpenAdvanced(GalleryEntry entry) => inner.OpenAdvanced(entry);
         public GalleryDecisionState? Read(GalleryEntry entry) => _decisions.Read(entry);
         public Task SetFavoriteAsync(GalleryEntry entry, bool selected, CancellationToken token) => _decisions.SetFavoriteAsync(entry, selected, token);
-        public Task SetRatingAsync(GalleryEntry entry, int? value, CancellationToken token) => _decisions.SetRatingAsync(entry, value, token);
+        public async Task SetRatingAsync(GalleryEntry entry, int? value, CancellationToken token)
+        {
+            if (BeforeRating is { } before) await before(entry, token);
+            await _decisions.SetRatingAsync(entry, value, token);
+        }
     }
 }

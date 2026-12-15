@@ -144,9 +144,17 @@ The earlier solution-level invocation with the blame collector hung; this compar
 ## Integrated local video playback
 
 Gallery WebM playback uses LibVLCSharp.Avalonia 3.10.2. The video surface and
-transport controls occupy separate rows. Windows/Linux use the native video
-window; macOS renders LibVLC software frames through an Avalonia surface so
-playback does not depend on an accelerated CGL context.
+transport controls occupy separate rows. Windows uses the native video window;
+Linux and macOS render LibVLC frames through an Avalonia surface; on macOS this
+keeps playback independent of an accelerated CGL context.
+From 1.2.0, playback defaults to **Hardware video decoding: Automatic**
+(`--avcodec-hw=any`). A decoder error, a missing first frame or black frames that
+software decoding shows with visible pixels restart that video with
+`--avcodec-hw=none` and keep software decoding for that file and codec for the
+session. A profile marker covers automatic playback; if it is still present at the
+next start, that session uses software decoding and shows a one-time notice. **Off**
+always uses `--avcodec-hw=none`. Poster and timeline-scrub previews always decode
+in software.
 Left/right navigate media; a focused timeline or volume slider retains its own
 arrow keys. Playback reads the same retained stream verified by the local media
 manifest, stops when changing media or leaving the gallery, and releases that file
@@ -345,7 +353,7 @@ The official [.NET 10 supported OS matrix](https://github.com/dotnet/core/blob/m
 - Ubuntu 22.04, 24.04 and 26.04 on x64/Arm64, among other listed distributions. The portable x64/Arm64 glibc baseline is 2.27; this is a runtime compatibility floor, not a guarantee for every distribution or native graphics dependency.
 - Maintained Windows 11 releases/editions and the specifically listed Windows 10 LTSC/Enterprise/IoT variants. It does not promise general support for every Windows 10 installation. The [Microsoft installation guidance](https://learn.microsoft.com/en-us/dotnet/core/install/windows#supported-versions) explains the edition/lifecycle restriction.
 
-The desktop now uses Avalonia 12.1.4. Consult the [current Avalonia supported-platform guidance](https://docs.avaloniaui.net/docs/overview/supported-platforms) together with .NET 10's stricter OS matrix above. Avalonia 12 offers a separate Wayland backend, but this application does not enable or package it. Historical Avalonia 11 OS allowances do not describe the current dependency graph or override .NET's lifecycle requirements.
+The desktop now uses Avalonia 12.2.1. Consult the [current Avalonia supported-platform guidance](https://docs.avaloniaui.net/docs/overview/supported-platforms) together with .NET 10's stricter OS matrix above. Avalonia 12 offers a separate Wayland backend, but this application does not enable or package it. Historical Avalonia 11 OS allowances do not describe the current dependency graph or override .NET's lifecycle requirements.
 
 The current Linux desktop uses X11, including XWayland on a Wayland desktop. A working graphical session and native graphics/font libraries are required even in a self-contained package. Ubuntu requires the X11/font dependencies used by Avalonia, including `libx11-6`, `libice6`, `libsm6`, `libfontconfig1` and `libdbus-1-3`. A `linux-x64` or `linux-arm64` package targets glibc; it is not a `linux-musl-*` Alpine package.
 
@@ -530,7 +538,7 @@ The local 0.9.0 source-built checks, package round-trips, Linux apphost startup/
 
 ## Dependency restores and updates
 
-`global.json` requires SDK 10.0.111 without patch roll-forward. For the five repository production/test projects, Release restores use reviewed `packages.release.lock.json` files and fail on dependency drift. Each published runtime has its own `packages.release.<RID>.lock.json` in the desktop and library projects. Switching a runtime therefore does not overwrite the portable or another runtime's lock. Default Debug development restores remain independent of this Release policy.
+`global.json` requires SDK 10.0.112 without patch roll-forward. For the five repository production/test projects, Release restores use reviewed `packages.release.lock.json` files and fail on dependency drift. Each published runtime has its own `packages.release.<RID>.lock.json` in the desktop and library projects. Switching a runtime therefore does not overwrite the portable or another runtime's lock. Default Debug development restores remain independent of this Release policy.
 
 Use the same configuration and publish properties during restore and build:
 

@@ -120,8 +120,8 @@ public sealed class RowRefreshTests
     {
         const string url = "https://fixture.invalid/g/thread/123";
         MediaWork media = new() { ResourceUrl = url, Generation = 1, MediaIdentifier = "image",
-            DestinationPath = "/never/read/image.jpg", DownloadUrl = "https://fixture.invalid/image.jpg",
-            Status = MediaWorkStatus.Ready };
+            DestinationPath = "/never/read/image.jpg", TargetVolume = "fixture-volume",
+            DownloadUrl = "https://fixture.invalid/image.jpg", Status = MediaWorkStatus.Ready };
         return new(1, new ThreadSnapshot(new ResourceId("fixture", "g", "123"), url, "Title", "/never/read",
             ThreadActivity.Downloading, ThreadSourceState.Active, null, 1, 0,
             new Dictionary<string, FailureInfo>(), null, new DownloadCounts(0, 1))

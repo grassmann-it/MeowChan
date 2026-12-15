@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -27,9 +30,9 @@ public partial class MainWindow
     private SessionFeedback? _shellFeedback;
     private bool _feedbackDismissWired;
     private ICommand? _feedbackDismissGesture;
-    private sealed record PendingFeedback(string Title, string Message, NotificationType Type,
-        FeedbackCategory Category, SessionFeedback? Entry, IReadOnlyList<FeedbackToastAction>? Actions = null, bool Essential = false);
-    private readonly Queue<PendingFeedback> _startupNotifications = new();
+    private sealed record PendingFeedback(string Title, string Message, NotificationType Type, FeedbackCategory Category,
+        string Operation, SessionFeedback? Entry, IReadOnlyList<FeedbackToastAction>? Actions, bool Essential);
+    private readonly LinkedList<PendingFeedback> _startupNotifications = new();
 
     // CallerMemberName is a safe fallback for future callers: even an unclassified error is retained.
     private void ShowNotification(string title, string message, NotificationType type,
@@ -43,31 +46,27 @@ public partial class MainWindow
         string? context = null, [CallerMemberName] string operation = "ui") =>
         ShowNotificationCore(title, message, type, context, operation, actions: actions);
 
-    // DL-03: a toast whose action is the only way back (the Undo of "Remove from watch list") is not information the user may switch off:
-    // it is shown whatever the popup settings say. Everything else about it is an ordinary action toast.
+    // An Undo that is the only way back bypasses popup preferences and stays actionable in overflow.
     private void ShowEssentialActionNotification(string title, string message, NotificationType type, FeedbackToastAction[] actions,
         string? context = null, [CallerMemberName] string operation = "ui") =>
         ShowNotificationCore(title, message, type, context, operation, actions: actions, essential: true);
 
     // WV12: deliberately not queued at startup and not subject to ToastDuration.Action's ten-second floor.
-    // The caller owns an occurrence lease; every kind of close (expiry, eviction, CloseAll, explicit dismissal) revokes it.
-    private FeedbackToastContent? ShowTransientActionNotification(string title, string message, TimeSpan duration,
-        FeedbackToastAction[] actions, Action onClose)
+    // The caller owns an occurrence lease; every kind of close (expiry, CloseAll, explicit dismissal) revokes it.
+    private FeedbackToastContent? ShowTransientActionNotification(Func<(string Title, string Message)> getText, TimeSpan duration,
+        FeedbackToastAction[] actions, Action onClose, string operation)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_allowClose || _isClosing || !_hasOpened || duration <= TimeSpan.Zero
-            || !SessionFeedbackStore.AllowsPopup(_config, FeedbackCategory.Information)) return null;
-        RememberFeedbackReturnTarget(FocusManager?.GetFocusedElement());
-        FeedbackToastContent content = new(title, message, null, toast =>
+            || !ToastPolicy.Allows(_config, operation, FeedbackCategory.Information, hasAction: true)) return null;
+        TrackFeedbackReturnFocus();
+        WorkspaceToasts.Configure(_config);
+        var (title, message) = getText();
+        FeedbackToastContent content = new(title, message, null, WorkspaceToasts.Close, actions, getText: getText);
+        WorkspaceToasts.Show(content, NotificationType.Information, duration, onClose: () =>
         {
             onClose();
-            if (toast.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();
-            _notificationManager.Close(toast);
-        }, actions);
-        _notificationManager.Show(content, NotificationType.Information, duration, onClose: () =>
-        {
-            onClose();
-            if (content.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();
+            if (!_isClosing && !ShellHidden && content.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();
         });
         return content;
     }
@@ -75,11 +74,12 @@ public partial class MainWindow
     // Separate helper preserves the five-parameter reflection entry point. Future structured
     // owners may supply a fault key, but disappearance/text changes never imply recovery.
     private void ShowNotificationCore(string title, string message, NotificationType type,
-        string? context, string operation, string? faultKey = null, IReadOnlyList<FeedbackToastAction>? actions = null, bool essential = false)
+        string? context, string operation, string? faultKey = null, IReadOnlyList<FeedbackToastAction>? actions = null,
+        bool essential = false, string? details = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => ShowNotificationCore(title, message, type, context, operation, faultKey, actions, essential));
+            Dispatcher.UIThread.Post(() => ShowNotificationCore(title, message, type, context, operation, faultKey, actions, essential, details));
             return;
         }
         if (_allowClose) return;
@@ -91,14 +91,19 @@ public partial class MainWindow
             _ => FeedbackCategory.Information
         };
         // Capture first. Neither popup suppression nor a page rebuild can lose the error.
-        SessionFeedback? entry = _feedback.Record(category, operation, context, message, faultKey: faultKey);
+        SessionFeedback? entry = _feedback.Record(category, operation, context, message, details, faultKey: faultKey);
         if (entry != null)
         {
-            // While media is open ordinary errors are diagnostic history, not another overlay.
-            // Do not queue them for a notification flood when returning to the shell.
-            if (GallerySuppressesFeedback && operation != "session.shutdown") return;
             // Capture/count repeats even when this occurrence has already been dismissed.
             if (_feedback.IsDismissed(entry)) return;
+            if (operation == MediaTrashMoveFailureOperation)
+                actions = [new(() => Texts.T("mediaTrash.open"), () => OpenLegacyTrashAsync(), "trash-2"),
+                    new(() => Texts.T("feedback.open"), () => OpenMediaTrashDiagnosticsAsync(entry), "list")];
+            if (GallerySuppressesShellFeedback(operation, essential) && _gallery is { } viewer)
+            {
+                if (IsGalleryActionFault(operation)) ShowGalleryActionFeedback(viewer, title, message, type, entry, actions);
+                return;
+            }
             _shellFeedback = entry;
             LocalizeShellFeedbackAction();
             // Freeze the displayed identity in the command, not a mutable control's Tag/current ID.
@@ -106,7 +111,7 @@ public partial class MainWindow
             WireFeedbackDismissGesture(dismiss);
             dismiss.Command = new DelegateCommand(() => DismissShellFeedback(entry));
             TextBlock text = ShellActionError;
-            AutomationProperties.SetLiveSetting(text, SessionFeedbackStore.ShowsPopup(_config, category, essential)
+            AutomationProperties.SetLiveSetting(text, ToastPolicy.Allows(_config, operation, category, actions is { Count: > 0 }, essential)
                 ? AutomationLiveSetting.Off : AutomationLiveSetting.Assertive);
             // The icon shows the severity; the screen reader hears it as the first word of the live text (the visible text stays the message).
             AutomationProperties.SetName(text, MeowChan.Desktop.Controls.WorkspaceBanner.AnnouncedText(type, message));
@@ -114,9 +119,23 @@ public partial class MainWindow
             ShellActionErrorBanner.Type = type;
             ShellActionErrorBanner.IsVisible = true;
         }
-        PendingFeedback feedback = new(title, message, type, category, entry, actions, essential);
-        if (!_hasOpened) _startupNotifications.Enqueue(feedback);
+        PendingFeedback feedback = new(title, message, type, category, operation, entry, actions, essential);
+        if (!_hasOpened) QueueStartupNotification(feedback);
         else RenderNotification(feedback);
+    }
+
+    private void QueueStartupNotification(PendingFeedback feedback)
+    {
+        _startupNotifications.AddLast(feedback);
+        PendingFeedback[] ordinary = _startupNotifications.Where(notice => !notice.Essential).ToArray();
+        long bytes = ordinary.Sum(notice => ToastHost.EstimatedBytes(notice.Title, notice.Message));
+        long limit = _config.ToastPopupMiB * 1048576L;
+        for (int index = 0; index < ordinary.Length && (ordinary.Length - index > ToastHost.OrdinaryNoticeLimit || bytes > limit); index++)
+        {
+            PendingFeedback drop = ordinary[index];
+            bytes -= ToastHost.EstimatedBytes(drop.Title, drop.Message);
+            _startupNotifications.Remove(drop);
+        }
     }
 
     // Narrow adapter for verified fixed-copy shell callers, avoiding edits to unrelated shell
@@ -140,9 +159,7 @@ public partial class MainWindow
         if (_feedbackDismissWired) return;
         _feedbackDismissWired = true;
         InitializeNotificationMenu();
-        // Remember where the user was working so closing feedback by keyboard can hand focus back.
-        RememberFeedbackReturnTarget(FocusManager?.GetFocusedElement());
-        AddHandler(GotFocusEvent, (_, e) => RememberFeedbackReturnTarget(e.Source), RoutingStrategies.Bubble, handledEventsToo: true);
+        TrackFeedbackReturnFocus();
         // Button resolves Command on release. Freeze it on press as well, so publishing B
         // between pointer/Space down and up cannot turn the user's close of A into a close of B.
         dismiss.AddHandler(PointerPressedEvent, (_, e) =>
@@ -183,13 +200,7 @@ public partial class MainWindow
         }
         if (_allowClose) return;
         _feedback.Dismiss(entry);
-        foreach (NotificationCard card in _notificationManager.GetVisualDescendants().OfType<NotificationCard>().ToArray())
-            if (card.Content is FeedbackToastContent { Entry: { } shown } toast
-                && SessionFeedbackStore.SameOccurrence(shown, entry))
-            {
-                if (toast.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();
-                card.Close(); // Closing a card never acknowledges another event.
-            }
+        WorkspaceToasts.CloseOccurrence(entry);
         if (_shellFeedback == null || !SessionFeedbackStore.SameOccurrence(_shellFeedback, entry)) return;
         var banner = ShellActionErrorBanner;
         // Only move focus when removing the focused banner, never on background publication.
@@ -213,140 +224,412 @@ public partial class MainWindow
     }
 
     private WeakReference<Control>? _feedbackReturnTarget;
+    private bool _feedbackReturnFocusTracked;
 
-    private const string BooruStartupRepairOperation = "booru.startup.repair";
+    private void TrackFeedbackReturnFocus()
+    {
+        if (_feedbackReturnFocusTracked) return;
+        _feedbackReturnFocusTracked = true;
+        RememberFeedbackReturnTarget(FocusManager?.GetFocusedElement());
+        AddHandler(GotFocusEvent, (_, e) => RememberFeedbackReturnTarget(e.Source), RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    private const string PluginStartupRepairOperation = "plugins.startup.repair";
 
     private void LocalizeShellFeedbackAction()
     {
-        bool review = _shellFeedback?.Operation == BooruStartupRepairOperation;
-        string label = Texts.T(review ? "plugins.repair.review" : "feedback.open");
+        bool review = _shellFeedback?.Operation == PluginStartupRepairOperation;
+        string label = Texts.T(review ? "plugins.repair.action" : "feedback.open");
         CommandBindings.ApplyLabeled(ShellFeedbackDiagnosticsButton, review ? "navigation.sources" : "navigation.diagnostics",
             label, describe: review ? _ => label : null);
     }
 
     private async void OnShellFeedbackActionClick(object? sender, RoutedEventArgs e)
     {
-        if (_shellFeedback?.Operation == BooruStartupRepairOperation)
-            await OpenActions.RunAsync(ReviewStartupBooruBuildAsync, BooruStartupRepairOperation);
+        if (_shellFeedback?.Operation == PluginStartupRepairOperation)
+            await OpenActions.RunAsync(ReviewStartupPluginRepairsAsync, PluginStartupRepairOperation);
+        else if (_shellFeedback is { Operation: MediaTrashMoveFailureOperation } entry)
+            await OpenMediaTrashDiagnosticsAsync(entry);
         else
             OnDiagnosticsNavigationClick(sender, e);
+    }
+
+    private Task OpenMediaTrashDiagnosticsAsync(SessionFeedback entry)
+    {
+        if (GallerySuppressesFeedback) CloseGallery();
+        if (ShowStatus(StatusSegment.Diagnostics))
+        {
+            RecordStartupInputAccepted(WorkspacePage.Status);
+            _diagnosticsPage?.RevealSessionFeedback(entry.Id);
+        }
+        return Task.CompletedTask;
     }
     private void RememberFeedbackReturnTarget(object? source)
     {
         if (source is not Control control || !control.Focusable) return;
         // Focus inside the banner or a toast is the feedback surface itself, not a place to return to.
-        if (control.GetSelfAndVisualAncestors().Any(v => v is MeowChan.Desktop.Controls.WorkspaceBanner or FeedbackToastContent or NotificationCard)) return;
+        if (control.GetSelfAndVisualAncestors().Any(v => v is MeowChan.Desktop.Controls.WorkspaceBanner or FeedbackToastContent or ToastHost)) return;
         _feedbackReturnTarget = new WeakReference<Control>(control);
     }
 
+    private CoalescedUiUpdate _toastPlacementUpdate = null!;
+    private readonly List<Visual> _toastChromeTree = new();
+    private readonly List<Control> _toastObstructions = new();
+    private readonly HashSet<Visual> _toastChromeGeometry = new();
+    private bool _toastChromeDirty;
+    internal int ToastChromeDiscoveries { get; private set; }
+
+    private void InitializeToastPlacement()
+    {
+        _toastPlacementUpdate = new(ApplyToastPlacement, TimeSpan.Zero,
+            post: (apply, _) => Dispatcher.UIThread.Post(apply, DispatcherPriority.Loaded));
+        WorkspaceToasts.StackVisibilityChanged += () =>
+        {
+            if (WorkspaceToasts.IsVisible)
+            {
+                // Place the first card against the current footer before it can render.
+                InvalidateToastChrome();
+                ApplyToastPlacement();
+            }
+            else StopObservingToastChrome();
+        };
+        Closed += (_, _) =>
+        {
+            _toastPlacementUpdate.Dispose();
+            StopObservingToastChrome();
+        };
+    }
+
+    private void InvalidateToastChrome()
+    {
+        _toastChromeDirty = true;
+        _toastPlacementUpdate.Request();
+    }
+
+    private void ApplyToastPlacement()
+    {
+        if (!WorkspaceToasts.IsVisible) return;
+        if (_toastChromeDirty)
+        {
+            StopObservingToastChrome();
+            _toastChromeDirty = false;
+            ToastChromeDiscoveries++;
+            FindToastObstructions(WorkspacePages);
+            FindToastObstructions(ReaderHost);
+            FindToastObstructions(GalleryHost);
+            foreach (Visual boundary in new Visual[] { WorkspaceRoot, WorkspaceTitleBarFrame, WorkspaceNavigation })
+            {
+                ObserveToastChrome(boundary, subtree: false);
+                _toastChromeGeometry.Add(boundary);
+            }
+        }
+
+        double right = WorkspaceRoot.Bounds.Width;
+        double top = 0;
+        double bottomInset = 0;
+        foreach (Control control in _toastObstructions)
+        {
+            if (!control.IsEffectivelyVisible || control.Bounds.Width <= 0
+                || control.TranslatePoint(default, WorkspaceRoot) is not { } origin) continue;
+            if (control.Classes.Contains(ToastHost.RightPaneClass) && origin.X >= 0) right = Math.Min(right, origin.X);
+            if (IsToastHeader(control))
+                top = Math.Max(top, origin.Y + control.Bounds.Height - WorkspaceTitleBarFrame.Bounds.Bottom);
+            if (control.Classes.Contains(ToastHost.BottomBarClass))
+                bottomInset = Math.Max(bottomInset, WorkspaceNavigation.Bounds.Top - origin.Y);
+        }
+        WorkspaceToasts.SetObstructions(Math.Max(0, WorkspaceRoot.Bounds.Width - right), top, bottomInset);
+    }
+
+    private bool IsToastHeader(Control control) =>
+        control is PageHeader or SectionNavigationControl || ReferenceEquals(control, DownloadsListHeader)
+            || control.Classes.Contains(ToastHost.TopBarClass);
+
+    private void FindToastObstructions(Visual visual)
+    {
+        if (visual is Control control)
+        {
+            if (IsToastHeader(control) || control.Classes.Contains(ToastHost.RightPaneClass)
+                || control.Classes.Contains(ToastHost.BottomBarClass))
+            {
+                ObserveToastChrome(control, subtree: false);
+                _toastObstructions.Add(control);
+                for (Visual? ancestor = control; ancestor != null && _toastChromeGeometry.Add(ancestor); ancestor = ancestor.GetVisualParent())
+                    if (ReferenceEquals(ancestor, WorkspaceRoot)) break;
+                return;
+            }
+            // Stop at content viewports, including manually built result grids.
+            if (control is DataGrid or ListBox or ComboBox or TreeView || control.Classes.Contains(ToastHost.ContentViewportClass)) return;
+        }
+        ObserveToastChrome(visual, subtree: visual.IsEffectivelyVisible);
+        if (!visual.IsEffectivelyVisible) return;
+        foreach (Visual child in visual.GetVisualChildren()) FindToastObstructions(child);
+    }
+
+    private void ObserveToastChrome(Visual visual, bool subtree)
+    {
+        _toastChromeTree.Add(visual);
+        visual.PropertyChanged += OnToastChromePropertyChanged;
+        if (visual is Control control) control.Classes.CollectionChanged += OnToastChromeClassesChanged;
+        if (!subtree) return;
+        if (visual is Panel panel) panel.Children.CollectionChanged += OnToastChromeChildrenChanged;
+        if (visual is TemplatedControl templated) templated.TemplateApplied += OnToastChromeTemplateApplied;
+    }
+
+    private void StopObservingToastChrome()
+    {
+        foreach (Visual visual in _toastChromeTree)
+        {
+            visual.PropertyChanged -= OnToastChromePropertyChanged;
+            if (visual is Control control) control.Classes.CollectionChanged -= OnToastChromeClassesChanged;
+            if (visual is Panel panel) panel.Children.CollectionChanged -= OnToastChromeChildrenChanged;
+            if (visual is TemplatedControl templated) templated.TemplateApplied -= OnToastChromeTemplateApplied;
+        }
+        _toastChromeTree.Clear();
+        _toastChromeGeometry.Clear();
+        _toastObstructions.Clear();
+    }
+
+    private void OnToastChromePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Visual.IsVisibleProperty || e.Property == ContentControl.ContentProperty
+            || e.Property == Decorator.ChildProperty) InvalidateToastChrome();
+        else if (e.Property == Visual.BoundsProperty && sender is Visual visual && _toastChromeGeometry.Contains(visual))
+            _toastPlacementUpdate.Request();
+    }
+
+    private void OnToastChromeTemplateApplied(object? sender, TemplateAppliedEventArgs e) => InvalidateToastChrome();
+    private void OnToastChromeChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e) => InvalidateToastChrome();
+
+    private void OnToastChromeClassesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == NotifyCollectionChangedAction.Reset || HasToastChromeClass(e.NewItems) || HasToastChromeClass(e.OldItems))
+            InvalidateToastChrome();
+
+        static bool HasToastChromeClass(System.Collections.IList? classes) => classes?.OfType<string>()
+            .Any(name => name is ToastHost.RightPaneClass or ToastHost.TopBarClass or ToastHost.BottomBarClass) == true;
+    }
+
+    // Viewer actions are presented in the viewer. Background faults go to diagnostics.
+    private static bool IsGalleryActionFault(string operation) => operation is
+        "gallery.action" or "gallery.provider-post" or "video.snapshot"
+        or "media.copy-path" or "media.copy-file" or "media.open-external" or "media.trash.move" or "media.trash.undo" or MediaTrashMoveFailureOperation
+        or "media.queue.add" or "media.label" or "media.rating" or "media.tags"
+        or "preferences.gallery" or "preferences.gallery-background" or "preferences.gallery-wheel" or "preferences.tagging-cards";
+
     private bool GallerySuppressesFeedback => _gallery != null && !_gallerySuspended && _gallery.IsEffectivelyVisible;
+
+    private bool GallerySuppressesShellFeedback(string operation, bool essential) =>
+        !essential && operation != "session.shutdown" && GallerySuppressesFeedback;
+
+    private const string GalleryActionFeedbackName = "GalleryActionFeedback";
+
+    private static IEnumerable<Panel> GalleryFeedbackHosts(GalleryViewer viewer)
+    {
+        // The Windows video drawable covers the main gallery surface. Its owned overlay
+        // is the gallery's visual root for chrome while the native drawable is active.
+        NativeVideoOverlayRoot? overlay = viewer.GetGalleryVisualDescendants()
+            .Select(visual => visual.GetVisualParent()).OfType<NativeVideoOverlayRoot>().FirstOrDefault();
+        if (overlay != null) yield return overlay;
+        if (viewer.Content is Panel root) yield return root;
+    }
+
+    private static void ClearGalleryActionFeedback(GalleryViewer viewer, Panel host)
+    {
+        foreach (WorkspaceBanner banner in host.Children.OfType<WorkspaceBanner>()
+            .Where(banner => banner.Name == GalleryActionFeedbackName).ToArray())
+            RemoveGalleryActionFeedback(viewer, host, banner);
+    }
+
+    private static void RemoveGalleryActionFeedback(GalleryViewer viewer, Panel host, WorkspaceBanner banner)
+    {
+        if (banner.IsKeyboardFocusWithin) viewer.FocusGallerySurface();
+        if (banner.Child is FeedbackToastContent content) content.Retire();
+        host.Children.Remove(banner);
+    }
+
+    private void ShowGalleryActionFeedback(GalleryViewer viewer, string title, string message, NotificationType type,
+        SessionFeedback entry, IReadOnlyList<FeedbackToastAction>? actions)
+    {
+        Panel[] hosts = GalleryFeedbackHosts(viewer).ToArray();
+        Panel? host = hosts.FirstOrDefault(root => root.IsEffectivelyVisible && root.IsAttachedToVisualTree());
+        if (host == null) return;
+        if (host.Children.OfType<WorkspaceBanner>().Any(banner => banner.Name == GalleryActionFeedbackName
+            && banner.Child is FeedbackToastContent { Entry: { } shown } && SessionFeedbackStore.SameOccurrence(shown, entry))) return;
+        foreach (Panel root in hosts) ClearGalleryActionFeedback(viewer, root);
+
+        const double inset = WorkspaceMetrics.GalleryFloatingInset;
+        WorkspaceBanner banner = new()
+        {
+            Name = GalleryActionFeedbackName, Type = type, ShowSeverityIcon = true,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            MaxWidth = _config.ToastMaximumWidth,
+            Margin = new Thickness(inset, WorkspaceMetrics.InputHeight + 2 * inset, inset, inset)
+        };
+        banner.Child = new FeedbackToastContent(title, message, entry, _ =>
+        {
+            DismissShellFeedback(entry);
+            RemoveGalleryActionFeedback(viewer, host, banner);
+        }, actions);
+        host.Children.Add(banner);
+    }
 
     private void HideFeedbackForGallery()
     {
         // Presentation only: closing a toast is not acknowledgement or recovery.
-        _notificationManager.CloseAll();
+        WorkspaceToasts.CloseAll(includeEssential: false);
         ShellActionErrorBanner.IsVisible = false;
         _shellFeedback = null;
+        if (_gallery is { } viewer)
+            foreach (Panel root in GalleryFeedbackHosts(viewer)) ClearGalleryActionFeedback(viewer, root);
     }
 
     private void RenderNotification(PendingFeedback feedback)
     {
-        if (GallerySuppressesFeedback && (feedback.Category is FeedbackCategory.Warning or FeedbackCategory.Error)
-            && feedback.Entry?.Operation != "session.shutdown") return;
+        if ((feedback.Category is FeedbackCategory.Warning or FeedbackCategory.Error)
+            && GallerySuppressesShellFeedback(feedback.Operation, feedback.Essential)) return;
         // Pending startup items retain their captured identity even after diagnostics are cleared.
         if (feedback.Entry != null && _feedback.IsDismissed(feedback.Entry)) return;
-        if (_allowClose || !SessionFeedbackStore.ShowsPopup(_config, feedback.Category, feedback.Essential)) return;
-        FeedbackToastContent content = new(feedback.Title, feedback.Message, feedback.Entry, toast =>
-        {
-            if (_allowClose) return;
-            if (feedback.Entry != null) DismissShellFeedback(feedback.Entry);
-            if (toast.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();
-            _notificationManager.Close(toast);
-        }, feedback.Actions, CopyNotificationTextAsync, CloseAllNotifications);
-        // Semi 12.1.0.1 has no template close button. Only the explicit content action acknowledges
-        // a fault. Do not use onClose: expiry, max-item eviction and CloseAll also call it.
-        _notificationManager.Show(content, feedback.Type,
-            ToastDuration.For(feedback.Type, feedback.Title.Length + feedback.Message.Length, feedback.Actions is { Count: > 0 }));
+        if (_allowClose || !ToastPolicy.Allows(_config, feedback.Operation, feedback.Category,
+            feedback.Actions is { Count: > 0 }, feedback.Essential)) return;
+        TrackFeedbackReturnFocus();
+        WorkspaceToasts.Configure(_config);
+        WorkspaceToasts.Show(feedback.Title, feedback.Message, feedback.Entry, feedback.Type,
+            ToastDuration.For(feedback.Type, feedback.Title.Length + feedback.Message.Length, feedback.Actions is { Count: > 0 },
+                _config.GetFeedbackLimitOptions().Clamped()),
+            () => new FeedbackToastContent(feedback.Title, feedback.Message, feedback.Entry, toast =>
+            {
+                if (_allowClose) return;
+                if (feedback.Entry != null) DismissShellFeedback(feedback.Entry);
+                WorkspaceToasts.Close(toast);
+            }, feedback.Actions, CopyNotificationTextAsync, CloseAllNotifications),
+            onClose: RestoreFocusAfterToast, essential: feedback.Essential);
     }
+    private void RestoreFocusAfterToast(FeedbackToastContent? content)
+    {
+        if (!_isClosing && !ShellHidden && content?.IsKeyboardFocusWithin == true) RestoreFeedbackDismissFocus();
+    }
+
 }
 
-/// <summary>The single optional button of a toast. The label is already localized when the toast is shown.</summary>
-/// <summary>One action button of a toast. <paramref name="Icon"/> (a catalog icon file name) draws an icon before the label; the label stays the content, tooltip source and accessible name.</summary>
-internal sealed record FeedbackToastAction(string Label, Func<Task> Invoke, string? Icon = null);
+/// <summary>One toast action with a localized label and an optional catalog icon.</summary>
+internal sealed record FeedbackToastAction(Func<string> GetLabel, Func<Task> Invoke, string? Icon = null)
+{
+    internal FeedbackToastAction(string label, Func<Task> invoke, string? icon = null)
+        : this(() => label, invoke, icon) { }
+}
 
 /// <summary>Small theme-independent toast content; expiry has no acknowledgement callback.</summary>
 internal sealed class FeedbackToastContent : Grid
 {
-    internal string Title { get; }
-    internal string Message { get; }
+    internal string Title => _title.Text ?? string.Empty;
+    internal string Message => _body.Text ?? string.Empty;
     internal SessionFeedback? Entry { get; }
     internal Button DismissButton { get; }
     internal IReadOnlyList<Button> ActionButtons { get; }
+    internal Button? MoreActionsButton { get; }
     internal Button? ActionButton => ActionButtons.Count > 0 ? ActionButtons[0] : null;
 
     private bool _attached;
+    private bool _retired;
     private Task? _actionRun;
+    internal bool ActionInProgress => _actionRun is { IsCompleted: false };
     private readonly IReadOnlyList<FeedbackToastAction> _actions;
     private readonly Action<FeedbackToastContent> _dismiss;
+    private readonly Func<(string Title, string Message)>? _getText;
+    private readonly TextBlock _title;
+    private readonly SelectableTextBlock _body;
 
     internal FeedbackToastContent(string title, string message, SessionFeedback? entry, Action<FeedbackToastContent> dismiss,
-        IReadOnlyList<FeedbackToastAction>? actions = null, Func<string, Task>? copyText = null, Action? dismissAll = null)
+        IReadOnlyList<FeedbackToastAction>? actions = null, Func<string, Task>? copyText = null, Action? dismissAll = null,
+        Func<(string Title, string Message)>? getText = null)
     {
         _actions = actions ?? Array.Empty<FeedbackToastAction>();
         _dismiss = dismiss;
-        Title = title; Message = message;
+        _getText = getText;
         Entry = entry;
         Name = "FeedbackToastContent";
         Classes.Add("toast-content"); // D1: arrival animation (WorkspaceStyles), absent under motion-off.
         ColumnDefinitions = new ColumnDefinitions("*,Auto");
-        MaxWidth = 420;
-        StackPanel text = new() { Spacing = 4 };
-        text.Children.Add(new TextBlock { Text = title, FontWeight = Avalonia.Media.FontWeight.SemiBold,
-            TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-        SelectableTextBlock body = new() { Name = "FeedbackToastMessage", Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+        RowDefinitions = new RowDefinitions("Auto,Auto");
+        this[!ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.BarGap");
+        this[!RowSpacingProperty] = new DynamicResourceExtension("Workspace.Space.BarGap");
+        _title = new TextBlock
+        {
+            Text = title, FontWeight = Avalonia.Media.FontWeight.SemiBold,
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = !string.IsNullOrWhiteSpace(title)
+        };
+        StackPanel text = new()
+        {
+            [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.4"),
+            Children = { _title }
+        };
+        _body = new() { Name = "FeedbackToastMessage", Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
             // The toast has one menu (below) for the whole card; the text's own copy/select-all menu would hide it. Ctrl+C still copies a selection.
             ContextFlyout = null };
         // The toast is the only announcement while the popup is allowed (the shell banner is then Off): errors interrupt,
         // everything else (information such as the Danbooru watcher result, success, warnings) waits its turn.
-        AutomationProperties.SetLiveSetting(body, LiveSettingFor(entry));
-        text.Children.Add(body);
+        AutomationProperties.SetLiveSetting(_body, LiveSettingFor(entry));
+        text.Children.Add(_body);
         List<Button> buttons = new();
         if (_actions.Count > 0)
         {
-            WrapPanel row = new()
+            MinLineWrapPanel row = new()
             {
-                Margin = new Avalonia.Thickness(0, WorkspaceTokens.Space(4), 0, 0),
-                [!WrapPanel.ItemSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
-                [!WrapPanel.LineSpacingProperty] = new DynamicResourceExtension("Workspace.Space.4")
+                [!MinLineWrapPanel.ItemSpacingProperty] = new DynamicResourceExtension("Workspace.Space.BarGap"),
+                [!MinLineWrapPanel.LineSpacingProperty] = new DynamicResourceExtension("Workspace.Space.BarGap")
             };
-            for (int index = 0; index < _actions.Count; index++)
+            for (int index = 0; index < Math.Min(2, _actions.Count); index++)
             {
                 int chosen = index;
                 Button button = new()
                 {
                     Name = index == 0 ? "FeedbackToastActionButton" : "FeedbackToastActionButton" + (index + 1),
-                    Content = _actions[index].Label, FontWeight = Avalonia.Media.FontWeight.SemiBold,
-                    MinHeight = 32, Padding = new Avalonia.Thickness(12, 2),
-                    Command = new DelegateCommand(() => _ = RunActionAsync(chosen))
+                    FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                    Classes = { "toast-action" },
+                    Command = new DelegateCommand(() => OpenActions.Start(() => RunActionAsync(chosen), "toast.action"))
                 };
-                button.Classes.Add("subtle");
                 AutomationProperties.SetAutomationId(button, button.Name);
-                AutomationProperties.SetName(button, _actions[index].Label);
-                if (_actions[index].Icon is { } icon) CommandBindings.ShowIconBeforeText(button, icon);
+                if (_actions[index].Icon is { } icon) CommandBindings.ShowIconBeforeText(button, icon, wrapLabel: true);
                 buttons.Add(button);
                 row.Children.Add(button);
             }
-            text.Children.Add(row);
+            if (_actions.Count > buttons.Count)
+            {
+                MenuFlyout overflow = new();
+                for (int index = buttons.Count; index < _actions.Count; index++)
+                {
+                    int chosen = index;
+                    overflow.Items.Add(new MenuItem
+                    {
+                        Icon = CommandBindings.NamedIcon(_actions[chosen].Icon ?? "arrow-right"),
+                        Command = new DelegateCommand(() => OpenActions.Start(() => RunActionAsync(chosen), "toast.action"))
+                    });
+                }
+                MoreActionsButton = new Button
+                {
+                    Name = "FeedbackToastMoreActions", Content = WorkspaceIcons.Create(WorkspaceIcons.More),
+                    Flyout = overflow, Classes = { "subtle", WorkspaceIcons.SquareClass }
+                };
+                AutomationProperties.SetAutomationId(MoreActionsButton, MoreActionsButton.Name);
+                row.Children.Add(MoreActionsButton);
+            }
+            SetRow(row, 1);
+            SetColumnSpan(row, 2);
+            Children.Add(row);
         }
         ActionButtons = buttons;
         // The card has no peer of its own; the name lets a reader that enters the toast (dismiss button) hear what it says.
         AutomationProperties.SetName(this, AccessibleName(title, message));
-        Children.Add(new ScrollViewer { Content = text, MaxHeight = 160,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        LocalizeActionLabels();
+        Children.Insert(0, new ScrollViewer
+        {
+            Content = text, [!MaxHeightProperty] = new DynamicResourceExtension("Workspace.Size.ToastTextHeight"),
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        });
         DismissButton = new Button
         {
             Name = "FeedbackToastDismissButton", Content = MeowChan.Desktop.Controls.WorkspaceIcons.Create(MeowChan.Desktop.Controls.WorkspaceIcons.Close),
-            Margin = new Avalonia.Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top,
+            VerticalAlignment = VerticalAlignment.Top, Focusable = true,
             Command = new DelegateCommand(() => dismiss(this))
         };
         DismissButton.Classes.Add("subtle");
@@ -358,8 +641,9 @@ internal sealed class FeedbackToastContent : Grid
         {
             // Install owns the menu until the toast detaches, including expiry and eviction.
             if (copyText != null && dismissAll != null)
-                ContextMenuHost.Install(this, () => NotificationMenu.Compose(title,
-                    () => _ = copyText(string.IsNullOrEmpty(body.SelectedText) ? message : body.SelectedText), () => dismiss(this), dismissAll));
+                ContextMenuHost.Install(this, () => NotificationMenu.Compose(Title,
+                    () => OpenActions.Start(() => copyText(string.IsNullOrEmpty(_body.SelectedText) ? Message : _body.SelectedText), "toast.copy"),
+                    () => dismiss(this), dismissAll));
             _attached = true;
             Texts.Changed += OnLanguageChanged;
             LocalizeDismissButton();
@@ -368,14 +652,25 @@ internal sealed class FeedbackToastContent : Grid
     }
 
     /// <summary>Runs one toast action, once for the whole toast; the toast closes afterwards, whether it worked or not.</summary>
-    internal Task RunActionAsync(int index = 0) => _actionRun ??= RunActionCoreAsync(index);
+    internal Task RunActionAsync(int index = 0) => _retired ? Task.CompletedTask : _actionRun ??= RunActionCoreAsync(index);
+
+    internal void Retire()
+    {
+        _retired = true;
+        MoreActionsButton?.Flyout?.Hide();
+    }
 
     private async Task RunActionCoreAsync(int index)
     {
         if (index < 0 || index >= _actions.Count) return;
-        foreach (Button button in ActionButtons) button.IsEnabled = false;
-        try { await _actions[index].Invoke(); }
-        catch (Exception exception) { Serilog.Log.Warning(exception, "A toast action failed."); }
+        try
+        {
+            foreach (Button button in ActionButtons) button.IsEnabled = false;
+            if (MoreActionsButton != null) MoreActionsButton.IsEnabled = false;
+            await _actions[index].Invoke();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception) when (exception is not OutOfMemoryException) { Serilog.Log.Warning(exception, "A toast action failed."); }
         finally { _dismiss(this); }
     }
 
@@ -385,10 +680,41 @@ internal sealed class FeedbackToastContent : Grid
     internal static string AccessibleName(string title, string message) =>
         string.IsNullOrWhiteSpace(title) ? message : string.IsNullOrWhiteSpace(message) ? title : title.TrimEnd('.', ' ') + ". " + message;
 
+    internal void RefreshText()
+    {
+        if (_getText != null)
+        {
+            var (title, message) = _getText();
+            _title.Text = title;
+            _title.IsVisible = !string.IsNullOrWhiteSpace(title);
+            _body.Text = message;
+            AutomationProperties.SetName(this, AccessibleName(title, message));
+        }
+        LocalizeActionLabels();
+    }
+
+    private void LocalizeActionLabels()
+    {
+        for (int index = 0; index < ActionButtons.Count; index++)
+        {
+            string label = _actions[index].GetLabel();
+            ActionButtons[index].Content = label;
+            AutomationProperties.SetName(ActionButtons[index], label);
+        }
+        if (MoreActionsButton?.Flyout is MenuFlyout overflow)
+            for (int index = 0; index < overflow.Items.Count; index++)
+                ((MenuItem)overflow.Items[index]!).Header = _actions[ActionButtons.Count + index].GetLabel();
+    }
+
     private void LocalizeDismissButton()
     {
         AutomationProperties.SetName(DismissButton, Texts.T("feedback.dismiss"));
         ToolTip.SetTip(DismissButton, Texts.T("feedback.dismiss"));
+        if (MoreActionsButton != null)
+        {
+            AutomationProperties.SetName(MoreActionsButton, Texts.T("toast.moreActions"));
+            ToolTip.SetTip(MoreActionsButton, Texts.T("toast.moreActions"));
+        }
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)

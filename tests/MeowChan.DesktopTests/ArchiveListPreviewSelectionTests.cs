@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Interfaces;
 using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
@@ -64,6 +65,30 @@ public sealed class ArchiveListPreviewSelectionTests
     }
 
     [Fact]
+    public async Task ListAndInspectorResolveHealthyRootWhileHistoricalManifestIsLocked()
+    {
+        using TempDirectory old = new();
+        using TempDirectory current = new();
+        await ManifestAsync(old.Path, (0, "old.png"));
+        await ManifestAsync(current.Path, (1, "current.png"));
+        CapturedAttachment[] candidates = [Attachment(0, "old.png"), Attachment(1, "current.png")];
+        ArchiveThreadSummary summary = new(ThreadId, "https://fixture.invalid/thread/532", "Fixture", old.Path,
+            ThreadSourceState.Active, true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1);
+        ArchivedThreadView thread = new(summary, [new CapturedPost("532", 0, PostFieldPresence.Attachments,
+            Attachments: candidates)], [old.Path, current.Path]);
+
+        using FileStream locked = new(Path.Combine(old.Path, ".meowchan-manifest.json"),
+            FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        await Assert.ThrowsAnyAsync<IOException>(() => MediaAssetReader.OpenAsync(old.Path));
+        var chosen = await ArchivePage.ReadListPreviewAsync(thread, "532", candidates, CancellationToken.None);
+        Assert.NotNull(chosen);
+        Assert.Equal(1, chosen.Value.Attachment.Position);
+        Assert.Equal(Path.Combine(current.Path, "current.png"), chosen.Value.Resolved.Asset.Path);
+        var entry = Assert.Single(await MainWindow.ReadInspectorGalleryAsync(thread, null, CancellationToken.None));
+        Assert.Equal(Path.Combine(current.Path, "current.png"), entry.Asset.Path);
+    }
+
+    [Fact]
     public async Task ADeletedFirstMarkerIsSkipped()
     {
         using TempDirectory temp = new();
@@ -122,7 +147,8 @@ public sealed class ArchiveListPreviewSelectionTests
         string view = File.ReadAllText(Path.Combine(RepositoryRoot(), "Desktop/ArchiveAttachmentView.cs"));
         // The image visibility is set from the decoded bitmap alone; the provenance line has its own visibility.
         Assert.Contains("_image.IsVisible = bitmap != null;", view);
-        Assert.Contains("_provenance.IsVisible = !string.IsNullOrEmpty(_provenance.Text);", view);
+        Assert.Contains("_provenance.IsVisible = !compact && !string.IsNullOrEmpty(_provenance.Text);", view);
+        Assert.Contains("compact ? ArchiveMediaBadges.Append(row!.FileLine, _provenance.Text ?? string.Empty", view);
     }
 
     private static string RepositoryRoot([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>

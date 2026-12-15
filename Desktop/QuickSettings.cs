@@ -4,14 +4,18 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
 
 /// <summary>How a quick setting is edited in the popover.</summary>
 internal enum QuickSettingKind { Choice, Integer, Toggle }
 
-/// <summary>One option of a choice setting: the value stored in the configuration and the key of its label.</summary>
-internal sealed record QuickSettingChoice(string Value, string LabelKey);
+/// <summary>One option of a choice setting. Without a label key, the stored value is its display name.</summary>
+internal sealed record QuickSettingChoice(string Value, string? LabelKey = null)
+{
+    internal string Label => LabelKey == null ? Value : Texts.T(LabelKey);
+}
 
 /// <summary>
 /// One setting offered by a quick settings popover. It names the setting by its <see cref="SettingsFieldId"/> (the same id the
@@ -64,6 +68,7 @@ internal sealed class QuickChoiceField : QuickSettingField
     }
 
     internal IReadOnlyList<QuickSettingChoice> Choices { get; }
+    internal Func<Config, string?>? UnlistedValueLabel { get; init; }
     internal override QuickSettingKind Kind => QuickSettingKind.Choice;
     internal override string Read(Config config) => _get(config);
 
@@ -162,8 +167,14 @@ internal static class QuickSetting
 /// <summary>One line of a popover's layout (RL1): a section heading, a setting, or a switch or action of the session.</summary>
 internal abstract record QuickSettingsEntry;
 
-/// <summary>A heading over the rows that follow, up to the next heading.</summary>
-internal sealed record QuickSettingsSection(string TitleKey) : QuickSettingsEntry;
+/// <summary>One category tab of a popover (R15): the id the sections name in <see cref="QuickSettingsSection.TabId"/> and the key of its title.</summary>
+internal sealed record QuickSettingsTab(string Id, string TitleKey);
+
+/// <summary>
+/// A heading over the rows that follow, up to the next heading. <paramref name="TabId"/> names the tab that shows the section (null: the first
+/// tab; ignored by a popover without tabs). Rows before the first section belong to the first tab.
+/// </summary>
+internal sealed record QuickSettingsSection(string TitleKey, string? TabId = null) : QuickSettingsEntry;
 
 /// <summary>
 /// A setting row. <paramref name="WhenFieldId"/> names an earlier on/off setting of the same popover: the row exists only while that one
@@ -187,6 +198,8 @@ internal sealed class QuickSettingsSession
 {
     /// <summary>The rows the page offers right now (read again whenever the popover looks).</summary>
     internal required Func<IReadOnlyList<QuickSettingsSessionItem>> Items { get; init; }
+    internal Func<int>? ActiveCount { get; init; }
+    internal Action? Reset { get; init; }
     /// <summary>The page's session state changed (a switch, a thread change): open popovers read their rows again.</summary>
     internal event Action? Changed;
     internal void RaiseChanged() => Changed?.Invoke();
@@ -199,10 +212,23 @@ internal sealed class QuickSettingsSession
 /// without one it is the plain list of its fields.
 /// </summary>
 internal sealed record QuickSettingsSpec(string Surface, string TitleKey, string AllSettingsKey, IReadOnlyList<QuickSettingField> Fields,
-    IReadOnlyList<QuickSettingsEntry>? Layout = null)
+    IReadOnlyList<QuickSettingsEntry>? Layout = null, IReadOnlyList<QuickSettingsTab>? Tabs = null)
 {
-    internal static QuickSettingsSpec WithLayout(string surface, string titleKey, string allSettingsKey, IReadOnlyList<QuickSettingsEntry> layout)
+    internal static QuickSettingsSpec WithLayout(string surface, string titleKey, string allSettingsKey, IReadOnlyList<QuickSettingsEntry> layout,
+        IReadOnlyList<QuickSettingsTab>? tabs = null)
     {
+        if (tabs != null)
+        {
+            if (tabs.Any(tab => string.IsNullOrWhiteSpace(tab.Id) || string.IsNullOrWhiteSpace(tab.TitleKey)))
+                throw new ArgumentException("A tab needs an id and a title key.", nameof(tabs));
+            if (tabs.Select(tab => tab.Id).Distinct(StringComparer.Ordinal).Count() != tabs.Count)
+                throw new ArgumentException("The ids of the tabs must differ.", nameof(tabs));
+        }
+        foreach (QuickSettingsSection section in layout.OfType<QuickSettingsSection>().Where(section => section.TabId != null))
+        {
+            if (tabs == null || !tabs.Any(tab => string.Equals(tab.Id, section.TabId, StringComparison.Ordinal)))
+                throw new ArgumentException("A section names a tab the popover does not have: " + section.TabId, nameof(layout));
+        }
         QuickSettingField[] fields = layout.OfType<QuickSettingsFieldEntry>().Select(entry => entry.Field).ToArray();
         string[] seen = new string[fields.Length];
         for (int i = 0; i < fields.Length; i++)
@@ -216,7 +242,7 @@ internal sealed record QuickSettingsSpec(string Surface, string TitleKey, string
             if (parent < 0 || parent >= self || fields[parent].Kind != QuickSettingKind.Toggle)
                 throw new ArgumentException("A conditional row follows the on/off setting it depends on: " + entry.Field.Id, nameof(layout));
         }
-        return new QuickSettingsSpec(surface, titleKey, allSettingsKey, fields, layout);
+        return new QuickSettingsSpec(surface, titleKey, allSettingsKey, fields, layout, tabs);
     }
 }
 
@@ -282,7 +308,8 @@ internal sealed class QuickSettingsApplier
     private readonly object _gate = new();
     private readonly List<string> _order = new();
     private readonly Dictionary<string, Action<Config>> _pending = new(StringComparer.Ordinal);
-    private CancellationTokenSource? _wait;
+    // The running delay owns its cancellation source. Set and Flush only request cancellation.
+    private Action? _cancelWait;
     private Task _run = Task.CompletedTask;
     private bool _running, _flushNow;
     private long _generation;
@@ -306,16 +333,24 @@ internal sealed class QuickSettingsApplier
     {
         ArgumentNullException.ThrowIfNull(field);
         if (!field.TryCreateChange(value, out Action<Config>? change)) return false;
-        bool start = false;
+        TaskCompletionSource<Task>? start = null;
         lock (_gate)
         {
             if (!_pending.ContainsKey(field.Id)) _order.Add(field.Id);
             _pending[field.Id] = change;
             ++_generation;
-            _wait?.Cancel();
-            if (!_running) _running = start = true;
+            _cancelWait?.Invoke();
+            if (!_running)
+            {
+                start = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                // A reentrant Flush can occur as soon as the delay starts. Publish and observe this run first.
+                Task running = start.Task.Unwrap();
+                _run = running;
+                OpenActions.Start(() => running, "quicksettings.apply");
+                _running = true;
+            }
         }
-        if (start) _run = RunAsync();
+        if (start != null) start.SetResult(RunAsync());
         return true;
     }
 
@@ -324,36 +359,43 @@ internal sealed class QuickSettingsApplier
     {
         lock (_gate)
         {
-            if (_pending.Count > 0) { _flushNow = true; _wait?.Cancel(); }
+            if (_pending.Count > 0) { _flushNow = true; _cancelWait?.Invoke(); }
             return _run;
         }
     }
 
     private async Task RunAsync()
     {
+        try
+        {
+            await SavePendingAsync().ConfigureAwait(true);
+        }
+        catch
+        {
+            lock (_gate) { _running = false; }
+            throw;
+        }
+    }
+
+    private async Task SavePendingAsync()
+    {
         while (true)
         {
-            CancellationTokenSource? wait = null;
             long generation;
+            bool debounce;
             lock (_gate)
             {
                 if (_pending.Count == 0) { _running = false; return; }
                 generation = _generation;
-                if (!_flushNow) wait = _wait = new CancellationTokenSource();
+                debounce = !_flushNow;
             }
-            if (wait != null)
-            {
-                try { await _delay(_debounce, wait.Token).ConfigureAwait(true); }
-                catch (OperationCanceledException) { }
-                lock (_gate) { _wait = null; }
-                wait.Dispose();
-                // A newer edit moved the pause: wait again, unless a flush asked for the save now.
-                lock (_gate) { if (generation != _generation && !_flushNow) continue; }
-            }
+            if (debounce) await WaitForDebounceAsync(generation).ConfigureAwait(true);
             string[] ids;
             Action<Config>[] changes;
             lock (_gate)
             {
+                // A newer edit restarts the delay unless a flush has already requested the save.
+                if (generation != _generation && !_flushNow) continue;
                 ids = _order.ToArray();
                 changes = ids.Select(id => _pending[id]).ToArray();
                 _order.Clear();
@@ -371,5 +413,19 @@ internal sealed class QuickSettingsApplier
             }
             Applied?.Invoke(ids);
         }
+    }
+
+    private async Task WaitForDebounceAsync(long generation)
+    {
+        using AsyncCancellationLink wait = new();
+        lock (_gate)
+        {
+            // An edit or flush may have arrived before the cancellation action was published.
+            if (_flushNow || generation != _generation) return;
+            _cancelWait = wait.RequestCancellation;
+        }
+        try { await _delay(_debounce, wait.Token).ConfigureAwait(true); }
+        catch (OperationCanceledException) { }
+        finally { lock (_gate) { _cancelWait = null; } }
     }
 }

@@ -4,8 +4,10 @@ using System;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 using MeowChan.Storage;
 using MeowChan.Persistence;
 using Serilog;
@@ -23,8 +25,20 @@ public sealed class DownloadWorker
     private readonly bool _notifyThread;
     internal Action? AuthorizePublication { get; init; }
     internal Func<CancellationToken, ValueTask<IDisposable>>? AcquirePublicationFence { get; init; }
+    internal WorkStateStore? LocalOriginalWorkStore { get; init; }
     internal Action<int>? BytesReceived { get; init; }
     internal MediaCommitResult? CompletedResult { get; private set; }
+    internal bool EnableResume { get; init; }
+    internal MediaDownloadPartial? PartialDownload { get; set; }
+    internal long InitialPartialOffset { get; private set; }
+    internal Func<long, CancellationToken, Task<bool>>? CheckFullTransferSpace { get; init; }
+    internal long? FullTransferDemand { get; set; }
+    internal bool TargetBlocked { get; private set; }
+    internal long ReceivedBodyBytes { get; private set; }
+    internal bool DownloadedFromNetwork { get; private set; }
+    internal long? ExpectedBodyBytes { get; private set; }
+    internal string? TransferHost { get; private set; }
+    internal TimeSpan? RetryAfterDelay { get; private set; }
 
     public DownloadWorker(DownloadItem downloadItem, BandwidthLimiter bandwidthLimiter, MediaStore? store = null,
         TimeSpan? bodyIdleTimeout = null, TimeProvider? timeProvider = null, ILogger? logger = null, bool notifyThread = true)
@@ -32,7 +46,7 @@ public sealed class DownloadWorker
         _item = downloadItem ?? throw new ArgumentNullException(nameof(downloadItem));
         _limiter = bandwidthLimiter ?? throw new ArgumentNullException(nameof(bandwidthLimiter));
         _store = store ?? DefaultStore;
-        _bodyIdleTimeout = bodyIdleTimeout ?? TimeSpan.FromSeconds(30);
+        _bodyIdleTimeout = bodyIdleTimeout ?? HttpDeadlineSettings.Current.BodyIdle;
         IdleTimeoutReadStream.ValidateTimeout(_bodyIdleTimeout, nameof(bodyIdleTimeout));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? Serilog.Core.Logger.None;
@@ -78,10 +92,15 @@ public sealed class DownloadWorker
 
     private async Task ExecuteCoreAsync(DownloadItem execution, CancellationToken cancellationToken, bool drainLateBody)
     {
-        DownloadItem acquiringItem = execution.WithPublicationAuthorization(AuthorizePublication).WithPublicationFence(AcquirePublicationFence);
-        MediaCommitResult? restored = await _store.TryRestoreAsync(acquiringItem, cancellationToken).ConfigureAwait(false);
+        // The queue fence already handles its owner fence; direct calls keep the item's fence.
+        DownloadItem acquiringItem = execution.WithPublicationAuthorization(execution.AuthorizePublication + AuthorizePublication)
+            .WithPublicationFence(AcquirePublicationFence ?? execution.AcquirePublicationFence);
+        LocalOriginalTargetProof? localTarget = null;
+        MediaCommitResult? restored = await _store.TryRestoreAsync(acquiringItem, cancellationToken,
+            LocalOriginalWorkStore == null ? null : proof => localTarget = proof).ConfigureAwait(false);
         if (restored != null)
         {
+            DiscardPartial();
             CompletedResult = restored;
             if (_notifyThread) NotifyDownloaded();
             return;
@@ -94,32 +113,168 @@ public sealed class DownloadWorker
 
         await using IOriginalMediaFilterLease? filterLease = acquiringItem.Filter == null ? null
             : await acquiringItem.Filter.AcquireAsync(acquiringItem, cancellationToken).ConfigureAwait(false);
+        _store.PrepareDownloadDirectory(acquiringItem, cancellationToken);
+        // A verified prefix has reserved space for its tail. A local copy would need a new, full staging file.
+        if (PartialDownload == null && LocalOriginalWorkStore is { } workStore && filterLease == null
+            && await _store.TryCopyLocalOriginalAsync(acquiringItem, workStore, localTarget, cancellationToken).ConfigureAwait(false) is { } copied)
+        {
+            DiscardPartial();
+            CompletedResult = copied;
+            if (_notifyThread) NotifyDownloaded();
+            return;
+        }
+        bool resumable = EnableResume && filterLease == null && acquiringItem.ExpectedMimeType == null;
+        if (PartialDownload is { } partial)
+        {
+            if (resumable && _store.CanResumeDownload(acquiringItem, partial))
+            {
+                InitialPartialOffset = partial.Offset;
+                try
+                {
+                    await DownloadResponseAsync(acquiringItem, filterLease, resumable, cancellationToken, drainLateBody).ConfigureAwait(false);
+                    return;
+                }
+                catch (ResumeMediaFromStartException) { }
+            }
+            DiscardPartial();
+            if (!await CanStartFullTransferAsync(acquiringItem, partial.Validator.Length, cancellationToken).ConfigureAwait(false)) return;
+        }
+        await DownloadResponseAsync(acquiringItem, filterLease, resumable, cancellationToken, drainLateBody).ConfigureAwait(false);
+    }
+
+    private async Task DownloadResponseAsync(DownloadItem acquiringItem, IOriginalMediaFilterLease? filterLease,
+        bool resumable, CancellationToken cancellationToken, bool drainLateBody)
+    {
+        MediaDownloadPartial? prefix = PartialDownload;
+        using HttpRequestMessage request = new(HttpMethod.Get, acquiringItem.DownloadUri);
+        if (resumable) request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("identity"));
+        prefix?.Validator.SetRange(request, prefix.Offset);
+        ReceivedBodyBytes = 0;
+        ExpectedBodyBytes = prefix?.Remaining;
+        TransferHost = null;
+        RetryAfterDelay = null;
         HttpClient client = acquiringItem.ImageBoard.GetHttpClient();
-        using HttpResponseMessage response = await client.GetAsync(acquiringItem.DownloadUri,
+        using HttpResponseMessage response = await client.SendAsync(request,
             HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        TransferHost = response.RequestMessage?.RequestUri?.IdnHost;
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            RetryAfterDelay = ParseRetryAfter(response.Headers.RetryAfter, _timeProvider);
+        MeowChan.Http.BrowserChallengeException.ThrowIfPresent(response);
+        MediaRangeValidator? validator = resumable ? MediaRangeValidator.FromResponse(response, acquiringItem.DownloadUri) : null;
+        long? contentLength = response.Content.Headers.ContentLength;
+        if (prefix != null)
+        {
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                long length = contentLength ?? prefix.Validator.Length;
+                DiscardPartial();
+                prefix = null;
+                if (!await CanStartFullTransferAsync(acquiringItem, length, cancellationToken).ConfigureAwait(false)) return;
+            }
+            else if (response.StatusCode == HttpStatusCode.PartialContent)
+            {
+                if (!prefix.Validator.MatchesTail(response, acquiringItem.DownloadUri, prefix.Offset))
+                    throw new ResumeMediaFromStartException();
+                validator = prefix.Validator;
+            }
+            else if (response.IsSuccessStatusCode
+                || response.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.RequestedRangeNotSatisfiable)
+                throw new ResumeMediaFromStartException();
+        }
         // An unavailable media file is a failed media job, never a thread-removal signal.
         response.EnsureSuccessStatusCode();
-        if (response.StatusCode == HttpStatusCode.PartialContent)
-            throw new InvalidDataException("A partial media response cannot be accepted without range-resume support.");
-        MediaMimeValidation.ValidateContentType(acquiringItem.ExpectedMimeType,
-            response.Content.Headers.ContentType?.MediaType);
-        long? contentLength = response.Content.Headers.ContentLength;
+        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent))
+            throw new HttpRequestException(HttpRequestError.InvalidResponse, response.StatusCode.ToString(), statusCode: response.StatusCode);
+        if (response.StatusCode == HttpStatusCode.PartialContent && prefix == null)
+            throw new InvalidDataException("An unsolicited partial media response cannot be published.");
+        if (prefix == null && FullTransferDemand is long checkedLength && contentLength > checkedLength
+            && !await CanStartFullTransferAsync(acquiringItem, contentLength.Value, cancellationToken).ConfigureAwait(false)) return;
+        ExpectedBodyBytes = prefix?.Remaining ?? contentLength;
+        string? actualMime = response.Content.Headers.ContentType?.MediaType;
+        string? expectedMimeType = acquiringItem.ExpectedMimeType;
+        string extension = Path.GetExtension(acquiringItem.DestinationPath);
+        bool htmlHeader = string.Equals(actualMime, "text/html", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(actualMime, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
+        // Booru originals (including the unknown-extension fallback) retain their existing policy.
+        bool sniffChanBody = expectedMimeType == null && acquiringItem.Thread is not IExternalMediaWorkOwner;
+        if (expectedMimeType == null && !sniffChanBody && htmlHeader)
+            expectedMimeType = MediaMimeValidation.FromExtension(extension);
+        MediaMimeValidation.ValidateContentType(expectedMimeType, actualMime);
+        ChanMediaBodyValidation? chanValidation = sniffChanBody
+            ? new ChanMediaBodyValidation(ChanMediaFormats.IsKnownExtension(extension), validator?.Length)
+            : null;
         // Transport completeness is independent of provider metadata, including absent provider size.
-        DownloadItem verifiedItem = acquiringItem.WithTransportLength(contentLength);
-        Stream opened = await OpenBodyAsync(response.Content, cancellationToken, drainLateBody).ConfigureAwait(false);
-        if (acquiringItem.ExpectedMimeType is string expectedMime)
-            opened = MediaMimeValidation.WrapBody(opened, expectedMime);
-        await using Stream source = drainLateBody ? new ProfileBodyStream(opened) : opened;
-        using IdleTimeoutReadStream timedSource = new IdleTimeoutReadStream(source, _bodyIdleTimeout, _timeProvider);
-        MediaCommitResult completed = filterLease == null
-            ? await _store.CommitAsync(verifiedItem, timedSource, cancellationToken, RecordAndThrottleAsync).ConfigureAwait(false)
-            : await filterLease.CommitAsync(verifiedItem, timedSource, _store, RecordAndThrottleAsync, cancellationToken).ConfigureAwait(false);
-        CompletedResult = completed;
-        // CommitAsync deliberately finishes its short manifest commit after publishing the file,
-        // even when cancellation arrives then. This is a verified completion, not a partial file.
-        if (_notifyThread) NotifyDownloaded();
-        _logger.Debug("Saved verified media {MediaId} to {Path} ({Length} bytes)",
-            _item.MediaIdentifier, completed.Path, completed.Length);
+        DownloadItem verifiedItem = acquiringItem.WithTransportLength(validator?.Length ?? contentLength);
+        Stream? raw = await OpenBodyAsync(response.Content, cancellationToken, drainLateBody).ConfigureAwait(false);
+        Stream? mime = null;
+        Stream? profile = null;
+        try
+        {
+            Stream body = raw;
+            mime = acquiringItem.ExpectedMimeType is string expectedMime ? MediaMimeValidation.WrapBody(raw, expectedMime) : null;
+            if (mime != null)
+            {
+                raw = null;
+                body = mime;
+            }
+            if (drainLateBody)
+            {
+                profile = new ProfileBodyStream(body);
+                mime = null;
+                raw = null;
+                body = profile;
+            }
+            async Task AccountAndSniffChanReadAsync(ReadOnlyMemory<byte> bytes, CancellationToken token)
+            {
+                if (!bytes.IsEmpty) await RecordAndThrottleAsync(bytes.Length, token).ConfigureAwait(false);
+                chanValidation!.ValidateRead(bytes.Span, endOfStream: bytes.IsEmpty);
+            }
+
+            using IdleTimeoutReadStream timedSource = new(body, _bodyIdleTimeout, _timeProvider,
+                chanValidation == null ? null : AccountAndSniffChanReadAsync);
+            // Chan reads have already been counted, even if sniffing rejected the block.
+            Func<int, CancellationToken, Task>? throttle = chanValidation == null ? RecordAndThrottleAsync : null;
+            MediaCommitResult completed;
+            if (validator != null)
+            {
+                completed = await _store.CommitDownloadAsync(verifiedItem, timedSource, cancellationToken, throttle,
+                    validator, prefix, partial => PartialDownload = partial, chanValidation).ConfigureAwait(false);
+                PartialDownload = null;
+            }
+            else if (filterLease == null)
+                completed = await _store.CommitAsync(verifiedItem, timedSource, cancellationToken, throttle).ConfigureAwait(false);
+            else
+                completed = await filterLease.CommitAsync(verifiedItem, timedSource, _store,
+                    throttle ?? (static (_, _) => Task.CompletedTask), cancellationToken).ConfigureAwait(false);
+            CompletedResult = completed;
+            DownloadedFromNetwork = true;
+            // CommitAsync deliberately finishes its short manifest commit after publishing the file,
+            // even when cancellation arrives then. This is a verified completion, not a partial file.
+            if (_notifyThread) NotifyDownloaded();
+            _logger.Debug("Saved verified media {MediaId} to {Path} ({Length} bytes)",
+                _item.MediaIdentifier, completed.Path, completed.Length);
+        }
+        finally
+        {
+            if (profile != null) await profile.DisposeAsync().ConfigureAwait(false);
+            if (mime != null) await mime.DisposeAsync().ConfigureAwait(false);
+            if (raw != null) await raw.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task<bool> CanStartFullTransferAsync(DownloadItem item, long length, CancellationToken cancellationToken)
+    {
+        long demand = Math.Max(item.ExpectedSize ?? 0, length);
+        FullTransferDemand = demand;
+        if (CheckFullTransferSpace == null || await CheckFullTransferSpace(demand, cancellationToken).ConfigureAwait(false)) return true;
+        TargetBlocked = true;
+        return false;
+    }
+
+    private void DiscardPartial()
+    {
+        if (PartialDownload is { } partial) _store.DiscardDownloadPartial(partial);
+        PartialDownload = null;
     }
 
     private void NotifyDownloaded()
@@ -132,6 +287,7 @@ public sealed class DownloadWorker
     {
         // Count body bytes as they are read, including interrupted or failed attempts.
         // Restoring an existing file never enters this path.
+        ReceivedBodyBytes += bytes;
         BytesReceived?.Invoke(bytes);
         return _limiter.ThrottleAsync(bytes, cancellationToken);
     }
@@ -186,11 +342,9 @@ public sealed class DownloadWorker
             try { await inner.DisposeAsync().ConfigureAwait(false); }
             finally
             {
-                if (_pending != null)
-                {
-                    try { await _pending.ConfigureAwait(false); }
-                    catch (Exception) { } // The read/timeout failure is already owned by the worker.
-                }
+                // The worker already owns the read/timeout failure. Join the read without rethrowing it.
+                if (_pending is Task pending)
+                    await pending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
             GC.SuppressFinalize(this);
         }
@@ -209,6 +363,18 @@ public sealed class DownloadWorker
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private static TimeSpan? ParseRetryAfter(RetryConditionHeaderValue? header, TimeProvider timeProvider)
+    {
+        if (header == null) return null;
+        TimeSpan delay;
+        if (header.Delta is TimeSpan delta) delay = delta;
+        else if (header.Date is DateTimeOffset date) delay = date - timeProvider.GetUtcNow();
+        else return null;
+        if (delay <= TimeSpan.Zero) return TimeSpan.Zero;
+        TimeSpan maximum = TimeSpan.FromHours(1);
+        return delay > maximum ? maximum : delay;
     }
 
     private static async Task DisposeLateBodyAsync(Task<Stream> opening)

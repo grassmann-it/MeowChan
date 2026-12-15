@@ -1,0 +1,18 @@
+{
+  "SchemaVersion": 1,
+  "PreferenceDefaultsRevision": 2,
+  "FirstRunSetupPending": false,
+  "FirstRunSetupVersion": 1,
+  "DownloadPath": "__DOWNLOAD_PATH__",
+  "Language": "en",
+  "DownloadsPaused": true,
+  "AutomaticUpdateChecks": false,
+  "SaveUrlsOnExit": true,
+  "MinimumFreeSpaceGiB": 0,
+  "VideoVolume": 42,
+  "WorkViewNoticePending": false,
+  "AdaptiveRecheckEnabled": true,
+  "CheckInactiveMediaOnlyOnChange": true,
+  "CompletedMediaVerificationHours": 24,
+  "CompletedMediaVerificationsPerMinute": 45
+}

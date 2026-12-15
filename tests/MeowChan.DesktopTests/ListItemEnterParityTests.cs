@@ -66,13 +66,12 @@ public sealed class ListItemEnterParityTests
     });
 
     [Fact]
-    public void TheListsOfTheSweepRegisterBothGesturesWithOneCall()
+    public void TheListsRegisterEnterAndDoubleClickWithTheSameAction()
     {
         string root = RepoRoot();
         foreach (string file in new[]
         {
-            "Desktop/Views/Collections/PostBookmarksDialog.axaml.cs", "Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs",
-            "Desktop/Views/Archive/ArchivePage.Favorites.cs", "Desktop/Views/Archive/FilenameSearchDialog.cs"
+            "Desktop/Views/Collections/PostBookmarksDialog.axaml.cs", "Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs"
         })
         {
             string text = File.ReadAllText(Path.Combine(root, file));
@@ -83,6 +82,18 @@ public sealed class ListItemEnterParityTests
         Assert.Contains("ListRowActions.OnActivate(C<ListBox>(\"Groups\")", groups);
         Assert.Contains("ListRowActions.OnActivate(C<ListBox>(\"GroupCandidates\")", groups);
         Assert.DoesNotContain("ListRowActions.OnDoubleClick(", groups);
+
+        foreach (string file in new[] { "Desktop/Views/Archive/ArchivePage.Favorites.cs", "Desktop/Views/Archive/FilenameSearchDialog.cs" })
+        {
+            string text = File.ReadAllText(Path.Combine(root, file));
+            Assert.Contains(".DialogActivate =", text);
+            Assert.DoesNotContain("ListRowActions.OnDoubleClick(", text);
+        }
+        string grid = File.ReadAllText(Path.Combine(root, "Desktop/Controls/InspectorMediaGrid.cs"));
+        Assert.Contains("AddHandler(KeyDownEvent, OnTileKey,", grid);
+        Assert.Contains("if (e.Key == Key.Enter) DialogActivate?.Invoke();", grid);
+        Assert.Contains("AddHandler(DoubleTappedEvent, OnTileDoubleTapped,", grid);
+        Assert.Contains("SelectPreviewIndex(index);\n                DialogActivate?.Invoke();", grid);
     }
 
     // ---- "Show full history…": Enter after an arrow key ----------------------------------------------------------------------------------------------

@@ -3,7 +3,9 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Tags;
@@ -11,15 +13,20 @@ using MeowChan.Tags;
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// One row of the tagging page's queue list (44 dip, 32 in the compact density): #, preview, type, file, thread or source, own tags,
+/// One row of the tagging page's queue list: #, preview, type, file, thread or source, own tags,
 /// state. Built once per container and filled from the <see cref="TaggingQueueRow"/> it is given, so a recycled container never shows
-/// the previous entry. The entry where the walk continues is marked by a bold number and a "next" glyph, and the state is an icon plus
+/// the previous entry. The entry where the walk continues is marked by a semibold number and a "next" glyph, and the state is an icon plus
 /// its word, never colour alone.
 /// </summary>
 internal sealed class TaggingQueueRowView : Grid
 {
+    internal static readonly AttachedProperty<bool> CompactColumnsProperty =
+        AvaloniaProperty.RegisterAttached<TaggingQueueRowView, Control, bool>("CompactColumns", inherits: true);
+    private static readonly StyledProperty<bool> CompactDensityProperty =
+        AvaloniaProperty.Register<TaggingQueueRowView, bool>("CompactDensity");
+
     /// <summary>The gap between two columns, in the header and in every row, with or without the preview column.</summary>
-    internal const double ColumnGap = 12;
+    internal const double ColumnGap = WorkspaceMetrics.Space12;
     /// <summary>Layout limits of the table's columns (the file and source widths stand in a 3 : 2 ratio between them).</summary>
     internal const double FileMinWidth = 160, SourceMinWidth = 120, SourceMaxWidth = 420;
     /// <summary>The compact table keeps every column but gives the text columns less room before they start trimming.</summary>
@@ -86,18 +93,17 @@ internal sealed class TaggingQueueRowView : Grid
     /// <summary>The margin of the tags cell (header and rows): it reaches into the gap that the hidden group column would double.</summary>
     internal static Thickness TagsMargin(bool showGroup) => new(showGroup ? 0 : -ColumnGap, 0, 0, 0);
 
-    internal const double RowHeight = WorkspaceMetrics.NormalRowHeight;
-    internal const double CompactHeight = WorkspaceMetrics.CompactRowHeight;
     /// <summary>The preview's edge in the normal and in the compact density (inside the row's own padding).</summary>
     internal const double PreviewSize = 48, CompactPreviewSize = 24;
 
     private readonly Func<TagQueueItem, int?>? _tagCount;
+    private readonly bool _showGroup;
     private readonly Func<TagQueueItem, (bool Favorite, int? Rating, string? Description)>? _decisionOf;
     private readonly TextBlock _number = Cell(TextAlignment.Right);
     private readonly TaggingQueueNextMarker _next = new();
     private readonly TaggingThumbnail _preview;
     private readonly TextBlock _kind = Cell(TextAlignment.Left, muted: true);
-    private readonly TextBlock _name = Cell(TextAlignment.Left);
+    private readonly TextBlock _name = new TrimTipTextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = MediaFileNameTrimming.Instance };
     private readonly ContentControl _favoriteMark = new() { IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
     private readonly ContentControl _ratingMark = new() { IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _ratingValue = Cell(TextAlignment.Left, muted: true);
@@ -107,8 +113,11 @@ internal sealed class TaggingQueueRowView : Grid
     private readonly ContentControl _stateIcon = new() { VerticalAlignment = VerticalAlignment.Center, Focusable = false };
     private readonly TextBlock _state = Cell(TextAlignment.Left);
     private string? _shownIcon;
+    private readonly ThreadTitleSlot _threadTitle;
+    private int? _shownTagCount;
+    internal Func<TagQueueItem, System.Threading.CancellationToken, System.Threading.Tasks.Task<string?>>? LoadThreadTitle { get; init; }
 
-    internal TaggingQueueRowView(TaggingThumbnails? thumbnails = null, Func<TagQueueItem, int?>? tagCount = null, bool compact = false,
+    internal TaggingQueueRowView(TaggingThumbnails? thumbnails = null, Func<TagQueueItem, int?>? tagCount = null,
         bool showPreview = true, bool compactTable = false, bool showKind = true, bool showGroup = true,
         Func<TagQueueItem, (bool Favorite, int? Rating, string? Description)>? decisionOf = null)
     {
@@ -118,18 +127,16 @@ internal sealed class TaggingQueueRowView : Grid
         AutomationProperties.SetAutomationId(_tags, "TaggingQueueRowTags");
         AutomationProperties.SetAutomationId(_state, "TaggingQueueRowState");
         _tagCount = tagCount;
+        _showGroup = showGroup;
         _decisionOf = decisionOf;
+        _threadTitle = new(this, PresentSource);
+        showGroup &= !compactTable;
         ColumnDefinitions = BuildColumns(showPreview, compactTable, showKind, showGroup);
         ColumnSpacing = ColumnGap;
-        MinHeight = compact ? CompactHeight : showPreview ? WorkspaceMetrics.TwoLineRowHeight : RowHeight;
-        if (showPreview && !compact)
-        {
-            _name.TextWrapping = TextWrapping.Wrap;
-            _name.MaxLines = 2;
-        }
-        double size = compact ? CompactPreviewSize : PreviewSize;
-        _preview = new TaggingThumbnail(showText: false) { Source = thumbnails, Width = size, Height = size, IsVisible = showPreview, HorizontalAlignment = HorizontalAlignment.Left,
+        _preview = new TaggingThumbnail(showText: false) { Source = thumbnails, IsVisible = showPreview, HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center };
+        ApplyDensity(compact: false);
+        this[!CompactDensityProperty] = new DynamicResourceExtension("Workspace.Layout.IsCompact");
         AutomationProperties.SetAccessibilityView(_preview, AccessibilityView.Raw);
         StackPanel number = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { _next, _number } };
         AutomationProperties.SetAccessibilityView(_stateIcon, AccessibilityView.Raw);
@@ -138,18 +145,27 @@ internal sealed class TaggingQueueRowView : Grid
         _group.IsVisible = showGroup;
         _tags.Margin = TagsMargin(showGroup);
         Children.Add(number);
-        StackPanel decisions = new() { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _favoriteMark, _ratingMark, _ratingValue } };
+        StackPanel decisions = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, Children = { _favoriteMark, _ratingMark, _ratingValue } };
         AutomationProperties.SetAccessibilityView(decisions, AccessibilityView.Raw);
         SetColumn(decisions, 1);
-        Grid file = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4, Children = { _name, decisions } };
+        Grid file = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, Children = { _name, decisions } };
         Add(_preview, 1); Add(_kind, 2); Add(file, 3); Add(_source, 4); Add(_group, 5); Add(_tags, 6);
-        Grid state = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        Grid state = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8, VerticalAlignment = VerticalAlignment.Center };
         SetColumn(_state, 1);
         state.Children.Add(_stateIcon);
         state.Children.Add(_state);
         Add(state, 7);
         _number.Classes.Add("tnum");
         _tags.Classes.Add("tnum");
+        _ratingValue.Classes.Add("tnum");
+    }
+
+    private void ApplyDensity(bool compact)
+    {
+        _preview.Width = _preview.Height = compact ? CompactPreviewSize : PreviewSize;
+        bool wrap = _preview.IsVisible && !compact;
+        _name.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        _name.MaxLines = wrap ? 2 : 1;
     }
 
     internal TaggingQueueRow? Row { get; private set; }
@@ -176,29 +192,56 @@ internal sealed class TaggingQueueRowView : Grid
         Show(DataContext as TaggingQueueRow);
     }
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == CompactColumnsProperty)
+        {
+            bool compact = change.GetNewValue<bool>();
+            _group.IsVisible = _showGroup && !compact;
+            _tags.Margin = TagsMargin(_group.IsVisible);
+            ColumnDefinitions = BuildColumns(_preview.IsVisible, compact, _kind.IsVisible, _group.IsVisible);
+        }
+        else if (change.Property == CompactDensityProperty)
+            ApplyDensity(change.GetNewValue<bool>());
+    }
+
     internal void Show(TaggingQueueRow? row)
     {
         Row = row;
         _number.Text = row?.NumberText;
-        _number.FontWeight = row?.Next == true ? FontWeight.Bold : FontWeight.Normal;
+        _number.FontWeight = row?.Next == true ? FontWeight.SemiBold : FontWeight.Normal;
         _next.Show(row?.Next == true);
         _preview.Item = row?.Item;
         _kind.Text = row?.KindText;
         _name.Text = row?.Name;
-        _source.Text = row?.SourceText;
         _group.Text = row?.GroupText;
         // TQ5: a known zero reads "0", an unknown count (tags unavailable, or a medium that cannot carry tags) reads "–" (the row's help text says "unknown", AccessibleDetails).
         int? tagCount = row == null ? null : _tagCount?.Invoke(row.Item);
+        _shownTagCount = tagCount;
+        var load = LoadThreadTitle;
+        _threadTitle.Bind(row != null && load != null ? token => load(row.Item, token) : null);
         _tags.Text = row == null ? null : tagCount is { } count ? count.ToString("N0", Localization.Texts.Culture) : "–";
         string? icon = row?.StateIcon;
         if (icon != _shownIcon) { _shownIcon = icon; _stateIcon.Content = icon == null ? null : CommandBindings.IconFromKey(icon, 14); }
         _state.Text = row?.StateText;
-        (bool favorite, int? rating, string? decisions) = row != null && _decisionOf != null ? _decisionOf(row.Item) : default;
+        (bool favorite, int? rating, _) = row != null && _decisionOf != null ? _decisionOf(row.Item) : default;
         _favoriteMark.IsVisible = favorite;
         _ratingMark.IsVisible = _ratingValue.IsVisible = rating.HasValue;
         if (favorite) _favoriteMark.Content ??= CommandBindings.TintedIcon("heart-filled", 12, FavoriteStar.Token);
         if (rating.HasValue) _ratingMark.Content ??= CommandBindings.TintedIcon("star-half", 12, RatingStar.Token);
         _ratingValue.Text = rating?.ToString(Localization.Texts.Culture);
-        ToolTip.SetTip(_name, decisions == null ? row?.Name : row?.Name + " · " + decisions);
+        // r92: no tip of its own: the name cell (TrimTipTextBlock) shows the full name only while it is shortened; the decisions are in the row's help text.
+    }
+
+    internal void RefreshThreadTitle() => _threadTitle.Restart();
+
+    private void PresentSource(string? title)
+    {
+        _source.Text = Row is { } row ? TaggingQueueView.SourceText(row.Item, title) : null;
+        if (Row is not { } current || this.FindAncestorOfType<ListBoxItem>() is not { } item) return;
+        (_, _, string? decisions) = _decisionOf?.Invoke(current.Item) ?? default;
+        string details = current.AccessibleDetails(_shownTagCount, _source.Text);
+        AutomationProperties.SetHelpText(item, decisions == null ? details : details + " · " + decisions);
     }
 }

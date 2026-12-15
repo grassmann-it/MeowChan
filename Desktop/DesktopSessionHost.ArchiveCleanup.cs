@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
@@ -23,10 +24,11 @@ internal sealed partial class DesktopSessionHost
         IReadOnlyCollection<ResourceId>? openThreadIds = null, CancellationToken token = default)
     {
         ResourceId[] frozen = (openThreadIds ?? Array.Empty<ResourceId>()).ToArray();
-        return RunInteractiveAsync(nameof(PrepareArchiveCleanupAsync), "profile", () => PrepareArchiveCleanupAdmittedCoreAsync(frozen, token));
+        return RunInteractiveWithAdmissionAsync(nameof(PrepareArchiveCleanupAsync), "profile",
+            admission => PrepareArchiveCleanupAdmittedCoreAsync(admission, frozen, token));
     }
 
-    private async Task<ArchiveCleanupPreview> PrepareArchiveCleanupAdmittedCoreAsync(
+    private async Task<ArchiveCleanupPreview> PrepareArchiveCleanupAdmittedCoreAsync(ProfileAdmissionToken admission,
         IReadOnlyCollection<ResourceId>? openThreadIds = null, CancellationToken token = default)
     {
         ResourceId[] frozen = OrderedCleanupIds(openThreadIds ?? Array.Empty<ResourceId>());
@@ -34,7 +36,7 @@ internal sealed partial class DesktopSessionHost
         try
         {
             EnsureReady();
-            return await Task.Run(() => CollectArchiveCleanupPreviewCoreAsync(frozen, token), token).ConfigureAwait(false);
+            return await Task.Run(() => CollectArchiveCleanupPreviewCoreAsync(frozen, token, retireJournalsUnder: admission), token).ConfigureAwait(false);
         }
         finally { _commands.Release(); }
     }
@@ -61,14 +63,21 @@ internal sealed partial class DesktopSessionHost
 
     // Execution owns _commands and its reservation when calling this method. Never reacquire either.
     private async Task<ArchiveCleanupPreview> CollectArchiveCleanupPreviewCoreAsync(
-        IReadOnlyCollection<ResourceId> openThreadIds, CancellationToken token, ArchiveCleanupPreviewRow? scope = null)
+        IReadOnlyCollection<ResourceId> openThreadIds, CancellationToken token, ArchiveCleanupPreviewRow? scope = null,
+        ProfileAdmissionToken? retireJournalsUnder = null)
     {
+        using var reads = _downloadQueue.MeasureVerificationReads();
         List<string> errors = new();
         ResourceId[] open = OrderedCleanupIds(openThreadIds);
         ArchiveCleanupGuards before = await ReadArchiveCleanupGuardTokensAsync(open, token).ConfigureAwait(false);
         errors.AddRange(before.Errors);
         IReadOnlyList<ArchiveDeletedThread> catalog;
-        try { catalog = await ReadCleanupCatalogAsync(token).ConfigureAwait(false); }
+        try
+        {
+            if (retireJournalsUnder != null && ArchiveCleanupJournal.HasJournals(ProfileDirectory))
+                await _content.Catalog.RetireCompletedCleanupJournalsAsync(retireJournalsUnder, token).ConfigureAwait(false);
+            catalog = await ReadCleanupCatalogAsync(token).ConfigureAwait(false);
+        }
         catch (Exception error) when (CleanupEvidenceError(error))
         {
             errors.Add("Archive catalog: " + error.Message);
@@ -77,12 +86,16 @@ internal sealed partial class DesktopSessionHost
                 Array.AsReadOnly(errors.ToArray()));
         }
         Dictionary<string, HashSet<ResourceId>> owners = new(ArchiveCleanupMediaInventory.Paths);
+        Dictionary<ResourceId, string> journalBindings = new();
         foreach (ArchiveDeletedThread thread in catalog)
+        {
+            journalBindings.Add(thread.Summary.Id, ArchiveCleanupJournal.Bind(thread.Summary, thread.MediaDirectories));
             foreach (string directory in thread.MediaDirectories)
             {
                 if (!owners.TryGetValue(directory, out var set)) owners[directory] = set = new();
                 set.Add(thread.Summary.Id);
             }
+        }
         IReadOnlyList<ArchiveDeletedThread> selectedCatalog = catalog;
         IEnumerable<string> mediaDirectories = owners.Keys;
         if (scope != null)
@@ -98,17 +111,26 @@ internal sealed partial class DesktopSessionHost
                 if (!catalog.Any(thread => thread.Summary.Id == anchor.Thread
                     && thread.MediaDirectories.Contains(anchor.Directory, ArchiveCleanupMediaInventory.Paths)))
                     throw new InvalidDataException("The bound storage witness is no longer owned by its archived thread.");
+            foreach (ArchiveCleanupAlbumWitness witness in scope.AlbumWitnesses)
+                if (witness.Thread == scope.Id || current.MediaDirectories.Contains(witness.Directory, ArchiveCleanupMediaInventory.Paths)
+                    || !owners.TryGetValue(witness.Directory, out var witnessOwners) || !witnessOwners.Contains(witness.Thread))
+                    throw new InvalidDataException("The saved album copy is no longer independently owned.");
             selectedCatalog = new[] { current };
             mediaDirectories = scope.Media.Directories.Select(directory => directory.Directory)
-                .Concat(anchors.Select(anchor => anchor.Directory)).Distinct(ArchiveCleanupMediaInventory.Paths);
+                .Concat(anchors.Select(anchor => anchor.Directory))
+                .Concat(scope.AlbumWitnesses.Select(witness => witness.Directory)).Distinct(ArchiveCleanupMediaInventory.Paths);
         }
         async Task<Dictionary<string, ArchiveCleanupDirectoryEvidence>> ReadMedia()
         {
             Dictionary<string, ArchiveCleanupDirectoryEvidence> result = new(ArchiveCleanupMediaInventory.Paths);
+            var reservations = LegacyTrashStore.ReadDirectoryReservations(ProfileDirectory);
             foreach (string directory in mediaDirectories.OrderBy(path => path, ArchiveCleanupMediaInventory.Paths))
             {
                 token.ThrowIfCancellationRequested();
-                result[directory] = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(directory, ProfileDirectory, token).ConfigureAwait(false);
+                var directoryOwners = owners[directory];
+                string? binding = directoryOwners.Count == 1 ? journalBindings[directoryOwners.Single()] : null;
+                result[directory] = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(directory, ProfileDirectory,
+                    reservations, binding, token, ArchiveCleanupAssetHashedForTests).ConfigureAwait(false);
                 ArchiveCleanupMediaVerified?.Invoke(directory, result[directory].VerifiedBytes);
             }
             return result;
@@ -160,13 +182,67 @@ internal sealed partial class DesktopSessionHost
             return media;
         }
 
+        var albumMembers = before.AlbumMembers.ToHashSet();
+        Dictionary<MediaAlbumMemberKey, ArchiveCleanupAlbumWitness> AlbumKeepers(
+            IReadOnlyDictionary<string, ArchiveCleanupDirectoryEvidence> inventory)
+        {
+            Dictionary<MediaAlbumMemberKey, ArchiveCleanupAlbumWitness> result = new();
+            if (albumMembers.Count == 0) return result;
+            if (scope != null)
+            {
+                foreach (ArchiveCleanupAlbumWitness witness in scope.AlbumWitnesses)
+                    if (inventory[witness.Directory].Fingerprint == witness.Fingerprint)
+                        result.Add(witness.Key, witness);
+                return result;
+            }
+
+            // Catalog ordering picks one stable survivor, even when both copies otherwise qualify.
+            foreach (ArchiveDeletedThread owner in catalog)
+                foreach (string directory in owner.MediaDirectories)
+                {
+                    if (!inventory.TryGetValue(directory, out var evidence) || evidence.Error != null || evidence.Journal != null) continue;
+                    foreach (MediaAssetReference asset in evidence.Assets)
+                        if (AlbumKey(asset) is { } key && albumMembers.Contains(key))
+                            result.TryAdd(key, new(key, owner.Summary.Id, directory, asset.Path, evidence.Fingerprint));
+                }
+            return result;
+        }
+
+        static MediaAlbumMemberKey? AlbumKey(MediaAssetReference asset) =>
+            asset.Variant == "original" ? MediaAlbumMemberKey.BytesOf(asset.Sha256, asset.Length) : null;
+
+        (bool Protect, ArchiveCleanupAlbumWitness[] Witnesses) AlbumProof(ArchiveDeletedThread thread,
+            ArchiveCleanupMediaEvidence media, IReadOnlyDictionary<MediaAlbumMemberKey, ArchiveCleanupAlbumWitness> keepers)
+        {
+            bool protect = false;
+            List<ArchiveCleanupAlbumWitness> witnesses = new();
+            if (albumMembers.Count == 0) return (false, []);
+            foreach (MediaAlbumMemberKey key in media.Directories.SelectMany(directory => directory.Assets)
+                .Select(AlbumKey).OfType<MediaAlbumMemberKey>().Distinct())
+            {
+                if (!albumMembers.Contains(key)) continue;
+                if (!keepers.TryGetValue(key, out var keeper) || keeper.Thread == thread.Summary.Id
+                    || thread.MediaDirectories.Any(directory => LegacyTrashStore.SameDirectory(directory, keeper.Directory)))
+                    protect = true;
+                else witnesses.Add(keeper);
+            }
+            return (protect, witnesses.ToArray());
+        }
+
+        var firstKeepers = AlbumKeepers(firstMedia);
+        var secondKeepers = AlbumKeepers(secondMedia);
         List<ArchiveCleanupPreviewRow> rows = new();
         foreach (ArchiveDeletedThread thread in selectedCatalog)
         {
             token.ThrowIfCancellationRequested();
             ArchiveCleanupMediaEvidence media = MediaFor(thread, firstMedia, firstWitnesses);
-            if (media.EvidenceToken != MediaFor(thread, secondMedia, secondWitnesses).EvidenceToken) stale = true;
+            ArchiveCleanupMediaEvidence second = MediaFor(thread, secondMedia, secondWitnesses);
+            var (protectAlbum, albumWitnesses) = AlbumProof(thread, media, firstKeepers);
+            var (protectAlbumAgain, secondAlbumWitnesses) = AlbumProof(thread, second, secondKeepers);
+            if (media.EvidenceToken != second.EvidenceToken || protectAlbum != protectAlbumAgain
+                || !albumWitnesses.SequenceEqual(secondAlbumWitnesses)) stale = true;
             List<ArchiveCleanupReason> reasons = new();
+            if (protectAlbum) reasons.Add(ArchiveCleanupReason.MediaAlbum);
             if (before.Protections.TryGetValue(thread.Summary.Id, out var protectedReasons)) reasons.AddRange(protectedReasons);
             ArchiveCleanupWorkEntry[] work = before.Work?.Entries.Where(entry => entry.Resource.IsThread
                 && entry.Resource.Url == thread.Summary.Url).ToArray() ?? Array.Empty<ArchiveCleanupWorkEntry>();
@@ -182,26 +258,30 @@ internal sealed partial class DesktopSessionHost
                 reasons.Add(ArchiveCleanupReason.ProtectionUnknown);
                 if (before.Work == null || after.Work == null) reasons.Add(ArchiveCleanupReason.WorkUnknown);
             }
-            if (media.SavedAssetCount == null) reasons.Add(ArchiveCleanupReason.MediaUnknown);
+            bool recycleReserved = media.Directories.Any(directory => directory.RecycleReserved);
+            if (recycleReserved) reasons.Add(ArchiveCleanupReason.RecycleReservation);
+            else if (media.SavedAssetCount == null) reasons.Add(ArchiveCleanupReason.MediaUnknown);
             if (media.SavedAssetCount > ArchiveCleanupPreview.MaximumSavedAssets) reasons.Add(ArchiveCleanupReason.MoreThanTwoAssets);
             ArchiveCleanupEligibility eligibility = !before.Reliable || !after.Reliable ? ArchiveCleanupEligibility.Unknown
                 : active || pending ? ArchiveCleanupEligibility.Active
-                : protectedReasons?.Count > 0 || reasons.Contains(ArchiveCleanupReason.SharedDirectory) ? ArchiveCleanupEligibility.Protected
+                : protectedReasons?.Count > 0 || protectAlbum || recycleReserved || reasons.Contains(ArchiveCleanupReason.SharedDirectory) ? ArchiveCleanupEligibility.Protected
                 : media.SavedAssetCount == null ? ArchiveCleanupEligibility.Unknown
                 : media.SavedAssetCount > ArchiveCleanupPreview.MaximumSavedAssets ? ArchiveCleanupEligibility.Kept
                 : ArchiveCleanupEligibility.Candidate;
             var frozenReasons = Array.AsReadOnly(reasons.Distinct().Order().ToArray());
             string rowToken = ArchiveCleanupFingerprint.Of(new { thread.Summary, Media = media, Reasons = frozenReasons,
-                Work = work, Active = active, Ownership = thread.MediaDirectories.Select(directory => new
+                Work = work, Active = active, AlbumWitnesses = albumWitnesses, Ownership = thread.MediaDirectories.Select(directory => new
                 { Directory = directory, Owners = OrderedCleanupIds(owners[directory]) }).ToArray() });
-            rows.Add(new(thread.Summary, media, eligibility, frozenReasons, rowToken));
+            rows.Add(new(thread.Summary, media, eligibility, frozenReasons, rowToken)
+                { AlbumWitnesses = Array.AsReadOnly(albumWitnesses) });
         }
         if (stale) errors.Add("Archive, media, protection or work evidence changed. Refresh the preview.");
         string evidence = ArchiveCleanupFingerprint.Of(new { Profile = ArchiveCleanupProfileBinding, Policy = 1,
             Rows = rows.Select(row => row.EvidenceToken).ToArray(), before.ProtectionToken, before.WorkToken });
         return new(ArchiveCleanupProfileBinding, 1, Array.AsReadOnly(rows.ToArray()), Array.AsReadOnly(open), evidence,
             before.ProtectionToken, before.WorkToken, before.Reliable && after.Reliable, stale,
-            Array.AsReadOnly(errors.Distinct().ToArray()));
+            Array.AsReadOnly(errors.Distinct().ToArray()))
+            { MediaAnnotationsProof = before.MediaAnnotationsProof, AlbumMembers = before.AlbumMembers };
     }
 
     private async Task<IReadOnlyList<ArchiveDeletedThread>> ReadCleanupCatalogAsync(CancellationToken token)

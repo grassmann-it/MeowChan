@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
@@ -15,6 +16,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Admission;
 using MeowChan.Archive;
+using MeowChan.Boards.Base;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -40,6 +42,64 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
     private static readonly ThreadTextRule Suggested = new(ThreadTextField.Title, ThreadTextAction.Include, Rpt);
     private static readonly string[] ExpectedLiteralRules = ["lens advice crew", "recent photo thread"];
     private static readonly string[] ExpectedCatalogRequests = ["g", "p"];
+
+    [Fact]
+    public void LongSuggestionsAndRulesScrollWhileRetryAndCatalogStayInView() => Run(() =>
+    {
+        BoardAdmissionPolicy initial = new(Enumerable.Range(1, 16)
+            .Select(i => new ThreadTextRule(ThreadTextField.Title, ThreadTextAction.Exclude, $"rule {i}")));
+        BoardTitleSuggestions suggestions = new(80, Now, Enumerable.Range(1, 32)
+            .Select(i => new BoardTitleSuggestion($"suggestion {i}", 4, Now.AddDays(-4), Now, TimeSpan.Zero, $"example {i}")).ToArray());
+        int attempts = 0;
+        using BoardAdmissionWindow dialog = NewDialog(_ => initial, (_, _) => ++attempts == 1
+            ? Task.FromException<BoardAdmissionPreview>(new InvalidOperationException("Offline fixture"))
+            : Task.FromResult(Preview(initial)), suggest: (_, _) => Task.FromResult(suggestions));
+        Window owner = new();
+        owner.Show();
+        try
+        {
+            _ = dialog.ShowDialog<BoardAdmissionSelection?>(owner);
+            dialog.PlatformImpl!.Resize(WorkspaceMetrics.DialogMinimumSize(DialogSize.XL), WindowResizeReason.User);
+            Layout(dialog);
+            ScrollViewer header = Assert.Single(dialog.GetVisualDescendants().OfType<ScrollViewer>(),
+                control => control.Name == "BoardAdmissionHeaderScroll");
+            ListBox list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>(), control => control.Name == "BoardAdmissionPreview");
+            Button retry = Find<Button>(dialog, "BoardAdmissionRetry");
+            Assert.True(header.Viewport.Height > 0 && header.Extent.Height > header.Viewport.Height);
+            Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
+            Within(retry, dialog);
+            Assert.True(list.Bounds.Height >= list.MinHeight);
+            Within(list, dialog);
+
+            Click(retry);
+            Layout(dialog);
+            Assert.Equal(4, list.ItemCount);
+            TextBlock summary = Find<TextBlock>(dialog, "BoardAdmissionSummary");
+            Assert.True(summary.IsEffectivelyVisible);
+            Within(summary, dialog);
+            Assert.True(list.Bounds.Height >= list.MinHeight);
+            Within(list, dialog);
+
+            TextBox lastRule = Editors(dialog).Last();
+            header.Offset = new Vector(0, header.Extent.Height - header.Viewport.Height);
+            Layout(dialog);
+            Assert.Equal("rule 16", lastRule.Text);
+            Within(lastRule, header);
+            Within(list, dialog);
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            owner.Close();
+        }
+
+        static void Within(Control control, Control container)
+        {
+            Assert.True(control.Bounds.Height > 0);
+            Point position = Assert.IsType<Point>(control.TranslatePoint(default, container));
+            Assert.InRange(position.Y, -1, container.Bounds.Height - control.Bounds.Height + 1);
+        }
+    });
 
     [Fact]
     public void ToggleAndEditUpdateTheExistingPreviewAndApplyReturnsOnlyTheDraft() => Run(() =>
@@ -106,12 +166,43 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void DeferredCatalogUsesLocalTimeAndRetryStaysAtTextWidth() => Run(() =>
+    {
+        var deferred = new SourceCheckDeferredException(Now.AddMinutes(48), "cooldown", initialNoSend: true);
+        using BoardAdmissionWindow dialog = NewDialog(_ => BoardAdmissionPolicy.All,
+            (_, _) => Task.FromException<BoardAdmissionPreview>(deferred));
+        dialog.Show();
+        try
+        {
+            Layout(dialog);
+            var status = Find<TextBlock>(dialog, "BoardAdmissionStatus");
+            string expectedTime = deferred.RetryAt.ToLocalTime().ToString("t", Texts.Culture);
+            Assert.StartsWith("The catalog can be loaded again from ", status.Text);
+            Assert.Contains(expectedTime, status.Text);
+            Assert.DoesNotContain("T12:48", status.Text);
+            Assert.DoesNotContain("+00:00", status.Text);
+            Assert.DoesNotContain("cooldown", status.Text);
+            Assert.DoesNotContain("..", status.Text);
+            var retry = Find<Button>(dialog, "BoardAdmissionRetry");
+            Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
+            Assert.Equal(Avalonia.Layout.HorizontalAlignment.Left, retry.HorizontalAlignment);
+            Assert.DoesNotContain("stretch-action", retry.Classes);
+            Assert.InRange(retry.Bounds.Width, retry.DesiredSize.Width - 1, retry.DesiredSize.Width + 1);
+
+            Texts.SetLanguage("de");
+            Layout(dialog);
+            Assert.Equal(Texts.T("wizard.catalogDeferred", TimestampText.Detail(deferred.RetryAt)), status.Text);
+        }
+        finally { if (dialog.IsVisible) dialog.Close(); }
+    });
+
+    [Fact]
     public void CatalogFailureKeepsTheDraftAndLanguageRefreshUpdatesTheOpenBarebonesDialog() => Run(() =>
     {
         var initial = new BoardAdmissionPolicy([Manual]);
         int requests = 0;
         using BoardAdmissionWindow dialog = NewDialog(_ => initial, (_, _) => ++requests == 1
-            ? Task.FromException<BoardAdmissionPreview>(new IOException("fixture catalog unavailable"))
+            ? Task.FromException<BoardAdmissionPreview>(new IOException("fixture catalog unavailable."))
             : Task.FromResult(Preview(initial)), WorkView.Barebones, existing: true);
         dialog.Show();
         try
@@ -126,7 +217,9 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
             Assert.True(check.IsChecked);
             Assert.True(warning.IsEffectivelyVisible);
             Assert.False(Find<Button>(dialog, "BoardAdmissionApply").IsEnabled);
-            Assert.Contains("fixture catalog unavailable", Find<TextBlock>(dialog, "BoardAdmissionStatus").Text);
+            string? error = Find<TextBlock>(dialog, "BoardAdmissionStatus").Text;
+            Assert.Contains("fixture catalog unavailable. Retry", error);
+            Assert.DoesNotContain("..", error);
             Assert.DoesNotContain("in the catalog now", details.Text);
 
             Click(Find<Button>(dialog, "BoardAdmissionRetry"));
@@ -305,11 +398,9 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         try
         {
             Assert.Equal(7, host.AcceptedCommandCount);
-            using var connection = ArchiveSql.OpenConnection(Path.Combine(profile.Path, "archive.db"), SqliteOpenMode.ReadWrite);
-            using var writeLock = connection.CreateCommand();
-            writeLock.CommandText = "BEGIN EXCLUSIVE";
-            writeLock.ExecuteNonQuery();
-            try
+            // archive.db runs in WAL mode, where BEGIN EXCLUSIVE no longer blocks passive readers;
+            // drain the in-process database gate so the archive reader stays pending until Cancel.
+            using (ProfileDatabaseGate.ForDatabase(Path.Combine(profile.Path, "archive.db")).Drain())
             {
                 Run(() =>
                 {
@@ -347,11 +438,6 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
                     }
                     finally { if (dialog.IsVisible) dialog.Close(); }
                 });
-            }
-            finally
-            {
-                writeLock.CommandText = "ROLLBACK";
-                writeLock.ExecuteNonQuery();
             }
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => search!);
             Assert.Equal(ExpectedCatalogRequests, requests.ToArray());
@@ -424,6 +510,51 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         finally { dialog.Close(); }
     });
 
+    [Theory]
+    [InlineData("e\u0301")]
+    [InlineData("👩‍💻")]
+    [InlineData("🇩🇪")]
+    public void ExamplePreviewKeepsCompleteGraphemesAtItsBoundary(string grapheme)
+    {
+        string shortTitle = "Example " + grapheme;
+        string exactLength = new string('a', 255) + grapheme;
+        Assert.Same(shortTitle, BoardSuggestionExamplePreview.Create(shortTitle));
+        Assert.Same(exactLength, BoardSuggestionExamplePreview.Create(exactLength));
+        Assert.Equal(exactLength + "…", BoardSuggestionExamplePreview.Create(exactLength + " continuation"));
+    }
+
+    [Fact]
+    public void ExamplePreviewDropsAWholeGraphemeThatWouldExceedTheShapingBudget()
+    {
+        string oversizedGrapheme = "e" + new string('\u0301', 512);
+
+        Assert.Equal("prefix …", BoardSuggestionExamplePreview.Create("prefix " + oversizedGrapheme + " continuation"));
+    }
+
+    [Fact]
+    public void LongExampleRendersABoundedPreviewWithItsFullTooltipAndAccessibleName() => Run(() =>
+    {
+        string title = string.Concat(Enumerable.Repeat("Long example 👩‍💻 ", 200));
+        var history = new BoardTitleSuggestions(5, Now, [new(Rpt, 5, Now, Now, TimeSpan.Zero, title)]);
+        using var dialog = NewDialog(_ => BoardAdmissionPolicy.All, (_, _) => Task.FromResult(Preview(BoardAdmissionPolicy.All)),
+            suggest: (_, _) => Task.FromResult(history));
+        dialog.Show();
+        try
+        {
+            Layout(dialog);
+            var check = Find<CheckBox>(dialog, "BoardAdmissionSuggestion." + Rpt);
+            var example = Assert.Single(check.GetLogicalDescendants().OfType<TextBlock>(),
+                text => Equals(ToolTip.GetTip(text), title));
+
+            Assert.Equal(2, example.MaxLines);
+            Assert.Equal(BoardSuggestionExamplePreview.Create(title), example.Text);
+            Assert.EndsWith("…", example.Text);
+            Assert.True(example.Text!.Length < title.Length);
+            Assert.Equal(Rpt + " · " + title, AutomationProperties.GetName(check));
+        }
+        finally { dialog.Close(); }
+    });
+
     [Fact]
     public async Task HostReadsFiveThousandRecentTitlesLocallyAndUsesFirstSightForRhythm()
     {
@@ -438,20 +569,23 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
 
         Run(() =>
         {
-            Stopwatch? elapsed = null;
+            long? requestedAt = null;
             using var dialog = NewDialog(_ => BoardAdmissionPolicy.All, (_, _) => Task.FromResult(Preview(BoardAdmissionPolicy.All)),
-                suggest: (url, token) => { elapsed = Stopwatch.StartNew(); return host.ReadBoardTitleSuggestionsAsync(url, token); });
+                suggest: (url, token) =>
+                {
+                    requestedAt ??= Stopwatch.GetTimestamp();
+                    return host.ReadBoardTitleSuggestionsAsync(url, token);
+                });
+            using var presentation = new BoardSuggestionPresentation(dialog, Rpt);
             dialog.Show();
             try
             {
-                BooruComponentDispatcher.WaitUntil(() =>
-                {
-                    Layout(dialog);
-                    return Controls<CheckBox>(dialog, "BoardAdmissionSuggestion." + Rpt).Any();
-                }, "proposal from 5000 local archive titles");
-                TimeSpan timeToShowSuggestion = elapsed!.Elapsed;
+                BooruComponentDispatcher.WaitUntil(() => presentation.FirstFrameTimestamp.HasValue,
+                    "the rendered /rpt/ checkbox from 5000 local archive titles");
+                TimeSpan timeToShowSuggestion = Stopwatch.GetElapsedTime(requestedAt!.Value, presentation.FirstFrameTimestamp!.Value);
                 output.WriteLine($"Suggestion from 5,000 local archive titles displayed after {timeToShowSuggestion.TotalMilliseconds:F1} ms.");
-                Assert.True(timeToShowSuggestion < TimeSpan.FromMilliseconds(200),
+                // This headless measurement includes the first render after the archive scan.
+                Assert.True(timeToShowSuggestion >= TimeSpan.Zero && timeToShowSuggestion < TimeSpan.FromMilliseconds(500),
                     $"Suggestion displayed after {timeToShowSuggestion.TotalMilliseconds:F1} ms");
                 Assert.Equal("5,000 saved threads analysed", Find<TextBlock>(dialog, "BoardAdmissionSuggestionsScanned").Text);
             }
@@ -471,6 +605,38 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         Assert.Empty(host.GetView().Boards);
         Assert.False(File.Exists(Path.Combine(profile.Path, BoardAdmissionStore.FileName)));
     }
+
+    [Fact]
+    public void SuggestionPresentationRequiresVisibleCheckboxPixels() => Run(() =>
+    {
+        var check = new CheckBox { Content = new TextBlock { Text = Rpt }, Opacity = 0 };
+        AutomationProperties.SetAutomationId(check, "BoardAdmissionSuggestion." + Rpt);
+        var canvas = new Canvas { ClipToBounds = true, Children = { check } };
+        var window = new Window { Width = 240, Height = 140, Content = canvas };
+        Canvas.SetTop(check, 16);
+        using var presentation = new BoardSuggestionPresentation(window, Rpt);
+        window.Show();
+        try
+        {
+            Render();
+            Assert.True(check.IsArrangeValid && check.IsEffectivelyVisible);
+            Assert.Null(presentation.FirstFrameTimestamp);
+            check.Opacity = 1;
+            Canvas.SetTop(check, window.ClientSize.Height + 16);
+            Render();
+            Assert.Null(presentation.FirstFrameTimestamp);
+            Canvas.SetTop(check, 16);
+            Render();
+            Assert.NotNull(presentation.FirstFrameTimestamp);
+        }
+        finally { window.Close(); }
+
+        void Render()
+        {
+            Layout(window);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+    });
 
     [Fact]
     public async Task BoardTitleHistoryReadWorkStaysBoundedAfterReopeningAnOlderArchive()
@@ -523,6 +689,7 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         var editor = new SettingsEditor(config);
         try
         {
+            editor.SelectCategory("settings.behavior");
             var minimum = Setting(editor, "BoardSuggestionMinThreadsInput");
             var limit = Setting(editor, "BoardSuggestionLimitInput");
             var scan = Setting(editor, "BoardSuggestionScanThreadsInput");
@@ -552,6 +719,7 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         });
         try
         {
+            editor.SelectCategory("settings.behavior");
             NumericUpDown input = Setting(editor, id);
             input.Value = first;
             var save = Assert.Single(editor.GetLogicalDescendants().OfType<Button>(),
@@ -600,6 +768,7 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         });
         try
         {
+            editor.SelectCategory("settings.behavior");
             NumericUpDown input = Setting(editor, id);
             var save = Assert.Single(editor.GetLogicalDescendants().OfType<Button>(),
                 button => ControlAutomationPeer.CreatePeerForElement(button)?.GetAutomationId() == "SaveSettingsButton");

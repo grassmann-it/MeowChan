@@ -57,7 +57,7 @@ internal static class FooterNavigationChecks
                         RequireLanguage(window, language);
                         RequireSelection(window, tools);
                         RequireResumeAction(window);
-                        RequireGroupSeparators(window, tools);
+                        RequireContinuousFooterAndMoreGroups(window, tools);
                         RequireWorkspaceMenuGroups(window);
                         RequireFooterOrderAndDigits(window);
                         RequireWorkViewFooterPolicy(window, mode, wide, scenario);
@@ -176,7 +176,7 @@ internal static class FooterNavigationChecks
         if (!tools.IsVisible || window.Bounds.Width < 640) return;
         string expected = language == "de" ? "Mehr" : "More";
         Require(tools.GetVisualDescendants().OfType<TextBlock>()
-                .Any(label => label.IsEffectivelyVisible && label.Text == expected),
+                .Any(label => label.IsEffectivelyVisible && label.Opacity > 0 && label.Bounds.Width > 0 && label.Text == expected),
             "More must retain its visible localized label at the supported workspace minimum width.");
     }
 
@@ -192,7 +192,27 @@ internal static class FooterNavigationChecks
             && action.TranslatePoint(default, window) is { } origin
             && window.InputHitTest(new Rect(origin, action.Bounds.Size).Center) is Visual hit
             && hit.GetSelfAndVisualAncestors().Contains(action);
-    });
+    }, () => DescribeResumeHit(window));
+
+    private static string DescribeResumeHit(MainWindow window)
+    {
+        static string Name(Visual visual) => (visual as Control)?.Name ?? visual.GetType().Name;
+        string Geometry(Visual visual) => $"{Name(visual)}@{visual.TranslatePoint(default, window)}/{visual.Bounds.Size}";
+
+        Button action = window.FindControl<Button>("ContinueReadingButton")!;
+        MenuItem menu = window.FindControl<MenuItem>("WorkspaceMenuItem")!;
+        Point? center = action.TranslatePoint(default, window) is { } origin
+            ? new Rect(origin, action.Bounds.Size).Center : null;
+        Visual? hit = center.HasValue ? window.InputHitTest(center.Value) as Visual : null;
+        string hitPath = hit == null ? "none" : string.Join(" > ", hit.GetSelfAndVisualAncestors().Select(Name));
+        string clips = string.Join(", ", action.GetVisualAncestors().Where(visual => visual.ClipToBounds).Select(Geometry));
+        return $"{window.SessionHost.Config.WorkspaceMode}/{Texts.Language}, client={window.ClientSize}, min={window.MinWidth}, scale={window.RenderScaling}; "
+            + $"{Geometry(action)}, center={center}, hit={hitPath}, clips=[{clips}], visible={action.IsEffectivelyVisible}, "
+            + $"enabled={action.IsEffectivelyEnabled}, measure={action.IsMeasureValid}, arrange={action.IsArrangeValid}, "
+            + $"root={TopLevel.GetTopLevel(action)?.GetType().Name}, menuOpen={menu.IsSubMenuOpen}, "
+            + $"visibleOwners={window.OwnedWindows.Count(owner => owner.IsVisible)}, "
+            + $"focus={(window.FocusManager?.GetFocusedElement() as Control)?.Name}";
+    }
 
     internal static void RequireResumeAction(MainWindow window, bool expectedVisible = false)
     {
@@ -236,6 +256,17 @@ internal static class FooterNavigationChecks
                 Rect captionBounds = new(caption.TranslatePoint(default, window)!.Value, caption.Bounds.Size);
                 Require(window.InputHitTest(captionBounds.Center) is Visual captionHit && captionHit.GetSelfAndVisualAncestors().Contains(caption),
                     "The title bar obscures " + caption.Name + ".");
+            }
+            MenuItem appMenu = window.FindControl<MenuItem>("WorkspaceMenuItem")!;
+            Rect menuBounds = new(appMenu.TranslatePoint(default, window)!.Value, appMenu.Bounds.Size);
+            Require(appMenu.IsEffectivelyVisible && appMenu.IsEffectivelyEnabled && appMenu.Focusable
+                && window.InputHitTest(menuBounds.Center) is Visual menuHit && menuHit.GetSelfAndVisualAncestors().Contains(appMenu),
+                "The app menu cannot receive keyboard focus or a pointer hit.");
+            foreach ((string button, string item) in new[] { ("FullscreenButton", "FullscreenMenuItem"), ("ThemeToggleButton", "ThemeMenuItem") })
+            {
+                if (window.FindControl<Button>(button)!.IsEffectivelyVisible) continue;
+                Require(appMenu.Items.OfType<MenuItem>().Any(entry => entry.Name == item && entry.IsVisible && entry.IsEnabled),
+                    "The app menu lost the hidden header action " + button + ".");
             }
             foreach (Control control in headerControls) Require(Fits(window, control), "Header control is clipped: " + control.Name);
             for (int first = 0; first < headerControls.Length; first++)
@@ -397,30 +428,14 @@ internal static class FooterNavigationChecks
             && origin.Y + control.Bounds.Height <= window.Bounds.Height + 1;
     }
 
-    /// <summary>Footer groups (Downloads, Archive, Media, Tagging, Booru | Rules, Sources, Plugins | Status | More, Settings):
-    /// a separator shows exactly while the group in front of it has a visible button, never two in a row, never one at an edge,
-    /// and the More flyout sets its own groups apart the same way.</summary>
-    private static void RequireGroupSeparators(MainWindow window, Button tools)
+    private static void RequireContinuousFooterAndMoreGroups(MainWindow window, Button tools)
     {
         StackPanel footer = window.FindControl<StackPanel>("WorkspaceNavigationButtons")!;
-        // Every page button is followed by its separator slot (ArrangeFooterButtons): a slot is shown behind a shown button when the next shown
-        // button belongs to another group, and behind the last shown one; a hidden or reduced page has no separator.
-        var ids = window.FooterLayout.Order;
-        bool[] shown = ids.Select(id => Button(window, MeowChan.Desktop.Commands.MainPageOrder.ControlStem(id)).IsVisible).ToArray();
-        for (int index = 0; index < ids.Count; index++)
-        {
-            string stem = MeowChan.Desktop.Commands.MainPageOrder.ControlStem(ids[index]);
-            int at = footer.Children.IndexOf(footer.Children.Single(control => control.Name == stem + "NavigationButton"));
-            Control separator = footer.Children[at + 1];
-            Require(separator is Border, "No separator slot follows the footer button " + stem + ".");
-            int next = Enumerable.Range(index + 1, ids.Count - index - 1).Cast<int?>().FirstOrDefault(candidate => shown[candidate!.Value]) ?? -1;
-            bool expected = shown[index] && (next < 0 || MeowChan.Desktop.Commands.MainPageOrder.Group(ids[index]) != MeowChan.Desktop.Commands.MainPageOrder.Group(ids[next]));
-            Require(separator.IsVisible == expected, $"Footer separator behind {stem} is {(separator.IsVisible ? "shown" : "hidden")} but should be {(expected ? "shown" : "hidden")}.");
-        }
+        Require(footer.Children.All(control => control is Button), "The footer contains a separator slot.");
         Control[] visible = footer.Children.Where(control => control.IsVisible).ToArray();
-        Require(visible[0] is Button && visible[^1] is Button, "A footer separator sits at the edge of the footer.");
         for (int index = 1; index < visible.Length; index++)
-            Require(!(visible[index] is Border && visible[index - 1] is Border), "Two footer separators are adjacent.");
+            Require(Math.Abs(visible[index].Bounds.X - visible[index - 1].Bounds.Right - footer.Spacing) <= 1,
+                "The footer gap changes before " + visible[index].Name + ".");
         if (tools.Flyout is MenuFlyout flyout)
         {
             // Each flyout separator needs a visible destination before and after it.
@@ -462,7 +477,7 @@ internal static class FooterNavigationChecks
         Require(menu.Items.OfType<MenuItem>().All(item => item.Tag as string != "media.queue.open")
             && menu.Items.OfType<MenuItem>().All(item => item.Header as string != Texts.T("command.media.queue.open")),
             "The ⋯ menu still offers the tagging queue walk-through.");
-        foreach (string name in new[] { "ManualImportMenuItem", "PauseMenuItem", "SettingsMenuItem", "ShortcutHelpMenuItem", "AboutMenuItem", "ExitMenuItem" })
+        foreach (string name in new[] { "ManualImportMenuItem", "PauseMenuItem", "SettingsMenuItem", "CommandPaletteMenuItem", "ShortcutHelpMenuItem", "AboutMenuItem", "ExitMenuItem" })
             Require(menu.Items.OfType<MenuItem>().Any(item => item.Name == name), "The ⋯ menu lost its entry " + name + ".");
         Require(window.FindControl<CheckBox>("ShowBooruToolsToggle") == null && menu.Items.OfType<MenuItem>().All(item => item.Name != "BooruToolsMenuItem"),
             "The Show Booru switch is still in the footer or the ⋯ menu (it is Settings > Appearance > Footer since F1).");
@@ -516,8 +531,18 @@ internal static class FooterNavigationChecks
             string[] lines = (ToolTip.GetTip(button) as string ?? "").Split('\n');
             Require(shortcut != null && lines[0].EndsWith(" · " + shortcut, StringComparison.Ordinal),
                 "The footer tooltip of " + id + " does not name its digit shortcut (" + shortcut + ").");
-            Require(lines.Length == 2 && lines[1] == Texts.T("command." + id + ".tip") && descriptions.Add(lines[1]),
-                "The footer tooltip of " + id + " lacks a unique page description.");
+            string description = Texts.T("command." + id + ".tip");
+            string? detail = id switch
+            {
+                "navigation.archive" => "archive.description",
+                "navigation.media" => "nav.media.hint",
+                "navigation.sources" => "nav.sources.hint",
+                "navigation.status" => "nav.status.hint",
+                _ => null
+            };
+            string expected = detail == null ? description : description + " · " + Texts.T(detail);
+            Require(lines.Length == 2 && lines[1] == expected && descriptions.Add(description),
+                "The footer tooltip of " + id + " lacks its unique page description.");
         }
     }
 

@@ -9,7 +9,7 @@ public partial class StatisticsPage
     /// <summary>Places Reset as the view says. Called when the page is shown and when the window changes its view.</summary>
     internal void ApplyWorkView(WorkView view)
     {
-        WorkViewPresenter.ApplyToolBar(StatisticsActions, view);
+        WorkViewPresenter.ApplyToolBar(StatisticsActions, view, menuOnly: true); // Reset is deliberately grouped in the reduced views.
         StatisticsActions.RefreshOverflowLabel();
     }
 }

@@ -26,6 +26,20 @@ internal sealed partial class DesktopSessionHost
 
     private readonly Dictionary<(string Action, string Target), ArchiveReadLane> _archiveReads = new();
 
+    internal Uri? SourceLocation(ResourceId resource)
+    {
+        foreach (var provider in _registry.AdmissionProviders)
+        {
+            if (!string.Equals(provider.Name, resource.Source, StringComparison.OrdinalIgnoreCase)
+                || provider is not PluginSourceImageBoard source) continue;
+            var kind = resource.Thread == null ? SourceResourceKind.Board : SourceResourceKind.Thread;
+            if (!source.Description.Routes.Any(route => route.Kind == kind && route.IsCanonical)) return null;
+            try { return source.Router.Canonical(kind, resource.Board, resource.Thread); }
+            catch (ArgumentException) { return null; }
+        }
+        return null;
+    }
+
     internal BoardArchiveLocation? FindBoardArchive(string url, bool fromBoard = false)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
@@ -54,7 +68,7 @@ internal sealed partial class DesktopSessionHost
             EnsureBoardArchiveReady();
             PluginSourceImageBoard source = ArchiveSource(new Uri(thread.Url));
             BoardArchiveThreadDetails? details = await ReadArchiveWhenAdmittedAsync(
-                cancellation => source.ReadBoardArchiveThreadAsync(thread.Url, cancellation), token).ConfigureAwait(false);
+                cancellation => source.ReadBoardArchiveThreadAsync(thread.Url, cancellation, BoardArchiveCacheLimit), token).ConfigureAwait(false);
             return details == null ? null : details with { AlreadyWatching = _registry.ClassifyAdmission(thread.Url)?.AlreadyWatching == true };
         }, token);
 

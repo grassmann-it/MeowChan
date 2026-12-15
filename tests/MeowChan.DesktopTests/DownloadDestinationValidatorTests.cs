@@ -8,6 +8,28 @@ public sealed class DownloadDestinationValidatorTests
     private static readonly string Base = Path.GetFullPath(TemporaryWorkspacePaths.TempRoot);
     private static readonly string Target = Path.Combine(Base, "destination-fixture");
 
+    [Fact]
+    public async Task OnlyExplicitSetupConfirmationCreatesAndVerifiesTheSuggestedFolder()
+    {
+        using TempDirectory folder = new();
+        string suggested = Path.Combine(folder.Path, "Downloads", "MeowChan");
+        var validator = new DownloadDestinationValidator(1, (path, reserve) => Directory.Exists(path)
+            ? DownloadDestinationValidator.Capacity(path, 10, reserve)
+            : new(DownloadDestinationStatus.Missing, path));
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+
+        Assert.Equal(DownloadDestinationStatus.Missing,
+            (await validator.CheckAsync(suggested, folder.Path, 0, timeout)).Status);
+        Assert.False(Directory.Exists(suggested));
+
+        DownloadDestinationResult result = await validator.CheckOrCreateSuggestedFolderAsync(
+            suggested, folder.Path, 0, timeout, CancellationToken.None);
+        Assert.True(Directory.Exists(suggested));
+        Assert.True(result.CanApply);
+        Assert.Equal(10L, result.AvailableBytes);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(suggested));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -69,7 +91,7 @@ public sealed class DownloadDestinationValidatorTests
         string name = Path.GetFileName(fs.Created[0]);
         Assert.StartsWith(".meowchan-writecheck-", name);
         Assert.True(Guid.TryParseExact(name[".meowchan-writecheck-".Length..], "N", out _));
-        Assert.Equal(1, fs.Content!.Length);
+        Assert.Equal(1L, fs.ContentLength);
         Assert.Empty(fs.OpenedExisting);
     }
 
@@ -192,7 +214,8 @@ public sealed class DownloadDestinationValidatorTests
             // proven regardless of an honest Unknown capacity result on linked mounts.
             var validator = new DownloadDestinationValidator();
             DownloadDestinationResult result = await validator.CheckAsync(root, Base, 0, TimeSpan.FromSeconds(5));
-            Assert.Contains(result.Status, new[] { DownloadDestinationStatus.Ready, DownloadDestinationStatus.Unknown });
+            Assert.Contains(result.Status, new[] { DownloadDestinationStatus.Ready, DownloadDestinationStatus.Unknown, DownloadDestinationStatus.Unavailable });
+            Assert.Equal(result.CanApply, result.VerifiedRoot != null);
             Assert.Equal(bytes, File.ReadAllBytes(existing));
             Assert.Equal(new[] { existing }, Directory.GetFiles(root));
             string missing = Path.Combine(root, "missing");
@@ -212,7 +235,7 @@ public sealed class DownloadDestinationValidatorTests
         public long? Available = 100;
         public Exception? AttributeError, CreateError, CleanupError, WriteError;
         public readonly List<string> Created = new(), Deleted = new(), OpenedExisting = new();
-        public MemoryStream? Content;
+        public long? ContentLength { get; private set; }
         public FileAttributes Attributes(string path)
         {
             if (AttributeError != null) throw AttributeError;
@@ -223,8 +246,7 @@ public sealed class DownloadDestinationValidatorTests
         {
             if (CreateError != null) throw CreateError;
             Created.Add(path);
-            Content = new RetainedStream(WriteError);
-            return Content;
+            return new ProbeStream(WriteError, length => ContentLength = length);
         }
         public void DeleteOwned(string path)
         {
@@ -233,13 +255,17 @@ public sealed class DownloadDestinationValidatorTests
         }
     }
 
-    private sealed class RetainedStream(Exception? error) : MemoryStream
+    private sealed class ProbeStream(Exception? error, Action<long> recordLength) : MemoryStream
     {
         public override void WriteByte(byte value)
         {
             if (error != null) throw error;
             base.WriteByte(value);
         }
-        protected override void Dispose(bool disposing) { /* allow fixture content assertions */ }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && CanSeek) recordLength(Length);
+            base.Dispose(disposing);
+        }
     }
 }

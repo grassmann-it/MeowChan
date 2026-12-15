@@ -88,11 +88,12 @@ public sealed class LiveSourceAcceptanceTests(ITestOutputHelper output)
             foreach ((string id, string name) in Names)
                 result.DescribedNames[id] = Assert.Single(plugins.Sources, source => source.Name == id).NiceName;
             Assert.Equal(Names.OrderBy(row => row.Key), result.DescribedNames.OrderBy(row => row.Key));
+            string[] deliveredManifests = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "plugins"), "*.plugin.json");
             var installed = await plugins.ProfileStore.ReadAsync();
-            Assert.Equal(16, installed.Plugins.Count);
+            Assert.Equal(deliveredManifests.Length, installed.Plugins.Count);
             revisions = installed.Plugins.ToDictionary(plugin => plugin.PluginId, plugin => plugin.Active!.ExecutionRevision);
             var active = Assert.Single(installed.Plugins, plugin => plugin.PluginId == selection.PluginId).Active!;
-            Assert.Equal(Names[selection.SourceId], active.Description.Name);
+            Assert.Equal(Names[selection.SourceId], Assert.Single(active.Description.Sources, source => source.SourceId == selection.SourceId).Name);
             result.ExecutionRevision = active.ExecutionRevision;
             result.ActiveAssemblySha256 = active.Artifact.AssemblySha256;
             var candidate = Assert.Single(installed.Plugins.Single(plugin => plugin.PluginId == selection.PluginId).Candidates);
@@ -107,6 +108,12 @@ public sealed class LiveSourceAcceptanceTests(ITestOutputHelper output)
             Assert.True(adapter.IsBoardUri(new Uri(selection.BoardUrl)));
             Assert.True(adapter.IsThreadUri(new Uri(selection.ThreadUrl)));
             Assert.Equal(0, live.ActualNetworkSends);
+            if (!adapter.Enabled)
+            {
+                SourceToggleResult toggle = await host.SetSourceEnabledAsync(selection.PluginId, selection.SourceId, true);
+                Assert.True(toggle.Succeeded, toggle.ErrorMessage);
+                Assert.True(adapter.Enabled);
+            }
             result.Outcomes[stage] = "PASS";
             live.BeforeOriginal = async token =>
             {
@@ -186,7 +193,14 @@ public sealed class LiveSourceAcceptanceTests(ITestOutputHelper output)
             {
                 try { if (host.State == DesktopSessionState.Ready) await host.SetPausedAsync(true).WaitAsync(TimeSpan.FromSeconds(10)); }
                 catch { result.CleanupErrors.Add("pause-failed"); }
-                try { await StopAsync(host); } catch (Exception error) { result.CleanupErrors.Add("live-host:" + error.GetType().Name); }
+                try
+                {
+                    int[] pids;
+                    try { pids = WorkerPids(host); }
+                    finally { await host.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(25)); }
+                    AssertStopped(host, pids);
+                }
+                catch (Exception error) { result.CleanupErrors.Add("live-host:" + error.GetType().Name); }
             }
             if (live != null)
             {
@@ -231,7 +245,16 @@ public sealed class LiveSourceAcceptanceTests(ITestOutputHelper output)
         {
             offline?.CancelPending();
             if (offlineHost != null)
-                try { await StopAsync(offlineHost); } catch (Exception error) { result.CleanupErrors.Add("offline-host:" + error.GetType().Name); }
+            {
+                try
+                {
+                    int[] pids;
+                    try { pids = WorkerPids(offlineHost); }
+                    finally { await offlineHost.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(25)); }
+                    AssertStopped(offlineHost, pids);
+                }
+                catch (Exception error) { result.CleanupErrors.Add("offline-host:" + error.GetType().Name); }
+            }
             if (offline != null) result.OfflineHttp = offline.Audit.ToArray();
             try { live?.Dispose(); offline?.Dispose(); } catch (Exception error) { result.CleanupErrors.Add("transport-dispose:" + error.GetType().Name); }
             if ((host == null || host.State == DesktopSessionState.Stopped) && (offlineHost == null || offlineHost.State == DesktopSessionState.Stopped))
@@ -365,10 +388,12 @@ public sealed class LiveSourceAcceptanceTests(ITestOutputHelper output)
             : error is OperationCanceledException or TimeoutException ? "timeout-or-cancelled" : "assertion-or-pipeline:" + error.GetType().Name);
     }
 
-    private static async Task StopAsync(DesktopSessionHost host)
+    private static int[] WorkerPids(DesktopSessionHost host) =>
+        host.Plugins?.Runtime.GetSnapshots().Where(worker => worker.ProcessId.HasValue)
+            .Select(worker => worker.ProcessId!.Value).ToArray() ?? [];
+
+    private static void AssertStopped(DesktopSessionHost host, int[] pids)
     {
-        int[] pids = host.Plugins?.Runtime.GetSnapshots().Where(worker => worker.ProcessId.HasValue).Select(worker => worker.ProcessId!.Value).ToArray() ?? [];
-        await host.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(25));
         Assert.Equal(DesktopSessionState.Stopped, host.State);
         Assert.Empty(host.Plugins!.Runtime.GetSnapshots());
         foreach (int pid in pids)

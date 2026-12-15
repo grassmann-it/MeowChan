@@ -38,14 +38,14 @@ internal static class ArchiveValidation
         if (!Enum.IsDefined(registration.SourceState)) throw new ArgumentOutOfRangeException(nameof(registration.SourceState));
     }
 
-    internal static CapturedThreadSnapshot CopySnapshot(CapturedThreadSnapshot snapshot)
+    internal static CapturedThreadSnapshot CopySnapshot(CapturedThreadSnapshot snapshot, bool stampObserved = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ValidateRegistration(new ArchiveThreadRegistration(snapshot.Id, snapshot.Url, snapshot.Title,
             snapshot.MediaDirectory, true, snapshot.SourceState));
         ArgumentNullException.ThrowIfNull(snapshot.Posts);
         HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
-        List<CapturedPost> posts = new List<CapturedPost>();
+        List<CapturedPost> posts = new(snapshot.Posts.Count);
         foreach (CapturedPost post in snapshot.Posts)
         {
             ArgumentNullException.ThrowIfNull(post);
@@ -53,11 +53,15 @@ internal static class ArchiveValidation
             if (!ids.Add(post.PostId)) throw new ArgumentException("A captured snapshot contains duplicate post identities.");
             if (post.Ordinal < 0 || (post.Fields & ~PostFieldPresence.All) != 0)
                 throw new ArgumentException("A captured post contains invalid ordering or presence flags.");
-            HashSet<int> positions = new HashSet<int>();
-            foreach (CapturedAttachment attachment in post.Attachments ?? Array.Empty<CapturedAttachment>())
+            // Copy caller-owned collections before checking them. Only these checked elements are published.
+            var attachments = post.Attachments?.ToArray();
+            HashSet<int>? positions = attachments is { Length: > 1 } ? new() : null;
+            bool stamp = stampObserved && post.Fields.HasFlag(PostFieldPresence.Attachments);
+            for (int i = 0; attachments != null && i < attachments.Length; i++)
             {
+                CapturedAttachment attachment = attachments[i];
                 ArgumentNullException.ThrowIfNull(attachment);
-                if (attachment.Position < 0 || !positions.Add(attachment.Position))
+                if (attachment.Position < 0 || positions?.Add(attachment.Position) == false)
                     throw new ArgumentException("Attachment positions must be nonnegative and unique per post.");
                 if (attachment.MediaId == null)
                 {
@@ -75,11 +79,19 @@ internal static class ArchiveValidation
                 if (attachment.ExpectedSha256 != null && (attachment.ExpectedSha256.Length != 64
                     || attachment.ExpectedSha256.Any(character => !Uri.IsHexDigit(character))))
                     throw new ArgumentException("ExpectedSha256 must contain a hexadecimal SHA256 checksum.");
-                if (attachment.AttachmentRevisionKey != null && (attachment.MediaId == null
-                    || attachment.AttachmentRevisionKey != MediaRevisionKeys.CreateAttachmentKey(snapshot.Id, post.PostId, attachment.Position,
+                if (attachment.AttachmentRevisionKey != null || stamp && attachment.MediaId != null)
+                {
+                    if (attachment.MediaId == null)
+                        throw new ArgumentException("A deletion marker without a media identity cannot have a revision.");
+                    string key = MediaRevisionKeys.CreateAttachmentKey(snapshot.Id, post.PostId, attachment.Position,
                         new(attachment.MediaId, attachment.Variant, attachment.Url!, attachment.OriginalFileName,
-                            attachment.ExpectedSize, attachment.ExpectedMd5, attachment.ExpectedSha256) { ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = attachment.ProviderSizeHint })))
-                    throw new ArgumentException("The captured attachment revision differs from its provider metadata.");
+                            attachment.ExpectedSize, attachment.ExpectedMd5, attachment.ExpectedSha256)
+                            { ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = attachment.ProviderSizeHint });
+                    if (attachment.AttachmentRevisionKey == null)
+                        attachments[i] = attachment with { AttachmentRevisionKey = key };
+                    else if (attachment.AttachmentRevisionKey != key)
+                        throw new ArgumentException("The captured attachment revision differs from its provider metadata.");
+                }
                 if (attachment.ExpectedMd5 != null)
                 {
                     try
@@ -90,7 +102,7 @@ internal static class ArchiveValidation
                     catch (FormatException exception) { throw new ArgumentException("ExpectedMd5 must contain a base64 MD5 checksum.", exception); }
                 }
             }
-            posts.Add(ArchiveCaptureMerge.CopyPost(post));
+            posts.Add(ArchiveCaptureMerge.WithFrozenAttachments(post, attachments == null ? null : Array.AsReadOnly(attachments)));
         }
         return snapshot with { Posts = Array.AsReadOnly(posts.ToArray()) };
     }

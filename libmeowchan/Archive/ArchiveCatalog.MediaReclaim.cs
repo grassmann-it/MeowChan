@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,6 +30,7 @@ public sealed partial class ArchiveCatalog
             foreach (MediaReclaimCandidate item in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!IsLocalReclaimCandidate(item)) continue;
                 long size = MediaStore.MeasureCandidateRoot(item.OperationsParent, item.FullDirectory);
                 if (size > 0) { roots++; bytes += size; }
             }
@@ -50,12 +52,22 @@ public sealed partial class ArchiveCatalog
             long bytes = 0;
             foreach (MediaReclaimCandidate item in candidates)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsLocalReclaimCandidate(item)) continue;
                 long freed = await store.ReclaimCandidateRootAsync(item.OperationsParent, item.FullDirectory, cancellationToken)
                     .ConfigureAwait(false);
                 if (freed > 0) { roots++; bytes += freed; }
             }
             return new MediaReclaimSummary(roots, bytes);
         });
+    }
+
+    private bool IsLocalReclaimCandidate(MediaReclaimCandidate candidate)
+    {
+        // A catalog copied during an upgrade can still point into the source profile.
+        string expectedParent = Path.Combine(Path.GetDirectoryName(DatabasePath)!,
+            "merge-media-operations", candidate.OperationId.ToString("N"));
+        return MediaImportPathsEqual(candidate.OperationsParent, expectedParent);
     }
 }
 

@@ -30,7 +30,7 @@ public sealed class OpaqueIdentityTests
         string[] variants = { "original", "poster/雪", "original", "original" };
         SourceAttachment[] attachments = mediaIds.Select((mediaId, index) => new SourceAttachment(index, mediaId, variants[index],
             new Uri("https://opaque.test/media/" + index), Extension: extension, ExpectedSize: 1)).ToArray();
-        SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(
+        await using SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(
             new SourceThreadSnapshot(request.Thread, canonical, "opaque fixture", SourceThreadState.Archived,
                 new[] { new SourcePost("middle", (long)int.MaxValue + 1, SourceFieldPresence.Attachments, Attachments: attachments),
                     new SourcePost("last", long.MaxValue, SourceFieldPresence.Text, Text: "last"),
@@ -41,15 +41,26 @@ public sealed class OpaqueIdentityTests
         {
             await using ThreadContentRuntime content = new(profile.Path, lease);
             await content.InitializeAsync();
-            using HttpClient media = new(new Images());
+            using Images images = new();
+            using HttpClient media = new(images, disposeHandler: false);
             using PluginSourceImageBoard source = new(description, sourceId, _ => Task.FromResult<IPluginWorkerClient>(worker), media);
-            DownloadQueue queue = new(2, 1048576);
+            await using DownloadQueue queue = new(2, 1048576);
+            WorkStateStore work = new(profile.Path, lease);
             await using Registry registry = new(new[] { source }, queue, mediaRoot, TimeSpan.FromHours(1), 3600,
-                new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: new WorkStateStore(profile.Path, lease));
+                new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: work);
             await registry.StartAsync(lease);
             AdmissionResult admitted = await registry.AddAsync(canonical.AbsoluteUri);
             Assert.Equal(AdmissionStatus.Added, admitted.Status);
-            await SourceAdapterTests.WaitUntilAsync(() => admitted.Thread!.DownloadedMediaCount == attachments.Length);
+            try { await SourceAdapterTests.WaitUntilAsync(() => admitted.Thread!.DownloadedMediaCount == attachments.Length); }
+            catch (OperationCanceledException)
+            {
+                var journal = work.LoadResources().SelectMany(owner => work.LoadMedia(owner.Url, owner.Generation))
+                    .Select(item => $"{item.MediaIdentifier}/{item.Variant}={item.Status} (attempts={item.Attempts}, failure={item.Failure})");
+                var waits = queue.TargetWaitStates.Select(target => $"{target.Path} ({target.Reason})");
+                Assert.Fail($"Downloaded {admitted.Thread!.DownloadedMediaCount}/{attachments.Length}, " +
+                    $"thread error={admitted.Thread.LastCheckFailure}, queue={queue.GetCapacitySnapshot()}, " +
+                    $"target waits=[{string.Join(", ", waits)}], journal=[{string.Join(", ", journal)}].");
+            }
             mediaDirectory = admitted.Thread!.DownloadDirectory;
             Assert.Equal(boardId, admitted.Thread.Board.BoardCode);
             Assert.Equal(threadId, admitted.Thread.ThreadId);
@@ -61,7 +72,7 @@ public sealed class OpaqueIdentityTests
             await using ThreadContentRuntime content = new(profile.Path, lease);
             await content.InitializeAsync();
             using PluginSourceImageBoard source = new(description, sourceId, _ => throw new Exception("Terminal restore cannot acquire a worker"));
-            DownloadQueue queue = new(2, 1048576);
+            await using DownloadQueue queue = new(2, 1048576);
             WorkStateStore work = new(profile.Path, lease);
             await using Registry registry = new(new[] { source }, queue, mediaRoot, TimeSpan.FromHours(1), 3600,
                 new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: work);
@@ -104,11 +115,11 @@ public sealed class OpaqueIdentityTests
     {
         using SourceAdapterTests.TemporaryProfile profile = new();
         PluginDescription description = Description("safe-source");
-        SourceAdapterTests.TestWorker worker = new((_, _, _) => throw new NotSupportedException(), description,
+        await using SourceAdapterTests.TestWorker worker = new((_, _, _) => throw new NotSupportedException(), description,
             (request, _, _) => Task.FromResult<CatalogReadResult>(new CatalogSnapshot(new SourceCatalogSnapshot(request.Board,
                 Array.Empty<SourceThreadReference>(), true))));
         using PluginSourceImageBoard source = new(description, "safe-source", _ => Task.FromResult<IPluginWorkerClient>(worker));
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, profile.Path, TimeSpan.FromHours(1), 3600);
         const string boardId = "../board/雪";
         AdmissionResult admitted = await registry.AddAsync(source.Router.Canonical(SourceResourceKind.Board, boardId).AbsoluteUri);
@@ -142,17 +153,19 @@ public sealed class OpaqueIdentityTests
         string unrelated = Path.Combine(profile.Path, "escape", "123", "legacy.jpg");
         Directory.CreateDirectory(Path.GetDirectoryName(unrelated)!);
         await File.WriteAllBytesAsync(unrelated, new byte[] { 99 });
-        SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(
+        await using SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(
             new SourceThreadSnapshot(request.Thread, canonical, "opaque legacy", SourceThreadState.Archived,
                 new[] { new SourcePost("1", 0, SourceFieldPresence.Attachments, Attachments: new[]
-                { new SourceAttachment(0, "image", "original", new Uri("https://opaque.test/media/0"), "legacy.jpg", ".jpg", 1) }) }))), description);
-        using HttpClient media = new(new Images());
+                { new SourceAttachment(0, "image", "original", new Uri("https://opaque.test/media/0"), "legacy.jpg", ".jpg",
+                    MeowChan.Tests.ChanImageFixture.Jpeg.Length) }) }))), description);
+        using Images images = new(MeowChan.Tests.ChanImageFixture.Jpeg);
+        using HttpClient media = new(images, disposeHandler: false);
         using PluginSourceImageBoard source = new(description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker), media);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 3600);
         AdmissionResult admitted = await registry.AddAsync(canonical.AbsoluteUri);
         await SourceAdapterTests.WaitUntilAsync(() => admitted.Thread!.DownloadedMediaCount == 1);
-        Assert.Equal(new byte[] { 0 }, await File.ReadAllBytesAsync(Path.Combine(admitted.Thread!.DownloadDirectory, "image.jpg")));
+        Assert.Equal(MeowChan.Tests.ChanImageFixture.Jpeg, await File.ReadAllBytesAsync(Path.Combine(admitted.Thread!.DownloadDirectory, "image.jpg")));
         Assert.Equal(new byte[] { 99 }, await File.ReadAllBytesAsync(unrelated));
     }
 
@@ -169,10 +182,10 @@ public sealed class OpaqueIdentityTests
         } } };
     }
 
-    private sealed class Images : HttpMessageHandler
+    private sealed class Images(byte[]? image = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new ByteArrayContent(new[] { byte.Parse(request.RequestUri!.Segments.Last()) }), RequestMessage = request });
+            { Content = new ByteArrayContent(image ?? [byte.Parse(request.RequestUri!.Segments.Last())]), RequestMessage = request });
     }
 }

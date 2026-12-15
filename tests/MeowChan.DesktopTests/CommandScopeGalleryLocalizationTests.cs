@@ -85,7 +85,7 @@ public sealed class CommandScopeGalleryLocalizationTests : IDisposable
         {
             ("command.scope.gallery-open.reader", "Reader post area · current thread", "Post-Bereich im Reader · aktuell gelesener Thread", "Área de publicaciones del lector · hilo actual", "Zone des messages du lecteur · fil actuel", "Область постов в читалке · текущий тред"),
             ("command.scope.export-open-html.reader", "Current reader thread · outside inputs and dialogs", "Aktuell gelesener Thread · außerhalb von Eingaben und Dialogen", "Hilo actual del lector · fuera de entradas y diálogos", "Fil actuel du lecteur · hors des champs de saisie et des dialogues", "Текущий тред в читалке · вне полей ввода и диалогов"),
-            ("command.scope.reader.expand", "In the thread list: Enter", "In der Threadliste: Enter", "En la lista de hilos: Enter", "Dans la liste des fils : Enter", "В списке тредов: Enter"),
+            ("command.scope.reader.expand", "In the thread list: Enter", "In der Threadliste: Enter", "En la lista de hilos: Enter", "Dans la liste des fils : Entrée", "В списке тредов: Enter"),
             ("command.scope.reader.find", "With the focus in the reader", "Mit Fokus im Reader", "Con el foco en el lector", "Avec le focus dans le lecteur", "Когда фокус в читалке"),
             ("command.scope.archive.select-page", "Results list · this page only", "Ergebnisliste · nur diese Seite", "Lista de resultados · solo esta página", "Liste des résultats · cette page uniquement", "Список результатов · только эта страница"),
             ("command.scope.archive.page-navigation", "Results-list focus · within page boundaries", "Fokus in der Ergebnisliste · innerhalb der Seitengrenzen", "Foco en la lista de resultados · dentro de los límites de página", "Focus sur la liste des résultats · dans les limites des pages", "Фокус в списке результатов · в пределах страниц"),
@@ -211,9 +211,7 @@ public sealed class CommandScopeGalleryLocalizationTests : IDisposable
     {
         if (language is "en") return BuiltInCatalog.English;
         if (language is "de") return BuiltInCatalog.German;
-        string resource = "MeowChan.Desktop.Localization.Packs." + language + ".json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException("Missing embedded pack: " + resource);
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument document = JsonDocument.Parse(stream);
         return document.RootElement.GetProperty("strings").EnumerateObject()
             .ToDictionary(property => property.Name, property => property.Value.GetString()!, StringComparer.Ordinal);

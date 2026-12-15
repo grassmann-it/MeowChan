@@ -15,7 +15,7 @@ internal abstract record ReaderMediaSidebarContent
 {
     internal sealed record Picture(Bitmap Bitmap, Action<Bitmap> Release, bool Playable, PixelSize? Source = null,
         GalleryEntry? Gif = null) : ReaderMediaSidebarContent;
-    internal sealed record Unavailable(string TextKey) : ReaderMediaSidebarContent;
+    internal sealed record Unavailable(string TextKey, string? Message = null) : ReaderMediaSidebarContent;
 }
 
 /// <summary>
@@ -61,27 +61,28 @@ internal sealed class ReaderMediaSidebarImageLoad
         _view.Load.Finished(_ticket.Request);
     }
 
-    private void Unavailable(string textKey, bool keepPicture = true)
+    private void Unavailable(string textKey, bool keepPicture = true, string? message = null)
     {
         if (!Current) return;
         Finish();
         // Resolution, decoding and poster failures all obey the same rule: keep a valid preview of THIS medium, never another post's.
         if (!keepPicture || !string.Equals(_view.Load.ShownKey, _key, StringComparison.Ordinal))
-            _view.ShowPlaceholder(Texts.T(textKey));
+            _view.ShowUnavailable(message ?? Texts.T(textKey));
     }
 
     internal async Task<ReaderMediaSidebarContent.Picture> ReadImageAsync(GalleryEntry entry, GalleryDecodeRequest.Fit target,
         CancellationToken token, Action<bool>? verificationChanged = null,
-        Func<GalleryEntry, GalleryDecodeRequest, CancellationToken, Task<(Bitmap Bitmap, GalleryImageInfo Info)>>? decodeForTests = null)
+        Func<GalleryEntry, GalleryDecodeRequest, CancellationToken, Task<(Bitmap Bitmap, GalleryImageInfo Info)>>? decodeForTests = null, ThumbnailDecodeGate? gate = null)
     {
         bool verified = false;
+        int maximumPixels = _fit.PreviewMaximumPixels;
         try
         {
-            int maximumPixels = _fit.PreviewMaximumPixels;
             (Bitmap bitmap, GalleryImageInfo info) = decodeForTests != null
                 ? await decodeForTests(entry, target, token)
                 : await GalleryImageCache.DecodeThrough(GalleryImageCache.Shared,
-                    (saved, request, ct) => GalleryImageDecoder.DecodePreviewAsync(saved, request, maximumPixels, () => verified = true, ct),
+                    (saved, request, ct) => gate == null ? Decode(saved, request, ct)
+                        : gate.RunAsync(ThumbnailDecodePriority.Image, () => Decode(saved, request, ct), ct),
                     entry, target, token);
             // A cache hit proves the requested occurrence. Apply the sidebar's setting to cached images too.
             verified = true;
@@ -102,10 +103,14 @@ internal sealed class ReaderMediaSidebarImageLoad
                 verificationChanged?.Invoke(verified);
             }
         }
+
+        Task<(Bitmap, GalleryImageInfo)> Decode(GalleryEntry saved, GalleryDecodeRequest request, CancellationToken ct) =>
+            GalleryImageDecoder.DecodePreviewAsync(saved, request, maximumPixels, () => verified = true, ct);
     }
 
     internal async Task RunAsync(Func<CancellationToken, Task<ReaderMediaSidebarContent>> load,
-        Action<ReaderMediaSidebarContent.Picture>? presented = null, Func<Task>? preload = null)
+        Action<ReaderMediaSidebarContent.Picture>? presented = null, Func<Task>? preload = null,
+        Func<CancellationToken, Task<bool>>? authorizePicture = null)
     {
         if (!Current) return;
         if (!_ticket.SameMedium)
@@ -117,34 +122,44 @@ internal sealed class ReaderMediaSidebarImageLoad
             _placeholder.Start();
         }
         bool shown = false;
+        bool keepPicture = true;
         try
         {
             ReaderMediaSidebarContent content = await load(_token);
             if (content is ReaderMediaSidebarContent.Picture picture)
             {
-                if (!Current || _token.IsCancellationRequested)
+                bool handedOff = false;
+                try
                 {
-                    picture.Release(picture.Bitmap);
-                    // Cancellation by the producer without a newer request is a finite unavailable result, not permanent Loading.
-                    Unavailable("reader.sidebar.unavailable");
-                    return;
+                    if (authorizePicture != null && Current && !_token.IsCancellationRequested)
+                    {
+                        keepPicture = false;
+                        keepPicture = await authorizePicture(_token) && Current && !_token.IsCancellationRequested;
+                    }
+                    if (!keepPicture || !Current || _token.IsCancellationRequested)
+                    {
+                        Unavailable("reader.sidebar.unavailable", keepPicture);
+                        return;
+                    }
+                    Finish();
+                    handedOff = true;
+                    _view.ShowPicture(picture.Bitmap, picture.Release, picture.Playable,
+                        picture.Source is { } source ? ReaderMediaSidebarRules.MaximumDisplay(source.Width, _fit) : double.PositiveInfinity,
+                        picture.Source is { } size ? ReaderMediaSidebarRules.MaximumDisplay(size.Height, _fit) : double.PositiveInfinity,
+                        _key, picture.Source, picture.Gif);
+                    presented?.Invoke(picture);
+                    shown = true;
                 }
-                Finish();
-                _view.ShowPicture(picture.Bitmap, picture.Release, picture.Playable,
-                    picture.Source is { } source ? ReaderMediaSidebarRules.MaximumDisplay(source.Width, _fit) : double.PositiveInfinity,
-                    picture.Source is { } size ? ReaderMediaSidebarRules.MaximumDisplay(size.Height, _fit) : double.PositiveInfinity,
-                    _key, picture.Source, picture.Gif);
-                presented?.Invoke(picture);
-                shown = true;
+                finally { if (!handedOff) picture.Release(picture.Bitmap); }
             }
-            else if (content is ReaderMediaSidebarContent.Unavailable missing) Unavailable(missing.TextKey);
+            else if (content is ReaderMediaSidebarContent.Unavailable missing) Unavailable(missing.TextKey, message: missing.Message);
         }
         catch (GalleryPreviewTooLargeException) { Unavailable("archive.tooLarge", keepPicture: false); }
-        catch (OperationCanceledException) { Unavailable("reader.sidebar.unavailable"); }
+        catch (OperationCanceledException) { Unavailable("reader.sidebar.unavailable", keepPicture); }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             Serilog.Log.Warning(error, "Showing a media sidebar item failed");
-            Unavailable("reader.sidebar.unavailable");
+            Unavailable("reader.sidebar.unavailable", keepPicture);
         }
         finally { _placeholder?.Stop(); }
 

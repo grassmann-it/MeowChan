@@ -8,21 +8,48 @@ namespace MeowChan.Desktop.WorkViews;
 // active filters, the reading mark and the capture/live state are never reduced; shortcuts keep working (WV0 fallback route).
 public static partial class WorkViewPolicy
 {
-    /// <summary>
-    /// The reader toolbar's one keep-visible order (OverflowOrder, lower stays on the bar longer). The toolbar has
-    /// PrioritizedOverflow moves actions from the tail of this list into "More" as room runs out.
-    /// The favourite star, Full screen and the sidebar switches stay on the toolbar.
-    /// </summary>
-    public static IReadOnlyList<string> ReaderToolbarKeepVisibleOrder => ReaderKeepVisible();
-
-    // A method, not a static field: partial files have no defined field initialization order.
-    private static string[] ReaderKeepVisible() =>
+    private static readonly string[] ReaderKeepVisibleOrder =
     [
-        "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.tags", "reader.toolbar.export",
-        "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back"
+        "reader.toolbar.gallery", "reader.toolbar.read",
+        "reader.toolbar.find", "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.post-filters",
+        "reader.toolbar.history-back", "reader.toolbar.history-forward",
+        // These actions default to the Thread menu. The ranks also cover saved toolbar placements.
+        "reader.toolbar.tags", "reader.toolbar.thread-favorite", "reader.toolbar.thread-info", "reader.toolbar.thread-day", "reader.toolbar.export",
+        "reader.toolbar.copy-post-link"
     ];
 
-    private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisible(), id) + 1);
+    /// <summary>The reader toolbar keeps the lowest OverflowOrder on the bar longest.</summary>
+    public static IReadOnlyList<string> ReaderToolbarKeepVisibleOrder { get; } = System.Array.AsReadOnly(ReaderKeepVisibleOrder);
+
+    internal static ToolbarLabelPlan ReaderToolbarLabels { get; } = new("ReaderToolbar",
+        Core: ["reader.toolbar.thread", "reader.toolbar.settings"],
+        Secondary: ["archive.header.post-link", "reader.toolbar.copy-post-link", "reader.toolbar.export",
+            "reader.toolbar.thread-info", "reader.toolbar.thread-day", "reader.toolbar.tags", "archive.header.refresh", "reader.toolbar.find", "reader.toolbar.post-filters"],
+        Never: ["reader.toolbar.thread-favorite", "reader.toolbar.history-back", "reader.toolbar.history-forward",
+            "archive.header.reader-menu", "reader.toolbar.fullscreen", "reader.toolbar.thread-list", "reader.toolbar.media-sidebar"],
+        Always: ["reader.toolbar.unread-return", "reader.toolbar.skip-unavailable", "reader.toolbar.gallery-return",
+            "reader.toolbar.media-return", "reader.toolbar.read", "reader.toolbar.gallery", "archive.header.transfer-preview",
+            "archive.header.transfer-export", "archive.header.cleanup"],
+        ShowAfterLabel: [("reader.toolbar.copy-post-link", "archive.header.post-link")],
+        // Quote navigation is offered only for a live history. Fit its arrows
+        // before optional captions, after the labelled return actions.
+        CoreIcons: ["reader.toolbar.read", "reader.toolbar.gallery", "reader.toolbar.find", "archive.header.post-link",
+            "reader.toolbar.history-back", "reader.toolbar.history-forward"]);
+
+    internal static ToolbarLabelPlan ReaderMediaToolLabels { get; } = new("ReaderMediaTools",
+        Core: ["reader.media.sort", "reader.media.version-scope"],
+        Secondary: ["reader.media.favorites-filter", "reader.media.rating-filter", "reader.media.columns"],
+        Never: ["reader.media.layout-tiles", "reader.media.layout-table"],
+        CoreIcons: ["reader.media.favorites-filter", "reader.media.rating-filter", "reader.media.columns",
+            "reader.media.layout-tiles", "reader.media.layout-table"]);
+
+    internal static ToolbarLabelPlan ReaderMediaActionLabels { get; } = new("ReaderMediaActions",
+        Core: ["reader.media.selection.tag"], Secondary: [], Never: [],
+        Always: ["reader.media.selection.gallery", "reader.media.edit-rating", "reader.media.selection.queue",
+            "reader.media.selection.stamp", "reader.media.selection.similar", "reader.media.selection.export"],
+        CompactRequiredLabels: true);
+
+    private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisibleOrder, id) + 1);
 
     private static WorkViewEntry ReaderTool(string id, Presence barebones, Presence simple, Presence advanced, string? commandId) =>
         new(id, WorkViewPage.Reader, WorkViewKind.Action, barebones, simple, advanced, commandId, OverflowOrder: ReaderOrder(id));
@@ -32,15 +59,12 @@ public static partial class WorkViewPolicy
         // ---- Way back and state navigation: Required (never under More). ----
         Same("reader.header.back", WorkViewPage.Reader, WorkViewKind.Element, Required, "archive.back-to-list"),
         Same("reader.toolbar.close", WorkViewPage.Reader, WorkViewKind.Action, Required, "reader.close"),
-        // J5: the thread star is a mark, not a tool; it stays where it always was.
-        Same("reader.toolbar.thread-favorite", WorkViewPage.Reader, WorkViewKind.Action, Required, "thread.favorite-toggle"),
         // The reading mark and its return appear only when there is one (state); the view never hides them.
         Same("reader.toolbar.unread-return", WorkViewPage.Reader, WorkViewKind.Action, Required),
         Same("reader.toolbar.gallery-return", WorkViewPage.Reader, WorkViewKind.Action, Required, "gallery.return"),
         Same("reader.toolbar.media-return", WorkViewPage.Reader, WorkViewKind.Action, Required, "media.return"),
         Same("reader.toolbar.skip-unavailable", WorkViewPage.Reader, WorkViewKind.Action, Required, "reader.skip-unavailable-group-member"),
 
-        // Keep Full screen beside the sidebar group at the right edge in every view.
         Same("reader.toolbar.fullscreen", WorkViewPage.Reader, WorkViewKind.Action, Required, "window.fullscreen"),
         // Threads is offered only in the embedded reader.
         Same("reader.toolbar.media-sidebar", WorkViewPage.Reader, WorkViewKind.Action, Required),
@@ -49,17 +73,20 @@ public static partial class WorkViewPolicy
         // ---- Tools, in ReaderToolbarKeepVisibleOrder. ----
         ReaderTool("reader.toolbar.gallery", Direct, Direct, Direct, "gallery.open"),
         ReaderTool("reader.toolbar.read", Direct, Direct, Direct, "reader.expand"),
-        ReaderTool("reader.toolbar.find", Overflow, Direct, Direct, "reader.find"),
-        ReaderTool("reader.toolbar.tags", Overflow, Direct, Direct, "thread.tags"),
-        ReaderTool("reader.toolbar.export", Overflow, Direct, Direct, "export.open-html-dialog"),
-        // R2: the thread's downloader-side actions (capture, check now, retry media, media rules, details, folder, source, link, watch);
-        // a menu button, so Barebones moves it under More, where it opens the same menu. F16 (21.11.): Thread stands before the gear.
-        ReaderTool("reader.toolbar.thread", Overflow, Direct, Direct, "reader.thread-menu"),
-        // RL1: the gear "Settings" is the former View menu and the quick settings popover in one (a popover, not a menu); under More
-        // it opens the same popover, anchored at More.
-        ReaderTool("reader.toolbar.settings", Overflow, Direct, Direct, null),
+        ReaderTool("reader.toolbar.find", Direct, Direct, Direct, "reader.find"),
+        ReaderTool("reader.toolbar.thread", Direct, Direct, Direct, "reader.thread-menu"),
+        // The Thread menu supplies these default entries. Keep the existing IDs and policy for explicitly placed actions.
+        ReaderTool("reader.toolbar.thread-day", Overflow, Overflow, Overflow, "reader.jump-to-day"),
+        ReaderTool("reader.toolbar.tags", Overflow, Overflow, Overflow, "thread.tags"),
+        ReaderTool("reader.toolbar.thread-favorite", Overflow, Overflow, Overflow, "thread.favorite-toggle"),
+        ReaderTool("reader.toolbar.export", Overflow, Overflow, Overflow, "export.open-html-dialog"),
+        ReaderTool("reader.toolbar.thread-info", Overflow, Overflow, Overflow, "reader.thread-info"),
+        ReaderTool("reader.toolbar.copy-post-link", Direct, Direct, Direct, "post.copy-link"),
+        ReaderTool("reader.toolbar.settings", Direct, Direct, Direct, "reader.quick-settings"),
+        ReaderTool("reader.toolbar.post-filters", Direct, Direct, Direct, "reader.post-filters"),
         // Shown only with a history (state); as a navigation it stays on the bar in every view while it fits.
         ReaderTool("reader.toolbar.history-back", Direct, Direct, Direct, "reader.history-back"),
+        ReaderTool("reader.toolbar.history-forward", Direct, Direct, Direct, "reader.history-forward"),
 
         // ---- Status line and messages: state and safety, Required in every view (R5). ----
         Same("reader.status.capture", WorkViewPage.Reader, WorkViewKind.Element, Required, safety: true),
@@ -82,10 +109,16 @@ public static partial class WorkViewPolicy
         new("reader.media.rating-filter", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 30),
         new("reader.media.layout-tiles", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 40),
         new("reader.media.layout-table", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 45),
-        new("reader.media.version-scope", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Overflow, Direct, OverflowOrder: 50),
-        new("reader.media.columns", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Overflow, Direct, "table.choose-columns", OverflowOrder: 60),
-        new("reader.media.edit-rating", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Direct, Direct, "media.rating.edit", OverflowOrder: 10),
-        new("reader.media.preview", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 20),
-        new("reader.media.manage-ratings", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Overflow, Direct, "media.rating.manage", OverflowOrder: 30),
+        // Keep the table's column chooser beside the view switch when the new menu adds an overflow slot.
+        new("reader.media.columns", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Overflow, Direct, "table.choose-columns", OverflowOrder: 50),
+        new("reader.media.version-scope", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Overflow, Direct, OverflowOrder: 60),
+        new("reader.media.thread-media-menu", WorkViewPage.Reader, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 70),
+        Same("reader.media.selection.gallery", WorkViewPage.Reader, WorkViewKind.Action, Required, "gallery.open"),
+        Same("reader.media.edit-rating", WorkViewPage.Reader, WorkViewKind.Action, Required, "media.rating.edit"),
+        new("reader.media.selection.tag", WorkViewPage.Reader, WorkViewKind.Action, Direct, Direct, Direct, "tagging.tag-together", OverflowOrder: 20),
+        new("reader.media.selection.queue", WorkViewPage.Reader, WorkViewKind.Action, Direct, Direct, Direct, "media.queue.add", OverflowOrder: 30),
+        new("reader.media.selection.export", WorkViewPage.Reader, WorkViewKind.Action, Direct, Direct, Direct, "media.export-original", OverflowOrder: 40),
+        new("reader.media.selection.stamp", WorkViewPage.Reader, WorkViewKind.Action, Direct, Direct, Direct, "tags.quick.stamp-apply", OverflowOrder: 50),
+        new("reader.media.selection.similar", WorkViewPage.Reader, WorkViewKind.Action, Direct, Direct, Direct, "media.similar.find", OverflowOrder: 60),
     ];
 }

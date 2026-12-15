@@ -32,10 +32,10 @@ public sealed class InlineTextCatalogTests : IDisposable
     [InlineData("ru")]
     public void BundledPacksTranslateEveryKeyAndKeepFormatContracts(string language)
     {
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + language + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument pack = JsonDocument.Parse(stream);
         JsonElement strings = pack.RootElement.GetProperty("strings");
-        string[] shared = IdenticalLocalizationStringsAuditTests.AllowedMediaFacts(language);
+        Dictionary<string, string> approved = IdenticalLocalizationStringsAuditTests.ReadExactEnglishAllowlist(language);
         Texts.SetLanguage(language);
         foreach ((string key, string english, _) in InlineTextCatalog.Entries)
         {
@@ -43,7 +43,8 @@ public sealed class InlineTextCatalogTests : IDisposable
             string translated = value.GetString()!;
             Assert.False(string.IsNullOrWhiteSpace(translated), key);
             Assert.Equal(translated, Texts.T(key));
-            Assert.True(translated != english || shared.Contains(key, StringComparer.Ordinal), language + " uses English for " + key);
+            Assert.True(translated != english || (approved.TryGetValue(key, out string? text) && text == translated),
+                language + " uses English for " + key);
             Assert.Equal(Placeholders(english), Placeholders(translated));
         }
     }
@@ -52,15 +53,15 @@ public sealed class InlineTextCatalogTests : IDisposable
     public void EnglishAndGermanTextStaysExactForFormattedAndPluralisedEntries()
     {
         Texts.SetLanguage("en");
-        Assert.Equal("Saved file: 1.2 KiB (1,234 bytes)", Texts.T("media.provenance.localSize", 1234L, SizeText.Format(1234L)));
-        Assert.Equal("Deleted threads: 1, owned files: 2 (3,000 bytes). Selected threads remaining: 4. ",
-            Texts.T("archive.cleanup.status.deleted", 1, 2, 3000L, 4));
+        Assert.Equal("Saved file: 1.2 KiB", Texts.T("media.provenance.localFileSize", SizeText.Format(1234L)));
+        Assert.Equal("Deleted threads: 1, owned files: 2 (2.9 KiB). Selected threads remaining: 4. ",
+            Texts.T("archive.cleanup.status.deletedWithSize", 1, 2, SizeText.Format(3000L), 4));
         Assert.Equal("Source size hint (not exact bytes): 2.4e1 KiB (Unspecified)",
             Texts.T("media.provenance.sizeHint", "2.4e1", "KiB", "Unspecified"));
         Texts.SetLanguage("de");
-        Assert.Equal("Gespeicherte Datei: 1,2 KiB (1.234 Bytes)", Texts.T("media.provenance.localSize", 1234L, SizeText.Format(1234L)));
-        Assert.Equal("Gelöschte Threads: 1, zugeordnete Dateien: 2 (3.000 Bytes). Verbleibende ausgewählte Threads: 4. ",
-            Texts.T("archive.cleanup.status.deleted", 1, 2, 3000L, 4));
+        Assert.Equal("Gespeicherte Datei: 1,2 KiB", Texts.T("media.provenance.localFileSize", SizeText.Format(1234L)));
+        Assert.Equal("Gelöschte Threads: 1, zugeordnete Dateien: 2 (2,9 KiB). Verbleibende ausgewählte Threads: 4. ",
+            Texts.T("archive.cleanup.status.deletedWithSize", 1, 2, SizeText.Format(3000L), 4));
         Assert.Equal("Threadfavorit konnte nicht gespeichert werden (a /b/ 1).\nDetails: x",
             Texts.T("archive.threadFavorite.saveError", "a", "b", 1L, "x"));
     }

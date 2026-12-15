@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// The reader's font size as steps (audit V4: Ctrl+wheel, Ctrl+Plus / Ctrl+Minus and Ctrl+0). The setting is a choice, not a number; its values and their
-/// order are those of the reader settings popover (Small, Normal, Large), so a step never leaves the setting's own range: the ends stay where they are.
+/// The reader's font size as steps (Ctrl+wheel, Ctrl+Plus / Ctrl+Minus and Ctrl+0). Legacy presets use their original order.
+/// An exact size uses one-DIP steps within the same bounds as Settings.
 /// </summary>
 internal static class ReaderFontSizeSteps
 {
@@ -22,6 +23,11 @@ internal static class ReaderFontSizeSteps
     internal static QuickSettingField Field { get; } = ReaderQuickSettings.Fields
         .Single(field => string.Equals(field.Id, SettingsFieldId.ReadingFontSize, StringComparison.Ordinal));
 
+    internal static QuickIntegerField DipField { get; } = new(SettingsFieldId.ReadingFontSize, "settings.reader.fontDip", null,
+        PersonalAppearance.ReaderFontDipMinimum, PersonalAppearance.ReaderFontDipMaximum, 1,
+        config => (int)config.EffectiveReaderFontDip,
+        (config, value) => config.PersonalAppearance = config.PersonalAppearance with { ReaderFontDip = value });
+
     /// <summary>
     /// The value one step larger (<paramref name="steps"/> &gt; 0) or smaller than <paramref name="current"/>. Several notches at once still move one step;
     /// at the ends, and for no step, the value stays. A value that is not one of the three counts as <see cref="Default"/>.
@@ -30,6 +36,34 @@ internal static class ReaderFontSizeSteps
     {
         int index = IndexOf(current);
         return Order[Math.Clamp(index + Math.Sign(steps), 0, Order.Count - 1)];
+    }
+
+    /// <summary>
+    /// The next Small/Normal/Large step from the configuration's effective reader size (personal DIP override or legacy choice).
+    /// Returns null when the effective size is already at or beyond the requested end of the three-step ladder.
+    /// </summary>
+    internal static string? Step(Config config, int steps)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (steps == 0) return null;
+        if (config.PersonalAppearance.ReaderFontDip is not { } dip)
+        {
+            string current = config.ReadingFontSize;
+            string next = Step(current, steps);
+            return string.Equals(next, current, StringComparison.Ordinal) ? null : next;
+        }
+        double effective = ThemeCustomization.EffectiveReaderFontDip(config.ReadingFontSize, dip);
+        if (steps > 0)
+        {
+            if (effective < ThemeCustomization.SmallReaderFontDip) return "Small";
+            if (effective < ThemeCustomization.DefaultReaderFontDip) return "Normal";
+            if (effective < ThemeCustomization.LargeReaderFontDip) return "Large";
+            return null;
+        }
+        if (effective > ThemeCustomization.LargeReaderFontDip) return "Large";
+        if (effective > ThemeCustomization.DefaultReaderFontDip) return "Normal";
+        if (effective > ThemeCustomization.SmallReaderFontDip) return "Small";
+        return null;
     }
 
     private static int IndexOf(string? value)

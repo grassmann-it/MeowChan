@@ -127,8 +127,10 @@ public partial class ArchivePage
     /// <summary>Gives the rows of a committed page their tier, group header and "Found in" text (none for an unranked page).</summary>
     private void ApplyMatchGroups(ArchiveThreadRow[] rows, IReadOnlyList<ArchiveSearchMatchTier>? tiers, IReadOnlyList<int>? counts)
     {
+        bool hadMatchTiers = _matchTierCounts != null;
         _matchTierCounts = tiers == null ? null : counts;
         ApplyMatchGroups(rows, tiers?.Select(tier => (ArchiveSearchMatchTier?)tier).ToArray());
+        if (hadMatchTiers != (_matchTierCounts != null)) InvalidateFilterResultsReserve();
     }
 
     /// <summary>Re-labels rows that keep their tiers (a language change re-creates the rows from their summaries).</summary>

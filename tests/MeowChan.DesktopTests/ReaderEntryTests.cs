@@ -65,8 +65,14 @@ public sealed class ReaderEntryTests
             Show(page, shown, "p055");
             List<LocalReadingPosition> written = [];
             page.ConsciousReadingPositionChanged += written.Add;
+            var tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
+            tabs.SelectedItem = page.FindControl<TabItem>("ArchiveMediaTab");
 
-            Task open = page.OpenReaderOnThreadAsync(other.Summary.Id, () => page.DetachReader(), other);
+            Task open = page.OpenReaderOnThreadAsync(other.Summary.Id, () =>
+            {
+                Assert.Same(page.FindControl<TabItem>("ArchivePostsTab"), tabs.SelectedItem);
+                page.DetachReader();
+            }, other);
             BooruComponentDispatcher.Wait(open);
 
             Assert.Equal(other.Summary.Id, page.CurrentThread?.Summary.Id);
@@ -259,8 +265,12 @@ public sealed class ReaderEntryTests
     {
         BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         Type entry = typeof(ArchivePage).GetNestedType("ReaderHistoryEntry", BindingFlags.NonPublic)!;
+        Type anchor = typeof(ArchivePage).GetNestedType("ReaderAnchor", BindingFlags.NonPublic)!;
+        Type repliesType = typeof(ArchivePage).GetNestedType("InlineRepliesSnapshot", BindingFlags.NonPublic)!;
         object replies = typeof(ArchivePage).GetMethod("CaptureInlineReplyState", flags)!.Invoke(page, null)!;
-        object created = Activator.CreateInstance(entry, view, null, replies)!;
+        ConstructorInfo ctor = entry.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
+            [typeof(ResourceId), anchor, typeof(ArchivedThreadView), repliesType, typeof(long)], null)!;
+        object created = ctor.Invoke([view.Summary.Id, null, view, replies, 0L]);
         object history = typeof(ArchivePage).GetField("_history", flags)!.GetValue(page)!;
         history.GetType().GetMethod("AddLast", [entry])!.Invoke(history, [created]);
     }

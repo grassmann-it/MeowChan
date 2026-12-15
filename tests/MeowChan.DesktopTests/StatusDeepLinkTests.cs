@@ -1,4 +1,7 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using Avalonia.Controls;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -24,7 +27,10 @@ public sealed class StatusDeepLinkTests : IDisposable
         Assert.Contains("private readonly Action<string>? _openDiagnostics;", page);
         Assert.Contains("Action<string> openDiagnostics, Action addToDownloads", page);
         Assert.Contains("Selected is SourceListRow row) _openDiagnostics?.Invoke(row.Id);", page);
-        Assert.Contains("_openDiagnostics?.Invoke(source.Id)", File.ReadAllText(Source("Desktop/Views/Sources/SourcesPage.ContextMenus.cs")));
+        string menu = File.ReadAllText(Source("Desktop/Views/Sources/SourcesPage.ContextMenus.cs"));
+        Assert.Contains("AppendSourceActions(builder, source, fromList: true);", menu);
+        string actions = File.ReadAllText(Source("Desktop/Views/Sources/SourcesPage.WorkViews.cs"));
+        Assert.Contains("""Add("navigation.diagnostics", "sources.diagnostics", () => _openDiagnostics?.Invoke(row.Id), _openDiagnostics != null);""", actions);
         Assert.Contains("sourceId => ShowStatus(StatusSegment.Diagnostics, sourceId)", File.ReadAllText(Source("Desktop/Shell/MainWindow.Navigation.cs")));
     }
 
@@ -33,20 +39,45 @@ public sealed class StatusDeepLinkTests : IDisposable
     {
         string status = File.ReadAllText(Source("Desktop/Shell/MainWindow.Status.cs"));
         Assert.Contains("if (sourceId != null && target == StatusSegment.Diagnostics) _diagnosticsPage?.FilterSource(sourceId);", status);
-        Assert.Contains("requested == StatusSegment.Statistics && !StatisticsSegmentAvailable ? StatusSegment.Diagnostics : requested;", status);
-        Assert.Contains("if (StatisticsSegmentAvailable) RememberStatusSegment(target);", status);
+        Assert.Contains("StatusPage.ResolveEffectiveSegment(requested, StatisticsSegmentAvailable, PerformanceSegmentAvailable)", status);
+        Assert.Contains("if (StatisticsSegmentAvailable && target == desired) RememberStatusSegment(desired);", status);
         // The recovery route: the gate admits Status without a completed restore, only after a failed recovery.
         string navigation = File.ReadAllText(Source("Desktop/Shell/MainWindow.Navigation.cs"));
         Assert.Contains("page == WorkspacePage.Status && _session.Projection.View.State == DesktopSessionState.RecoveryFailed", navigation);
     }
 
     [Fact]
-    public void TheTrayLinesOpenTheStatisticsSegment()
+    public void TheTrayLinesOpenTheStatisticsSegment() => DownloadWindowFixture.Run(fixture =>
     {
-        string tray = File.ReadAllText(Source("Desktop/Shell/MainWindow.StatisticsTray.cs"));
-        Assert.Contains("ShowStatus(StatusSegment.Statistics);", tray);
-        Assert.Contains("OpenStatistics: () => { RestoreWindow(); ShowStatisticsFromTray(); }", File.ReadAllText(Source("Desktop/Shell/MainWindow.TrayStats.cs")));
-    }
+        MainWindow window = fixture.Window;
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo presenterField = typeof(MainWindow).GetField("_trayStats", privateInstance)!;
+        if (presenterField.GetValue(window) == null)
+            typeof(MainWindow).GetMethod("AddTrayStatsItems", privateInstance)!.Invoke(window, [new NativeMenu()]);
+        var presenter = Assert.IsType<TrayStatsPresenter>(presenterField.GetValue(window));
+        window.SessionHost.Config.StatsTrayMenu = true;
+        presenter.Refresh();
+        NativeMenuItem line = presenter.Items[0];
+        MethodInfo click = typeof(NativeMenuItem).GetMethods(privateInstance | BindingFlags.Public)
+            .Single(method => method.Name.EndsWith("INativeMenuItemExporterEventsImplBridge.RaiseClicked", StringComparison.Ordinal));
+
+        Assert.True(window.ShowStatus(StatusSegment.Diagnostics));
+        window.Hide();
+        FieldInfo shutdown = typeof(MainWindow).GetField("_shutdownRunning", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        shutdown.SetValue(window, true);
+        try
+        {
+            click.Invoke(line, null);
+            Assert.False(window.IsVisible);
+            Assert.True(window.DiagnosticsSegmentShown);
+        }
+        finally { shutdown.SetValue(window, false); }
+
+        click.Invoke(line, null);
+        Assert.True(window.IsVisible);
+        Assert.True(window.StatisticsSegmentShown);
+        return Task.CompletedTask;
+    });
 
     [Theory]
     [MemberData(nameof(Languages))]

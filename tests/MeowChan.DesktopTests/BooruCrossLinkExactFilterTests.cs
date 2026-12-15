@@ -2,6 +2,9 @@ using System.Collections;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -12,9 +15,7 @@ namespace MeowChan.DesktopTests;
 [CollectionDefinition("Booru exact navigation", DisableParallelization = true)]
 public sealed class BooruExactNavigationCollection;
 
-// Component/helper and source-wiring contracts, NOT an end-to-end or native-focus test. No window,
-// profile, manifest, database, provider or asset loader is opened. The constructor is deliberately
-// bypassed to exercise the real filter controls and private navigation guard without the UI host/icons.
+// The rendered filter fixtures use an in-memory library. Guard and source-wiring tests use the isolated model.
 [Collection("Booru exact navigation")]
 public sealed class BooruCrossLinkExactFilterTests
 {
@@ -22,20 +23,23 @@ public sealed class BooruCrossLinkExactFilterTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Fact]
-    public void ResetNavigationFindsMd5OriginalNotPostIdSubstringDespiteEveryIncompatibleOldFilter() => OnDispatcher(() =>
+    public void ResetNavigationFindsMd5OriginalNotPostIdSubstringDespiteEveryIncompatibleOldFilter() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaLibraryEntry exact = Entry("123", Md5Name), neighbour = Entry("1234", "1234.jpg");
-        using var model = new FilterModel(exact, neighbour);
+        using var model = new FilterModel(rendered: true, exact, neighbour);
         model.IncompatibleFilters();
         MediaLibraryFilter old = model.Page.CurrentFilter();
         Assert.NotNull(old.Tags);
         Assert.True(old.FavoritesOnly);
         Assert.Equal(MediaLibrarySoundFilter.WithSound, old.Sound);
+        Assert.Equal(MediaTextFields.Name, model.Page.TextScope);
         // Own stores are intentionally unavailable: the old filter cannot be quietly treated as empty.
         Assert.Throws<MediaLibraryFilterException>(() => MediaLibraryFilterEngine.Apply([exact, neighbour], old,
             MediaLibraryUserData.Unavailable));
 
-        Assert.True(model.Apply("123"));
+        await model.NavigateAsync();
+        model.OpenFilters();
         MediaLibraryFilter filter = model.Page.CurrentFilter();
         Assert.Equal(BooruMediaIdentity.Source, filter.Source);
         Assert.Equal(BooruMediaIdentity.Thread("123"), filter.Thread);
@@ -43,6 +47,10 @@ public sealed class BooruCrossLinkExactFilterTests
         Assert.Null(filter.Board);
         Assert.Null(filter.Tags);
         Assert.Null(filter.MinimumRating);
+        Assert.Null(filter.Label);
+        Assert.Equal(MediaTextFields.All, model.Page.TextScope);
+        Assert.Equal(0, model.Get<ComboBox>("_orientationFilter").SelectedIndex);
+        Assert.Equal(0, model.Get<ComboBox>("_labelFilter").SelectedIndex);
         Assert.False(filter.FavoritesOnly);
         Assert.False(filter.WithoutMediaTags);
         Assert.Empty(filter.Kinds); // M1: no type restriction (the set replaced the single Kind)
@@ -57,6 +65,7 @@ public sealed class BooruCrossLinkExactFilterTests
         Assert.True(MediaPage.IsSavedBooruEntry(exact, "123"));
         Assert.False(MediaPage.IsSavedBooruEntry(neighbour, "123"));
         Assert.Same(exact, model.Page.Snapshot!.Entries[0]);
+        Assert.Same(exact, Assert.IsType<MediaLibraryTileRow>(model.Page.Grid.SelectedItem).Entry);
         Assert.Equal("a different filename", old.NameContains); // Captured old query is not mutated in place.
         Assert.True(old.FavoritesOnly);
     });
@@ -77,9 +86,33 @@ public sealed class BooruCrossLinkExactFilterTests
     });
 
     [Fact]
-    public void ResetRebuildsBoardOptionsFromNewTermsAndClearsExcludedSourcesWithoutUserTakeover() => OnDispatcher(() =>
+    public void ResetNavigationNamesOtherProviderPostsInTheCurrentLanguage() => OnDispatcher(() =>
     {
-        using var model = new FilterModel(Entry("123", Md5Name), Entry("1234", "123.jpg"));
+        string previous = Texts.Language;
+        try
+        {
+            Texts.Initialize();
+            BooruPostKey post = BooruPostKey.FromLegacy("e926", "420101");
+            ResourceId thread = BooruMediaIdentity.Thread(post);
+            using var model = new FilterModel(Entry(post.PostId, Md5Name) with { Thread = thread });
+            Assert.True(model.Apply(thread));
+            foreach (string language in new[] { "en", "de", "ja" })
+            {
+                Texts.SetLanguage(language);
+                object chip = ((IEnumerable)Call(model.Page, "ActiveFilterChips")!).Cast<object>().First();
+                string label = (string)chip.GetType().GetProperty("Label")!.GetValue(chip)!;
+                Assert.Equal(Texts.T("media.filter.threadChip", Texts.T("booru.media.detail.title", post.PostId, "e926")), label);
+            }
+        }
+        finally { Texts.SetLanguage(previous); }
+    });
+
+    [Fact]
+    public void ResetRebuildsBoardOptionsFromNewTermsAndClearsExcludedSourcesWithoutUserTakeover() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryEntry oldSource = Entry("456", "old.jpg") with { Thread = new ResourceId("old", "board", "456"), BooruPostId = null };
+        using var model = new FilterModel(rendered: true, Entry("123", Md5Name), Entry("1234", "123.jpg"), oldSource);
         model.IncompatibleFilters();
         Call(model.Page, "SyncFilterControls");
         model.Get<TextBlock>("_queryNote").Text = "old conversion";
@@ -87,12 +120,10 @@ public sealed class BooruCrossLinkExactFilterTests
         model.Get<TextBlock>("_queryProblem").Text = "old rejected token";
         model.Get<TextBlock>("_queryProblem").IsVisible = true;
         model.Get<StackPanel>("_queryHint").IsVisible = true;
-        // Exercise the new synchronous hooks too. The legacy deferred Return.cs hook is outside
-        // this component fixture; it remains a separately reported integration requirement.
-        Call(model.Page, "InstallFilterHandoffInterruption");
         Func<bool> request = model.Page.CaptureBooruHandoffInteraction();
-        Assert.True(model.Apply("123"));
+        await model.NavigateAsync();
         Assert.True(request());
+        model.OpenFilters();
         Assert.Null(model.Page.QueryNote);
         Assert.Null(model.Page.QueryProblem);
         Assert.Equal(new[] { MediaFilterTerm.InThread(BooruMediaIdentity.Thread("123")), MediaFilterTerm.Source(BooruMediaIdentity.Source) },
@@ -100,6 +131,7 @@ public sealed class BooruCrossLinkExactFilterTests
         Assert.Empty(model.Page.CurrentFilter().ExcludeSources);
         Assert.Empty(model.Page.CurrentFilter().ExcludeBoards);
         object[] boards = ((IEnumerable)model.Get<ComboBox>("_boardFilter").ItemsSource!).Cast<object>().ToArray();
+        Assert.Equal(2, boards.Length);
         Assert.Contains(boards, board => (string?)board.GetType().GetProperty("Board")!.GetValue(board) == BooruMediaIdentity.Board);
         Assert.All(boards, board => Assert.True(board.GetType().GetProperty("Source")!.GetValue(board) is not string source
             || source == BooruMediaIdentity.Source));
@@ -166,7 +198,7 @@ public sealed class BooruCrossLinkExactFilterTests
         var page = (MediaPage)RuntimeHelpers.GetUninitializedObject(typeof(MediaPage));
         using var lifetime = new CancellationTokenSource();
         using var building = new CancellationTokenSource();
-        Set(page, "_lifetime", lifetime);
+        SetLifetime(page, lifetime.Token);
         Set(page, "_snapshot", new MediaLibrarySnapshot([Entry("123", Md5Name)], [], [], true));
         SetProperty(page, "PresentTask", Task.CompletedTask);
         SetProperty(page, "BuildTask", Task.CompletedTask);
@@ -183,7 +215,7 @@ public sealed class BooruCrossLinkExactFilterTests
             case "index":
                 Type indexType = typeof(MediaPage).GetNestedType("PresentIndexHolder", BindingFlags.NonPublic)!;
                 Set(page, "_presentIndex", Activator.CreateInstance(indexType, BindingFlags.Public | Private, null,
-                    new object[] { page.Snapshot! }, null));
+                    new object?[] { page.Snapshot, null }, null));
                 break;
             case "applied generation": SetProperty(page, "PresentCount", 1); break;
             case "requested generation": SetProperty(page, "PresentRunCount", 1); break;
@@ -207,7 +239,7 @@ public sealed class BooruCrossLinkExactFilterTests
     {
         var page = (MediaPage)RuntimeHelpers.GetUninitializedObject(typeof(MediaPage));
         using var lifetime = new CancellationTokenSource();
-        Set(page, "_lifetime", lifetime);
+        SetLifetime(page, lifetime.Token);
         SetProperty(page, "PresentTask", Task.CompletedTask);
         SetProperty(page, "BuildTask", Task.CompletedTask);
         object run = new();
@@ -228,7 +260,7 @@ public sealed class BooruCrossLinkExactFilterTests
     {
         using var model = new FilterModel(Entry("123", Md5Name));
         model.IncompatibleFilters();
-        model.Get<CancellationTokenSource>("_lifetime").Cancel();
+        model.CancelLifetime();
         int cancelledNotices = 0;
         Assert.False(model.Page.ShowBooruPostAsync("123", cancelNotice: () => cancelledNotices++).GetAwaiter().GetResult());
         Assert.Equal(1, cancelledNotices);
@@ -282,23 +314,42 @@ public sealed class BooruCrossLinkExactFilterTests
 
     private sealed class FilterModel : IDisposable
     {
-        internal MediaPage Page { get; } = (MediaPage)RuntimeHelpers.GetUninitializedObject(typeof(MediaPage));
+        internal MediaPage Page { get; }
+        private readonly Window? _window;
         private readonly CancellationTokenSource _lifetime = new();
-        internal FilterModel(params MediaLibraryEntry[] entries)
+
+        internal FilterModel(params MediaLibraryEntry[] entries) : this(false, entries) { }
+
+        internal FilterModel(bool rendered, params MediaLibraryEntry[] entries)
         {
-            Set(Page, "_lifetime", _lifetime);
+            Page = rendered
+                ? new MediaPage(_ => throw new InvalidOperationException("The fixture provides the media index."), deferSetup: true)
+                : (MediaPage)RuntimeHelpers.GetUninitializedObject(typeof(MediaPage));
             Set(Page, "_snapshot", new MediaLibrarySnapshot(entries, [], [], true));
-            Set(Page, "_nameFilter", new SearchBox());
             Set(Page, "_userData", MediaLibraryUserData.Unavailable);
+            if (rendered)
+            {
+                Page.IsAvailable = true;
+                Page.CompleteInitialSetup();
+                _window = new Window { Width = 1280, Height = 800, Content = Page };
+                return;
+            }
+
+            SetLifetime(Page, _lifetime.Token);
+            Set(Page, "_nameFilter", new SearchBox());
             Set(Page, "_queryNote", new TextBlock { IsVisible = false });
             Set(Page, "_queryProblem", new TextBlock { IsVisible = false });
             Set(Page, "_queryHint", new StackPanel { IsVisible = false });
+            Set(Page, "_queryPersonPicker", new Grid { IsVisible = false });
+            Set(Page, "_queryPersonChoice", new ComboBox());
+            Set(Page, "_albumScope", new Button { IsVisible = false });
+            Set(Page, "_sort", new PrefixedComboBox());
             Set(Page, "_sortDirection", new Button());
             Set(Page, "_shuffle", new Button());
-            foreach (string field in new[] { "_kindFilter", "_soundFilter", "_sourceFilter", "_boardFilter", "_minRating" })
+            foreach (string field in new[] { "_kindFilter", "_soundFilter", "_sourceFilter", "_boardFilter", "_minRating", "_orientationFilter", "_labelFilter" })
                 Set(Page, field, new ComboBox());
             Set(Page, "_tagMode", new TwoWayToggle()); // M5: the all | any switch
-            foreach (string field in new[] { "_kindFilter", "_soundFilter", "_minRating" })
+            foreach (string field in new[] { "_kindFilter", "_soundFilter", "_minRating", "_orientationFilter", "_labelFilter" })
             { Get<ComboBox>(field).ItemsSource = new[] { "Any", "First", "Second", "Third", "Fourth", "Fifth" }; Get<ComboBox>(field).SelectedIndex = 0; }
             foreach (string field in new[] { "_favoritesOnly", "_withoutMediaTags", "_missing" }) Set(Page, field, new CheckBox());
             // M2: the term set is the filter (constructor bypassed, so the readonly list is set here).
@@ -311,9 +362,12 @@ public sealed class BooruCrossLinkExactFilterTests
         internal void IncompatibleFilters()
         {
             Page.NameFilter.SetTextSilently("a different filename");
+            Set(Page, "_textScope", MediaTextFields.Name);
             Get<ComboBox>("_kindFilter").SelectedIndex = (int)MediaLibraryKindFilter.Video;
             Get<ComboBox>("_soundFilter").SelectedIndex = (int)MediaLibrarySoundFilter.WithSound;
             Get<ComboBox>("_minRating").SelectedIndex = 5;
+            Get<ComboBox>("_orientationFilter").SelectedIndex = 1;
+            Get<ComboBox>("_labelFilter").SelectedIndex = 1;
             Get<TwoWayToggle>("_tagMode").SelectedIndex = 1;
             foreach (string field in new[] { "_favoritesOnly", "_withoutMediaTags", "_missing" }) Get<CheckBox>(field).IsChecked = true;
             // The fields show the old state; the term set (M2) is what CurrentFilter reads.
@@ -321,19 +375,50 @@ public sealed class BooruCrossLinkExactFilterTests
             {
                 MediaFilterTerm.Type(MediaLibraryKindFilter.Video), MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithSound), MediaFilterTerm.Rating(5),
                 MediaFilterTerm.Flag(MediaFilterField.Favorite), MediaFilterTerm.Flag(MediaFilterField.Untagged), MediaFilterTerm.Flag(MediaFilterField.Missing),
+                MediaFilterTerm.Orientation(MediaFilterTerm.Orientations[0]), MediaFilterTerm.Label("red"),
                 MediaFilterTerm.Tag(Guid.NewGuid()), MediaFilterTerm.Tag(Guid.NewGuid(), exclude: true),
                 MediaFilterTerm.InThread(new ResourceId("old", "board", "456")),
                 MediaFilterTerm.Source("old"), MediaFilterTerm.Source(BooruMediaIdentity.Source, exclude: true),
                 MediaFilterTerm.Board("old", "board"), MediaFilterTerm.Board(BooruMediaIdentity.Source, BooruMediaIdentity.Board, exclude: true)
             });
         }
-        internal bool Apply(string post) => (bool)Call(Page, "ApplyBooruNavigationFilters", BooruMediaIdentity.Thread(post), post)!;
-        public void Dispose() => _lifetime.Dispose();
+        internal bool Apply(string post) => Apply(BooruMediaIdentity.Thread(post));
+        internal bool Apply(ResourceId thread) => (bool)Call(Page, "ApplyBooruNavigationFilters", thread)!;
+        internal async Task NavigateAsync()
+        {
+            Window window = Assert.IsType<Window>(_window);
+            window.Show();
+            window.Activate();
+            ContextGestures.Settle(window);
+            Assert.False(Page.IsFilterSurfaceOpen);
+            Assert.True(await Page.ShowBooruPostAsync("123"));
+        }
+
+        internal void OpenFilters()
+        {
+            FilterToggleButton toggle = Assert.Single(Page.GetVisualDescendants().OfType<FilterToggleButton>(),
+                control => control.Name == "MediaFilters");
+            ContextGestures.Click(toggle);
+            Assert.True(Page.IsFilterSurfaceOpen);
+            Assert.True(Page.FilterGrid.IsEffectivelyVisible);
+        }
+
+        internal void CancelLifetime() => _lifetime.Cancel();
+        public void Dispose()
+        {
+            if (_window is { } window)
+            {
+                window.Close();
+                Page.EndLifetime();
+            }
+            _lifetime.Dispose();
+        }
     }
 
     private static object? Call(MediaPage page, string name, params object[] args) => typeof(MediaPage)
         .GetMethods(Private).Single(method => method.Name == name && method.GetParameters().Length == args.Length).Invoke(page, args);
     private static void Set(MediaPage page, string field, object? value) => typeof(MediaPage).GetField(field, Private)!.SetValue(page, value);
+    private static void SetLifetime(MediaPage page, CancellationToken token) => Set(page, "_lifetime", token);
     private static void SetProperty(MediaPage page, string property, object value) => typeof(MediaPage).GetProperty(property, Private)!.SetValue(page, value);
     private static string Source(string path, [CallerFilePath] string caller = "") =>
         File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(caller)!, "../..", path))).ReplaceLineEndings("\n");

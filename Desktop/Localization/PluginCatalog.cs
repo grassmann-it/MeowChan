@@ -1,22 +1,75 @@
+using System;
+using System.Collections.Generic;
+using MeowChan.PluginSdk;
+
 namespace MeowChan.Desktop.Localization;
 
 internal static class PluginCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("plugins.list.search", "Search plugins and sources", "Plugins und Quellen suchen"),
+        ("plugins.list.searchSources", "Search sources", "Quellen durchsuchen"),
+        ("plugins.list.type", "Type", "Typ"),
+        ("plugins.list.type.All", "Any type", "Alle Typen"),
+        ("plugins.list.status", "Status", "Status"),
+        ("plugins.list.filter", "Filter", "Filter"),
+        ("plugins.list.filter.All", "Any status", "Jeder Status"),
+        ("plugins.list.filter.Active", "Active", "Aktiv"),
+        ("plugins.list.filter.Inactive", "Inactive", "Inaktiv"),
+        ("plugins.list.filter.Problems", "Problems", "Fehler"),
+        ("plugins.list.filter.Account", "Account required", "Konto nötig"),
+        ("plugins.list.reset", "Reset", "Zurücksetzen"),
+        ("plugins.list.selection", "Select items", "Einträge auswählen"),
+        ("plugins.list.done", "Done", "Fertig"),
+        ("plugins.list.selectMatches", "Select matches", "Treffer auswählen"),
+        ("plugins.list.enable", "Enable {0}", "{0} aktivieren"),
+        ("plugins.list.disable", "Disable {0}", "{0} deaktivieren"),
+        ("plugins.list.results", "Matches: {0} of {1}", "Treffer: {0} von {1}"),
+        ("plugins.list.group.Chans", "Imageboards", "Imageboards"),
+        ("plugins.list.group.Boorus", "Boorus", "Boorus"),
+        ("plugins.list.group.Taggers", "Taggers", "Tagger"),
+        ("plugins.list.group.Other", "Other", "Sonstige"),
+        ("plugins.list.groupCount", "{0} ({1})", "{0} ({1})"),
+        ("plugins.list.expanded", "{0}, expanded", "{0}, ausgeklappt"),
+        ("plugins.list.collapsed", "{0}, collapsed", "{0}, eingeklappt"),
+        ("plugins.list.mark", "Select {0}", "{0} auswählen"),
+        ("plugins.list.review", "Review", "Prüfen"),
+        ("plugins.list.restart", "Restart", "Neustart"),
+        ("plugins.list.accountActivate", "Activate this source to manage its account.", "Aktiviere diese Quelle, um ihr Konto zu verwalten."),
+        ("plugins.list.accountManage", "Manage account", "Konto verwalten"),
+        ("plugins.list.accountFor", "Manage account for {0}", "Konto für {0} verwalten"),
+        ("plugins.list.family", "Also enables the plugin {0} and its enabled sites.", "Aktiviert auch das Plugin {0} und seine eingeschalteten Websites."),
+        ("plugins.list.ambiguous", "Source conflict", "Quellenkonflikt"),
+        ("plugins.list.scope", "Affected plugins: {0} · Sites: {1}", "Betroffene Plugins: {0} · Websites: {1}"),
+        ("plugins.list.blocked", "Skipped targets: {0}", "Übersprungene Ziele: {0}"),
+        ("plugins.list.conflict", "The plugin profile changed. The operation stopped. Review the current selection before retrying.", "Das Pluginprofil hat sich geändert. Die Aktion wurde gestoppt. Prüfe vor einem neuen Versuch die aktuelle Auswahl."),
+        ("plugins.list.result", "Saved: {0} · Skipped: {1} · Failed: {2} · Unattempted: {3}", "Gespeichert: {0} · Übersprungen: {1} · Fehlgeschlagen: {2} · Nicht versucht: {3}"),
+        ("plugins.list.settings", "Settings", "Einstellungen"),
         ("plugins.repair.review", "Review bundled repairs", "Gebündelte Reparaturen prüfen"),
+        ("plugins.repair.action", "Repair…", "Reparieren…"),
+        ("plugins.repair.startup", "{0} needs a bundled build review.", "Für {0} muss der mitgelieferte Build geprüft werden."),
+        ("plugins.repair.summary", "Plugins awaiting review: {0}", "Plugins zur Prüfung: {0}"),
+        ("plugins.repair.steps", "1. Review → 2. Confirm → 3. Restart MeowChan", "1. Prüfen → 2. Bestätigen → 3. MeowChan neu starten"),
+        ("plugins.repair.help", "How the review works", "Wie die Prüfung funktioniert"),
+        ("plugins.repair.select", "Select for confirmation", "Zur Bestätigung auswählen"),
+        ("plugins.repair.selectNamed", "Select {0} for confirmation", "{0} zur Bestätigung auswählen"),
+        ("plugins.repair.saved", "Saved · Restart MeowChan to activate the plugins.", "Gespeichert · Starte MeowChan neu, um die Plugins zu aktivieren."),
+        ("plugins.repair.ackRights", "I authorize the listed rights for this exact new build.", "Ich erteile die aufgeführten Rechte für genau diesen neuen Build."),
+        ("plugins.repair.status.missing", "Missing candidate", "Kandidat fehlt"),
+        ("plugins.repair.status.reselection", "New selection", "Neuauswahl"),
         ("plugins.repair.title", "Review bundled candidate repairs", "Reparatur gebündelter Kandidaten prüfen"),
         ("plugins.repair.policy", "Nothing changes until you confirm a row. Confirmation saves an exact build for next app start; it does not activate code now. Original selection, settings, owners, pins, grants and rollback artifacts are retained. Missing provenance blocks repair. Inherited permissions require a separate explicit review where offered; otherwise repair remains blocked.", "Ohne Bestätigung einer Zeile wird nichts geändert. Die Bestätigung merkt einen exakten Build für den nächsten Appstart vor; jetzt wird kein Code aktiviert. Ursprüngliche Auswahl, Einstellungen, Eigentümer, Pins, Freigaben und Rückfallartefakte bleiben erhalten. Fehlende Herkunft blockiert die Reparatur. Geerbte Rechte erfordern eine gesonderte ausdrückliche Prüfung, sofern angeboten; andernfalls bleibt die Reparatur blockiert."),
         ("plugins.repair.empty", "No unconfirmed bundled repairs to review.", "Keine unbestätigten Reparaturen gebündelter Kandidaten vorhanden."),
         ("plugins.repair.finishDraft", "Save or discard plugin setting drafts before reviewing repairs.", "Plugin-Einstellungsentwürfe vor der Reparaturprüfung speichern oder verwerfen."),
         ("plugins.repair.unknown", "Not proven", "Nicht belegt"),
         ("plugins.repair.intro", "These bundled plugins wait for your OK before MeowChan switches to them. This happens mainly when MeowChan finds them in a different folder than the one you approved (for example after moving or reinstalling the app, or when another copy of it starts), or when an update would be allowed to do more than before. An update in the same folder that does not ask for more keeps your approval automatically.", "Diese mitgelieferten Plugins warten auf deine Bestätigung, bevor MeowChan zu ihnen wechselt. Das passiert vor allem, wenn MeowChan sie in einem anderen Ordner findet als dem, den du freigegeben hast (etwa nach dem Verschieben oder Neuinstallieren der App oder wenn eine weitere Kopie startet), oder wenn ein Update mehr dürfte als vorher. Ein Update im selben Ordner, das nicht mehr verlangt, behält deine Freigabe automatisch."),
-        ("plugins.repair.status.relocated", "Waiting for your OK: the same build as before, now delivered from another folder.", "Wartet auf deine Bestätigung: derselbe Build wie bisher, jetzt aus einem anderen Ordner geliefert."),
-        ("plugins.repair.status.updatedElsewhere", "Waiting for your OK after an update from another folder.", "Wartet auf deine Bestätigung nach einem Update aus einem anderen Ordner."),
-        ("plugins.repair.status.updated", "Waiting for your OK after an update of this plugin.", "Wartet auf deine Bestätigung nach einem Update dieses Plugins."),
-        ("plugins.repair.status.rights", "Waiting for your OK: the new build would keep special permissions you granted earlier.", "Wartet auf deine Bestätigung: Der neue Build würde Sonderrechte behalten, die du früher erteilt hast."),
-        ("plugins.repair.status.changes", "Waiting for your review: the update changes what the plugin can do or its settings.", "Wartet auf deine Prüfung: Das Update ändert, was das Plugin kann, oder seine Einstellungen."),
-        ("plugins.repair.status.blocked", "Cannot be confirmed here. The reason is shown below.", "Kann hier nicht bestätigt werden. Der Grund steht darunter."),
+        ("plugins.repair.status.relocated", "Relocated", "Verschoben"),
+        ("plugins.repair.status.updatedElsewhere", "Updated and moved", "Aktualisiert und verschoben"),
+        ("plugins.repair.status.updated", "Updated", "Aktualisiert"),
+        ("plugins.repair.status.rights", "Needs rights", "Benötigt Rechte"),
+        ("plugins.repair.status.changes", "Changes", "Änderungen"),
+        ("plugins.repair.status.blocked", "Blocked", "Blockiert"),
         ("plugins.repair.status.confirmed", "Confirmed. MeowChan uses it from its next start; nothing was switched now.", "Bestätigt. MeowChan verwendet es ab dem nächsten Start; jetzt wurde nichts umgeschaltet."),
         ("plugins.repair.restartNote", "MeowChan switches plugins only while it starts. To use what you confirmed now, quit MeowChan completely (also from the tray icon if it keeps running there) and start it again. Until then these plugins stay as they are.", "MeowChan wechselt Plugins nur beim Start. Um das Bestätigte jetzt zu verwenden, beende MeowChan vollständig (auch über das Symbol im Infobereich, falls es dort weiterläuft) und starte es neu. Bis dahin bleiben diese Plugins, wie sie sind."),
         ("plugins.repair.pluginId", "Plugin ID: {0}", "Plugin-ID: {0}"),
@@ -28,8 +81,8 @@ internal static class PluginCatalog
         ("plugins.repair.sameBuild", "The execution revision is unchanged; the delivered candidate location changes.", "Die Ausführungsrevision bleibt gleich; der Ort des ausgelieferten Kandidaten ändert sich."),
         ("plugins.repair.confirm", "Confirm this repair for next start", "Diese Reparatur für nächsten Start bestätigen"),
         ("plugins.repair.confirmNamed", "Confirm repair for {0} at next start", "Reparatur für {0} zum nächsten Start bestätigen"),
-        ("plugins.repair.cancel", "Close without further changes", "Ohne weitere Änderungen schließen"),
-        ("plugins.repair.reauthorize.ready", "Existing rights still block this changed build. Review and explicitly authorize the listed rights for the exact new execution revision below.", "Vorhandene Rechte blockieren diesen geänderten Build weiterhin. Die unten aufgeführten Rechte prüfen und für genau die neue Ausführungsrevision ausdrücklich freigeben."),
+        ("plugins.repair.cancel", "Close", "Schließen"),
+        ("plugins.repair.reauthorize.ready", "Review the rights this new build would keep.", "Prüfe, welche Rechte dieser neue Build behalten würde."),
         ("plugins.repair.reauthorize.policy", "This is a separate permission decision, not an automatic transfer. It saves this exact build and these rights for the next app start; no code is activated now. Unchecking or closing without confirmation changes nothing.", "Dies ist eine gesonderte Rechteentscheidung, keine automatische Übertragung. Sie merkt genau diesen Build und diese Rechte für den nächsten Appstart vor; jetzt wird kein Code aktiviert. Abwählen oder Schließen ohne Bestätigung ändert nichts."),
         ("plugins.repair.reauthorize.rights", "Listed rights for new execution revision: {0}", "Aufgeführte Rechte für neue Ausführungsrevision: {0}"),
         ("plugins.repair.reauthorize.source", "Source ID: {0} — allow provider-reported size/MD5 mismatches for this source. This is not general download permission.", "Quellen-ID: {0} — Abweichungen von der vom Anbieter gemeldeten Größe/MD5 für diese Quelle erlauben. Dies ist keine allgemeine Downloadfreigabe."),
@@ -38,10 +91,10 @@ internal static class PluginCatalog
         ("plugins.repair.reauthorize.acknowledge", "I explicitly authorize all rights listed above for plugin {0}, only for this exact NEW execution revision: {1}.", "Ich erteile ausdrücklich alle oben aufgeführten Rechte für Plugin {0}, nur für genau diese NEUE Ausführungsrevision: {1}."),
         ("plugins.repair.reauthorize.confirm", "Confirm repair and listed rights for next start", "Reparatur und aufgeführte Rechte für nächsten Start bestätigen"),
         ("plugins.repair.reauthorize.confirmNamed", "Confirm repair and listed rights for {0} at next start", "Reparatur und aufgeführte Rechte für {0} zum nächsten Start bestätigen"),
-        ("plugins.approval.submit", "Save individually authorized repairs: {0}", "Einzeln freigegebene Reparaturen speichern: {0}"),
-        ("plugins.approval.submitOne", "Save 1 individually authorized repair", "1 einzeln freigegebene Reparatur speichern"),
+        ("plugins.approval.submit", "Confirm selections ({0})", "Auswahl bestätigen ({0})"),
+        ("plugins.approval.submitOne", "Confirm 1 selection", "1 Auswahl bestätigen"),
         ("plugins.approval.reload", "Reload review", "Prüfung neu laden"),
-        ("plugins.approval.policy", "Batch save includes only individually checked permission reauthorizations, in order. It stops at the first failure; earlier saves remain. Close stops further writes, not a write already in progress. Nothing is activated now.", "Sammelspeichern umfasst nur einzeln angehakte Neufreigaben, der Reihe nach. Beim ersten Fehler stoppt es; frühere Speicherungen bleiben. Schließen stoppt weitere Schreibvorgänge, nicht einen bereits laufenden. Jetzt wird nichts aktiviert."),
+        ("plugins.approval.policy", "The wizard saves your selections one at a time. It stops at the first problem and keeps earlier saves. Closing stops further writes once the current save finishes.", "Der Assistent speichert die ausgewählten Einträge nacheinander. Beim ersten Problem hält er an. Bereits gespeicherte Bestätigungen bleiben erhalten. Beim Schließen wird der laufende Speichervorgang noch abgeschlossen."),
         ("plugins.approval.saving", "Saving the frozen selection. No other changes can be submitted yet.", "Die eingefrorene Auswahl wird gespeichert. Weitere Änderungen sind noch nicht möglich."),
         ("plugins.approval.stopping", "Stopping after the current operation. It may still save; already saved approvals remain.", "Stopp nach dem laufenden Vorgang. Er kann noch speichern; bereits gespeicherte Freigaben bleiben bestehen."),
         ("plugins.approval.stopped", "Further actions were not executed. Review again before saving.", "Weitere Aktionen wurden nicht ausgeführt. Vor dem Speichern erneut prüfen."),
@@ -69,7 +122,7 @@ internal static class PluginCatalog
         ("plugins.sdkTransition.reviewedStatus", "SDK transition explicitly reviewed", "SDK-Übergang ausdrücklich geprüft"),
         ("plugins.sdkTransition.automaticHint", "The exact build crossed the supported SDK transition {0} → {1} automatically. Review is optional; the plugin is already active and no rights were transferred.", "Der exakte Build hat den unterstützten SDK-Übergang {0} → {1} automatisch überschritten. Die Prüfung ist optional; das Plugin ist bereits aktiv und es wurden keine Rechte übertragen."),
         ("plugins.sdkTransition.reviewedHint", "The automatic SDK transition was explicitly reviewed for execution {0}. No code or rights changed.", "Der automatische SDK-Übergang wurde für Ausführung {0} ausdrücklich geprüft. Code und Rechte wurden nicht geändert."),
-        ("plugins.sdkTransition.action", "Explicitly review SDK transition", "Übergang ausdrücklich freigeben"),
+        ("plugins.sdkTransition.action", "Explicitly review SDK transition", "SDK-Übergang ausdrücklich prüfen"),
         ("plugins.sdkTransition.title", "Review automatic SDK transition for {0}", "Automatischen SDK-Übergang für {0} prüfen"),
         ("plugins.sdkTransition.body", "This plugin is already running after the supported SDK transition {0} → {1}. Explicit review records your acknowledgement for this exact execution revision ({2}); it does not activate code, transfer permissions, or change settings. You may cancel without disabling the plugin.", "Dieses Plugin läuft bereits nach dem unterstützten SDK-Übergang {0} → {1}. Die ausdrückliche Prüfung speichert deine Bestätigung für genau diese Ausführungsrevision ({2}); sie aktiviert keinen Code, überträgt keine Rechte und ändert keine Einstellungen. Du kannst abbrechen, ohne das Plugin zu deaktivieren."),
         ("plugins.sdkTransition.confirm", "Explicitly approve anyway", "Trotzdem ausdrücklich freigeben"),
@@ -81,7 +134,8 @@ internal static class PluginCatalog
         ("targets.nextCheck", "Next local target check: {0:g}", "Nächste lokale Zielprüfung: {0:g}"),
         ("targets.check", "Check download targets now", "Downloadziele jetzt prüfen"),
         ("nav.plugins", "Plugins", "Plugins"),
-        ("plugins.experimentalHint", "Experimental sources: {0}. Provider differences are possible; the first activation asks once. Permissions are managed in Plugins.", "Experimentelle Quellen: {0}. Anbieterabweichungen möglich; die erste Aktivierung fragt einmal nach. Freigaben stehen unter Plugins."),
+        ("plugins.experimentalHint", "Experimental sources: {0}. Behaviour or provider metadata can change without notice. Activation and any source permissions are managed under Plugins → Sources; integrity checks remain strict unless explicitly allowed for an eligible source.", "Experimentelle Quellen: {0}. Verhalten oder Anbieter-Metadaten können sich ohne Vorankündigung ändern. Aktivierung und etwaige Quellenfreigaben verwaltest du unter Plugins → Quellen; Integritätsprüfungen bleiben streng, sofern für eine berechtigte Quelle keine Ausnahme ausdrücklich erlaubt ist."),
+        ("plugins.betaHint", "Beta sources: {0}. Tested for documented parts of the workflow with stated limits. Activation and any source permissions are managed under Plugins → Sources; integrity checks remain strict unless explicitly allowed for an eligible source.", "Beta-Quellen: {0}. Für dokumentierte Teilbereiche mit benannten Grenzen geprüft. Aktivierung und etwaige Quellenfreigaben verwaltest du unter Plugins → Quellen; Integritätsprüfungen bleiben streng, sofern für eine berechtigte Quelle keine Ausnahme ausdrücklich erlaubt ist."),
         ("plugins.classificationTitle", "Source classification", "Quellenklassifikation"),
         ("plugins.subtitle", "Plugins provide the sources and image filters: enable, update, test. What you watch is shown with each source.", "Plugins stellen Quellen und Bildfilter bereit: aktivieren, aktualisieren, testen. Was du beobachtest, steht bei der jeweiligen Quelle."),
         ("plugins.count", "Plugins: {0}", "Plugins: {0}"),
@@ -106,7 +160,7 @@ internal static class PluginCatalog
         ("plugins.description.unknown", "Description source unknown", "Herkunft der Beschreibung unbekannt"),
         ("plugins.choosePlugin", "Select a plugin to see its purpose, settings and actions.", "Ein Plugin auswählen, um Zweck, Einstellungen und Aktionen zu sehen."),
         ("plugins.noPlugins", "No plugins found in this profile.", "Keine Plugins in diesem Profil gefunden."),
-        ("plugins.emptySources", "No source plugins.", "Keine Quellenplugins."),
+        ("plugins.emptySources", "No source plugins.", "Keine Quell-Plugins."),
         ("plugins.emptyFilters", "No image filter plugins.", "Keine Bildfilterplugins."),
         ("plugins.state.active", "Active", "Aktiv"),
         ("plugins.state.disabled", "Disabled", "Deaktiviert"),
@@ -119,6 +173,7 @@ internal static class PluginCatalog
         ("plugins.candidate.otherPending", "Other build saved for next start", "Andere Fassung für nächsten Start gespeichert"),
         ("plugins.candidate.changedHint", "The changed build has not been selected for next app start.", "Der geänderte Build ist noch nicht für den nächsten Appstart vorgemerkt."),
         ("plugins.problemHint", "This plugin or candidate needs attention. See the details for the reason.", "Dieses Plugin oder dieser Kandidat benötigt einen Eingriff. Der Grund steht in den Details."),
+        ("plugins.problem.forbiddenReference", "The plugin references an assembly that is unavailable to plugins ({0}).", "Das Plugin verweist auf eine Assembly, die für Plugins nicht verfügbar ist ({0})."),
         ("plugins.pending.build", "Build saved for next start", "Fassung für nächsten Start gespeichert"),
         ("plugins.pending.configuration", "Settings saved for next start", "Einstellungen für nächsten Start gespeichert"),
         ("plugins.pending.unknown", "Next-start status unknown", "Stand für nächsten Start unbekannt"),
@@ -180,9 +235,21 @@ internal static class PluginCatalog
         ("plugins.step.next.select", "Next: choose “{0}”, then restart MeowChan.", "Als Nächstes: „{0}“ wählen und MeowChan dann neu starten."),
         ("plugins.step.next.sdk", "Next: choose “{0}” to review the automatic SDK transition.", "Als Nächstes: „{0}“ wählen, um den automatischen SDK-Übergang zu prüfen."),
         ("plugins.step.next.saved", "Saved changes apply at the next restart of MeowChan.", "Gespeicherte Änderungen gelten ab dem nächsten Neustart von MeowChan."),
-        ("plugins.files", "Files ({0})", "Dateien ({0})"),
-        ("plugins.filesHint", "This plugin comes from several files. Choose a file to see its details, build and settings. The file used from the next start on is chosen with “{0}”.", "Dieses Plugin stammt aus mehreren Dateien. Wähle eine Datei, um ihre Details, ihre Fassung und ihre Einstellungen zu sehen. Welche Datei ab dem nächsten Start verwendet wird, legst du mit „{0}“ fest."),
-        ("plugins.filesCount", "Files: {0}", "Dateien: {0}"),
+        ("plugins.files", "Builds ({0})", "Fassungen ({0})"),
+        ("plugins.filesHint", "This plugin has several builds. The current build is first; older candidates are folded. Choose a build to see its details, version and settings.", "Dieses Plugin hat mehrere Fassungen. Die aktuelle steht oben; ältere Kandidaten sind eingeklappt. Wähle eine Fassung, um ihre Details, Version und Einstellungen zu sehen."),
+        ("plugins.filesCount", "Builds: {0}", "Fassungen: {0}"),
+        ("plugins.build.facts", "Build {0} · version {1} · {2} · {3}", "Build {0} · Version {1} · {2} · {3}"),
+        ("plugins.build.currentFacts", "Current build {0} · version {1} · {2} · {3}", "Aktueller Build {0} · Version {1} · {2} · {3}"),
+        ("plugins.build.none", "No build is installed yet.", "Es ist noch kein Build installiert."),
+        ("plugins.build.older", "Older builds ({0})", "Ältere Builds ({0})"),
+        ("plugins.build.origin.bundled", "Bundled", "Mitgeliefert"),
+        ("plugins.build.origin.local", "Local", "Lokal"),
+        ("plugins.build.dateUnknown", "Date unknown", "Datum unbekannt"),
+        ("plugins.status.updateReady", "Update ready", "Update bereit"),
+        ("plugins.status.restartNeeded", "Restart needed", "Neustart nötig"),
+        ("plugins.status.reviewNeeded", "Review needed", "Prüfung nötig"),
+        ("plugins.list.chooseBuild", "Choose build", "Fassung wählen"),
+        ("plugins.list.updateRestart", "Update – restart", "Update – Neustart"),
         ("plugins.stat.sources", "Sources", "Quellen"),
         ("plugins.stat.filters", "Filters", "Filter"),
         ("plugins.stat.running", "Running", "Aktiv"),
@@ -190,7 +257,6 @@ internal static class PluginCatalog
         ("plugins.fileShown", "shown", "angezeigt"),
         ("plugins.empty", "No plugins in this profile.", "Keine Plugins in diesem Profil."),
         ("plugins.back", "Back to plugins", "Zurück zur Pluginliste"),
-        ("plugins.all", "All plugins", "Alle Plugins"),
         ("plugins.sources", "Sources", "Quellen"),
         ("plugins.filters", "Image filters", "Bildfilter"),
         ("plugins.inventoryCount", "Plugin folder problems: {0}", "Probleme im Pluginordner: {0}"),
@@ -214,6 +280,24 @@ internal static class PluginCatalog
         ("plugins.detail.activationProblem", "Activation problem", "Aktivierungsproblem"),
         ("plugins.detail.candidateProblem", "Candidate problem", "Kandidatenproblem"),
         ("plugins.detail.worker", "Production worker", "Produktionsworker"),
+        ("plugins.detail.originalDeclaration", "Original declaration", "Originaldeklaration"),
+        ("plugins.detail.originalDescription", "Declared description", "Deklarierte Beschreibung"),
+        ("plugins.detail.originalInformation", "Declared information", "Deklarierte Informationen"),
+        ("plugins.override.danbooru.description", "Source adapter Danbooru and AIBooru: typed post search and single-post metadata with original, sample and preview media claims.", "Quelladapter Danbooru und AIBooru: typisierte Post-Suche und Einzelpost-Metadaten mit Angaben zu Original-, Sample- und Vorschaumedien."),
+        ("plugins.override.e621.description", "Source adapter e621 and e926: typed post search and single-post metadata with original, sample and preview media claims.", "Quelladapter e621 und e926: typisierte Post-Suche und Einzelpost-Metadaten mit Angaben zu Original-, Sample- und Vorschaumedien."),
+        ("plugins.override.philomena.description", "Source adapter Philomena (Derpibooru): public or API-key post search and previews; originals additionally require an MD5 checksum.", "Quelladapter Philomena (Derpibooru): Post-Suche öffentlich oder mit API-Schlüssel sowie Vorschauen; Originale erfordern zusätzlich eine MD5-Prüfsumme."),
+        ("plugins.override.moebooru.description", "Source adapter Moebooru (yande.re, konachan.com): typed post search and single-post metadata with original, sample and preview media claims.", "Quelladapter Moebooru (yande.re, konachan.com): typisierte Post-Suche und Einzelpost-Metadaten mit Angaben zu Original-, Sample- und Vorschaumedien."),
+        ("plugins.override.moebooru.info.access", "Public read-only access: no account, login or API key is used. Tags are the provider’s source tags, never private tags. Ratings, scores, sizes and hashes are provider claims. Original files are acquired by MeowChan’s media queue, not by this plugin.", "Öffentlicher Lesezugriff: Es werden weder Konto noch Anmeldung oder API-Schlüssel verwendet. Tags sind die Quelltags des Anbieters, niemals eigene Tags. Einstufungen, Bewertungen, Größen und Prüfsummen sind Anbieterangaben. Originaldateien lädt MeowChans Medienwarteschlange, nicht dieses Plugin."),
+        ("plugins.override.moebooru.info.instance-yandere", "Moebooru instance yande.re (Beta). Public search. Previews and originals can come from different hosts.", "Moebooru-Instanz yande.re (Beta). Öffentliche Suche. Vorschau und Original können von verschiedenen Hosts kommen."),
+        ("plugins.override.moebooru.info.instance-konachan", "Moebooru instance konachan.com (Beta). Public search. Originals must come from konachan.com.", "Moebooru-Instanz konachan.com (Beta). Öffentliche Suche. Originale müssen von konachan.com stammen."),
+        ("plugins.override.gelbooru02.description", "Source adapter Gelbooru 0.2 family (Safebooru.org, Gelbooru.com): DAPI post search, single posts and media claims. The DAPI omits file size and tag categories.", "Quelladapter Gelbooru-0.2-Familie (Safebooru.org, Gelbooru.com): DAPI-Post-Suche, Einzelposts und Medienangaben. Die DAPI liefert weder Dateigröße noch Tag-Kategorien."),
+        ("plugins.override.gelbooru02.info.safebooruorg.scope", "MeowChan checks the provider’s rating before showing posts or requesting media. The provider does not supply a verifiable original file size here. Active state follows your profile settings.", "MeowChan prüft die Anbietereinstufung, bevor Posts gezeigt oder Medien angefordert werden. Der Anbieter liefert hier keine prüfbare Originalgröße. Der Aktivstatus richtet sich nach deinen Profileinstellungen."),
+        ("plugins.override.gelbooru02.info.gelbooru.scope", "Gelbooru has mixed ratings and starts disabled until you enable it. Use Settings → Sources / Accounts to approve an API key and numeric user ID for search and single posts. Automatic watchers are withheld in 1.2.0, and the DAPI omits original file sizes.", "Gelbooru enthält gemischte Einstufungen und startet deaktiviert, bis du die Quelle einschaltest. Unter Einstellungen → Quellen / Konten gibst du API-Schlüssel und numerische Nutzer-ID für Suche und Einzelposts frei. Automatische Suchbeobachtungen sind in 1.2.0 gesperrt, und die DAPI liefert keine Originalgröße."),
+        ("plugins.override.bbwchan.info.maturity", "MeowChan · beta. Only the configured .link host. Catalog pages may be incomplete.", "MeowChan · Beta. Nur der konfigurierte .link-Host. Katalogseiten können unvollständig sein."),
+        ("plugins.override.capybarachan.info.maturity", "MeowChan · beta. Specify the board directly. No automatic webring.", "MeowChan · Beta. Board direkt angeben. Kein automatischer Webring."),
+        ("plugins.override.sevenchan.info.maturity", "MeowChan · experimental. HTML parsing with rounded file sizes; current availability is not a stability promise.", "MeowChan · experimentell. HTML-Abruf mit gerundeten Dateigrößen; aktuelle Erreichbarkeit ist kein Stabilitätsversprechen."),
+        ("plugins.override.eightchanmoe.info.maturity", "MeowChan · experimental. Not live-verified; live JSON is currently challenge-gated.", "MeowChan · experimentell. Nicht live geprüft; Live-JSON ist derzeit durch eine Challenge geschützt."),
+        ("plugins.override.fchan.info.maturity", "MeowChan · experimental. HTTP-only HTML source without automatic disclaimer-cookie handling.", "MeowChan · experimentell. Reine HTTP-HTML-Quelle ohne automatische Bestätigung von Hinweis-Cookies."),
         ("plugins.developerDetails", "Developer details", "Entwicklerdetails"),
         ("plugins.copyTechnicalDetails", "Copy technical details", "Technische Details kopieren"),
         ("plugins.technicalDetailsCopied", "Technical details copied.", "Technische Details kopiert."),
@@ -245,6 +329,7 @@ internal static class PluginCatalog
         ("plugins.reason.noDraft", "No draft is available.", "Kein Entwurf vorhanden."),
         ("plugins.reason.noSource", "No source path is available.", "Kein Sourcepfad vorhanden."),
         ("plugins.reason.noTest", "Build and validate this source candidate first.", "Diesen Sourcekandidaten zuerst bauen und prüfen."),
+        ("plugins.reason.noProbeRoutes", "This plugin does not support thread or board URLs.", "Dieses Plugin unterstützt keine Thread- oder Board-URLs."),
         ("plugins.reason.noEditorStore", "Editor preferences cannot be saved in this context.", "Editorauswahl kann in diesem Kontext nicht gespeichert werden."),
         ("plugins.reason.noGrant", "No access remains to revoke.", "Kein Zugriff zum Widerrufen vorhanden."),
         ("plugins.pending", "Saved for next start", "Für nächsten Start gespeichert"),
@@ -265,7 +350,20 @@ internal static class PluginCatalog
         ("plugins.worker.running", "Processing a request", "Verarbeitet eine Anfrage"),
         ("plugins.worker.restart-delay", "Waiting before restart", "Wartezeit vor Neustart"),
         ("plugins.worker.intervention-required", "Needs attention", "Eingriff erforderlich"),
+        ("plugins.worker.restartedNotice", "Plugin process restarted: {0}", "Plugin-Prozess neu gestartet: {0}"),
+        ("plugins.worker.pausedNotice", "Plugins stopped: {0}. Retry on the Plugins page.", "Plugins angehalten: {0}. Auf der Pluginseite erneut versuchen."),
+        ("plugins.worker.crashIsolated", "Runs in its own process after repeated crashes", "Läuft nach wiederholten Abstürzen im eigenen Prozess"),
+        ("plugins.worker.crashIsolationPending", "Scheduled to use its own process at the next start", "Eigener Prozess für den nächsten Start vorgesehen"),
+        ("plugins.worker.retryFailed", "The plugin process could not be restarted.", "Der Plugin-Prozess konnte nicht neu gestartet werden."),
         ("plugins.worker.unknown", "Unknown worker status", "Workerstatus unbekannt"),
+        ("plugins.workerHost.title", "Worker processes", "Worker-Prozesse"),
+        ("plugins.workerHost.idleShared", "No plugin workers are running right now. Up to {0} bundled source plugins share one worker process.", "Derzeit laufen keine Plugin-Worker. Bis zu {0} mitgelieferte Quell-Plugins teilen sich einen Worker-Prozess."),
+        ("plugins.workerHost.idleDedicated", "No plugin workers are running right now. Each plugin runs in its own worker process.", "Derzeit laufen keine Plugin-Worker. Jedes Plugin läuft in einem eigenen Worker-Prozess."),
+        ("plugins.workerHost.sharedRow", "Shared worker (PID {0} · {1}/{2} plugins): {3}", "Gemeinsamer Worker (PID {0} · {1}/{2} Plugins): {3}"),
+        ("plugins.workerHost.dedicatedRow", "Dedicated worker (PID {0}): {1}", "Eigener Worker (PID {0}): {1}"),
+        ("plugins.workerHost.sharedWith", "Shared worker (PID {0} · {1}/{2} plugins) · Shared with: {3}", "Gemeinsamer Worker (PID {0} · {1}/{2} Plugins) · Geteilt mit: {3}"),
+        ("plugins.workerHost.sharedAlone", "Shared worker (PID {0} · {1}/{2} plugins) · No other plugins in this worker right now", "Gemeinsamer Worker (PID {0} · {1}/{2} Plugins) · Derzeit keine weiteren Plugins in diesem Worker"),
+        ("plugins.workerHost.dedicatedSelf", "Dedicated worker (PID {0})", "Eigener Worker (PID {0})"),
         ("plugins.runtimeState", "Plugin worker: {0}", "Pluginworker: {0}"),
         ("plugins.enable", "Enable plugin", "Plugin aktivieren"),
         ("plugins.disable", "Disable plugin", "Plugin deaktivieren"),
@@ -315,6 +413,7 @@ internal static class PluginCatalog
         ("plugins.probe", "Fetch test URL", "Test-URL abrufen"),
         ("plugins.probing", "Fetching metadata in a test worker…", "Metadatenabruf im Testworker…"),
         ("plugins.probeFinished", "Probe finished. The result is shown below.", "Probeabruf beendet. Das Ergebnis steht unten."),
+        ("plugins.probeResult", "Probe result", "Probeergebnis"),
         ("plugins.threadResult", "Normalized result: posts: {0}, attachments: {1}.", "Normalisiertes Ergebnis: Posts: {0}, Anhänge: {1}."),
         ("plugins.catalogResult", "Normalized catalog: {0} threads.", "Normalisierter Katalog: {0} Threads."),
         ("plugins.previewLimited", "Preview shows the first 100 entries.", "Vorschau zeigt die ersten 100 Einträge."),
@@ -371,4 +470,152 @@ internal static class PluginCatalog
     internal static string ApprovalSubmitLabel(int checkedRows) => checkedRows == 1
         ? Texts.T("plugins.approval.submitOne")
         : Texts.T("plugins.approval.submit", checkedRows);
+
+    private static readonly (string PluginId, string RawDescription, string Key)[] KnownDescriptionOverrides =
+    {
+        ("meowchan.official.danbooru",
+            "Official Danbooru and AIBooru sources: typed post search and single-post metadata with original, sample and preview media claims.",
+            "plugins.override.danbooru.description"),
+        ("meowchan.official.e621",
+            "Official e621 and e926 source: typed post search and single-post metadata with original, sample and preview media claims.",
+            "plugins.override.e621.description"),
+        ("meowchan.official.philomena",
+            "Official read-only source for Derpibooru.",
+            "plugins.override.philomena.description"),
+        ("meowchan.official.moebooru",
+            "Experimental official Moebooru family plugin (yande.re, konachan.com): typed post search and single-post metadata with original, sample and preview media claims. Disabled until you enable it.",
+            "plugins.override.moebooru.description"),
+        ("meowchan.official.gelbooru02",
+            "Official sources for Safebooru.org and Gelbooru.com, with DAPI post search, single posts and media claims. Experimental: the DAPI omits file size and tag categories.",
+            "plugins.override.gelbooru02.description")
+    };
+
+    private static readonly (string PluginId, string InfoKey, string? SourceId, string RawValue, string Key)[] KnownInformationOverrides =
+    {
+        ("meowchan.official.moebooru", "access", null,
+            "Experimental, public read-only access: no account, login or API key is used. Tags are the provider's source tags, never private tags. Ratings, scores, sizes and hashes are provider claims. Original files are acquired by MeowChan's media queue, not by this plugin.",
+            "plugins.override.moebooru.info.access"),
+        ("meowchan.official.moebooru", "instance-yandere", "yandere",
+            "Moebooru instance yande.re, experimental, disabled by default.",
+            "plugins.override.moebooru.info.instance-yandere"),
+        ("meowchan.official.moebooru", "instance-konachan", "konachan",
+            "Moebooru instance konachan.com, experimental, disabled by default.",
+            "plugins.override.moebooru.info.instance-konachan"),
+        ("meowchan.official.gelbooru02", "safebooruorg.scope", "safebooruorg",
+            "MeowChan checks the provider's rating before showing posts or requesting media. A new source of this plugin starts disabled until you enable it.",
+            "plugins.override.gelbooru02.info.safebooruorg.scope"),
+        ("meowchan.official.gelbooru02", "gelbooru.scope", "gelbooru",
+            "Gelbooru has mixed ratings. Use Settings → Sources / Accounts to approve account use for search and single posts. Automatic watchers are not available for this source in 1.2.0. A new source of this plugin starts disabled until you enable it.",
+            "plugins.override.gelbooru02.info.gelbooru.scope"),
+        ("meowchan.source.bbwchan", "maturity", null,
+            "MeowChan · experimental; the .link host is the only configured host.",
+            "plugins.override.bbwchan.info.maturity"),
+        ("meowchan.source.capybarachan", "maturity", null,
+            "MeowChan · experimental; the board menu is not treated as an automatic webring.",
+            "plugins.override.capybarachan.info.maturity"),
+        ("meowchan.source.sevenchan", "maturity", null,
+            "MeowChan · experimental; HTML contract and current availability are not a stability promise.",
+            "plugins.override.sevenchan.info.maturity"),
+        ("meowchan.source.eightchanmoe", "maturity", null,
+            "MeowChan · experimental · not live-verified; live JSON is currently challenge-gated.",
+            "plugins.override.eightchanmoe.info.maturity"),
+        ("meowchan.source.fchan", "maturity", null,
+            "MeowChan · experimental; HTTP-only source.",
+            "plugins.override.fchan.info.maturity")
+    };
+
+    /// <summary>
+    /// Resolves a localized catalog key for a known outdated description of an exact bundled build.
+    /// Modified, local or unverified builds always fail closed and retain their own declared description.
+    /// </summary>
+    internal static bool TryGetKnownDescriptionOverrideKey(PluginDescription? plugin, bool exactBundledBuild, out string key)
+    {
+        if (exactBundledBuild && plugin is not null)
+        {
+            foreach (var entry in KnownDescriptionOverrides)
+            {
+                if (string.Equals(plugin.PluginId, entry.PluginId, StringComparison.Ordinal)
+                    && string.Equals(plugin.Description, entry.RawDescription, StringComparison.Ordinal))
+                {
+                    key = entry.Key;
+                    return true;
+                }
+            }
+        }
+        key = string.Empty;
+        return false;
+    }
+
+    internal static bool TryDescribeKnownDescription(PluginDescription? plugin, bool exactBundledBuild, out string description)
+    {
+        if (TryGetKnownDescriptionOverrideKey(plugin, exactBundledBuild, out string key))
+        {
+            description = Texts.T(key);
+            return true;
+        }
+        description = string.Empty;
+        return false;
+    }
+
+    /// <summary>
+    /// Resolves a localized catalog key for a known outdated information entry of an exact bundled build.
+    /// Modified, local or unverified builds always fail closed and retain their own declared text.
+    /// </summary>
+    internal static bool TryGetKnownInformationOverrideKey(PluginDescription? plugin, InformationEntry? info, bool exactBundledBuild, out string key)
+    {
+        if (exactBundledBuild && plugin is not null && info is { Kind: InformationKind.Text })
+        {
+            foreach (var entry in KnownInformationOverrides)
+            {
+                if (string.Equals(plugin.PluginId, entry.PluginId, StringComparison.Ordinal)
+                    && string.Equals(info.Key, entry.InfoKey, StringComparison.Ordinal)
+                    && string.Equals(info.SourceId, entry.SourceId, StringComparison.Ordinal)
+                    && string.Equals(info.Value, entry.RawValue, StringComparison.Ordinal))
+                {
+                    key = entry.Key;
+                    return true;
+                }
+            }
+        }
+        key = string.Empty;
+        return false;
+    }
+
+    internal static bool TryDescribeKnownInformation(PluginDescription? plugin, InformationEntry? info, bool exactBundledBuild, out string value)
+    {
+        if (TryGetKnownInformationOverrideKey(plugin, info, exactBundledBuild, out string key))
+        {
+            value = Texts.T(key);
+            return true;
+        }
+        value = string.Empty;
+        return false;
+    }
+
+    /// <summary>
+    /// Formats the verbatim raw plugin description and information entries so any overridden or hidden
+    /// declaration text remains inspectable in Technical details.
+    /// </summary>
+    internal static string? FormatOriginalDeclaration(PluginDescription? description)
+    {
+        if (description is null) return null;
+        List<string> lines = new();
+        if (!string.IsNullOrWhiteSpace(description.Description))
+            lines.Add(Texts.T("plugins.detail.originalDescription") + ": " + description.Description);
+        if (description.Information is { Count: > 0 } information)
+        {
+            foreach (InformationEntry info in information)
+            {
+                string value = info.Kind == InformationKind.List
+                    ? string.Join(", ", info.Items ?? Array.Empty<string>())
+                    : info.Value ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(value)) continue;
+                string header = string.IsNullOrWhiteSpace(info.SourceId)
+                    ? info.Label
+                    : info.Label + " (" + info.SourceId + ")";
+                lines.Add(Texts.T("plugins.detail.originalInformation") + " [" + info.Key + "] " + header + ": " + value);
+            }
+        }
+        return lines.Count == 0 ? null : string.Join(Environment.NewLine, lines);
+    }
 }

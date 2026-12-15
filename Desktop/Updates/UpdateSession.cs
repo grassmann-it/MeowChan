@@ -17,11 +17,14 @@ internal sealed class UpdateSession : IAsyncDisposable
     private readonly HttpClient _client;
     private readonly UpdateService _service;
     private readonly SemanticVersion _current;
+    private readonly string _channel;
+    private readonly string _runtimeIdentifier;
     private readonly TimeProvider _time;
     private readonly Func<string?> _disable;
     private readonly SemaphoreSlim _operations = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly object _gate = new();
+    private TaskCompletionSource _scheduleChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private UpdateView _view = new();
     private bool _prereleases;
     private Task? _background;
@@ -30,7 +33,7 @@ internal sealed class UpdateSession : IAsyncDisposable
 
     internal UpdateSession(string profileDirectory, Config config, HttpClient? client = null,
         TimeProvider? timeProvider = null, Func<string?>? disableEnvironment = null,
-        SemanticVersion? currentVersion = null)
+        SemanticVersion? currentVersion = null, string? channel = null)
     {
         _client = client ?? UpdateService.CreateHttpClient();
         _time = timeProvider ?? TimeProvider.System;
@@ -38,12 +41,15 @@ internal sealed class UpdateSession : IAsyncDisposable
         string version = typeof(UpdateSession).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? typeof(UpdateSession).Assembly.GetName().Version!.ToString(3);
         _current = currentVersion ?? SemanticVersion.Parse(version);
+        _channel = channel ?? InstallChannelDetector.Current.Channel;
         _prereleases = config.IncludePrereleaseUpdates;
-        _service = new UpdateService(_client, new UpdateStateStore(profileDirectory), new UpdateServiceOptions
+        UpdateServiceOptions options = new()
         {
             CurrentVersion = _current, AutomaticChecksEnabled = config.AutomaticUpdateChecks,
-            IncludePrereleases = _prereleases
-        }, _time, _disable);
+            IncludePrereleases = _prereleases, Channel = _channel, Schedule = config.GetUpdateSchedule()
+        };
+        _runtimeIdentifier = options.RuntimeIdentifier;
+        _service = new UpdateService(_client, new UpdateStateStore(profileDirectory), options, _time, _disable);
         _view = new(EnvironmentDisabled: _disable() == "1");
     }
 
@@ -66,12 +72,37 @@ internal sealed class UpdateSession : IAsyncDisposable
             await Task.Delay(TimeSpan.FromSeconds(simulating ? 3 : 30), _time, _lifetime.Token).ConfigureAwait(false);
             while (true)
             {
-                await CheckAsync(UpdateCheckKind.Automatic).ConfigureAwait(false);
-                await Task.Delay(TimeSpan.FromHours(24), _time, _lifetime.Token).ConfigureAwait(false);
+                UpdateCheckResult? result = await CheckAsync(UpdateCheckKind.Automatic).ConfigureAwait(false);
+                await WaitForNextCheckAsync(result?.Error == UpdateCheckError.Persistence).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error) { Log.Information(error, "Background update checking stopped."); }
+    }
+
+    private async Task WaitForNextCheckAsync(bool persistenceFailed)
+    {
+        while (true)
+        {
+            Task changed;
+            lock (_gate) changed = _scheduleChanged.Task;
+            TimeSpan delay = persistenceFailed ? _service.AutomaticInterval
+                : await _service.GetAutomaticDelayAsync(_lifetime.Token).ConfigureAwait(false);
+            if (delay == TimeSpan.Zero) return;
+            try { await changed.WaitAsync(delay, _time, _lifetime.Token).ConfigureAwait(false); }
+            catch (TimeoutException) { return; }
+            persistenceFailed = false;
+        }
+    }
+
+    private void SignalScheduleChanged()
+    {
+        lock (_gate)
+        {
+            TaskCompletionSource previous = _scheduleChanged;
+            _scheduleChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            previous.TrySetResult();
+        }
     }
 
     internal async Task ConfigureAsync(Config config)
@@ -79,17 +110,19 @@ internal sealed class UpdateSession : IAsyncDisposable
         await _operations.WaitAsync(_lifetime.Token).ConfigureAwait(false);
         try
         {
-            await _service.ConfigureAsync(config.AutomaticUpdateChecks, config.IncludePrereleaseUpdates, _lifetime.Token).ConfigureAwait(false);
+            await _service.ConfigureAsync(config.AutomaticUpdateChecks, config.IncludePrereleaseUpdates,
+                config.GetUpdateSchedule(), _lifetime.Token).ConfigureAwait(false);
             _prereleases = config.IncludePrereleaseUpdates;
             await RefreshCoreAsync(clearManual: true).ConfigureAwait(false);
+            SignalScheduleChanged();
         }
         finally { _operations.Release(); }
     }
 
-    internal async Task CheckAsync(UpdateCheckKind kind = UpdateCheckKind.Manual)
+    internal async Task<UpdateCheckResult?> CheckAsync(UpdateCheckKind kind = UpdateCheckKind.Manual)
     {
         bool manual = kind == UpdateCheckKind.Manual;
-        if (manual && Interlocked.CompareExchange(ref _manualPending, 1, 0) != 0) return;
+        if (manual && Interlocked.CompareExchange(ref _manualPending, 1, 0) != 0) return null;
         bool acquired = false;
         try
         {
@@ -102,8 +135,12 @@ internal sealed class UpdateSession : IAsyncDisposable
             UpdateView view = View;
             // A manual check deliberately reveals even a previously skipped release.
             if (manual)
+            {
                 Publish(view with { ManualResult = result,
                     Update = result.Status == UpdateCheckStatus.Available ? result.Update : view.Update });
+                SignalScheduleChanged();
+            }
+            return result;
         }
         finally
         {
@@ -143,11 +180,12 @@ internal sealed class UpdateSession : IAsyncDisposable
             UpdateState state = await _service.GetStateAsync(_lifetime.Token).ConfigureAwait(false);
             bool disabled = _disable() == "1";
             UpdateInfo? update = state.FoundUpdate is { } found && !disabled && found.Version.CompareTo(_current) > 0
-                && !found.Version.Equals(state.SkippedVersion) && (_prereleases || !found.Version.IsPrerelease) ? found : null;
+                && !found.Version.Equals(state.SkippedVersion) && (_prereleases || !found.Version.IsPrerelease)
+                ? UpdateReleaseParser.ForChannel(found, _runtimeIdentifier, _channel) : null;
             Publish(View with { LastCheckedUtc = state.LastCheckedUtc, Update = update,
                 ManualResult = clearManual ? null : View.ManualResult, EnvironmentDisabled = disabled });
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Log.Information(error, "Could not read profile update state.");
         }

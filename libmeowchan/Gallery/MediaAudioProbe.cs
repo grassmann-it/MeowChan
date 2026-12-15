@@ -21,7 +21,7 @@ internal enum MediaAudio { Unknown, Silent, HasSound }
 internal static class MediaAudioProbe
 {
     /// <summary>Changes whenever the parser's answers can change, so cached results are probed again.</summary>
-    internal const int Version = 1;
+    internal const int Version = 2;
     /// <summary>Upper bound of bytes read from the file; seeking over payload is free.</summary>
     internal const int MaximumReadBytes = 4 * 1024 * 1024;
     private const int MaximumElements = 100_000;
@@ -29,8 +29,11 @@ internal static class MediaAudioProbe
     /// The stream must be readable and seekable. IO errors of the stream itself propagate (the file is
     /// then unavailable, which is not the same as undecidable); a short file is a truncated file.
     /// </summary>
-    internal static MediaAudio Probe(Stream stream)
+    internal static MediaAudio Probe(Stream stream) => Probe(stream, out _);
+
+    internal static MediaAudio Probe(Stream stream, out int bytesRead)
     {
+        bytesRead = 0;
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanRead || !stream.CanSeek) throw new ArgumentException("The stream must be readable and seekable.", nameof(stream));
         Reader reader = new(stream);
@@ -44,6 +47,7 @@ internal static class MediaAudioProbe
             return IsBoxType(head.Slice(4, 4)) ? IsoBmff.Probe(reader) : MediaAudio.Unknown;
         }
         catch (Undecidable) { return MediaAudio.Unknown; }
+        finally { bytesRead = reader.BytesRead; }
     }
 
     // Boxes a file may start with. Anything else is not a container this probe understands.
@@ -57,13 +61,21 @@ internal static class MediaAudioProbe
     private sealed class Reader
     {
         private readonly Stream _stream;
+        private readonly bool _countDiskRead;
         private int _remaining = MaximumReadBytes;
+        private int _bytesRead;
         private int _elements;
 
-        internal Reader(Stream stream) { _stream = stream; Length = stream.Length; }
+        internal Reader(Stream stream)
+        {
+            _stream = stream;
+            _countDiskRead = stream is FileStream;
+            Length = stream.Length;
+        }
 
         internal long Length { get; }
         internal long Position => _stream.Position;
+        internal int BytesRead => _bytesRead;
 
         internal void Seek(long position)
         {
@@ -75,8 +87,14 @@ internal static class MediaAudioProbe
         {
             if (buffer.Length > _remaining) throw new Undecidable(); // over budget
             _remaining -= buffer.Length;
-            try { _stream.ReadExactly(buffer); }
-            catch (EndOfStreamException) { throw new Undecidable(); } // truncated
+            while (!buffer.IsEmpty)
+            {
+                int read = _stream.Read(buffer);
+                if (read == 0) throw new Undecidable(); // truncated
+                _bytesRead += read;
+                if (_countDiskRead) GalleryDiskReadStream.Count(read);
+                buffer = buffer[read..];
+            }
         }
 
         // Each header read counts as one element, so a file of endless tiny boxes ends here too.
@@ -128,7 +146,7 @@ internal static class MediaAudioProbe
                 payload += 8;
             }
             else if (size == 0) size = parentEnd - start; // to the end of the enclosing box or file
-            if (size < payload - start || start + size > parentEnd) throw new Undecidable(); // too small, or beyond its parent: damaged or truncated
+            if (size < payload - start || size > parentEnd - start) throw new Undecidable(); // too small, or beyond its parent: damaged or truncated
             string type = System.Text.Encoding.Latin1.GetString(header.Slice(4, 4));
             return new Box(type, start, payload, start + size);
         }
@@ -274,7 +292,11 @@ internal static class MediaAudioProbe
                         else if (field.Id == Ebml.SeekPosition) at = reader.ReadUnsigned((int)field.Size);
                         inner = field.End;
                     }
-                    if (id == Ebml.Tracks && at is long relative) return segmentStart + relative;
+                    if (id == Ebml.Tracks && at is long relative)
+                    {
+                        if (relative < 0 || relative > long.MaxValue - segmentStart) throw new Undecidable();
+                        return segmentStart + relative;
+                    }
                 }
                 position = seek.End;
             }

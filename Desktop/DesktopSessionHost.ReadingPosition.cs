@@ -106,7 +106,8 @@ internal sealed partial class DesktopSessionHost
             if (length > LocalReadingHistory.MaximumFileBytes)
                 throw new InvalidDataException("The saved reading history is too large.");
             byte[] bytes = new byte[length];
-            file.ReadExactly(bytes);
+            try { file.ReadExactly(bytes); }
+            finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
             LocalReadingHistory history = LocalReadingHistory.ParseTolerant(bytes, out int dropped);
             if (dropped > 0) _logger.Warning("{Dropped} unreadable or duplicate reading history entries were left out.", dropped);
             return history;
@@ -115,6 +116,9 @@ internal sealed partial class DesktopSessionHost
         catch (DirectoryNotFoundException) { return null; }
     }
 
+    private byte[] ReadReadingPositionBytes() => RegularProfileFile.ReadBoundedBytes(ReadingPositionPath, 16384)
+        ?? throw new FileNotFoundException();
+
     // The place an older version saved (no list yet), as the oldest entry; unreadable or invalid means no entry.
     private LocalReadingHistoryEntry? ReadLegacyPositionEntry()
     {
@@ -122,7 +126,7 @@ internal sealed partial class DesktopSessionHost
         {
             FileInfo info = new(ReadingPositionPath);
             if (!info.Exists || info.Length > 16384) return null;
-            LocalReadingPosition? position = JsonSerializer.Deserialize(File.ReadAllBytes(ReadingPositionPath), ReadingPositionJsonContext.Default.LocalReadingPosition);
+            LocalReadingPosition? position = JsonSerializer.Deserialize(ReadReadingPositionBytes(), ReadingPositionJsonContext.Default.LocalReadingPosition);
             if (position == null) return null;
             position.Validate();
             return new LocalReadingHistoryEntry(position, new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero));
@@ -148,7 +152,7 @@ internal sealed partial class DesktopSessionHost
             FileInfo info = new(ReadingPositionPath);
             if (!info.Exists) return Array.Empty<LocalReadingHistoryEntry>();
             if (info.Length > 16384) throw new InvalidDataException("The saved reading position is too large.");
-            LocalReadingPosition position = JsonSerializer.Deserialize(File.ReadAllBytes(ReadingPositionPath), ReadingPositionJsonContext.Default.LocalReadingPosition)
+            LocalReadingPosition position = JsonSerializer.Deserialize(ReadReadingPositionBytes(), ReadingPositionJsonContext.Default.LocalReadingPosition)
                 ?? throw new InvalidDataException("The saved reading position is empty.");
             position.Validate();
             return new[] { new LocalReadingHistoryEntry(position, new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero)) };
@@ -168,7 +172,7 @@ internal sealed partial class DesktopSessionHost
             {
                 if (new FileInfo(ReadingPositionPath).Length > 16384)
                     throw new InvalidDataException("The saved reading position is too large.");
-                bytes = File.ReadAllBytes(ReadingPositionPath);
+                bytes = ReadReadingPositionBytes();
             }
             catch (FileNotFoundException) { return null; }
             catch (DirectoryNotFoundException) { return null; }

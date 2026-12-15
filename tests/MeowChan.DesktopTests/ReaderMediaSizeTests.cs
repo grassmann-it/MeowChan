@@ -5,12 +5,12 @@ namespace MeowChan.DesktopTests;
 public sealed class ReaderMediaSizeTests
 {
     [Fact]
-    public void DefaultsTurnLargerImagesOnAndLeaveFocusAndHoverOff()
+    public void DefaultsTurnLargerImagesAndHoverOnAndLeaveFocusOff()
     {
         Config config = new();
         Assert.True(config.ReaderTextlessLargeImages);
         Assert.False(config.ReaderFocusedMediaEnlarge);
-        Assert.False(config.ReaderHoverEnlarge);
+        Assert.True(config.ReaderHoverEnlarge);
         Assert.Equal(ReaderMediaPreferences.Default, ReaderMediaPreferences.From(config));
         Assert.Equal(50, config.ReadingHistoryLimit);
         Assert.Equal(new ReaderDisplayPreferences().Media, ReaderMediaPreferences.Default);
@@ -22,7 +22,7 @@ public sealed class ReaderMediaSizeTests
         Config source = new()
         {
             ReaderTextlessLargeImages = false, ReaderTextlessMediaWidth = 500, ReaderFocusedMediaEnlarge = true, ReaderFocusedMediaScalePercent = 250,
-            ReaderHoverEnlarge = true, ReaderHoverEnlargeSize = 800, ReaderHoverEnlargeDelayMs = 600, ReadingHistoryLimit = 70
+            ReaderHoverEnlarge = false, ReaderHoverEnlargeSize = 800, ReaderHoverEnlargeDelayMs = 600, ReadingHistoryLimit = 70
         };
         Config clone = source.Clone();
         Config copy = new();
@@ -31,7 +31,7 @@ public sealed class ReaderMediaSizeTests
         {
             Assert.Equal(ReaderMediaPreferences.From(source), ReaderMediaPreferences.From(config));
             Assert.Equal(70, config.ReadingHistoryLimit);
-            Assert.Equal(new ReaderMediaPreferences(false, 500, true, 250, true, 800, 600), ReaderMediaPreferences.From(config));
+            Assert.Equal(new ReaderMediaPreferences(false, 500, true, 250, false, 800, 600), ReaderMediaPreferences.From(config));
         }
     }
 
@@ -119,7 +119,7 @@ public sealed class ReaderMediaSizeTests
     public void OnlyTextlessChangesRebuildThePostsImages()
     {
         ReaderMediaPreferences baseline = ReaderMediaPreferences.Default;
-        Assert.True(baseline.SamePostImages(baseline with { FocusedEnlarge = true, FocusedScalePercent = 400, HoverEnlarge = true, HoverSize = 900, HoverDelayMs = 200 }));
+        Assert.True(baseline.SamePostImages(baseline with { FocusedEnlarge = true, FocusedScalePercent = 400, HoverEnlarge = false, HoverSize = 900, HoverDelayMs = 200 }));
         Assert.False(baseline.SamePostImages(baseline with { TextlessLarge = false }));
         Assert.False(baseline.SamePostImages(baseline with { TextlessWidth = 500 }));
         ReaderMediaPreferences off = baseline with { TextlessLarge = false };

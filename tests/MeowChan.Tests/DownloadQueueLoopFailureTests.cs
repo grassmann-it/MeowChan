@@ -23,7 +23,7 @@ public sealed class DownloadQueueLoopFailureTests
         ProbeThread thread = new(board.Board, new Uri(Url));
         RecordingSink sink = new();
         using Logger logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
-        DownloadQueue queue = new(1, 1L << 30, logger: logger);
+        await using DownloadQueue queue = new(1, 1L << 30, logger: logger);
         ConcurrentQueue<string> warnings = new();
         queue.PersistenceFailed += warnings.Enqueue;
         int passes = 0;
@@ -57,7 +57,7 @@ public sealed class DownloadQueueLoopFailureTests
         using StubImageBoard board = new();
         ProbeThread thread = new(board.Board, new Uri(Url));
         ThrowingTimeProvider clock = new();
-        DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         queue.BindProfileLease(lease);
         lease.Admission.CompleteStartup();
         using ProfileProducerEpoch epoch = new(lease.Admission.EnterOrdinaryWriter());
@@ -90,7 +90,7 @@ public sealed class DownloadQueueLoopFailureTests
         WorkResource owner = ExpiredOwner(store, directory.Path);
         using StubImageBoard board = new();
         ProbeThread thread = new(board.Board, new Uri(Url));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         ConcurrentQueue<string> warnings = new();
         queue.PersistenceFailed += warnings.Enqueue;
         int passes = 0;
@@ -126,7 +126,7 @@ public sealed class DownloadQueueLoopFailureTests
             { Url = Url, OutputRoot = directory.Path, Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
         using StubImageBoard board = new();
         ProbeThread thread = new(board.Board, new Uri(Url));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         int quarantines = 0;
         queue.PersistenceFailed += _ =>
         {
@@ -165,6 +165,7 @@ public sealed class DownloadQueueLoopFailureTests
             EndObservedAt = DateTimeOffset.UtcNow.AddHours(-13) });
         store.CommitMedia(new MediaWork { ResourceUrl = Url, Generation = 1, MediaIdentifier = "missing",
             DestinationPath = Path.Combine(root, "missing.bin"), DownloadUrl = "https://stub.test/media.bin",
+            TargetVolume = DownloadVolumeIdentity.Read(root),
             Status = MediaWorkStatus.Waiting, HttpStatus = 404, Failure = "Not found",
             Attempts = 1, ConsecutiveNotFound = 1, DueAt = DateTimeOffset.UtcNow.AddHours(2) });
         return owner;

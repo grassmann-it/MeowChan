@@ -17,7 +17,24 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
     private static string NewKey() => "meter-" + Guid.NewGuid().ToString("N");
 
     private HttpClient Metered(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> inner)
-        => new(new MeteringHandler(new DelegateHandler(inner), _registry));
+    {
+        DelegateHandler? handler = null;
+        MeteringHandler? meter = null;
+        try
+        {
+            handler = new DelegateHandler(inner);
+            meter = new MeteringHandler(handler, _registry);
+            handler = null; // The meter owns the inner transport.
+            HttpClient client = new(meter);
+            meter = null; // The client owns the meter.
+            return client;
+        }
+        finally
+        {
+            meter?.Dispose();
+            handler?.Dispose();
+        }
+    }
 
     private static HttpRequestMessage Get(string key, string url = "https://meter.test/file", HttpMethod? method = null)
     {
@@ -104,7 +121,8 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
             response.Headers.ETag = new("\"abc\"");
             return Task.FromResult(response);
         });
-        using HttpResponseMessage response = await client.SendAsync(Get(key), HttpCompletionOption.ResponseHeadersRead);
+        using HttpRequestMessage responseRequest = Get(key);
+        using HttpResponseMessage response = await client.SendAsync(responseRequest, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(payload.Length, response.Content.Headers.ContentLength);
         Assert.Equal("image/png", response.Content.Headers.ContentType!.MediaType);
         Assert.Equal("a.png", response.Content.Headers.ContentDisposition!.FileName);
@@ -123,8 +141,10 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
             if (known) content.Headers.ContentLength = 300;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         });
-        using HttpResponseMessage known = await client.SendAsync(Get(key, "https://meter.test/known"), HttpCompletionOption.ResponseHeadersRead);
-        using HttpResponseMessage unknown = await client.SendAsync(Get(key, "https://meter.test/unknown"), HttpCompletionOption.ResponseHeadersRead);
+        using HttpRequestMessage knownRequest = Get(key, "https://meter.test/known");
+        using HttpResponseMessage known = await client.SendAsync(knownRequest, HttpCompletionOption.ResponseHeadersRead);
+        using HttpRequestMessage unknownRequest = Get(key, "https://meter.test/unknown");
+        using HttpResponseMessage unknown = await client.SendAsync(unknownRequest, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(300, known.Content.Headers.ContentLength);
         Assert.Null(unknown.Content.Headers.ContentLength);
     }
@@ -141,7 +161,8 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
     {
         string key = NewKey();
         using HttpClient client = Metered((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = new ByteArrayContent([1, 2, 3]) }));
-        using HttpResponseMessage response = await client.SendAsync(Get(key), HttpCompletionOption.ResponseHeadersRead);
+        using HttpRequestMessage responseRequest = Get(key);
+        using HttpResponseMessage response = await client.SendAsync(responseRequest, HttpCompletionOption.ResponseHeadersRead);
         await response.Content.ReadAsByteArrayAsync();
         SourceCounters counters = _registry.For(key);
         Assert.Equal(0, Read(ref counters.NetUp));
@@ -155,7 +176,8 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
     {
         string key = NewKey();
         using HttpClient client = Metered((_, _) => throw new HttpRequestException("connection refused"));
-        await Assert.ThrowsAsync<HttpRequestException>(() => client.SendAsync(Get(key)));
+        using HttpRequestMessage request = Get(key);
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.SendAsync(request));
         SourceCounters counters = _registry.For(key);
         Assert.Equal(0, Read(ref counters.NetUp));
         Assert.Equal(1, Read(ref counters.Requests));
@@ -174,7 +196,8 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
             await Task.Delay(Timeout.Infinite, token);
             return new HttpResponseMessage();
         });
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.SendAsync(Get(key), cancellation.Token));
+        using HttpRequestMessage request = Get(key);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.SendAsync(request, cancellation.Token));
         SourceCounters counters = _registry.For(key);
         Assert.Equal(0, Read(ref counters.NetUp));
         Assert.Equal(1, Read(ref counters.Requests));
@@ -186,7 +209,8 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
     {
         string key = NewKey();
         using HttpClient client = Metered((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        using HttpResponseMessage response = await client.SendAsync(Get(key, method: HttpMethod.Head), HttpCompletionOption.ResponseHeadersRead);
+        using HttpRequestMessage responseRequest = Get(key, method: HttpMethod.Head);
+        using HttpResponseMessage response = await client.SendAsync(responseRequest, HttpCompletionOption.ResponseHeadersRead);
         Assert.Empty(await response.Content.ReadAsByteArrayAsync());
         SourceCounters counters = _registry.For(key);
         Assert.Equal(0, Read(ref counters.NetUp));
@@ -201,7 +225,8 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
         using CancellationTokenSource cancellation = new();
         using HttpClient client = Metered((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         { Content = new StreamContent(new ScriptedStream(1000, ScriptedEnd.Hang)) }));
-        using HttpResponseMessage response = await client.SendAsync(Get(key), HttpCompletionOption.ResponseHeadersRead);
+        using HttpRequestMessage responseRequest = Get(key);
+        using HttpResponseMessage response = await client.SendAsync(responseRequest, HttpCompletionOption.ResponseHeadersRead);
         await using Stream body = await response.Content.ReadAsStreamAsync();
         byte[] buffer = new byte[4096];
         Assert.Equal(1000, await body.ReadAsync(buffer, cancellation.Token));
@@ -220,7 +245,8 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
         string key = NewKey();
         using HttpClient client = Metered((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         { Content = new StreamContent(new ScriptedStream(500, ScriptedEnd.Fail)) }));
-        using HttpResponseMessage response = await client.SendAsync(Get(key), HttpCompletionOption.ResponseHeadersRead);
+        using HttpRequestMessage responseRequest = Get(key);
+        using HttpResponseMessage response = await client.SendAsync(responseRequest, HttpCompletionOption.ResponseHeadersRead);
         await using Stream body = await response.Content.ReadAsStreamAsync();
         byte[] buffer = new byte[4096];
         Assert.Equal(500, await body.ReadAsync(buffer));
@@ -242,7 +268,8 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
         { Content = new StreamContent(new YieldingStream(payload, 4096)) }));
         await Task.WhenAll(Enumerable.Range(0, Responses).Select(async _ =>
         {
-            using HttpResponseMessage response = await client.SendAsync(Get(key), HttpCompletionOption.ResponseHeadersRead);
+            using HttpRequestMessage responseRequest = Get(key);
+            using HttpResponseMessage response = await client.SendAsync(responseRequest, HttpCompletionOption.ResponseHeadersRead);
             Assert.Equal(payload, await response.Content.ReadAsByteArrayAsync());
         }));
         SourceCounters counters = _registry.For(key);
@@ -257,7 +284,8 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
         string optioned = NewKey();
         string host = "host-" + Guid.NewGuid().ToString("N") + ".test";
         using HttpClient client = Metered((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2]) }));
-        using (await client.SendAsync(Get(optioned, "https://" + host + "/a"), HttpCompletionOption.ResponseHeadersRead)) { }
+        using HttpRequestMessage request = Get(optioned, "https://" + host + "/a");
+        using (await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead)) { }
         using (await client.GetAsync("https://" + host + "/b")) { }
         Assert.Equal(1, Read(ref _registry.For(optioned).Requests));
         Assert.Equal(1, Read(ref _registry.For(host).Requests));
@@ -356,7 +384,7 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
         Assert.True(allocated < 1024, $"allocated {allocated} bytes over 200000 counted reads");
 
         // Overhead for the report (not asserted): counted versus uncounted reads of the same stream.
-        EndlessStream raw = new();
+        using EndlessStream raw = new();
         Stopwatch watch = Stopwatch.StartNew();
         for (int i = 0; i < 1_000_000; i++) _ = raw.Read(buffer.AsSpan());
         double rawNs = watch.Elapsed.TotalNanoseconds / 1_000_000;
@@ -371,11 +399,19 @@ public sealed class TransferMeteringTests(ITestOutputHelper output)
         for (int attempt = 0; ; attempt++)
         {
             int port = Random.Shared.Next(20000, 60000);
-            HttpListener listener = new();
-            prefix = $"http://127.0.0.1:{port}/";
-            listener.Prefixes.Add(prefix);
-            try { listener.Start(); return listener; }
-            catch (HttpListenerException) when (attempt < 20) { listener.Close(); }
+            HttpListener? listener = null;
+            try
+            {
+                listener = new HttpListener();
+                prefix = $"http://127.0.0.1:{port}/";
+                listener.Prefixes.Add(prefix);
+                listener.Start();
+                HttpListener started = listener;
+                listener = null;
+                return started;
+            }
+            catch (HttpListenerException) when (attempt < 20) { }
+            finally { ((IDisposable?)listener)?.Dispose(); }
         }
     }
 

@@ -6,7 +6,7 @@ using MeowChan.Desktop;
 
 namespace MeowChan.DesktopTests;
 
-// The header tagline mode "Interval" (New every N minutes) and its companion setting Config.HeaderTaglineIntervalMinutes (default 5, from 1 to 1440):
+// The header tagline mode "Interval" (New every N minutes) and its companion setting Config.HeaderTaglineIntervalMinutes (default 15, from 1 to 1440):
 // clone, copy, export, import, reset, a conditional row of the Settings page, the window's timer and the texts in all 12 languages.
 [Collection("Localization")]
 public sealed class TaglineIntervalTests : IDisposable
@@ -15,11 +15,11 @@ public sealed class TaglineIntervalTests : IDisposable
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
 
     [Fact]
-    public void TheMinutesHaveADefaultOfFiveFromOneTo1440AndEveryPathCarriesThem()
+    public void TheMinutesHaveADefaultOfFifteenFromOneTo1440AndEveryPathCarriesThem()
     {
-        Assert.Equal((5, 1, 1440), (Config.HeaderTaglineIntervalMinutesDefault, Config.HeaderTaglineIntervalMinutesMinimum, Config.HeaderTaglineIntervalMinutesMaximum));
+        Assert.Equal((15, 1, 1440), (Config.HeaderTaglineIntervalMinutesDefault, Config.HeaderTaglineIntervalMinutesMinimum, Config.HeaderTaglineIntervalMinutesMaximum));
         Config defaults = new();
-        Assert.Equal(5, defaults.HeaderTaglineIntervalMinutes);
+        Assert.Equal((TaglinePicker.ModeMixed, 15), (defaults.HeaderTagline, defaults.HeaderTaglineIntervalMinutes));
         defaults.Validate();
         foreach (int valid in new[] { 1, 77, 1440 })
         {
@@ -51,9 +51,9 @@ public sealed class TaglineIntervalTests : IDisposable
     [InlineData("100", 100)]
     [InlineData("0", 1)]
     [InlineData("100000", 1440)]
-    [InlineData("1.5", 5)]
-    [InlineData("\"x\"", 5)]
-    [InlineData("{}", 5)]
+    [InlineData("1.5", 15)]
+    [InlineData("\"x\"", 15)]
+    [InlineData("{}", 15)]
     public void LoadingRepairsOnlyThePreference(string raw, int expected)
     {
         string directory = Directory.CreateTempSubdirectory("meowchan-taglineminutes-").FullName;
@@ -74,9 +74,26 @@ public sealed class TaglineIntervalTests : IDisposable
             // Old settings without the value stay loadable and get the default.
             document.Remove(nameof(Config.HeaderTaglineIntervalMinutes));
             File.WriteAllText(path, document.ToJsonString());
-            Assert.Equal(5, Config.LoadConfig(directory).HeaderTaglineIntervalMinutes);
+            Assert.Equal(15, Config.LoadConfig(directory).HeaderTaglineIntervalMinutes);
         }
         finally { Directory.Delete(directory, true); }
+    }
+
+    [Theory]
+    [InlineData("PerStart", 5)]
+    [InlineData("Interval", 17)]
+    [InlineData("Off", 1)]
+    [InlineData("Fixed", 2)]
+    [InlineData("Daily", 30)]
+    public void ExplicitModesAndIntervalsDoNotMigrateToTheMixedDefault(string mode, int minutes)
+    {
+        JsonObject saved = new()
+        {
+            [nameof(Config.HeaderTagline)] = mode,
+            [nameof(Config.HeaderTaglineIntervalMinutes)] = minutes
+        };
+        Config restored = JsonSerializer.Deserialize(saved.ToJsonString(), ConfigJsonContext.Default.Config)!;
+        Assert.Equal((mode, minutes), (restored.HeaderTagline, restored.HeaderTaglineIntervalMinutes));
     }
 
     [Fact]
@@ -84,7 +101,7 @@ public sealed class TaglineIntervalTests : IDisposable
     {
         Assert.Contains(TaglinePicker.ModeInterval, TaglinePicker.Modes);
         Assert.Equal(TaglinePicker.ModeInterval, TaglinePicker.NormalizeMode("interval"));
-        Assert.Equal(TaglinePicker.ModePerStart, TaglinePicker.NormalizeMode("every-n"));
+        Assert.Equal(TaglinePicker.ModeMixed, TaglinePicker.NormalizeMode("every-n"));
         Config config = new() { HeaderTagline = "interval" };
         Assert.Equal("Interval", config.HeaderTagline);
         IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
@@ -100,7 +117,7 @@ public sealed class TaglineIntervalTests : IDisposable
         foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
         {
             Texts.SetLanguage(language);
-            foreach (string key in new[] { "settings.headerTagline.interval", "settings.headerTagline.intervalLabel", "settings.headerTagline.intervalHint" })
+            foreach (string key in new[] { "settings.headerTagline.interval", "settings.headerTagline.mixed", "settings.headerTagline.perReopen", "settings.headerTagline.intervalLabel", "settings.headerTagline.intervalHint" })
                 Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), language + " " + key);
             string formatted = Texts.T("settings.headerTagline.intervalHint", "⟨default⟩", "⟨min⟩", "⟨max⟩");
             Assert.Contains("⟨default⟩", formatted);

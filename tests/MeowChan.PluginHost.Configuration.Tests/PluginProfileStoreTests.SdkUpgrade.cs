@@ -8,6 +8,27 @@ namespace MeowChan.PluginHost.Configuration.Tests;
 
 public sealed partial class PluginProfileStoreTests
 {
+    [Fact]
+    public async Task TaggerOnlyProfileKeepsTheDeclared11SdkAndRejectsAnUnsupportedSdk()
+    {
+        PluginCandidateObservation candidate = Candidate("tagger");
+        PluginDescription description = candidate.Description! with
+        {
+            SdkVersion = "1.1.0", Filters = [],
+            Taggers = [new("tags", "Tagger", "Offline", TaggerContract.Version, TaggerMediaKind.Image, ["image/png"], [], Empty)]
+        };
+        PluginProfileStore store = Store();
+        PluginProfileSnapshot observed = await store.ObserveCandidateAsync(candidate with { Description = description }, 0);
+        PluginProfileSnapshot reopened = await Store().ReadAsync();
+        PluginDescription saved = Assert.IsType<PluginDescription>(Assert.Single(Assert.Single(reopened.Plugins).Candidates).Description);
+        Assert.Equal(SdkJson.Serialize(description), SdkJson.Serialize(saved));
+
+        PluginConfigurationValidationException invalid = await Assert.ThrowsAsync<PluginConfigurationValidationException>(() =>
+            store.ObserveCandidateAsync(candidate with { Description = description with { SdkVersion = "1.0.0" } }, observed.Revision));
+        Assert.Contains(invalid.Issues, issue => issue.Code == "incompatible_sdk");
+        Assert.Equal(observed.Revision, (await Store().ReadAsync()).Revision);
+    }
+
     // These are synthetic delivered manifests and profiles, never the installed profile.
     private async Task<(PluginCandidateObservation Candidate, DeliveredCandidateProvenance Proof)> SdkDelivery(
         string installation, string build, string sdk = "1.0.0", Func<PluginDescription, PluginDescription>? change = null,
@@ -74,17 +95,20 @@ public sealed partial class PluginProfileStoreTests
         }
     }
 
-    [Fact]
-    public async Task AutomaticSdkTransitionOffersDurableOptionalExplicitReviewForExactActiveBuild()
+    [Theory]
+    [InlineData("1.0.0", "1.1.0")]
+    [InlineData("1.0.0", "1.2.0")]
+    [InlineData("1.1.0", "1.2.0")]
+    public async Task AutomaticSdkTransitionOffersDurableOptionalExplicitReviewForExactActiveBuild(string from, string to)
     {
-        var old = await SdkDelivery("sdk-review", "old");
+        var old = await SdkDelivery("sdk-review", "old", from);
         var store = Store();
         var state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Proof], [], 0);
-        var next = await SdkDelivery("sdk-review", "new", "1.1.0");
+        var next = await SdkDelivery("sdk-review", "new", to);
 
         state = await store.ApplyBundledStartupAsync([next.Candidate], [next.Proof], [], state.Revision);
         PluginActivationSnapshot automatic = Assert.Single(state.Plugins);
-        Assert.Equal(new PluginSdkTransitionSnapshot("1.0.0", "1.1.0", next.Proof.ExecutionRevision),
+        Assert.Equal(new PluginSdkTransitionSnapshot(from, to, next.Proof.ExecutionRevision),
             automatic.AutomaticSdkTransition);
         Assert.False(automatic.AutomaticSdkTransition!.ExplicitlyApproved);
 
@@ -117,7 +141,7 @@ public sealed partial class PluginProfileStoreTests
     public async Task SdkUpgradeRejectsAllOtherDescriptionChanges(string mutation)
     {
         string oldSdk = mutation == "reverse" ? "1.1.0" : "1.0.0";
-        string newSdk = mutation == "reverse" ? "1.0.0" : mutation == "unknown" ? "1.2.0" : "1.1.0";
+        string newSdk = mutation == "reverse" ? "1.0.0" : mutation == "unknown" ? "1.3.0" : "1.1.0";
         var old = await SdkDelivery("sdk-material", "old", oldSdk);
         var state = await Store().ApplyBundledStartupAsync([old.Candidate], [old.Proof], ["shared"], 0);
         state = await AddReviewedFilterGrantsAsync(Store(), state);

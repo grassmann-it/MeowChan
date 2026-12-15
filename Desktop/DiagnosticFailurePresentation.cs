@@ -51,6 +51,21 @@ internal static class DiagnosticFailurePresentation
     internal static string Short(FailureInfo failure, DiagnosticOperation operation) =>
         Facts(failure, operation)[0].Short;
 
+    /// <summary>
+    /// Diagnostics table and overview summary: uses the localized short label of the first classified
+    /// cause so entries with the same known cause group together, and keeps the redacted original message for
+    /// unclassified failures.
+    /// </summary>
+    internal static string Summary(FailureInfo failure, DiagnosticOperation operation)
+    {
+        List<Fact> facts = Facts(failure, operation);
+        foreach (Fact fact in facts)
+            if (fact.Known) return fact.Short;
+        return string.IsNullOrWhiteSpace(failure.Message)
+            ? facts[0].Short
+            : Redact(failure.Message);
+    }
+
     /// <summary><see cref="Short"/> plus the reported retry time, when there is one.</summary>
     internal static string Headline(FailureInfo failure, DiagnosticOperation operation) =>
         failure.RetryAt is DateTimeOffset retryAt
@@ -59,17 +74,19 @@ internal static class DiagnosticFailurePresentation
 
     /// <summary>Headline and message on one line: the form used where space is short (Sources detail, media list).</summary>
     internal static string Line(FailureInfo failure, DiagnosticOperation operation) =>
-        Redact(Headline(failure, operation) + " · " + failure.Message);
+        Redact(Headline(failure, operation) + (string.IsNullOrEmpty(failure.Message) ? string.Empty : " · " + failure.Message));
 
     /// <summary>
-    /// Downloads inspector form: the headline, the same observed-result sentences Diagnostics shows, then the
+    /// Downloads inspector form: the headline, observed results, any reported proxy HTTP status, and the
     /// producer's own message. No action text; the inspector has its own buttons.
     /// </summary>
     internal static string Inspector(FailureInfo failure, DiagnosticOperation operation)
     {
         List<string> lines = new() { Headline(failure, operation) };
         lines.AddRange(Facts(failure, operation).Select(fact => fact.Long));
-        lines.Add(failure.Message);
+        if (IsProxyTunnel(failure) && failure.HttpStatusCode is System.Net.HttpStatusCode status)
+            lines.Add(HttpStatusText((int)status));
+        if (!string.IsNullOrEmpty(failure.Message)) lines.Add(failure.Message);
         return Redact(string.Join(Environment.NewLine, lines));
     }
 
@@ -82,8 +99,8 @@ internal static class DiagnosticFailurePresentation
         lines.AddRange(evidence);
         // Keep the established technical category, HTTP spelling and original message intact.
         lines.Add(failure.Kind + (failure.HttpStatusCode is System.Net.HttpStatusCode code
-            ? " · HTTP " + ((int)code).ToString(CultureInfo.InvariantCulture) : string.Empty));
-        lines.Add(failure.Message);
+            ? " · " + HttpStatusText((int)code) : string.Empty));
+        if (!string.IsNullOrEmpty(failure.Message)) lines.Add(failure.Message);
         if (!string.IsNullOrWhiteSpace(failure.DiagnosticCode))
             lines.Add(Texts.T("diagnostics.observed.code", failure.DiagnosticCode));
         if (failure.RetryAt is DateTimeOffset retryAt)
@@ -95,13 +112,15 @@ internal static class DiagnosticFailurePresentation
         }
         // Status and reported RetryAt are observations, not evidence of a current retry plan.
         string retry = RetryButton(operation);
-        lines.Add(operation == DiagnosticOperation.Selection ? Next("diagnostics.observed.checkSource")
-            : failure.Kind == FailureKind.Storage ? Next("diagnostics.observed.checkStorage", retry)
-            : IsWaiting(progress) ? Next("diagnostics.observed.wait")
-            : failure.Kind == FailureKind.InvalidData
-                || failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound
-                ? Next("diagnostics.observed.checkSourceRetry", retry)
-            : Next("diagnostics.observed.retry", retry));
+        if (failure.DiagnosticCode != BrowserChallengeException.Code)
+            lines.Add(operation == DiagnosticOperation.Selection ? Next("diagnostics.observed.checkSource")
+                : failure.Kind == FailureKind.Storage ? Next("diagnostics.observed.checkStorage", retry)
+                : IsWaiting(progress) ? Next("diagnostics.observed.wait")
+                : failure.Kind == FailureKind.InvalidData
+                    || (!IsProxyTunnel(failure)
+                        && failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound)
+                    ? Next("diagnostics.observed.checkSourceRetry", retry)
+                : Next("diagnostics.observed.retry", retry));
         return Redact(string.Join(Environment.NewLine, lines));
     }
 
@@ -128,7 +147,26 @@ internal static class DiagnosticFailurePresentation
         lines.Add(existingDetails);
         // Match the existing work-detail window, without adding endpoints or interpreting durable Failure text.
         // These records retain status/attempt/due facts, but no diagnostic code or network-stage evidence.
-        foreach (MediaWork media in work.Media.Where(item => item.Status != MediaWorkStatus.Succeeded).Take(5))
+        HashSet<string>? previewCovered = null;
+        foreach (MediaWork item in work.Media)
+            if (MeowChan.Storage.ArchivePreviewMedia.IsPreviewVariant(item.Variant) && item.Status != MediaWorkStatus.Excluded)
+                (previewCovered ??= new HashSet<string>(StringComparer.Ordinal)).Add(item.MediaIdentifier);
+        MediaWork[] uncoveredArchivedMissing = work.Media
+            .Where(item => item.Status == MediaWorkStatus.Expired
+                && item.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing
+                && (previewCovered == null || !previewCovered.Contains(item.MediaIdentifier)))
+            .ToArray();
+        if (uncoveredArchivedMissing.Length > 0)
+        {
+            lines.Add(Operation(DiagnosticOperation.Media));
+            lines.Add(Texts.T("diagnostics.archivedOriginalMissingSummary", uncoveredArchivedMissing.Length));
+            lines.Add(Texts.T("diagnostics.observed.archivedOriginalMissing"));
+        }
+        foreach (MediaWork media in work.Media
+            .Where(item => item.Status != MediaWorkStatus.Succeeded
+                && !(MeowChan.Storage.ArchivePreviewMedia.IsPreviewVariant(item.Variant) && item.Status == MediaWorkStatus.Excluded)
+                && !(item.Status == MediaWorkStatus.Expired && item.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing))
+            .Take(5))
         {
             string name = string.IsNullOrWhiteSpace(media.OriginalFileName)
                 ? Texts.T("work.unnamedMedia") : media.OriginalFileName;
@@ -143,9 +181,16 @@ internal static class DiagnosticFailurePresentation
                 lines.Add(Next("diagnostics.observed.checkSource"));
                 continue;
             }
-            if (media.HttpStatus is int http)
+            if (media.FailureReason == MediaWorkFailureReason.BrowserChallenge)
+            {
+                lines.Add(Texts.T("work.browserChallenge"));
+                continue;
+            }
+            if (media.FailureReason == MediaWorkFailureReason.SourceRemoved)
+                lines.Add(Texts.T("work.guidance.sourceRemoved"));
+            else if (media.HttpStatus is int http)
                 lines.Add(HttpEvidence(http, DiagnosticOperation.Media).Long);
-            else if (media.Failure != null || media.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired)
+            else if (media.FailureReason == null && (media.Failure != null || media.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired))
                 lines.Add(Texts.T("diagnostics.observed.unknown"));
             if (media.DueAt is DateTimeOffset due) lines.Add(RetryAt(due));
             lines.Add(media.Status == MediaWorkStatus.Waiting ? Next("diagnostics.observed.wait")
@@ -161,7 +206,9 @@ internal static class DiagnosticFailurePresentation
 
     private static string Redact(string text) => DesktopLog.RedactText(text);
 
-    private static string FormatTime(DateTimeOffset value) => value.ToLocalTime().ToString("g", Texts.Culture);
+    private static string HttpStatusText(int status) => "HTTP " + status.ToString(CultureInfo.InvariantCulture);
+
+    private static string FormatTime(DateTimeOffset value) => TimestampText.Detail(value);
 
     private static string RetryAt(DateTimeOffset value) =>
         Texts.T("diagnostics.observed.retryAt", FormatTime(value));
@@ -169,22 +216,33 @@ internal static class DiagnosticFailurePresentation
     private static bool IsWaiting(RequestPolicyProgress? progress) =>
         progress?.Phase is RequestPolicyPhase.WaitingForAdmission or RequestPolicyPhase.Cooldown;
 
-    private readonly record struct Fact(string Long, string Short);
+    private readonly record struct Fact(string Long, string Short, bool Known = true);
 
-    private static Fact Of(string longKey, string shortKey) => new(Texts.T(longKey), Texts.T(shortKey));
+    private static Fact Of(string longKey, string shortKey, bool known = true) => new(Texts.T(longKey), Texts.T(shortKey), known);
 
     /// <summary>
     /// The observed facts of one failure, each as its long sentence (Diagnostics, inspector) and its short label
     /// (rows, Sources). Orthogonal facts stay orthogonal; the first entry is the headline. Never empty.
     /// </summary>
+    private static bool IsProxyTunnel(FailureInfo failure) =>
+        failure.NetworkStage == FailureNetworkStage.ProxyTunnel
+        || failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode;
+
     private static List<Fact> Facts(FailureInfo failure, DiagnosticOperation operation)
     {
+        if (failure.DiagnosticCode == BrowserChallengeException.Code)
+            return [Of("work.browserChallenge", "work.browserChallenge")];
+        // An HTTP status on a typed tunnel failure describes the proxy, not the destination.
+        if (IsProxyTunnel(failure))
+            return [Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel")];
         List<Fact> facts = new();
+        if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
+            facts.Add(Of("work.responseEnded", "work.responseEnded"));
         // Selection uses Storage as a legacy catch-all, including an unavailable filter host.
         // Without typed origin evidence this category does not establish a local storage failure.
         if (failure.Kind == FailureKind.Storage)
             facts.Add(operation == DiagnosticOperation.Selection
-                ? Of("diagnostics.observed.unknown", "failure.short.unknown")
+                ? Of("diagnostics.observed.unknown", "failure.short.unknown", known: false)
                 : Of("diagnostics.observed.storage", "failure.short.storage"));
         if (failure.HttpStatusCode is System.Net.HttpStatusCode http)
             facts.Add(HttpEvidence((int)http, operation));
@@ -206,7 +264,7 @@ internal static class DiagnosticFailurePresentation
         if (failure.Kind == FailureKind.InvalidData)
             facts.Add(Of("diagnostics.observed.invalidData", "failure.short.invalidData"));
         if (facts.Count == 0)
-            facts.Add(Of("diagnostics.observed.unknown", "failure.short.unknown"));
+            facts.Add(Of("diagnostics.observed.unknown", "failure.short.unknown", known: false));
         return facts;
     }
 
@@ -217,6 +275,6 @@ internal static class DiagnosticFailurePresentation
             ? "diagnostics.observed.media404" : "diagnostics.observed.http404", "failure.short.notFound"),
         429 => Of("diagnostics.observed.http429", "failure.short.throttled"),
         _ => new("HTTP " + status.ToString(CultureInfo.InvariantCulture) + " · " + Texts.T("diagnostics.observed.unknown"),
-            "HTTP " + status.ToString(CultureInfo.InvariantCulture))
+            "HTTP " + status.ToString(CultureInfo.InvariantCulture), Known: false)
     };
 }

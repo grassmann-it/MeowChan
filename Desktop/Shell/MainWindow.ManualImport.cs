@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using Serilog;
@@ -20,7 +22,7 @@ public partial class MainWindow
     private ManualImportDialog? _manualImportDialog;
     internal ManualImportDialog? ManualImportWindow => _manualImportDialog;
 
-    // The catalog is checked off the UI thread (a large catalog takes time to read once); drops that arrive meanwhile join the same dialog.
+    // The catalog is checked off the UI thread (a large catalog takes time to read once).
     private bool _manualImportOpening;
     private readonly List<string> _manualImportPending = new();
 
@@ -30,20 +32,19 @@ public partial class MainWindow
         && _session.State == DesktopSessionState.Ready && !WorkspaceCommandBusy && !HasVisibleShellDialog()
         && !HasBlockingPageDecision() && _archivePage?.IsReaderDialogOpen != true;
 
-    private void RegisterManualImportCommand() => _shortcutRouter?.Register(new MeowChan.Desktop.Commands.CommandRegistration(
+    private void RegisterManualImportCommand() => _shortcutRouter?.RegisterOwned(new MeowChan.Desktop.Commands.CommandRegistration(
         "import.open", this, () => !_largeReaderOpen && _gallery == null, () => CanOpenManualImport,
         () => OpenManualImportDialog(Array.Empty<string>())));
 
     private void OnManualImportMenuClick(object? sender, RoutedEventArgs e) => OpenManualImportDialog(Array.Empty<string>());
 
     /// <summary>Opens the import dialog (or brings the open one forward) and adds <paramref name="roots"/> to its selection.</summary>
-    internal void OpenManualImportDialog(IReadOnlyList<string> roots)
+    internal void OpenManualImportDialog(IReadOnlyList<string> roots, bool fromDrop = false)
     {
         if (_isClosing || _session.State != DesktopSessionState.Ready) return;
         if (_manualImportDialog is { } open)
         {
-            open.Session.AddRoots(roots);
-            open.Activate();
+            PresentOpenManualImport(open, roots);
             return;
         }
         if (_manualImportOpening)
@@ -53,10 +54,10 @@ public partial class MainWindow
         }
         _manualImportOpening = true;
         _manualImportPending.AddRange(roots);
-        OpenActions.Start(OpenManualImportDialogCheckedAsync, "import.manual.open");
+        OpenActions.Start(() => OpenManualImportDialogCheckedAsync(fromDrop), "import.manual.open");
     }
 
-    private async Task OpenManualImportDialogCheckedAsync()
+    private async Task OpenManualImportDialogCheckedAsync(bool fromDrop)
     {
         ManualImportError? blocked = null;
         Exception? failure = null;
@@ -69,6 +70,7 @@ public partial class MainWindow
         string[] roots = _manualImportPending.ToArray();
         _manualImportPending.Clear();
         if (_isClosing || !ReferenceEquals(session, _session) || _session.State != DesktopSessionState.Ready) return;
+        if (fromDrop && (_selectedPage == WorkspacePage.Booru || !CanOpenManualImport || _gallery != null || _largeReaderOpen)) return;
         if (failure != null)
         {
             // The exception text is English and may hold a profile path: it goes to the log, the user gets a sentence.
@@ -78,8 +80,7 @@ public partial class MainWindow
         }
         if (_manualImportDialog is { } open)
         {
-            open.Session.AddRoots(roots);
-            open.Activate();
+            PresentOpenManualImport(open, roots);
             return;
         }
         if (blocked is { } error)
@@ -87,14 +88,22 @@ public partial class MainWindow
             ShowNotification(Texts.T("import.title"), ManualImportSession.MessageText(ManualImportSession.MessageOf(error)), NotificationType.Warning, operation: "import.open");
             return;
         }
-        ShowManualImportDialog(roots);
+        await ShowManualImportDialogAsync(roots);
     }
 
-    private void ShowManualImportDialog(IReadOnlyList<string> roots)
+    private void PresentOpenManualImport(ManualImportDialog dialog, IReadOnlyList<string> roots)
+    {
+        dialog.Session.AddRoots(roots);
+        if (!dialog.IsVisible) dialog.Show(this);
+        else if (dialog.WindowState == WindowState.Minimized) dialog.WindowState = WindowState.Normal;
+        dialog.Activate();
+    }
+
+    private async Task ShowManualImportDialogAsync(IReadOnlyList<string> roots)
     {
         // What the library holds is computed once per dialog session and again only after an import changed it.
         KnownMediaState known = new();
-        ManualImportKnownMediaSource knownSource = new(token => BuildKnownMediaAsync(known, token));
+        using ManualImportKnownMediaSource knownSource = new(token => BuildKnownMediaAsync(known, token));
         ManualImportSession session = new(
             (request, progress, token) => _session.PlanManualImportAsync(request, knownSource.GetAsync, progress, token),
             async (plan, options, progress, token) =>
@@ -104,24 +113,57 @@ public partial class MainWindow
             },
             DateTimeOffset.Now);
         session.MaximumTags = _session.Config.ImportMaxTagsPerBatch;
-        ManualImportDialog dialog = new(session, _session.ManualImportFolder, () => _session.GetPublishedPrivateTagSnapshot().Snapshot,
-            _session.ReadBooruCatalog)
+        using ManualImportDialog dialog = new(session, () => _session.ManualImportFolder, () => _session.GetPublishedPrivateTagSnapshot().Snapshot,
+            _session.ReadBooruCatalog, changeTarget: ShowManualImportDestinationSettings,
+            privacy: LocalMediaPreviewPrivacy.For(LocalPreviewArea.Media), fit: ReaderSettingsPreferences.Gallery(_config),
+            profileDirectory: _session.ProfileDirectory, video: _inspectorVideoController)
         {
-            ShowBatch = ShowManualImportBatch
+            ShowBatch = ShowManualImportBatch,
+            MaximumDropRoots = _session.Config.ImportMaxFilesPerBatch
         };
         _manualImportDialog = dialog;
-        session.Updated += () =>
+        bool notifiedCompletion = false;
+        void RefreshAfterImport()
         {
             // A finished import changes the library: the Media page reads it again (imports are always derived fresh).
-            if (session.Stage == ManualImportStage.Done && session.Outcome != null) _ = _mediaPage?.RebuildAsync();
-        };
-        dialog.Closed += (_, _) =>
+            if (session.Stage == ManualImportStage.Done && session.Outcome is { } outcome)
+            {
+                _ = _mediaPage?.RebuildAsync();
+                if (!notifiedCompletion)
+                {
+                    notifiedCompletion = true;
+                    NotifyBackgroundManualImportCompleted(outcome);
+                }
+            }
+        }
+        session.Updated += RefreshAfterImport;
+        dialog.Closed += OnClosed;
+        void OnClosed(object? sender, EventArgs e)
         {
-            knownSource.Dispose();
             if (ReferenceEquals(_manualImportDialog, dialog)) _manualImportDialog = null;
-        };
-        dialog.Show(this);
-        session.AddRoots(roots);
+        }
+        try
+        {
+            dialog.Show(this);
+            session.AddRoots(roots);
+            await dialog.LifetimeEnded;
+        }
+        finally
+        {
+            dialog.Closed -= OnClosed;
+            session.Updated -= RefreshAfterImport;
+            if (ReferenceEquals(_manualImportDialog, dialog)) _manualImportDialog = null;
+            if (dialog.IsVisible) dialog.CloseForLifetime();
+        }
+    }
+
+    private void ShowManualImportDestinationSettings()
+    {
+        ShowSettingsAt(SettingsFieldId.DownloadPath);
+        if (_selectedPage != WorkspacePage.Settings || _manualImportDialog is not { } dialog) return;
+        // Some window managers keep an owned dialog above its owner or ignore a minimize request on it.
+        dialog.Hide();
+        Activate();
     }
 
     /// <summary>What one dialog session keeps between index builds: its own manifest cache, the last index and whether the saved one was tried.</summary>
@@ -139,15 +181,14 @@ public partial class MainWindow
         // keeps its own manifest cache: invalidating the page's shared one would make its thumbnail and sound-check views prove
         // their file identity again after every check, and the reuse does not depend on kept views.
         MediaPage? page = _mediaPage;
-        MediaManifestCache manifests = state.Manifests ??= page?.CreateManifestCache() ?? new MediaManifestCache();
+        MediaManifestCache manifests = state.Manifests ??= page?.CreateManifestCache() ?? new MediaManifestCache(profileDirectory: _session.ProfileDirectory);
         manifests.Invalidate(); // Files may have changed since the views were read: they prove their identity first.
         MediaLibrarySnapshot? previous = page?.Snapshot ?? state.Last;
         if (previous == null && !state.CacheTried)
         {
             state.CacheTried = true;
-            MediaLibraryIndexCacheRead? read = await MediaLibraryIndexCache.LoadAsync(
-                Path.Combine(_session.ProfileDirectory, "cache", MediaLibraryIndexCache.FileName), token).ConfigureAwait(false);
-            previous = read?.Snapshot;
+            if (_archiveIndex is { } index)
+                previous = await index.ReadAsync(token).ConfigureAwait(false);
         }
         try
         {

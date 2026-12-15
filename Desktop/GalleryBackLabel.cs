@@ -14,10 +14,10 @@ namespace MeowChan.Desktop;
 internal static class GalleryBackLabel
 {
     /// <summary>The way back's margin to the top and left edge, in dip (<c>GalleryViewer._close.Margin</c>).</summary>
-    internal const double EdgeMargin = 12;
+    internal const double EdgeMargin = WorkspaceMetrics.GalleryFloatingInset;
 
     /// <summary>The favourite star beside the way back: a square of the input height, in dip.</summary>
-    internal const double StarWidth = 32;
+    internal const double StarWidth = WorkspaceMetrics.InputHeight;
 
     /// <summary>The widest share of the viewer's width the labelled pair may take. A fixed layout rule of the picture's corner, not a user setting.</summary>
     internal const double MaximumShare = 0.5;

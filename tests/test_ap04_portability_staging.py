@@ -86,37 +86,50 @@ class StagingTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        checkout = self.root / 'checkout'
+        checkout.mkdir()
+        candidate.git(checkout, 'init', '-q')
+        props = checkout / 'Directory.Build.props'
+        props.write_text('<Project><PropertyGroup><Version>1.2.0</Version></PropertyGroup></Project>')
+        candidate.git(checkout, 'add', '--', props.name)
+        candidate.git(checkout, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                      '-c', 'commit.gpgsign=false', 'commit', '-qm', 'candidate')
+        self.sha = candidate.git(checkout, 'rev-parse', 'HEAD').strip()
+        props.write_text(props.read_text().replace('1.2.0', '1.1.0'))
+        checkout_root = patch.object(runner, 'ROOT', checkout)
+        checkout_root.start()
+        self.addCleanup(checkout_root.stop)
         self.source = self.root / 'download/linux-packages'
         self.source.mkdir(parents=True)
         rows = []
         for flavor, suffix in candidate.FLAVORS:
-            name = f'MeowChan-1.1.0-linux-x64{suffix}'
+            name = f'MeowChan-1.2.0-linux-x64{suffix}'
             data = flavor.encode()
             (self.source / name).write_bytes(data)
             rows.append({'file': name, 'flavor': flavor, 'bytes': len(data),
                          'sha256': hashlib.sha256(data).hexdigest()})
         self.rows = rows
         dump(self.source / 'linux-x64-package-manifest.json', {
-            'schema': candidate.PACKAGE_SCHEMA, 'runtime': 'linux-x64', 'source_commit': SHA,
-            'version': '1.1.0', 'apphost_sha256': 'b' * 64, 'artifacts': rows})
+            'schema': candidate.PACKAGE_SCHEMA, 'runtime': 'linux-x64', 'source_commit': self.sha,
+            'version': '1.2.0', 'apphost_sha256': 'b' * 64, 'artifacts': rows})
         (self.source / 'source-sidecar.txt').write_text('not a package')
         (self.source / 'sources').mkdir()
         self.inventory = self.root / 'candidate-inventory.json'
-        dump(self.inventory, {'schema': 'meowchan.stable-candidate.v1', 'source_commit': SHA,
-                             'version': '1.1.0', 'actions_run_id': '123',
-                             'assets': [dict(row, source_commit=SHA) for row in rows]})
+        dump(self.inventory, {'schema': 'meowchan.stable-candidate.v1', 'source_commit': self.sha,
+                             'version': '1.2.0', 'actions_run_id': '123',
+                             'assets': [dict(row, source_commit=self.sha) for row in rows]})
         self.sums = self.root / 'SHA256SUMS'
         self.sums.write_text(''.join(f"{r['sha256']}  {r['file']}\n" for r in rows)
                              + candidate.digest_file(self.inventory) + '  candidate-inventory.json\n')
         self.args = SimpleNamespace(linux_input=self.source.parent, inventory=self.inventory,
-                                    sha256sums=self.sums, candidate_sha=SHA, run_id='123',
+                                    sha256sums=self.sums, candidate_sha=self.sha, run_id='123',
                                     output=self.root / 'packages', receipt=self.root / 'stage.json')
 
     def replay(self):
         receipt = stage.stage(self.args)
         out = self.root / 'run'
         out.mkdir()
-        frozen = {'schema': candidate.SCHEMA, 'commit': SHA, 'branch': None, 'clean': True, 'version': '1.1.0',
+        frozen = {'schema': candidate.SCHEMA, 'commit': self.sha, 'branch': None, 'clean': True, 'version': '1.2.0',
                   'package': receipt['package'], 'trees': {
                       'consumer': {'sha256': 'c' * 64}, 'tests': {'sha256': 'd' * 64}}}
         dump(out / 'candidate.json', frozen)
@@ -128,7 +141,7 @@ class StagingTests(unittest.TestCase):
                   'packaged_release': {'verification': 'not-executed', 'artifact_root_bound': True,
                                        'sha256sums_bound': True}}
         dump(out / 'report.json', report)
-        return SimpleNamespace(out=out, stage_receipt=self.args.receipt, candidate_sha=SHA,
+        return SimpleNamespace(out=out, stage_receipt=self.args.receipt, candidate_sha=self.sha,
                                run_id='123', report=self.root / 'check.json'), report
 
     def test_stage_exact_four_copies_and_external_checksums(self):
@@ -144,7 +157,7 @@ class StagingTests(unittest.TestCase):
     def test_stage_rejects_foreign_run_source_version_and_asset_identity(self):
         original = stage.read(self.inventory)
         variants = [dict(original, actions_run_id='456'), dict(original, source_commit='e' * 40),
-                    dict(original, version='1.0.2')]
+                    dict(original, version='1.1.0')]
         for key, value in [('sha256', '0'*64), ('bytes', 999), ('source_commit', 'f'*40)]:
             bad = copy.deepcopy(original)
             bad['assets'][0][key] = value

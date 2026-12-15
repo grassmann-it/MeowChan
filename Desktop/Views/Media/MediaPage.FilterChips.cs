@@ -8,11 +8,13 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 using Ursa.Controls;
 
 namespace MeowChan;
@@ -32,8 +34,9 @@ public sealed partial class MediaPage
     // "+ Filter": the picker over every field (types, sounds, sources, boards, ratings, flags and the own tags), behind the last chip.
     private readonly FilterTermPicker _filterAdd = new() { Name = "MediaFilterAdd" };
     // A filter that matches nothing offers the way back in the empty grid as well.
-    private readonly Button _emptyReset = new() { Name = "MediaEmptyReset", IsVisible = false };
+    private readonly Button _emptyReset = new() { Name = "MediaEmptyReset", IsVisible = false, Classes = { "primary" } };
     private readonly Button _emptySearchInArchive = new() { Name = "MediaEmptySearchInArchive", IsVisible = false };
+    private ContextMenuHost? _filterChipRowMenu;
     private string[] _renderedChips = Array.Empty<string>();
 
     // F05: "+ Filter" and "Reset filters" share the chips' height, inset and vertical centring (WorkspaceChips.MarkRowItem), and stay on the first line.
@@ -71,6 +74,11 @@ public sealed partial class MediaPage
         };
         _emptyReset.Click += (_, _) =>
         {
+            if (MediaLibraryFilter.HasText(_nameFilter.Text))
+            {
+                _nameFilter.ClearAndFocus();
+                return;
+            }
             bool focused = _emptyReset.IsFocused;
             ResetFilters();
             if (focused) FocusGrid();
@@ -86,14 +94,16 @@ public sealed partial class MediaPage
         _filterAdd.Snapshot = () => _userData.TagSnapshot;
         _filterAdd.Used = UsedTags;
         _filterAdd.Others = PickerChoices;
+        _filterAdd.HasAmbiguousPeople = name => _userData.PersonSnapshot?.Resolve(name).Count > 1;
+        _filterAdd.Status = () => PersonFilterEnabled && _userData.PersonSnapshot == null ? Texts.T("media.filter.peopleUnavailable") : null;
         _filterAdd.PickedTerm = AddFilterTerm;
         _filterAdd.IsVisible = false;
         // "+ Filter" and "Reset all" follow the last chip directly (M1): the columns are Auto, so the chips are held to the row width
         // minus both by hand; they wrap there, and the two stay on the first line at the chip height.
-        Grid row = new() { Name = "MediaFilterChipRow", ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 8, Background = Avalonia.Media.Brushes.Transparent };
+        Grid row = new() { Name = "MediaFilterChipRow", ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"), ColumnSpacing = 8, Background = Avalonia.Media.Brushes.Transparent };
         // M3: a right click on the row (or the Menu key on "+ Filter" or "Reset all") writes the whole filter as a query and resets it;
         // every chip's menu offers the same two.
-        WorkspaceChips.AttachMenu(row, () => _lifetime.IsCancellationRequested || ActiveFilterCount == 0 ? null
+        _filterChipRowMenu = WorkspaceChips.AttachMenu(row, () => _lifetime.IsCancellationRequested || ActiveFilterCount == 0 ? null
             : FilterChipMenu.ComposeRow(Texts.T("media.filter.active"), () => _ = CopyFiltersAsTextAsync(), ResetFiltersFromChip),
             () => FilterSurfaceToggle.Focus(NavigationMethod.Tab));
         row.Children.Add(_filterChips);
@@ -102,8 +112,8 @@ public sealed partial class MediaPage
         _filterResetAll.HorizontalAlignment = HorizontalAlignment.Left;
         void FitChips()
         {
-            double add = _filterAdd.IsVisible ? Math.Ceiling(_filterAdd.DesiredSize.Width) + row.ColumnSpacing : 0;
-            double width = row.Bounds.Width - row.ColumnSpacing - add - Math.Ceiling(_filterResetAll.DesiredSize.Width);
+            double add = _filterAdd.IsVisible ? Math.Ceiling(_filterAdd.DesiredSize.Width) : 0;
+            double width = row.Bounds.Width - 2 * row.ColumnSpacing - add - Math.Ceiling(_filterResetAll.DesiredSize.Width);
             if (width < 120) width = 120;
             if (double.IsInfinity(_filterChips.MaxWidth) || Math.Abs(_filterChips.MaxWidth - width) > 0.5) _filterChips.MaxWidth = width;
         }
@@ -115,12 +125,14 @@ public sealed partial class MediaPage
 
     /// <summary>
     /// One chip per term of the filter (the set plus the file name), in the order the chips had before M2: tags, the tag mode, thread,
-    /// without media tags, name, type, sound, source, board, rating, favourites, missing. Labels reuse the field texts, so a chip reads
+    /// without media tags, name, type, sound, source, board, rating, colour label, favourites, missing. Labels reuse the field texts, so a chip reads
     /// like the choice it undoes; an excluded value says "Without …".
     /// </summary>
     private List<FilterChip> ActiveFilterChips()
     {
         List<FilterChip> chips = new();
+        if (_collectionMembers is not null)
+            chips.Add(new FilterChip("collectionMembers", Texts.T("drop.collection.scope"), ClearCollectionMembers));
         bool modeShown = false;
         void AddMode()
         {
@@ -152,8 +164,15 @@ public sealed partial class MediaPage
             case MediaFilterField.Tag:
                 string tag = TagLabel(Guid.Parse(term.Value));
                 return (Texts.T(term.Exclude ? "tags.filter.excludeChip" : "tags.filter.includeChip", tag), tag);
+            case MediaFilterField.Person:
+                MediaPersonSnapshot? people = _userData.PersonSnapshot;
+                string person = people?.Find(Guid.Parse(term.Value)) is { } found ? people.Label(found)
+                    : Texts.T("media.filter.personUnknown", term.Value);
+                return (person, null);
             case MediaFilterField.Thread:
-                return (Texts.T("media.filter.threadChip", _threadTitle ?? "#" + term.Value), null);
+                string title = BooruMediaIdentity.TryGetPostKey(term.Resource, out var post) ? BooruText.SavedPostLabel(post)
+                    : _threadTitle ?? Texts.T("reader.postNumber", term.Value);
+                return (Texts.T("media.filter.threadChip", title), null);
             case MediaFilterField.Threads when term.ThreadSet != null:
                 // The results of an Archive search or the threads picked in a list, handed over as a set (MediaPage.ThreadSet.cs).
                 return (ThreadSetChipText(term.ThreadSet), null);
@@ -169,15 +188,20 @@ public sealed partial class MediaPage
                 return null;
             case MediaFilterField.Type when MediaFilterTerm.TypeOf(term.Value) is { } kind:
                 return (Texts.T(term.Exclude ? "media.filter.kindExcludeChip" : "media.filter.kindChip", KindLabel(kind)), KindLabel(kind));
+            case MediaFilterField.Orientation:
+                return (Texts.T("media.filter.orientation." + term.Value), null);
             case MediaFilterField.Sound:
                 return (Texts.T(term.Value == "with" ? "media.filter.sound.with" : "media.filter.sound.without"), null);
-            case MediaFilterField.Source:
-                return (Texts.T(term.Exclude ? "media.filter.sourceExcludeChip" : "archive.sourceChip", SourceLabel(term.Value)), SourceLabel(term.Value));
+            case MediaFilterField.Source or MediaFilterField.SourceKind:
+                string source = SourceLabel(term);
+                return (Texts.T(term.Exclude ? "media.filter.sourceExcludeChip" : "archive.sourceChip", source), source);
             case MediaFilterField.Board:
                 string board = BoardLabel(term.Scope!, term.Value);
                 return (Texts.T(term.Exclude ? "media.filter.boardExcludeChip" : "archive.boardChip", board), board);
+            case MediaFilterField.Label:
+                return (MediaLabelText.Name(term.Value), null);
             case MediaFilterField.Rating:
-                return (Texts.T("media.filter.ratingChip", int.Parse(term.Value, System.Globalization.CultureInfo.InvariantCulture)), null);
+                return (RatingFilterText(term, chip: true), null);
             case MediaFilterField.Favorite:
                 return (Texts.T("media.filter.favorites"), null);
             case MediaFilterField.Missing:
@@ -189,6 +213,15 @@ public sealed partial class MediaPage
             case MediaFilterField.SourceTag:
                 // MP4: a tag of the provider (Danbooru), as the tag list of the Booru mode adds it.
                 return (Texts.T(term.Exclude ? "media.filter.sourceTagExcludeChip" : "media.filter.sourceTagChip", term.Value), term.Value);
+            case MediaFilterField.SourceCategory when MediaFilterTerm.SourceCategoryOf(term.Scope) is { } category:
+                // TA-01: a source tag of one reported kind, the kind named in the user's language (the term itself stays neutral).
+                string categoryName = Texts.T("booru.tagCategory." + category);
+                return (Texts.T(term.Exclude ? "media.filter.sourceCategoryExcludeChip" : "media.filter.sourceCategoryChip", categoryName, term.Value), term.Value);
+            case MediaFilterField.Kind:
+                // TA-06: private tags of a given kind.
+                string kindLabel = PrivateTagKind.TryParse(term.Value, out PrivateTagKind tagKind) && _userData.TagSnapshot is { } tags
+                    ? PrivateTagKindCatalog.Present(tagKind, tags).Label : term.Value;
+                return (Texts.T(term.Exclude ? "media.filter.tagKindExcludeChip" : "media.filter.tagKindChip", kindLabel), kindLabel);
             default:
                 return null;
         }
@@ -201,14 +234,17 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_filterResetAll, CommandCatalog.Get("media.filter.reset-all").Icon);
         ToolTip.SetTip(_filterResetAll, Texts.T("media.filter.resetAllHint"));
         AutomationProperties.SetName(_filterResetAll, Texts.T("media.filter.resetAllHint"));
-        _emptyReset.Content = Texts.T("media.filter.reset");
-        CommandBindings.EnsureIconBeforeText(_emptyReset, CommandCatalog.Get("media.filter.reset-all").Icon);
+        bool namedSearch = MediaLibraryFilter.HasText(_nameFilter.Text);
+        string resetLabel = Texts.T(namedSearch ? "viewer.favorites.clearSearch" : "media.filter.reset");
+        _emptyReset.Content = resetLabel;
+        CommandBindings.EnsureIconBeforeText(_emptyReset, namedSearch ? WorkspaceIcons.Close : CommandCatalog.Get("media.filter.reset-all").Icon);
+        AutomationProperties.SetName(_emptyReset, resetLabel);
         List<FilterChip> chips = ActiveFilterChips();
         ActiveFilterCount = chips.Count;
-        _filterAdd.IsVisible = chips.Count > 0; // the work view re-applies it below (media.filter.add)
+        _filterAdd.IsVisible = ShowFilterAdd; // the work view re-applies it below (media.filter.add)
         RefreshWorkView(); // an active filter keeps its field shown in every view (R6)
         _filterChips.IsVisible = _filterResetAll.IsVisible = chips.Count > 0;
-        UpdateChipRowVisibility(); // no chip: no row (and no empty gap in the header)
+        UpdateChipRowVisibility();
         // An unchanged row is kept as it is: a late text event must not rebuild the chips under the keyboard focus.
         string[] rendered = chips.Select(chip => chip.Key + "\u0001" + chip.Label + "\u0001" + chip.Tip).ToArray();
         if (rendered.SequenceEqual(_renderedChips) && _filterChips.Children.Count == chips.Count) return;
@@ -242,7 +278,7 @@ public sealed partial class MediaPage
     private MediaFilterChipActions ChipActions => _chipActions ??= new MediaFilterChipActions(
         ShowOnly: ShowOnlyFilterChip, Edit: EditFilterChip, CopyTagName: name => _ = CopyTagNameAsync(name), CopyFilters: () => _ = CopyFiltersAsTextAsync(),
         QueueAll: () => _ = AddAllShownToQueueAsync(),
-        QueueBlocked: () => AddToTagQueue != null && _tiles.Count > 0 && _building == null ? null : MediaMenuReasons.Unavailable,
+        QueueBlocked: () => AddToTagQueue != null && _tiles.Count > 0 && MatchProjectionReady ? null : MediaMenuReasons.Unavailable,
         ResetAll: ResetFiltersFromChip, IsSuppressed: () => _lifetime.IsCancellationRequested);
     private MediaFilterChipActions? _chipActions;
 

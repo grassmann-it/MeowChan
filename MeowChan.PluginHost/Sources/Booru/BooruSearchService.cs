@@ -1,6 +1,7 @@
 using MeowChan.Booru;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Http;
+using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
 
 namespace MeowChan.PluginHost.Sources.Booru;
@@ -14,6 +15,7 @@ public sealed class BooruSearchService
     public const string InvalidPostIdMessage = "The booru post id is not accepted.";
     public const string InvalidCursorCode = "invalid_cursor";
     public const string InvalidCursorMessage = "The booru cursor is not accepted.";
+    /// <summary>The page size of a Danbooru search (the host ceiling); another source uses at most its profile's limit.</summary>
     public const int SearchLimit = BooruHostHttp.MaximumSearchLimit;
 
     /// <summary>
@@ -27,6 +29,7 @@ public sealed class BooruSearchService
 
     private readonly BooruHostServices _services;
     private readonly IReadOnlyDictionary<string, SourceDescription> _sources;
+    internal Func<bool>? AIBooruGeneralOnly { get; init; }
 
     /// <summary>
     /// Host diagnostics: sees every worker failure (its code and the worker's bounded message, which names the
@@ -57,16 +60,18 @@ public sealed class BooruSearchService
     /// </summary>
     public BooruSearchScope OpenScope() => new(_services.OpenJob(), _services);
 
+    internal BooruSearchScope OpenWatcherScope() => new(_services.OpenJob(), _services) { IsWatcher = true };
+
     /// <summary>One validated page in its own one-page scope.</summary>
     public Task<BooruSearchResult> SearchAsync(IPluginWorkerClient worker, string sourceId,
         string userQuery, int page, CancellationToken cancellationToken = default)
         => SearchAsync(worker, sourceId, userQuery, page, SearchLimit, cancellationToken);
 
     internal async Task<BooruSearchResult> SearchAsync(IPluginWorkerClient worker, string sourceId,
-        string userQuery, int page, int limit, CancellationToken cancellationToken)
+        string userQuery, int page, int limit, CancellationToken cancellationToken, Action<bool>? accountAccess = null)
     {
         using BooruSearchScope scope = OpenScope();
-        return await SearchCoreAsync(worker, sourceId, userQuery, page, limit, null, scope, cancellationToken).ConfigureAwait(false);
+        return await SearchCoreAsync(worker, sourceId, userQuery, page, limit, null, scope, cancellationToken, accountAccess).ConfigureAwait(false);
     }
 
     /// <summary>One validated page inside a caller-owned scope; the page shares the scope's send and time budget.</summary>
@@ -98,13 +103,18 @@ public sealed class BooruSearchService
     }
 
     private async Task<BooruSearchResult> SearchCoreAsync(IPluginWorkerClient worker, string sourceId,
-        string userQuery, int page, int limit, string? beforePostId, BooruSearchScope scope, CancellationToken cancellationToken)
+        string userQuery, int page, int limit, string? beforePostId, BooruSearchScope scope, CancellationToken cancellationToken,
+        Action<bool>? accountAccess = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         if (!TryGetSource(sourceId, out SourceDescription? source, out FailureDetail? sourceFailure))
             return new BooruSearchFailure(sourceId, sourceFailure!);
-        if (page is < 1 or > BooruHostHttp.MaximumSearchPage)
-            return new BooruSearchFailure(sourceId, new FailureDetail("invalid_page", "The booru page must be between 1 and 5."));
+        if (!TryGetProfile(sourceId, out BooruSourceProfile? profile, out FailureDetail? profileFailure))
+            return new BooruSearchFailure(sourceId, profileFailure!);
+        int maximumPage = BooruEndpointPolicy.MaximumPage(profile!);
+        if (page < 1 || page > maximumPage)
+            return new BooruSearchFailure(sourceId, new FailureDetail("invalid_page",
+                "The booru page must be between 1 and " + maximumPage.ToString(System.Globalization.CultureInfo.InvariantCulture) + "."));
         if (limit is < 1 or > SearchLimit)
             return new BooruSearchFailure(sourceId, new FailureDetail("invalid_limit", "The booru page size is not accepted."));
         if (beforePostId is not null && (source!.PostOrder != PostOrderKind.DecimalPostId
@@ -113,16 +123,14 @@ public sealed class BooruSearchService
         if (userQuery is null)
             return new BooruSearchFailure(sourceId, new FailureDetail(InvalidQueryCode, InvalidQueryMessage));
 
-        string providerQuery = userQuery;
-        if (string.Equals(sourceId, "danbooru", StringComparison.Ordinal))
-        {
-            if (!DanbooruTagQuery.TryParse(userQuery, out DanbooruTagQuery? parsed, out _)
-                || parsed is null)
-                return new BooruSearchFailure(sourceId, new FailureDetail(InvalidQueryCode, InvalidQueryMessage));
-            providerQuery = parsed.ProviderQuery;
-        }
+        // Danbooru keeps its own restricted syntax; every other source is checked against its declared rules.
+        if (!BooruEndpointPolicy.TryNormalizeQuery(sourceId, profile!, userQuery, out string providerQuery))
+            return new BooruSearchFailure(sourceId, new FailureDetail(InvalidQueryCode, InvalidQueryMessage));
 
-        BooruSearchRequest request = new(sourceId, providerQuery, page, limit, beforePostId);
+        string? restrictedQuery = sourceId == AIBooruSource.Id && scope.UseGeneralOnly(AIBooruGeneralOnly)
+            ? AIBooruSource.RestrictToGeneral(providerQuery) : providerQuery;
+        BooruSearchRequest request = new(sourceId, restrictedQuery ?? providerQuery, page,
+            Math.Min(limit, PageSize(profile!)), beforePostId);
         IReadOnlyList<ValidationIssue> requestIssues = SdkValidation.ValidateBooruSearchRequest(request, source!);
         if (requestIssues.Count > 0)
             return new BooruSearchFailure(sourceId, PublicFailure(requestIssues[0]));
@@ -133,11 +141,20 @@ public sealed class BooruSearchService
         BooruJob job = scope.Job; // throws if the scope was disposed
         cancellationToken.ThrowIfCancellationRequested();
         if (JobFailure(job) is FailureDetail ended) return new BooruSearchFailure(sourceId, ended);
+        if (!scope.TryBegin(request, providerQuery))
+            return new BooruSearchFailure(sourceId, new FailureDetail(InvalidCursorCode, InvalidCursorMessage));
         using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, job.Token);
+        BooruSearchPage? acceptedPage = null;
         try
         {
             lifetime.Token.ThrowIfCancellationRequested();
-            Task<BooruSearchResult> workerCall = worker.SearchBooruPostsAsync(request, job.Operation, lifetime.Token);
+            if (restrictedQuery is null)
+            {
+                acceptedPage = new BooruSearchPage(sourceId, providerQuery, page, [], IsEnd: true);
+                return new BooruSearchSnapshot(acceptedPage);
+            }
+            PluginOperationContext operation = _services.BindOperation(job.Operation, request, source!, lifetime.Token, scope.IsWatcher);
+            Task<BooruSearchResult> workerCall = worker.SearchBooruPostsAsync(request, operation, lifetime.Token);
             TrackWorkerCall(workerCall);
             BooruSearchResult result = await workerCall.WaitAsync(lifetime.Token).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -145,7 +162,22 @@ public sealed class BooruSearchService
             IReadOnlyList<ValidationIssue> resultIssues = SdkValidation.ValidateBooruSearchResult(request, result, source!);
             cancellationToken.ThrowIfCancellationRequested();
             if (SearchJobEnd(job, sourceId) is BooruSearchResult validationEnd) return validationEnd;
-            return resultIssues.Count == 0 ? result : new BooruSearchFailure(sourceId, PublicFailure(resultIssues[0]));
+            if (operation.BooruCall!.Account?.IsCurrent() == false) throw new BooruAccountChangedException();
+            if (resultIssues.Count != 0) return new BooruSearchFailure(sourceId, PublicFailure(resultIssues[0]));
+            acceptedPage = (result as BooruSearchSnapshot)?.Page;
+            accountAccess?.Invoke(operation.BooruCall.Account?.CanAttempt == true);
+            // Keep the user's canonical query in tab and watcher state. The wire query was checked above.
+            return acceptedPage is not null && request.Query != providerQuery
+                ? new BooruSearchSnapshot(acceptedPage with { Query = providerQuery }) : result;
+        }
+        catch (BooruAccountRequiredException)
+        {
+            return new BooruSearchFailure(sourceId, BooruHostHttp.AccountRequired().Failure);
+        }
+        catch (BooruAccountChangedException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return SearchJobEnd(job, sourceId) ?? new BooruSearchFailure(sourceId, BooruHostHttp.StaleSource().Failure);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -173,15 +205,25 @@ public sealed class BooruSearchService
             cancellationToken.ThrowIfCancellationRequested();
             return SearchJobEnd(job, sourceId) ?? new BooruSearchFailure(sourceId, new FailureDetail("capability", exception.Message));
         }
+        finally
+        {
+            try { await lifetime.CancelAsync().ConfigureAwait(false); }
+            finally { scope.End(acceptedPage); }
+        }
     }
 
-    public async Task<BooruPostResult> ReadPostAsync(IPluginWorkerClient worker, BooruPostId post,
-        CancellationToken cancellationToken = default)
+    public Task<BooruPostResult> ReadPostAsync(IPluginWorkerClient worker, BooruPostId post,
+        CancellationToken cancellationToken = default) => ReadPostAsync(worker, post, cancellationToken, accountAccess: null);
+
+    internal async Task<BooruPostResult> ReadPostAsync(IPluginWorkerClient worker, BooruPostId post,
+        CancellationToken cancellationToken, Action<bool>? accountAccess)
     {
         if (post is null)
             return new BooruPostFailure(new BooruPostId(string.Empty, string.Empty), new FailureDetail("invalid_post", InvalidPostIdMessage));
         if (!TryGetSource(post.SourceId, out SourceDescription? source, out FailureDetail? sourceFailure))
             return new BooruPostFailure(post, sourceFailure!);
+        if (!TryGetProfile(post.SourceId, out _, out FailureDetail? profileFailure))
+            return new BooruPostFailure(post, profileFailure!);
         if (!IsValidPostId(post, source!))
             return new BooruPostFailure(post, new FailureDetail(InvalidPostIdCode, InvalidPostIdMessage));
         if (_services.TryGetCooldown(post.SourceId, out DateTimeOffset retryAt))
@@ -199,7 +241,8 @@ public sealed class BooruSearchService
         {
             cancellationToken.ThrowIfCancellationRequested();
             lifetime.Token.ThrowIfCancellationRequested();
-            Task<BooruPostResult> workerCall = worker.ReadBooruPostAsync(request, job.Operation, lifetime.Token);
+            PluginOperationContext operation = _services.BindOperation(job.Operation, request, source!, lifetime.Token);
+            Task<BooruPostResult> workerCall = worker.ReadBooruPostAsync(request, operation, lifetime.Token);
             TrackWorkerCall(workerCall);
             BooruPostResult result = await workerCall.WaitAsync(lifetime.Token).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -207,7 +250,18 @@ public sealed class BooruSearchService
             IReadOnlyList<ValidationIssue> resultIssues = SdkValidation.ValidateBooruPostResult(request, result, source!);
             cancellationToken.ThrowIfCancellationRequested();
             if (PostJobEnd(job, post) is BooruPostResult validationEnd) return validationEnd;
+            if (operation.BooruCall!.Account?.IsCurrent() == false) throw new BooruAccountChangedException();
+            if (resultIssues.Count == 0) accountAccess?.Invoke(operation.BooruCall.Account?.CanAttempt == true);
             return resultIssues.Count == 0 ? result : new BooruPostFailure(post, PublicFailure(resultIssues[0]));
+        }
+        catch (BooruAccountRequiredException)
+        {
+            return new BooruPostFailure(post, BooruHostHttp.AccountRequired().Failure);
+        }
+        catch (BooruAccountChangedException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return PostJobEnd(job, post) ?? new BooruPostFailure(post, BooruHostHttp.StaleSource().Failure);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -300,10 +354,27 @@ public sealed class BooruSearchService
         return false;
     }
 
+    /// <summary>
+    /// The page size the host requests from a source: the host ceiling, lowered by the source's profile. The watcher
+    /// port reads <see cref="SearchLimit"/> for Danbooru, whose profile keeps the ceiling.
+    /// </summary>
+    internal int PageSize(string sourceId) =>
+        _services.ProfileOf(sourceId) is BooruSourceProfile profile ? PageSize(profile) : SearchLimit;
+
+    private static int PageSize(BooruSourceProfile profile) => BooruEndpointPolicy.MaximumLimit(profile);
+
+    private bool TryGetProfile(string sourceId, out BooruSourceProfile? profile, out FailureDetail? failure)
+    {
+        profile = _services.ProfileOf(sourceId);
+        failure = profile is null ? new FailureDetail("capability", "The source declares no usable booru endpoint profile.") : null;
+        return profile is not null;
+    }
+
     private static bool IsValidPostId(BooruPostId post, SourceDescription source)
     {
-        if (string.Equals(source.SourceId, "danbooru", StringComparison.Ordinal))
-            return post.PostId.Length is > 0 and <= 18 && post.PostId[0] != '0' && post.PostId.All(char.IsAsciiDigit);
+        // Every endpoint profile names post ids as canonical decimals (at most 18 digits), in the path or a parameter.
+        if (BooruEndpointPolicy.IsDanbooru(source.SourceId) || source.PostOrder == PostOrderKind.DecimalPostId)
+            return BooruEndpointPolicy.IsCanonicalPostId(post.PostId);
         return post.PostId.Length is > 0 and <= 256 && post.PostId.All(character => !char.IsControl(character) && !char.IsWhiteSpace(character));
     }
 
@@ -332,6 +403,14 @@ public sealed class BooruSearchScope : IDisposable
 {
     private readonly BooruHostServices _services;
     private BooruJob? _job;
+    private readonly object _gate = new();
+    private (string Source, string Query)? _search;
+    private string? _nextCursor;
+    private bool _inFlight;
+    private bool _hasPage;
+    private bool _generalOnly;
+
+    internal bool IsWatcher { get; init; }
 
     internal BooruSearchScope(BooruJob job, BooruHostServices services)
     {
@@ -340,6 +419,44 @@ public sealed class BooruSearchScope : IDisposable
     }
 
     internal BooruJob Job => _job ?? throw new ObjectDisposedException(nameof(BooruSearchScope));
+
+    // Keep an applied ceiling through the check. A new ceiling can narrow a cursor page below the same post ID.
+    internal bool UseGeneralOnly(Func<bool>? current)
+    {
+        lock (_gate)
+        {
+            _generalOnly |= current?.Invoke() == true;
+            return _generalOnly;
+        }
+    }
+
+    internal bool TryBegin(BooruSearchRequest request, string query)
+    {
+        lock (_gate)
+        {
+            var search = (request.SourceId, query);
+            // The first cursor can be restored by the host from persisted watcher state.
+            if (_inFlight || _search is not null && _search != search
+                || _hasPage && request.BeforePostId is not null && request.BeforePostId != _nextCursor)
+                return false;
+            _search = search;
+            _inFlight = true;
+            return true;
+        }
+    }
+
+    internal void End(BooruSearchPage? page)
+    {
+        lock (_gate)
+        {
+            if (page is not null)
+            {
+                _hasPage = true;
+                _nextCursor = page.NextBeforePostId;
+            }
+            _inFlight = false;
+        }
+    }
 
     public void Dispose()
     {

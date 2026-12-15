@@ -18,7 +18,10 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal sealed class TaggingTileBadges
 {
-    private readonly MediaBadgeView _view = new() { Name = "TaggingTileBadges", Options = MediaBadgeOptions.TaggingGrid };
+    private readonly MediaBadgeView _view;
+
+    internal TaggingTileBadges(bool fixedSlot = false) =>
+        _view = new() { Name = "TaggingTileBadges", Options = MediaBadgeOptions.TaggingGrid, FixedSlot = fixedSlot };
     private MediaBadgeState _state;
     private bool _hasRow;
 

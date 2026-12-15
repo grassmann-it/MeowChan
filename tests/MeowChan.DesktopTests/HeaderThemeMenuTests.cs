@@ -33,11 +33,14 @@ public sealed class HeaderThemeMenuTests : IDisposable
         Assert.Equal(expected, ThemePreference.FollowSystemToggled(preference, effectiveDark));
 
     [Theory]
+    [InlineData(" oled ", "Dark"), InlineData("OLED", "Dark"), InlineData("SEPIA", "Sepia")]
+    [InlineData("classicdark", "Dark"), InlineData(" CLASSICLIGHT ", "Light"), InlineData("ClassicDark", "Dark")]
     [InlineData("Light", "Light"), InlineData("SYSTEM", "System"), InlineData("Dark", "Dark"), InlineData(null, "Dark"), InlineData("", "Dark")]
     public void PreferencesReadLikeTheConfig(string? stored, string expected)
     {
         Assert.Equal(expected, ThemePreference.Normalize(stored));
         Assert.Equal(expected, new Config { Theme = stored! }.Theme);
+        Assert.Equal(ThemePreference.Variant(expected), ThemePreference.Variant(stored));
     }
 
     [Theory]
@@ -72,7 +75,7 @@ public sealed class HeaderThemeMenuTests : IDisposable
     public void TheWindowWiresTheButtonAndTheMenuThroughThePreferenceRules()
     {
         string window = File.ReadAllText(Root("Desktop/Shell/MainWindow.axaml.cs"));
-        Assert.Contains("candidate.Theme = MeowChan.Desktop.Theming.ThemePreference.Toggled(_config.Theme, ActualThemeVariant == ThemeVariant.Dark);", window, StringComparison.Ordinal);
+        Assert.Contains("candidate.Theme = MeowChan.Desktop.Theming.ThemePreference.Toggled(_config.Theme, MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant));", window, StringComparison.Ordinal);
         string menu = File.ReadAllText(Root("Desktop/Shell/MainWindow.HeaderMenu.cs"));
         Assert.Contains("new ContextMenuHost(ThemeToggleButton, ComposeHeaderThemeMenu)", menu, StringComparison.Ordinal);
         Assert.Contains("await SaveAppearanceAsync(candidate);", menu, StringComparison.Ordinal);

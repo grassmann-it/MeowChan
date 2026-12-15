@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Downloader;
 
 namespace MeowChan.Desktop;
 
@@ -16,17 +17,18 @@ public sealed record DownloadDestinationResult(DownloadDestinationStatus Status,
     long? AvailableBytes = null, string? CleanupPath = null)
 {
     public bool CanApply => Status == DownloadDestinationStatus.Ready;
+    internal DownloadRootBinding? VerifiedRoot { get; init; }
 }
 
 /// <summary>
-/// Explicit Check/Apply only. Normalization is lexical, not a filesystem/symlink check.
+/// Explicit destination probes only. Normalization is lexical, not a filesystem/symlink check.
 /// A timeout/cancellation ends the caller's wait, NOT an in-flight OS operation.
 /// Physical slots remain occupied until that operation and its owned-file cleanup finish.
 /// </summary>
 public sealed class DownloadDestinationValidator
 {
     public static DownloadDestinationValidator Shared { get; } = new();
-    private readonly SemaphoreSlim _slots;
+    private int _availableProbeSlots;
     private readonly Func<string, long, DownloadDestinationResult> _probe;
     public event Action? CleanupFailed;
     public bool HasCleanupFailure => Volatile.Read(ref _cleanupFailed) != 0;
@@ -40,7 +42,7 @@ public sealed class DownloadDestinationValidator
     internal DownloadDestinationValidator(int maximumPhysicalProbes, Func<string, long, DownloadDestinationResult> probe)
     {
         if (maximumPhysicalProbes is < 1 or > 4) throw new ArgumentOutOfRangeException(nameof(maximumPhysicalProbes));
-        _slots = new(maximumPhysicalProbes, maximumPhysicalProbes);
+        _availableProbeSlots = maximumPhysicalProbes;
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
     }
 
@@ -60,13 +62,43 @@ public sealed class DownloadDestinationValidator
         TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         if (reserveBytes < 0) throw new ArgumentOutOfRangeException(nameof(reserveBytes));
+        return await RunProbeAsync(path, baseDirectory, timeout, cancellationToken, normalized => _probe(normalized, reserveBytes))
+            .ConfigureAwait(false);
+    }
+
+    internal async Task<DownloadDestinationResult> CheckOrCreateSuggestedFolderAsync(string path, string baseDirectory,
+        long reserveBytes, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        CancellationToken token = wait.Token;
+        DownloadDestinationResult result = await RunProbeAsync(path, baseDirectory, timeout, token, normalized =>
+        {
+            DownloadDestinationResult check = _probe(normalized, reserveBytes);
+            if (check.Status != DownloadDestinationStatus.Missing || token.IsCancellationRequested) return check;
+            Directory.CreateDirectory(normalized);
+            return _probe(normalized, reserveBytes);
+        }).ConfigureAwait(false);
+        if (result.Status == DownloadDestinationStatus.TimedOut) wait.Cancel();
+        return result;
+    }
+
+    internal Task<DownloadDestinationResult> ReadVolumeAsync(DownloadRootBinding saved, TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        RunProbeAsync(saved.Path, saved.Path, timeout, cancellationToken, path =>
+            DownloadRootBinding.Capture(path) is { } current
+                ? new(DownloadDestinationStatus.Ready, path) { VerifiedRoot = current }
+                : new(DownloadDestinationStatus.Unavailable, path));
+
+    private async Task<DownloadDestinationResult> RunProbeAsync(string path, string baseDirectory, TimeSpan timeout,
+        CancellationToken cancellationToken, Func<string, DownloadDestinationResult> probe)
+    {
         if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromSeconds(30)) throw new ArgumentOutOfRangeException(nameof(timeout));
         DownloadDestinationResult syntax = Normalize(path, baseDirectory);
         if (syntax.Status != DownloadDestinationStatus.NotChecked) return syntax;
         string normalized = syntax.NormalizedPath!;
         if (cancellationToken.IsCancellationRequested) return new(DownloadDestinationStatus.Cancelled, normalized);
         // No waiting queue or Task.Run allocation when all physical slots are occupied.
-        if (!_slots.Wait(0)) return new(DownloadDestinationStatus.Busy, normalized);
+        if (!TryAcquireProbeSlot()) return new(DownloadDestinationStatus.Busy, normalized);
         Task<DownloadDestinationResult> physical;
         try
         {
@@ -74,7 +106,7 @@ public sealed class DownloadDestinationValidator
             {
                 try
                 {
-                    DownloadDestinationResult result = _probe(normalized, reserveBytes);
+                    DownloadDestinationResult result = probe(normalized);
                     if (result.Status == DownloadDestinationStatus.CleanupFailed)
                     {
                         Volatile.Write(ref _lastCleanupFailurePath, result.CleanupPath);
@@ -88,13 +120,25 @@ public sealed class DownloadDestinationValidator
                     return result;
                 }
                 catch (Exception error) { return ClassifyException(error, normalized); }
-                finally { _slots.Release(); }
-            });
+                finally { Interlocked.Increment(ref _availableProbeSlots); }
+            }, CancellationToken.None);
         }
-        catch { _slots.Release(); throw; }
+        catch { Interlocked.Increment(ref _availableProbeSlots); throw; }
         try { return await physical.WaitAsync(timeout, cancellationToken).ConfigureAwait(false); }
         catch (TimeoutException) { return new(DownloadDestinationStatus.TimedOut, normalized); }
         catch (OperationCanceledException) { return new(DownloadDestinationStatus.Cancelled, normalized); }
+    }
+
+    private bool TryAcquireProbeSlot()
+    {
+        int available = Volatile.Read(ref _availableProbeSlots);
+        while (available > 0)
+        {
+            int observed = Interlocked.CompareExchange(ref _availableProbeSlots, available - 1, available);
+            if (observed == available) return true;
+            available = observed;
+        }
+        return false;
     }
 
     internal static DownloadDestinationResult Capacity(string path, long? available, long reserveBytes)
@@ -141,7 +185,14 @@ public sealed class DownloadDestinationValidator
     }
 
     private static DownloadDestinationResult ProbeFileSystem(string path, long reserveBytes)
-        => ProbeFileSystem(path, reserveBytes, new PhysicalFileSystem());
+    {
+        DownloadRootBinding? root = DownloadRootBinding.Capture(path);
+        DownloadDestinationResult result = ProbeFileSystem(path, reserveBytes, new PhysicalFileSystem());
+        if (!result.CanApply) return result;
+        return root != null && root == DownloadRootBinding.Capture(path)
+            ? result with { VerifiedRoot = root }
+            : result with { Status = DownloadDestinationStatus.Unavailable };
+    }
 
     internal static DownloadDestinationResult ProbeFileSystem(string path, long reserveBytes, IProbeFileSystem fileSystem)
     {

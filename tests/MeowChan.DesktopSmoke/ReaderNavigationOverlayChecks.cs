@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using Texts = MeowChan.Desktop.Localization.Texts;
 
@@ -122,7 +123,7 @@ internal static class ReaderNavigationOverlayChecks
             }
             tabs.SelectedIndex = 0;
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-            Require(page.FindControl<WrapPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
+            Require(page.FindControl<DockPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
                 "Returning from secondary tabs did not restore the posts status line.");
             page.FindControl<Button>("ExportArchiveButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Program.WaitUntilAsync(() => page.FindControl<Border>("ArchiveExportDialog")!.IsVisible);
@@ -526,7 +527,7 @@ internal static class ReaderNavigationOverlayChecks
             arrows = new[] { "ReaderPreviousPost", "ReaderNextPost", "ReaderPreviousThread", "ReaderNextThread" }
                 .Select(name => new { name, bounds = Bounds(page.FindControl<Button>(name)!, window).ToString() }).ToArray()
         }));
-        Require(page.FindControl<WrapPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
+        Require(page.FindControl<DockPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
             "The posts tab lost its reader status line.");
         // NAVBAR-01: a 40 dip high capsule, at most 320 dip wide, inset at the lower right just inside the viewport.
         // One device pixel of tolerance for the border's layout rounding.
@@ -546,7 +547,7 @@ internal static class ReaderNavigationOverlayChecks
         Rect postArea = Bounds((Control)posts.Parent!, window);
         Require(posts.Margin.Bottom == 0 && Math.Abs(postBounds.Bottom - postArea.Bottom) <= 1,
             "Reader navigation still subtracts a full-width bottom lane from the thread viewport.");
-        Require(posts.ItemsPanelRoot is VirtualizingStackPanel,
+        Require(posts.ItemsPanelRoot is VirtualizingPanel,
             "Overlay navigation disabled post virtualization.");
         Require(posts.Margin == default && Math.Abs(postBounds.Right - Bounds(page.FindControl<Grid>("ReaderContentSurface")!, window).Right) <= 1
             && postBounds.Intersect(pad).Height > 0 && postBounds.Intersect(pad).Width > 0,
@@ -584,9 +585,11 @@ internal static class ReaderNavigationOverlayChecks
         bool savedMedia = tabs.SelectedIndex == 1;
         Control reservedContent = savedMedia ? page.FindControl<Grid>("ArchiveMediaSurface")! : page.FindControl<ListBox>("ArchiveReferences")!;
         Rect content = Bounds(reservedContent, window);
-        WrapPanel status = page.FindControl<WrapPanel>("ReaderStatusLine")!;
-        Require(!status.IsVisible && !status.IsEffectivelyVisible,
-            "The large reader retains its posts-only status line on a secondary tab.");
+        DockPanel status = page.FindControl<DockPanel>("ReaderStatusLine")!;
+        Control tabContent = page.FindControl<Control>("ReaderTabContent")!;
+        Require(!status.IsVisible && !status.IsEffectivelyVisible
+            && page.FindControl<TextBlock>("ArchiveReaderStatus")!.IsEffectivelyVisible,
+            "A secondary tab must show inline capture metadata and hide the posts-only notices.");
         Console.WriteLine("SMOKE reader navigation secondary: " + System.Text.Json.JsonSerializer.Serialize(new
         {
             tab = tabs.SelectedIndex, language = Texts.Language, theme = window.ActualThemeVariant.ToString(),
@@ -595,8 +598,8 @@ internal static class ReaderNavigationOverlayChecks
             reservation = reservedContent.Margin.ToString(), navigation.IsEffectivelyVisible,
             statusVisible = status.IsVisible, statusEffectivelyVisible = status.IsEffectivelyVisible
         }));
-        Require(reservedContent.Margin == default && Math.Abs(content.Right - Bounds(tabs, window).Right) <= 24,
-            "Secondary-tab content does not use the full width: " + content + " in " + Bounds(tabs, window));
+        Require(reservedContent.Margin == default && Math.Abs(content.Right - Bounds(tabContent, window).Right) <= 24,
+            "Secondary-tab content does not use the full width: " + content + " in " + Bounds(tabContent, window));
         if (savedMedia)
         {
             Require(!navigation.IsVisible && !navigation.IsEffectivelyVisible && !navigation.IsHitTestVisible,
@@ -643,7 +646,7 @@ internal static class ReaderNavigationOverlayChecks
                 Control control = page.FindControl<Control>(name)!;
                 if (!control.IsEffectivelyVisible || control.Bounds.Width == 0 || control.Bounds.Height == 0) continue;
                 Rect box = Bounds(control, window);
-                Require(Contains(Bounds(tabs, window), box) && Separated(box, pad, 4),
+                Require(Contains(Bounds(tabContent, window), box) && Separated(box, pad, 4),
                     name + " is clipped or crowded by the reader navigation.");
             }
     }
@@ -675,7 +678,7 @@ internal static class ReaderNavigationOverlayChecks
             ? list.GetVisualDescendants().OfType<ScrollContentPresenter>().First()
             : list.GetVisualDescendants().OfType<DataGridRowsPresenter>().First();
         Rect viewportBox = Bounds(viewport, window), listBox = Bounds(list, window);
-        Rect tabBox = Bounds(page.FindControl<TabControl>("ArchiveContentTabs")!, window);
+        Rect tabBox = Bounds(page.FindControl<Control>("ReaderTabContent")!, window);
         Rect visibleViewport = viewportBox.Intersect(listBox).Intersect(tabBox).Intersect(new Rect(default(Point), window.ClientSize));
         var items = list.GetVisualDescendants().OfType<Control>()
             .Where(control => (tiles ? control is ArchiveMediaTileView : control is DataGridRow)
@@ -683,7 +686,7 @@ internal static class ReaderNavigationOverlayChecks
             .Select(control => Bounds(control, window).Intersect(visibleViewport)).ToArray();
         string[] controlNames = { "ArchiveMediaLayoutTiles", "ArchiveMediaLayoutTable", "ArchiveMediaColumnsButton",
             "ArchiveFavoritesFilter", "ArchiveRatingFilter", "ArchiveMediaSort", "ArchiveVersionScope",
-            "ArchiveEditRatingButton", "PreviewArchiveMediaButton" };
+            "ArchiveEditRatingButton", "ArchiveMediaSelectionClear" };
         // A control the bar moved under "More" is detached while the popup is closed (and keeps a stale IsEffectivelyVisible); only
         // the controls on the bar take part in the viewport geometry, the others are checked as "on the bar or under More" below.
         var controls = controlNames.Select(name => page.FindControl<Control>(name))
@@ -710,12 +713,18 @@ internal static class ReaderNavigationOverlayChecks
             Rect overlap = item.Box.Intersect(visibleViewport);
             Require(overlap.Width <= 1 || overlap.Height <= 1, item.Control.Name + " overlaps the media viewport.");
         }
-        // WV3: on the bar, or under the media actions' More where the view (Barebones) or the width moved them.
-        Require(ReaderWorkViewChecks.OnBarOrUnderMore(page, "ArchiveEditRatingButton")
-            && ReaderWorkViewChecks.OnBarOrUnderMore(page, "PreviewArchiveMediaButton"),
-            "Small reader media tab lost its rating or preview actions.");
-        foreach (string bar in new[] { "ReaderMediaTools", "ReaderMediaActions" })
-            ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, page.FindControl<ActionToolBar>(bar)!, () => bar + " on the small media tab");
+        Grid selection = page.FindControl<Grid>("ArchiveMediaSelectionStrip")!;
+        Require(selection.IsVisible == (page.SelectedMediaRows().Count > 0),
+            "The small reader's selection row disagrees with the saved media selection.");
+        if (selection.IsVisible)
+        {
+            Require(ReaderWorkViewChecks.OnBarOrUnderMore(page, "ArchiveEditRatingButton"),
+                "The small reader selection lost Rate and tag.");
+            ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, page.FindControl<ActionToolBar>("ReaderMediaActions")!,
+                () => "ReaderMediaActions on the small media tab");
+        }
+        ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, page.FindControl<ActionToolBar>("ReaderMediaTools")!,
+            () => "ReaderMediaTools on the small media tab");
         for (int first = 0; first < controls.Length; first++)
             for (int second = first + 1; second < controls.Length; second++)
             {
@@ -734,32 +743,42 @@ internal static class ReaderNavigationOverlayChecks
         Rect client = new(default(Point), window.ClientSize);
         Panel direct = toolbar.DirectHost ?? throw new InvalidOperationException("Reader toolbar has no direct action host.");
         Panel? overflowHost = toolbar.OverflowHost;
-        var buttons = direct.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible)
-            .Select(button => (Button: button, Box: Bounds(button, window)))
+        var actions = direct.Children.Where(action => action.IsEffectivelyVisible)
+            .Select(action => (Control: action, Box: Bounds(action, window)))
             .OrderBy(item => item.Box.Left).ToArray();
+        ToggleButton? more = toolbar.More is { IsEffectivelyVisible: true } visibleMore ? visibleMore : null;
+        Rect? moreBox = more == null ? null : Bounds(more, window);
         string[] overflowed = overflowHost?.Children.OfType<Control>().Where(item => item.IsVisible).Select(item => item.Name ?? "").ToArray() ?? [];
         string Describe() => "client width " + window.ClientSize.Width + ", toolbar width " + area.Width.ToString("0.#") + "; direct "
-            + string.Join(", ", buttons.Select(item => item.Button.Name + "@" + item.Box.Left.ToString("0") + "/" + item.Box.Top.ToString("0") + "=" + item.Box.Width.ToString("0.#")))
-            + "; overflow " + string.Join(", ", overflowed) + ".";
-        Require(buttons.Length > 0, "Reader toolbar has no visible actions.");
-        foreach (var item in buttons)
+            + string.Join(", ", actions.Select(item => $"{item.Control.Name} {item.Box} (group {ActionToolBar.GetGroup(item.Control)}, end {ActionToolBar.IsEnd(item.Control)})"))
+            + $"; More {moreBox}; overflow " + string.Join(", ", overflowed) + ".";
+        Require(actions.Length > 0, "Reader toolbar has no visible actions.");
+        foreach (var item in actions)
         {
             Rect box = item.Box;
-            Require(box.Width > 0 && Math.Abs(box.Height - 32) <= 1 && Math.Abs(box.Top - buttons[0].Box.Top) <= 1
+            Require(box.Width > 0 && Math.Abs(box.Height - 32) <= 1 && Math.Abs(box.Top - actions[0].Box.Top) <= 1
                 && Contains(area, box) && Contains(client, box),
-                item.Button.Name + " is clipped, wraps or is no longer a compact toolbar button: " + Describe());
-            if (item.Button.Content is Control content)
-                Require(Contains(box, Bounds(content, window)), item.Button.Name + " clips its visible icon or label.");
+                item.Control.Name + " is clipped, wraps or is no longer a compact toolbar action: " + Describe());
+            if (item.Control is Button { Content: Control content })
+                Require(Contains(box, Bounds(content, window)), item.Control.Name + " clips its visible icon or label.");
         }
-        for (int index = 1; index < buttons.Length; index++)
+        for (int index = 1; index < actions.Length; index++)
         {
-            // The right-aligned run can absorb spare space before its first action.
-            // Inside either run the item and separator gaps are fixed.
-            int previousGroup = ActionToolBar.GetGroup(buttons[index - 1].Button);
-            int group = ActionToolBar.GetGroup(buttons[index].Button);
+            var previous = actions[index - 1];
+            var current = actions[index];
+            int previousGroup = ActionToolBar.GetGroup(previous.Control);
+            int group = ActionToolBar.GetGroup(current.Control);
             double expectedGap = previousGroup == group ? ActionToolBarPanel.ItemGap : ActionToolBarPanel.GroupGap;
-            double gap = buttons[index].Box.Left - buttons[index - 1].Box.Right;
-            bool startsEndRun = ActionToolBar.GetEnd(buttons[index].Button) && !ActionToolBar.GetEnd(buttons[index - 1].Button);
+            double gap = current.Box.Left - previous.Box.Right;
+            // Right panel slots join the end run even without the explicit End property.
+            // More occupies its own slot directly after the leading actions.
+            bool startsEndRun = ActionToolBar.IsEnd(current.Control) && !ActionToolBar.IsEnd(previous.Control);
+            if (startsEndRun && moreBox is Rect menu)
+            {
+                Require(Contains(area, menu) && Math.Abs(menu.Left - previous.Box.Right - ActionToolBarPanel.ItemGap) <= 1,
+                    "More is misplaced between the reader action groups: " + Describe());
+                gap = current.Box.Left - menu.Right - more!.Margin.Right;
+            }
             Require(startsEndRun ? gap >= expectedGap - 1 : Math.Abs(gap - expectedGap) <= 1,
                 "Visible reader toolbar actions lost their measured horizontal spacing: " + Describe());
         }
@@ -769,32 +788,32 @@ internal static class ReaderNavigationOverlayChecks
         // (WorkViewPolicy.ReaderToolbarKeepVisibleOrder) first; Required actions (way back, star, state returns) never move.
         ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, toolbar, Describe);
         Require(overflowed.Length == 0 || toolbar.More?.IsEffectivelyVisible == true, "Overflowed reader actions are unreachable without More: " + Describe());
-        for (int first = 0; first < buttons.Length; first++)
-            for (int second = first + 1; second < buttons.Length; second++)
+        for (int first = 0; first < actions.Length; first++)
+            for (int second = first + 1; second < actions.Length; second++)
             {
-                Rect overlap = buttons[first].Box.Intersect(buttons[second].Box);
+                Rect overlap = actions[first].Box.Intersect(actions[second].Box);
                 Require(overlap.Width <= 1 || overlap.Height <= 1, "Reader toolbar actions overlap.");
             }
         Button history = page.FindControl<Button>("ArchiveHistoryBack")!;
         string expected = CommandCatalog.Label("reader.history-back");
         bool historyInMore = overflowed.Contains(history.Name);
-        // Narrow readers keep history behind More; its label and command semantics move with it.
+        // History uses an icon on the bar and retains its full action label under More.
         TextBlock? label = history.GetVisualDescendants().OfType<TextBlock>()
-            .FirstOrDefault(text => (historyInMore || text.IsEffectivelyVisible) && text.Text == expected);
-        Require(history.IsVisible && history.IsEffectivelyEnabled && label != null
-            && (historyInMore ? overflowHost!.Children.Contains(history)
-                : history.IsEffectivelyVisible && label.Bounds.Width > 0 && label.DesiredSize.Width <= label.Bounds.Width + 1
-                    && Contains(Bounds(history, window), Bounds(label, window)))
+            .FirstOrDefault(text => text.Text == expected);
+        Require(history.IsVisible && history.IsEffectivelyEnabled
+            && (historyInMore ? label != null && overflowHost!.Children.Contains(history)
+                : history.Content is IconLabel face && face.IconSlot.IsEffectivelyVisible
+                    && face.IconSlot.Bounds.Width > 0 && Contains(Bounds(history, window), Bounds(face.IconSlot, window)))
             && AutomationProperties.GetName(history) == expected
             && ToolTip.GetTip(history) as string == CommandBindings.Tooltip("reader.history-back"),
-            "Reader history lacks its visible, unclipped localized label or accessible command semantics.");
+            "Reader history lacks its visible icon or overflow label, or its accessible command name.");
         Console.WriteLine("SMOKE reader navigation toolbar: " + System.Text.Json.JsonSerializer.Serialize(new
         {
             mode = window.SessionHost.Config.WorkspaceMode, language = Texts.Language,
             theme = Application.Current!.RequestedThemeVariant?.ToString(), client = window.ClientSize.ToString(),
             scale = window.RenderScaling, bounds = area.ToString(), overflow = overflowed,
-            buttons = buttons.Select(item => new { name = item.Button.Name, bounds = item.Box.ToString() }).ToArray(),
-            historyLabel = label!.Text, historyInMore
+            buttons = actions.Select(item => new { name = item.Control.Name, bounds = item.Box.ToString() }).ToArray(),
+            historyLabel = label?.Text, historyInMore
         }));
     }
 

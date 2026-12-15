@@ -99,6 +99,52 @@ public sealed class MediaAttachmentResolverTests
         Assert.Null(MediaAttachmentResolver.Resolve(new[] { snapshot, ambiguous }, Id, "post", legacy));
     }
 
+    [Fact]
+    public void CrossRootLegacyMatchesUseOrderedIdentityAndCheckHistoricalCandidates()
+    {
+        using TempDirectory temp = new();
+        MediaActualIntegrity actual = new(3, Md5(Bytes), Sha(Bytes));
+        string firstDirectory = Path.Combine(temp.Path, "a");
+        string secondDirectory = Path.Combine(temp.Path, "z");
+        MediaAssetReference first = Asset(firstDirectory, "first", actual) with { IsCurrent = false };
+        MediaAssetReference same = first with { Path = Path.Combine(secondDirectory, "first.bin"), IsCurrent = true };
+        MediaAssetReference other = Asset(secondDirectory, "other", new(3, Md5([5, 6, 7]), Sha([5, 6, 7])));
+        MediaAssetSnapshot a = new(firstDirectory, MediaManifestStatus.Available, 2, "a", [first]);
+        MediaAssetSnapshot z = new(secondDirectory, MediaManifestStatus.Available, 2, "z", [same, other]);
+        MediaAssetSnapshot corrupt = new(Path.Combine(temp.Path, "damaged"), MediaManifestStatus.Corrupt, 2, null, []);
+        CapturedAttachment legacy = new(0, "media", ExpectedMd5: first.Md5);
+
+        Assert.Same(a, MediaAttachmentResolver.Resolve([z, a], Id, "post", legacy)!.Snapshot);
+        Assert.Equal(other, MediaAttachmentResolver.Resolve(z, Id, "post", legacy with { ExpectedMd5 = other.Md5 })!.Asset);
+        Assert.Null(MediaAttachmentResolver.Resolve([z, a], Id, "post", legacy with { ExpectedMd5 = null, ExpectedSize = 3 }));
+        Assert.Null(MediaAttachmentResolver.Resolve([z, corrupt, a], Id, "post", legacy));
+    }
+
+    [Fact]
+    public void ExplicitSupersessionSelectsTheReplacementButKeepsTheOriginalRootResolvable()
+    {
+        using TempDirectory temp = new();
+        string firstDirectory = Path.Combine(temp.Path, "a");
+        string secondDirectory = Path.Combine(temp.Path, "z");
+        MediaProviderMetadata provider = Provider(size: null);
+        MediaActualIntegrity previous = new(3, Md5(Bytes), Sha(Bytes));
+        MediaActualIntegrity replacement = new(3, Md5([5, 6, 7]), Sha([5, 6, 7]));
+        MediaAssetReference original = Asset(firstDirectory, "original", previous) with { IsCurrent = false };
+        MediaAssetReference updated = Asset(secondDirectory, "replacement", replacement);
+        MediaAttachmentBinding oldBinding = Binding("post", 0, original.AssetId, provider, previous);
+        MediaAttachmentBinding replacementBinding = Binding("post", 0, updated.AssetId, provider, replacement);
+        string key = oldBinding.Reference.RevisionKey;
+        MediaAssetSnapshot a = new(firstDirectory, MediaManifestStatus.Available, 4, "a", [original],
+            attachmentBindings: new Dictionary<string, MediaAttachmentBinding> { [key] = oldBinding });
+        MediaAssetSnapshot z = new(secondDirectory, MediaManifestStatus.Available, 6, "z", [updated],
+            attachmentBindings: new Dictionary<string, MediaAttachmentBinding> { [key] = replacementBinding },
+            supersedes: [new(key, previous.Sha256)]);
+        CapturedAttachment exact = Attachment(provider, oldBinding.Reference);
+
+        Assert.Equal(original, MediaAttachmentResolver.Resolve(a, Id, "post", exact)!.Asset);
+        Assert.Equal(updated, MediaAttachmentResolver.Resolve([z, a], Id, "post", exact)!.Asset);
+    }
+
     [Theory]
     [InlineData("asset")]
     [InlineData("actual")]

@@ -16,32 +16,169 @@ namespace MeowChan.Gallery;
 /// </summary>
 internal static class FolderSourceProjection
 {
-    internal static IReadOnlyList<MediaLibraryEntry> EntriesOf(FolderSourceCatalogSnapshot catalog, CancellationToken cancellationToken = default)
+    internal readonly record struct RootProjection(FolderSourceRoot Root, ResourceId Thread, string RootDirectory);
+
+    internal static Dictionary<Guid, RootProjection> ProjectRoots(FolderSourceCatalogSnapshot catalog)
+    {
+        Dictionary<Guid, RootProjection> projected = new(catalog.Roots.Count);
+        for (int index = 0; index < catalog.Roots.Count; index++)
+        {
+            FolderSourceRoot root = catalog.Roots[index];
+            projected[root.Id] = ProjectRoot(catalog.VirtualRoot, root);
+        }
+        return projected;
+    }
+
+    internal static RootProjection ProjectRoot(string virtualRoot, FolderSourceRoot root)
+    {
+        string rootId = FolderSourceIdentity.Format(root.Id);
+        return new(root, new ResourceId(FolderSourceIdentity.Source, rootId, rootId), Path.Combine(virtualRoot, rootId));
+    }
+
+    internal static IReadOnlyList<MediaLibraryEntry> EntriesOf(FolderSourceCatalogSnapshot catalog, CancellationToken cancellationToken = default,
+        LegacyTrashReservations? reservations = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        List<MediaLibraryEntry> entries = new(catalog.Items.Count);
-        foreach (FolderSourceItem item in catalog.Items)
+        FolderSourceItemList items = catalog.ItemList;
+        if (items.Count == 0) return Array.Empty<MediaLibraryEntry>();
+        Dictionary<Guid, RootProjection> roots = ProjectRoots(catalog);
+        List<MediaLibraryEntry> entries = new(items.Count);
+        Guid lastRootId = Guid.Empty;
+        RootProjection lastRoot = default;
+        bool hasLastRoot = false;
+        for (int index = 0; index < items.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (catalog.Root(item.RootId) is not { } root) continue;
-            entries.Add(EntryOf(catalog.VirtualRoot, root, item));
+            FolderSourceItem item = items[index];
+            if (!hasLastRoot || item.RootId != lastRootId)
+            {
+                if (!roots.TryGetValue(item.RootId, out lastRoot)) { hasLastRoot = false; continue; }
+                lastRootId = item.RootId;
+                hasLastRoot = true;
+            }
+            string name = item.Name;
+            if (reservations?.ContainsName(name) == true
+                && reservations.Contains(FolderSourceIdentity.AbsolutePath(lastRoot.Root.Path, item.RelativePath))) continue;
+            entries.Add(EntryOf(in lastRoot, item, name));
         }
         return entries.AsReadOnly();
     }
 
+    internal static IEnumerable<MediaLibraryEntry> StreamEntries(FolderSourceCatalogSnapshot catalog, CancellationToken token,
+        LegacyTrashReservations? reservations)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        Dictionary<Guid, RootProjection> roots = ProjectRoots(catalog);
+        Guid lastRootId = Guid.Empty;
+        RootProjection lastRoot = default;
+        bool hasLastRoot = false;
+        foreach (FolderSourceItem item in catalog.Items)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!hasLastRoot || item.RootId != lastRootId)
+            {
+                if (!roots.TryGetValue(item.RootId, out lastRoot)) { hasLastRoot = false; continue; }
+                lastRootId = item.RootId;
+                hasLastRoot = true;
+            }
+            string name = item.Name;
+            if (reservations?.ContainsName(name) == true
+                && reservations.Contains(FolderSourceIdentity.AbsolutePath(lastRoot.Root.Path, item.RelativePath))) continue;
+            yield return EntryOf(in lastRoot, item, name);
+        }
+    }
+
     internal static MediaLibraryEntry EntryOf(string virtualRoot, FolderSourceRoot root, FolderSourceItem item)
+    {
+        RootProjection projected = ProjectRoot(virtualRoot, root);
+        return EntryOf(in projected, item, item.Name);
+    }
+
+    internal static MediaLibraryEntry EntryOf(in RootProjection root, FolderSourceItem item, string name)
     {
         string itemId = FolderSourceIdentity.Format(item.Id);
         if (item.State == FolderSourceItemState.Missing)
-            return new MediaLibraryEntry(root.Thread, root.Name, 0, item.FirstSeenUtc, item.Modified, null, null, null, null, null,
-                null, null, null, null, item.MediaIdentifier, FolderSourceIdentity.Variant, item.Name, item.Kind,
+            return new MediaLibraryEntry(root.Thread, root.Root.Name, 0, item.FirstSeenUtc, item.Modified, null, null, null, null, null,
+                null, null, null, null, itemId, FolderSourceIdentity.Variant, name, item.Kind,
                 MediaLibraryPresence.Missing, true, false) { FolderItemId = itemId };
-        string directory = Path.Combine(virtualRoot, FolderSourceIdentity.Format(root.Id), itemId);
-        return new MediaLibraryEntry(root.Thread, root.Name, 0, item.FirstSeenUtc, item.Modified, null, null, null, null, null,
-            directory, item.AssetId, item.Sha256, item.Length, item.MediaIdentifier, FolderSourceIdentity.Variant, item.Name, item.Kind,
+        string directory = Path.Combine(root.RootDirectory, itemId);
+        string assetId = FolderSourceIdentity.AssetIdFromFormatted(itemId);
+        string localSlot = FolderSourceIdentity.RequestedFileNameFromFormatted(itemId, item.RelativePath);
+        return new MediaLibraryEntry(root.Thread, root.Root.Name, 0, item.FirstSeenUtc, item.Modified, null, null, null, null, null,
+            directory, assetId, item.Sha256, item.Length, itemId, FolderSourceIdentity.Variant, name, item.Kind,
             MediaLibraryPresence.Present, Unassigned: true, Historical: false,
             // A folder file is a loose local file: its virtual slot is its tag locator.
-            LocalSlot: item.RequestedFileName) { FolderItemId = itemId };
+            LocalSlot: localSlot) { FolderItemId = itemId };
+    }
+}
+
+/// <summary>
+/// Projects folder source files again after a change of the shadow catalog without building every entry anew (P-061): an item the
+/// catalog view still holds as the same row (a hash batch shares every segment it did not touch) keeps the entry made for it. Only
+/// new or changed rows are projected, so one hashed file patches one entry. The result is always what
+/// <see cref="FolderSourceProjection.EntriesOf"/> gives for the same view. Thread safe; one instance per media page.
+/// </summary>
+internal sealed class FolderSourceProjectionCache
+{
+    private readonly object _lock = new();
+    private FolderSourceCatalogSnapshot? _catalog;
+    private MediaLibraryEntry?[] _entries = Array.Empty<MediaLibraryEntry?>();
+
+    /// <summary>Entries the last call made anew (the rest were reused); for tests and the delta measurement.</summary>
+    internal int LastProjected { get; private set; }
+
+    internal IReadOnlyList<MediaLibraryEntry> EntriesOf(FolderSourceCatalogSnapshot catalog, CancellationToken cancellationToken = default,
+        LegacyTrashReservations? reservations = null)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        lock (_lock)
+        {
+            FolderSourceItemList items = catalog.ItemList;
+            FolderSourceItemList? earlier = _catalog != null && SameProjectionRoots(_catalog, catalog) && _catalog.ItemList.Count == items.Count
+                ? _catalog.ItemList : null;
+            MediaLibraryEntry?[] next = new MediaLibraryEntry?[items.Count];
+            List<MediaLibraryEntry> entries = new(items.Count);
+            Dictionary<Guid, FolderSourceProjection.RootProjection>? roots = null;
+            Guid lastRootId = Guid.Empty;
+            FolderSourceProjection.RootProjection lastRoot = default;
+            bool hasLastRoot = false;
+            int projected = 0;
+            for (int index = 0; index < items.Count; index++)
+            {
+                if ((index & 0xFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+                FolderSourceItem item = items[index];
+                MediaLibraryEntry? entry;
+                if (earlier != null && (earlier.SharesSegment(items, index) || ReferenceEquals(earlier[index], item))) entry = _entries[index];
+                else
+                {
+                    roots ??= FolderSourceProjection.ProjectRoots(catalog);
+                    if (!hasLastRoot || item.RootId != lastRootId)
+                    {
+                        hasLastRoot = roots.TryGetValue(item.RootId, out lastRoot);
+                        lastRootId = item.RootId;
+                    }
+                    entry = hasLastRoot ? FolderSourceProjection.EntryOf(in lastRoot, item, item.Name) : null;
+                    projected++;
+                }
+                next[index] = entry;
+                if (entry == null) continue;
+                if (reservations?.ContainsName(item.Name) == true && catalog.Root(item.RootId) is { } owner
+                    && reservations.Contains(FolderSourceIdentity.AbsolutePath(owner.Path, item.RelativePath))) continue;
+                entries.Add(entry);
+            }
+            (_catalog, _entries, LastProjected) = (catalog, next, projected);
+            return entries.AsReadOnly();
+        }
+    }
+
+    // An entry names its root's thread, display name and virtual folder: those must be the same for an entry to be reused.
+    private static bool SameProjectionRoots(FolderSourceCatalogSnapshot earlier, FolderSourceCatalogSnapshot current)
+    {
+        if (!string.Equals(earlier.VirtualRoot, current.VirtualRoot, StringComparison.Ordinal) || earlier.Roots.Count != current.Roots.Count) return false;
+        foreach (FolderSourceRoot root in current.Roots)
+            if (earlier.Root(root.Id) is not { } before || !string.Equals(before.Name, root.Name, StringComparison.Ordinal)
+                || !string.Equals(before.Path, root.Path, StringComparison.Ordinal)) return false;
+        return true;
     }
 }
 

@@ -24,9 +24,13 @@ public sealed class WizchanPluginTests
         UrlRoute alias = Assert.Single(source.Routes, r => r.PathTemplate.EndsWith("/index.html", StringComparison.Ordinal));
         Assert.False(alias.IsCanonical);
         Assert.False(alias.AllowTrailingSlash);
-        UrlRoute thread = Assert.Single(source.Routes, r => r.Kind == SourceResourceKind.Thread);
+        UrlRoute thread = Assert.Single(source.Routes, r => r.Kind == SourceResourceKind.Thread && r.IsCanonical);
         Assert.Equal("/{board}/res/{thread}.html", thread.PathTemplate);
         Assert.Equal(RouteIdentifierKind.Decimal, thread.ThreadIdentifierKind);
+        UrlRoute archiveThread = Assert.Single(source.Routes, r => r.Kind == SourceResourceKind.Thread && !r.IsCanonical);
+        Assert.Equal("/{board}/archive/res/{thread}.html", archiveThread.PathTemplate);
+        Assert.Equal(RouteIdentifierKind.Decimal, archiveThread.ThreadIdentifierKind);
+        Assert.False(archiveThread.AllowTrailingSlash);
         Assert.All(source.Routes, r => { Assert.Equal("wizchan.org", r.Host); Assert.False(r.AllowTitleSegment); Assert.False(r.LowercaseBoardId); });
         Assert.Equal(new HttpHostDeclaration("wizchan.org", HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia), Assert.Single(source.HttpHosts));
         string[] references = typeof(VichanFamilyPlugin).Assembly.GetReferencedAssemblies().Select(a => a.Name!).ToArray();
@@ -245,6 +249,68 @@ public sealed class WizchanPluginTests
         Assert.Empty(SdkValidation.ValidateCatalogResult(request, result, h.Source));
     }
 
+    [Fact]
+    public async Task Live404FallsBackToWizchanArchiveHtmlAndParsesPostsAndArchiveMedia()
+    {
+        byte[] archiveHtml = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "wizchan-archive-thread.html"));
+        Harness h = new("{}");
+        ThreadReadRequest request = new(new SourceThreadId("wizchan", "wiz", "229249"));
+        h.Http.Handler = req => req.Url.AbsoluteUri switch
+        {
+            "https://wizchan.org/wiz/res/229249.json" => new HostHttpResponse(404, req.Url, new Dictionary<string, string>(), [], null),
+            "https://wizchan.org/wiz/archive/res/229249.html" => new HostHttpResponse(200, req.Url, new Dictionary<string, string>(), archiveHtml, h.Validators),
+            _ => throw new InvalidOperationException("Unexpected URL: " + req.Url)
+        };
+
+        ThreadSnapshot result = Assert.IsType<ThreadSnapshot>(await h.Plugin.ReadThreadAsync(request, h.Context));
+        Assert.Empty(SdkValidation.ValidateThreadResult(request, result, h.Source));
+        ThreadSnapshot copy = Assert.IsType<ThreadSnapshot>(SdkJson.Deserialize<ThreadReadResult>(SdkJson.Serialize<ThreadReadResult>(result)));
+        Assert.Empty(SdkValidation.ValidateThreadResult(request, copy, h.Source));
+        Assert.Equal(SourceThreadState.Archived, result.Snapshot.SourceState);
+        Assert.Equal("https://wizchan.org/wiz/res/229249.html", result.Snapshot.Url.AbsoluteUri);
+        Assert.Equal("Archived fixture & subject", result.Snapshot.Title);
+        Assert.Equal(new[] { "229249", "229250", "229280" }, result.Snapshot.Posts.Select(p => p.PostId));
+        SourcePost op = result.Snapshot.Posts[0];
+        Assert.Equal("Anonymage", op.Author);
+        Assert.Equal(new DateTimeOffset(2026, 7, 16, 4, 50, 0, TimeSpan.Zero), op.PostedAt);
+        SourceAttachment opFile = Assert.Single(op.Attachments!);
+        Assert.Equal("229249-0", opFile.MediaId);
+        Assert.Equal("https://wizchan.org/wiz/archive/src/1784267300000.jpg", opFile.Url!.AbsoluteUri);
+        Assert.Equal("original-long-op-image.jpg", opFile.OriginalFileName);
+        Assert.Equal(new SourceSizeHint("8.79", "KB", SourceSizePrecision.Rounded), opFile.ProviderSizeHint);
+        Assert.Null(opFile.ExpectedSize);
+        Assert.Null(opFile.ExpectedMd5);
+        Assert.Equal(200, opFile.Width);
+        Assert.Equal(294, opFile.Height);
+        Assert.Null(result.Snapshot.Posts[1].Attachments);
+        SourceAttachment replyFile = Assert.Single(result.Snapshot.Posts[2].Attachments!);
+        Assert.Equal("229280-0", replyFile.MediaId);
+        Assert.Equal("https://wizchan.org/wiz/archive/src/1784267347093.jpg", replyFile.Url!.AbsoluteUri);
+        Assert.Equal("hq720.jpg", replyFile.OriginalFileName);
+        Assert.Equal(new[] { "https://wizchan.org/wiz/res/229249.json", "https://wizchan.org/wiz/archive/res/229249.html" },
+            h.Http.Requests.Select(r => r.Url.AbsoluteUri));
+    }
+
+    [Fact]
+    public async Task WizchanArchiveHtmlRejectsTraversalAndPreservesServerFailures()
+    {
+        ThreadReadRequest request = new(new SourceThreadId("wizchan", "wiz", "229249"));
+        string html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "wizchan-archive-thread.html"));
+
+        Harness traversal = new("{}");
+        byte[] escaped = Encoding.UTF8.GetBytes(html.Replace("/wiz/archive/src/1784267300000.jpg", "/wiz/archive/src/../evil.jpg", StringComparison.Ordinal));
+        traversal.Http.Handler = req => req.Url.AbsoluteUri.EndsWith(".json", StringComparison.Ordinal)
+            ? new HostHttpResponse(404, req.Url, new Dictionary<string, string>(), [], null)
+            : new HostHttpResponse(200, req.Url, new Dictionary<string, string>(), escaped, null);
+        Assert.Equal("invalid_payload", Assert.IsType<ThreadFailure>(await traversal.Plugin.ReadThreadAsync(request, traversal.Context)).Failure.Code);
+
+        Harness serverError = new("{}");
+        serverError.Http.Handler = req => req.Url.AbsoluteUri.EndsWith(".json", StringComparison.Ordinal)
+            ? new HostHttpResponse(404, req.Url, new Dictionary<string, string>(), [], null)
+            : new HostHttpResponse(503, req.Url, new Dictionary<string, string>(), [], null);
+        Assert.IsType<ThreadFailure>(await serverError.Plugin.ReadThreadAsync(request, serverError.Context));
+    }
+
     private static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "wizchan-" + name + ".json"));
 
     private sealed class Harness
@@ -273,12 +339,14 @@ public sealed class WizchanPluginTests
         internal byte[] Body { get; set; } = body;
         internal Uri? FinalUri { get; set; }
         internal HostHttpResult? Result { get; set; }
+        internal Func<HostHttpRequest, HostHttpResult>? Handler { get; set; }
         internal Action? OnSend { get; set; }
         public Task<HostHttpResult> SendAsync(HostHttpRequest request, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Requests.Add(request);
             OnSend?.Invoke();
+            if (Handler is not null) return Task.FromResult(Handler(request));
             return Task.FromResult(Result ?? new HostHttpResponse(status, FinalUri ?? request.Url, new Dictionary<string, string>(), Body, validators));
         }
     }

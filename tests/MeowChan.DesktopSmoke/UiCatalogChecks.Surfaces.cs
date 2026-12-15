@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopSmoke;
@@ -89,21 +90,22 @@ internal static partial class UiCatalogChecks
         await Help("statistics", "StatisticsHelpButton", "help-popover-stats", x => x);
         await Help("rules", "RulesHelpButton", "help-popover-rules", x => x);
         await Help("plugins", "PluginsHelpButton", "help-popover-plugins", x => x);
-        // The Downloads results note (paragraph plus two long bullets: the hanging indent and the list rhythm). Its panel only shows
-        // after an admission, so the step shows it for the capture and hides it again.
         await StepAsync("help-popover-admission-results", async () =>
         {
             await Enter(w, "downloads");
-            Border panel = Need<Border>(w, "AdmissionResultsPanel");
-            bool shown = panel.IsVisible;
-            panel.IsVisible = true;
+            TextBox input = Need<TextBox>(w, "UrlInput");
+            string? draft = input.Text;
             try
             {
-                await Settle(w, 200);
-                HelpButton help = w.FindControl<HelpButton>("AdmissionResultsHelpButton") ?? throw new InvalidOperationException("No help button AdmissionResultsHelpButton");
-                await FlyoutAsync(w, help.Flyout!, help, () => ((Flyout)help.Flyout!).Content as Control, "help-popover-admission-results", "popover", "Help popover AdmissionResultsHelpButton");
+                input.Text = "not a URL";
+                Button add = Need<Button>(w, "AddUrlButton");
+                SmokeActionClick.Execute(add);
+                Button status = DownloadsFeedbackChecks.Status(w);
+                await Program.WaitUntilAsync(() => add.IsEnabled && status.IsEffectivelyVisible);
+                await FlyoutAsync(w, w.AdmissionFlyoutForTests, status, () => w.AdmissionFlyoutForTests.Content as Control,
+                    "help-popover-admission-results", "popover", "Downloads admission report with repair guidance");
             }
-            finally { panel.IsVisible = shown; }
+            finally { input.Text = draft; }
         });
         // The plain "?" itself, four times enlarged beside its neighbours: rest, hover and pressed (pseudo classes set for the capture),
         // then keyboard focus as a window image (the focus ring lives in the adorner layer, not in the button).
@@ -136,7 +138,7 @@ internal static partial class UiCatalogChecks
             grid.SelectedIndex = 0;
             await Settle(w, 200);
             grid.Focus();
-            await MenuAsync(w, grid, "menu-downloads-thread-row", "Context menu of a thread row in Downloads (legacy ContextMenu)");
+            await MenuAsync(w, grid, "menu-downloads-thread-row", "Context menu of a thread row in Downloads (legacy ContextMenu)", VerifyThreadRowMenu);
         });
         await StepAsync("menu-archive-table-row", async () =>
         {
@@ -150,10 +152,26 @@ internal static partial class UiCatalogChecks
                 table.SelectedIndex = 0;
                 await Settle(w, 300);
                 table.Focus();
-                await MenuAsync(w, table, "menu-archive-table-row", "Context menu of a thread row in the archive table (legacy ContextMenu)");
+                await MenuAsync(w, table, "menu-archive-table-row", "Context menu of a thread row in the archive table (legacy ContextMenu)", VerifyThreadRowMenu);
             }
             finally { a.ArchiveLayoutPreference = "List"; await Settle(w, 150); }
         });
+    }
+
+    private static void VerifyThreadRowMenu(ContextMenu menu)
+    {
+        MenuItem[] items = menu.Items.OfType<MenuItem>().ToArray();
+        MenuItem details = items.Single(item => Equals(item.Tag, "thread.details"));
+        MenuItem media = items.Single(item => Equals(item.Tag, "thread.show-in-media"));
+        Require(Array.IndexOf(items, details) + 1 == Array.IndexOf(items, media), "Details must precede Show in Media.");
+        Require(MenuIcons.KeyOf(details) == CommandCatalog.Get("thread.details").Icon &&
+            details.GetVisualDescendants().OfType<MenuStateChip>().Any(chip => chip.IsEffectivelyVisible && chip.ShowIcon),
+            "The details action has no visible catalog icon.");
+        foreach (MenuItem item in items.Where(item => item.Tag is "thread.read" or "gallery.open"))
+        {
+            bool hasEnter = item.InputGesture is { Key: Key.Enter, KeyModifiers: KeyModifiers.None };
+            Require(hasEnter == Equals(item.Tag, "thread.read"), "Enter must be advertised only by Read posts.");
+        }
     }
 
     // ---- Evidence for the catalog section "Textknöpfe ohne Icon": every visible button of every page (Advanced view, all controls

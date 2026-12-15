@@ -16,6 +16,30 @@ namespace MeowChan;
 
 public partial class ArchivePage
 {
+    private bool _readingPlaceEnabled;
+    private IReadOnlyList<LocalReadingHistoryEntry> _archiveReadingHistory = Array.Empty<LocalReadingHistoryEntry>();
+    private IReadOnlyDictionary<ResourceId, LocalReadingPosition> _archiveReadingPlaces = new Dictionary<ResourceId, LocalReadingPosition>();
+
+    internal void SetArchiveReadingPlaces(bool enabled, IReadOnlyList<LocalReadingHistoryEntry> entries)
+    {
+        if (_ended) return;
+        if (!ReferenceEquals(entries, _archiveReadingHistory))
+        {
+            _archiveReadingHistory = entries;
+            _archiveReadingPlaces = entries.ToDictionary(entry => entry.Position.ThreadId, entry => entry.Position);
+            UpdateArchiveReadingPlaceRows(ArchiveVisibleRows);
+        }
+        if (_readingPlaceEnabled == enabled) return;
+        _readingPlaceEnabled = enabled;
+        ApplyArchiveColumns();
+    }
+
+    private void UpdateArchiveReadingPlaceRows(IEnumerable<ArchiveThreadRow> rows)
+    {
+        foreach (ArchiveThreadRow row in rows)
+            row.UpdateReadingPlace(_archiveReadingPlaces.GetValueOrDefault(row.Summary.Id));
+    }
+
     internal event Action<LocalReadingPosition>? ConsciousReadingPositionChanged;
     internal Func<bool>? ReadingPositionCaptureAllowed { get; set; }
     /// <summary>The saved reading place of a thread (RH1), for the "Continue reading" entry of the thread menu; null without one.</summary>
@@ -82,6 +106,10 @@ public partial class ArchivePage
         }, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
+    // Keep the visible, filtered title. A number-only fallback is localized when the menu is opened.
+    internal static string? ReadingHistoryTitle(ResourceId id, string displayed) =>
+        displayed == ThreadTitlePresentation.Display(id, null) ? null : LocalReadingPosition.CleanTitle(displayed);
+
     partial void ReaderPositionChanged(bool deliberate);
 
     partial void ReaderPositionChanged(bool deliberate)
@@ -91,7 +119,7 @@ public partial class ArchivePage
         if (anchor == null || anchor.Thread.Thread == null) return;
         _readingPositionStatus.IsVisible = false;
         // The title is a local snapshot for the reading history list; it is the open thread's own title.
-        string? title = _thread != null && _thread.Summary.Id == anchor.Thread ? LocalReadingPosition.CleanTitle(_thread.Summary.Title) : null;
+        string? title = _thread != null && _thread.Summary.Id == anchor.Thread ? ReadingHistoryTitle(_thread.Summary.Id, ReaderTitleOf(_thread)) : null;
         ConsciousReadingPositionChanged?.Invoke(new LocalReadingPosition(anchor.Thread.Source, anchor.Thread.Board,
             anchor.Thread.Thread, anchor.PostId, anchor.Top, anchor.SelectedPostId, title));
     }
@@ -143,7 +171,7 @@ public partial class ArchivePage
             // A replacement post is not an anchor; clear any old mark from the same thread rather than
             // presenting an unrelated unread line after this explicit Continue reading jump.
             _unreadMark = ResumeUnreadMark(view, position, fallback);
-            _history.Clear(); // F2: continue reading is a jump; "Back to last read" never flips to the thread shown before it
+            ClearQuoteHistory(); // F2: continue reading is a jump; "Back to last read" never flips to the thread shown before it
             ShowCapturedViewWithReplies(view, postId, replies);
             contentCurrent = CaptureReadingRequestGuard();
             await RevealPostAsync(postId, Current); // The saved place is shown even where the reader view hides it.

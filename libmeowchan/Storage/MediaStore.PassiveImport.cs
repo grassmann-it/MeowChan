@@ -11,6 +11,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Transfer;
 
@@ -173,7 +174,9 @@ public sealed partial class MediaStore
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string temporary = Path.Combine(directory, ".meowchan-payload-" + Guid.NewGuid().ToString("N") + ".part");
-                await using (FileStream output = OpenCandidateNewFile(temporary))
+#pragma warning disable CA2000 // This using owns the stream; CopyPayloadToAsync explicitly leaves it open.
+                using (FileStream output = OpenCandidateNewFile(temporary))
+#pragma warning restore CA2000
                 {
                     TransferMeasuredBlob measured = await stage.CopyPayloadToAsync(group.Key, output, cancellationToken).ConfigureAwait(false);
                     if (measured != package.Envelope.MeasuredPayloads[group.Key]) throw new InvalidDataException("The payload changed.");
@@ -199,7 +202,7 @@ public sealed partial class MediaStore
             checkpoint?.Invoke(PassiveMediaCandidatePhase.ManifestSaved, directory);
             cancellationToken.ThrowIfCancellationRequested();
             ValidateCandidateRegularFile(Path.Combine(directory, ManifestFileName));
-            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken).ConfigureAwait(false);
+            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken, throttle: true).ConfigureAwait(false);
             if (snapshot.Status != MediaManifestStatus.Available || snapshot.Generation == null)
                 throw new InvalidDataException("The candidate manifest failed verification.");
             journal = journal with { Phase = "ready", ManifestGeneration = snapshot.Generation };
@@ -239,7 +242,7 @@ public sealed partial class MediaStore
                 return new(PassiveMediaCandidateStatus.Incomplete);
             }
             ValidateCandidateRegularFile(Path.Combine(directory, ManifestFileName));
-            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken).ConfigureAwait(false);
+            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken, throttle: true).ConfigureAwait(false);
             await VerifyCandidateSnapshotAsync(journal, directory, snapshot, cancellationToken).ConfigureAwait(false);
             return new(PassiveMediaCandidateStatus.Ready, CandidateFrom(journal, directory, snapshot));
         }
@@ -277,7 +280,7 @@ public sealed partial class MediaStore
             || !keys.SequenceEqual(journal.RevisionKeys, StringComparer.Ordinal))
             throw new InvalidDataException("The candidate completion marker differs from the issued plan.");
         ValidateCandidateRegularFile(Path.Combine(directory, ManifestFileName));
-        MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken).ConfigureAwait(false);
+        MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken, throttle: true).ConfigureAwait(false);
         await VerifyCandidateSnapshotAsync(journal, directory, snapshot, cancellationToken).ConfigureAwait(false);
         if (expected.Bindings.Length != keys.Length || !expected.Bindings.OrderBy(b => b.Reference.RevisionKey, StringComparer.Ordinal)
             .SequenceEqual(keys.Select(key => snapshot.AttachmentBindings[key])))
@@ -392,7 +395,7 @@ public sealed partial class MediaStore
         }
         if (hasManifest)
         {
-            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, token).ConfigureAwait(false);
+            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, token, throttle: true).ConfigureAwait(false);
             // The copying journal deliberately has no completion-generation claim. A complete
             // manifest must nevertheless match the operation, selected bindings and real bytes.
             await VerifyCandidateSnapshotAsync(journal with { ManifestGeneration = snapshot.Generation },
@@ -418,7 +421,8 @@ public sealed partial class MediaStore
         ValidateCandidateRegularFile(path);
         FileStamp? before = ReadFileStamp(path);
         if (before == null || (length.HasValue && before.Length != length.Value)) return null;
-        FileDigest? digest = await TryHashFileAsync(path, token, length).ConfigureAwait(false);
+        FileDigest? digest = await TryHashFileAsync(path, token, length,
+            budgeted: true).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         return before == ReadFileStamp(path) ? digest : null;
     }
@@ -526,11 +530,13 @@ public sealed partial class MediaStore
         ValidateCandidateRegularFile(path);
         await using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
         if (input.Length > MaximumCandidateJournalBytes) throw new InvalidDataException("The candidate journal exceeds its limit.");
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         using MemoryStream output = new(); byte[] buffer = new byte[81920];
         while (true)
         {
             int read = await input.ReadAsync(buffer, token).ConfigureAwait(false);
             if (read == 0) return output.ToArray();
+            Interlocked.Add(ref counters.DiskRead, read);
             if (output.Length + read > MaximumCandidateJournalBytes) throw new InvalidDataException("The candidate journal exceeds its limit.");
             output.Write(buffer, 0, read);
         }

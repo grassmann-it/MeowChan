@@ -104,11 +104,13 @@ public partial class SettingsEditor
     {
         if (_isClosed) return;
         SelectCategoryContaining(StatsHeaderGraphInput);
-        foreach (Expander group in StatsHeaderGraphInput.GetLogicalAncestors().OfType<Expander>()) group.IsExpanded = true;
+        if (IsModifiedFilterActive && IsHiddenByModifiedFilter(StatsHeaderGraphInput)) SetModifiedFilterActive(false);
+        OpenSettingsPath(StatsHeaderGraphInput);
+        long jump = ++_searchJumpRevision;
         // The groups were just unfolded: scrolling and focus need their layout.
         Dispatcher.UIThread.Post(() =>
         {
-            if (_isClosed) return;
+            if (_isClosed || jump != _searchJumpRevision || !StatsHeaderGraphInput.IsEffectivelyVisible) return;
             StatsHeaderGraphInput.BringIntoView();
             StatsHeaderGraphInput.Focus(NavigationMethod.Tab);
         }, DispatcherPriority.Loaded);

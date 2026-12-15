@@ -1,6 +1,9 @@
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Rendering;
 using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -11,6 +14,58 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class BooruComponentDispatcherTests
 {
+    [Fact]
+    public void HeadlessScopeClosesHiddenAndVetoedWindowsAndRestoresTheOuterRenderer() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable outer = BooruReviewTestPlatform.Enter();
+        Window owner = new();
+        owner.Show();
+        var compositor = owner.PlatformImpl!.Compositor;
+        var timerField = typeof(AvaloniaHeadlessPlatform).GetField("s_renderTimer", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Window hidden = null!, vetoed = null!;
+        IRenderTimer timer = null!;
+
+        void FailDuringSetup()
+        {
+            using IDisposable inner = BooruReviewTestPlatform.Enter();
+            timer = (IRenderTimer)timerField.GetValue(null)!;
+            hidden = new Window();
+            hidden.Show();
+            hidden.Hide();
+            vetoed = new Window();
+            vetoed.Closing += (_, e) => e.Cancel = true;
+            vetoed.Show();
+            throw new InvalidOperationException("synthetic setup failure");
+        }
+
+        Assert.Throws<InvalidOperationException>(FailDuringSetup);
+        Assert.Null(hidden.PlatformImpl);
+        Assert.Null(vetoed.PlatformImpl);
+        Assert.Null(timer.Tick);
+        Assert.True(owner.IsVisible);
+        Assert.Same(compositor, owner.PlatformImpl!.Compositor);
+        owner.Close();
+    });
+
+    [Fact]
+    public void FooterLanguageObserverFollowsAttachmentLifetime() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var editor = new FooterLayoutEditor();
+        bool Observed() => BooruComponentDispatcher.LanguageSubscribers().Any(handler => ReferenceEquals(handler.Target, editor));
+        Assert.False(Observed());
+        Window window = new() { Content = editor };
+        window.Show();
+        Assert.True(Observed());
+        window.Content = null;
+        Assert.False(Observed());
+        Texts.SetLanguage("de");
+        window.Content = editor;
+        Assert.True(Observed());
+        window.Close();
+        Assert.False(Observed());
+    });
+
     [Fact]
     public void WaitPumpsOnlyTheOwnedDispatcherForAsyncComponentWork() => BooruComponentDispatcher.Run(() =>
     {
@@ -40,6 +95,99 @@ public sealed class BooruComponentDispatcherTests
         Assert.False(endedOwner!.IsAlive);
         Assert.True(dispatcherShutDown);
         BooruComponentDispatcher.Run(() => Assert.NotSame(endedDispatcher, Dispatcher.UIThread));
+    }
+
+    [Fact]
+    public void DeadlinePumpsAsyncCancellationCleanupOnTheOwner()
+    {
+        bool cleaned = false;
+        Assert.Throws<TimeoutException>(() => BooruComponentDispatcher.Run(async () =>
+        {
+            Dispatcher owner = Dispatcher.UIThread;
+            try { await Task.Delay(Timeout.Infinite, BooruComponentDispatcher.Cancellation); }
+            finally
+            {
+                await owner.InvokeAsync(() => cleaned = owner.CheckAccess(), DispatcherPriority.Background);
+            }
+        }, timeout: TimeSpan.FromSeconds(1)));
+        Assert.True(cleaned);
+    }
+
+    [Fact]
+    public void AsyncDeadlineCancelsWaitUntilReleasesHeldWorkAndStartsNextFixtureCleanly()
+    {
+        TaskCompletionSource heldTransport = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool transportReleased = false;
+        bool workerFinished = false;
+        bool asyncDisposedOnOwner = false;
+        Thread? endedOwner = null;
+        Dispatcher? endedDispatcher = null;
+        bool dispatcherShutDown = false;
+
+        TimeoutException failure = Assert.Throws<TimeoutException>(() => BooruComponentDispatcher.Run(async () =>
+        {
+            Dispatcher owner = Dispatcher.UIThread;
+            endedOwner = Thread.CurrentThread;
+            endedDispatcher = owner;
+            owner.ShutdownFinished += (_, _) => dispatcherShutDown = true;
+
+            await using AsyncCleanupProbe fixture = new(async () =>
+            {
+                BooruComponentDispatcher.RecordPhase("disposing async fixture");
+                await owner.InvokeAsync(() => asyncDisposedOnOwner = owner.CheckAccess(),
+                    DispatcherPriority.Background);
+            });
+
+            Task worker = Task.Run(async () =>
+            {
+                await heldTransport.Task;
+                workerFinished = true;
+            });
+            try
+            {
+                await BooruComponentDispatcher.WaitUntilAsync(() => false, "never-ready source", TimeSpan.FromSeconds(30));
+            }
+            finally
+            {
+                BooruComponentDispatcher.RecordPhase("releasing held transport");
+                transportReleased = heldTransport.TrySetResult();
+                await worker;
+            }
+        }, timeout: TimeSpan.FromSeconds(1)));
+
+        Assert.Contains("deadline hit during: waiting for never-ready source", failure.Message);
+        Assert.True(transportReleased);
+        Assert.True(workerFinished);
+        Assert.True(asyncDisposedOnOwner);
+        Assert.False(endedOwner!.IsAlive);
+        Assert.True(dispatcherShutDown);
+        BooruComponentDispatcher.Run(() =>
+        {
+            Assert.NotSame(endedDispatcher, Dispatcher.UIThread);
+            Assert.Empty(BooruComponentDispatcher.LanguageSubscribers());
+            Assert.True(Dispatcher.UIThread.CheckAccess());
+        });
+    }
+
+    [Fact]
+    public void DeadlineStopsDrainingAtTheActivePhaseAndShutsDownTheOwner()
+    {
+        bool laterJobRan = false;
+        bool shutDown = false;
+        TimeoutException failure = Assert.Throws<TimeoutException>(() => BooruComponentDispatcher.Run(() =>
+        {
+            Dispatcher owner = Dispatcher.UIThread;
+            owner.ShutdownFinished += (_, _) => shutDown = true;
+            CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+            owner.Post(() => Assert.True(deadline.WaitHandle.WaitOne(TimeSpan.FromSeconds(5))), DispatcherPriority.Render);
+            owner.Post(() => laterJobRan = true, DispatcherPriority.Background);
+            BooruComponentDispatcher.Checkpoint("laying out the busy fixture");
+            BooruComponentDispatcher.DrainJobs(DispatcherPriority.Background);
+        }, timeout: TimeSpan.FromSeconds(1)));
+
+        Assert.Contains("last phase: laying out the busy fixture", failure.Message);
+        Assert.False(laterJobRan);
+        Assert.True(shutDown);
     }
 
     [Fact]
@@ -124,5 +272,10 @@ public sealed class BooruComponentDispatcherTests
         Assert.Equal(1, ownLanguageChanges); // Restore must not invoke ended test subscribers.
         GC.KeepAlive(shortcut);
         GC.KeepAlive(changed);
+    }
+
+    private sealed class AsyncCleanupProbe(Func<ValueTask> dispose) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => dispose();
     }
 }

@@ -57,7 +57,8 @@ public sealed class MediaTileTagChipTests : IDisposable
         MediaLibraryEntry entry = Entry("1", 'a');
         PrivateTagDefinition cat = Tag(1, "cat"), dog = Tag(2, "dog"), owl = Tag(3, "owl");
         List<Guid> filtered = new();
-        MediaLibraryTileView view = new() { TagFilter = filtered.Add, DataContext = Row(new MediaLibraryTile(entry, [entry]), cat, dog, owl) };
+        MediaLibraryTileView view = new() { TagFilter = filtered.Add, DataContext = Row(new MediaLibraryTile(entry, [entry]), cat, dog, owl),
+            Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All) };
 
         Button[] visible = Chips(view).Where(chip => chip.IsVisible).ToArray();
         Assert.Equal(new[] { "cat", "dog" }, visible.Select(Label));
@@ -104,6 +105,7 @@ public sealed class MediaTileTagChipTests : IDisposable
             ReadUserData = () => data
         };
         page.InitializeSharedMediaMenus();
+        page.ApplyLayout(MediaPageLayout.Standard with { Caption = MediaTileCaption.All }, save: false);
         Window window = new() { Width = 1440, Height = 840, Content = page };
         try
         {
@@ -126,20 +128,19 @@ public sealed class MediaTileTagChipTests : IDisposable
             ContextMenu menu = Assert.IsType<ContextMenu>(page.MediaMenu);
             Assert.True(menu.IsOpen);
             Assert.Equal(second.AssetId, page.MediaMenuSession!.Target!.AssetId);
-            MenuItem copy = Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.CopyId);
+            MenuItem copy = Assert.Single(MediaMenuBuilder.MenuItems(menu), item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.CopyId);
             Assert.True(copy.IsEnabled);
             copy.Command!.Execute(null);
             Assert.Equal("dog", BooruComponentDispatcher.Wait(window.Clipboard!.TryGetTextAsync()));
-            MenuItem tag = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
-                AutomationProperties.GetAutomationId(item) == "MediaTileTagMenu:" + dog.Id.Value);
-            Assert.Equal(dog.Name.Display, tag.Header);
-            Assert.True(tag.Focus(NavigationMethod.Directional));
-            Press(PhysicalKey.ArrowRight);
-            Assert.True(tag.IsSubMenuOpen);
+            Assert.DoesNotContain(MediaMenuBuilder.MenuItems(menu), item => item.Tag is string id && id.StartsWith("media.tile.tag:"));
+            menu.Close();
+            ContextMenuHost chipHost = Assert.IsType<ContextMenuHost>(WorkspaceChips.MenuHostOf(chip));
+            chipHost.Show(atPointer: false);
+            ContextMenu chipMenu = Assert.IsType<ContextMenu>(chipHost.OpenMenu);
 
             string command = include ? TagPickerMenu.Include : TagPickerMenu.Exclude;
-            MenuItem action = Assert.Single(tag.Items.OfType<MenuItem>(), item =>
-                AutomationProperties.GetAutomationId(item) == command + ":" + dog.Id.Value);
+            MenuItem action = Assert.Single(chipMenu.Items.OfType<MenuItem>(), item =>
+                Equals(item.Tag, command));
             Assert.True(action.Focus(NavigationMethod.Directional));
             Press(PhysicalKey.Enter);
             Assert.Equal(include ? second : first, Assert.Single(page.ShownEntries));
@@ -168,7 +169,8 @@ public sealed class MediaTileTagChipTests : IDisposable
     {
         MediaLibraryEntry first = Entry("1", 'a'), second = Entry("2", 'a');
         PrivateTagDefinition cat = Tag(1, "cat"), dog = Tag(2, "dog");
-        MediaLibraryTileView view = new() { DataContext = Row(new MediaLibraryTile(first, [first, second], MediaLibraryFavoriteState.None), cat, dog) };
+        MediaLibraryTileView view = new() { DataContext = Row(new MediaLibraryTile(first, [first, second], MediaLibraryFavoriteState.None), cat, dog),
+            Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All) };
         Assert.Equal(new[] { "cat" }, Chips(view).Where(chip => chip.IsVisible).Select(Label));
         Assert.Equal("+1", More(view).Text);
         TextBlock favorite = view.GetLogicalDescendants().OfType<TextBlock>().Single(text => text.Name == "MediaTileFavorite");
@@ -193,7 +195,8 @@ public sealed class MediaTileTagChipTests : IDisposable
         MediaLibraryEntry entry = Entry("1", 'a');
         PrivateTagDefinition cat = Tag(1, "cat"), rpt = Tag(2, "rpt");
         List<Guid> filtered = new();
-        MediaLibraryTileView view = new() { TagFilter = filtered.Add, DataContext = Row(new MediaLibraryTile(entry, [entry]), [cat], [rpt]) };
+        MediaLibraryTileView view = new() { TagFilter = filtered.Add, DataContext = Row(new MediaLibraryTile(entry, [entry]), [cat], [rpt]),
+            Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All) };
         Button[] visible = Chips(view).Where(chip => chip.IsVisible).ToArray();
         Assert.Equal(new[] { "cat", "rpt" }, visible.Select(Label));
         // Both are own tags (same filled form); the thread tag adds a shape mark and the word "Thread" in its name.

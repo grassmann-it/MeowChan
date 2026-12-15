@@ -68,6 +68,7 @@ internal static class ExperimentalActivationChecks
                         ExperimentalSourceActivationStatus.GrantFailed, actual, target, "Controlled fixture grant persistence failure")) : pending!.Task;
                 });
                 Task<ExperimentalActivationDecision?> result = modal.ShowDialog<ExperimentalActivationDecision?>(window);
+                modal.SizeToContent = SizeToContent.Manual;
                 modal.Width = modal.MinWidth; modal.Height = modal.MinHeight;
                 // UX103 P7: the warning text scrolls in the dialog frame body; the failure has its
                 // own error strip outside it, hidden until a failure exists.
@@ -116,7 +117,9 @@ internal static class ExperimentalActivationChecks
                 }
                 finally { ObserveMinimumLayout("after-native-minimum-readiness"); }
                 Require(Math.Abs(modal.RenderScaling - expectedScale) < .025, "Modal actual scale changed.");
-                foreach (string name in new[] { "ActivationHeading", "ActivationExplanation", "ActivationScope", "ActivationConfirmLabel" })
+                Require(!string.IsNullOrWhiteSpace(modal.Title) && modal.FindControl<TextBlock>("ActivationHeading") == null,
+                    "Activation title must appear only in the caption.");
+                foreach (string name in new[] { "ActivationExplanation", "ActivationScope", "ActivationConfirmLabel" })
                     AssertTextFits(C<TextBlock>(modal, name));
                 Require(InWindow(modal, C<Button>(modal, "ActivationConfirm")) && InWindow(modal, C<Button>(modal, "ActivationCancel")),
                     "Minimum warning dialog clipped either action.");
@@ -125,9 +128,8 @@ internal static class ExperimentalActivationChecks
                 await Program.WaitUntilAsync(() => C<TextBlock>(modal, "ActivationStatus").IsEffectivelyVisible
                     && C<Button>(modal, "ActivationConfirm").IsEnabled);
                 TextBlock partialStatus = C<TextBlock>(modal, "ActivationStatus");
-                // UX103 P7: the error strip's own viewport was never templated while hidden, so
-                // take it from the logical tree; its presenter is read after natural layout below.
-                ScrollViewer statusViewport = (ScrollViewer)partialStatus.Parent!;
+                // Resolve the error strip's viewport by name before its presenter has been laid out.
+                ScrollViewer statusViewport = C<ScrollViewer>(modal, "ActivationStatusViewport");
                 void ObservePartialLayout(string stage) => Console.WriteLine("EXPERIMENTAL_PARTIAL_LAYOUT " + JsonSerializer.Serialize(new
                 {
                     stage, cell, statusText = partialStatus.Text, statusBounds = partialStatus.Bounds.ToString(),
@@ -335,12 +337,12 @@ internal static class ExperimentalActivationChecks
                 "Mixed-batch cancel target was not initially disabled and strict.");
             input.Text = mixed; Click(add);
             ExperimentalActivationDialog confirmedSource = await WaitDialogAsync();
-            Require(C<TextBlock>(confirmedSource, "ActivationHeading").Text?.Contains("Kohlchan", StringComparison.OrdinalIgnoreCase) == true,
+            Require(confirmedSource.Title?.Contains("Kohlchan", StringComparison.OrdinalIgnoreCase) == true,
                 "Mixed batch did not prompt its first disabled source first.");
             Click(C<Button>(confirmedSource, "ActivationConfirm"));
             await Program.WaitUntilAsync(() => !confirmedSource.IsVisible);
             ExperimentalActivationDialog canceledSource = await WaitDialogAsync();
-            Require(C<TextBlock>(canceledSource, "ActivationHeading").Text?.Contains("Endchan", StringComparison.OrdinalIgnoreCase) == true,
+            Require(canceledSource.Title?.Contains("Endchan", StringComparison.OrdinalIgnoreCase) == true,
                 "A duplicate active source prompted again or batch source order changed.");
             Click(C<Button>(canceledSource, "ActivationCancel"));
             await Program.WaitUntilAsync(() => !canceledSource.IsVisible && add.IsEnabled && host.GetThreadWorkSnapshots().Count == 3);
@@ -687,7 +689,9 @@ internal static class ExperimentalActivationChecks
     private static SourceMediaIntegrityPolicyView Policy(DesktopSessionHost host) => host.GetSourceMediaIntegrityPolicies()
         .Single(row => row.Snapshot.PluginOwnerId == Owner && row.Snapshot.SourceId == Source);
     private static IEnumerable<ExperimentalActivationDialog> Dialogs() =>
-        ((IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!).Windows.OfType<ExperimentalActivationDialog>().Where(window => window.IsVisible);
+        (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
+            ?? throw new InvalidOperationException("Desktop smoke requires a classic desktop lifetime."))
+            .Windows.OfType<ExperimentalActivationDialog>().Where(window => window.IsVisible);
     private static async Task<ExperimentalActivationDialog> WaitDialogAsync()
     {
         await Program.WaitUntilAsync(() => Dialogs().Any());

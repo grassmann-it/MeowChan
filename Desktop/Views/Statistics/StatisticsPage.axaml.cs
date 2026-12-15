@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -8,12 +9,18 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Theming;
+using MeowChan.Desktop.WorkViews;
+using MeowChan.Http;
 
 namespace MeowChan;
 
@@ -24,10 +31,12 @@ namespace MeowChan;
 /// </summary>
 public partial class StatisticsPage : UserControl, IDisposable
 {
-    private readonly ObservableCollection<StatisticsRow> _rows = [];
+    private readonly List<StatisticsRow> _rows = [];
+    private readonly ObservableCollection<StatisticsRow> _visibleRows = [];
     private readonly IDisposable _pageKeyContext;
     private IoStatsHub? _hub;
     private Func<string, string?>? _sourceName;
+    private Func<bool>? _canApplySnapshot;
     private IoStatsSnapshot? _last;
     private string? _netGraphName, _writeGraphName, _readGraphName;
     private bool _resetting;
@@ -36,25 +45,43 @@ public partial class StatisticsPage : UserControl, IDisposable
     private IDisposable? _statusHide;
     private bool _restoreResetFocus;
     private long _resetFocusGeneration;
-    private readonly Thickness _pageMargin;
+    private long _layoutFocusGeneration;
+    private bool _hosted;
 
     public StatisticsPage()
     {
         // Keep defaults active here when a saved binding only displaces them in another context.
         _pageKeyContext = KeyContextHost.Install(this, _ => "statistics");
         InitializeComponent();
-        _pageMargin = StatisticsContent.Margin;
-        StatisticsGrid.ItemsSource = _rows;
-        StatisticsCompactList.ItemsSource = _rows;
+        StatisticsActions.UseLabelPlan(WorkViewPolicy.StatisticsLabels);
+        NetworkRatesIcon.Content = CommandBindings.IconFromKey("globe", deferMask: true);
+        DiskRatesIcon.Content = CommandBindings.IconFromKey("hard-drive", deferMask: true);
+        RequestRateIcon.Content = CommandBindings.IconFromKey("activity", deferMask: true);
+        NetGraph.FitHistoryToSamples = DiskWriteGraph.FitHistoryToSamples = DiskReadGraph.FitHistoryToSamples = true;
+        StatisticsGrid.ItemsSource = _visibleRows;
+        StatisticsCompactList.ItemsSource = _visibleRows;
         // The total row is set off by a rule above it (style stats-total-row in the markup).
         StatisticsGrid.LoadingRow += (_, e) => e.Row.Classes.Set("stats-total-row", e.Row.DataContext is StatisticsRow { IsTotal: true });
         // A click on an error count (table cell or compact details) asks for the problems of that source.
         AddHandler(Button.ClickEvent, OnErrorLinkClick);
         InitializeRowMenus();
+        // The confirmation is the shared popover: the platform's button order (the loud answer where the platform puts the primary one)
+        // and the open state on the Reset button, which opens the flyout itself (so it is tracked, not bound as Button.Flyout).
+        ResetConfirmActions.Children.Clear();
+        foreach (Control control in DialogFooter.Order(ConfirmResetButton, [CancelResetButton])) ResetConfirmActions.Children.Add(control);
+        ConfirmPopover.Track(ResetStatisticsButton, ResetConfirmation);
         ApplyLanguage();
         ApplyCurrentRates(null);
-        AttachedToVisualTree += (_, _) => Texts.Changed += OnLanguageChanged;
+        AttachedToVisualTree += (_, _) =>
+        {
+            Texts.Changed += OnLanguageChanged;
+            if (_hosted) ApplyHostedMargin();
+        };
         DetachedFromVisualTree += (_, _) => Texts.Changed -= OnLanguageChanged;
+        ThemeRuntime.FollowApplied(this, () =>
+        {
+            if (!_ended && _hosted) ApplyHostedMargin();
+        });
     }
 
     /// <summary>Hosted in the Status page, which already has the page title, hint and status line: the page then shows no title
@@ -62,19 +89,30 @@ public partial class StatisticsPage : UserControl, IDisposable
     /// container's head and bar.</summary>
     internal void SetHosted(bool hosted)
     {
+        _hosted = hosted;
         StatisticsHeader.IsVisible = !hosted;
-        StatisticsContent.Margin = hosted ? new Thickness(_pageMargin.Left, 8, _pageMargin.Right, _pageMargin.Bottom) : _pageMargin;
+        ApplyHostedMargin();
     }
 
-    /// <summary>Raised when an error count of the table is chosen: the source id the diagnostics should show the problems of,
-    /// or null for the total (all sources). The window decides how to get there; the page knows no navigation.</summary>
-    internal event Action<string?>? DiagnosticsRequested;
+    private void ApplyHostedMargin()
+    {
+        if (!_hosted)
+        {
+            StatisticsContent[!Layoutable.MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage);
+            return;
+        }
+        StatisticsContent[!Layoutable.MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetHostedPage);
+    }
+
+    /// <summary>Raised with the exact transport failures represented by the clicked counter.</summary>
+    internal event Action<string?, IReadOnlyList<TransferFailure>>? DiagnosticsRequested;
 
     /// <summary>Connects the hub the Reset button clears and the lookup that turns a source id into its display name.</summary>
-    internal void Attach(IoStatsHub hub, Func<string, string?>? sourceName)
+    internal void Attach(IoStatsHub hub, Func<string, string?>? sourceName, Func<bool>? canApplySnapshot = null)
     {
         _hub = hub;
         _sourceName = sourceName;
+        _canApplySnapshot = canApplySnapshot;
     }
 
     public void Dispose()
@@ -122,7 +160,8 @@ public partial class StatisticsPage : UserControl, IDisposable
     private void ApplyLanguage()
     {
         StatisticsTitle.Text = Texts.T("nav.statistics");
-        StatisticsSubtitle.Text = Texts.T("stats.subtitle");
+        ToolTip.SetTip(StatisticsTitle, Texts.T("stats.subtitle"));
+        AutomationProperties.SetHelpText(StatisticsTitle, Texts.T("stats.subtitle"));
         foreach (TextBlock end in new[] { HistoryEnd, WriteHistoryEnd, ReadHistoryEnd }) end.Text = Texts.T("stats.now");
         HistoryEmpty.Text = Texts.T("stats.sources.empty");
         if (_resetStatusKey != null) StatisticsStatus.Text = Texts.T(_resetStatusKey);
@@ -132,7 +171,10 @@ public partial class StatisticsPage : UserControl, IDisposable
         DiskRatesTitle.Text = IoStatsDisplay.DiskTitle();
         DiskReadCaption.Text = Texts.T("stats.header.read");
         DiskWriteCaption.Text = Texts.T("stats.header.write");
-        RequestsCaption.Text = Texts.T("stats.metric.requests");
+        string[] rateSamples = ByteUnits.RateWidthSamples(fixedDecimals: false, Texts.Culture.NumberFormat.NumberDecimalSeparator).ToArray();
+        NetValue.ReserveTexts = NetUpValue.ReserveTexts = DiskReadValue.ReserveTexts = DiskWriteValue.ReserveTexts = rateSamples;
+        RequestsTitle.Text = Texts.T("stats.metric.requests");
+        RequestsCaption.Text = Texts.T("stats.requestsPerSecond");
         NetTitle.Text = Texts.T("stats.metric.net");
         DiskWriteTitle.Text = Texts.T("stats.metric.diskWrite");
         DiskReadTitle.Text = Texts.T("stats.metric.diskRead");
@@ -142,7 +184,11 @@ public partial class StatisticsPage : UserControl, IDisposable
         SourcesEmpty.Text = Texts.T("stats.sources.empty");
         StatisticsHelpButton.HelpTextOverride = Texts.T("stats.footnote");
         ResetStatisticsButton.Content = Texts.T("stats.reset");
-        CommandBindings.EnsureIconBeforeText(ResetStatisticsButton, "rotate-ccw");
+        CommandBindings.EnsureIconBeforeText(ResetStatisticsButton, "rotate-ccw", opensMenu: true);
+        CommandBindings.BindExisting(ResetStatisticsButton, StatisticsRowMenu.Reset);
+        string resetTip = CommandBindings.Tooltip(StatisticsRowMenu.Reset);
+        ToolTip.SetTip(ResetStatisticsButton, resetTip);
+        AutomationProperties.SetHelpText(ResetStatisticsButton, resetTip);
         StatisticsActions.RefreshOverflowLabel();
         ResetConfirmTitle.Text = Texts.T("stats.reset");
         OverlayFrame.MakeClose(ResetConfirmClose, Texts.T("stats.reset.cancel"));
@@ -154,6 +200,8 @@ public partial class StatisticsPage : UserControl, IDisposable
         CompactRateHeader.Text = Texts.T("stats.col.rate");
         CompactSessionHeader.Text = Texts.T("stats.col.session");
         CompactErrorsHeader.Text = Texts.T("stats.col.errors");
+        foreach (TextBlock header in new[] { CompactSourceHeader, CompactRateHeader, CompactSessionHeader, CompactErrorsHeader })
+            ToolTip.SetTip(header, header.Text);
         SetHeader(StatisticsGrid.Columns[0], "stats.col.source", left: true);
         SetHeader(StatisticsGrid.Columns[1], "stats.col.rate");
         SetHeader(StatisticsGrid.Columns[2], "stats.col.session");
@@ -168,23 +216,26 @@ public partial class StatisticsPage : UserControl, IDisposable
     // The number of days decides the form ("1 day", "30 days").
     private void SetRetainedHeader(int days) => SetHeaderText(StatisticsGrid.Columns[4], Texts.Count("stats.col.retained", days), left: false);
 
-    private static void SetHeader(DataGridColumn column, string key, bool left = false) => SetHeaderText(column, Texts.T(key), left);
+    private static void SetHeader(DataGridColumn column, string key, bool left = false) =>
+        SetHeaderText(column, Texts.T(key), left);
 
     private static void SetHeaderText(DataGridColumn column, string text, bool left)
     {
-        column.Header = new TextBlock
+        var header = new TextBlock
         {
-            Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap, TextTrimming = Avalonia.Media.TextTrimming.None,
             TextAlignment = left ? Avalonia.Media.TextAlignment.Left : Avalonia.Media.TextAlignment.Right,
-            HorizontalAlignment = left ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Right,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center
         };
+        ToolTip.SetTip(header, text);
+        column.Header = header;
     }
 
     /// <summary>Shows a snapshot of the hub. Only changed texts and rows are touched.</summary>
     internal void Apply(IoStatsSnapshot snapshot)
     {
-        if (_ended) return;
+        if (_ended || _canApplySnapshot?.Invoke() == false) return;
         bool retentionChanged = _last == null || _last.RetentionDays != snapshot.RetentionDays;
         _last = snapshot;
         if (retentionChanged) SetRetainedHeader(snapshot.RetentionDays);
@@ -192,14 +243,18 @@ public partial class StatisticsPage : UserControl, IDisposable
         ApplyCurrentRates(snapshot.HasFreshSample ? snapshot.Rate : null);
 
         int interval = _hub?.Options.SampleIntervalMs ?? Config.StatsSampleIntervalMsDefault;
-        int seconds = IoStatsDisplay.HistorySeconds(snapshot.Series.Capacity, interval);
+        NetGraph.SetSeries(snapshot.Series);
+        DiskWriteGraph.SetSeries(snapshot.Series);
+        DiskReadGraph.SetSeries(snapshot.Series);
+        string seconds = IoStatsDisplay.HistorySecondsText(NetGraph.WindowIntervals, interval);
         HistoryTitle.Text = Texts.T("stats.history", seconds);
-        string start = "−" + seconds + " s", now = Texts.T("stats.now");
+        string start = NetGraph.WindowIntervals > 0 ? Texts.T("perf.span.seconds", seconds) : string.Empty;
+        string now = Texts.T("stats.now");
         foreach (TextBlock text in new[] { HistoryStart, WriteHistoryStart, ReadHistoryStart }) text.Text = start;
         foreach (TextBlock text in new[] { HistoryEnd, WriteHistoryEnd, ReadHistoryEnd }) text.Text = now;
-        ApplyGraph(NetGraph, NetScale, "stats.metric.net", snapshot.Series, seconds, ref _netGraphName);
-        ApplyGraph(DiskWriteGraph, DiskWriteScale, "stats.metric.diskWrite", snapshot.Series, seconds, ref _writeGraphName);
-        ApplyGraph(DiskReadGraph, DiskReadScale, "stats.metric.diskRead", snapshot.Series, seconds, ref _readGraphName);
+        ApplyGraph(NetGraph, NetScale, "stats.metric.net", seconds, ref _netGraphName);
+        ApplyGraph(DiskWriteGraph, DiskWriteScale, "stats.metric.diskWrite", seconds, ref _writeGraphName);
+        ApplyGraph(DiskReadGraph, DiskReadScale, "stats.metric.diskRead", seconds, ref _readGraphName);
         ApplyAxis(NetGraph, ScaleTop, ScaleHalf);
         ApplyAxis(DiskWriteGraph, WriteScaleTop, WriteScaleHalf);
         ApplyAxis(DiskReadGraph, ReadScaleTop, ReadScaleHalf);
@@ -224,12 +279,6 @@ public partial class StatisticsPage : UserControl, IDisposable
     {
         if (rates is not { } current)
         {
-            // Like the peak column: keep the arranged width of each block when its values fall back to the dash
-            // (e.g. after Reset). Otherwise the narrower dash lets the wrap panel pull Requests up into the first
-            // line and the history and graphs below jump up. Only a shown rate is retained, not the initial dash.
-            if (RequestsValue.Text is { Length: > 0 } shown && shown != "—")
-                foreach (Control block in new Control[] { NetworkRates, DiskRates, RequestRate })
-                    block.MinWidth = Math.Max(block.MinWidth, block.Bounds.Width);
             NetValue.Text = NetUpValue.Text = DiskReadValue.Text = DiskWriteValue.Text = RequestsValue.Text = "\u2014";
             return;
         }
@@ -238,7 +287,26 @@ public partial class StatisticsPage : UserControl, IDisposable
         NetUpValue.Text = ByteUnits.Rate(current.NetUp);
         DiskReadValue.Text = ByteUnits.Rate(current.DiskRead);
         DiskWriteValue.Text = ByteUnits.Rate(current.DiskWrite);
-        RequestsValue.Text = Texts.T("stats.requestsRate", IoStatsDisplay.RequestRate(current.Requests));
+        RequestsValue.Text = IoStatsDisplay.RequestRate(current.Requests);
+    }
+
+    internal const double ThreeColumnRatesWidth = 660;
+    internal const double TwoColumnRatesWidth = 440;
+    internal const double CompactRatesWidth = 950;
+
+    internal static int ResolveRateColumns(double width) => width switch
+    {
+        >= ThreeColumnRatesWidth => 3,
+        >= TwoColumnRatesWidth => 2,
+        _ => 1
+    };
+
+    // Breakpoints use the width inside the section, so changes in live values never reflow the cards.
+    private void OnCurrentRatesSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        double width = e.NewSize.Width;
+        CurrentRates.Columns = ResolveRateColumns(width);
+        CurrentRates.Classes.Set("stats-card-compact", width < CompactRatesWidth);
     }
 
     // The vertical axis of a graph: the scale at the top and half of it, only while the graph shows traffic (an idle graph has no scale to read).
@@ -251,10 +319,9 @@ public partial class StatisticsPage : UserControl, IDisposable
         half.Text = ByteUnits.Rate(graph.Peak / 2);
     }
 
-    // Each source has its own axis; the scale label and accessible name only change when the source scale changes.
-    private static void ApplyGraph(MeowChan.Desktop.Controls.IoGraph graph, TextBlock scaleText, string metricKey, IoSeries series, int seconds, ref string? name)
+    // Each source has its own scale and uses the same elapsed time in its accessible name.
+    private static void ApplyGraph(MeowChan.Desktop.Controls.IoGraph graph, TextBlock scaleText, string metricKey, string seconds, ref string? name)
     {
-        graph.SetSeries(series);
         string scale = ByteUnits.Rate(graph.Peak);
         string text = Texts.T("stats.scale", scale);
         if (!string.Equals(scaleText.Text, text, StringComparison.Ordinal)) scaleText.Text = text;
@@ -271,32 +338,135 @@ public partial class StatisticsPage : UserControl, IDisposable
     }
 
     // Same keys in the same order: update in place. Anything else: rebuild once.
-    private void ApplyRows(System.Collections.Generic.IReadOnlyList<IoStatsRowText> texts)
+    private void ApplyRows(IReadOnlyList<IoStatsRowText> texts)
     {
         bool sameShape = _rows.Count == texts.Count;
         for (int i = 0; sameShape && i < texts.Count; i++) sameShape = _rows[i].Key == texts[i].Key && _rows[i].IsTotal == texts[i].IsTotal;
+        int retention = _last?.RetentionDays ?? Config.StatsRetentionDaysDefault;
         if (sameShape)
         {
-            for (int i = 0; i < texts.Count; i++) _rows[i].Update(texts[i], _last?.RetentionDays ?? Config.StatsRetentionDaysDefault);
-            return;
+            for (int i = 0; i < texts.Count; i++) _rows[i].Update(texts[i], retention);
         }
-        _rows.Clear();
-        foreach (IoStatsRowText text in texts) _rows.Add(new StatisticsRow(text, _last?.RetentionDays ?? Config.StatsRetentionDaysDefault));
+        else
+        {
+            _rows.Clear();
+            foreach (IoStatsRowText text in texts) _rows.Add(new StatisticsRow(text, retention));
+        }
+        RefreshVisibleRows();
+    }
+
+    private void OnInactiveSourcesToggled(object? sender, RoutedEventArgs e) => RefreshVisibleRows();
+
+    private void RefreshVisibleRows()
+    {
+        int inactive = _rows.Count(row => !row.HasActivity);
+        bool expanded = InactiveSourcesToggle.IsChecked == true;
+        InactiveSourcesToggle.IsVisible = inactive > 0;
+        string label = Texts.T("stats.sources.inactive", inactive.ToString("N0", Texts.Culture));
+        InactiveSourcesLabel.Text = label;
+        AutomationProperties.SetName(InactiveSourcesToggle, label);
+        InactiveSourcesChevron.Role = expanded ? "chevron-up" : "chevron-down";
+        IEnumerable<StatisticsRow> active = _rows.Where(row => row.HasActivity && !row.IsTotal);
+        IEnumerable<StatisticsRow> idle = expanded ? _rows.Where(row => !row.HasActivity) : [];
+        StatisticsRow[] visible = [.. active, .. idle, .. _rows.Where(row => row.IsTotal)];
+        if (_visibleRows.SequenceEqual(visible)) return;
+        object? selected = StatisticsGrid.SelectedItem;
+        // Keep the existing active rows and their focus when idle rows are expanded or collapsed.
+        for (int i = _visibleRows.Count - 1; i >= 0; i--)
+            if (!visible.Contains(_visibleRows[i])) _visibleRows.RemoveAt(i);
+        for (int i = 0; i < visible.Length; i++)
+        {
+            if (i < _visibleRows.Count && _visibleRows[i] == visible[i]) continue;
+            int existing = _visibleRows.IndexOf(visible[i]);
+            if (existing < 0) _visibleRows.Insert(i, visible[i]);
+            else _visibleRows.Move(existing, i);
+        }
+        if (selected is StatisticsRow row && _visibleRows.Contains(row)) StatisticsGrid.SelectedItem = row;
     }
 
     // Use the actual table viewport, not the outer window (which may include navigation chrome).
     private void OnSourcesSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         bool compact = e.NewSize.Width < 900;
+        if (StatisticsGrid.IsVisible == !compact && CompactSources.IsVisible == compact) return;
+        Visual? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(focused as Control);
+        bool gridHadFocus = compact && (StatisticsGrid.IsKeyboardFocusWithin || ContainsFocus(StatisticsGrid, focused));
+        bool compactHadFocus = !compact && (CompactSources.IsKeyboardFocusWithin || ContainsFocus(CompactSources, focused));
+        StatisticsRow? focusedRow = gridHadFocus
+            ? StatisticsGrid.SelectedItem as StatisticsRow
+            : compactHadFocus ? CompactRowOf(focused) : null;
+
         StatisticsGrid.IsVisible = !compact;
         CompactSources.IsVisible = compact;
+
+        if (!gridHadFocus && !compactHadFocus) return;
+        long generation = ++_layoutFocusGeneration;
+        if (compact)
+        {
+            if (TryFocusCompactRow(focusedRow, method)) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation != _layoutFocusGeneration || _ended || !CompactSources.IsVisible || ResetConfirmation.IsOpen) return;
+                if (HasActiveControlFocus()) return;
+                if (!TryFocusCompactRow(focusedRow, method)) FocusReset(method);
+            }, DispatcherPriority.Loaded);
+        }
+        else
+        {
+            if (focusedRow != null && _visibleRows.Contains(focusedRow)) StatisticsGrid.SelectedItem = focusedRow;
+            if (StatisticsGrid.Focus(method)) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation != _layoutFocusGeneration || _ended || !StatisticsGrid.IsVisible || ResetConfirmation.IsOpen) return;
+                if (HasActiveControlFocus()) return;
+                if (!StatisticsGrid.Focus(method)) FocusReset(method);
+            }, DispatcherPriority.Loaded);
+        }
+    }
+
+    private static bool ContainsFocus(Control surface, Visual? focused) =>
+        focused != null && (ReferenceEquals(focused, surface) || surface.IsVisualAncestorOf(focused));
+
+    private bool HasActiveControlFocus() =>
+        TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control current
+        && current.IsEffectivelyVisible && !ReferenceEquals(current, TopLevel.GetTopLevel(this));
+
+    private StatisticsRow? CompactRowOf(Visual? source)
+    {
+        if (source == null) return null;
+        Expander? expander = null;
+        foreach (Visual node in source.GetSelfAndVisualAncestors())
+        {
+            if (ReferenceEquals(node, StatisticsCompactList)) return expander?.DataContext as StatisticsRow;
+            if (node is Expander candidate && expander == null) expander = candidate;
+        }
+        return null;
+    }
+
+    private bool TryFocusCompactRow(StatisticsRow? preferred = null, NavigationMethod method = NavigationMethod.Unspecified)
+    {
+        if (!CompactSources.IsVisible) return false;
+        Expander? expander = preferred != null
+            ? StatisticsCompactList.GetVisualDescendants().OfType<Expander>()
+                .FirstOrDefault(candidate => ReferenceEquals(candidate.DataContext, preferred) && candidate.IsEffectivelyVisible)
+            : null;
+        expander ??= StatisticsCompactList.GetVisualDescendants().OfType<Expander>()
+            .FirstOrDefault(candidate => candidate.IsEffectivelyVisible);
+        if (expander == null) return false;
+        Control? target = expander.GetVisualDescendants().OfType<ToggleButton>()
+            .FirstOrDefault(button => button.Name == "ExpanderHeader" && button.IsEffectivelyVisible && button.Focusable)
+            ?? expander.GetVisualDescendants().OfType<ToggleButton>()
+                .FirstOrDefault(button => button.IsEffectivelyVisible && button.Focusable)
+            ?? (Control?)(expander.Focusable ? expander : null);
+        return target?.Focus(method) == true;
     }
 
     private void OnErrorLinkClick(object? sender, RoutedEventArgs e)
     {
         if (e.Source is not Button { DataContext: StatisticsRow { CanOpenDiagnostics: true } row } button || !button.Classes.Contains("stats-error-link")) return;
         e.Handled = true;
-        DiagnosticsRequested?.Invoke(row.DiagnosticsSourceId);
+        DiagnosticsRequested?.Invoke(row.DiagnosticsSourceId, row.DiagnosticFailures);
     }
 
     /// <summary>The rows as shown, for tests.</summary>
@@ -305,16 +475,18 @@ public partial class StatisticsPage : UserControl, IDisposable
     /// <summary>Leaving the page withdraws an open question: it would still be there on the way back.</summary>
     internal void Deactivate()
     {
+        ++_layoutFocusGeneration;
         CloseConfirmation(focusReset: false);
         ResetStatusPanel.IsVisible = false;
         _statusHide?.Dispose();
     }
 
-    internal void FocusContent()
+    internal void FocusContent(NavigationMethod method = NavigationMethod.Unspecified)
     {
-        if (ResetConfirmation.IsOpen) CancelResetButton.Focus();
-        else if (StatisticsGrid.IsVisible) StatisticsGrid.Focus();
-        else FocusReset();
+        ++_layoutFocusGeneration;
+        if (ResetConfirmation.IsOpen) CancelResetButton.Focus(method);
+        else if (StatisticsGrid.IsVisible) StatisticsGrid.Focus(method);
+        else if (!TryFocusCompactRow(StatisticsGrid.SelectedItem as StatisticsRow, method)) FocusReset(method);
     }
 
     private void OnResetClick(object? sender, RoutedEventArgs e) => OpenConfirmation();
@@ -322,6 +494,7 @@ public partial class StatisticsPage : UserControl, IDisposable
     private void OpenConfirmation()
     {
         if (_ended || _hub == null || _resetting) return;
+        ++_layoutFocusGeneration;
         ResetStatusPanel.IsVisible = false;
         _statusHide?.Dispose();
         _restoreResetFocus = true;
@@ -341,10 +514,10 @@ public partial class StatisticsPage : UserControl, IDisposable
     }
 
     // Where Reset sits under More, the closed popup cannot take focus: the More button of the same bar does (R11).
-    private void FocusReset()
+    private void FocusReset(NavigationMethod method = NavigationMethod.Unspecified)
     {
-        if (ResetStatisticsButton.IsEffectivelyVisible) ResetStatisticsButton.Focus();
-        else StatisticsActions.More?.Focus();
+        if (ResetStatisticsButton.IsEffectivelyVisible) ResetStatisticsButton.Focus(method);
+        else StatisticsActions.More?.Focus(method);
     }
 
     private void OnResetConfirmationOpened(object? sender, EventArgs e)
@@ -404,7 +577,7 @@ public partial class StatisticsPage : UserControl, IDisposable
             if (!_ended)
             {
                 CloseConfirmation(focusReset: true);
-                Apply(hub.Snapshot());
+                if (_canApplySnapshot?.Invoke() != false) Apply(hub.Snapshot());
             }
         }
     }

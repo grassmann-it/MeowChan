@@ -1,14 +1,18 @@
 using System.Runtime.CompilerServices;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
 /// <summary>
 /// UI catalog C10: accessible names in the six dialogs that had at most two (StartupErrorWindow, ShortcutsWindow,
 /// ExperimentalActivationDialog, InterruptedTransfersDialog, MediaOccurrencesWindow, MediaConflictsDialog). A Window needs a
-/// platform backend, so the wiring is pinned in the sources and the shown dialogs stay DesktopSmoke's dialog-frame runs; the
-/// row names are pure and checked directly. Live status lines keep their live setting and the name of their own text.
+/// platform backend. The occurrence names are checked on a window using the headless platform. Live status lines keep
+/// their live setting and the name of their own text.
 /// </summary>
 [Collection("Localization")]
 public sealed class DialogAutomationNameTests : IDisposable
@@ -60,14 +64,28 @@ public sealed class DialogAutomationNameTests : IDisposable
         {
             "AutomationProperties.SetName(_discard, (string)_discard.Content);",
             "AutomationProperties.SetName(_keep, (string)_keep.Content);",
+            "AutomationProperties.SetName(_cancelConfirm, (string)_cancelConfirm.Content);",
+            "AutomationProperties.SetName(_confirmDiscard, (string)_confirmDiscard.Content);",
             "AutomationProperties.SetName(_rows, Texts.T(\"transfer.interrupted.list\"));",
             "AutomationProperties.SetName(row, row.Text);",
-            "AutomationProperties.SetLiveSetting(_discard, AutomationLiveSetting.Polite);",
+            "AutomationProperties.SetLiveSetting(_confirmText, AutomationLiveSetting.Polite);",
         })
             Assert.Contains(wiring, source);
-        // Names are set where the words are rendered, so the confirmation and a language change rename both buttons.
+        // The polite confirmation text keeps the name of its own text.
+        Assert.DoesNotContain("SetName(_confirmText", source);
+        // Names are set where the words are rendered, so a language change renames every action and confirmation control.
         int render = source.IndexOf("private void Render()", StringComparison.Ordinal);
-        Assert.True(source.IndexOf("SetName(_discard", StringComparison.Ordinal) > render);
+        Assert.True(render > 0);
+        foreach (string target in new[]
+        {
+            "SetName(_discard",
+            "SetName(_keep",
+            "SetName(_cancelConfirm",
+            "SetName(_confirmDiscard",
+            "SetName(_rows",
+            "SetName(row"
+        })
+            Assert.True(source.IndexOf(target, StringComparison.Ordinal) > render, target);
         Assert.Equal("Interrupted operations", Texts.T("transfer.interrupted.list"));
         Texts.SetLanguage("de");
         Assert.Equal("Unterbrochene Operationen", Texts.T("transfer.interrupted.list"));
@@ -84,32 +102,60 @@ public sealed class DialogAutomationNameTests : IDisposable
     }
 
     [Fact]
-    public void OccurrenceRowsNameTheirShowActionAfterTheOccurrenceAndTheListAfterTheFile()
+    public void OccurrenceListRowAndShowActionNamesFollowTheLanguage() => BooruComponentDispatcher.Run(() =>
     {
-        Assert.Equal("Show in thread, /b/ on 4chan · Cats", MediaOccurrencesWindow.ShowName("Show in thread", "/b/ on 4chan · Cats"));
         Assert.Equal("Show in thread", MediaOccurrencesWindow.ShowName("Show in thread", null));
-        string source = Source("Desktop/Views/Media/MediaOccurrencesWindow.cs");
-        Assert.Contains("AutomationProperties.SetName(show, ShowName((string)show.Content, where.Text));", source);
-        Assert.Contains("AutomationProperties.SetName(rows, Title);", source);
-        // The row's own description stays its name.
-        Assert.Contains("AutomationProperties.SetName(row, description);", source);
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryEntry entry = new(new("4chan", "b", "123"), "Cats", 1, DateTimeOffset.UnixEpoch, null,
+            null, null, null, null, null, null, null, null, null, "42", "original", "cat.png", SavedMediaKind.Image,
+            MediaLibraryPresence.Present, Unassigned: true, Historical: false);
+        MediaOccurrencesWindow window = new(new MediaLibraryTile(entry, [entry]), _ => "cat, pet", _ => true, _ => { });
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            StackPanel row = Assert.Single(window.GetVisualDescendants().OfType<StackPanel>(), panel => panel.Name == "MediaOccurrence");
+            Border card = Assert.IsType<Border>(row.GetVisualParent());
+            StackPanel rows = Assert.IsType<StackPanel>(card.GetVisualParent());
+            Button show = Assert.Single(row.Children.OfType<Button>());
+            AutomationPeer listPeer = ControlAutomationPeer.CreatePeerForElement(rows);
+            AutomationPeer rowPeer = ControlAutomationPeer.CreatePeerForElement(row);
+            AutomationPeer showPeer = ControlAutomationPeer.CreatePeerForElement(show);
+
+            AssertNames("Occurrences: cat.png", "No post", "Show in thread");
+            Texts.SetLanguage("de");
+            BooruComponentDispatcher.WaitUntil(() => window.Title == "Fundstellen: cat.png", "the occurrence window to relocalize");
+            AssertNames("Fundstellen: cat.png", "Ohne Post", "Im Thread anzeigen");
+
+            void AssertNames(string title, string postStatus, string action)
+            {
+                const string location = "/b/ (4chan) · Cats";
+                Assert.Equal(title, window.Title);
+                Assert.Equal(title, listPeer.GetName());
+                Assert.Equal(string.Join(Environment.NewLine, location, "cat.png · " + postStatus, "cat, pet"), rowPeer.GetName());
+                Assert.Equal(action + ", " + location, showPeer.GetName());
+            }
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void ConflictRowActionsSayWhichAlternativeTheyDecideAndTheFooterActionsFollowTheirWords()
     {
         MediaConflictRow row = new("id", new("4chan", "g", "100"), new string('d', 64), "0123456789abcdef" + new string('c', 48),
             10, 20, MediaConflictUserStatus.Open);
-        Assert.Equal("Keep alternative, 4chan /g/ 100 (0123456789ab…)", MediaConflictsDialog.RowActionName("Keep alternative", row));
+        Assert.Equal("Keep active, 4chan /g/ 100", MediaConflictsDialog.SelectedActionName("Keep active", row));
+        Assert.Equal("Keep active", MediaConflictsDialog.SelectedActionName("Keep active", null));
+        Assert.DoesNotContain("0123456789ab", MediaConflictsDialog.RowSummary(row), StringComparison.Ordinal);
         string source = Source("Desktop/Views/Archive/MediaConflictsDialog.cs");
         foreach (string wiring in new[]
         {
-            "AutomationProperties.SetName(action, RowActionName((string)action.Content!, row));",
-            "foreach (Button action in new[] { keep, promote, discard })",
+            "AutomationProperties.SetName(action, SelectedActionName((string)action.Content!, row));",
+            "foreach (Button action in new[] { _discard, _promote, _keep })",
             "AutomationProperties.SetName(_reclaim, (string)_reclaim.Content);",
             "AutomationProperties.SetName(_close, (string)_close.Content);",
             "AutomationProperties.SetName(_more, (string)_more.Content);",
-            "AutomationProperties.SetName(_rows, Title);",
+            "AutomationProperties.SetName(_rows, _listTitle.Text);",
             "AutomationProperties.SetName(text, text.Text);",
             "AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);",
         })

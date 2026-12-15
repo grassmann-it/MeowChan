@@ -168,6 +168,67 @@ public sealed class DescriptionValidationTests
         Assert.Contains(SdkValidation.ValidateDescription(plugin), issue => issue.Code == "unknown_source");
     }
 
+    [Fact]
+    public void DatePlaceholderIsAllowedOnlyAsFullSegmentOnNonCanonicalThreadRoutes()
+    {
+        SourceDescription valid = TestContracts.Source("archive-source") with
+        {
+            Capabilities = SourceCapabilities.ThreadRead | SourceCapabilities.PostCapture,
+            Routes =
+            [
+                new UrlRoute(SourceResourceKind.Thread, "source.test", "/{board}/res/{thread}.html", IsCanonical: true, AllowTrailingSlash: false)
+                    { ThreadIdentifierKind = RouteIdentifierKind.Decimal },
+                new UrlRoute(SourceResourceKind.Thread, "source.test", "/{board}/arch/{date}/res/{thread}.html", AllowTrailingSlash: false)
+                    { ThreadIdentifierKind = RouteIdentifierKind.Decimal }
+            ]
+        };
+        Assert.Empty(SdkValidation.ValidateDescription(TestContracts.Plugin(valid)));
+
+        // Canonical route, board route, affixed {date}, and duplicate {date} are rejected.
+        Assert.Contains(SdkValidation.ValidateDescription(RoutePlugin("canonical-date", "/{board}/arch/{date}/res/{thread}.html")),
+            issue => issue.Code == "invalid_template");
+        SourceDescription boardDate = TestContracts.Source("board-date") with
+        {
+            Capabilities = SourceCapabilities.BoardCatalog,
+            Routes =
+            [
+                new UrlRoute(SourceResourceKind.Board, "source.test", "/{board}/", IsCanonical: true),
+                new UrlRoute(SourceResourceKind.Board, "source.test", "/{board}/arch/{date}/")
+            ]
+        };
+        Assert.Contains(SdkValidation.ValidateDescription(TestContracts.Plugin(boardDate)), issue => issue.Code == "invalid_template");
+        SourceDescription affixedDate = valid with
+        {
+            Routes = [valid.Routes[0], new UrlRoute(SourceResourceKind.Thread, "source.test", "/{board}/arch/d-{date}/res/{thread}.html", AllowTrailingSlash: false)]
+        };
+        Assert.Contains(SdkValidation.ValidateDescription(TestContracts.Plugin(affixedDate)), issue => issue.Code == "invalid_template");
+        SourceDescription duplicateDate = valid with
+        {
+            Routes = [valid.Routes[0], new UrlRoute(SourceResourceKind.Thread, "source.test", "/{board}/{date}/{date}/{thread}.html", AllowTrailingSlash: false)]
+        };
+        Assert.Contains(SdkValidation.ValidateDescription(TestContracts.Plugin(duplicateDate)), issue => issue.Code == "invalid_template");
+    }
+
+    [Theory]
+    [InlineData("/{board}/arch/2022-09-23/res/{thread}.html", true)]
+    [InlineData("/{board}/arch/2022-02-30/res/{thread}.html", false)]
+    [InlineData("/{board}/arch/res/res/{thread}.html", false)]
+    public void DateRouteConflictDetectionMatchesOnlyValidIsoDates(string otherPath, bool expectConflict)
+    {
+        PluginDescription dated = TestContracts.Plugin(TestContracts.Source("dated") with
+        {
+            Capabilities = SourceCapabilities.ThreadRead | SourceCapabilities.PostCapture,
+            Routes =
+            [
+                new UrlRoute(SourceResourceKind.Thread, "source.test", "/{board}/res/{thread}.html", IsCanonical: true, AllowTrailingSlash: false),
+                new UrlRoute(SourceResourceKind.Thread, "source.test", "/{board}/arch/{date}/res/{thread}.html", AllowTrailingSlash: false)
+            ]
+        }) with { PluginId = "dated.plugin" };
+        PluginDescription other = RoutePlugin("other", otherPath, slash: false);
+        IReadOnlyList<ValidationIssue> issues = SdkValidation.ValidateDescriptions([dated, other]);
+        Assert.Equal(expectConflict, issues.Any(issue => issue.Code == "route_conflict"));
+    }
+
     private sealed class CountOnlyRoutes(int count) : IReadOnlyList<UrlRoute>
     {
         public int Count => count;

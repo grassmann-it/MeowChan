@@ -47,6 +47,13 @@ public sealed class SecondarySettingsLocalizationShortcutTests : IDisposable
     }
 
     [Fact]
+    public void GermanCustomStatusDescribesTheBinding()
+    {
+        Texts.SetLanguage("de");
+        Assert.Equal("Eigen", Texts.T("settings.shortcutsEditor.custom"));
+    }
+
+    [Fact]
     public void LanguageRefreshKeepsCaptureAndDraftLifecycleCodeUntouchedByLocalization()
     {
         foreach (string file in new[] { "Desktop/Commands/ShortcutEditor.cs", "Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs" })
@@ -70,8 +77,7 @@ public sealed class SecondarySettingsLocalizationShortcutTests : IDisposable
     {
         if (language is "en" or "de")
             return (language == "en" ? BuiltInCatalog.English : BuiltInCatalog.German)[key];
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-            "MeowChan.Desktop.Localization.Packs." + language + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument pack = JsonDocument.Parse(stream);
         return pack.RootElement.GetProperty("strings").GetProperty(key).GetString()!;
     }

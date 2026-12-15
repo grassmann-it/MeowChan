@@ -6,17 +6,24 @@ namespace MeowChan.DesktopTests;
 public sealed class Release102PlaybackTests
 {
     [Theory]
-    [InlineData("gallery.overlay-autohide-toggle")]
-    [InlineData("gallery.post-overlay-toggle")]
-    public void NewActionsHaveNoDefaultsAndCanBeBoundWithoutInventingAnotherRouter(string id)
+    [InlineData("gallery.overlay-autohide-toggle", null)]
+    [InlineData("gallery.post-overlay-toggle", "A")]
+    public void OverlayActionsHaveTheirDocumentedDefaultsAndCanBeRebound(string id, string? defaultKey)
     {
-        Assert.Empty(CommandCatalog.Get(id).DefaultGestures);
+        var defaults = CommandCatalog.Get(id).DefaultGestures;
+        if (defaultKey is null) Assert.Empty(defaults);
+        else
+        {
+            ShortcutGesture gesture = Assert.Single(defaults);
+            Assert.Equal(defaultKey, gesture.Key);
+            Assert.Equal(new[] { "Shift" }, gesture.Modifiers);
+        }
         var section = new ShortcutBindingsSection().Set(id, [ShortcutGesture.Parse("Primary+Shift+F9")]);
         foreach (var platform in Enum.GetValues<ShortcutPlatform>())
         {
             var effective = EffectiveShortcutBindings.Build(section, platform);
             Assert.DoesNotContain(effective.Issues, issue => issue.BlocksSave);
-            Assert.Single(effective.For(id));
+            Assert.True(EffectiveShortcutBindings.Equivalent(ShortcutGesture.Parse("Primary+Shift+F9"), Assert.Single(effective.For(id)), platform));
             Assert.Equal(CommandScope.Gallery, CommandCatalog.Get(id).Scope);
         }
     }

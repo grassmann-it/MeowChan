@@ -77,12 +77,43 @@ public sealed class ShortcutIssueLocalizationTests : IDisposable
             foreach (var reason in reasons)
             {
                 var entry = Assert.Single(ShortcutIssueCatalog.Entries.Where(e => e.Key == ShortcutIssueCatalog.Prefix + reason.Code));
-                string expected = string.Format(CultureInfo.GetCultureInfo(language), language == "en" ? entry.English : entry.German,
-                    reason.Arguments.Cast<object?>().ToArray());
+                object?[] args = reason.Platform is { } p && reason.Arguments.Count == 0
+                    ? new object?[] { PlatformKeyNames.Primary(p) }
+                    : reason.Arguments.Cast<object?>().ToArray();
+                string expected = string.Format(CultureInfo.GetCultureInfo(language), language == "en" ? entry.English : entry.German, args);
                 Assert.Equal(expected, ShortcutIssueCatalog.Render(reason));
                 Assert.DoesNotContain(ShortcutIssueCatalog.Prefix, ShortcutIssueCatalog.Render(reason));
             }
         }
+    }
+
+    [Fact]
+    public void BooruTextInputIssueUsesPlatformPrimaryKeyAcrossLanguages()
+    {
+        var invalid = new ShortcutBindingsSection().Set("booru.search.alternate", [ShortcutGesture.Parse("A")]);
+        var macIssue = Assert.Single(EffectiveShortcutBindings.Build(invalid, ShortcutPlatform.MacOS).Issues
+            .Where(i => i.Reason?.Code == "booruTextInput"));
+        var linuxIssue = Assert.Single(EffectiveShortcutBindings.Build(invalid, ShortcutPlatform.Linux).Issues
+            .Where(i => i.Reason?.Code == "booruTextInput"));
+        Assert.Equal(ShortcutPlatform.MacOS, macIssue.Reason!.Platform);
+        Assert.Equal(ShortcutPlatform.Linux, linuxIssue.Reason!.Platform);
+        Assert.Equal(macIssue.Message, linuxIssue.Message);
+
+        Texts.SetLanguage("en");
+        string macEn = ShortcutIssueCatalog.Render(macIssue);
+        string linuxEn = ShortcutIssueCatalog.Render(linuxIssue);
+        Assert.Contains("⌘", macEn, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ctrl/Cmd", macEn, StringComparison.Ordinal);
+        Assert.Contains("Ctrl", linuxEn, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ctrl/Cmd", linuxEn, StringComparison.Ordinal);
+
+        Texts.SetLanguage("de");
+        string macDe = ShortcutIssueCatalog.Render(macIssue);
+        string linuxDe = ShortcutIssueCatalog.Render(linuxIssue);
+        Assert.Contains("⌘", macDe, StringComparison.Ordinal);
+        Assert.DoesNotContain("Strg/Cmd", macDe, StringComparison.Ordinal);
+        Assert.Contains("Strg", linuxDe, StringComparison.Ordinal);
+        Assert.DoesNotContain("Strg/Cmd", linuxDe, StringComparison.Ordinal);
     }
 
     [Fact]

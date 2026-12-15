@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MeowChan.PluginSdk;
 
 public enum SourceResourceKind { Board, Thread, BoardArchive }
@@ -14,8 +16,10 @@ public enum RouteIdentifierKind
 }
 
 /// <summary>
-/// Declarative exact path template. Only {board} and {thread} placeholders are supported.
-/// Placeholders occupy one nonempty escaped path segment (a literal suffix is allowed).
+/// Declarative exact path template. Supported placeholders are {board}, {thread} (on thread
+/// routes) and an optional {date} (YYYY-MM-DD, exact path segment) on non-canonical thread routes.
+/// Placeholders occupy one nonempty escaped path segment (a literal affix is allowed for {board}
+/// and {thread}; {date} occupies its entire segment).
 /// Hosts are exact; no regular expressions, query templates or callbacks are executable here.
 /// A source declares exactly one canonical route per supported resource kind. Aliases are
 /// additional routes; host routing ignores query and fragment and emits the canonical route.
@@ -35,4 +39,11 @@ public sealed record UrlRoute(SourceResourceKind Kind, string Host, string PathT
 
     /// <summary>Optional thread identity alphabet, applied only to routes of kind Thread.</summary>
     public RouteIdentifierKind ThreadIdentifierKind { get; init; } = RouteIdentifierKind.PortableSegment;
+
+    /// <summary>
+    /// Opt in on a canonical decimal thread route when leading zeros in URLs are
+    /// only padding. The host strips them from the URL and identity, retaining a single zero.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NormalizeDecimalThreadId { get; init; }
 }

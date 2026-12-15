@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,15 +16,39 @@ namespace MeowChan.Desktop;
 
 internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, ThreadWorkSnapshot? Work = null)
 {
+    public bool IsIndexPreview { get; init; }
     public string PreviewText { get; init; } = string.Empty;
+    public bool HasPreviewText => !string.IsNullOrWhiteSpace(PreviewText);
+    /// <summary>Opening-post text for the title only; empty when the stored thread has no OP (the preview may be a reply).</summary>
+    public string OpeningText { get; init; } = string.Empty;
     public ArchiveAttachmentRow? PreviewAttachment { get; init; }
     public bool HasPreviewAttachment => PreviewAttachment != null;
     public string Title => Summary.Title;
-    public string TitleOrId => string.IsNullOrWhiteSpace(Title) ? "#" + Summary.Id.Thread : Title;
+    public string TitleOrId => ThreadTitlePresentation.Display(Summary.Id, Title, OpeningTitle);
+    public string SortTitle => ThreadTitleText.LegacyIndexTitle(Summary.Id, Title,
+        string.IsNullOrWhiteSpace(Title) ? ThreadTitleText.FromPlainText(OpeningText) : string.Empty);
+    internal string OpeningTitle { get; set; } = string.Empty;
+
+    internal void UpdateOpeningTitle(string? title)
+    {
+        title ??= string.Empty;
+        if (OpeningTitle == title) return;
+        OpeningTitle = title;
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(TitleOrId)));
+    }
     public string Identity => Summary.Id.Source + " /" + Summary.Id.Board + "/ · " + Summary.Id.Thread;
     public string Status => Summary.LastCapturedAt == null ? Texts.T("archive.mediaOnly")
         : Texts.Count("archive.postsCount", Summary.PostCount);
     public int Posts => Summary.PostCount;
+    public string ReadingPlaceText { get; private set; } = string.Empty;
+
+    internal void UpdateReadingPlace(LocalReadingPosition? position)
+    {
+        string text = position == null ? string.Empty : Texts.T("archive.columns.readingPlace.at", position.PostId);
+        if (ReadingPlaceText == text) return;
+        ReadingPlaceText = text;
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ReadingPlaceText)));
+    }
     public string SourceStatus => Texts.T(Summary.SourceState switch
     {
         ThreadSourceState.Archived => "archive.sourceArchived",
@@ -42,20 +67,47 @@ internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, Th
         WorkIntent.Suppressed => "archive.columns.workStopped",
         WorkIntent.Completed => "archive.columns.workDone",
         WorkIntent.Repairing => "archive.columns.workRepair",
-        _ when Work.CapturePending || Work.Media.Any(item => item.Status == MediaWorkStatus.NeedsIntervention) => "archive.columns.workAttention",
+        _ when Work.Media.Any(item => item.Status == MediaWorkStatus.NeedsIntervention) => "archive.columns.workAttention",
+        _ when Work.ArchiveOnce => "work.archiveOnce",
+        _ when Work.CapturePending => "archive.columns.workAttention",
         _ => "archive.columns.workWatching"
     });
-    public string LastCapture => Summary.LastCapturedAt?.ToLocalTime().ToString("g", Texts.Culture) ?? Texts.T("gallery.unknown");
+    public string LastCapture => TimestampText.Detail(Summary.LastCapturedAt) ?? Texts.T("gallery.unknown");
+
+    /// <summary>
+    /// Chronological table order for the Last capture column (the displayed text is localized and not sortable as text).
+    /// Compares the UTC instant of <see cref="ArchiveThreadSummary.LastCapturedAt"/>; threads without one rank after every
+    /// dated thread and compare equal to each other, so the list order stays stable. Used as <c>CustomSortComparer</c>; Avalonia
+    /// negates it for descending, which mirrors the whole order (unknown first), like <c>TagColumnComparer</c>.
+    /// </summary>
+    internal sealed class LastCaptureComparer : System.Collections.IComparer
+    {
+        public static readonly LastCaptureComparer Instance = new();
+
+        public int Compare(object? x, object? y)
+        {
+            DateTimeOffset? left = (x as ArchiveThreadRow)?.Summary.LastCapturedAt;
+            DateTimeOffset? right = (y as ArchiveThreadRow)?.Summary.LastCapturedAt;
+            if (left is null) return right is null ? 0 : 1;
+            if (right is null) return -1;
+            return left.Value.CompareTo(right.Value);
+        }
+    }
     public string GalleryLabel => Texts.T("gallery.open");
     public string ReadLabel => Texts.T("gallery.read");
     public string ExportLabel => Texts.T("gallery.export");
 }
 
-internal sealed class ArchiveAttachmentNotSavedException(string key) : IOException(Texts.T(key));
+internal sealed class ArchiveAttachmentNotSavedException(string key) : IOException(Texts.T(key))
+{
+    internal string Key { get; } = key;
+}
 
 internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
 {
     internal Action? RetryMediaRead { get; init; }
+    internal Func<bool>? AllowsHoverPreview { get; init; }
+    internal Func<bool>? CheckHoverContentOnWorker { get; init; }
     public Func<bool>? FavoriteAvailable { get; set; }
     public Func<bool>? IsFavorite { get; set; }
     public Func<Task>? ToggleFavoriteAsync { get; set; }
@@ -63,13 +115,13 @@ internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
     /// <summary>Why the star is off while <see cref="FavoriteAvailable"/> says no (still scanning, favorites unreadable); null: no specific reason.</summary>
     public Func<FavoriteStarHold>? FavoriteHold { get; set; }
     public bool LargePreview { get; init; }
-    /// <summary>A row of the thread list (a small thumbnail in a fixed slot): one trimmed file line, the picture centred in its slot. Reader posts wrap the line.</summary>
+    /// <summary>A thread-list preview uses a square slot and shows file details in its tooltip.</summary>
     public bool Compact { get; init; }
     /// <summary>Reader image width; zero keeps the legacy list-preview default.</summary>
     public int ThumbnailWidth { get; init; }
     /// <summary>Height cap of the preview frame for a width that differs from the reader default (textless posts); zero keeps the default cap.</summary>
     public int ThumbnailMaxHeight { get; init; }
-    /// <summary>Decodes the preview at explicit bounds (the enlarged focused card, the hover preview); null in the lists. The caller releases the result.</summary>
+    /// <summary>Decodes at explicit pixel bounds for the thread list, an enlarged reader card or a hover preview. The caller releases the result.</summary>
     public Func<int, int, CancellationToken, Task<Bitmap?>>? LoadSized { get; init; }
     /// <summary>
     /// The saved file of this attachment as a gallery entry, for surfaces that decode through the gallery cache (the reader's media
@@ -115,7 +167,36 @@ internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
     public Func<int, int, CancellationToken, Task<Bitmap?>>? LoadStripThumbnail { get; init; }
     public Func<CancellationToken, Task<Bitmap?>>? LoadThumbnail { get; init; }
     public Action? OpenPreview { get; init; }
+    internal Action<Control>? OpenListPreview { get; init; }
     public MediaAttachmentBinding? Binding { get; set; }
+    internal bool IsDifferentSavedVersion => DisplayEntry?.IsDifferentSavedVersion == true;
+    internal Gallery.GalleryEntry? DisplayEntry { get; private set; }
+    internal Gallery.GalleryAssetKey? PreferredSavedVersion { get; private set; }
+    internal string PlaybackKey => PreferredSavedVersion is { } version
+        ? string.Join("\n", ReaderInlineVideoSlot.KeyOf(Attachment), version.Directory, version.AssetId)
+        : ReaderInlineVideoSlot.KeyOf(Attachment);
+    internal event Action? SavedVersionChanged;
+    internal event Action? DisplayIntegrityChanged;
+
+    internal void SetDisplayEntry(Gallery.GalleryEntry? entry)
+    {
+        bool different = IsDifferentSavedVersion;
+        DisplayEntry = entry;
+        Binding = entry?.AttachmentResolution?.Binding;
+        IsPreviewOnly = entry?.Asset.PreviewOnly == true;
+        if (different != IsDifferentSavedVersion) DisplayIntegrityChanged?.Invoke();
+    }
+
+    internal void ChooseSavedVersion(Gallery.GalleryEntry entry)
+    {
+        if (DisplayEntry?.Key == entry.Key) return;
+        PreferredSavedVersion = entry.Key;
+        SetDisplayEntry(entry);
+        SavedVersionChanged?.Invoke();
+    }
+
+    /// <summary>True when the locally resolved file is a clearly marked preview-only fallback thumbnail, never an original.</summary>
+    public bool IsPreviewOnly { get; set; }
     /// <summary>
     /// The medium a thread-list row actually shows when it is not <see cref="Attachment"/> (the first medium is not saved, a later one
     /// is); set by the row's thumbnail load. Null: <see cref="Attachment"/> itself.
@@ -123,11 +204,11 @@ internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
     public CapturedAttachment? ShownAttachment { get; set; }
     public CapturedAttachment Shown => ShownAttachment ?? Attachment;
     public string Label => (Shown.OriginalFileName ?? Shown.MediaId ?? Texts.T("archive.deletedAttachment"))
-        + (MediaProvenanceText.Summary(Binding) is { Length: > 0 } provenance ? "\n" + provenance : string.Empty);
+        + (MediaProvenanceText.Summary(Binding, IsPreviewOnly) is { Length: > 0 } provenance ? "\n" + provenance : string.Empty);
     // The capture records the provider's byte size but no pixel dimensions, so the line shows
     // "name.ext (size)" when the size is known and the bare name otherwise.
     public string FileLine => (Shown.OriginalFileName ?? Shown.MediaId ?? string.Empty)
-        + (Shown.ExpectedSize is > 0 and long size ? " (" + FileSize(size) + ")" : string.Empty);
+        + (Shown.ExpectedSize is > 0 and long size ? " (" + FileSize(size).Replace(' ', '\u00A0') + ")" : string.Empty);
 
     internal static string FileSize(long bytes) => SizeText.Format(bytes);
 }
@@ -154,6 +235,8 @@ internal sealed record ArchivePostRow(string Id, string Subject, string Body,
     public string QuoteReference => ">>" + Id;
     public string CopyNumberLabel => Texts.T("reader.copyPostNumber", Id);
     public bool HasAttachments => Attachments.Count > 0;
+    public bool HasBody => !string.IsNullOrWhiteSpace(Body);
+    public bool HasBodyOrQuotes => HasBody || Quotes.Count > 0;
     // Hidden media read as a text-only post: the body takes the whole width and no thumbnail is loaded.
     public bool IsTextOnly => !HasAttachments || MediaHidden;
     /// <summary>
@@ -282,13 +365,17 @@ internal sealed record ArchivePostRow(string Id, string Subject, string Body,
 }
 internal sealed record ArchiveQuoteRow(ArchiveQuote Quote, bool Backlink = false, ResourceId? ReaderThread = null)
 {
-    // The quoted post is in the open thread's identity but was never captured (checked once when the page is built).
+    // The target is missing from this capture, or a numeric reference has no local thread identity.
     public bool IsDead { get; init; }
-    // A reply of the open thread shown as a nested card: "No. 101 · name · date" and the first lines of its text.
+    internal static bool IsUnavailable(ArchivedThreadView view, ArchiveQuote quote) => quote.Target is { } target
+        ? target.Thread == view.Summary.Id && view.FindPostIndex(target.PostId) < 0
+        : !quote.IsExternal && ArchiveQuoteParser.NumericReferenceLength(quote.Label) != 0;
+
+    public string? UnavailableHint => !IsDead ? null : Texts.T(Quote.Target == null ? "archive.quoteUnresolved" : "archive.quoteMissingPost");
+    // The reply row keeps the reference, author/date and excerpt in separate text slots.
     public string? ReplyHeader { get; init; }
     public string ReplyExcerpt { get; init; } = string.Empty;
     public bool HasReplyExcerpt => ReplyExcerpt.Length > 0;
-    public string ReplyCardHeader => ReplyHeader ?? Label;
     // 4chan and 8kun number the opening post with the thread number, so the target is exactly the opening post of its thread;
     // other sources get no such marker. A backlink is a reply to the open post, not a reference of it, and carries no marker.
     public bool TargetsOpeningPost => !Backlink && Quote.Target is { Thread.Source: "4chan" or "8kun" } target && target.PostId == target.Thread.Thread;
@@ -302,19 +389,30 @@ internal sealed record ArchiveQuoteRow(ArchiveQuote Quote, bool Backlink = false
         : TargetsOpeningPost && !Quote.Label.Contains("(OP)", StringComparison.OrdinalIgnoreCase) ? Texts.T(opKey) : string.Empty;
     public string AccessibleLabel => Backlink ? Quote.Origin.Thread.Source + " /" + Quote.Origin.Thread.Board + "/ "
         + Quote.Origin.Thread.Thread + " · #" + Quote.Origin.PostId
-        : MarkerAccessible is { Length: > 0 } accessible ? Quote.Label + ", " + accessible : Quote.Label;
+        : string.Join(", ", new[] { Quote.Label, MarkerAccessible, UnavailableHint }.Where(part => !string.IsNullOrEmpty(part)));
     public string Label => Backlink ? ReaderThread == Quote.Origin.Thread ? "#" + Quote.Origin.PostId : AccessibleLabel
         : Marker is { Length: > 0 } marker ? Quote.Label + " " + marker : Quote.Label;
 }
 
 internal sealed record ArchiveAssetRow(MediaAssetSnapshot Manifest, MediaAssetReference Asset) : System.ComponentModel.INotifyPropertyChanged
 {
+    internal ResourceId? Thread { get; init; }
+
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     private int? _rating;
     private bool _ratingUnavailable;
-    public int? Rating { get => _rating; set { _rating = value; PropertyChanged?.Invoke(this, new(nameof(RatingLabel))); } }
-    public bool RatingUnavailable { get => _ratingUnavailable; set { _ratingUnavailable = value; PropertyChanged?.Invoke(this, new(nameof(RatingLabel))); } }
+    internal ArchiveAssetRatings? Ratings { get; init; }
+    public int? Rating => Ratings is { } ratings ? ratings.Snapshot.For(this) : _rating;
+    public bool RatingUnavailable => Ratings is { } ratings ? ratings.Snapshot.Error != null : _ratingUnavailable;
+    internal void UpdateRating(int? value, bool unavailable)
+    {
+        _rating = value;
+        _ratingUnavailable = unavailable;
+        NotifyRatingChanged();
+    }
+    internal void NotifyRatingChanged() => PropertyChanged?.Invoke(this, new(nameof(RatingLabel)));
     public string RatingLabel => RatingUnavailable ? MediaRatingText.LocalizedUnavailable : MediaRatingText.LocalizedValue(Rating);
+    internal Gallery.GalleryEntry? FavoriteEntry { get; set; }
     public Func<bool>? FavoriteAvailable { get; set; }
     public Func<bool>? IsFavorite { get; set; }
     public Func<Task>? ToggleFavoriteAsync { get; set; }
@@ -323,7 +421,6 @@ internal sealed record ArchiveAssetRow(MediaAssetSnapshot Manifest, MediaAssetRe
     public Func<FavoriteStarHold>? FavoriteHold { get; set; }
     public string Name => Asset.OriginalFileName ?? System.IO.Path.GetFileName(Asset.Path);
     public string Size => SizeText.Format(Asset.Length);
-    public string ExactSize => MediaProvenanceText.FactSize(Asset.Length);
     private string Revision => Texts.T(Asset.IsCurrent ? "archive.media.revision.current" : "archive.media.revision.earlier");
     public string TileSummary => Size.Replace(' ', '\u00A0') + " · " + Revision;
     public string Version => string.IsNullOrEmpty(Asset.Sha256) ? Revision
@@ -331,6 +428,65 @@ internal sealed record ArchiveAssetRow(MediaAssetSnapshot Manifest, MediaAssetRe
     public string VersionDetail => string.IsNullOrEmpty(Asset.Sha256) ? Revision
         : Revision + Environment.NewLine + Texts.T("archive.media.sha256", Asset.Sha256);
     public string Path => Asset.Path;
+}
+
+internal sealed class ArchiveAssetRatings
+{
+    // The dispatcher publishes one replacement; off-screen rows read it when they are realized.
+    private ArchiveRatingSnapshot _snapshot = ArchiveRatingSnapshot.Empty;
+    internal ArchiveRatingSnapshot Snapshot { get => Volatile.Read(ref _snapshot); set => Volatile.Write(ref _snapshot, value); }
+}
+
+internal sealed record ArchiveRatingSnapshot(IReadOnlyDictionary<ArchiveAssetRow, int> Values, string? Error)
+{
+    internal static ArchiveRatingSnapshot Empty { get; } = new(new Dictionary<ArchiveAssetRow, int>(), null);
+    internal int? For(ArchiveAssetRow row) => Values.TryGetValue(row, out int value) ? value : null;
+}
+
+internal sealed class ArchiveAssetInventory : System.Collections.ObjectModel.ReadOnlyCollection<ArchiveAssetRow>
+{
+    private readonly Dictionary<(MediaAssetSnapshot Manifest, string AssetId), ArchiveAssetRow> _byAsset;
+    private readonly Dictionary<(string Post, CapturedAttachment Attachment), ArchiveAssetRow?> _byAttachment = new();
+    private readonly ResourceId _thread;
+    internal MediaAttachmentResolver.SnapshotSet Resolver { get; }
+    internal ArchiveAssetRatings Ratings { get; }
+    internal string? ThumbnailsNoticeKey { get; }
+
+    internal ArchiveAssetInventory(ArchivedThreadView thread, IList<ArchiveAssetRow> rows, ArchiveAssetRatings ratings,
+        CancellationToken token) : base(rows)
+    {
+        _thread = thread.Summary.Id;
+        Ratings = ratings;
+        _byAsset = new(rows.Count);
+        HashSet<MediaAssetSnapshot> manifests = new();
+        foreach (ArchiveAssetRow row in rows)
+        {
+            token.ThrowIfCancellationRequested();
+            _byAsset.TryAdd((row.Manifest, row.Asset.AssetId), row);
+            manifests.Add(row.Manifest);
+        }
+        Resolver = new(manifests, token, prepareIndex: true);
+        ThumbnailsNoticeKey = ArchivePage.ArchiveThumbnailsNoticeKey(thread.Summary.SourceState, rows.Select(row => row.Asset));
+        foreach (CapturedPost post in thread.Posts)
+        {
+            token.ThrowIfCancellationRequested();
+            if (post.Attachments == null) continue;
+            foreach (CapturedAttachment attachment in post.Attachments)
+                _byAttachment.TryAdd((post.PostId, attachment), ResolveAttachment(_thread, post.PostId, attachment));
+        }
+    }
+
+    internal ArchiveAssetRow? FindAttachment(ResourceId resource, string postId, CapturedAttachment attachment) =>
+        resource == _thread && _byAttachment.TryGetValue((postId, attachment), out ArchiveAssetRow? row)
+            ? row : ResolveAttachment(resource, postId, attachment);
+
+    private ArchiveAssetRow? ResolveAttachment(ResourceId resource, string postId, CapturedAttachment attachment)
+    {
+        ResolvedMediaAttachment? match;
+        try { match = Resolver.Resolve(resource, postId, attachment) ?? Resolver.ResolvePreviewFallback(resource, postId, attachment); }
+        catch (ArgumentException) { return null; }
+        return match == null ? null : _byAsset.GetValueOrDefault((match.Snapshot, match.Asset.AssetId));
+    }
 }
 
 internal static class ArchivePresentation
@@ -342,15 +498,16 @@ internal static class ArchivePresentation
     /// lines of the text (the first attachment name when the post has no text). Only the limits differ between the two.
     /// </summary>
     internal static (string Header, string Body) PostExcerpt(CapturedPost post, int maxLines, int maxCharacters,
-        ReaderDateStyle dateStyle = ReaderDateStyle.System, DateTimeOffset? openingPostAt = null, DateTimeOffset? now = null)
+        ReaderDateStyle dateStyle = ReaderDateStyle.System, DateTimeOffset? openingPostAt = null, DateTimeOffset? now = null,
+        ReaderSpoilerMode spoilers = ReaderSpoilerMode.Always, bool includeNumber = true)
     {
         ArgumentNullException.ThrowIfNull(post);
         string header = string.Join(" \u00B7 ", new[]
         {
-            Texts.T("reader.postNumber", post.PostId), post.Author ?? string.Empty,
+            includeNumber ? Texts.T("reader.postNumber", post.PostId) : string.Empty, post.Author ?? string.Empty,
             ReaderDateText.Posted(post.PostedAt, dateStyle, openingPostAt, now)
         }.Where(part => part.Length > 0));
-        string body = ArchivePage.ShortenText(PlainText(post.Html), maxLines, maxCharacters);
+        string body = ArchivePage.ShortenText(InspectorPostProjection.VisibleText(post.Html, spoilers), maxLines, maxCharacters);
         if (body.Length == 0 && post.Attachments?.FirstOrDefault(attachment => !string.IsNullOrEmpty(attachment.OriginalFileName)) is { } file)
             body = file.OriginalFileName!;
         return (header, body);

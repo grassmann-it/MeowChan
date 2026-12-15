@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Admission;
@@ -23,13 +24,18 @@ public sealed partial class ArchiveReader
 
     internal const int BoardTitleHistoryMaximum = 50_000;
 
-    internal Task<IReadOnlyList<BoardTitleHistory>> ReadBoardTitleHistoryAsync(string source, string board, int limit,
+    // Called on the title-mining worker. Materialize the titles and release the SQLite snapshot before mining.
+    internal static IReadOnlyList<BoardTitleHistory> ReadBoardTitleHistory(string profileDirectory, string source, string board, int limit,
         CancellationToken cancellationToken = default)
     {
         if (limit is < 1 or > BoardTitleHistoryMaximum) throw new ArgumentOutOfRangeException(nameof(limit));
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(board);
-        return ReadAsync((connection, transaction) => ArchiveSql.ReadBoardTitleHistory(connection, transaction,
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileDirectory);
+        cancellationToken.ThrowIfCancellationRequested();
+        string path = Path.Combine(Path.GetFullPath(profileDirectory), "archive.db");
+        if (!File.Exists(path)) throw new FileNotFoundException("The profile has no archive catalog.", path);
+        return ReadSnapshot(path, (connection, transaction) => ArchiveSql.ReadBoardTitleHistory(connection, transaction,
             source, board, limit, cancellationToken), cancellationToken);
     }
 }

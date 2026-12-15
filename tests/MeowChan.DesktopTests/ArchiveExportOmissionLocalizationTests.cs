@@ -203,9 +203,7 @@ public sealed class ArchiveExportOmissionLocalizationTests : IDisposable
 
     private static IReadOnlyDictionary<string, string> ReadEmbeddedCatalog(string language)
     {
-        string resource = "MeowChan.Desktop.Localization.Packs." + language + ".json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException("Missing shipped resource: " + resource);
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument document = JsonDocument.Parse(stream);
         Assert.Equal(language, document.RootElement.GetProperty("code").GetString());
         Dictionary<string, string> strings = new(StringComparer.Ordinal);

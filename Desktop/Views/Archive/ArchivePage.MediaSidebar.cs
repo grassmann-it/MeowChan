@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,25 +12,30 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Favorites;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Theming;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using MeowChan.Desktop.Feedback;
 
 namespace MeowChan;
 
 // The media sidebar of the large reader (R8) and, when chosen ("Always"), of the archive view. In the large reader the detached reader
 // pane sits in a frame grid with the sidebar and a splitter beside it (left or right); in the archive view the reader pane itself holds
-// them beside its posts card (the header row spans all three columns). One sidebar moves between the two hosts, always while hidden. It
+// them beside the posts and reader header. One sidebar moves between the two hosts, always while hidden. It
 // follows the selected post (throttled while ↑/↓ is held), decodes through the gallery's decode API and cache (GalleryImageCache: no
 // second decoder, no memory outside its budget; posters through the reader's ThumbnailDecodeGate), preloads the neighbouring posts in
 // the background and announces the medium politely. While it is shown, it is the one surface that presents the focused media enlarged
@@ -39,14 +45,21 @@ public partial class ArchivePage
     private Grid? _largeReaderFrame;
     private ReaderMediaSidebar? _mediaSidebar;
     private ScrollViewer? _sidebarPostDetail;
-    private GridSplitter? _mediaSidebarSplitter;
+    private PanelResizeGrip? _mediaSidebarSplitter;
     // Where the sidebar sits now: the large reader's frame or the archive view's reader pane (null until it was first needed).
     private Grid? _mediaSidebarHost;
-    private bool _mediaSidebarShown, _mediaSidebarRight, _mediaSidebarDirty, _movingMediaSidebar;
+    private bool _mediaSidebarAtTop;
+    private bool _mediaSidebarShown, _mediaSidebarRight, _mediaSidebarAtBottom, _mediaSidebarDirty, _movingMediaSidebar;
+    private DeferredLayoutUpdate? _mediaSidebarLayoutUpdate;
+    // Width and height eligibility are local to each host and survive an explicit visibility toggle.
+    private readonly AdaptiveMediaDockState _archiveMediaSidebarDockState = new();
+    private readonly AdaptiveMediaDockState _largeMediaSidebarDockState = new();
+    private AdaptivePanelDock? _sidebarDock;
     private double _mediaSidebarAppliedWidth = double.NaN;
+    private AdaptiveMediaDockState ActiveMediaSidebarDockState => _largeReader ? _largeMediaSidebarDockState : _archiveMediaSidebarDockState;
     private int _paneSplitColumn = 2;
     private IDisposable? _frameTabScope;
-    private bool _tabScopeOnFrame;
+    private Grid? _largeReaderTabScope;
     private readonly ReaderMediaFollowThrottle _sidebarThrottle = new();
     private DispatcherTimer? _sidebarFollowTimer, _sidebarAnnounceTimer;
     private CancellationTokenSource? _sidebarLoading;
@@ -69,15 +82,19 @@ public partial class ArchivePage
             bool limitChanged = _sidebarFit.PreviewMaximumPixels != value.PreviewMaximumPixels;
             _sidebarFit = value;
             if (limitChanged && _mediaSidebar?.Load.ShownSource is { } source && (long)source.Width * source.Height > value.PreviewMaximumPixels)
-                _mediaSidebar.ShowPlaceholder(Texts.T("archive.tooLarge"));
+                _mediaSidebar.ShowUnavailable(Texts.T("archive.tooLarge"));
             if (_mediaSidebarShown) RefreshMediaSidebar();
         }
     }
 
     /// <summary>The sidebar view (smoke seam); null until the large reader was opened once or the archive view showed it.</summary>
     internal ReaderMediaSidebar? MediaSidebar => _mediaSidebar;
-    /// <summary>Whether the sidebar is on screen now (switched on for this view, the reader wide enough).</summary>
+    internal bool IsInlineMediaTagSource(object? source) => _mediaSidebar?.IsInlineTagSource(source) == true;
+    /// <summary>Whether the sidebar is on screen now (switched on for this view, the reader wide or tall enough).</summary>
     internal bool IsMediaSidebarShown => _mediaSidebarShown;
+    /// <summary>Whether the sidebar is currently docked at the bottom of the reader host rather than on the side.</summary>
+    internal bool IsMediaSidebarAtBottom => _mediaSidebarShown && _mediaSidebarAtBottom && !_mediaSidebarAtTop;
+    internal PanelResizeGrip? MediaSidebarResizeGrip => _mediaSidebarSplitter;
     /// <summary>Whether the sidebar sits in the archive view's reader pane (smoke seam; false in the large reader).</summary>
     internal bool IsMediaSidebarInArchiveView => _mediaSidebarHost != null && ReferenceEquals(_mediaSidebarHost, ArchiveReaderPane);
     /// <summary>The latest sidebar load (smoke seam).</summary>
@@ -91,24 +108,14 @@ public partial class ArchivePage
     {
         RegisterViewOption("reader.sidebar.toggle", () => ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader), ToggleMediaSidebar, note: MediaSidebarHint);
         ReaderMediaSidebarToggle.Click += (_, e) => { e.Handled = true; ToggleMediaSidebar(); RefreshMediaSidebarToggle(); };
-        // The toolbar travels with the reader. Refresh on layout as well as preference changes:
-        // host, dialog, language and shortcut changes must not leave a stale On/Off action.
-        bool subscribed = false;
-        void OnSidebarToggleLayoutUpdated(object? sender, EventArgs e) => RefreshMediaSidebarToggle();
-        void SubscribeLayout(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
+        ReaderLinkDialog.PropertyChanged += (_, e) =>
         {
-            if (subscribed) return;
-            ReaderMediaSidebarToggle.LayoutUpdated += OnSidebarToggleLayoutUpdated;
-            subscribed = true;
-        }
-        void UnsubscribeLayout(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
+            if (e.Property == IsVisibleProperty) RefreshMediaSidebarToggle();
+        };
+        ArchiveExportDialog.PropertyChanged += (_, e) =>
         {
-            if (!subscribed) return;
-            ReaderMediaSidebarToggle.LayoutUpdated -= OnSidebarToggleLayoutUpdated;
-            subscribed = false;
-        }
-        ReaderMediaSidebarToggle.AttachedToVisualTree += SubscribeLayout;
-        ReaderMediaSidebarToggle.DetachedFromVisualTree += UnsubscribeLayout;
+            if (e.Property == IsVisibleProperty) RefreshMediaSidebarToggle();
+        };
         RefreshMediaSidebarToggle();
         ArchivePosts.SelectionChanged += (_, e) =>
         {
@@ -122,8 +129,14 @@ public partial class ArchivePage
         // commands must run before the post list/strip, in both the embedded and detached hosts.
         pane.AddHandler(KeyDownEvent, OnMediaSidebarStepKey, RoutingStrategies.Tunnel);
         pane.ColumnDefinitions = new ColumnDefinitions("*,0,0");
-        pane.SizeChanged += (_, _) => { if (!_largeReader) LayoutMediaSidebar(); };
-        pane.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !_largeReader) LayoutMediaSidebar(); };
+        pane.SizeChanged += (_, e) => { if (!_largeReader && (e.WidthChanged || e.HeightChanged)) QueueMediaSidebarLayout(); };
+        pane.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !_largeReader) QueueMediaSidebarLayout(); };
+        ArchiveSplitter.PropertyChanged += (_, e) =>
+        {
+            if (_mediaSidebarAtTop && e.Property == IsVisibleProperty) QueueMediaSidebarLayout();
+        };
+        if (ReaderHeaderRows is { } headerRows)
+            headerRows.SizeChanged += (_, e) => { if (e.HeightChanged) QueueMediaSidebarLayout(); };
     }
 
     // ---- hosts ---------------------------------------------------------------------------------------------------------------
@@ -132,14 +145,17 @@ public partial class ArchivePage
     private Control WrapLargeReader(Grid pane)
     {
         Grid frame = _largeReaderFrame ??= CreateLargeReaderFrame();
+        ReleaseLargeReaderPreviewRoot();
         if (_largeReader) ReaderHostingStep("wrap.01");
         // From the archive view's pane (hidden first); the pane's columns give the posts card its whole width back.
         MoveMediaSidebarTo(frame);
         if (_largeReader) ReaderHostingStep("wrap.02");
-        _paneSplitColumn = Grid.GetColumn(pane); // the embedded reader's column in ArchiveSplit, restored on the way back
         if (_largeReader) ReaderHostingStep("wrap.03");
         frame.Children.Add(pane);
         if (_largeReader) ReaderHostingStep("wrap.04");
+        Grid layout = MountLargeReaderThreadList(frame);
+        // The thread list moves beside the frame in the large reader and inherits privacy from their common host.
+        _largeReaderPreviewRoot = _readerLocalPreview?.AttachTo(layout);
         _mediaSidebarAppliedWidth = double.NaN;
         if (_largeReader) ReaderHostingStep("wrap.05");
         LayoutMediaSidebar(force: true);
@@ -147,20 +163,22 @@ public partial class ArchivePage
         // The move kept the picture for this host; a large reader that does not show the sidebar gives it back.
         if (!_mediaSidebarShown) ReleaseKeptMediaSidebarPicture();
         if (_largeReader) ReaderHostingStep("wrap.07");
-        return frame;
+        return layout;
     }
 
     /// <summary>Takes the pane out of the frame again; the sidebar gives its picture back (the archive view lays it out once the pane is back).</summary>
     private Grid UnwrapLargeReader(Control content)
     {
         Grid pane = ArchiveReaderPane;
-        if (_largeReaderFrame is { } frame && ReferenceEquals(content, frame))
+        if (_largeReaderFrame is { } frame && ReferenceEquals(content, _largeReaderLayout))
         {
+            ReturnThreadListToArchive();
+            CollapseArchiveViewBottomRows();
             frame.Children.Remove(pane);
-            Grid.SetColumn(pane, _paneSplitColumn);
+            ReleaseLargeReaderPreviewRoot();
             _frameTabScope?.Dispose();
             _frameTabScope = null;
-            _tabScopeOnFrame = false;
+            _largeReaderTabScope = null;
             // The picture stays for the archive view, which shows the same medium at once if it shows the sidebar; otherwise it is given back then.
             if (_mediaSidebarShown) SetMediaSidebarShown(false, keepPicture: true);
             Dispatcher.UIThread.Post(() =>
@@ -175,50 +193,141 @@ public partial class ArchivePage
     private Grid CreateLargeReaderFrame()
     {
         Grid frame = new() { Name = "ReaderLargeFrame", ColumnDefinitions = new ColumnDefinitions("0,0,*") };
-        frame.SizeChanged += (_, _) => { if (_largeReader) LayoutMediaSidebar(); };
+        frame.SizeChanged += (_, e) => { if (_largeReader && (e.WidthChanged || e.HeightChanged)) QueueMediaSidebarLayout(); };
         return frame;
     }
 
     internal Func<Control, string, MeowChan.Desktop.Controls.ContextMenuBuilder>? BuildPanelTagMenu { get; set; }
 
+    internal Func<int>? SidebarMetadataDelaySource { get; set; }
+    private bool? _sectionPreferencesForLargeReader;
+    internal MediaSectionPreferences? ArchiveSectionPreferences { get; set; }
+    internal MediaSectionPreferences? ReaderSectionPreferences { get; set; }
+    internal Func<FavoriteAssetKey, (bool Known, string? Color)>? SidebarSectionLabel { get; set; }
+    internal Func<FavoriteAssetKey, string?, Task>? SetSidebarSectionLabel { get; set; }
+
     private ReaderMediaSidebar EnsureMediaSidebar()
     {
-        if (_mediaSidebar is { } existing) return existing;
+        if (_mediaSidebar is { } existing)
+        {
+            ConfigureReaderStageSections(existing);
+            return existing;
+        }
         // Publish only a fully configured sidebar: a failed reader move must
         // not leave an incomplete cached sidebar poisoning the next attempt.
-        ReaderMediaSidebar sidebar = new ReaderMediaSidebar
+        ReaderMediaSidebar sidebar = new ReaderMediaSidebar()
         {
-            IsVisible = false, DecisionKeyContext = "reader",
+            IsVisible = false, Focusable = true, IsTabStop = false, DecisionKeyContext = "reader", ShowPanelHeading = true,
+            MetadataDelaySource = SidebarMetadataDelaySource,
             BuildTagMenu = (chip, tag) => BuildPanelTagMenu?.Invoke(chip, tag)
         };
+        sidebar.UseQuietEmptyState();
+        sidebar.InfoVisibilityChanged += RefreshReaderViewFlyout;
         if (_largeReader) ReaderHostingStep("sidebar.created");
-        GridSplitter splitter = new GridSplitter
+        PanelResizeGrip splitter = new PanelResizeGrip
         {
             Name = "ReaderMediaSidebarSplitter", Width = ReaderMediaSidebarRules.SplitterWidth,
-            ResizeDirection = GridResizeDirection.Columns, IsVisible = false
+            Orientation = Avalonia.Layout.Orientation.Vertical,
+            ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+            DrawHandleOnly = true, Background = Avalonia.Media.Brushes.Transparent,
+            ShowsPreview = false, IsVisible = false
         };
-        Avalonia.Automation.AutomationProperties.SetName(splitter, Texts.T("reader.sidebar.splitter"));
-        splitter.DragCompleted += (_, _) => SaveMediaSidebarWidth();
-        splitter.KeyUp += (_, _) => SaveMediaSidebarWidth();
-        sidebar.Frame.SizeChanged += (_, e) => OnMediaSidebarFrameResized(e);
+        void RefreshSplitterText(object? sender, EventArgs e)
+        {
+            if (Dispatcher.UIThread.CheckAccess()) LocalizeMediaSidebarSplitter(splitter);
+            else Dispatcher.UIThread.Post(() => LocalizeMediaSidebarSplitter(splitter));
+        }
+        splitter.AttachedToVisualTree += (_, _) =>
+        {
+            Texts.Changed += RefreshSplitterText;
+            LocalizeMediaSidebarSplitter(splitter);
+        };
+        splitter.DetachedFromVisualTree += (_, _) => Texts.Changed -= RefreshSplitterText;
+        LocalizeMediaSidebarSplitter(splitter);
+        splitter.DragCompleted += (_, _) => { if (!_mediaSidebarAtBottom) SaveMediaSidebarWidth(); };
+        splitter.KeyUp += (_, _) => { if (!_mediaSidebarAtBottom) SaveMediaSidebarWidth(); };
+        splitter.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (!e.Handled && !ShortcutService.IsCapturing && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
+                && !IsReaderDialogOpen && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen)
+            {
+                if (_largeReader)
+                {
+                    if (TryDismissOverlay(e.Source)) { e.Handled = true; return; }
+                    if (CloseReaderRequested != null) { e.Handled = true; CloseReaderRequested.Invoke(); }
+                    return;
+                }
+                e.Handled = true;
+                FocusSelectedPostOrList();
+            }
+        }, RoutingStrategies.Tunnel);
+        DeferredLayoutUpdate resizePreview = new(OnMediaSidebarFrameResized);
+        sidebar.Frame.SizeChanged += (_, e) =>
+        {
+            // Opening the video row takes space from the poster. Only frame growth can call for more pixels.
+            if (e.NewSize.Width > e.PreviousSize.Width || e.NewSize.Height > e.PreviousSize.Height)
+                resizePreview.Request();
+        };
         sidebar.OpenTagsAsync = OpenSidebarTagsAsync;
         sidebar.SidebarVideoSettings = QuickSettingsHost;
+        AdaptivePanelDock dock = new(sidebar, sidebar.HeaderRow, () => ThreadListHost,
+            () => !_ended && !_movingMediaSidebar && !_obscuredByGallery && !IsReaderDialogOpen && sidebar.IsEffectivelyVisible,
+            MediaSidebarPlacementRoom,
+            () => (ReaderMedia.SidebarPlacement, ReaderMedia.SidebarRight ? MediaPanelSide.Right : MediaPanelSide.Left),
+            (placement, side) => ApplyMediaSidebarPlacement(placement, save: true, dockRight: side == MediaPanelSide.Right),
+            () => ReaderMedia.SidebarLayoutLocked, SetMediaSidebarLayoutLock,
+            () => sidebar.Title.Text ?? Texts.T("media.layout.panel"), includeLeft: true, namePrefix: "ReaderMediaSidebarDrag",
+            previewBounds: MediaSidebarDockPreview);
+        sidebar.ConfigureAdaptiveDock(dock, OpenReaderQuickSettings);
         sidebar.SaveSidebarSetting = update =>
         {
             var next = sidebar.CopyBarSettingsTo(ReaderMedia);
             bool factsChanged = next.MediaSidebarInfo != ReaderMedia.MediaSidebarInfo || next.MediaSidebarFacts != ReaderMedia.MediaSidebarFacts;
+            bool modeChanged = next.UseMediaControlsOverlay != ReaderMedia.UseMediaControlsOverlay;
+            bool autoHideChanged = next.MediaSidebarAutoHide != ReaderMedia.MediaSidebarAutoHide;
             ApplyReaderMediaPreferences(next);
             if (SaveReaderMediaSwitches is { } save)
-                OpenActions.Start(() => save(update, factsChanged ? [SettingsFieldId.MediaSidebarInfo] : []), "media.sidebar.info");
+            {
+                List<string> fields = [];
+                if (modeChanged) fields.Add(SettingsFieldId.MediaControls);
+                if (autoHideChanged) fields.Add(SettingsFieldId.MediaSidebarAutoHide);
+                if (factsChanged) fields.Add(SettingsFieldId.MediaSidebarInfo);
+                OpenActions.Start(() => save(update, fields.ToArray()), "media.sidebar.info");
+            }
         };
         sidebar.Open.Click += (_, e) => { e.Handled = true; OpenMediaSidebarMedia(); };
         sidebar.StripTargetIsCurrent = target => CurrentSidebarStripPost(target) != null;
-        sidebar.StripSelected += (_, index) => SelectMediaSidebarIndex(index);
+        sidebar.Filmstrip.CanRevealLocalPicture = (index, identity) => !_ended && !_obscuredByGallery
+            && ArchivePosts.SelectedItem is ArchivePostRow { ShowsMedia: true } post
+            && (uint)index < (uint)post.Attachments.Count && !post.Attachments[index].Shown.IsDeleted
+            && LocalPreviewIdentity.FromEntry(post.Attachments[index].DisplayEntry) == identity;
+        sidebar.StripSelected += (_, index) => SelectMediaSidebarIndex(index, autoplay: true);
         sidebar.StripActivated += (_, index) => { SelectMediaSidebarIndex(index); OpenMediaSidebarMedia(); };
+        sidebar.StripViewportChanged += (_, _) =>
+        {
+            if (_mediaSidebarShown && !ArchiveMediaTab.IsSelected && ArchivePosts.SelectedItem is ArchivePostRow { ShowsMedia: true } post)
+                StartSidebarStripDecode(sidebar, post);
+        };
         sidebar.PictureActivated += (_, _) => OnMediaSidebarPictureActivated();
         sidebar.GalleryRequested += (_, _) => OpenMediaSidebarMedia();
-        // The "No." of its header line copies the post's reference like the post's own number does.
         CreateSidebarVideo(sidebar);
+        // r93: the shared stage (no compact head in the picture, no frame, no filmstrip) with the shared bar under it.
+        MediaStageBar stageBar = sidebar.AttachStageBar("ReaderMediaStageBar", OpenSidebarStageMenu, sections: true);
+        sidebar.UseResponsiveMediaPicture();
+        ConfigureReaderStageSections(sidebar);
+        stageBar.Step = StepMediaSidebarStage;
+        stageBar.BindPositionJump(sidebar, JumpMediaSidebarStage);
+        sidebar.SingleClickActs = true;
+        sidebar.LocalPictureExposureChanged = () =>
+        {
+            PresentSidebarStagePosition();
+            if (sidebar.IsLocalPictureExposed) ScheduleSidebarVideoAutoplay();
+            else
+            {
+                _sidebarVideoAutoplay?.Stop();
+                _sidebarVideo?.Player?.DismissScrubPreview();
+            }
+        };
         ScrollViewer postDetail = CreateSidebarPostDetail();
         sidebar.FrameArea.Children.Add(postDetail);
         sidebar.Close.Click += (_, e) => { e.Handled = true; CloseMediaSidebar(); };
@@ -242,8 +351,34 @@ public partial class ArchivePage
         }, RoutingStrategies.Tunnel);
         sidebar.AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (sidebar.IsInlineTagSource(e.Source)) return;
             if (!TryRouteSidebarVideoKey(e) && !TryRouteFavoriteKey(sidebar, e) && !RouteSidebarRatingKey(e) && !TryRouteArchiveMediaShortcut(sidebar, e))
+            {
+                if (!e.Handled && !ShortcutService.IsCapturing && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
+                    && CommandRouter.IsRoutingContextActive(sidebar, e.Source)
+                    && !IsReaderDialogOpen && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen
+                    && !MediaStageBar.IsPositionEditor(e.Source))
+                {
+                    if (sidebar.InvalidateTagEditor() || sidebar.TryDismissFlyout())
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    if (_largeReader)
+                    {
+                        if (CloseReaderRequested != null)
+                        {
+                            e.Handled = true;
+                            CloseReaderRequested.Invoke();
+                        }
+                        return;
+                    }
+                    e.Handled = true;
+                    FocusSelectedPostOrList();
+                    return;
+                }
                 OnReaderViewKeyDown(sidebar, e);
+            }
         }, RoutingStrategies.Bubble);
         sidebar.AddHandler(KeyDownEvent, OnSidebarNavigationKey, RoutingStrategies.Bubble);
         // The large reader's frame is not under the page (the shell hosts it), so the page's and the pane's media menu never see the sidebar: it opens the same
@@ -268,7 +403,29 @@ public partial class ArchivePage
         _mediaSidebarSplitter = splitter;
         _sidebarPostDetail = postDetail;
         _mediaSidebar = sidebar;
+        _sidebarDock = dock;
         return sidebar;
+    }
+
+    internal Func<MediaTagDockPreferences>? ReadStageDockPreferences { get; set; }
+
+    private void ConfigureReaderStageSections(ReaderMediaSidebar sidebar)
+    {
+        sidebar.ReadTagDockPreferences = ReadStageDockPreferences;
+        bool large = _largeReader;
+        if (_sectionPreferencesForLargeReader == large) return;
+        _sectionPreferencesForLargeReader = large;
+        sidebar.ConfigureStageSections(large ? ReaderSectionPreferences : ArchiveSectionPreferences, preferences =>
+        {
+            if (large) ReaderSectionPreferences = preferences;
+            else ArchiveSectionPreferences = preferences;
+            if (SaveReaderMediaSwitches is { } save)
+                OpenActions.Start(() => save(config =>
+                {
+                    if (large) config.ReaderSections = preferences;
+                    else config.ArchiveSections = preferences;
+                }, []), "reader.media.sections");
+        });
     }
 
     // A focused thumbnail is a selecting control: lift only the page-owned media/view routes before its type-ahead.
@@ -276,12 +433,13 @@ public partial class ArchivePage
     // slot handler. The sidebar can be a sibling of the pane, so it must route configured reader view options too.
     private bool TryRouteSidebarSelectionShortcut(ReaderMediaSidebar sidebar, KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || _ended || _obscuredByGallery || IsReaderDialogOpen) return false;
+        if (e.Handled || sidebar.IsInlineTagSource(e.Source) || ShortcutService.IsCapturing || _ended || _obscuredByGallery || IsReaderDialogOpen) return false;
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && sidebar.InvalidateTagEditor())
         {
             e.Handled = true;
             return true;
         }
+        if (sidebar.IsStageSectionSource(e.Source) || e.Source is PanelResizeGrip) return false;
         // Enter activates the focused medium; Shift+Enter is the legacy alias.
         // Scope the native gesture to the strip item, not the sidebar's buttons or editors.
         bool mediumKey = IsMediumGalleryKey(e) && e.Source is ListBoxItem focusedItem
@@ -321,6 +479,7 @@ public partial class ArchivePage
         if (_largeReader) ReaderHostingStep("sidebar.03");
         try
         {
+            _sidebarDock?.ReleaseOverlay();
             // Hidden for the move, the picture stays: the new host shows the same medium without flashing it away (WrapLargeReader gives it back
             // when that host does not show the sidebar).
             if (_mediaSidebarShown) SetMediaSidebarShown(false, keepPicture: true);
@@ -333,21 +492,32 @@ public partial class ArchivePage
                 if (_largeReader) ReaderHostingStep("sidebar.06");
                 previous.Children.Remove(sidebar);
                 if (_largeReader) ReaderHostingStep("sidebar.07");
-                if (ReferenceEquals(previous, pane)) CollapseArchiveViewColumns();
+                if (ReferenceEquals(previous, pane))
+                {
+                    CollapseArchiveViewColumns();
+                    CollapseArchiveViewBottomRows();
+                }
+                else if (previous.RowDefinitions.Count > 0)
+                {
+                    previous.RowDefinitions.Clear();
+                }
                 if (_largeReader) ReaderHostingStep("sidebar.08");
             }
             bool archiveView = ReferenceEquals(host, pane);
             if (_largeReader) ReaderHostingStep("sidebar.09");
             sidebar.IsVisible = splitter.IsVisible = false;
+            sidebar.SetDockPlacement(atBottom: false);
             if (_largeReader) ReaderHostingStep("sidebar.10");
+            int rowSpan = Math.Max(1, host.RowDefinitions.Count);
+            Grid.SetColumnSpan(sidebar, 1);
+            Grid.SetColumnSpan(splitter, 1);
             Grid.SetRow(sidebar, 0);
-            Grid.SetRowSpan(sidebar, archiveView ? 2 : 1);
+            Grid.SetRowSpan(sidebar, rowSpan);
             if (_largeReader) ReaderHostingStep("sidebar.11");
             Grid.SetRow(splitter, 0);
-            Grid.SetRowSpan(splitter, archiveView ? 2 : 1);
+            Grid.SetRowSpan(splitter, rowSpan);
             if (_largeReader) ReaderHostingStep("sidebar.12");
-            // Span the embedded reader's header and content rows, just as the large
-            // reader spans its frame. No negative lift or padding tied to the posts.
+            // Span the whole host independently of the reader header, content and selection strip.
             sidebar.Margin = default;
             if (_largeReader) ReaderHostingStep("sidebar.13");
             if (archiveView) sidebar.BorderThickness = new Thickness(0);
@@ -359,6 +529,9 @@ public partial class ArchivePage
             if (_largeReader) ReaderHostingStep("sidebar.17");
             _mediaSidebarHost = host;
             if (_largeReader) ReaderHostingStep("sidebar.18");
+            _mediaSidebarAtBottom = _mediaSidebarAtTop = false;
+            _archiveMediaSidebarDockState.ResetAppliedBottom();
+            _largeMediaSidebarDockState.ResetAppliedBottom();
             _mediaSidebarAppliedWidth = double.NaN;
             if (_largeReader) ReaderHostingStep("sidebar.19");
         }
@@ -378,24 +551,154 @@ public partial class ArchivePage
         columns[0].Width = new GridLength(1, GridUnitType.Star);
         columns[1].Width = columns[2].Width = new GridLength(0);
         foreach (ColumnDefinition column in columns) { column.MinWidth = 0; column.MaxWidth = double.PositiveInfinity; }
-        pane.ColumnSpacing = 0;
         Grid.SetColumn(ArchiveReaderContent, 0);
+        Grid.SetColumn(ArchiveReaderEmptyStates, 0);
         if (ReaderHeaderRows is { } header) Grid.SetColumn(header, 0);
     }
 
-    // Columns, side, width, visibility and the Tab scope from the preferences and the reader's width, in the host of the current view.
+    private void CollapseArchiveViewBottomRows()
+    {
+        Grid pane = ArchiveReaderPane;
+        if (pane.RowDefinitions.Count <= 2) return;
+        HorizontalDockRows.Restore(pane.RowDefinitions, 1);
+        Grid.SetRow(ArchiveReaderContent, 1);
+        Grid.SetRow(ArchiveReaderEmptyStates, 0);
+        Grid.SetRowSpan(ArchiveReaderEmptyStates, 2);
+        pane.RowSpacing = WorkspaceMetrics.Space8;
+        if (ReaderHeaderRows is { } header)
+        {
+            header.Margin = default;
+            Grid.SetRow(header, 0);
+        }
+    }
+
+    // The host spans posts and media. Its width remains the input when either column is hidden or resized.
+    // The window supplies a provisional width before the detached host's first layout.
+    private double MediaSidebarReaderWidth(double hostWidth, bool? previousCollapse)
+    {
+        if (hostWidth > 0 || !_largeReader || previousCollapse.HasValue) return hostWidth;
+        double provisional = ThreadListViewportWidth;
+        if (_largeReaderLayout is { } layout && ArchiveSplitter.IsVisible && ReferenceEquals(ArchiveListPane.Parent, layout))
+            provisional -= layout.ColumnDefinitions[ThreadListColumn].Width.Value + 3 * ArchiveSplitGap;
+        return Math.Max(0, provisional);
+    }
+
+    private double MediaSidebarAvailableHeight(double rawHostHeight, bool? previousBottom)
+    {
+        double hostHeight = rawHostHeight > 0 || !_largeReader || previousBottom.HasValue
+            ? rawHostHeight : TopLevel.GetTopLevel(this)?.ClientSize.Height ?? 0;
+        double headerHeight = ReaderHeaderRows?.Bounds.Height ?? 0;
+        bool headerVisible = ReaderHeaderRows?.IsVisible ?? true;
+        return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, headerHeight, headerVisible);
+    }
+
+    private double MediaSidebarContentMinimumHeight() => MediaSidebarContentMinimumHeight(ReaderMedia.SidebarPlacement == MediaSidebarPlacement.Top);
+
+    private double MediaSidebarContentMinimumHeight(bool top)
+    {
+        const double minimum = AdaptiveMediaDockRules.ContentMinimumHeight;
+        if (!top || IsThreadListStrip
+            || !ArchiveSplitter.IsVisible || !ArchiveListPane.IsVisible) return minimum;
+
+        // Both columns start under the dock. Available height already excludes the reader header.
+        double readerHeader = ReaderHeaderRows is { IsVisible: true } header ? header.Bounds.Height : 0;
+        double listHeight = ArchiveSearchPanelScroll.Bounds.Height + ArchiveListPane.RowSpacing
+            + ThreadResultsHeight(DetailsDockRules.TopListRows) + (_largeReader ? ArchiveRoot.Margin.Bottom : 0);
+        return Math.Max(minimum, listHeight - readerHeader);
+    }
+
+    private Rect MediaSidebarDockPreview(PanelDragEdge edge)
+    {
+        Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
+        if (host?.TranslatePoint(default, ThreadListHost) is not { } origin) return default;
+        Rect area = new(origin, host.Bounds.Size);
+        double readerWidth = Math.Max(0, area.Width - (_mediaSidebarAtTop ? _topThreadListRoom : 0));
+        if (_mediaSidebarAtTop && !_threadListRight && !IsThreadListStrip)
+            origin = new Point(origin.X + _topThreadListRoom, origin.Y);
+        if (edge is PanelDragEdge.Left or PanelDragEdge.Right)
+        {
+            double maximum = ReaderMediaSidebarRules.MaximumWidth(readerWidth, ReaderMediaSidebarRules.Gaps(_largeReader),
+                ReaderMedia.ContentMinimumWidth);
+            double width = Math.Min(ReaderMedia.SidebarWidth, maximum);
+            double x = edge == PanelDragEdge.Left ? origin.X : origin.X + readerWidth - width;
+            return new Rect(x, area.Top, width, area.Height);
+        }
+        bool top = edge == PanelDragEdge.Top;
+        double room = MediaSidebarAvailableHeight(area.Height, ActiveMediaSidebarDockState.WasAtBottom);
+        double height = AdaptiveMediaDockRules.EffectiveBottomHeight(ReaderMedia.SidebarDockHeight, room,
+            MediaSidebarContentMinimumHeight(top));
+        if (top && !IsThreadListStrip && ArchiveListPane.IsVisible)
+        {
+            Point start = ArchiveListPane.TranslatePoint(default, ThreadListHost) ?? area.TopLeft;
+            double left = Math.Min(start.X, area.Left);
+            double right = Math.Max(start.X + ArchiveListPane.Bounds.Width, area.Right);
+            return new Rect(left, area.Top, right - left, height);
+        }
+        return new Rect(origin.X, top ? area.Top : area.Bottom - height, readerWidth, height);
+    }
+
+    private MediaPanelPlacementRoom MediaSidebarPlacementRoom()
+    {
+        Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
+        AdaptiveMediaDockState dockState = ActiveMediaSidebarDockState;
+        ReaderMediaPreferences media = ReaderMedia;
+        double gaps = ReaderMediaSidebarRules.Gaps(_largeReader);
+        return MediaPanelPlacementRoom.Measure(
+            MediaSidebarReaderWidth(Math.Max(0, (host?.Bounds.Width ?? 0) - (_mediaSidebarAtTop ? _topThreadListRoom : 0)), !dockState.WasOnSide),
+            ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: null, gaps),
+            ReaderMediaSidebarRules.HardMinimumReaderWidth(media, gaps),
+            MediaSidebarAvailableHeight(host?.Bounds.Height ?? 0, dockState.WasAtBottom),
+            currentlyOnSide: dockState.WasOnSide, currentlyAtBottom: dockState.WasAtBottom);
+    }
+
+    internal bool TryCancelMediaSidebarDrag() => _sidebarDock?.TryCancel() == true;
+
+    private void QueueMediaSidebarLayout() => (_mediaSidebarLayoutUpdate ??= new(() =>
+    {
+        if (!_ended) LayoutMediaSidebar();
+    })).Request();
+
+    // Columns/rows, side/bottom, size, visibility and Tab scope from the preferences and the reader's dimensions.
     private void LayoutMediaSidebar(bool force = false)
     {
-        RefreshMediaSidebarToggle();
         if (_movingMediaSidebar) return;
         Grid pane = ArchiveReaderPane;
         bool large = _largeReader;
-        if ((large ? _largeReaderFrame : pane) is not { } host || !HasArchiveViewColumns) return;
+        if ((large ? _largeReaderFrame : pane) is not { } host || !HasArchiveViewColumns)
+        {
+            RefreshMediaSidebarToggle();
+            return;
+        }
         ReaderMediaPreferences media = ReaderMedia;
         // The archive view's pane hosts it only while it sits in the archive split and is on screen (not on its way to or from the large reader).
         bool ready = large ? host.Children.Contains(pane) : ReferenceEquals(pane.Parent, ArchiveSplit) && pane.IsVisible;
-        double readerWidth = host.Bounds.Width > 0 ? host.Bounds.Width : large ? TopLevel.GetTopLevel(this)?.ClientSize.Width ?? 0 : 0;
-        bool shown = ready && ReaderMediaSidebarRules.IsShown(media, large, readerWidth);
+        AdaptiveMediaDockState dockState = ActiveMediaSidebarDockState;
+        bool? previousCollapse = dockState.WasOnSide.HasValue ? !dockState.WasOnSide.Value : null;
+        // A dock at the top spans the thread list's columns as well; the posts keep the width beside the list.
+        double hostWidth = Math.Max(0, host.Bounds.Width - (_mediaSidebarAtTop ? _topThreadListRoom : 0));
+        double readerWidth = MediaSidebarReaderWidth(hostWidth, previousCollapse);
+        double availableHeight = MediaSidebarAvailableHeight(host.Bounds.Height, dockState.WasAtBottom);
+        double gaps = ReaderMediaSidebarRules.Gaps(large);
+        AdaptiveMediaDockPlan dockPlan = dockState.Resolve(
+            panelEnabled: ReaderMediaSidebarRules.IsOn(media, large),
+            placement: media.SidebarPlacement,
+            hostWidth: readerWidth,
+            nominalSideWidth: ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: null, gaps),
+            hardMinimumSideWidth: ReaderMediaSidebarRules.HardMinimumReaderWidth(media, gaps),
+            availableHeight: availableHeight,
+            savedBottomHeight: media.SidebarDockHeight,
+            recordHistory: ready && hostWidth > 0 && host.Bounds.Height > 0);
+        // Keep the compact dock available on short windows, even when three cards cannot fit.
+        if (dockPlan.IsTop)
+        {
+            double maximumHeight = AdaptiveMediaDockRules.MaximumBottomHeight(availableHeight, MediaSidebarContentMinimumHeight());
+            dockPlan = dockPlan with { BottomHeight = Math.Min(dockPlan.BottomHeight, maximumHeight) };
+        }
+        RefreshMediaSidebarToggle();
+        bool shown = ready && dockPlan.IsShown;
+        bool atBottom = shown && dockPlan.IsHorizontal;
+        bool atTop = shown && dockPlan.IsTop;
+        bool onSide = shown && dockPlan.IsSide;
         if (!ReferenceEquals(_mediaSidebarHost, host))
         {
             // It moves into this view's host only when this view shows it; until then it waits, hidden, where it is.
@@ -404,63 +707,217 @@ public partial class ArchivePage
             force = true;
         }
         if (_mediaSidebar is not { } sidebar || _mediaSidebarSplitter is not { } splitter) return;
+        bool focusLost = !shown && _mediaSidebarShown && (sidebar.IsKeyboardFocusWithin || splitter.IsFocused);
+        splitter.IsEnabled = !media.SidebarLayoutLocked;
+        splitter.IsVisible = shown && !media.SidebarLayoutLocked;
         sidebar.ConfigureInfo(media);
-        double gaps = large ? 0 : 2 * ReaderMediaSidebarRules.ArchiveViewGap;
-        double width = ReaderMediaSidebarRules.EffectiveWidth(media.SidebarWidth, readerWidth, gaps);
-        if (!force && shown == _mediaSidebarShown && media.SidebarRight == _mediaSidebarRight && (!shown || width == _mediaSidebarAppliedWidth)) return;
-        _mediaSidebarRight = media.SidebarRight;
-        _mediaSidebarAppliedWidth = width;
-        if (!large && !shown) CollapseArchiveViewColumns();
+        bool onRight = PanelDockAvailability.UseRightSide(media.SidebarRight);
+        int sidebarColumn = onRight ? 2 : 0, postsColumn = onRight ? 0 : 2;
+        ColumnDefinitions columns = host.ColumnDefinitions;
+        ColumnDefinition side = columns[sidebarColumn], postsTrack = columns[postsColumn];
+        double maximum = ReaderMediaSidebarRules.MaximumWidth(readerWidth, gaps, media.ContentMinimumWidth);
+        double width = Math.Min(media.SidebarWidth, maximum);
+        double bottomContentMinimum = Math.Min(AdaptiveMediaDockRules.ContentMinimumHeight,
+            Math.Max(0, (large ? host.Bounds.Height : availableHeight) - AdaptiveMediaDockRules.GripHeight - dockPlan.BottomHeight));
+        RowDefinitions contentRows = large ? host.RowDefinitions : pane.RowDefinitions;
+        int contentRow = atTop ? (large ? 2 : 3) : large ? 0 : 1;
+        double dockWidth = atTop ? host.Bounds.Width : readerWidth;
+        if (!force && shown == _mediaSidebarShown && atBottom == _mediaSidebarAtBottom && atTop == _mediaSidebarAtTop
+            && onRight == _mediaSidebarRight
+            && (!shown || (atBottom
+                ? dockPlan.BottomHeight == dockState.AppliedBottomHeight
+                    && contentRows.Count > contentRow && contentRows[contentRow].MinHeight == bottomContentMinimum
+                : (width == _mediaSidebarAppliedWidth && maximum == side.MaxWidth && media.ContentMinimumWidth == postsTrack.MinWidth))))
+        {
+            sidebar.SetDockPlacement(atBottom, dockWidth);
+            return;
+        }
+        bool dockEdgeChanged = shown && _mediaSidebarShown
+            && (atBottom != _mediaSidebarAtBottom || atTop != _mediaSidebarAtTop || onSide && onRight != _mediaSidebarRight);
+        Func<Task>? keepReaderScroll = dockEdgeChanged && !ArchiveMediaTab.IsSelected
+            ? CaptureReaderCountLayoutCorrection() : null;
+        (int Index, double Offset)? keepMediaTileAnchor = dockEdgeChanged && ArchiveMediaTab.IsSelected && _mediaTiles
+            ? TilePanel()?.CaptureAnchor() : null;
+        var keepMediaGridAnchor = dockEdgeChanged && ArchiveMediaTab.IsSelected && !_mediaTiles
+            ? CaptureMediaGridViewport(ArchiveMediaGrid) : null;
+        _mediaSidebarRight = onRight;
+        if (atBottom)
+        {
+            dockState.AppliedBottomHeight = dockPlan.BottomHeight;
+            _mediaSidebarAppliedWidth = double.NaN;
+            ConfigureMediaSidebarSplitterMode(atBottom: true);
+            // At the top the dock sits above everything of the page: header rows, posts and (beside it) the thread list.
+            sidebar.VerticalAlignment = splitter.VerticalAlignment = VerticalAlignment.Stretch;
+            sidebar.Height = double.NaN;
+            sidebar.Margin = splitter.Margin = default;
+
+            if (large)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    columns[i].MinWidth = 0;
+                    columns[i].MaxWidth = double.PositiveInfinity;
+                    columns[i].Width = i == 0 ? GridLength.Star : new GridLength(0);
+                }
+                Grid.SetColumn(pane, 0);
+                Grid.SetColumnSpan(pane, 1);
+                Grid.SetRowSpan(pane, 1);
+                CollapseArchiveViewBottomRows();
+            }
+            else CollapseArchiveViewColumns();
+
+            HorizontalDockRows tracks;
+            if (atTop && !large) tracks = HorizontalDockRows.ApplyAbove(pane.RowDefinitions, 1, dockPlan.BottomHeight, bottomContentMinimum);
+            else
+            {
+                if (!large) HorizontalDockRows.Restore(pane.RowDefinitions, 1);
+                tracks = HorizontalDockRows.Apply(contentRows, large ? 0 : 1, atTop, dockPlan.BottomHeight, bottomContentMinimum);
+            }
+            if (large)
+            {
+                pane.Margin = new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space16, atTop ? WorkspacePageGrid.TopInset : 0);
+                Grid.SetRow(pane, tracks.Content);
+            }
+            else
+            {
+                pane.RowSpacing = 0;
+                if (ReaderHeaderRows is { } headerRows)
+                {
+                    headerRows.Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space8);
+                    Grid.SetRow(headerRows, atTop ? HorizontalDockRows.FirstHeaderRowBelowDock : 0);
+                }
+                Grid.SetRow(ArchiveReaderContent, tracks.Content);
+                Grid.SetRow(ArchiveReaderEmptyStates, atTop ? tracks.Content : 0);
+                Grid.SetRowSpan(ArchiveReaderEmptyStates, atTop ? 1 : 2);
+            }
+            Grid.SetRow(splitter, tracks.Grip);
+            Grid.SetRowSpan(splitter, 1);
+            Grid.SetColumn(splitter, 0);
+            Grid.SetColumnSpan(splitter, 3);
+            Grid.SetRow(sidebar, tracks.Dock);
+            Grid.SetRowSpan(sidebar, 1);
+            Grid.SetColumn(sidebar, 0);
+            Grid.SetColumnSpan(sidebar, 3);
+            sidebar.SetDockPlacement(atBottom: true, width: dockWidth);
+            sidebar.BorderThickness = default;
+            sidebar.Classes.Set(ToastHost.RightPaneClass, false);
+            sidebar.Classes.Set(ToastHost.BottomBarClass, !atTop);
+        }
         else
         {
-            // The posts: the whole pane in the large reader's frame, the posts card in the archive view.
-            Control posts = large ? pane : ArchiveReaderContent;
-            int sidebarColumn = _mediaSidebarRight ? 2 : 0, postsColumn = _mediaSidebarRight ? 0 : 2;
-            Grid.SetColumn(sidebar, sidebarColumn);
-            Grid.SetColumn(splitter, 1);
-            Grid.SetColumn(posts, postsColumn);
-            // The archive view's header rows stand over the posts card's column, not over the sidebar's.
-            if (!large && ReaderHeaderRows is { } headerRows) Grid.SetColumn(headerRows, postsColumn);
-            ColumnDefinitions columns = host.ColumnDefinitions;
-            ColumnDefinition side = columns[sidebarColumn], postsTrack = columns[postsColumn];
-            side.Width = shown ? new GridLength(width) : new GridLength(0);
-            side.MinWidth = shown ? ReaderDisplayPreferences.MediaSidebarWidthMinimum : 0;
-            side.MaxWidth = shown ? ReaderDisplayPreferences.MediaSidebarWidthMaximum : double.PositiveInfinity;
-            postsTrack.Width = new GridLength(1, GridUnitType.Star);
-            postsTrack.MinWidth = shown ? ReaderMediaSidebarRules.PostsMinimumWidth : 0;
-            postsTrack.MaxWidth = double.PositiveInfinity;
-            columns[1].Width = shown ? new GridLength(ReaderMediaSidebarRules.SplitterWidth) : new GridLength(0);
-            // The archive view keeps the archive split's gap on both sides of the splitter.
-            if (!large) host.ColumnSpacing = shown ? ReaderMediaSidebarRules.ArchiveViewGap : 0;
+            dockState.ResetAppliedBottom();
+            _mediaSidebarAppliedWidth = width;
+            ConfigureMediaSidebarSplitterMode(atBottom: false);
+            sidebar.Height = double.NaN;
+            sidebar.VerticalAlignment = splitter.VerticalAlignment = VerticalAlignment.Stretch;
+            sidebar.Margin = splitter.Margin = default;
+            CollapseArchiveViewBottomRows();
+            if (large)
+            {
+                if (host.RowDefinitions.Count > 0) host.RowDefinitions.Clear();
+                pane.Margin = new Thickness(
+                    onSide && !_mediaSidebarRight ? 0 : WorkspaceMetrics.Space16,
+                    0,
+                    onSide && _mediaSidebarRight ? 0 : WorkspaceMetrics.Space16,
+                    WorkspacePageGrid.TopInset);
+                Grid.SetRow(pane, 0);
+                Grid.SetRowSpan(pane, 1);
+            }
+            int rowSpan = Math.Max(1, host.RowDefinitions.Count);
+            // A top dock spanned every column; on a side both take their own column again.
+            Grid.SetColumnSpan(sidebar, 1);
+            Grid.SetColumnSpan(splitter, 1);
+            Grid.SetRow(sidebar, 0);
+            Grid.SetRowSpan(sidebar, rowSpan);
+            Grid.SetRow(splitter, 0);
+            Grid.SetRowSpan(splitter, rowSpan);
+            sidebar.SetDockPlacement(atBottom: false);
+            sidebar.Classes.Set(ToastHost.RightPaneClass, onSide && _mediaSidebarRight);
+            sidebar.Classes.Set(ToastHost.BottomBarClass, false);
+            if (!large && !onSide) CollapseArchiveViewColumns();
+            else
+            {
+                // The posts: the whole pane in the large reader's frame, the posts card in the archive view.
+                Control posts = large ? pane : ArchiveReaderContent;
+                // The archive view's strip lets the pane span its host; inside the reader frame it keeps its own column.
+                Grid.SetColumnSpan(posts, 1);
+                Grid.SetColumn(sidebar, sidebarColumn);
+                Grid.SetColumn(splitter, 1);
+                Grid.SetColumn(posts, postsColumn);
+                if (!large)
+                {
+                    Grid.SetColumn(ArchiveReaderEmptyStates, postsColumn);
+                    if (ReaderHeaderRows is { } headerRows) Grid.SetColumn(headerRows, postsColumn);
+                }
+                side.Width = onSide ? new GridLength(width) : new GridLength(0);
+                side.MinWidth = onSide ? ReaderDisplayPreferences.MediaSidebarWidthMinimum : 0;
+                side.MaxWidth = onSide ? maximum : double.PositiveInfinity;
+                postsTrack.Width = new GridLength(1, GridUnitType.Star);
+                postsTrack.MinWidth = onSide ? media.ContentMinimumWidth : 0;
+                postsTrack.MaxWidth = double.PositiveInfinity;
+                // Put the gaps in the splitter track so GridSplitter reads the actual
+                // content widths when it calculates each drag delta.
+                columns[1].Width = onSide ? new GridLength(ReaderMediaSidebarRules.SplitterWidth + gaps) : new GridLength(0);
+                splitter.Margin = new Thickness(gaps / 2, 0);
+            }
+            // D33/D56: the DockGap handle separates the reader from the sidebar without a duplicate hairline border.
+            sidebar.BorderThickness = default;
         }
-        splitter.IsVisible = shown;
+        _mediaSidebarAtBottom = atBottom;
+        _mediaSidebarAtTop = atTop;
+        ArrangeThreadListBelowTopDock();
+        sidebar.Classes.Set(ToastHost.TopBarClass, atTop);
+        bool wasSidebarVisible = sidebar.IsVisible;
         sidebar.IsVisible = shown;
-        // In the large reader the sidebar's border faces the posts; in the archive view it is a card of its own.
-        if (large) sidebar.BorderThickness = new Thickness(_mediaSidebarRight ? 1 : 0, 0, _mediaSidebarRight ? 0 : 1, 0);
+        if (shown && !wasSidebarVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.RevealDock(sidebar,
+                atTop ? MeowChan.Desktop.Motion.DockEdge.Top
+                : atBottom ? MeowChan.Desktop.Motion.DockEdge.Bottom
+                : _mediaSidebarRight ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
+        else if (!shown && wasSidebarVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.ResetDock(sidebar);
         UpdateLargeReaderTabScope(shown);
         if (shown != _mediaSidebarShown) SetMediaSidebarShown(shown);
+        if (keepReaderScroll != null) _ = keepReaderScroll();
+        if (keepMediaTileAnchor is { } keptTile)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_ended) TilePanel()?.RestoreAnchor(keptTile.Index, keptTile.Offset);
+            }, DispatcherPriority.Loaded);
+        if (keepMediaGridAnchor is { } keptRow)
+        {
+            int mediaPositionRequest = _mediaPositionRequest;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_ended || _mediaTiles || mediaPositionRequest != _mediaPositionRequest || !ArchiveMediaTab.IsSelected) return;
+                _applyingMediaRestore = true;
+                try { RestoreMediaGridInset(ArchiveMediaGrid, keptRow.Asset, keptRow.Inset); }
+                finally { _applyingMediaRestore = false; }
+            }, DispatcherPriority.Loaded);
+        }
+        if (focusLost) FocusSelectedPostOrList();
     }
 
-    // The detached reader keeps one Tab cycle: around the pane alone, or around pane and sidebar while the sidebar is shown.
+    // One tab cycle across the thread list, posts and media sidebar in the large reader.
     private void UpdateLargeReaderTabScope(bool sidebarShown)
     {
-        if (!_largeReader || _largeReaderFrame is not { } frame || sidebarShown == _tabScopeOnFrame) return;
+        if (!_largeReader || _largeReaderLayout is not { } host || _largeReaderFrame is not { } frame) return;
         Grid pane = ArchiveReaderPane;
+        Grid scope = ArchiveListPane.IsVisible ? host : sidebarShown ? frame : pane;
+        if (ReferenceEquals(scope, _largeReaderTabScope)) return;
         _readerTabScope?.Dispose();
         _frameTabScope?.Dispose();
-        _frameTabScope = null;
-        if (sidebarShown)
-        {
-            _readerTabScope = pane.SetValue(KeyboardNavigation.TabNavigationProperty, KeyboardNavigationMode.Continue, BindingPriority.Animation);
-            _frameTabScope = frame.SetValue(KeyboardNavigation.TabNavigationProperty, KeyboardNavigationMode.Cycle, BindingPriority.Animation);
-        }
-        else _readerTabScope = pane.SetValue(KeyboardNavigation.TabNavigationProperty, KeyboardNavigationMode.Cycle, BindingPriority.Animation);
-        _tabScopeOnFrame = sidebarShown;
+        _readerTabScope = pane.SetValue(KeyboardNavigation.TabNavigationProperty,
+            scope == pane ? KeyboardNavigationMode.Cycle : KeyboardNavigationMode.Continue, BindingPriority.Animation);
+        _frameTabScope = scope == pane ? null : scope.SetValue(KeyboardNavigation.TabNavigationProperty,
+            KeyboardNavigationMode.Cycle, BindingPriority.Animation);
+        _largeReaderTabScope = scope;
     }
 
     private void SetMediaSidebarShown(bool shown, bool keepPicture = false)
     {
         _mediaSidebarShown = shown;
+        RefreshArchiveLoadingStatus();
         if (shown)
         {
             _sidebarThrottle.Reset();
@@ -476,17 +933,19 @@ public partial class ArchivePage
     // without its strip, until the new host shows the sidebar (the same medium then needs no placeholder) or ReleaseKeptMediaSidebarPicture.
     private void HideMediaSidebarContent(bool keepPicture = false)
     {
-        ClearSidebarPostDetail();
         _mediaSidebar?.InvalidateTagEditor();
+        ClearSidebarPostDetail();
         CancelMediaSidebarLoad();
         _sidebarFollowTimer?.Stop();
         _sidebarAnnounceTimer?.Stop();
         _sidebarThrottle.Reset();
         _sidebarPostKey = null;
+        _sidebarPendingAttachment = null;
         SetDisplayedSidebarMedium(null);
         _mediaSidebarDirty = false;
         CancelSidebarStripLoad();
         OfferSidebarVideo(null, null);
+        if (_sidebarVideo is { } video) OpenActions.Start(() => _inlineVideo.ReleaseAsync(video), "reader.video.release");
         if (keepPicture) _mediaSidebar?.ClearStrip();
         else ReleaseKeptMediaSidebarPicture();
     }
@@ -498,29 +957,99 @@ public partial class ArchivePage
         _sidebarShownDetail = string.Empty;
         _savedMediaSidebarRow = null;
         _savedSidebarTags = null;
-        _mediaSidebar?.ResetInfoOverride();
         _mediaSidebar?.ShowEmpty();
     }
 
     private void SaveMediaSidebarWidth()
     {
-        if (_ended || !_mediaSidebarShown || _mediaSidebarHost is not { } host || _mediaSidebar is not { } sidebar) return;
-        // A grid track's actual width can include the gap beside the splitter.
-        double actual = sidebar.Bounds.Width;
-        if (actual <= 0) return;
-        int width = ReaderMediaSidebarRules.ClampWidth(actual);
+        if (_ended || ReaderMedia.SidebarLayoutLocked || !_mediaSidebarShown || _mediaSidebarAtBottom
+            || _mediaSidebarHost is not { } host || _mediaSidebar is not { } sidebar) return;
+        ColumnDefinition side = host.ColumnDefinitions[Grid.GetColumn(sidebar)];
+        if (!side.Width.IsAbsolute || side.Width.Value <= 0) return;
+        int width = ReaderMediaSidebarRules.ClampWidth(Math.Min(side.Width.Value, side.MaxWidth));
         if (width == ReaderMedia.SidebarWidth) return;
         // Kept without a re-layout (the column already has this width) and written alone, like the View menu's switches.
         _readerDisplayPreferences.Media = ReaderMedia with { SidebarWidth = width };
-        double gaps = ReferenceEquals(host, ArchiveReaderPane) ? 2 * ReaderMediaSidebarRules.ArchiveViewGap : 0;
-        _mediaSidebarAppliedWidth = ReaderMediaSidebarRules.EffectiveWidth(width, host.Bounds.Width, gaps);
+        double gaps = ReaderMediaSidebarRules.Gaps(largeReader: !ReferenceEquals(host, ArchiveReaderPane));
+        _mediaSidebarAppliedWidth = ReaderMediaSidebarRules.EffectiveWidth(width, host.Bounds.Width, gaps, ReaderMedia.ContentMinimumWidth);
         if (SaveReaderMediaSwitches is { } save)
             _ = SaveMediaSwitchAsync(save(config => config.ReaderMediaSidebarWidth = width, [SettingsFieldId.ReaderMediaSidebarWidth]));
     }
 
+    internal void ApplyMediaSidebarPlacement(MediaSidebarPlacement placement, bool save = true, bool? dockRight = null)
+    {
+        if (_ended) return;
+        MediaSidebarPlacement normalized = Config.NormalizeMediaSidebarPlacement(placement);
+        bool right = dockRight ?? ReaderMedia.SidebarRight;
+        bool sideChanged = right != ReaderMedia.SidebarRight;
+        if (normalized == ReaderMedia.SidebarPlacement && !sideChanged) return;
+        ActiveMediaSidebarDockState.ClearDrag();
+        _readerDisplayPreferences.Media = ReaderMedia with { SidebarPlacement = normalized, SidebarRight = right };
+        LayoutMediaSidebar();
+        if (save && SaveReaderMediaSwitches is { } saveSwitches)
+            OpenActions.Start(() => SaveMediaSwitchAsync(saveSwitches(config =>
+            {
+                config.ReaderMediaSidebarPlacement = normalized;
+                if (sideChanged) config.ReaderMediaSidebarSide = right ? Config.ReaderMediaSidebarSideRight : Config.ReaderMediaSidebarSideLeft;
+            }, sideChanged ? [SettingsFieldId.ReaderMediaSidebarPlacement, SettingsFieldId.ReaderMediaSidebarSide]
+                : [SettingsFieldId.ReaderMediaSidebarPlacement])), "reader.media-sidebar.placement");
+    }
+
+    private void SetMediaSidebarLayoutLock(bool locked)
+    {
+        ActiveMediaSidebarDockState.ClearDrag();
+        _readerDisplayPreferences.Media = ReaderMedia with { SidebarLayoutLocked = locked };
+        _sidebarDock?.RefreshHeader();
+        DescribeThreadListHeader();
+        LayoutMediaSidebar();
+        if (SaveReaderMediaSwitches is { } save)
+            OpenActions.Start(() => SaveMediaSwitchAsync(save(
+                config => config.ReaderMediaSidebarLayoutLocked = locked, [])), "reader.media-sidebar.lock");
+    }
+
+    internal void ApplyMediaSidebarDockHeight(int dockHeight, bool save = true)
+    {
+        if (_ended) return;
+        int clamped = AdaptiveMediaDockRules.ClampBottomHeight(dockHeight);
+        ActiveMediaSidebarDockState.ClearDrag();
+        bool changed = clamped != ReaderMedia.SidebarDockHeight;
+        ApplyReaderMediaPreferences(ReaderMedia with { SidebarDockHeight = clamped });
+        if (save && changed && SaveReaderMediaSwitches is { } saveSwitches)
+            OpenActions.Start(() => SaveMediaSwitchAsync(saveSwitches(
+                config => config.ReaderMediaSidebarDockHeight = clamped, [SettingsFieldId.ReaderMediaSidebarDockHeight])),
+                "reader.media-sidebar.dock-height");
+    }
+
+    private void ConfigureMediaSidebarSplitterMode(bool atBottom)
+    {
+        if (_mediaSidebarSplitter is not { } splitter) return;
+        AdaptiveMediaDockGrip.Configure(
+            splitter,
+            () => ActiveMediaSidebarDockState,
+            atBottom,
+            ReaderMediaSidebarRules.SplitterWidth,
+            () =>
+            {
+                Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
+                return MediaSidebarAvailableHeight(host?.Bounds.Height ?? 0, ActiveMediaSidebarDockState.WasAtBottom);
+            },
+            () => ReaderMedia.SidebarDockHeight,
+            () => LayoutMediaSidebar(),
+            height => ApplyMediaSidebarDockHeight(height),
+            () => !_ended && _mediaSidebarShown && _mediaSidebarAtBottom,
+            "reader.sidebar.splitter",
+            sideToolTip: false,
+            readContentMinimumHeight: MediaSidebarContentMinimumHeight,
+            canResize: () => !ReaderMedia.SidebarLayoutLocked,
+            atTop: () => _mediaSidebarAtTop);
+    }
+
+    private static void LocalizeMediaSidebarSplitter(PanelResizeGrip splitter) =>
+        AdaptiveMediaDockGrip.Localize(splitter, "reader.sidebar.splitter", sideToolTip: false);
+
     // ---- switch and commands -------------------------------------------------------------------------------------------------
 
-    private (bool Enabled, string Content, string Icon, string Name, string Tip)? _mediaSidebarTogglePresentation;
+    private (bool Enabled, string Content, string Name, string Tip)? _mediaSidebarTogglePresentation;
 
     private void RefreshMediaSidebarToggle()
     {
@@ -529,13 +1058,13 @@ public partial class ArchivePage
         bool enabled = CanToggleMediaSidebar;
         bool on = ReaderMediaSidebarRules.IsOn(media, _largeReader);
         string content = Texts.T("reader.sidebar.compact");
-        string icon = CommandCatalog.IconForState("reader.sidebar.toggle", media.SidebarRight ? "right" : "left");
         string name = CommandCatalog.Label("reader.sidebar.toggle");
         string tip = CommandBindings.Tooltip("reader.sidebar.toggle", MediaSidebarHint());
-        var presentation = (enabled, content, icon, name, tip);
+        var presentation = (enabled, content, name, tip);
         if (button.IsChecked != on) button.IsChecked = on;
         if (_mediaSidebarTogglePresentation == presentation) return;
-        if (_mediaSidebarTogglePresentation?.Icon != icon) CommandBindings.ShowIconBeforeText(button, icon);
+        // The paired toolbar glyphs identify Threads and Media even when both panels are set to open on the left.
+        CommandBindings.EnsureIconBeforeText(button, CommandCatalog.IconForState("reader.sidebar.toggle", "right"));
         _mediaSidebarTogglePresentation = presentation;
         button.IsEnabled = enabled;
         button.Content = content;
@@ -545,24 +1074,37 @@ public partial class ArchivePage
     private string? MediaSidebarHint()
     {
         ReaderMediaPreferences media = ReaderMedia;
-        double width = (_largeReader ? _largeReaderFrame?.Bounds.Width : ArchiveReaderPane.Bounds.Width) ?? 0;
+        AdaptiveMediaDockState dockState = ActiveMediaSidebarDockState;
+        bool? previousCollapse = dockState.WasOnSide.HasValue ? !dockState.WasOnSide.Value : null;
+        bool? previousBottom = dockState.WasAtBottom;
+        Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
+        double width = MediaSidebarReaderWidth(host?.Bounds.Width ?? 0, previousCollapse);
+        double availableHeight = MediaSidebarAvailableHeight(host?.Bounds.Height ?? 0, previousBottom);
         bool on = ReaderMediaSidebarRules.IsOn(media, _largeReader);
-        if (ReaderMediaSidebarRules.IsCollapsedByWidth(media, width))
-            return Texts.T("reader.sidebar.collapsed", Math.Ceiling(ReaderMediaSidebarRules.MinimumReaderWidth(media)));
+        double gaps = ReaderMediaSidebarRules.Gaps(_largeReader);
+        AdaptiveMediaDockPlan dockPlan = ReaderMediaSidebarRules.ResolveDock(
+            media with { Sidebar = true, SidebarAlways = true }, _largeReader, width, availableHeight,
+            currentlyCollapsedByWidth: previousCollapse, currentlyAtBottom: previousBottom);
+        if (!dockPlan.IsShown && AdaptiveMediaDockGrip.CollapseHint(dockPlan.CollapsedByWidth, dockPlan.CollapsedByHeight,
+                "reader.sidebar.collapsed", "reader.sidebar.collapsedHeight",
+                ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: true, gaps: gaps)) is { } collapseHint)
+            return collapseHint;
         // The archive view while the sidebar shows only in the large reader: it says where it is (the switch shows it here too).
         if (!_largeReader && media.Sidebar && !on) return Texts.T("reader.sidebar.largeOnly");
-        // Off: the entry says what it does and which shortcut turns it on.
-        return ReaderMediaMultiRules.DiscoveryHint(media with { Sidebar = on }, largeReader: true, width, CommandCatalog.ShortcutDisplay("reader.sidebar.toggle"));
+        if (on) return null;
+        string? shortcut = CommandCatalog.ShortcutDisplay("reader.sidebar.toggle");
+        return string.IsNullOrWhiteSpace(shortcut) ? Texts.T("reader.sidebar.discoverNoKey") : Texts.T("reader.sidebar.discover", shortcut);
     }
 
-    internal string? RunSidebarCommand(string id)
+    internal string? ToggleSidebarFacts()
     {
         bool shown = _mediaSidebarShown;
-        if (!shown && id == "media.sidebar.info" && !ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader))
+        if (!shown && !ReaderMediaSidebarRules.IsOn(ReaderMedia, _largeReader))
             ToggleMediaSidebar();
         ReaderMediaSidebar sidebar = EnsureMediaSidebar();
         if (!shown) sidebar.ConfigureInfo(ReaderMedia);
-        return sidebar.RunBarCommand(id, shown) ?? (_mediaSidebarShown ? null : MediaSidebarHint());
+        sidebar.ToggleFactsFromShortcut(shown);
+        return _mediaSidebarShown ? null : MediaSidebarHint();
     }
 
     internal bool CanToggleMediaSidebar => !_ended && !IsFilenameSearchOpen && !IsReaderDialogOpen;
@@ -575,7 +1117,11 @@ public partial class ArchivePage
     {
         if (!CanToggleMediaSidebar || _ended) return;
         ReaderMediaPreferences media = ReaderMedia;
-        if (_mediaSidebar?.IsKeyboardFocusWithin == true && ReaderMediaSidebarRules.IsOn(media, _largeReader)) FocusSelectedPostOrList();
+        if ((_mediaSidebar?.IsKeyboardFocusWithin == true || _mediaSidebarSplitter?.IsFocused == true)
+            && ReaderMediaSidebarRules.IsOn(media, _largeReader))
+        {
+            FocusSelectedPostOrList();
+        }
         ReaderMediaPreferences next = ReaderMediaSidebarRules.Toggled(media, _largeReader);
         ApplyReaderMediaPreferences(next);
         // Only what the switch decides is written: another setting changed meanwhile (a width in Settings) is not overwritten.
@@ -596,34 +1142,50 @@ public partial class ArchivePage
     }
 
     private bool IsMediaSidebarSource(object? source) =>
-        _mediaSidebarShown && _mediaSidebar is { } sidebar && source is Visual visual && visual.GetSelfAndVisualAncestors().Contains(sidebar);
+        _mediaSidebarShown && source is Visual visual && ((_mediaSidebar is { } sidebar && visual.GetSelfAndVisualAncestors().Contains(sidebar))
+            || (_mediaSidebarSplitter is { } splitter && visual.GetSelfAndVisualAncestors().Contains(splitter)));
 
-    private void FocusSelectedPostOrList()
+    private void FocusSelectedPostOrList(NavigationMethod method = NavigationMethod.Unspecified)
     {
         if (ArchiveMediaTab.IsSelected)
         {
-            FocusSelectedMedia();
+            FocusSelectedMedia(method);
             return;
         }
         ListBox posts = ArchivePosts;
-        if (posts.SelectedItem is { } item && posts.ContainerFromItem(item) is Control container && container.Focus()) return;
-        posts.Focus();
+        if (posts.SelectedItem is { } item && posts.ContainerFromItem(item) is Control container && container.Focus(method)) return;
+        posts.Focus(method);
     }
 
     internal bool CanStepMediaSidebar(int delta) => !_ended && _mediaSidebarShown && !IsReaderDialogOpen && !ArchiveMediaTab.IsSelected
         && ArchivePosts.SelectedItem is ArchivePostRow { ShowsMedia: true } post
-        && ReaderMediaSidebarRules.CanStep(_sidebarIndex, post.Attachments.Count, delta);
+        && ReaderMediaSidebarRules.CanStep(SidebarIndexOf(post), post.Attachments.Count, delta);
 
     private void OnMediaSidebarStepKey(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || _ended || _busy || _obscuredByGallery || IsReaderDialogOpen
+        if (e.Handled || IsInlineMediaTagSource(e.Source) || ShortcutService.IsCapturing || _ended || _busy || _obscuredByGallery || IsReaderDialogOpen
             || !_mediaSidebarShown || sender is not Control owner || e.Source is not Visual source
             || !source.GetSelfAndVisualAncestors().Contains(owner)
             || !CommandRouter.IsRoutingContextActive(owner, source)) return;
+        if (IsMediaSidebarSource(source) && !CommandRouter.IsNativeInput(source, e.Key)
+            && ShortcutService.Current.Matches(e, "thread.show-in-media", "reader")
+            && _mediaSidebar?.TryRunStageHeaderCommand(onlyThread: true) == true)
+        {
+            e.Handled = true;
+            return;
+        }
+        if (SidebarStageBar?.RouteRatingKey(e) == true) { e.Handled = true; return; }
         if (CanToggleMediaSidebar && _mediaSidebar?.RouteInfoKey(e) == true) return;
         if (ArchiveMediaTab.IsSelected) return;
         int direction = ReaderSidebarStepKeys.Direction(e, ArchivePosts, _mediaSidebar?.Strip,
             id => ShortcutService.Current.Matches(e, id));
+        if (direction == 0 && IsStageStepKey(e, source) is int stage and not 0)
+        {
+            // r93: ← → on the stage and its bar step like ‹ › (on to the neighbouring post with media), as on every stage.
+            e.Handled = true;
+            StepMediaSidebarStage(stage);
+            return;
+        }
         if (direction == 0) return;
         // At an edge the matching command is still ours; it must not fall through into list navigation.
         e.Handled = true;
@@ -634,22 +1196,23 @@ public partial class ArchivePage
     internal void StepMediaSidebar(int delta)
     {
         if (!CanStepMediaSidebar(delta) || ArchivePosts.SelectedItem is not ArchivePostRow post) return;
-        _sidebarIndex = ReaderMediaSidebarRules.Step(_sidebarIndex, post.Attachments.Count, delta);
-        RefreshMediaSidebar();
+        SelectMediaSidebarIndex(ReaderMediaSidebarRules.Step(SidebarIndexOf(post), post.Attachments.Count, delta));
     }
 
     /// <summary>A click, Enter or an arrow key on a thumbnail of the strip: that file of the focused post is shown.</summary>
-    internal void SelectMediaSidebarIndex(int index)
+    internal void SelectMediaSidebarIndex(int index, bool autoplay = false)
     {
         if (_ended || !_mediaSidebarShown || IsReaderDialogOpen || ArchivePosts.SelectedItem is not ArchivePostRow { ShowsMedia: true } post) return;
         int target = ReaderMediaSidebarRules.ClampIndex(index, post.Attachments.Count);
-        if (target == _sidebarIndex) return;
-        _sidebarIndex = target;
+        if (target == _sidebarIndex && _displayedSidebarMedium is { } shown && ReferenceEquals(shown.Post, post)) return;
+        if (autoplay && ReaderInlineVideoRules.CanOffer(_inlineVideo.Options, post.Attachments[target]))
+            _sidebarPlayRequested = true;
+        _sidebarPendingAttachment = (post, target);
         RefreshMediaSidebar();
     }
 
     // A click on a tile of the focused post (or of another post, which it then focuses) shows that medium here; a video plays here.
-    private int? _sidebarPendingIndex;
+    private (ArchivePostRow Post, int Index)? _sidebarPendingAttachment;
     private bool _sidebarPlayRequested;
 
     private bool ShowTileInMediaSidebar(ArchiveAttachmentRow row)
@@ -661,8 +1224,9 @@ public partial class ArchivePage
         int index = -1;
         for (int i = 0; i < post.Attachments.Count; i++) if (ReferenceEquals(post.Attachments[i], row)) { index = i; break; }
         _sidebarPlayRequested = ReaderInlineVideoRules.CanOffer(_inlineVideo.Options, row);
-        if (ReferenceEquals(ArchivePosts.SelectedItem, post)) { _sidebarIndex = index; RefreshMediaSidebar(); }
-        else { _sidebarPendingIndex = index; ArchivePosts.SelectedItem = post; }
+        _sidebarPendingAttachment = (post, index);
+        if (ReferenceEquals(ArchivePosts.SelectedItem, post)) RefreshMediaSidebar();
+        else ArchivePosts.SelectedItem = post;
         return true;
     }
 
@@ -679,9 +1243,14 @@ public partial class ArchivePage
             shown.Attachment.OpenPreview?.Invoke();
     }
 
+    private int SidebarIndexOf(ArchivePostRow post) => _sidebarPendingAttachment is { } pending && ReferenceEquals(pending.Post, post)
+        ? pending.Index : _sidebarPostKey == SidebarPostKey(post) ? _sidebarIndex : 0;
+
+    private string SidebarPostKey(ArchivePostRow post) => _thread?.Summary.Id + "\n" + post.Id;
+
     private ArchiveAttachmentRow? CurrentSidebarAttachment() =>
         !ArchiveMediaTab.IsSelected && ArchivePosts.SelectedItem is ArchivePostRow { ShowsMedia: true } post
-            ? post.Attachments[ReaderMediaSidebarRules.ClampIndex(_sidebarIndex, post.Attachments.Count)] : null;
+            ? post.Attachments[ReaderMediaSidebarRules.ClampIndex(SidebarIndexOf(post), post.Attachments.Count)] : null;
 
     // ---- following the selection -----------------------------------------------------------------------------------------------
 
@@ -690,6 +1259,11 @@ public partial class ArchivePage
         if (!_mediaSidebarShown || _ended) return;
         if (selectionChanged)
         {
+            // Withdraw the stale target while the next selection is throttled. Keep any
+            // explicit tile activation for the new selection's offer.
+            _sidebarVideoAutoplay?.Stop();
+            _sidebarVideo?.Offer(null, null, null, string.Empty);
+            _mediaSidebar?.BeginMetadataLoad();
             if (ArchiveMediaTab.IsSelected && _displayedSidebarMedium != null) SetDisplayedSidebarMedium(null);
             else _mediaSidebar?.InvalidateDecisionTarget();
             // Throttle starting the next decode, not retiring the previous selection. Otherwise an old completion can still publish
@@ -697,9 +1271,11 @@ public partial class ArchivePage
             CancelMediaSidebarLoad();
             CancelSidebarStripLoad();
             _sidebarAnnounceTimer?.Stop();
-            if (!ArchiveMediaTab.IsSelected &&
-                ArchivePosts.SelectedItem is ArchivePostRow selected && (selected.IsStub || !selected.ShowsMedia))
+            if (!ArchiveMediaTab.IsSelected && ArchivePosts.SelectedItem is ArchivePostRow selected
+                && (selected.IsStub || !selected.ShowsMedia))
             {
+                // Text and hidden posts have no decode to throttle. Keep the sidebar in step with selection.
+                _sidebarFollowTimer?.Stop();
                 _sidebarThrottle.Reset();
                 RefreshMediaSidebar();
                 return;
@@ -735,12 +1311,10 @@ public partial class ArchivePage
 
     // A wider or taller picture frame than the shown decode covers asks for one larger decode (through the same throttle).
     // Within NeedsLargerDecode's margin (the alignment's inset corrections, sub-dip layout jitter) nothing is decoded; the larger decode swaps in place.
-    private void OnMediaSidebarFrameResized(SizeChangedEventArgs e)
+    private void OnMediaSidebarFrameResized()
     {
-        // Opening the video row takes space from the poster. Only frame growth can call for more pixels.
-        if (e.NewSize.Width <= e.PreviousSize.Width && e.NewSize.Height <= e.PreviousSize.Height) return;
-        if (!_mediaSidebarShown || _mediaSidebar is not { Shown: { } shown } sidebar) return;
-        (double Width, double Height) needed = ReaderMediaSidebarRules.PhysicalTarget(e.NewSize,
+        if (_ended || !_mediaSidebarShown || _mediaSidebar is not { Shown: { } shown } sidebar) return;
+        (double Width, double Height) needed = ReaderMediaSidebarRules.PhysicalTarget(sidebar.Frame.Bounds.Size,
             TopLevel.GetTopLevel(sidebar)?.RenderScaling ?? 1);
         if (!ReaderMediaSidebarRules.NeedsLargerDecode(shown.PixelSize, needed, sidebar.Load.ShownSource)) return;
         OnMediaSidebarSelectionChanged(selectionChanged: false);
@@ -753,9 +1327,53 @@ public partial class ArchivePage
             RefreshMediaSidebar();
     }
 
+    /// <summary>
+    /// Releases decoded sidebar and preview bitmaps and inline players while the Archive page
+    /// (or the entire window) is hidden, keeping the open thread, selection and sidebar choice intact.
+    /// </summary>
+    internal void ReleaseHiddenMedia()
+    {
+        if (_ended) return;
+        CancelMediaSidebarLoad();
+        CancelSidebarStripLoad();
+        _sidebarFollowTimer?.Stop();
+        _sidebarAnnounceTimer?.Stop();
+        _mediaSidebar?.InvalidateTagEditor();
+        bool hadSidebarMedia = _mediaSidebar is { Load.HasPicture: true } || _mediaSidebar is { StripVisible: true }
+            || _displayedSidebarMedium != null || _savedMediaSidebarRow != null;
+        _mediaSidebar?.ReleasePicture();
+        _mediaSidebar?.ClearStrip();
+        if (_mediaSidebarShown && hadSidebarMedia) _mediaSidebarDirty = true;
+        ClosePreview();
+        _ = ReleaseInlineVideos();
+        ParkReaderProjections();
+    }
+
+    /// <summary>
+    /// Releases decoded media bitmaps and derived reference caches while the main window is hidden in the tray
+    /// or minimized, keeping cached row media counts so restoring the window requires no extra disk scans.
+    /// </summary>
+    internal void ReleaseHiddenState()
+    {
+        if (_ended) return;
+        ReleaseHiddenMedia();
+        CancelArchiveMediaCounts();
+        _archiveMediaCountCache.ReleaseWorkSnapshotReferences();
+        InvalidateSuggestions();
+    }
+
+    /// <summary>Restores the Archive sidebar picture after the main window returns from the tray or minimize.</summary>
+    internal void ResumeAfterHidden()
+    {
+        if (_ended) return;
+        ResumeReaderProjections();
+        ResumeMediaSidebar();
+    }
+
     private void CancelMediaSidebarLoad()
     {
         _mediaSidebar?.Load.Cancel();
+        _mediaSidebar?.CancelMetadataLoad();
         CancellationTokenSource? loading = _sidebarLoading;
         _sidebarLoading = null;
         try { loading?.Cancel(); } catch (ObjectDisposedException) { }
@@ -766,54 +1384,132 @@ public partial class ArchivePage
         _displayedSidebarMedium == shown && ReferenceEquals(_thread, shown.Thread)
         && ReferenceEquals(ArchivePosts.SelectedItem, shown.Post) && ReferenceEquals(CurrentSidebarAttachment(), shown.Attachment);
 
+    private sealed record PostSidebarMetadata(ResolvedMediaAttachment? Resolved, ArchiveAssetRow? Saved, bool RatingKnown,
+        string[]? Tags, string? TagsBlocked, MediaTagSubject? Subject);
+
     private void RefreshPostMediaSidebarDecisions()
     {
         if (_ended || !_mediaSidebarShown || _mediaSidebar is not { } sidebar || _displayedSidebarMedium is not { } shown
             || !ReferenceEquals(_thread, shown.Thread)) return;
         (ArchivedThreadView thread, ArchivePostRow post, ArchiveAttachmentRow row) = shown;
         ResourceId resource = thread.Summary.Id;
-        ResolvedMediaAttachment? resolved = MediaAttachmentResolver.Resolve(_assets.Select(asset => asset.Manifest).Distinct(), resource, post.Id, row.Attachment);
-        ArchiveAssetRow? saved = resolved == null ? null
-            : _assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
-        if (saved != null)
-        {
-            FavoriteAssetKey key = FavoriteAssetKey.From(resource, saved.Asset);
-            bool Current() => !_ended && _available && _mediaSidebarShown && !_obscuredByGallery
-                && IsSelectedSidebarMedium(shown);
-            sidebar.ConfigureRating(() => Current() && !saved.RatingUnavailable && _mediaRatingError == null && GetMediaRating != null
-                && SetMediaRatingAsync != null && CanChangeMediaRating?.Invoke(key) == true, () => saved.Rating,
-                value => SetMediaRatingAsync?.Invoke(key, value) ?? Task.CompletedTask);
-        }
-        else sidebar.ConfigureRating(null, null, null);
+        IReadOnlyList<ArchiveAssetRow> assets = _assets;
+        PrivateTagStoreSnapshot? tags = _privateTags;
+        bool ratingsReadable = _mediaRatingError == null && GetMediaRating != null;
+        bool Current() => !_ended && _available && _mediaSidebarShown && !_obscuredByGallery && IsSelectedSidebarMedium(shown);
+        sidebar.LoadMetadata(Read, result => result.Tags != null && (result.Saved == null || result.RatingKnown), Current, Present, _lifetime.Token);
 
-        string? blocked = _privateTags == null ? MediaMenuReasons.TagsUnknown : null;
-        MediaTagSubject? subject = null;
-        if (blocked == null && resolved != null && saved != null)
+        Task<PostSidebarMetadata> Read(CancellationToken token)
         {
-            if (resolved.IsLegacy)
+            token.ThrowIfCancellationRequested();
+            ResolvedMediaAttachment? resolved = row.DisplayEntry?.AttachmentResolution
+                ?? MediaAttachmentResolver.ResolveOrPreview(assets.Select(asset => asset.Manifest).Distinct(), resource, post.Id, row.Attachment);
+            ArchiveAssetRow? saved = resolved == null ? null
+                : assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
+            string? blocked = tags == null ? MediaMenuReasons.TagsUnknown : null;
+            MediaTagSubject? subject = null;
+            if (tags != null && resolved != null && saved != null)
             {
-                ArchiveMediaSubject context = ResolveArchiveMediaSubject(saved, row, post.Id);
-                subject = MediaTagSubjects.Of(context.TagEntry);
-                blocked = context.TagsBlocked;
+                if (resolved.IsLegacy)
+                {
+                    GalleryAssetKey key = new(resource, saved.Manifest.Directory, saved.Asset.AssetId);
+                    GalleryEntry[] candidates = GallerySelection.Build(thread, assets.Select(asset => asset.Manifest).DistinctBy(manifest => manifest.Directory),
+                        allSavedVersions: true, includeOtherMedia: true).Entries.Where(entry => entry.Key == key
+                        && entry.Post?.PostId == post.Id && entry.Attachment?.Position == row.Attachment.Position).ToArray();
+                    (subject, blocked) = SidebarTagSubject(candidates);
+                }
+                else
+                {
+                    GalleryEntry entry = new(new(resource, saved.Manifest.Directory, saved.Asset.AssetId),
+                        saved.Manifest, saved.Asset, null, row.Attachment, !saved.Asset.IsCurrent, false) { AttachmentResolution = resolved };
+                    subject = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason);
+                    if (subject == null) blocked = MediaMenuReasons.Tags(reason);
+                }
             }
-            else
-            {
-                GalleryEntry entry = new(new(resource, saved.Manifest.Directory, saved.Asset.AssetId),
-                    saved.Manifest, saved.Asset, null, row.Attachment, !saved.Asset.IsCurrent, false) { AttachmentResolution = resolved };
-                subject = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason);
-                if (subject == null) blocked = MediaMenuReasons.Tags(reason);
-            }
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult(new PostSidebarMetadata(resolved, saved, saved != null && !saved.RatingUnavailable && ratingsReadable,
+                subject != null ? tags?.TagsOf(subject).Select(tag => tag.Name.Display).ToArray() : null,
+                blocked ?? (subject == null ? MediaMenuReasons.NotSaved : null), subject));
         }
-        string[]? tags = subject != null ? _privateTags?.TagsOf(subject).Select(tag => tag.Name.Display).ToArray() : null;
-        sidebar.SetTags(tags, blocked ?? (subject == null ? MediaMenuReasons.NotSaved : null));
-        sidebar.SetSourceFacts(resource.Source + " /" + resource.Board + "/ · " + resource.Thread, post.Author, post.Posted,
-            saved?.Asset.Length, row.Attachment.ExpectedSize, row.Attachment.ProviderSizeHint,
-            MediaProvenanceText.Summary(resolved?.Binding), saved?.Asset.IsCurrent == false, hash: saved?.Asset.Sha256);
+
+        void Present(PostSidebarMetadata? result)
+        {
+            sidebar.ConfigureFavorite(row);
+            ArchiveAssetRow? saved = result?.Saved;
+            if (saved != null)
+            {
+                FavoriteAssetKey key = FavoriteAssetKey.From(resource, saved.Asset);
+                bool known = result!.RatingKnown;
+                sidebar.ConfigureRating(() => Current() && known && SetMediaRatingAsync != null && CanChangeMediaRating?.Invoke(key) == true,
+                    () => known ? saved.Rating : null, value => SetMediaRatingAsync?.Invoke(key, value) ?? Task.CompletedTask, readFailed: !known);
+            }
+            else sidebar.ConfigureRating(null, null, null, readFailed: result == null);
+            sidebar.SetTags(result?.Tags, result == null ? MediaMenuReasons.TagsUnknown : result.TagsBlocked);
+            PresentSidebarSectionTags(sidebar, saved, resource, Current);
+            ConfigureArchiveBottomMedia(sidebar, thread, post.Id, saved?.Asset, Current);
+            sidebar.SetSourceFacts(resource.Source + " /" + resource.Board + "/ · " + resource.Thread, post.Author, post.Posted,
+                saved?.Asset.Length, row.Attachment.ExpectedSize, row.Attachment.ProviderSizeHint,
+                MediaProvenanceText.Summary(result?.Resolved?.Binding, saved?.Asset), saved?.Asset.IsCurrent == false, hash: saved?.Asset.Sha256,
+                previewOnly: saved?.Asset.PreviewOnly == true);
+        }
+        if (row.DisplayEntry is { } display)
+            sidebar.SetSavedVersion(display, selected =>
+            {
+                if (!IsSelectedSidebarMedium(shown) || _obscuredByGallery || !_mediaSidebarShown || _ended) return;
+                row.ChooseSavedVersion(selected);
+                if (LocalPreviewPolicy.Get(sidebar)?.IsActive == true)
+                {
+                    CancelSidebarStripLoad();
+                    sidebar.ClearStrip();
+                }
+                InvalidateSidebarMediaMenu();
+                RefreshMediaSidebar();
+            });
+    }
+
+    private void PresentSidebarSectionTags(ReaderMediaSidebar sidebar, ArchiveAssetRow? saved, ResourceId thread, Func<bool> current)
+    {
+        sidebar.StageBar?.UseDirectColorEditor();
+        var key = saved != null ? FavoriteAssetKey.From(thread, saved.Asset) : default;
+        var (known, color) = saved != null && SidebarSectionLabel != null ? SidebarSectionLabel(key) : (false, (string?)null);
+        bool Writable() => current() && sidebar.CanUseMediaActions && sidebar.IsLocalPictureExposed && !sidebar.IsShowingStalePicture;
+        sidebar.StageBar?.DirectColorEditor?.Configure(saved == null ? null : Writable, known, color,
+            SetSidebarSectionLabel == null || saved?.Asset.PreviewOnly != false ? null : value => SetSidebarSectionLabel(key, value),
+            () => sidebar.VerifyImageActionAsync());
+        sidebar.SetSectionTagTarget(current, color);
+    }
+
+    private void ConfigureArchiveBottomMedia(ReaderMediaSidebar sidebar, ArchivedThreadView thread, string? postId,
+        MediaAssetReference? asset, Func<bool> current)
+    {
+        string url = thread.Summary.Url;
+        bool hasSource = Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) && uri.Scheme is "http" or "https";
+        string? link = postId == null ? null : PostMenuText.Link(thread.Summary.Id, url, postId);
+        sidebar.SetBottomActions(new(
+            Location: hasSource ? () => current() ? ExternalLauncher.OpenAsync(url) : Task.CompletedTask : null,
+            Post: postId != null ? async () =>
+            {
+                if (!current()) return;
+                ArchiveContentTabs.SelectedIndex = 0;
+                await FocusPostAsync(postId);
+            } : null,
+            Folder: asset != null && _openFolder != null ? () =>
+            {
+                if (current()) TryShowMediaInFolder(asset);
+                return Task.CompletedTask;
+            } : null,
+            CopyLink: hasSource ? () => current() ? MenuClipboard.CopyAsync(sidebar, link ?? url) : Task.CompletedTask : null), postId);
     }
 
     private void RefreshMediaSidebar()
     {
-        if (_ended || !_mediaSidebarShown || _mediaSidebar is not { } sidebar) return;
+        RefreshMediaSidebarContent();
+        PresentSidebarStagePosition();
+    }
+
+    private void RefreshMediaSidebarContent()
+    {
+        if (_ended || _readerProjectionParked || !_mediaSidebarShown || _mediaSidebar is not { } sidebar) return;
         // Under the gallery nothing new is decoded; the reader catches up when it is uncovered.
         if (_obscuredByGallery) { _mediaSidebarDirty = true; return; }
         _mediaSidebarDirty = false;
@@ -827,9 +1523,11 @@ public partial class ArchivePage
         }
         _savedMediaSidebarRow = null;
         ArchivePostRow? post = ArchivePosts.SelectedItem as ArchivePostRow;
-        string? key = post == null ? null : _thread?.Summary.Id + "\n" + post.Id;
+        string? key = post == null ? null : SidebarPostKey(post);
         bool samePost = string.Equals(key, _sidebarPostKey, StringComparison.Ordinal);
-        if (!samePost) { _sidebarIndex = _sidebarPendingIndex ?? 0; _sidebarPendingIndex = null; _sidebarPostKey = key; }
+        _sidebarIndex = post == null ? 0 : SidebarIndexOf(post);
+        _sidebarPendingAttachment = null;
+        _sidebarPostKey = key;
         if (post == null)
         {
             ClearSidebarPostDetail();
@@ -840,12 +1538,14 @@ public partial class ArchivePage
             // Say what is true (RD-03, RD-04): a thread being read, a view being prepared or a view without posts is no "select a post".
             bool threadLoading = (_thread == null && _selectedThread != null && _busy) || (_thread != null && Projection == null);
             bool noPosts = _thread != null && Projection is { Count: 0 };
-            string text = Texts.T(ReaderMediaSidebarRules.EmptyTextKey(threadLoading, noPosts));
-            if (threadLoading) sidebar.ShowThreadLoading(text); // the previous picture stays until the new post is known
+            string keyForState = ReaderMediaSidebarRules.EmptyTextKey(threadLoading, noPosts);
+            if (threadLoading && LocalPreviewPolicy.Get(sidebar)?.IsActive != true)
+                sidebar.ShowThreadLoading(Texts.T(keyForState)); // the previous picture stays until the new post is known
             else
             {
-                sidebar.ShowEmpty(text);
-                ScheduleSidebarAnnouncement(noPosts ? text : Texts.T("reader.sidebar.regionEmpty"));
+                sidebar.ShowEmpty(keyForState, noPosts ? "reader.sidebar.title" : null);
+                sidebar.BindLocalPicture(null);
+                ScheduleSidebarAnnouncement(Texts.T(noPosts ? keyForState : "reader.sidebar.regionEmpty"));
             }
             return;
         }
@@ -855,20 +1555,21 @@ public partial class ArchivePage
             CancelSidebarStripLoad();
             sidebar.ClearStrip();
             OfferSidebarVideo(null, null);
+            sidebar.BindLocalPicture(null);
             sidebar.Describe(post.NumberLabel, string.Empty, string.Empty, false);
             sidebar.ConfigureFavorite(null);
             sidebar.SetPostWithoutMedia(true);
-            if (post.IsStub || post.HasMediaHiddenLine)
+            if (ShowsSidebarPostDetail(post))
+            {
+                sidebar.ShowNoMedia(string.Empty);
+                ShowSidebarPostDetail(post, samePost);
+            }
+            else
             {
                 ClearSidebarPostDetail();
                 string reason = Texts.T("reader.sidebar.hidden", post.Id);
                 sidebar.ShowNoMedia(reason);
                 ScheduleSidebarAnnouncement(reason);
-            }
-            else
-            {
-                sidebar.ShowNoMedia(string.Empty);
-                ShowSidebarPostDetail(post, samePost);
             }
             return;
         }
@@ -884,8 +1585,11 @@ public partial class ArchivePage
         ArchiveAssetRow? selected = _thread is { } thread ? FindMatchingAsset(thread.Summary.Id, post.Id, row.Attachment, _assets) : null;
         string mediumKey = selected == null ? SidebarMediumKey(post, row)
             : string.Join("\n", SidebarMediumKey(post, row), selected.Manifest.Directory, selected.Asset.AssetId, selected.Asset.Sha256);
+        if (LocalPreviewPolicy.Get(sidebar)?.IsActive == true && sidebar.Load.HasPicture && sidebar.Load.ShownKey != mediumKey)
+            sidebar.ShowPlaceholder(Texts.T("reader.sidebar.loading"));
         (double Width, double Height) target = MediaSidebarTarget(sidebar);
         ReaderMediaLoadTicket ticket = sidebar.Load.Begin(mediumKey, target);
+        sidebar.BeginMetadataLoad();
         if (!ticket.UpToDate && !ticket.SameMedium)
             sidebar.SetImageVerification(null);
         ThreadMediaPositions? media = _thread?.MediaPositions;
@@ -893,8 +1597,9 @@ public partial class ArchivePage
         GalleryTagPanelPosition? position = media != null && number is int at ? new(at, media.Count, false) : null;
         SetDisplayedSidebarMedium(_thread, post, row);
         sidebar.Describe(postLine, file.Name, string.Empty, row.OpenPreview != null, position, mediumKey: mediumKey);
+        if (!ticket.SameMedium)
+            sidebar.BindLocalPicture(new(default, BooruPreviewTreatment.Show, () => false), _sidebarVideo);
         if (ticket.SameMedium && _sidebarShownDetail.Length > 0) sidebar.SetDetail(_sidebarShownDetail);
-        sidebar.ConfigureFavorite(row);
         RefreshMediaSidebarDecisions();
         UpdateSidebarStrip(sidebar, post, samePost);
         OfferSidebarVideo(post, row);
@@ -911,11 +1616,11 @@ public partial class ArchivePage
             if (sidebar.Load.ShownSource is { } source)
                 sidebar.LimitPicture(ReaderMediaSidebarRules.MaximumDisplay(source.Width, _sidebarFit), ReaderMediaSidebarRules.MaximumDisplay(source.Height, _sidebarFit));
             ScheduleSidebarVideoAutoplay();
-            MediaSidebarTask = RunMediaSidebarLoadAsync(loading, token => RewarmMediaSidebarNeighboursAsync(post, target, token));
+            MediaSidebarTask = Task.WhenAll(sidebar.MetadataTask, RunMediaSidebarLoadAsync(loading, token => RewarmMediaSidebarNeighboursAsync(post, target, token)));
             return;
         }
-        MediaSidebarTask = RunMediaSidebarLoadAsync(loading,
-            token => LoadMediaSidebarAsync(sidebar, post, row, mediumKey, ticket, target, token));
+        MediaSidebarTask = Task.WhenAll(sidebar.MetadataTask, RunMediaSidebarLoadAsync(loading,
+            token => LoadMediaSidebarAsync(sidebar, post, row, mediumKey, ticket, target, token)));
     }
 
     private Task RunMediaSidebarLoadAsync(CancellationTokenSource loading, Func<CancellationToken, Task> work) =>
@@ -923,6 +1628,8 @@ public partial class ArchivePage
         {
             if (ReferenceEquals(_sidebarLoading, loading)) _sidebarLoading = null;
         });
+
+    private static bool ShowsSidebarPostDetail(ArchivePostRow post) => !post.IsStub && !post.HasAttachments;
 
     private ScrollViewer CreateSidebarPostDetail()
     {
@@ -932,18 +1639,23 @@ public partial class ArchivePage
             Padding = new Thickness(8),
             HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             [!TemplatedControl.FontSizeProperty] = ArchivePosts[!TemplatedControl.FontSizeProperty],
+            [!ReaderBodyTextBlock.LineHeightFactorProperty] = ArchivePosts[!ReaderBodyTextBlock.LineHeightFactorProperty],
+            [!ReaderBodyTextBlock.LineHeightPercentProperty] = ArchivePosts[!ReaderBodyTextBlock.LineHeightPercentProperty],
             [!ReaderBodyTextBlock.SpoilerModeProperty] = ArchivePosts[!ReaderBodyTextBlock.SpoilerModeProperty]
         };
         ScrollViewer detail = new()
         {
-            Content = content, IsVisible = false,
+            Name = "ReaderSidebarPostDetail",
+            Content = content,
+            IsVisible = false,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         AutomationProperties.SetAutomationId(detail, "ReaderSidebarPostDetail");
-        detail.AttachedToVisualTree += (_, _) => LoadSidebarPostReplies(detail, content);
+        DeferredLayoutUpdate loadReplies = new(() => LoadSidebarPostReplies(detail, content));
+        detail.AttachedToVisualTree += (_, _) => loadReplies.Request();
         // The frame can attach while the shell's reader host is still hidden.
-        detail.LayoutUpdated += (_, _) => LoadSidebarPostReplies(detail, content);
+        detail.LayoutUpdated += (_, _) => loadReplies.Request();
         return detail;
     }
 
@@ -952,6 +1664,7 @@ public partial class ArchivePage
         if (_sidebarPostDetail is not { Content: ContentControl content } detail) return;
         if (!ReferenceEquals(content.Content, post))
         {
+            SidebarQuotePreview.Hide();
             content.Content = post;
             if (!samePost) detail.Offset = default;
         }
@@ -965,7 +1678,7 @@ public partial class ArchivePage
     private void LoadSidebarPostReplies(ScrollViewer detail, ContentControl content)
     {
         // The large reader can prepare its sidebar before its host attaches or becomes visible.
-        if (_mediaSidebarShown && !_obscuredByGallery && detail.IsAttachedToVisualTree() && detail.IsEffectivelyVisible
+        if (!_ended && _mediaSidebarShown && !_obscuredByGallery && detail.IsAttachedToVisualTree() && detail.IsEffectivelyVisible
             && content.Content is ArchivePostRow { BacklinkCount: not 0, RepliesLoaded: false, RepliesLoading: false, HasRepliesError: false } post
             && ReferenceEquals(ArchivePosts.SelectedItem, post))
             OpenActions.Start(() => LoadInlineRepliesAsync(post), "archive.sidebar.replies");
@@ -974,6 +1687,7 @@ public partial class ArchivePage
     private void ClearSidebarPostDetail()
     {
         if (_sidebarPostDetail is not { IsVisible: true, Content: ContentControl content } detail) return;
+        SidebarQuotePreview.Hide();
         detail.IsVisible = false;
         content.Content = null;
     }
@@ -990,7 +1704,7 @@ public partial class ArchivePage
 
     // The identity of a medium in the sidebar: the thread, the post and the attachment (as the inline video's slot keys it), stable across rebuilt rows.
     private string SidebarMediumKey(ArchivePostRow post, ArchiveAttachmentRow row) =>
-        _thread?.Summary.Id + "\n" + post.Id + "\n" + ReaderInlineVideoSlot.KeyOf(row.Attachment);
+        _thread?.Summary.Id + "\n" + post.Id + "\n" + row.PlaybackKey;
 
     // ---- the thumbnail strip of a post with several files (R11) ----------------------------------------------------------------------
 
@@ -1017,8 +1731,8 @@ public partial class ArchivePage
         // The running task owns disposal, including non-cooperative decodes after cancellation.
     }
 
-    // The strip shows the files of the focused post (at most the configured number at once); only a new layout (another post, another
-    // window) loads thumbnails, and only the missing ones. They are decoded small, through the reader's thumbnail gate and cache.
+    // The strip shows all files of the focused post in a horizontal virtualized filmstrip; only thumbnails inside the visible viewport
+    // window are decoded through the reader's thumbnail gate and cache, and scrolled-out thumbnails release their leases automatically.
     private void UpdateSidebarStrip(ReaderMediaSidebar sidebar, ArchivePostRow post, bool samePost)
     {
         Func<int, ReaderMediaSidebar.StripTarget>? targetOf = _thread is { } thread
@@ -1026,13 +1740,22 @@ public partial class ArchivePage
             : null;
         int count = post.Attachments.Count;
         bool rebuilt = sidebar.ShowStrip(count, _sidebarIndex, ReaderMedia.Clamped().StripLimit,
-            index => CapturedAttachmentText.Of(post.Attachments[index]).Name, samePost, targetOf);
+            index => CapturedAttachmentText.Of(post.Attachments[index]).Name, samePost, targetOf,
+            isVideoOf: index => ReaderInlineVideoRules.IsVideo(post.Attachments[index].Attachment.OriginalFileName ?? post.Attachments[index].Attachment.MediaId));
         if (!sidebar.StripVisible) { CancelSidebarStripLoad(); return; }
         // A selection rebuild can retire the previous load without changing this post's strip geometry. Resume its missing thumbnails.
         if (!rebuilt && _sidebarStripLoading != null) return;
-        CancelSidebarStripLoad();
-        List<int> missing = sidebar.StripIndexes.Where(index => !sidebar.HasStripPicture(index)).ToList();
+        StartSidebarStripDecode(sidebar, post);
+    }
+
+    private void StartSidebarStripDecode(ReaderMediaSidebar sidebar, ArchivePostRow post)
+    {
+        if (!sidebar.StripVisible) { CancelSidebarStripLoad(); return; }
+        List<int> missing = sidebar.VisibleStripIndexes
+            .Where(index => index >= 0 && index < post.Attachments.Count && !sidebar.HasStripPicture(index))
+            .ToList();
         if (missing.Count == 0) return;
+        CancelSidebarStripLoad();
         CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _sidebarStripLoading = loading;
         MediaSidebarStripTask = CancellationWork.RunAsync(loading,
@@ -1052,7 +1775,8 @@ public partial class ArchivePage
                 Bitmap? bitmap = await load(ReaderMediaMultiRules.ThumbnailDecodeWidth, ReaderMediaMultiRules.ThumbnailDecodeHeight, token);
                 if (bitmap == null) return;
                 if (token.IsCancellationRequested || _ended || !_mediaSidebarShown) { MediaTileThumbnails.Release(bitmap); return; }
-                sidebar.SetStripPicture(index, bitmap, MediaTileThumbnails.Release);
+                sidebar.SetStripPicture(index, bitmap, MediaTileThumbnails.Release,
+                    LocalPreviewIdentity.FromEntry(post.Attachments[index].DisplayEntry));
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
@@ -1069,7 +1793,8 @@ public partial class ArchivePage
         _sidebarAnnouncement = text;
         DispatcherTimer timer = _sidebarAnnounceTimer ??= CreateSidebarTimer(() =>
         {
-            if (!_ended && _mediaSidebarShown) _mediaSidebar?.Announce(_sidebarAnnouncement);
+            if (!_ended && _mediaSidebarShown)
+                _mediaSidebar?.Announce(_sidebarAnnouncement, includeTitleInName: ArchiveMediaTab.IsSelected);
         });
         timer.Stop();
         timer.Interval = TimeSpan.FromMilliseconds(ReaderMediaSidebarRules.AnnounceDelayMs);
@@ -1096,12 +1821,31 @@ public partial class ArchivePage
         ReaderMediaSidebarImageLoad load = new(sidebar, key, ticket, _sidebarFit, () => IsCurrentSidebarRequest(ticket.Request), token);
         return load.RunAsync(async ct =>
         {
-            GalleryEntry? entry = row.ResolveEntry == null ? null : await row.ResolveEntry(ct);
+            GalleryEntry? entry;
+            try { entry = row.ResolveEntry == null ? null : await row.ResolveEntry(ct); }
+            catch (ArchiveAttachmentNotSavedException error)
+            {
+                if (IsCurrentSidebarRequest(ticket.Request)) sidebar.SetImageVerification(false);
+                return new ReaderMediaSidebarContent.Unavailable(error.Key);
+            }
             ct.ThrowIfCancellationRequested();
             if (entry == null)
             {
                 if (IsCurrentSidebarRequest(ticket.Request)) sidebar.SetImageVerification(false);
                 return new ReaderMediaSidebarContent.Unavailable("archive.notSaved");
+            }
+            if (IsCurrentSidebarRequest(ticket.Request))
+            {
+                sidebar.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
+                    () => !_ended && _mediaSidebarShown && !_obscuredByGallery && sidebar.DescribedMediumKey == key
+                    && !sidebar.IsShowingStalePicture && !row.Shown.IsDeleted
+                    && ArchivePosts.SelectedItem is ArchivePostRow { ShowsMedia: true } current && current.Id == post.Id
+                    && (uint)_sidebarIndex < (uint)current.Attachments.Count
+                    && current.Attachments[_sidebarIndex].Attachment.Position == row.Attachment.Position
+                    && (current.Attachments[_sidebarIndex].DisplayEntry ?? row.DisplayEntry) is { } shown
+                    && shown.Key == entry.Key && shown.Asset == entry.Asset), _sidebarVideo);
+                RefreshPostMediaSidebarDecisions();
+                OfferSidebarVideo(post, row);
             }
             if (entry.Kind == SavedMediaKind.Image)
             {
@@ -1116,7 +1860,9 @@ public partial class ArchivePage
                 if (IsCurrentSidebarRequest(ticket.Request) && !ct.IsCancellationRequested) ScheduleSidebarVideoAutoplay();
                 if (bitmap != null) return new ReaderMediaSidebarContent.Picture(bitmap, MediaTileThumbnails.Release, Playable: true);
             }
-            return new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
+            return entry.Kind == SavedMediaKind.Video && entry.IsDifferentSavedVersion && _sidebarVideo?.IsOffered == true
+                ? new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable", string.Empty)
+                : new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable");
         }, picture =>
         {
             _sidebarShownDetail = picture.Source is { } source
@@ -1137,6 +1883,7 @@ public partial class ArchivePage
     // (they wait while a shown image is decoded) and given back at once: one step later they show from memory.
     private async Task PreloadMediaSidebarNeighboursAsync(ArchivePostRow post, (double Width, double Height) target, CancellationToken token)
     {
+        using var reads = MeasurePreviewReads?.Invoke();
         List<ArchiveAttachmentRow> neighbours = new();
         if (_sidebarIndex + 1 < post.Attachments.Count) neighbours.Add(post.Attachments[_sidebarIndex + 1]);
         if (ArchivePosts.ItemsSource is ReaderPostRows rows && rows.IndexOf(post) is >= 0 and var at)

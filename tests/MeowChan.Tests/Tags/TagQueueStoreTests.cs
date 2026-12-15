@@ -24,6 +24,25 @@ public sealed class TagQueueStoreTests
     private static string FileOf(TempDirectory temp) => Path.Combine(temp.Path, TagQueueStore.FileName);
 
     [Fact]
+    public void DropKeepsTheCursorIdentityAndDoesNotWriteAnOldOrMissingTarget()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        TagQueueStore store = new(temp.Path, lease);
+        store.Add(Items(1, 4));
+        TagQueueSnapshot initial = store.SetCursor(2);
+
+        var dropped = store.MovePast(Item(1).Key, Item(4).Key, initial.Revision);
+        Assert.True(dropped.Moved);
+        Assert.Equal(new[] { Item(2).Key, Item(3).Key, Item(4).Key, Item(1).Key }, dropped.Snapshot.Items.Select(item => item.Key));
+        Assert.Equal(Item(3).Key, dropped.Snapshot.Items[dropped.Snapshot.Cursor].Key);
+        byte[] written = File.ReadAllBytes(FileOf(temp));
+        Assert.False(store.MovePast(Item(4).Key, Item(1).Key, initial.Revision).Moved);
+        Assert.False(store.MovePast(Item(4).Key, Item(9).Key, dropped.Snapshot.Revision).Moved);
+        Assert.Equal(written, File.ReadAllBytes(FileOf(temp)));
+    }
+
+    [Fact]
     public void AMissingFileIsAnEmptyQueueAndReadingNeverCreatesIt()
     {
         using TempDirectory temp = new();
@@ -399,6 +418,73 @@ public sealed class TagQueueStoreTests
     }
 
     [Fact]
+    public void StaleGroupStampReplacementLeavesTheCommittedRemovalIntact()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        TagQueueStore store = new(temp.Path, lease);
+        string id = Assert.Single(store.CreateGroup("Review").Groups).Id;
+        TagQueueGroup opened = store.SetGroupStamp(id, ["apple", "birch"]).Group(id)!;
+        TagQueueSnapshot updated = store.SetGroupStamp(id, ["birch"]);
+
+        TagQueueSnapshot rejected = store.SetGroupStamp(id, ["apple", "birch", "cedar"], expectedStamp: opened.Stamp);
+        Assert.Equal(updated.Revision, rejected.Revision);
+        Assert.Equal(new[] { "birch" }, store.Read().Group(id)!.Stamp);
+
+        store.SetGroupStamp(id, ["birch", "cedar"], expectedStamp: rejected.Group(id)!.Stamp);
+        Assert.Equal(new[] { "birch", "cedar" }, store.Read().Group(id)!.Stamp);
+    }
+
+    [Fact]
+    public void ChecklistsPersistIndependentlyOfStampsAcrossRenamesAndQueueWrites()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        TagQueueStore store = new(temp.Path, lease);
+        store.Add(Items(1, 3));
+        string selected = Assert.Single(store.CreateGroup("Review", [Item(1).Key]).Groups).Id;
+        string other = store.CreateGroup("Other", [Item(2).Key]).Groups[1].Id;
+        Assert.Empty(store.Read().Checklist);
+        Assert.Empty(store.Read().ChecklistFor(selected));
+        store.SetChecklist(null, ["location"]);
+        store.SetChecklist(selected, ["portrait", "animal"]);
+        store.SetGroupStamp(selected, ["blue"]);
+        store.RenameGroup(selected, "Reviewed");
+        store.SetCursor(1);
+
+        TagQueueSnapshot reopened = new TagQueueStore(temp.Path, lease).Read();
+        Assert.Equal("Reviewed", reopened.Group(selected)!.Name);
+        Assert.Equal(new[] { "blue" }, reopened.Group(selected)!.Stamp);
+        Assert.Equal(new[] { "portrait", "animal" }, reopened.ChecklistFor(selected));
+        Assert.Empty(reopened.ChecklistFor(other));
+        Assert.Equal(new[] { "location" }, reopened.ChecklistFor(null));
+        Assert.Contains("\"Version\":4", File.ReadAllText(FileOf(temp)));
+        Assert.Throws<ArgumentException>(() => store.SetChecklist(selected, ["same", "SAME"]));
+
+        store.DeleteGroup(selected);
+        Assert.Equal(new[] { "location" }, store.Read().ChecklistFor(null));
+        store.SetChecklist(null, []);
+        Assert.Contains("\"Version\":2", File.ReadAllText(FileOf(temp)));
+        Assert.Contains("\"Version\":4", File.ReadAllText(FileOf(temp) + ".bak"));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[\"portrait\",\"PORTRAIT\"]")]
+    [InlineData("[1]")]
+    public void VersionFourRejectsInvalidChecklistArrays(string invalid)
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        TagQueueStore store = new(temp.Path, lease);
+        store.SetChecklist(null, ["portrait"]);
+        string path = FileOf(temp);
+        string valid = File.ReadAllText(path);
+        File.WriteAllText(path, valid.Replace("[\"portrait\"]", invalid, StringComparison.Ordinal));
+        Assert.Throws<InvalidDataException>(() => store.Read());
+    }
+
+    [Fact]
     public void VersionOneQueueRemainsReadableAndIsUpgradedOnTheNextWrite()
     {
         using TempDirectory temp = new();
@@ -429,7 +515,7 @@ public sealed class TagQueueStoreTests
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         TagQueueStore store = new(temp.Path, lease);
         string path = FileOf(temp);
-        TagQueueItem first = Item(1) with { Position = 0 };
+        TagQueueItem first = Item(1) with { Position = 0, BooruPost = "42" };
         store.Add([first, Item(2)]);
         string group = store.CreateGroup("Review", [first.Key]).Groups.Single().Id;
         store.SetGroupStamp(group, ["blue", "cat"]);
@@ -455,6 +541,7 @@ public sealed class TagQueueStoreTests
         TagQueueStore reopened = new(temp.Path, lease);
         TagQueueSnapshot loaded = reopened.Read();
         Assert.Equal(sourceVersion == 3 ? "rev-1" : null, loaded.Items[0].AttachmentRevisionKey);
+        Assert.Equal(MeowChan.Booru.BooruMediaKey.Original(new("danbooru", "default", "42")), loaded.Items[0].Key.BooruOriginal);
         Assert.Equal(1, loaded.Cursor);
         Assert.Equal("general", Assert.Single(loaded.Stamp));
         TagQueueGroup review = Assert.Single(loaded.Groups);
@@ -466,7 +553,7 @@ public sealed class TagQueueStoreTests
         Assert.Equal(original, File.ReadAllText(path));
         Assert.Equal(previousBackup, File.ReadAllText(path + ".bak"));
 
-        const string futureBackup = """{"Version":4}""";
+        const string futureBackup = """{"Version":5}""";
         File.WriteAllText(path + ".bak", futureBackup);
         Assert.Throws<ProfileBackupBlockedException>(() => reopened.SetStates(new[] { Set(2, TagQueueState.Skipped) }, T0));
         Assert.Equal(original, File.ReadAllText(path));
@@ -550,7 +637,7 @@ public sealed class TagQueueStoreTests
     {
         using TempDirectory temp = new();
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
-        string newer = "{\"Version\":4,\"Anything\":[1,2,3]}";
+        string newer = "{\"Version\":5,\"Anything\":[1,2,3]}";
         File.WriteAllText(FileOf(temp), newer);
         TagQueueStore store = new(temp.Path, lease);
         TagQueueSnapshot read = store.Read();

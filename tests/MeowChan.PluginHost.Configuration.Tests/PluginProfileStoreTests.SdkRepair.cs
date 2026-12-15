@@ -115,7 +115,7 @@ public sealed partial class PluginProfileStoreTests
     public async Task SdkRepairPreviewKeepsEveryOtherDescriptionChangeBlocked(string mutation)
     {
         string oldSdk = mutation == "reverse" ? "1.1.0" : "1.0.0";
-        string newSdk = mutation == "reverse" ? "1.0.0" : mutation == "unknown" ? "1.2.0" : "1.1.0";
+        string newSdk = mutation == "reverse" ? "1.0.0" : mutation == "unknown" ? "1.3.0" : "1.1.0";
         var old = await SdkDelivery("sdk-preview-material", "old", oldSdk);
         var store = Store();
         var state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Proof], ["shared"], 0);

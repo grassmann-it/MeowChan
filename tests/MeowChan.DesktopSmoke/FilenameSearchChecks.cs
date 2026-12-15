@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using MeowChan;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 using MeowChan.Testing;
@@ -61,7 +62,7 @@ internal static class FilenameSearchChecks
         Require(OperatingSystem.IsLinux(), "Isolated Paste fixture requires Linux/X11 smoke host.");
         using IDisposable scope = AvaloniaLocator.EnterScope();
         var clipboard = new UnicodeClipboard();
-        AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(clipboard);
+        ClipboardChecks.BindFixture(clipboard);
         int factories = 0;
         var dialog = new FilenameSearchDialog(token =>
         {
@@ -193,7 +194,7 @@ internal static class FilenameSearchChecks
             ListBox list = C<ListBox>(dialog, "FilenameSearchResults");
             Require(query.IsFocused, "Opened did not focus actual query box.");
             Require(query.MaxLength == 0, "TextBox must not truncate UTF16 before contract validation.");
-            Require(C<WindowChromeBar>(dialog, "FilenameSearchChrome").Bounds.Height == 48
+            Require(C<WindowChromeBar>(dialog, "FilenameSearchChrome").Bounds.Height == 40
                 && dialog.WindowDecorations == WindowDecorations.BorderOnly, "Not app-owned chrome.");
             query.Text = Needle;
             await SmokeDispatcher.SettleAsync();
@@ -249,6 +250,10 @@ internal static class FilenameSearchChecks
                     ShippedFilenameText("filename.search.search", language), "Search label differs from shipped catalog/pack.");
                 Require(C<TextBlock>(dialog, "FilenameSearchStatus").Text ==
                     ShippedFilenameText("filename.search.ready", language, Total, 100, 0), "Count label differs from shipped catalog/pack.");
+                if (MediaVariantText.KeyOf(exact.Variant) is { } variantKey)
+                    Require(FilenameSearchDialog.DescribeHit(exact, (key, args) => FilenameSearchCatalog.T(key, args))
+                        .Contains(ShippedFilenameText(variantKey, language), StringComparison.Ordinal),
+                        "Localized variant word differs from shipped catalog/pack.");
                 await CheckRenderedFirstAsync(dialog, exact);
             }
             Console.WriteLine("SMOKE filename-search localization: actual EN/DE/ES bundled translations refresh, no extra search, exact selection retained checked.");
@@ -408,19 +413,37 @@ internal static class FilenameSearchChecks
     {
         Require(dialog.Session.Current.Rows.SequenceEqual(expected), "Real DB UI page metadata does not match exact fixture identities/revisions.");
         var list = C<ListBox>(dialog, "FilenameSearchResults");
-        Require(list.Items.Count == expected.Length && list.Items.Cast<object>().Select(row => row.ToString()).SequenceEqual(
-            expected.Select(hit => FilenameSearchDialog.DescribeHit(hit, (key, args) => FilenameSearchCatalog.T(key, args)))),
-            "Actual bound row labels omit/alter captured identity metadata.");
+        Require(list.Items.Count == expected.Length && list.Items.Cast<InspectorDialogMediaItem>().Select(row => row.Value).SequenceEqual(expected),
+            "Actual bound rows lost the original metadata hits.");
     }
     private static async Task CheckRenderedFirstAsync(FilenameSearchDialog dialog, ArchiveFilenameHit hit)
     {
         var list = C<ListBox>(dialog, "FilenameSearchResults");
-        list.ScrollIntoView(list.Items[0]!); await SmokeDispatcher.SettleAsync();
-        string label = FilenameSearchDialog.DescribeHit(hit, (key, args) => FilenameSearchCatalog.T(key, args));
-        await UntilAsync(() => list.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == label));
+        int selected = list.SelectedIndex;
+        list.ScrollIntoView(list.Items[0]!);
+        await SmokeDispatcher.SettleAsync();
+        string location = ShippedFilenameText("filename.search.location", Texts.Language,
+            hit.Thread.Source, hit.Thread.Board, hit.Thread.Thread, hit.Post);
+        await UntilAsync(() => list.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == hit.OriginalName)
+            && list.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == location));
+        Require(list.ContainerFromIndex(0) is Control tile
+            && AutomationProperties.GetName(tile) == hit.OriginalName + " · " + location,
+            "The result's accessible name must describe the filename and source location.");
+        list.SelectedIndex = 0;
+        await SmokeDispatcher.SettleAsync();
+        var details = C<SelectableTextBlock>(dialog, "FilenameSearchDetails");
+        var toggle = C<Expander>(dialog, "FilenameSearchDetailsToggle");
+        Require(!details.IsEffectivelyVisible, "Result details were initially shown.");
+        toggle.IsExpanded = true;
+        await UntilAsync(() => details.IsEffectivelyVisible);
+        string label = details.Text ?? string.Empty;
+        Require(label == FilenameSearchDialog.DescribeHit(hit, (key, args) => FilenameSearchCatalog.T(key, args)),
+            "Details omit or alter captured metadata.");
+        toggle.IsExpanded = false;
+        list.SelectedIndex = selected;
         Require(label.Contains(hit.OriginalName, StringComparison.Ordinal) && label.Contains(hit.Thread.Source, StringComparison.Ordinal)
             && label.Contains(hit.Thread.Board, StringComparison.Ordinal) && label.Contains(hit.Thread.Thread!, StringComparison.Ordinal)
-            && label.Contains(hit.Post, StringComparison.Ordinal) && label.Contains(hit.Variant, StringComparison.Ordinal), "Rendered identity coverage is incomplete.");
+            && label.Contains(hit.Post, StringComparison.Ordinal) && label.Contains(MediaVariantText.Label(hit.Variant), StringComparison.Ordinal), "Rendered identity coverage is incomplete.");
         Require(label.Contains(hit.AttachmentRevisionKey ?? FilenameSearchCatalog.T("filename.search.unknown"), StringComparison.Ordinal)
             && label.Contains("7", StringComparison.Ordinal)
             && label.Contains(FilenameSearchCatalog.T(hit.PostIsDeleted ? "filename.search.deleted" : "filename.search.notDeleted"), StringComparison.Ordinal),
@@ -442,9 +465,7 @@ internal static class FilenameSearchChecks
         }
         else if (language == "es")
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-                "MeowChan.Desktop.Localization.Packs.es.json")
-                ?? throw new InvalidOperationException("Missing shipped Spanish pack.");
+            using Stream stream = Texts.OpenBundledPack("es");
             using var pack = System.Text.Json.JsonDocument.Parse(stream);
             format = pack.RootElement.GetProperty("strings").GetProperty(key).GetString()
                 ?? throw new InvalidOperationException("Missing shipped Spanish filename value.");

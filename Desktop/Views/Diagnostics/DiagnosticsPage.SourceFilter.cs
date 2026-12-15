@@ -14,7 +14,15 @@ public partial class DiagnosticsPage
     /// is still offered, so the choice stays visible and the empty table says why.</summary>
     internal void FilterSource(string? sourceId)
     {
-        if (_ended || _diagnosticSourceId == sourceId) return;
+        if (_ended) return;
+        if (_statisticsFailures != null)
+        {
+            _statisticsFailures = null;
+            LocalizeStatisticsFailures();
+            ResetDiagnosticFilters(sourceId, problemsOnly: false);
+            return;
+        }
+        if (_diagnosticSourceId == sourceId) return;
         _diagnosticSourceId = sourceId;
         RefreshDiagnosticSources();
         // The choices may be unchanged (the source already had entries): select it in the box as well, without the change event.

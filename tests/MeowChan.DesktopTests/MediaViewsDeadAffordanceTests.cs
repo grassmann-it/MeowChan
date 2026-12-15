@@ -1,6 +1,6 @@
 using System.Diagnostics;
-using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -11,7 +11,6 @@ using Avalonia.Platform;
 using Avalonia.Rendering;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -22,8 +21,7 @@ using MeowChan.Tags;
 namespace MeowChan.DesktopTests;
 
 // Package D of the dead-affordance audit (15.11.2026), the media views: the sidebar's cursor, hidden cross and "No." link, the media tile's "+N" link, badge
-// zones and tag chip menu, the file name of a post's attachment and the media panel's right click. The views are built and driven without a window; the
-// wiring that needs a page is checked against its source, as the other package tests do.
+// zones and tag chip menu, the file name of a post's attachment and the media panel's right click.
 [Collection("Localization")]
 public sealed class MediaViewsDeadAffordanceTests : IDisposable
 {
@@ -99,12 +97,30 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
     public void BothHostsSayWhetherASingleClickOnThePictureActs()
     {
         string panel = Source("Desktop/Views/Media/MediaPage.Panel.cs"), reader = Source("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
-        Assert.Contains("panel.SingleClickActs = slot.IsOffered;", panel);
+        Assert.Contains("panel.SingleClickActs = row != null;", panel);
         Assert.Contains("UseGalleryCursor = true", panel);
-        Assert.Contains("sidebar.SingleClickActs = slot.IsOffered;", reader);
+        Assert.Contains("private void OnPanelPictureActivated() => StartOpenPanelMedia();", panel);
+        // r93: the reader's sidebar is the shared stage: a click is one step larger (the gallery), the play button plays.
+        Assert.Contains("sidebar.SingleClickActs = true;", Source("Desktop/Views/Archive/ArchivePage.MediaSidebar.cs"));
+        Assert.Contains("private void OnMediaSidebarPictureActivated() => OpenMediaSidebarMedia();", reader);
         Assert.DoesNotContain("ReaderMediaSidebarRules.OpensGalleryOnPictureClick", reader);
         // The double click keeps opening the gallery in every click mode.
         Assert.Contains("panel.GalleryRequested += (_, _) => StartOpenPanelMedia();", panel);
+    }
+
+    [Fact]
+    public void TaggingHostMatchesMediaSingleClickAndGalleryCursorContract()
+    {
+        string panel = Source("Desktop/Views/Tagging/TaggingPage.Panel.cs");
+        string video = Source("Desktop/Views/Tagging/TaggingPage.PanelVideo.cs");
+        // r93: one stage everywhere: a click is one step larger (the gallery), Space and the play button play on the stage.
+        Assert.Contains("UseGalleryCursor = true", panel);
+        Assert.Contains("panel.SingleClickActs = true;", panel);
+        Assert.Contains("panel.PictureActivated += (_, _) => OnPanelPictureActivated();", panel);
+        Assert.Contains("private void OnPanelPictureActivated() => OpenPanelGallery();", panel);
+        Assert.Contains("panel.GalleryRequested += (_, _) => OpenPanelGallery();", panel);
+        Assert.Contains("StageTransportOverlay = true", video);
+        Assert.DoesNotContain("SingleClickActs = slot.IsOffered", video);
     }
 
     [Fact]
@@ -271,7 +287,9 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
             Assert.Contains(MediaBadgeModel.Resolve(favourite, options), badge => badge.Id == MediaBadgeId.Favorite);
 
         ReaderMediaSidebar sidebar = new();
+        MediaStageBar? bar = docked ? sidebar.AttachStageBar("TestStage") : null;
         sidebar.Describe("No. 7", "cat.png", "", true);
+        sidebar.SetImageVerification(true);
         sidebar.ConfigureFavorite(() => true, () => true, () => Task.CompletedTask);
         sidebar.ConfigureRating(() => true, () => 3, _ => Task.CompletedTask);
         sidebar.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = !docked });
@@ -290,7 +308,13 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
                 sidebar.ObserveIdle(idle);
                 sidebar.ObserveIdle(idle + System.Diagnostics.Stopwatch.Frequency);
             }
-            Assert.Equal(docked, sidebar.IsVisualAncestorOf(sidebar.DecisionRow) && sidebar.DecisionRow.IsEffectivelyVisible);
+            Assert.False(sidebar.DecisionRow.IsEffectivelyVisible);
+            if (bar != null)
+            {
+                Assert.Same(sidebar.FavoriteButton, bar.Favorite);
+                Assert.True(bar.Favorite!.IsEffectivelyVisible);
+                Assert.DoesNotContain(sidebar.FavoriteButton, sidebar.HeaderRow.GetVisualDescendants());
+            }
             Assert.Equal(true, sidebar.FavoriteButton.IsChecked);
             Assert.DoesNotContain(sidebar.Badges.Plan.Badges, placed => placed.Badge.Id == MediaBadgeId.Favorite);
             Assert.Equal(!docked, sidebar.Badges.Plan.Badges.Any(placed => placed.Badge.Id == MediaBadgeId.Rating));
@@ -302,36 +326,51 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheSidebarNamesThePostAndItsCardKeepsTheCopyAction(bool hasMedia) => BooruComponentDispatcher.Run(() =>
+    public void TheSidebarNamesThePostAndItsCardKeepsTheCopyAction(bool hasMedia) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        ArchivePage page = new();
+        ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+        page.IsAvailable = true;
+        List<string> copied = [];
+        page.CopyPostReference = text => { copied.Add(text); return Task.CompletedTask; };
+        page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config
+        {
+            ReaderMediaSidebar = true,
+            ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways,
+            MediaSidebarInfo = "Always"
+        }));
+        Window window = new() { Content = page, Width = 1440, Height = 800 };
         try
         {
-            const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
-            var sidebar = Assert.IsType<ReaderMediaSidebar>(
-                typeof(ArchivePage).GetMethod("EnsureMediaSidebar", privateInstance)!.Invoke(page, null));
-            typeof(ArchivePage).GetField("_mediaSidebarShown", privateInstance)!.SetValue(page, true);
-            ArchiveAttachmentRow[] attachments = hasMedia ? [new(new CapturedAttachment(0, "m", OriginalFileName: "cat.png"))] : [];
-            ArchivePostRow post = new("75", "", "", attachments);
-            var posts = page.FindControl<ListBox>("ArchivePosts")!;
-            posts.ItemsSource = new[] { post };
-            posts.SelectedItem = post;
-            typeof(ArchivePage).GetMethod("RefreshMediaSidebar", privateInstance)!.Invoke(page, null);
+            window.Show();
+            var thread = ArchiveBottomDockTests.View(1, firstPost: 75, attachMedia: hasMedia);
+            await page.LoadThreadAsync(thread.Summary.Id, preparedThread: thread);
+            await page.WaitForReaderViewAsync();
+            await page.MediaLoadTask;
+            ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+            posts.SelectedIndex = 0;
+            var post = Assert.IsType<ArchivePostRow>(posts.SelectedItem);
+            Assert.Equal(hasMedia, post.ShowsMedia);
+            await BooruTestSupport.WaitAsync(() => page.MediaSidebarTask.IsCompleted, "the archived post's sidebar metadata");
+            await page.MediaSidebarTask;
+            ContextGestures.Settle(window);
 
-            Control card = posts.ItemTemplate!.Build(post)!;
-            card.DataContext = post;
-            var number = Assert.Single(card.GetLogicalDescendants().OfType<Button>(), button => button.Classes.Contains("reader-post-number"));
-            Assert.Equal(post.NumberLabel, sidebar.Title.Text);
-            Assert.Equal(post.NumberLabel, ToolTip.GetTip(sidebar.Title));
+            var sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+            Assert.Contains("No. 75", sidebar.HeaderLine);
+            Assert.True(sidebar.StageBar?.IsEffectivelyVisible);
+            if (hasMedia) Assert.False(string.IsNullOrEmpty(sidebar.Title.Text));
+            var card = Assert.IsAssignableFrom<ListBoxItem>(posts.ContainerFromIndex(0));
+            var number = Assert.Single(card.GetVisualDescendants().OfType<Button>(),
+                button => button.Classes.Contains("reader-post-number") && button.IsEffectivelyVisible);
             Assert.Equal(post.CopyNumberLabel, ToolTip.GetTip(number));
-
-            List<string> copied = new();
-            page.CopyPostReference = text => { copied.Add(text); return Task.CompletedTask; };
-            number.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Click(number);
             Assert.Equal(new[] { ">>75" }, copied);
         }
-        finally { page.EndLifetime(); }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
     });
 
     // ---- the media tile ----------------------------------------------------------------------------------------------------------
@@ -354,36 +393,78 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
     private static Button[] Chips(Control view) => view.GetLogicalDescendants().OfType<Button>().Where(button => button.Name == "MediaTileTag").ToArray();
 
     [Fact]
-    public void ThePlusNAfterTheTagChipsIsALinkThatOpensTheTagEditorOfThatTile()
+    public void ThePlusNAfterTheTagChipsIsALinkThatOpensTheTagEditorOfThatTile() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaLibraryEntry entry = Entry();
         MediaLibraryTileRow row = Row(entry, Tag(1, "cat"), Tag(2, "dog"), Tag(3, "owl"));
         List<(MediaLibraryTileRow Row, Control Anchor)> edited = new();
-        MediaLibraryTileView view = new() { EditTags = (r, anchor) => edited.Add((r, anchor)), DataContext = row };
-        Button link = view.MoreTagsLink;
-        Assert.True(link.IsVisible);
-        Assert.Contains("link", link.Classes);
-        Assert.Same(link, view.GetLogicalDescendants().OfType<Button>().Single(button => button.Name == "MediaTileMoreTagsLink"));
-        Assert.Equal("+1", ((TextBlock)link.Content!).Text);
-        Assert.Equal(Texts.T("media.tile.moreTags", "owl"), Avalonia.Automation.AutomationProperties.GetName(link));
-        RoutedEventArgs click = new(Button.ClickEvent);
-        link.RaiseEvent(click);
-        Assert.True(click.Handled); // the tile is not activated by it
-        Assert.Equal([(row, (Control)view)], edited);
+        MediaLibraryTileView view = new() { EditTags = (r, anchor) => edited.Add((r, anchor)), DataContext = row,
+            Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All) };
+        Window window = new() { Content = view, Width = 400, Height = 420 };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Button link = Assert.Single(view.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaTileMoreTagsLink");
+            Assert.Same(view.MoreTagsLink, link);
+            Assert.True(link.IsEffectivelyVisible);
+            Assert.Contains("link", link.Classes);
+            TextBlock label = Assert.Single(link.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible);
+            Assert.Equal("+1", label.Text);
+            Assert.Equal(Texts.T("media.tile.moreTags", "owl"), AutomationProperties.GetName(link));
+            RoutedEventArgs click = new(Button.ClickEvent);
+            link.RaiseEvent(click);
+            Assert.True(click.Handled);
+            Assert.Equal([(row, (Control)view)], edited);
 
-        // No tag beyond the chips: no link, and a recycled tile loses it.
-        view.DataContext = Row(entry, Tag(1, "cat"));
-        Assert.False(link.IsVisible);
-    }
+            view.DataContext = Row(entry, Tag(1, "cat"));
+            ContextGestures.Settle(window);
+            Assert.False(link.IsEffectivelyVisible);
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
-    public void TheLinkKeepsItsWidthInTheTagRowWhileTheChipsShareTheRest()
+    public void TheLinkKeepsItsWidthInTheTagRowWhileTheChipsShareTheRest() => BooruComponentDispatcher.Run(() =>
     {
-        string tile = Source("Desktop/MediaLibraryTileView.cs");
-        Assert.Contains("private static bool IsChip(Control child) => child is Button button && !button.Classes.Contains(\"link\");", tile);
-        Assert.Contains("visible.Where(child => !IsChip(child))", tile);
-        Assert.Contains("visible.Where(IsChip).Cast<Button>()", tile);
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryTileView view = new(MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All), stretchToCell: true)
+        {
+            DataContext = Row(Entry(), Tag(1, "a long first tag for the width check"), Tag(2, "a long second tag for the width check"), Tag(3, "owl")),
+            Width = 260
+        };
+        Window window = new() { Content = view, Width = 420, Height = 420 };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Button link = view.MoreTagsLink;
+            Panel row = Assert.IsAssignableFrom<Panel>(link.GetVisualParent());
+            Button[] chips = Chips(view).Where(chip => chip.IsEffectivelyVisible).ToArray();
+            Assert.Equal(2, chips.Length);
+            double linkWidth = link.Bounds.Width;
+            double[] chipWidths = chips.Select(chip => chip.Bounds.Width).ToArray();
+            Assert.True(linkWidth > 0);
+            AssertRow();
+
+            view.Width = 156;
+            ContextGestures.Settle(window);
+            Assert.Equal(linkWidth, link.Bounds.Width, precision: 1);
+            for (int i = 0; i < chips.Length; i++)
+                Assert.InRange(chips[i].Bounds.Width, 1, chipWidths[i] - 1);
+            Assert.InRange(Math.Abs(chips[0].Bounds.Width - chips[1].Bounds.Width), 0, 1 / window.RenderScaling);
+            AssertRow();
+
+            void AssertRow()
+            {
+                Assert.True(chips[0].Bounds.Right < chips[1].Bounds.Left);
+                Assert.True(chips[1].Bounds.Right < link.Bounds.Left);
+                Assert.True(link.Bounds.Right <= row.Bounds.Width);
+            }
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void OnlyTheUntaggedMarkAndTheTagCountEditTagsAndOnlyTheQueueBadgeOpensTagging()
@@ -414,14 +495,85 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
     }
 
     [Fact]
-    public void ThePageWiresThePlusNAndTheBadgesToItsOwnTagPopoverAndToTheTaggingNavigation()
+    public void ThePageWiresThePlusNAndTheBadgesToItsOwnTagPopoverAndToTheTaggingNavigation() => BooruComponentDispatcher.Run(() =>
     {
-        string page = Source("Desktop/Views/Media/MediaPage.cs");
-        Assert.Contains("EditTags = EditTagsOfTile, OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null", page);
-        string affordances = Source("Desktop/Views/Media/MediaPage.TileAffordances.cs");
-        // The same "Tag…" as the menu entry and the shortcut: the popover on the tile, or the reason as text for a medium that cannot be tagged.
-        Assert.Contains("await OpenRateAndTagAsync(row.Entry, row, anchor, Current, initialFocus: QuickTagInitialFocus.TagInput);", affordances);
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory folder = new();
+        MediaLibraryEntry tagged = Entry() with { Directory = folder.Path };
+        MediaLibraryEntry untagged = Entry("2") with { Directory = folder.Path };
+        TagQueueItem queued = Assert.IsType<TagQueueItem>(TagQueueItem.From(tagged, Day));
+        TagQueueSnapshot snapshot = new(1, 0, [], [queued], TagQueueLoadState.Ready);
+        List<(MediaLibraryEntry Entry, Control Anchor, RateAndTagRequest Request)> editors = [];
+        MediaPage page = new(_ => throw new InvalidOperationException("The tile already has fixture data."))
+        {
+            IsAvailable = true,
+            ReadTagQueue = () => snapshot,
+            TagPopoverAsync = (entry, anchor, _, _, request) =>
+            {
+                editors.Add((entry, anchor, request));
+                return Task.CompletedTask;
+            }
+        };
+        page.ApplyLayout(page.PageLayout with { Caption = MediaTileCaption.All }, save: false);
+        page.RefreshTagQueue();
+        page.Grid.ItemsSource = new[] { Row(tagged, Tag(1, "cat"), Tag(2, "dog"), Tag(3, "owl")), Row(untagged) with { Index = 1 } };
+        Window window = new() { Content = page, Width = 1440, Height = 840 };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            MediaLibraryTileView first = Tile(0), second = Tile(1);
+            Assert.True(first.MoreTagsLink.IsEffectivelyVisible);
+            Assert.False(second.MoreTagsLink.IsEffectivelyVisible);
+            ContextGestures.Click(first.MoreTagsLink);
+            ClickBadge(first, MediaBadgeId.TagCount);
+            ClickBadge(second, MediaBadgeId.Untagged);
+            Assert.Collection(editors, call => CheckEditor(call, tagged, first), call => CheckEditor(call, tagged, first),
+                call => CheckEditor(call, untagged, second));
+            Assert.Empty(page.Grid.Selection.SelectedIndexes);
+
+            var (badges, queuePoint) = Badge(first, MediaBadgeId.Queued);
+            Assert.Null(badges.ZoneAt(queuePoint));
+            int visits = 0;
+            page.OpenTaggingPage = () => { visits++; return true; };
+            ClickBadge(first, MediaBadgeId.Queued);
+            Assert.Equal(1, visits);
+            Assert.Equal(3, editors.Count);
+            Assert.Empty(page.Grid.Selection.SelectedIndexes);
+            page.OpenTaggingPage = null;
+            Assert.Null(badges.ZoneAt(queuePoint));
+
+            MediaLibraryTileView Tile(int index) =>
+                Assert.IsType<MediaLibraryTileView>(Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(index)).Presenter?.Child);
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+
+        static (MediaBadgeView Badges, Point Center) Badge(MediaLibraryTileView tile, MediaBadgeId id)
+        {
+            MediaBadgeView badges = Assert.Single(tile.GetVisualDescendants().OfType<MediaBadgeView>(), view => view.Name == "MediaTileBadges");
+            return (badges, Assert.Single(badges.Plan.Badges, placed => placed.Badge.Id == id).Bounds.Center);
+        }
+
+        static void ClickBadge(MediaLibraryTileView tile, MediaBadgeId id)
+        {
+            var (badges, point) = Badge(tile, id);
+            Assert.Equal(id, badges.ZoneAt(point));
+            ContextGestures.Click(badges, point: point);
+        }
+
+        static void CheckEditor((MediaLibraryEntry Entry, Control Anchor, RateAndTagRequest Request) call,
+            MediaLibraryEntry entry, Control tile)
+        {
+            Assert.Same(entry, call.Entry);
+            Assert.Same(tile, call.Anchor);
+            Assert.Equal(QuickTagInitialFocus.TagInput, call.Request.InitialFocus);
+            Assert.Null(call.Request.TagsBlocked);
+        }
+    });
 
     [Fact]
     public void ARightClickOrTheMenuKeyOnATagChipLeavesTheTileMenuAndOpensTheChipsFilterMenu()
@@ -433,7 +585,8 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
 
         PrivateTagDefinition cat = Tag(1, "cat");
         List<Guid> included = new(), excluded = new();
-        MediaLibraryTileView view = new() { TagFilter = included.Add, TagExclude = excluded.Add, DataContext = Row(Entry(), cat, Tag(2, "dog"), Tag(3, "owl")) };
+        MediaLibraryTileView view = new() { TagFilter = included.Add, TagExclude = excluded.Add, DataContext = Row(Entry(), cat, Tag(2, "dog"), Tag(3, "owl")),
+            Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All) };
         Button[] shown = Chips(view).Where(chip => chip.IsVisible).ToArray();
         Assert.Equal(2, shown.Length);
         Assert.All(shown, chip => Assert.True(WorkspaceChips.HasMenu(chip)));
@@ -462,18 +615,20 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
     }
 
     [Fact]
-    public void AViewNobodyAsksToActIsNoHitTargetAtAll()
+    public void AViewNobodyAsksToActIsNoHitTargetAtAll() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         (_, MediaBadgeView badges) = Arranged(new MediaBadgeState(TagCount: 3, Queued: true));
         Assert.False(badges.IsHitTestVisible);
         Assert.Null(badges.Cursor);
         Assert.Empty(badges.Zones());
         Assert.Null(badges.ZoneAt(new Point(160, 110)));
-    }
+    });
 
     [Fact]
-    public void OnlyTheNamedBadgesHaveAZoneAndAZoneIsNeverSmallerThanAPointerTarget()
+    public void OnlyTheNamedBadgesHaveAZoneAndAZoneIsNeverSmallerThanAPointerTarget() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         (_, MediaBadgeView badges) = Arranged(new MediaBadgeState(Favorite: true, TagCount: 3, Queued: true, Kind: MediaBadgeKind.Video));
         badges.Activatable = id => id is MediaBadgeId.TagCount or MediaBadgeId.Queued;
         Assert.True(badges.IsHitTestVisible);
@@ -496,7 +651,7 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
         badges.Activatable = null;
         Assert.False(badges.IsHitTestVisible);
         Assert.False(hit.HitTest(count.Bounds.Center));
-    }
+    });
 
     [Fact]
     public void AClickOnAZoneIsTheZonesAloneAndAClickElsewhereOrWithTheOtherButtonIsNot()

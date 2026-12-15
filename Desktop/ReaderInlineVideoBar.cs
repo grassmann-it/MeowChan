@@ -58,18 +58,49 @@ internal static class InlineVideoBarLayout
 internal sealed class InlineVideoBarPanel : Panel
 {
     private readonly Control _play, _seek, _time, _mute;
-    private readonly Control? _open;
+    private Control? _open;
+    private readonly Extras? _extras;
+    private readonly Control _seekSurface, _volumeSurface;
+    private readonly Action<bool>? _compactTime;
+    private double _nativeVolumeWidth;
+
+    internal sealed record Extras(Control Seek, Control Volume, Control Speed, Control Fullscreen, Control More);
+
+    internal double NativeVolumeWidth
+    {
+        get => _nativeVolumeWidth;
+        set { _nativeVolumeWidth = value; InvalidateMeasure(); }
+    }
+
+    internal bool FullscreenAvailable { get; set; }
+    internal bool UsesCompactTime { get; private set; }
+    private double _timeWidth, _volumeWidth;
+    private bool _speedShown, _fullscreenShown, _moreShown;
     private InlineVideoBarLayout.Plan _plan;
 
-    internal InlineVideoBarPanel(Control play, Control seek, Control time, Control mute, Control? open = null)
+    internal InlineVideoBarPanel(Control play, Control seek, Control time, Control mute, Control? open = null,
+        Extras? extras = null, Action<bool>? compactTime = null)
     {
-        _play = play; _seek = seek; _time = time; _mute = mute; _open = open;
-        ClipToBounds = true;
+        _play = play;
+        _seek = seek;
+        _time = time;
+        _mute = mute;
+        _extras = extras;
+        _compactTime = compactTime;
+        _seekSurface = extras?.Seek ?? seek;
+        _volumeSurface = extras?.Volume ?? mute;
         time.ClipToBounds = true;
-        Children.Add(play); Children.Add(seek); Children.Add(time);
-        if (open != null) Children.Add(open);
-        Children.Add(mute);
+        Children.AddRange([play, time, _seekSurface, _volumeSurface]);
+        if (extras != null) Children.AddRange([extras.Speed, extras.Fullscreen, extras.More]);
+        AddOpen(open);
         Height = InlineVideoBarLayout.RowHeight;
+    }
+
+    internal void AddOpen(Control? open)
+    {
+        if (open == null) return;
+        _open = open;
+        Children.Insert(Children.Count - (_extras == null ? 0 : 1), open);
     }
 
     /// <summary>The parts shown at the last layout.</summary>
@@ -84,24 +115,72 @@ internal sealed class InlineVideoBarPanel : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        // The time is measured as it is (a hidden control is never measured, so it stays visible and is only arranged empty).
+        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : 500;
+        _compactTime?.Invoke(width <= 400 && _extras != null);
+        UsesCompactTime = width <= 400 && _extras != null;
         _time.Measure(new Size(double.PositiveInfinity, InlineVideoBarLayout.RowHeight));
-        double natural = 2 * InlineVideoBarLayout.WideButton + 2 * InlineVideoBarLayout.WideGap + 96 + _time.DesiredSize.Width + InlineVideoBarLayout.WideGap
-            + (_open != null ? InlineVideoBarLayout.WideButton + InlineVideoBarLayout.WideGap : 0);
-        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : natural;
-        _plan = InlineVideoBarLayout.Decide(width, _time.DesiredSize.Width, _open != null);
+        _timeWidth = _time.DesiredSize.Width;
+        _plan = PlanFor(width);
         Apply(_plan);
         _play.Measure(new Size(_plan.Button, _plan.Button));
-        if (_plan.Mute) _mute.Measure(new Size(_plan.Button, _plan.Button));
-        if (_plan.Seek) _seek.Measure(new Size(_plan.SeekWidth, InlineVideoBarLayout.RowHeight));
+        if (_plan.Mute) _volumeSurface.Measure(new Size(_volumeWidth, _plan.Button));
+        if (_plan.Seek) _seekSurface.Measure(new Size(_plan.SeekWidth, InlineVideoBarLayout.RowHeight));
         if (_plan.Open) _open!.Measure(new Size(_plan.Button, _plan.Button));
+        if (_extras is { } extras)
+        {
+            extras.Speed.Measure(new Size(48, _plan.Button));
+            extras.Fullscreen.Measure(new Size(_plan.Button, _plan.Button));
+            extras.More.Measure(new Size(_plan.Button, _plan.Button));
+        }
         return new Size(width, InlineVideoBarLayout.RowHeight);
+    }
+
+    private InlineVideoBarLayout.Plan PlanFor(double width)
+    {
+        const double button = InlineVideoBarLayout.WideButton, gap = InlineVideoBarLayout.WideGap;
+        const double seekMinimum = 80, speed = 48;
+        _volumeWidth = button;
+        if (_extras == null)
+        {
+            var fallback = InlineVideoBarLayout.Decide(width, _timeWidth, _open != null);
+            _volumeWidth = fallback.Button;
+            return fallback;
+        }
+        _moreShown = width >= 200;
+        if (!_moreShown)
+        {
+            _speedShown = _fullscreenShown = false;
+            var fallback = InlineVideoBarLayout.Decide(width, _timeWidth, _open != null);
+            _volumeWidth = fallback.Button;
+            return fallback;
+        }
+        double room = width - 3 * button - 3 * gap;
+        bool time = room >= seekMinimum + gap + 24;
+        if (time) room -= gap + Math.Min(_timeWidth, room - gap - seekMinimum);
+        _speedShown = width > 400 && room >= seekMinimum + gap + speed;
+        if (_speedShown) room -= gap + speed;
+        _fullscreenShown = FullscreenAvailable && width > 400 && room >= seekMinimum + gap + button;
+        if (_fullscreenShown) room -= gap + button;
+        bool open = _open != null && width > 360 && room >= seekMinimum + gap + button;
+        if (open) room -= gap + button;
+        if (room >= seekMinimum + _nativeVolumeWidth)
+        {
+            _volumeWidth += _nativeVolumeWidth;
+            room -= _nativeVolumeWidth;
+        }
+        return new(false, button, gap, true, true, open, time, room);
     }
 
     private void Apply(InlineVideoBarLayout.Plan plan)
     {
-        SetVisible(_mute, plan.Mute);
-        SetVisible(_seek, plan.Seek);
+        SetVisible(_volumeSurface, plan.Mute);
+        SetVisible(_seekSurface, plan.Seek);
+        if (_extras is { } extras)
+        {
+            SetVisible(extras.Speed, _speedShown);
+            SetVisible(extras.Fullscreen, _fullscreenShown);
+            SetVisible(extras.More, _moreShown);
+        }
         if (_open != null) SetVisible(_open, plan.Open);
         foreach (Control button in new[] { _play, _mute, _open! })
         {
@@ -114,30 +193,34 @@ internal sealed class InlineVideoBarPanel : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        // The plan follows the width the bar really gets (a parent may give less than it was offered).
-        InlineVideoBarLayout.Plan plan = InlineVideoBarLayout.Decide(finalSize.Width, _time.DesiredSize.Width, _open != null);
+        var plan = PlanFor(finalSize.Width);
         if (plan != _plan) { _plan = plan; Apply(plan); }
         double height = finalSize.Height;
         double y(double size) => (height - size) / 2;
-        double x = 0;
-        _play.Arrange(new Rect(x, y(plan.Button), Math.Min(plan.Button, finalSize.Width), plan.Button));
-        x += plan.Button;
-        double right = finalSize.Width;
-        if (plan.Mute) { right -= plan.Button; _mute.Arrange(new Rect(right, y(plan.Button), plan.Button, plan.Button)); right -= plan.Gap; }
-        if (plan.Open) { right -= plan.Button; _open!.Arrange(new Rect(right, y(plan.Button), plan.Button, plan.Button)); right -= plan.Gap; }
-        if (plan.Time)
+        double x = 0, right = finalSize.Width;
+        _play.Arrange(new Rect(x, y(plan.Button), Math.Min(plan.Button, right), plan.Button));
+        x += plan.Button + plan.Gap;
+
+        void PlaceRight(Control control, double width)
         {
-            double timeWidth = _time.DesiredSize.Width;
-            right -= timeWidth;
-            _time.Arrange(new Rect(right, y(_time.DesiredSize.Height), timeWidth, _time.DesiredSize.Height));
+            right -= width;
+            control.Arrange(new Rect(right, y(plan.Button), width, plan.Button));
             right -= plan.Gap;
         }
-        else _time.Arrange(new Rect(x, y(_time.DesiredSize.Height), 0, _time.DesiredSize.Height));
-        if (plan.Seek)
+
+        if (_moreShown && _extras != null) PlaceRight(_extras.More, plan.Button);
+        if (plan.Open) PlaceRight(_open!, plan.Button);
+        if (_fullscreenShown && _extras != null) PlaceRight(_extras.Fullscreen, plan.Button);
+        if (_speedShown && _extras != null) PlaceRight(_extras.Speed, 48);
+        if (plan.Mute) PlaceRight(_volumeSurface, _volumeWidth);
+        if (plan.Time)
         {
-            x += plan.Gap;
-            _seek.Arrange(new Rect(x, 0, Math.Max(0, right - x), height));
+            double timeWidth = Math.Min(_timeWidth, Math.Max(0, right - x - plan.SeekWidth - plan.Gap));
+            _time.Arrange(new Rect(x, y(_time.DesiredSize.Height), timeWidth, _time.DesiredSize.Height));
+            x += timeWidth + plan.Gap;
         }
+        else _time.Arrange(new Rect(x, y(_time.DesiredSize.Height), 0, _time.DesiredSize.Height));
+        if (plan.Seek) _seekSurface.Arrange(new Rect(x, 0, Math.Max(0, right - x), height));
         return finalSize;
     }
 }

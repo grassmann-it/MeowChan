@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -121,7 +120,7 @@ internal static class SettingsLanguageRefreshChecks
         }
         finally
         {
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog.WaitAsync(Deadline);
         }
     }
@@ -218,7 +217,7 @@ internal static class SettingsLanguageRefreshChecks
                 release.Set();
                 if (entered.Task.IsCompleted) await finished.Task.WaitAsync(Deadline);
                 await Program.WaitUntilAsync(() => !window.Editor.IsBusy);
-                if (window.IsVisible) window.Close();
+                if (window.IsVisible) window.CloseWithoutAsking();
                 await dialog.WaitAsync(Deadline);
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsLanguageRefreshChecks: " + exception));
         }
@@ -247,7 +246,7 @@ internal static class SettingsLanguageRefreshChecks
             TextBox parallel = Need<TextBox>(window, "SetupParallelInput");
             string raw = syntax ? "    " : Path.Combine(profile, "missing first-run folder ü 日本");
             path.Text = raw;
-            bandwidth.Text = 2.5m.ToString(CultureInfo.CurrentCulture);
+            bandwidth.Text = 2.5m.ToString(Texts.Culture);
             parallel.Text = "3";
             await SettleAsync(window); // Drain deferred TextChanged before taking the revision witness.
             Click(Need<Button>(window, syntax ? "SetupAcceptButton" : "SetupCheckButton"));

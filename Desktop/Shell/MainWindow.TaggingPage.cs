@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
@@ -23,16 +24,17 @@ public partial class MainWindow
     private TaggingPage? _taggingPage;
     private int _taggingPageVisit;
 
-    internal Func<string, CancellationToken, Task<Storage.MediaAssetSnapshot>> TaggingGalleryOpenManifest { get; set; } =
-        Storage.MediaAssetReader.OpenAsync;
+    internal Func<string, CancellationToken, Task<Storage.MediaAssetSnapshot>> TaggingGalleryOpenManifest { get; set; } = null!;
 
     /// <summary>The tagging page once it has been opened; null before.</summary>
     internal TaggingPage? TaggingPage => _taggingPage;
 
-    private bool CanShowTaggingPage => !_isClosing && _session.State == DesktopSessionState.Ready && !_largeReaderOpen && _gallery == null;
+    private bool CanShowTaggingPage => StartupPageAdmission.CanSelectTaggingSurface(
+        CurrentShellNavigationContext with { LargeReaderOpen = _largeReaderOpen && !LargeReaderHasMediaOrigin });
 
     private void InitializeTaggingPage()
     {
+        TaggingGalleryOpenManifest = _session.OpenMediaManifestAsync;
         // The More entry follows the old gating of the ⋯ entry: no tagging page while a reader or the gallery covers the workspace.
         if (ToolsNavigationButton.Flyout is { } moreFlyout)
             moreFlyout.Opened += (_, _) => SetMoreMenuItemEnabled("nav.tagging", TaggingNavigationButton.IsEnabled && CanShowTaggingPage);
@@ -42,37 +44,44 @@ public partial class MainWindow
         Closed += (_, _) => _taggingPage?.End();
     }
 
-    /// <summary>Opens the tagging page. False while the window cannot navigate (no restored session, busy editors, gallery or reader open).</summary>
+    /// <summary>Opens the tagging page when the window can navigate, including from the exposed footer of a reader visit.</summary>
     internal bool ShowTaggingPage()
     {
         if (!CanShowTaggingPage) return false;
-        EnsureTaggingPage();
         return NavigateWorkspace(WorkspacePage.Tagging);
     }
 
     private void EnsureTaggingPage()
     {
-        if (_taggingPage != null || _isClosing) return;
+        if (_isClosing) return;
+        if (_taggingPage != null)
+        {
+            if (!ReferenceEquals(TaggingPageHost.Content, _taggingPage)) TaggingPageHost.Content = _taggingPage;
+            return;
+        }
         _taggingPage = new TaggingPage(_session)
         {
-            StartTagging = OpenTagQueueGalleryAsync, AddRequested = AddToTaggingQueueFromPage, Stamp = QuickTagStampSet,
+            OpenPanelManifestAsync = _session.OpenMediaManifestAsync,
+            StartTagging = OpenFocusTaggingWalkAsync, AddRequested = AddToTaggingQueueFromPage, Stamp = QuickTagStampSet,
             // TG1: the same tag services, ranking and stamp as the media page's selection, and the passive profile data for the tag counts.
-            TagServices = new(_session.GetPublishedPrivateTagSnapshot,
-                (name, subjects, expectedRevision, token) => _session.DefineAndSetMediaSubjectTagsAsync(name, subjects, expectedRevision, token),
-                (tag, subjects, assigned, expectedRevision, token) => _session.SetMediaSubjectTagsAsync(tag, subjects, assigned, expectedRevision, token)),
+            TagServices = _session.SelectionTagServices(_session.AllowsLocalMediaSubjects),
             TagPopoverOptions = TagPopoverDefaults,
             // R ("Rate and tag…"): the stars of the selected entries ride on top of the tag field, as on the media page.
             DecisionForEntries = DecisionForMediaEntries,
             ReadBooruCatalog = _session.ReadBooruCatalog,
             ReadUserData = ReadMediaLibraryUserData,
-            ReadIndexEntries = () => _mediaPage?.Snapshot?.Entries,
-            CompactDensity = () => _config.CompactDensity,
+            ReadIndexEntries = () => _archiveIndex?.CachedOrCurrentEntries,
+            ReadThreadTitleOptions = CurrentMediaPostReadingOptions,
+            AllowsThreadTitle = AllowsInspectorThread,
             OpenGallery = OpenTaggingEntriesGalleryAsync,
+            FindSimilar = FindSimilarForTaggingEntryAsync,
             ShowInThread = ShowTaggingEntryInThreadAsync,
             ShowInMedia = ShowTaggingEntryInMediaAsync,
             ShowInFolder = ShowTaggingEntryInFolderAsync,
+            UsePanelSourceLinkAsync = UseTaggingPanelSourceAsync,
             OpenExternal = OpenTaggingEntryExternallyAsync,
             CopyPath = CopyTaggingEntryPathAsync,
+            OpenViewSettings = () => ShowSettingsAt(nameof(Config.TaggingCardCount)),
             SaveViewMode = mode => _ = _session.SaveViewPreferencesAsync(config => config.TaggingPageView = mode.ToString()),
             SavePreviewColumn = visible => _ = _session.SaveViewPreferencesAsync(config => config.TaggingPreviewColumn = visible),
             ReadMediaTileSize = () => CurrentMediaLayout().TileSize,
@@ -81,19 +90,38 @@ public partial class MainWindow
             SavePanelWidth = ChooseSharedPanelWidth,
             SavePanelEnabled = enabled => OpenActions.Start(
                 () => _session.SaveViewPreferencesAsync(config => config.TaggingPagePanel = enabled), "tagging.panel"),
+            SavePanelDock = (placement, dockHeight) => OpenActions.Start(
+                () => _session.SaveViewPreferencesAsync(config =>
+                {
+                    config.TaggingPanelPlacement = placement;
+                    config.TaggingPanelDockHeight = dockHeight;
+                }), "tagging.panel.dock"),
+            SavePanelLayoutLock = locked => OpenActions.Start(
+                () => _session.SaveViewPreferencesAsync(config => config.TaggingPanelLayoutLocked = locked), "tagging.panel.lock"),
+            SavePanelStageWidthAsync = width => _session.SaveViewPreferencesAsync(config => config.TaggingPanelStageWidth = width),
             SidebarVideoSettings = CreateQuickSettingsHost(),
             SavePanelSetting = update => OpenActions.Start(async () =>
             {
                 bool previous = _config.SidebarFactsVisible;
+                string previousControls = _config.MediaControls;
+                bool previousAutoHide = _config.MediaSidebarAutoHide;
+                MediaTagDockPreferences previousDock = _config.TagDock;
                 await SaveQuickSettingsAsync(update);
+                if (previousDock != _config.TagDock) RefreshTagDockLayouts();
                 if (previous != _config.SidebarFactsVisible)
                     _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarInfo]);
+                if (previousControls != _config.MediaControls)
+                    _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaControls]);
+                if (previousAutoHide != _config.MediaSidebarAutoHide)
+                    _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarAutoHide]);
             }, "media.sidebar.info"),
             ExecutePanelDecisionAsync = ExecuteTaggingPanelDecisionAsync
         };
         _taggingPage.RestoreViewMode(TaggingViewModes.Parse(_session.Config.TaggingPageView));
         _taggingPage.RestorePreviewColumn(_session.Config.TaggingPreviewColumn);
+        _taggingPage.SetPanelLayoutLock(_session.Config.TaggingPanelLayoutLocked, save: false);
         _taggingPage.RestorePanelEnabled(_session.Config.TaggingPagePanel);
+        _taggingPage.RestorePanelDock(_session.Config.TaggingPanelPlacement, _session.Config.TaggingPanelDockHeight);
         _taggingPage.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _taggingPage.PlaybackGate = _playbackGate;
         ConfigureTaggingPanelVideo();
@@ -103,6 +131,7 @@ public partial class MainWindow
             if (change.Property == Avalonia.Visual.IsVisibleProperty && change.NewValue is false) _taggingPage.StopPanel();
         };
         TaggingPageHost.Content = _taggingPage;
+        ForwardStartupCapabilitiesTo(_taggingPage);
         RegisterTaggingPanelCommands(_taggingPage);
     }
 
@@ -111,6 +140,7 @@ public partial class MainWindow
     {
         if (_taggingPage is not { } page) return;
         page.ConfigurePanelVideo(ReaderInlineVideoOptions.From(_session.Config));
+        ConfigureGalleryScrubPreview();
         page.ConfigureScrubPreviewCache(_galleryScrubHost?.Cache);
     }
 
@@ -119,9 +149,18 @@ public partial class MainWindow
         bool Active() => _selectedPage == WorkspacePage.Tagging && TaggingEntryCurrent() && !_largeReaderOpen && !HasBlockingPageDecision();
         _shortcutRouter?.RegisterOwned(new CommandRegistration(MediaPanelKeys.ToggleCommandId, page,
             Active, () => true, page.TogglePanel, Priority: 100));
-        foreach (string id in new[] { "media.sidebar.info", "media.sidebar.autohide" })
-            _shortcutRouter?.RegisterOwned(new CommandRegistration(id, page,
-                Active, () => true, () => page.RunPanelBarCommand(id), Priority: 100));
+        _shortcutRouter?.RegisterOwned(new CommandRegistration("tagging.preview-column", page,
+            Active, () => page.CanTogglePreviewColumn, page.TogglePreviewColumn, Priority: 100));
+        foreach ((string id, Button button) in new[] { ("tagging.clear-done", page.ClearDoneButton), ("tagging.clear", page.ClearButton) })
+            _shortcutRouter?.RegisterOwned(new CommandRegistration(id, page, Active,
+                () => button.Command?.CanExecute(null) == true, () => button.Command?.Execute(null), Priority: 100));
+        const string sidebarFacts = "media.sidebar.info";
+        _shortcutRouter?.RegisterOwned(new CommandRegistration(sidebarFacts, page,
+            Active, () => true, page.ToggleSidebarFacts, Priority: 100));
+        _shortcutRouter?.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, page,
+            Active, () => page.CanRowCommand(TaggingCommands.FindSimilar),
+            () => OpenActions.Start(() => page.ExecuteRowCommandAsync(TaggingCommands.FindSimilar, explain: true), PhotoSimilarityMenu.CommandId),
+            Priority: 100));
     }
 
     private Task ExecuteTaggingPanelDecisionAsync(string id, MediaLibraryEntry entry, Func<bool> presentationCurrent)
@@ -143,17 +182,21 @@ public partial class MainWindow
         return _mediaPage == null ? saved with
         {
             TileSize = _tileSizeChosenInTagging ?? saved.TileSize,
-            PanelWidth = _panelWidthChosenInTagging ?? saved.PanelWidth
+            PanelWidth = _panelWidthChosenInTagging ?? saved.PanelWidth,
+            ManualPanelWidth = _panelWidthChosenInTagging is { } width ? width == Config.MediaPanelWidthDefault : saved.ManualPanelWidth
         } : saved;
     }
 
-    private void ChooseSharedPanelWidth(int width)
+    private void ChooseSharedPanelWidth(int width) => ChooseSharedPanelWidth(width, automatic: false);
+
+    private void ChooseSharedPanelWidth(int width, bool automatic)
     {
         if (_isClosing) return;
-        _panelWidthChosenInTagging = width;
-        _mediaPage?.ApplySavedPanelWidth(width);
+        _panelWidthChosenInTagging = automatic ? null : width;
+        bool manual = !automatic && width == Config.MediaPanelWidthDefault;
+        _mediaPage?.ApplySavedPanelWidth(width, manual);
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
-            config.MediaLayout = (MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode) with { PanelWidth = width }).Format()),
+            config.MediaLayout = (MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode) with { PanelWidth = width, ManualPanelWidth = manual }).Format()),
             "media.panel.resize");
     }
 
@@ -172,8 +215,34 @@ public partial class MainWindow
     // Called by NavigateWorkspace after the page became the shown one.
     private void ActivateTaggingPage()
     {
-        _taggingPage?.ApplyPanelLayout();
-        _ = _taggingPage?.ActivateAsync();
+        int visit = _taggingPageVisit;
+        if (_taggingPage is not { } page) return;
+        page.ApplyPanelLayout();
+        OpenActions.Start(async () =>
+        {
+            // A delayed queue load must leave keyboard focus in an already opened gallery.
+            await page.ActivateAsync(() => visit == _taggingPageVisit && _selectedPage == WorkspacePage.Tagging
+                && !_largeReaderOpen && TaggingEntryCurrent());
+            if (visit == _taggingPageVisit && _selectedPage == WorkspacePage.Tagging)
+                await WarmArchiveIndexForTaggingAsync();
+        }, "tagging.activate");
+    }
+
+    private async Task WarmArchiveIndexForTaggingAsync()
+    {
+        if (_isClosing || _taggingPage?.HasLegacyArchiveOccurrences != true || _archiveIndex is not { Current: null } index) return;
+        try
+        {
+            if (await index.ReadAsync(_archiveIndexLifetime.Token) != null)
+            {
+                if (!_isClosing && _selectedPage == WorkspacePage.Tagging && !ShellHiddenNow)
+                    _taggingPage?.ArchiveIndexChanged();
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (_archiveIndexLifetime.IsCancellationRequested) { return; }
+        catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
+        await WarmArchiveIndexAsync();
     }
 
     private void AddToTaggingQueueFromPage()
@@ -186,14 +255,45 @@ public partial class MainWindow
 
     private bool TaggingEntryCurrent() => !_isClosing && _taggingPage is { IsEffectivelyVisible: true } && _gallery == null;
 
+    private async Task UseTaggingPanelSourceAsync(TagQueueItem item, bool copy, Func<bool> current)
+    {
+        if (!current() || !TaggingEntryCurrent()) return;
+        GalleryEntry? entry = await ResolveTaggingEntryAsync(item);
+        if (!current() || entry == null) return;
+        string? address = copy && entry.Post is { } post
+            ? PostMenuText.Link(item.Thread, entry.ThreadUrl, post.PostId) ?? entry.ThreadUrl : entry.ThreadUrl;
+        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https")) return;
+        if (copy) await MenuClipboard.CopyAsync(this, uri.AbsoluteUri);
+        else await ExternalLauncher.OpenAsync(uri.AbsoluteUri);
+    }
+
+    internal async Task<GalleryEntry?> ResolveTaggingMenuEntryAsync(MediaLibraryEntry entry, Func<bool> current, CancellationToken token)
+    {
+        bool Current() => current() && TaggingEntryCurrent() && _session.ReadLocalMediaBoundary().Allows(entry);
+        try
+        {
+            return await MediaMenuIdentity.ResolveAsync(entry, _session.OpenArchiveReaderAsync,
+                _session.OpenMediaManifestAsync, Current, token, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
+                fromTagQueue: true, decisionOnly: true);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+            or Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+
     private async Task<GalleryEntry?> ResolveTaggingEntryAsync(TagQueueItem item)
     {
-        GalleryEntry? entry = await MediaMenuIdentity.ResolveAsync(item.ToLibraryEntry(), _session.OpenArchiveReaderAsync,
-            Storage.MediaAssetReader.OpenAsync, TaggingEntryCurrent, CancellationToken.None, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
+        MediaLibraryEntry indexed = item.ToLibraryEntry();
+        bool Current() => TaggingEntryCurrent() && _session.ReadLocalMediaBoundary().Allows(indexed);
+        if (!Current()) return null;
+        GalleryEntry? entry = await MediaMenuIdentity.ResolveAsync(indexed, _session.OpenArchiveReaderAsync,
+            _session.OpenMediaManifestAsync, Current, CancellationToken.None, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
             fromTagQueue: true);
         if (entry == null && TaggingEntryCurrent())
             ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "tagging.menu");
-        return entry;
+        return Current() ? entry : null;
     }
 
     /// <summary>"Open in gallery": the gallery over the given entries (the page picks the selection or the shown list), beginning at <paramref name="start"/>.</summary>
@@ -212,10 +312,7 @@ public partial class MainWindow
             System.Collections.Generic.IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveAsync(indexed, _session.OpenArchiveReaderAsync,
                 TaggingGalleryOpenManifest, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog);
             if (!Current()) return;
-            // Older queues lack a binding revision. The resolver still pins the saved asset and its post occurrence.
-            GalleryEntry? first = entries.FirstOrDefault(entry => MediaMenuIdentity.Matches(chosen.AttachmentRevisionKey == null
-                ? chosen with { AttachmentRevisionKey = entry.AttachmentResolution?.Binding?.Reference.RevisionKey }
-                : chosen, entry));
+            GalleryEntry? first = entries.FirstOrDefault(entry => MatchesSavedTaggingEntry(chosen, entry));
             if (first == null || !File.Exists(first.Asset.Path))
             {
                 ShowNotification(Texts.T("notification.error"), Texts.T("tagging.page.openGallery.missing"), NotificationType.Warning, operation: "tagging.menu");
@@ -229,8 +326,7 @@ public partial class MainWindow
         }
     }
 
-    // The post in its thread (the archive reader), as the Media page's "Show in thread". F5 (16.11.2026): with its own way back, "Back to
-    // Tagging" (the reader's header and Alt+Left, MainWindow.MediaReturn.cs), which selects this row on the Tagging page again.
+    // The post in its thread, with a way back to the Tagging queue.
     private async Task ShowTaggingEntryInThreadAsync(TagQueueItem item)
     {
         if (_isClosing || item.PostId == null) return;
@@ -238,25 +334,27 @@ public partial class MainWindow
         int request = ++_mediaJumpRequest;
         // F1: a thread the archive does not hold leaves the Tagging page and the archive's loaded thread as they are.
         if (!await ArchiveHoldsJumpTargetAsync(item.Thread, JumpStillRequested(request))) return;
+        int returnVisit = _taggingPageVisit + 1; // Leaving Tagging advances the visit once.
+        Action? restoreQueuePlace = _taggingPage?.CaptureFocusWalkReturn(() => returnVisit == _taggingPageVisit
+            && _selectedPage == WorkspacePage.Tagging && !_largeReaderOpen && TaggingEntryCurrent());
+        Action? resumePlayback = _taggingPage?.PanelVideo?.CapturePlayingReturn();
         if (!NavigateWorkspace(WorkspacePage.Archive, activateArchive: false)) return;
-        _mediaReturn = new TaggingPageReturn(item.Key);
-        ArchivePage.MediaReturn = ReturnToMedia;
+        _mediaReturn = new TaggingPageReturn(item.Key, restoreQueuePlace) { ResumePlayback = resumePlayback };
         UpdateMediaReturn();
         await ShowThreadPostInLargeReaderAsync(item.Thread, item.PostId, request);
     }
 
-    // The media page with the entry's tile selected; a filter that hides it is cleared by the page's own exact-focus rule or says so.
+    // Select the tile in the current Media view, or show a note if that view does not contain it.
     private async Task ShowTaggingEntryInMediaAsync(TagQueueItem item)
     {
         if (_isClosing || !NavigateWorkspace(WorkspacePage.Media) || _mediaPage is not { } page) return;
-        await page.ActivateAsync();
-        await page.FocusExactEntryAsync(entry => TagQueueItem.From(entry, DateTimeOffset.UtcNow)?.Key == item.Key,
-            Texts.T("tagging.page.showInMedia.missing"));
+        await page.SelectExactEntryAsync(entry => TagQueueItem.From(entry, DateTimeOffset.UtcNow)?.Key == item.Key,
+            Texts.T("tagging.page.showInMedia.missing"), CaptureMediaPageMenuGuard());
     }
 
     private async Task ShowTaggingEntryInFolderAsync(TagQueueItem item)
     {
-        if (await ResolveTaggingEntryAsync(item) is { } entry && Path.GetDirectoryName(entry.Asset.Path) is string directory) OpenDirectory(directory);
+        if (await ResolveTaggingEntryAsync(item) is { } entry) ShowMediaFolder(entry);
     }
 
     private async Task OpenTaggingEntryExternallyAsync(TagQueueItem item)
@@ -267,5 +365,14 @@ public partial class MainWindow
     private async Task CopyTaggingEntryPathAsync(TagQueueItem item)
     {
         if (await ResolveTaggingEntryAsync(item) is { } entry) await CopyMediaPathAsync(entry);
+    }
+
+    private Task FindSimilarForTaggingEntryAsync(TagQueueItem item)
+    {
+        if (_isClosing || !TaggingEntryCurrent()) return Task.CompletedTask;
+        MediaLibraryEntry entry = item.ToLibraryEntry();
+        if (!IsSimilarEntryAllowed(entry)) return Task.CompletedTask;
+        OpenSimilarPhotos(entry);
+        return Task.CompletedTask;
     }
 }

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using MeowChan;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
 using ProbePresentation = MeowChan.PluginsPage.PluginProbePresentation;
@@ -83,21 +84,26 @@ public sealed class PluginProbeLanguageRefreshTests : IDisposable
         if (count == 0) Assert.Equal(Texts.T("plugins.threadResult", 0, 0L) + "\n", state.Render());
     }
 
-    [Fact]
-    public void CatalogCountsAllEntriesButDetachesOnlyTheExistingHundredEntryPreview()
+    [Theory]
+    [InlineData(100)]
+    [InlineData(101)]
+    public void CatalogCountsAllEntriesAndReportsWhenThePreviewIsTruncated(int count)
     {
-        var threads = Enumerable.Range(0, 101).Select(index => new SourceThreadReference(
+        var threads = Enumerable.Range(0, count).Select(index => new SourceThreadReference(
             ThreadId with { ThreadId = "thread-" + index }, ThreadUrl, "plugins.catalogResult {0} · raw " + index)).ToArray();
         string raw = string.Join("\n", threads.Take(100).Select(thread =>
             thread.Id.ThreadId + " · " + thread.Title + " · " + thread.Url));
         var state = ProbePresentation.Capture(new CatalogSnapshot(new(BoardId, threads, true)));
         threads[0] = threads[0] with { Title = "changed after capture" };
         Assert.Equal(ProbePresentation.ResultKind.Catalog, state.Kind);
+        Assert.Equal(count, state.EntryCount);
+        Assert.Equal(count > 100, state.PreviewLimited);
         Assert.DoesNotContain("thread-100 ·", state.RawContent);
         foreach (string language in new[] { "es", "fr", "ru", "en" })
         {
             Texts.SetLanguage(language);
-            Assert.Equal(Texts.Count("plugins.catalogResult", 101) + "\n" + raw, state.Render());
+            string limitNote = count > 100 ? "\n" + Texts.T("plugins.previewLimited") : string.Empty;
+            Assert.Equal(Texts.Count("plugins.catalogResult", count) + "\n" + raw + limitNote, state.Render());
             Assert.Equal(raw, state.RawContent);
         }
     }
@@ -105,8 +111,8 @@ public sealed class PluginProbeLanguageRefreshTests : IDisposable
     public static IEnumerable<object[]> StatusCases()
     {
         const string reason = "plugins.notFound {0} raw-reason";
-        yield return new object[] { new ThreadDeferred(ThreadId, RetryAt, reason), "plugins.deferred", new object?[] { RetryAt, reason } };
-        yield return new object[] { new CatalogDeferred(BoardId, RetryAt, reason), "plugins.deferred", new object?[] { RetryAt, reason } };
+        yield return new object[] { new ThreadDeferred(ThreadId, RetryAt, reason), "plugins.deferred", reason };
+        yield return new object[] { new CatalogDeferred(BoardId, RetryAt, reason), "plugins.deferred", reason };
         yield return new object[] { new ThreadNotFound(ThreadId, 404), "plugins.notFound", new object?[] { 404 } };
         yield return new object[] { new ThreadNotFound(ThreadId), "plugins.notFound", new object?[] { null } };
         yield return new object[] { new ThreadUnchanged(ThreadId, new()), "plugins.unchanged", Array.Empty<object?>() };
@@ -115,13 +121,16 @@ public sealed class PluginProbeLanguageRefreshTests : IDisposable
 
     [Theory]
     [MemberData(nameof(StatusCases))]
-    public void StatusDiscriminatorRendersCurrentLanguageWithCapturedDateAndCode(object result, string key, object?[] args)
+    public void StatusDiscriminatorRendersCurrentLanguageWithCapturedDateAndCode(object result, string key, object? argsOrReason)
     {
         var state = ProbePresentation.Capture(result);
         string english = state.Render();
-        foreach (string language in new[] { "es", "fr", "ru", "en" })
+        foreach (string language in new[] { "es", "fr", "ru", "ja", "de", "en" })
         {
             Texts.SetLanguage(language);
+            object?[] args = state.Kind == ProbePresentation.ResultKind.Deferred
+                ? new object?[] { TimestampText.Detail(RetryAt), argsOrReason }
+                : (object?[])argsOrReason!;
             Assert.Equal(Texts.T(key, args), state.Render());
             if (state.Kind == ProbePresentation.ResultKind.Deferred)
             {

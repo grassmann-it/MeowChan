@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Testing;
@@ -127,7 +128,9 @@ internal static class FirstRunSetupChecks
             path.Text = raw;
             rate.Text = "invalid";
             count.Text = "invalid";
-            await Program.WaitUntilAsync(() => preview.Text == Texts.T("destination.normalized", folder));
+            await Program.WaitUntilAsync(() => preview.Text == Texts.T("setup.folderPreview", folder));
+            Require(!body.GetVisualDescendants().Any(control => ReferenceEquals(control, preview) && control.IsEffectivelyVisible),
+                "The folder preview should start under collapsed Details.");
             RawKeyboardInput.Press(window, Key.Tab);
             Require(Need<Button>("SetupBrowseButton").IsFocused, "Browse was not the first tab after the path.");
             RawKeyboardInput.Press(window, Key.Tab);
@@ -138,9 +141,9 @@ internal static class FirstRunSetupChecks
             Require(status.IsEffectivelyVisible && !error.IsEffectivelyVisible && path.Text == raw && attempts == 0
                 && !Directory.EnumerateFileSystemEntries(folder).Any(),
                 "Folder Check required valid limits, changed the draft, left a probe file, or applied setup.");
-            Require(Top(body) <= Top(preview) + 1 && Bottom(preview) <= Top(check) + 1 && Bottom(check) <= Top(status) + 1
+            Require(Top(body) <= Top(check) + 1 && Bottom(check) <= Top(status) + 1
                 && Bottom(status) <= Bottom(body) + 1,
-                "The path preview, Check and its result were not visible together in the scroll body.");
+                "Check and its result were not visible together in the scroll body.");
             foreach (string locale in new[] { "cs", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans", "en" })
             {
                 Texts.SetLanguage(locale);
@@ -155,7 +158,7 @@ internal static class FirstRunSetupChecks
                 && error.Text == Texts.T("settings.pathInvalid") && !status.IsEffectivelyVisible);
             path.Text = Path.Combine(profile, "missing");
             Texts.SetLanguage("fr");
-            await Program.WaitUntilAsync(() => status.IsEffectivelyVisible && status.Text == Texts.T("destination.NotChecked"));
+            await Program.WaitUntilAsync(() => status.IsEffectivelyVisible && status.Text == Texts.T("setup.folderHint"));
             RawKeyboardInput.Press(window, Key.Tab, times: 2);
             Require(check.IsFocused, "Check was no longer reachable after correcting the syntax error.");
             RawKeyboardInput.Press(window, Key.Space);
@@ -170,14 +173,40 @@ internal static class FirstRunSetupChecks
             Require(Math.Abs(footerTop - Top(later)) <= 1 && Math.Abs(Top(later) - Top(apply)) <= 1
                 && Bottom(body) <= Top(later) + 1 && Bottom(apply) <= window.ClientSize.Height + 1
                 && later.IsEffectivelyVisible && apply.IsEffectivelyVisible && later.IsEnabled && apply.IsEnabled,
-                "The footer moved or clipped its actions at the minimum height.");
-            foreach (Control target in new Control[] { Need<Button>("SetupBrowseButton"), check, rate, count, later, apply })
+                FormattableString.Invariant($"""
+                    The footer moved or clipped its actions at the minimum height.
+                    Initial Later top={footerTop}; Later={Top(later)}..{Bottom(later)}; Apply={Top(apply)}..{Bottom(apply)};
+                    body bottom={Bottom(body)}; Later visible/enabled={later.IsEffectivelyVisible}/{later.IsEnabled};
+                    Apply visible/enabled={apply.IsEffectivelyVisible}/{apply.IsEnabled}; {Geometry()}
+                    """));
+            Expander details = Need<Expander>("SetupDetails");
+            bool primaryLeft = PlatformManners.CurrentDialogButtonOrder == DialogButtonOrder.PrimaryLeft;
+            Button firstAction = primaryLeft ? apply : later;
+            Button secondAction = primaryLeft ? later : apply;
+            Point firstActionOrigin = firstAction.TranslatePoint(default, window)!.Value;
+            Point secondActionOrigin = secondAction.TranslatePoint(default, window)!.Value;
+            Require(firstActionOrigin.X + firstAction.Bounds.Width <= secondActionOrigin.X + 1,
+                $"Setup footer did not place {firstAction.Name} before {secondAction.Name}. {Geometry()}");
+
+            void TabTo(Control target, bool backward = false)
             {
-                RawKeyboardInput.Press(window, Key.Tab);
-                Require(target.IsFocused, $"Unexpected focus before {target.Name}.");
+                string from = FocusedControl();
+                RawKeyboardInput.Press(window, Key.Tab, backward ? RawInputModifiers.Shift : RawInputModifiers.None);
+                string actual = FocusedControl();
+                Require(target.IsFocused || target == details && details.IsKeyboardFocusWithin,
+                    $"{(backward ? "Shift+Tab" : "Tab")} from {from} reached {actual}, expected {target.Name}. {Geometry()}");
             }
-            RawKeyboardInput.Press(window, Key.Tab, RawInputModifiers.Shift);
-            Require(later.IsFocused, "Shift+Tab did not return from Apply to Later.");
+
+            string FocusedControl() => window.FocusManager?.GetFocusedElement() is Control focused
+                ? $"{focused.GetType().Name}#{focused.Name}" : "<none>";
+
+            foreach (Control target in new Control[] { Need<Button>("SetupBrowseButton"), check, rate, count, details, firstAction, secondAction })
+                TabTo(target);
+            TabTo(firstAction, backward: true);
+            TabTo(details, backward: true);
+            Console.WriteLine($"SMOKE first-run footer focus: {FocusedControl()} -> {firstAction.Name} -> {secondAction.Name}; Shift+Tab restored Details.");
+            TabTo(firstAction);
+            if (firstAction != later) TabTo(later);
             RawKeyboardInput.Press(window, Key.Space);
             Require((await showing.WaitAsync(TimeSpan.FromSeconds(5))).Outcome == FirstRunSetupOutcome.Deferred && attempts == 0,
                 "Using the footer from the keyboard did not defer the setup.");
@@ -196,8 +225,8 @@ internal static class FirstRunSetupChecks
         try
         {
             await Program.WaitUntilAsync(() => window.IsVisible);
-            Require(window.FindControl<TextBox>("SetupBandwidthInput")!.Text == 1m.ToString(System.Globalization.CultureInfo.CurrentCulture)
-                && window.FindControl<TextBox>("SetupParallelInput")!.Text == "5", "Setup changed the existing 1 MiB/s / 5 defaults.");
+            Require(window.FindControl<TextBox>("SetupBandwidthInput")!.Text == 5m.ToString(System.Globalization.CultureInfo.CurrentCulture)
+                && window.FindControl<TextBox>("SetupParallelInput")!.Text == "5", "Setup did not show the 5 MiB/s / 5 defaults.");
             Require(window.FindControl<Button>("SetupAcceptButton")!.Content?.ToString() == Texts.T("setup.accept"), "Explicit acceptance action is not localized.");
             if (closeWithX) window.Close(); // managed Window-X path, not native input
             else Click(window.FindControl<Button>("SetupLaterButton")!);
@@ -239,14 +268,14 @@ internal static class FirstRunSetupChecks
             TextBox count = window.FindControl<TextBox>("SetupParallelInput")!;
             Button accept = window.FindControl<Button>("SetupAcceptButton")!;
             path.Text = folder;
-            rate.Text = "0";
+            rate.Text = "-1";
             // Intentionally no dispatcher drain/sleep: validation must survive the
             // queued TextChanged events produced by these immediate assignments.
             Click(accept);
             await Program.WaitUntilAsync(() => rate.IsFocused && window.FindControl<TextBlock>("SetupLimitsError")!.IsVisible);
-            Require(rate.Text == "0" && attempts == 0, "Invalid zero rate was corrected or accepted.");
+            Require(rate.Text == "-1" && attempts == 0, "Invalid negative rate was corrected or accepted.");
             rate.Text = "2";
-            string fractionalCount = 1.5m.ToString(System.Globalization.CultureInfo.CurrentCulture);
+            string fractionalCount = 1.5m.ToString(Texts.Culture);
             count.Text = fractionalCount;
             Click(accept);
             await Program.WaitUntilAsync(() => count.IsFocused);
@@ -346,7 +375,7 @@ internal static class FirstRunSetupChecks
                 await Program.WaitUntilAsync(() => !window.IsWorking);
                 Require(window.DraftRevision > validatedRevision && attempts == 0 && rate.Text == (accept ? "4" : "2")
                     && path.Text == (accept ? folder : changedFolder) && count.Text == "3"
-                    && window.FindControl<TextBlock>("SetupFolderStatus")!.Text == Texts.T("destination.NotChecked")
+                    && window.FindControl<TextBlock>("SetupFolderStatus")!.Text == Texts.T("setup.folderHint")
                     && File.ReadAllBytes(Path.Combine(profile, "settings.json")).SequenceEqual(original),
                     "Actual draft edit was not invalidated or an obsolete successful probe admitted completion.");
             }

@@ -21,6 +21,7 @@ using MeowChan.Storage;
 using MeowChan.Tags;
 using MeowChan.Testing;
 using SkiaSharp;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
@@ -112,13 +113,13 @@ public sealed class GalleryControlsHandleTests
         Assert.True(viewer.Filmstrip.IsEffectivelyVisible);
         Assert.Equal(overlay, Find<Control>(viewer, "GalleryOverlayFooter").IsEffectivelyVisible);
         AssertHandleOutOfTheWay(viewer);
-    });
+    }, multipleEntries: true);
 
     [Fact]
     public void TaggingKeepsItsDecisionStripAndNavigationAccessibleDuringMotion() => WithGallery((viewer, host, entry) =>
     {
         TaggingHost owner = new(entry);
-        var key = new TagQueueKey(entry.Key.Thread, entry.Manifest.Directory, entry.Asset.AssetId, null, null, null, null);
+        var key = TagQueueKey.From(entry.Key.Thread, entry.Manifest.Directory, entry.Asset.AssetId, null, null, null, null);
         using var walk = new TaggingWalk([new TaggingWalkItem(entry.EntryKey, key, entry.Asset.RequestedFileName)], 0, owner.Current, owner);
         viewer.StartTaggingMode(walk, owner);
         try
@@ -318,10 +319,10 @@ public sealed class GalleryControlsHandleTests
         Assert.Equal(0, Chevron(handle).Opacity);
     }
 
-    private static Avalonia.Controls.Shapes.Path Chevron(Button handle) =>
-        Assert.Single(handle.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
+    private static IconGlyph Chevron(Button handle) =>
+        Assert.Single(handle.GetVisualDescendants().OfType<IconGlyph>());
 
-    private static void WithGallery(Action<GalleryViewer, Window, GalleryEntry> test, double scaling = 1) => BooruComponentDispatcher.Run(() =>
+    private static void WithGallery(Action<GalleryViewer, Window, GalleryEntry> test, double scaling = 1, bool multipleEntries = false) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         TransientPopupPolicy.Install();
@@ -345,7 +346,8 @@ public sealed class GalleryControlsHandleTests
                     Layout(host);
                     Assert.True(host.IsActive);
                     GalleryEntry entry = ImageEntry(directory);
-                    await viewer.ShowAsync(entry, [entry], 1, CancellationToken.None);
+                    GalleryEntry[] entries = multipleEntries ? [entry, ImageEntry(directory, "picture-2.png", "picture-2")] : [entry];
+                    await viewer.ShowAsync(entry, entries, 1, CancellationToken.None);
                     Layout(host);
                     Assert.IsAssignableFrom<Bitmap>(Find<Image>(viewer, "GalleryImage").Source);
                     test(viewer, host, entry);
@@ -357,16 +359,15 @@ public sealed class GalleryControlsHandleTests
         }
     });
 
-    private static GalleryEntry ImageEntry(string directory)
+    private static GalleryEntry ImageEntry(string directory, string name = "picture.png", string assetId = "picture")
     {
-        const string name = "picture.png";
         using SKBitmap bitmap = new(320, 180);
         bitmap.Erase(SKColors.SteelBlue);
         using SKData png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
         byte[] bytes = png.ToArray();
         string path = Path.Combine(directory, name);
         File.WriteAllBytes(path, bytes);
-        MediaAssetReference asset = new("picture", "picture", "original", name, path, bytes.Length,
+        MediaAssetReference asset = new(assetId, assetId, "original", name, path, bytes.Length,
             Convert.ToHexString(SHA256.HashData(bytes)), "", name, true);
         MediaAssetSnapshot manifest = new(directory, MediaManifestStatus.Available, 1, "fixture", [asset]);
         return new(new(new("fixture", "g", "42"), directory, asset.AssetId), manifest, asset, null, null, false, false);
@@ -415,10 +416,11 @@ public sealed class GalleryControlsHandleTests
             SubjectOf(selected, out unavailableReason);
             return null;
         }
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason) =>
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
             OpenTarget(Entries[0], out unavailableReason);
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) => throw new NotSupportedException();
         public void OpenAdvanced(GalleryEntry selected) => throw new NotSupportedException();
         public Task<TagQueueDecision?> DecideAsync(TagQueueKey key, TagQueueState state, CancellationToken token) => throw new NotSupportedException();
         public Task<TagQueueDecision?> UndoAsync(TagQueueDecision decision, CancellationToken token) => throw new NotSupportedException();

@@ -30,6 +30,38 @@ public sealed class DanbooruWatcherSchedulerTests
     }
 
     [Fact]
+    public async Task LongIntervalSettingDoesNotKeepAnAgedReachabilityProofFresh()
+    {
+        using TempDirectory directory = new();
+        await using SchedulerProfile profile = new(directory.Path);
+        SchedulerClock clock = new(T0);
+        FakeDanbooruSearch search = new(clock);
+        search.Publish("cat", 100);
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search,
+            new CountingAdmission(), clock, Options());
+        scheduler.Load();
+        string id = scheduler.AddWatcher("cat").Watcher!.WatcherId;
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+        await scheduler.StartAsync();
+
+        // The longest profile setting (10,080 minutes) reaches a running scheduler like a settings save.
+        scheduler.SetInterval(TimeSpan.FromMinutes(10080));
+
+        // The fresh proof still admits the periodic local original check at that cadence ...
+        Assert.True(scheduler.CanPeriodicallyVerifyOriginal(id));
+
+        // ... and the provider cooldown stays an independent barrier on a fresh proof.
+        search.TransportCooldown = T0 + TimeSpan.FromHours(1);
+        Assert.False(scheduler.CanPeriodicallyVerifyOriginal(id));
+        search.TransportCooldown = null;
+
+        // Three days later the weekly cadence has run no new check, so the only proof has aged. Its
+        // validity must not stretch with the interval: the freshness window stays at two hours.
+        clock.Advance(TimeSpan.FromDays(3));
+        Assert.False(scheduler.CanPeriodicallyVerifyOriginal(id));
+    }
+
+    [Fact]
     public async Task NewPostIsAdmittedExactlyOnceThroughTheSharedQueueAndBaselineDownloadsNothing()
     {
         using TempDirectory directory = new();
@@ -78,6 +110,52 @@ public sealed class DanbooruWatcherSchedulerTests
         Assert.Equal("101", record.PostId);
         Assert.Equal(BooruOriginalIntent.Linked, record.OriginalIntent);
         Assert.Equal(new[] { id, second.Watcher!.WatcherId }.Order(), record.Findings.Select(f => f.WatcherId!).Order());
+    }
+
+    [Fact]
+    public async Task SameQueryAndPostIdAreIndependentAcrossWatcherSourcesAfterReload()
+    {
+        const string secondSource = "test-source";
+        using TempDirectory directory = new();
+        await using SchedulerProfile profile = new(directory.Path);
+        SchedulerClock clock = new(T0);
+        FakeDanbooruSearch legacy = new(clock);
+        FakeDanbooruSearch second = new(clock)
+        {
+            ClaimFactory = id => new BooruPostClaim(secondSource, id.ToString(), BooruPostClaimPresence.None)
+        };
+        CountingAdmission legacyQueue = new();
+        CountingAdmission secondQueue = new();
+        await using DanbooruWatcherScheduler first = new(profile.Catalog, legacy, legacyQueue, clock, Options());
+        await using DanbooruWatcherScheduler other = new(profile.Catalog, second, secondQueue, clock, Options(), sourceId: secondSource);
+        first.Load();
+        other.Load();
+
+        string legacyId = first.AddWatcher("cat").Watcher!.WatcherId;
+        string secondId = other.AddWatcher("cat").Watcher!.WatcherId;
+        legacy.Publish("cat", 41);
+        second.Publish("cat", 40);
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await first.RunNextAsync())!.Kind);
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await other.RunNextAsync())!.Kind);
+
+        await first.StopAsync();
+        await other.StopAsync();
+        await using DanbooruWatcherScheduler reloadedFirst = new(profile.Catalog, legacy, legacyQueue, clock, Options());
+        await using DanbooruWatcherScheduler reloadedOther = new(profile.Catalog, second, secondQueue, clock, Options(), sourceId: secondSource);
+        reloadedFirst.Load();
+        reloadedOther.Load();
+        Assert.Equal(legacyId, Assert.Single(reloadedFirst.GetSnapshot().Watchers).WatcherId);
+        Assert.Equal(secondId, Assert.Single(reloadedOther.GetSnapshot().Watchers).WatcherId);
+        legacy.Publish("cat", 42);
+        second.Publish("cat", 42);
+        clock.Advance(Interval);
+
+        Assert.Equal(1, (await reloadedFirst.RunNextAsync())!.Queued);
+        Assert.Equal(1, (await reloadedOther.RunNextAsync())!.Queued);
+        Assert.Equal(1, legacyQueue.PerPost["42"]);
+        Assert.Equal(1, secondQueue.PerPost["42"]);
+        Assert.Equal(BooruCatalogSnapshot.ScopedIdentitySchemaVersion, profile.Catalog.Read().SchemaVersion);
+        Assert.All(profile.Catalog.Read().Watchers, watcher => Assert.Equal("42", watcher.HighWaterMark));
     }
 
     [Fact]
@@ -1725,7 +1803,8 @@ public sealed class DanbooruWatcherSchedulerTests
         BooruPostClaim pending = cdn.Claim(7);
         profile.Catalog.UpsertPost(pending, T0);
         profile.Catalog.AddFinding("danbooru", "7", BooruFindingKind.Watcher, "w-old", "cat", T0);
-        profile.Catalog.SetOriginalIntent("danbooru", "7", BooruOriginalIntent.Requested);
+        profile.Catalog.SetOriginalIntent(pending.Identity,
+            new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, AwaitingAdmission: true));
         Assert.True(DanbooruWatcher.TryCreate("w-old", "cat", T0, out DanbooruWatcher? created, out _));
         DanbooruWatcher checking = DanbooruWatcher.ApplyPage(DanbooruWatcher.BeginCheck(created!, T0).Watcher,
             new DanbooruSearchPageObservation("danbooru", "cat", 1, ["5"], true), T0).Watcher;
@@ -1785,5 +1864,37 @@ public sealed class DanbooruWatcherSchedulerTests
         Assert.Equal("invalid_query", scheduler.AddWatcher("a b c d").Code);
         Assert.Single(profile.Catalog.Read().Watchers);
         await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task ResettingE621ProviderCooldownWakesAndNotifiesSiblingE926Scheduler()
+    {
+        using TempDirectory directory = new();
+        await using SchedulerProfile profile = new(directory.Path);
+        SchedulerClock clock = new(T0);
+        FakeDanbooruSearch e621Search = new(clock) { ClaimFactory = id => new("e621", id.ToString(), BooruPostClaimPresence.None) };
+        FakeDanbooruSearch e926Search = new(clock) { ClaimFactory = id => new("e926", id.ToString(), BooruPostClaimPresence.None) };
+        await using DanbooruWatcherScheduler e621 = new(profile.Catalog, e621Search, new CountingAdmission(), clock, Options(), sourceId: "e621");
+        await using DanbooruWatcherScheduler e926 = new(profile.Catalog, e926Search, new CountingAdmission(), clock, Options(), sourceId: "e926");
+
+        e621.Load();
+        Assert.True(e621.AddWatcher("cat").Accepted);
+        e621Search.Next((_, _) => new DanbooruWatcherSearchDeferred(T0 + TimeSpan.FromHours(2), "booru-cooldown", 429));
+        Assert.Equal(DanbooruWatcherCheckKind.Deferred, (await e621.RunNextAsync())!.Kind);
+
+        e926Search.Publish("cat", 200);
+        await e926.StartAsync();
+        Assert.True(e926.AddWatcher("cat").Accepted);
+        Assert.Equal(T0 + TimeSpan.FromHours(2), e926.GetSnapshot().ProviderCooldownUntilUtc);
+        Assert.Equal(0, e926Search.CallCount);
+
+        TaskCompletionSource siblingNotified = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        e926.Changed += () => siblingNotified.TrySetResult();
+
+        Assert.True(e621.ResetProviderCooldown().Accepted);
+        await siblingNotified.Task.WaitAsync(TestWait.Timeout);
+        await TestWait.UntilAsync(
+            () => e926Search.CallCount == 1 && e926.GetSnapshot().Watchers is [{ BaselineEstablished: true }],
+            "e926 woke from sibling cooldown and ran its due baseline check");
     }
 }

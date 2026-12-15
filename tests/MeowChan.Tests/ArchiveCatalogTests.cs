@@ -10,6 +10,100 @@ public sealed class ArchiveCatalogTests
     private static readonly ResourceId ThreadId = new ResourceId("4chan", "g", "123");
     private static readonly DateTimeOffset CapturedAt = new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
 
+    [Fact]
+    public async Task ReopenedCaptureReadsOnlyNewOrInvalidatedPostBodies()
+    {
+        using TempDirectory directory = new();
+        CapturedPost first = Post("1", 1, new string('a', 200_000));
+        CapturedPost second = Post("2", 2, "second") with { Attachments = [new(0, "image")] };
+        CapturedThreadSnapshot snapshot = new(ThreadId, "https://boards.4chan.org/g/thread/123", "title",
+            ThreadSourceState.Active, CapturedAt, directory.Path, [first, second]);
+        using (ProfileLease lease = ProfileLease.Acquire(directory.Path))
+        {
+            await using ArchiveCatalog initial = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+            await initial.CaptureAsync(snapshot);
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(directory.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, reopened);
+        List<string> reads = [];
+        catalog.BeforeCapturePostReadForTests = reads.Add;
+        await catalog.CaptureAsync(snapshot with { CapturedAt = CapturedAt.AddSeconds(1) });
+        Assert.Empty(reads);
+
+        snapshot = snapshot with { Posts = [first, second with { Html = "edited" }] };
+        await catalog.CaptureAsync(snapshot);
+        Assert.Equal(["2"], reads);
+
+        reads.Clear();
+        Execute(catalog.DatabasePath, "UPDATE archive_attachments SET is_deleted=1 WHERE post='2'");
+        await catalog.CaptureAsync(snapshot);
+        Assert.Equal(["2"], reads);
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
+        var saved = (await reader.ReadThreadAsync(ThreadId))!.GetPosts();
+        Assert.Equal(first.Html, saved[0].Html);
+        Assert.Equal("edited", saved[1].Html);
+        Assert.False(Assert.Single(saved[1].Attachments!).IsDeleted);
+    }
+
+    [Fact]
+    public async Task RecheckWritesOnlyChangedPostAndAttachmentRows()
+    {
+        await using Harness fixture = await Harness.OpenAsync();
+        CapturedPost[] initial = Enumerable.Range(1, 500).Select(index => Post(index.ToString(), index, "original") with
+        {
+            Attachments = [Attachment(0, "a"), Attachment(1, "b")]
+        }).ToArray();
+        await fixture.Catalog.CaptureAsync(fixture.Snapshot(initial));
+        string path = fixture.Catalog.DatabasePath;
+        Execute(path, """
+            CREATE TABLE test_writes(kind TEXT NOT NULL);
+            CREATE TRIGGER test_post_insert AFTER INSERT ON archive_posts BEGIN INSERT INTO test_writes VALUES('post.insert'); END;
+            CREATE TRIGGER test_post_update AFTER UPDATE ON archive_posts BEGIN INSERT INTO test_writes VALUES('post.update'); END;
+            CREATE TRIGGER test_attachment_delete AFTER DELETE ON archive_attachments BEGIN INSERT INTO test_writes VALUES('attachment.delete'); END;
+            CREATE TRIGGER test_attachment_update AFTER UPDATE ON archive_attachments BEGIN INSERT INTO test_writes VALUES('attachment.update'); END;
+            CREATE TRIGGER test_attachment_insert AFTER INSERT ON archive_attachments BEGIN INSERT INTO test_writes VALUES('attachment.insert'); END;
+            """);
+
+        await fixture.Catalog.CaptureAsync(fixture.Snapshot(initial) with { CapturedAt = CapturedAt.AddSeconds(1) });
+        Assert.Empty(ReadWrites());
+
+        CapturedPost[] edit = (CapturedPost[])initial.Clone();
+        edit[0] = edit[0] with { Html = "edited" };
+        edit[1] = edit[1] with { Attachments = [new CapturedAttachment(1, null, IsDeleted: true)] };
+        CapturedPost added = Post("501", 501, "new") with { Attachments = [Attachment(0, "c")] };
+        await fixture.Catalog.CaptureAsync(fixture.Snapshot([.. edit, added]) with { CapturedAt = CapturedAt.AddSeconds(2) });
+        Assert.Equal(new[] { "attachment.insert", "attachment.update", "post.insert", "post.update" }, ReadWrites());
+
+        ArchivedThreadView archived = (await fixture.Reader.ReadThreadAsync(ThreadId))!;
+        CapturedPost[] posts = archived.GetPosts(0, 500).Concat(archived.GetPosts(500, 1)).ToArray();
+        Assert.Equal(501, posts.Length);
+        Assert.Equal("edited", posts[0].Html);
+        Assert.All(posts[0].Attachments!, attachment => Assert.False(attachment.IsDeleted));
+        Assert.False(posts[1].Attachments![0].IsDeleted);
+        Assert.True(posts[1].Attachments![1].IsDeleted);
+        Assert.Equal("b", posts[1].Attachments![1].MediaId);
+        Assert.Equal("c", Assert.Single(posts[^1].Attachments!).MediaId);
+
+        await fixture.Catalog.CaptureAsync(fixture.Snapshot([.. edit, added]) with { CapturedAt = CapturedAt.AddSeconds(3) });
+        Assert.Equal(4, ReadWrites().Count);
+        Assert.Equal(CapturedAt.AddSeconds(3), (await fixture.Reader.ReadThreadAsync(ThreadId))!.Summary.LastCapturedAt);
+
+        CapturedAttachment Attachment(int position, string name) =>
+            new(position, name, Url: $"https://i.4cdn.org/g/{name}.png", PlannedPath: Path.Combine(fixture.MediaDirectory, name + ".png"));
+
+        List<string> ReadWrites()
+        {
+            using SqliteConnection connection = OpenSqlite(path);
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT kind FROM test_writes ORDER BY kind";
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<string> result = [];
+            while (reader.Read()) result.Add(reader.GetString(0));
+            return result;
+        }
+    }
+
     [Theory]
     [InlineData("4chan")]
     [InlineData("8kun")]
@@ -425,14 +519,14 @@ public sealed class ArchiveCatalogTests
         Assert.Empty(Directory.GetFileSystemEntries(missing.Path));
         await using Harness fixture = await Harness.OpenAsync();
         await fixture.Catalog.CaptureAsync(fixture.Snapshot(Post("1", 0, "post")));
-        byte[] before = await File.ReadAllBytesAsync(fixture.Catalog.DatabasePath);
+        byte[] before = await TestFileSnapshot.ReadAsync(fixture.Catalog.DatabasePath);
         string[] files = Directory.GetFiles(fixture.Directory.Path).Order().ToArray();
 
         await using ArchiveReader fresh = await ArchiveReader.OpenAsync(fixture.Directory.Path);
         await fresh.ListThreadsAsync();
         await fresh.ReadThreadAsync(ThreadId);
 
-        Assert.Equal(before, await File.ReadAllBytesAsync(fixture.Catalog.DatabasePath));
+        Assert.Equal(before, await TestFileSnapshot.ReadAsync(fixture.Catalog.DatabasePath));
         Assert.Equal(files, Directory.GetFiles(fixture.Directory.Path).Order().ToArray());
     }
 

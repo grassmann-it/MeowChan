@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
@@ -7,9 +8,12 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using LibVLCSharp.Shared;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Gallery;
@@ -100,6 +104,8 @@ internal static class VideoGalleryChecks
     internal static async Task RunAsync(MainWindow window)
     {
         await CheckSoftwareSurfaceAsync(window);
+        await CheckDownloadsVideoTileAsync(window);
+        await MediaPageChecks.RunPanelMixedFormatsAsync(window);
         await window.OpenGalleryAsync(Id);
         ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
         GalleryViewer viewer = (GalleryViewer)host.Content!;
@@ -155,6 +161,117 @@ internal static class VideoGalleryChecks
         Console.WriteLine("SMOKE production video (programmatic controls, NOT native-input acceptance): verified WebM clock, pause/play/seek, native frame capture, synthetic gallery media arrows, image switch and reader suspend/resume passed; leaving playback active for awaited shutdown.");
     }
 
+    private static async Task CheckDownloadsVideoTileAsync(MainWindow window)
+    {
+        Click(window.FindControl<Button>("DownloadsNavigationButton")!);
+        var thread = SnapshotFixtures.Thread(980002000, Id.Thread!, "Video UX", 2, 2, board: Id.Board);
+        await using var rows = await SyntheticShellRows.CreateAsync(window, [thread]);
+        var downloadList = window.FindControl<DataGrid>("ThreadsDataGrid")!;
+        await Program.WaitUntilAsync(() => downloadList.IsEffectivelyVisible);
+        downloadList.SelectedItem = rows.Threads[0];
+        var inspector = window.FindControl<Border>("WorkspaceInspector")!;
+        if (!inspector.IsVisible) Click(window.FindControl<Button>("DetailsToggleButton")!);
+        var previews = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+        previews.SelectedItem = window.FindControl<TabItem>("InspectorMediaTab");
+        var grid = window.FindControl<InspectorMediaGrid>("InspectorMediaGrid")!;
+        var host = window.FindControl<ContentControl>("GalleryHost")!;
+        await Program.WaitUntilAsync(() => grid.IsEffectivelyVisible && grid.Items.OfType<GalleryEntry>().Any(entry => entry.Kind == SavedMediaKind.Video));
+        GalleryEntry selected = grid.Items.OfType<GalleryEntry>().First(entry => entry.Kind == SavedMediaKind.Video);
+        int index = grid.Items.IndexOf(selected);
+
+        // The second open uses the same verified file after the first playback has retired.
+        foreach (bool twice in new[] { true, false })
+        {
+            grid.ScrollIntoView(index);
+            await Program.WaitUntilAsync(() => grid.ContainerFromIndex(index) is ListBoxItem { IsEffectivelyVisible: true } tile
+                && tile.GetVisualDescendants().OfType<VideoPlayMarkView>().Any(mark => mark.IsEffectivelyVisible));
+            var origin = (ListBoxItem)grid.ContainerFromIndex(index)!;
+            if (twice)
+            {
+                DownloadsInspectorChecks.Tap(origin, twice: true);
+            }
+            else
+            {
+                if (!Equals(grid.SelectedItem, selected)) DownloadsInspectorChecks.Tap(origin);
+                Require(Equals(grid.SelectedItem, selected) && !host.IsVisible,
+                    "Tapping the media tile did not select the video in place.");
+                if (window.InspectorMediaStage?.IsEffectivelyVisible == true)
+                {
+                    // r87: the shared stage bar keeps ⤢ at its right edge at every width (it never steps back into "…").
+                    var bar = window.GetVisualDescendants().OfType<MediaStageBar>().Single(stageBar => stageBar.Name == "InspectorStageBar");
+                    await Program.WaitUntilAsync(() => bar.Bounds.Width > 0 && bar.Gallery is { Bounds.Width: > 0, IsEffectivelyVisible: true });
+                    Button enlarge = bar.Gallery!;
+                    Require(enlarge.Name == "InspectorStageGallery" && enlarge.IsHitTestVisible && enlarge.IsEffectivelyEnabled,
+                        "The Downloads stage enlarge action is not reachable on the stage bar.");
+                    Click(enlarge);
+                }
+                else
+                {
+                    origin.Focus();
+                    origin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = origin });
+                }
+            }
+            await Program.WaitUntilAsync(() => host.IsVisible && host.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey
+                && viewer.GetVisualDescendants().OfType<GalleryVideoPlayer>().Any());
+            var opened = (GalleryViewer)host.Content!;
+            var player = opened.GetVisualDescendants().OfType<GalleryVideoPlayer>().Single();
+            await WaitForPlayingFrameAsync(player);
+            Require(ReferenceEquals(host.Content, opened) && opened.CurrentEntry?.EntryKey == selected.EntryKey,
+                "The Downloads video did not start in its original gallery selection.");
+            Require(!grid.GetVisualDescendants().OfType<GalleryVideoPlayer>().Any(),
+                "A Downloads Media tile created an inline player while opening the gallery.");
+            Click(Control<Button>(opened, "GalleryClose"));
+            await window.GalleryCleanupTask;
+            await Program.WaitUntilAsync(() => !host.IsVisible && grid.IsEffectivelyVisible);
+        }
+
+        Config config = window.SessionHost.Config;
+        InspectorSplitMode originalSplit = config.InspectorSplitMode;
+        try
+        {
+            config.InspectorSplitMode = InspectorSplitMode.Off;
+            previews.SelectedItem = window.FindControl<TabItem>("InspectorPostTab");
+            var posts = window.FindControl<InspectorRecentPostList>("InspectorRecentList")!;
+            Button? Play() => posts.GetVisualDescendants().OfType<PostMediaView>()
+                .Where(post => post.Current?.EntryKey == selected.EntryKey && post.IsEffectivelyVisible)
+                .SelectMany(post => post.GetVisualDescendants().OfType<Button>())
+                .FirstOrDefault(button => button.Name == "ReaderInlineVideoPlay" && button.IsEffectivelyVisible);
+            await Program.WaitUntilAsync(() => Play() != null);
+            Click(Play()!);
+            GalleryVideoPlayer? InlinePlayer() => posts.GetVisualDescendants().OfType<GalleryVideoPlayer>()
+                .FirstOrDefault(player => player.IsEffectivelyVisible);
+            await Program.WaitUntilAsync(() => InlinePlayer() != null);
+            GalleryVideoPlayer outgoing = InlinePlayer()!;
+            await WaitForPlayingFrameAsync(outgoing);
+            Button OpenGallery() => posts.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Name == "ReaderInlineVideoOpen" && button.IsEffectivelyVisible);
+            Click(OpenGallery());
+            await Program.WaitUntilAsync(() => host.IsVisible && host.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == selected.EntryKey
+                && viewer.GetVisualDescendants().OfType<GalleryVideoPlayer>().Any());
+            var opened = (GalleryViewer)host.Content!;
+            Require((await outgoing.InspectPlaybackAsync()).Disposed, "The post player still owned playback at gallery admission.");
+            await WaitForPlayingFrameAsync(opened.GetVisualDescendants().OfType<GalleryVideoPlayer>().Single());
+            Require(opened.CurrentEntry?.EntryKey == selected.EntryKey, "The handoff changed the starting video.");
+            Click(Control<Button>(opened, "GalleryClose"));
+            await window.GalleryCleanupTask;
+        }
+        finally { config.InspectorSplitMode = originalSplit; }
+
+        Click(window.FindControl<Button>("ArchiveNavigationButton")!);
+    }
+
+    private static async Task WaitForPlayingFrameAsync(GalleryVideoPlayer player)
+    {
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15));
+        while (true)
+        {
+            var playback = await player.InspectPlaybackAsync(cancellationToken: deadline.Token).WaitAsync(deadline.Token);
+            if (playback.State == "Playing" && (OperatingSystem.IsWindows() ? playback.DisplayedFrames > 0 : playback.SurfaceFrames > 0))
+                return;
+            await Task.Delay(50, deadline.Token);
+        }
+    }
+
     private static async Task CheckSoftwareSurfaceAsync(Window owner)
     {
         if (OperatingSystem.IsWindows()) return;
@@ -163,56 +280,101 @@ internal static class VideoGalleryChecks
         string fixture = Environment.GetEnvironmentVariable("MEOWCHAN_VIDEO_FIXTURE")!;
         Image image = new() { Stretch = Avalonia.Media.Stretch.Uniform };
         Window surfaceWindow = new() { Width = 400, Height = 260, Content = image, Title = "Software video surface proof" };
-        surfaceWindow.Show(owner);
-        NativeVideoRuntime.EnsureInitialized();
-        var engine = new LibVLCSharp.Shared.LibVLC("--no-audio", "--avcodec-hw=none", "--no-video-title-show");
-        var player = new LibVLCSharp.Shared.MediaPlayer(engine);
-        var media = new LibVLCSharp.Shared.Media(engine, fixture, LibVLCSharp.Shared.FromType.FromPath);
-        var surface = new SoftwareVideoSurface(image, player);
+        string? snapshot = null;
         Exception? failureBeforeCleanup = null;
+        List<Exception> cleanupFailures = [];
         try
         {
+            surfaceWindow.Show(owner);
+            NativeVideoRuntime.EnsureInitialized();
+            using LibVLC engine = new("--no-audio", "--avcodec-hw=none", "--no-video-title-show");
+            using Media media = new(engine, fixture, FromType.FromPath);
+            MediaPlayer? player = null;
+            SoftwareVideoSurface? surface = null;
+            try
+            {
+                player = new MediaPlayer(engine);
+                surface = new SoftwareVideoSurface(image, player);
+                await ExerciseAsync(player, media, surface);
+            }
+            catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
+            finally
+            {
+                // Native stop and release can block. Retire the player before the media and engine.
+                await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+                surface?.StopCapture();
+                try { player?.Stop(); }
+                catch (Exception exception) { cleanupFailures.Add(exception); }
+                try
+                {
+                    player?.Dispose();
+                    // A failed player release can leave callbacks live. The surface keeps itself rooted.
+                    surface?.Dispose();
+                }
+                catch (Exception exception) { cleanupFailures.Add(exception); }
+            }
+        }
+        catch (Exception cleanup) when (failureBeforeCleanup != null && !ReferenceEquals(cleanup, failureBeforeCleanup))
+        {
+            cleanupFailures.Add(cleanup);
+            ExceptionDispatchInfo.Capture(failureBeforeCleanup).Throw();
+        }
+        catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
+        finally
+        {
+            try { await Dispatcher.UIThread.InvokeAsync(() => Program.WaitUntilAsync(() => image.Source == null)); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+            try { await Dispatcher.UIThread.InvokeAsync(() => surfaceWindow.Close()); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+            try { if (snapshot != null) File.Delete(snapshot); }
+            catch (Exception exception) { cleanupFailures.Add(exception); }
+
+            foreach (Exception exception in cleanupFailures)
+                SmokeCleanup.Diagnose(() => Console.Error.WriteLine("SMOKE cleanup failed in VideoGalleryChecks: " + exception));
+            if (failureBeforeCleanup == null && cleanupFailures.Count != 0)
+                ExceptionDispatchInfo.Capture(cleanupFailures[0]).Throw();
+        }
+
+        async Task ExerciseAsync(MediaPlayer player, Media media, SoftwareVideoSurface surface)
+        {
+            // GalleryVideoPlayer owns this lifecycle in the app. This test drives the surface directly.
+            surface.ResumeCapture();
             Require(player.Play(media), "Software video fixture was rejected.");
             await Program.WaitUntilAsync(() => surface.PresentedFrames >= 3 && surface.NonUniform && media.Statistics.DisplayedPictures >= 2);
             int first = surface.PresentedFrames;
             await Program.WaitUntilAsync(() => surface.PresentedFrames > first + 2);
+            surface.PauseCapture();
             player.SetPause(true);
-            await Program.WaitUntilAsync(() => player.State == LibVLCSharp.Shared.VLCState.Paused);
+            await Program.WaitUntilAsync(() => player.State == VLCState.Paused);
             await Task.Delay(200);
             long paused = player.Time;
+            int pausedFrames = surface.PresentedFrames;
             await Task.Delay(250);
             Require(Math.Abs(player.Time - paused) <= 100, "Software surface Pause did not hold its native clock.");
-            string snapshot = Path.Combine(Path.GetTempPath(), "meowchan-software-video-" + Guid.NewGuid().ToString("N") + ".png");
-            try
-            {
-                Require(player.TakeSnapshot(0, snapshot, 0, 0), "Software surface rejected native snapshot.");
-                await Program.WaitUntilAsync(() => File.Exists(snapshot) && new FileInfo(snapshot).Length > 0);
-            }
-            finally { File.Delete(snapshot); }
-            player.SetPause(false);
+            Require(surface.PresentedFrames == pausedFrames, "The software surface presented another frame during stable pause.");
+            snapshot = Path.Combine(Path.GetTempPath(), "meowchan-software-video-" + Guid.NewGuid().ToString("N") + ".png");
+            Require(player.TakeSnapshot(0, snapshot, 0, 0), "Software surface rejected native snapshot.");
+            await Program.WaitUntilAsync(() => File.Exists(snapshot) && new FileInfo(snapshot).Length > 0);
             first = surface.PresentedFrames;
+            surface.ResumeCapture();
+            player.SetPause(false);
             await Program.WaitUntilAsync(() => surface.PresentedFrames > first + 2);
             for (int restart = 0; restart < 6; restart++)
             {
+                surface.StopCapture();
                 await Task.Run(() => player.Stop());
-                await Program.WaitUntilAsync(() => image.Source == null);
+                // R96 keeps the displayed bitmap when the native video format is torn down.
+                // The surface's disposal below still checks that the bitmap is released.
+                Require(image.Source != null, "The software surface lost its displayed frame during format teardown.");
                 first = surface.PresentedFrames;
+                surface.ResumeCapture();
                 Require(player.Play(media), "Software surface restart was rejected.");
                 await Program.WaitUntilAsync(() => surface.PresentedFrames > first + 2);
             }
             Console.WriteLine($"SMOKE production software surface: real frames={surface.PresentedFrames}, native displayed={media.Statistics.DisplayedPictures}, varied pixels, pause/resume and native snapshot passed.");
         }
-        catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
-        finally
-        {
-            await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
-            {
-                await Task.Run(() => { player.Stop(); player.Dispose(); surface.Dispose(); media.Dispose(); engine.Dispose(); });
-                await Program.WaitUntilAsync(() => image.Source == null);
-                surfaceWindow.Close();
-            }, exception => Console.Error.WriteLine("SMOKE cleanup failed in VideoGalleryChecks: " + exception));
-        }
     }
+
     private static T Control<T>(GalleryViewer viewer, string name) where T : Control => viewer.GetGalleryVisualDescendants().OfType<T>().Single(control => control.Name == name);
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }

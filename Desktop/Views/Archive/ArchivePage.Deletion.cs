@@ -11,6 +11,8 @@ public partial class ArchivePage
         if (_selectedThread == null || !ids.Contains(_selectedThread)) return;
         ++_contentRequest;
         _contentCancellation?.Cancel();
+        ClearQuoteHistory();
+        CancelReferences();
         CancelMediaLoad(); ClosePreview();
         _mediaMenuPresenter.Invalidate();
         // R10: an inline player holds a verified read handle of the file; it is closed before the deletion goes on.

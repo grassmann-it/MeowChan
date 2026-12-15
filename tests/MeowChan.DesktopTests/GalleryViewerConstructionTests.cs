@@ -1,6 +1,9 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.LogicalTree;
 using Avalonia.Platform;
 using MeowChan.Desktop;
@@ -13,8 +16,8 @@ namespace MeowChan.DesktopTests;
 /// <summary>
 /// FP1 (smoke run wave 5): <c>new GalleryViewer()</c> threw "GalleryPlaybackTools already has a visual parent GalleryOverflowMenu" because the
 /// first PlaceSlideshowToggle (slideshow not on the bar: the Barebones start) gave back the never-lent settings panel into "⋯" and the
-/// constructor then added it a second time. The viewer is built without a window here, in every work view, and the settings panel must
-/// have exactly one owner: the "⋯" menu, once, between its separators.
+/// constructor then added it a second time. The viewer is built without a window here and applies chrome at startup and in every work
+/// view. The settings panel and the slideshow toggle each have one owner.
 /// </summary>
 [CollectionDefinition("Gallery viewer construction", DisableParallelization = true)]
 public sealed class GalleryViewerConstructionCollection;
@@ -33,17 +36,35 @@ public sealed class GalleryViewerConstructionTests
         using IDisposable scope = AvaloniaLocator.EnterScope();
         AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(Inert<ICursorFactory>());
         GalleryViewer viewer = new();
-        AssertSettingsOnceInMenu(viewer);
+        AssertSlideshowPlacement(viewer);
         viewer.ApplyWorkView(view);
-        AssertSettingsOnceInMenu(viewer);
+        AssertSlideshowPlacement(viewer);
         // Back and forth between the views (the toggle moves between the bar and the menu): the panel never doubles or gets lost.
         foreach (WorkView next in new[] { WorkView.Advanced, WorkView.Barebones, WorkView.Simple, view })
         {
             viewer.ApplyWorkView(next);
-            AssertSettingsOnceInMenu(viewer);
+            AssertSlideshowPlacement(viewer);
         }
         viewer.SetSlideshowMenuOpen(false); // closing a menu that never opened gives nothing back twice
-        AssertSettingsOnceInMenu(viewer);
+        AssertSlideshowPlacement(viewer);
+    });
+
+    [Fact]
+    public void TheMediaLibraryOpensItsSelectedTileInTheGallery() => RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
+    {
+        var selected = Assert.Single(page.Tiles).Entry;
+        Control tile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(0));
+        Assert.True(tile.Focus());
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+
+        ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+        await BooruTestSupport.WaitAsync(() => host.IsEffectivelyVisible && host.Content is GalleryViewer viewer
+            && viewer.CurrentEntry is { } entry && entry.Key.Thread == selected.Thread && entry.Asset.AssetId == selected.AssetId,
+            "the media library tile in the gallery");
+        RateAndTagWindowFixture.Escape(window);
+        await BooruTestSupport.WaitAsync(() => !host.IsEffectivelyVisible && page.Grid.IsKeyboardFocusWithin,
+            "focus back in the media library");
     });
 
     private static T Inert<T>() where T : class => DispatchProxy.Create<T, InertProxy>();
@@ -62,13 +83,17 @@ public sealed class GalleryViewerConstructionTests
         }
     }
 
-    private static void AssertSettingsOnceInMenu(GalleryViewer viewer)
+    private static void AssertSlideshowPlacement(GalleryViewer viewer)
     {
         Panel menu = Assert.IsAssignableFrom<Panel>(viewer.OverflowMenuContent);
-        Panel settings = viewer.SlideshowSettingsPanel;
-        Assert.Same(menu, settings.Parent);
-        Assert.Single(menu.Children, child => ReferenceEquals(child, settings));
-        Assert.Single(menu.GetLogicalDescendants(), child => ReferenceEquals(child, settings));
+        Assert.Same(viewer.LayoutFlyout, viewer.SlideshowFlyout);
+        Assert.Same(viewer.GalleryView.Surface, viewer.SlideshowSettingsPanel);
+        Assert.DoesNotContain(menu.GetLogicalDescendants(), child => ReferenceEquals(child, viewer.GalleryView.Surface));
+        Control toggle = Assert.IsAssignableFrom<Control>(viewer.WorkViewControl("gallery.toolbar.slideshow"));
+        Panel toggleHost = Assert.IsAssignableFrom<Panel>(toggle.Parent);
+        Assert.Single(toggleHost.Children, child => ReferenceEquals(child, toggle));
+        if (viewer.ChromePlan.Slideshow) Assert.Equal("GallerySlideshowSplit", toggleHost.Name);
+        else Assert.Contains(toggleHost, menu.GetLogicalDescendants());
     }
 
     // ---- the loan itself: a panel that was never lent is not the loan's to give back ----

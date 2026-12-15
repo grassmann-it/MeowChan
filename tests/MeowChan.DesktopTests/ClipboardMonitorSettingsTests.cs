@@ -170,10 +170,11 @@ public sealed class ClipboardMonitorSettingsTests
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         XElement checkbox = Assert.Single(markup.Descendants().Where(e => (string?)e.Attribute(x + "Name") == "MonitorClipboardUrlsInput"));
         Assert.Equal("ToggleSwitch", checkbox.Name.LocalName);
-        // The switch is the control of a uniform row (SP1) in the behaviour group ("More settings") of the page, which carries the editability binding.
+        // The switch belongs to a uniform row in the Session topic on the editable Behavior page.
         XElement row = checkbox.Parent!;
         Assert.Equal("settings-row", ((string?)row.Attribute("Classes"))!.Split(' ').Single(c => c == "settings-row"));
-        Assert.Equal("SettingsBehaviorBody", (string?)row.Parent!.Parent!.Attribute(x + "Name"));
+        XElement topic = Assert.Single(row.Ancestors(), e => (string?)e.Attribute("Tag") == "settings.topic.session");
+        Assert.Equal("SettingsBehaviorBody", (string?)topic.Parent!.Attribute(x + "Name"));
         XElement page = Assert.Single(checkbox.Ancestors(), e => (string?)e.Attribute(x + "Name") == "SettingsBehaviorPage");
         Assert.Equal("{Binding IsEditable}", (string?)page.Attribute("IsEnabled"));
         Assert.Equal("{Binding MonitorClipboardUrls, Mode=TwoWay}", (string?)checkbox.Attribute("IsChecked"));

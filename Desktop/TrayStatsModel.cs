@@ -28,9 +28,10 @@ internal static class TrayStatsModel
     private const string Separator = " · ";
 
     /// <summary>The tooltip with statistics: rates and download count while downloads run, else the state and today's total.</summary>
-    internal static string Tooltip(in TrayStatsInput state)
+    internal static string Tooltip(in TrayStatsInput state, string? cpu = null)
     {
         List<string> parts = [];
+        if (!string.IsNullOrEmpty(cpu)) parts.Add(cpu);
         if (state.Paused) parts.Add(Texts.T("tray.tooltipPaused"));
         else if (state.Active > 0)
         {

@@ -72,7 +72,7 @@ internal static class FeedbackChecks
                 "A feedback refresh replaced the selected operation with a newer unrelated context.");
             page.FindControl<Button>("CopySessionFeedbackButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Program.WaitUntilAsync(() => store.Entries.Any(entry => entry.Operation == "diagnostics.copy-message"));
-            Require(page.FindControl<TextBlock>("DiagnosticsActionError")!.Text == Texts.T("clipboard.writeFailed"), "Copy failure is not locally visible.");
+            Require(page.FindControl<TextBlock>("DiagnosticsActionError")!.Text == Texts.T("ctxmenu.copyFailed"), "Copy failure is not locally visible.");
             page.EndLifetime();
             page = new DiagnosticsPage(); page.AttachFeedback(store); host.Content = page;
             Require(page.FindControl<DataGrid>("SessionFeedbackGrid")!.ItemsSource!.Cast<SessionFeedback>().Count() == store.Entries.Count, "Rebuilding Diagnostics lost session feedback.");
@@ -113,11 +113,12 @@ internal static class FeedbackChecks
         MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", instance)!;
         MethodInfo render = typeof(MainWindow).GetMethod("RenderNotification", instance)!;
         FieldInfo opened = typeof(MainWindow).GetField("_hasOpened", instance)!;
-        object queue = typeof(MainWindow).GetField("_startupNotifications", instance)!.GetValue(window)!;
-        int Queued() => (int)queue.GetType().GetProperty("Count")!.GetValue(queue)!;
-        object Dequeue() => queue.GetType().GetMethod("Dequeue")!.Invoke(queue, null)!;
+        ICollection queue = (ICollection)typeof(MainWindow).GetField("_startupNotifications", instance)!.GetValue(window)!;
+        PropertyInfo firstNode = queue.GetType().GetProperty("First")!;
+        PropertyInfo pendingValue = firstNode.PropertyType.GetProperty("Value")!;
+        MethodInfo removeFirst = queue.GetType().GetMethod("RemoveFirst")!;
         bool wasOpened = (bool)opened.GetValue(window)!;
-        Require(wasOpened && Queued() == 0, "Dismissal checks require the real shell's completed startup queue.");
+        Require(wasOpened && queue.Count == 0, "Dismissal checks require the real shell's completed startup queue.");
         ContentControl host = window.DiagnosticsPageHost;
         object? previous = host.Content;
         DiagnosticsPage? page = null;
@@ -142,9 +143,9 @@ internal static class FeedbackChecks
             // as OnMainWindowOpened. Do not replay the real window's startup/lifetime handler.
             opened.SetValue(window, false);
             Publish("source-A"); Publish("source-A");
-            Require(Queued() > 0 && Entry("source-A").Count == 2 && banner.IsVisible,
+            Require(queue.Count > 0 && Entry("source-A").Count == 2 && banner.IsVisible,
                 "The pre-Opened repeated A fixture did not retain diagnostics and queued feedback.");
-            object[] lateA = ((IEnumerable)queue).Cast<object>().ToArray();
+            object[] lateA = queue.Cast<object>().ToArray();
             await DrainUiAsync();
             Require(dismiss.IsEffectivelyVisible && dismiss.IsEnabled && dismiss.Focusable
                 && dismiss.Bounds.Width > 0 && dismiss.Bounds.Height > 0,
@@ -163,12 +164,16 @@ internal static class FeedbackChecks
                 "Closing A lost diagnostics, retained focus in hidden UI or left its banner visible.");
             Require(workTarget.IsKeyboardFocusWithin, "Closing the banner did not return focus to the previous work control "
                 + workTarget.Name + "; focus is now " + window.FocusManager?.GetFocusedElement());
-            int pendingAfterClose = Queued();
+            int pendingAfterClose = queue.Count;
             Publish("source-A");
-            Require(!banner.IsVisible && Entry("source-A").Count == 3 && Queued() == pendingAfterClose,
+            Require(!banner.IsVisible && Entry("source-A").Count == 3 && queue.Count == pendingAfterClose,
                 "A repeat after close was requeued, redisplayed or omitted from diagnostics.");
             // Dismissal may remove pending A eagerly or retain it for a render-time guard.
-            while (Queued() > 0) render.Invoke(window, new[] { Dequeue() });
+            while (firstNode.GetValue(queue) is { } node)
+            {
+                removeFirst.Invoke(queue, null);
+                render.Invoke(window, new[] { pendingValue.GetValue(node) });
+            }
             opened.SetValue(window, true);
             config.ShowWarningNotifications = config.ShowErrorNotifications = true;
             foreach (object pending in lateA) render.Invoke(window, new[] { pending });
@@ -240,7 +245,7 @@ internal static class FeedbackChecks
             // actual rendered toast X, not merely the central banner command.
             config.ShowErrorNotifications = true;
             Publish("toast-A"); Publish("toast-A"); Publish("toast-B");
-            await Program.WaitUntilAsync(() => Cards().Length == 3 && Cards().All(card => card.IsEffectivelyVisible));
+            await Program.WaitUntilAsync(() => Cards().Length == 2 && Cards().All(card => card.IsEffectivelyVisible));
             FeedbackToastContent toastA = Cards().Select(card => (FeedbackToastContent)card.Content!)
                 .First(content => content.Entry!.Context == "toast-A");
             await Program.WaitUntilAsync(() =>
@@ -266,14 +271,32 @@ internal static class FeedbackChecks
             SmokeActionClick.Execute(((FeedbackToastContent)Cards()[0].Content!).DismissButton);
             Require(!banner.IsVisible && store.IsDismissed(Entry("toast-B")),
                 "Toast B's X did not acknowledge its matching banner.");
-            Publish("toast-expiry");
-            await Program.WaitUntilAsync(() => Cards().Length == 1 && Cards()[0].IsEffectivelyVisible);
-            NotificationCard expiring = Cards()[0];
-            DateTime deadline = DateTime.UtcNow.AddSeconds(15);
-            while (!expiring.IsClosed && !expiring.IsClosing && DateTime.UtcNow < deadline) await Task.Delay(50);
-            Require(expiring.IsClosed || expiring.IsClosing, "The normal toast expiry did not occur within its bounded check.");
+            config.ShowWarningNotifications = true;
+            Publish("toast-expiry", NotificationType.Warning);
+            SessionFeedback expiryEntry = Entry("toast-expiry");
+            NotificationCard? expiring = null;
+            Button? expiryDismiss = null;
+            DataGrid workGrid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
+            await Program.WaitUntilAsync(() =>
+            {
+                window.UpdateLayout();
+                expiring = Cards().SingleOrDefault(card => card.Content is FeedbackToastContent { Entry: { } entry }
+                    && SessionFeedbackStore.SameOccurrence(entry, expiryEntry));
+                expiryDismiss = (expiring?.Content as FeedbackToastContent)?.DismissButton;
+                return expiryDismiss is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Focusable: true }
+                    && expiryDismiss.IsAttachedToVisualTree() && ReferenceEquals(TopLevel.GetTopLevel(expiryDismiss), window)
+                    && expiryDismiss.Bounds.Width >= 32 && expiryDismiss.Bounds.Height >= 32;
+            }, () => $"Expiry toast not ready: card={expiring?.Bounds}; button={expiryDismiss?.Bounds}; "
+                + $"visible={expiryDismiss?.IsEffectivelyVisible}; enabled={expiryDismiss?.IsEffectivelyEnabled}; focusable={expiryDismiss?.Focusable}.");
+            Require(workGrid.Focus() && workGrid.IsKeyboardFocusWithin, "The diagnostics grid cannot receive focus before toast expiry.");
+            Button attachedDismiss = expiryDismiss!;
+            Require(attachedDismiss.Focus(NavigationMethod.Tab) && attachedDismiss.IsFocused,
+                "The attached expiry toast X did not take keyboard focus.");
+            Console.WriteLine($"SMOKE toast expiry: attached X focused at {attachedDismiss.Bounds}; occurrence={expiryEntry.Id}.");
+            await Program.WaitUntilAsync(() => !expiring!.IsAttachedToVisualTree(), TimeSpan.FromSeconds(15), () => "The normal toast expiry did not close the card.");
+            Require(workGrid.IsKeyboardFocusWithin, "Passive toast expiry did not return focus to the previous work control.");
             Require(!store.IsDismissed(Entry("toast-expiry")), "Passive toast expiry acknowledged the underlying occurrence.");
-            Publish("toast-expiry");
+            Publish("toast-expiry", NotificationType.Warning);
             await Program.WaitUntilAsync(() => Cards().Length == 1 && Cards()[0].IsEffectivelyVisible);
             Require(Entry("toast-expiry").Count == 2, "An expired, unacknowledged failure did not remain repeatable.");
             SmokeActionClick.Execute(((FeedbackToastContent)Cards()[0].Content!).DismissButton);

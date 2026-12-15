@@ -26,9 +26,12 @@ import zlib
 
 
 BUNDLE_NAME = "MeowChan.app"
+VLC_PLUGIN_CACHE = "lib/vlc/plugins/plugins.dat"
 MINIMUM_MACOS_VERSION = "15.0"
 DEFAULT_ICON = Path(__file__).resolve().parents[1] / "Assets" / "meowchan.ico"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+THIN_LIBRARIES = ("libAvaloniaNative.dylib", "libHarfBuzzSharp.dylib", "libSkiaSharp.dylib")
+UNIVERSAL_MACHO_MAGICS = {bytes.fromhex(magic) for magic in ("cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
 
 
 class PackagingError(ValueError):
@@ -229,14 +232,20 @@ def signing_module():
 
 
 def tree_manifest(bundle: Path) -> dict:
+    cache = bundle / "Contents/Resources/application/libvlc/osx-x64" / VLC_PLUGIN_CACHE
+    check_plugin_mtimes = cache.is_file() and not cache.is_symlink()
     result = {}
     for path in bundle.rglob("*"):
         name = path.relative_to(bundle).as_posix()
-        mode = stat.S_IMODE(path.lstat().st_mode)
+        attributes = path.lstat()
+        mode = stat.S_IMODE(attributes.st_mode)
         if path.is_symlink():
             result[name] = ("symlink", os.readlink(path))
         elif path.is_file():
             result[name] = ("file", mode, hashlib.sha256(path.read_bytes()).hexdigest())
+            if check_plugin_mtimes and path.is_relative_to(cache.parent) and path.suffix == ".dylib":
+                # VLC compares the plugin mtime at whole-second precision.
+                result[name] += (attributes.st_mtime_ns // 1_000_000_000,)
         else:
             result[name] = ("directory", mode)
     return result
@@ -250,8 +259,36 @@ def write_zip(bundle: Path, archive: Path, runtime: str) -> None:
         subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), temporary], check=True)
         extracted = Path(temporary) / BUNDLE_NAME
         if tree_manifest(bundle) != tree_manifest(extracted):
-            raise PackagingError("ZIP round trip changed bundle files, permissions or symlinks.")
+            raise PackagingError("ZIP round trip changed bundle files, permissions, symlinks or cached plugin timestamps.")
         signing_module().validate(extracted, runtime)
+
+
+def thin_native_libraries(payload: Path, runtime: str) -> None:
+    """Keep the selected slice of each bundled UI library before signing."""
+    expected = {"osx-arm64": "arm64", "osx-x64": "x86_64"}[runtime]
+    for name in THIN_LIBRARIES:
+        library = payload / name
+        if not path_present(library):
+            continue
+        if library.is_symlink() or not library.is_file():
+            raise PackagingError(f"Expected regular native library: {library}")
+        with library.open("rb") as binary:
+            if binary.read(4) not in UNIVERSAL_MACHO_MAGICS:
+                # The native signature/architecture check also covers already-thin binaries.
+                continue
+        lipo = "/usr/bin/lipo" if sys.platform == "darwin" else shutil.which("llvm-lipo")
+        if lipo is None:
+            raise PackagingError("llvm-lipo is required for cross-platform macOS slice selection.")
+        arches = subprocess.check_output([lipo, "-archs", library], text=True).split()
+        if expected not in arches:
+            raise PackagingError(f"{name} has no {expected} slice: {arches}")
+        with tempfile.TemporaryDirectory(prefix=".thin-", dir=payload) as temporary:
+            thinned = Path(temporary) / name
+            subprocess.run([lipo, library, "-thin", expected, "-output", thinned], check=True)
+            if subprocess.check_output([lipo, "-archs", thinned], text=True).split() != [expected]:
+                raise PackagingError(f"{name} must contain only {expected} after thinning.")
+            thinned.chmod(stat.S_IMODE(library.stat().st_mode))
+            thinned.replace(library)
 
 
 def package_macos(
@@ -262,8 +299,13 @@ def package_macos(
     archive_path: Path | None = None,
     runtime: str | None = None,
     sign_adhoc: bool = False,
+    replacement_vlc: bool = False,
 ) -> tuple[Path, Path | None]:
+    if replacement_vlc and not (sign_adhoc and runtime == "osx-x64"):
+        raise PackagingError("--replacement-vlc requires an ad-hoc signed Intel build.")
     metadata = bundle_metadata(version)
+    if runtime is not None and runtime not in {"osx-arm64", "osx-x64"}:
+        raise PackagingError(f"Unsupported macOS runtime: {runtime}")
     if sign_adhoc and runtime not in {"osx-arm64", "osx-x64"}:
         raise PackagingError("Ad-hoc signing requires --runtime osx-arm64 or osx-x64.")
     if sign_adhoc and sys.platform != "darwin":
@@ -328,14 +370,17 @@ def package_macos(
                             target_is_directory=entry.is_dir(),
                         )
             else:
-                shutil.copytree(source, contents / "MacOS", symlinks=True)
+                payload = contents / "MacOS"
+                shutil.copytree(source, payload, symlinks=True)
+            if runtime is not None:
+                thin_native_libraries(payload, runtime)
             (resources / "meowchan.icns").write_bytes(make_icns(original_png))
             (contents / "Info.plist").write_bytes(plistlib.dumps(metadata, fmt=plistlib.FMT_XML, sort_keys=True))
             executable = contents / "MacOS" / "MeowChan"
             executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
             validate_bundle(staged_bundle, metadata, original_png)
             if sign_adhoc:
-                signing_module().sign(staged_bundle, runtime)
+                signing_module().sign(staged_bundle, runtime, distribution=not replacement_vlc)
             staged_archive = Path(staging) / ("application.zip" if archive_destination is not None and archive_destination.suffix == ".zip" else "application.tar.gz")
             if archive_destination is not None:
                 if archive_destination.suffix == ".zip":
@@ -370,9 +415,10 @@ def main() -> int:
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--runtime", choices=["osx-arm64", "osx-x64"])
     parser.add_argument("--sign-adhoc", action="store_true")
+    parser.add_argument("--replacement-vlc", action="store_true", help="sign a private Intel rebuild with compatible replacement VLC")
     arguments = parser.parse_args()
     try:
-        bundle, archive = package_macos(arguments.publish_dir, arguments.output_dir, arguments.version, arguments.icon, arguments.archive, arguments.runtime, arguments.sign_adhoc)
+        bundle, archive = package_macos(arguments.publish_dir, arguments.output_dir, arguments.version, arguments.icon, arguments.archive, arguments.runtime, arguments.sign_adhoc, arguments.replacement_vlc)
     except (OSError, ValueError, tarfile.TarError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Packaging failed: {error}\n")
     print(f"Created {'ad-hoc signed' if arguments.sign_adhoc else 'unsigned'} bundle: {bundle}")

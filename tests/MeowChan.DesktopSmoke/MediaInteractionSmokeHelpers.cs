@@ -1,8 +1,10 @@
 using Avalonia.Input;
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Avalonia.Media;
 using MeowChan.Desktop;
@@ -99,6 +101,52 @@ internal static class MediaInteractionSmokeHelpers
     internal static T? GalleryControl<T>(GalleryViewer viewer, string name) where T : Control =>
         viewer.GetGalleryVisualDescendants().OfType<T>().SingleOrDefault(control => control.Name == name);
 
+    internal static object DescribeTarget(Control target)
+    {
+        TopLevel? root = TopLevel.GetTopLevel(target);
+        Point? point = null;
+        Visual? hit = null;
+        if (root is { IsVisible: true } && target.IsAttachedToVisualTree() && target.IsArrangeValid
+            && target.Bounds.Width > 0 && target.Bounds.Height > 0)
+        {
+            try
+            {
+                point = root.PointToClient(target.PointToScreen(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2)));
+                hit = root.InputHitTest(point.Value) as Visual;
+            }
+            catch (ArgumentException) { } // The control can move between native roots during layout.
+        }
+        return new
+        {
+            target.Name, automationId = AutomationProperties.GetAutomationId(target),
+            attached = target.IsAttachedToVisualTree(), visible = target.IsEffectivelyVisible, enabled = target.IsEffectivelyEnabled,
+            target.Focusable, focused = target.IsKeyboardFocusWithin, bounds = target.Bounds.ToString(),
+            root = root?.GetType().Name, rootName = root?.Name, rootActive = (root as Window)?.IsActive,
+            point = point?.ToString(), hit = (hit as Control)?.Name ?? hit?.GetType().Name,
+            hitWithinTarget = hit?.GetSelfAndVisualAncestors().Contains(target)
+        };
+    }
+
+    internal static void BringOverflowTargetIntoView(GalleryViewer viewer, Control target)
+    {
+        TopLevel? root = TopLevel.GetTopLevel(target);
+        ScrollViewer? scroller = viewer.OverflowFlyout.Content as ScrollViewer;
+        root?.UpdateLayout();
+        scroller?.UpdateLayout();
+        target.BringIntoView();
+        if (scroller != null && target.TranslatePoint(default, scroller) is { } origin)
+        {
+            double y = scroller.Offset.Y;
+            if (origin.Y < 0) y += origin.Y;
+            else if (origin.Y + target.Bounds.Height > scroller.Viewport.Height)
+                y += origin.Y + target.Bounds.Height - scroller.Viewport.Height;
+            double max = Math.Max(0, scroller.Extent.Height - scroller.Viewport.Height);
+            scroller.Offset = new Vector(scroller.Offset.X, Math.Clamp(y, 0, max));
+        }
+        scroller?.UpdateLayout();
+        root?.UpdateLayout();
+    }
+
     internal static Task MoveInGalleryAsync(MediaNativeInput native, GalleryViewer viewer, Control presentation, double horizontal) =>
         native.MoveAsync(() => Task.FromResult(TopLevel.GetTopLevel(presentation) is Window root
                 && !ReferenceEquals(root, TopLevel.GetTopLevel(viewer)) ? (Control)root : viewer),
@@ -142,9 +190,21 @@ internal static class MediaInteractionSmokeHelpers
         if (tracks.Length != 1)
             throw new InvalidOperationException($"Expected exactly one native slider track; found {tracks.Length} for {slider.Name}.");
         Track track = tracks[0];
-        double thumb = track.Thumb?.Bounds.Width ?? 12;
-        return track.TranslatePoint(new Point(thumb / 2 + fraction * (track.Bounds.Width - thumb), track.Bounds.Height / 2), slider)
+        return track.TranslatePoint(TrackPoint(track, slider.Orientation, fraction), slider)
             ?? throw new InvalidOperationException("Native slider track has no transform.");
+    }
+
+    internal static Point TrackPoint(Track track, Orientation orientation, double fraction)
+    {
+        if (fraction is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(fraction));
+        if (track.IsDirectionReversed) fraction = 1 - fraction;
+        if (orientation == Orientation.Vertical)
+        {
+            double thumb = track.Thumb?.Bounds.Height ?? 12;
+            return new Point(track.Bounds.Width / 2, track.Bounds.Height - (thumb / 2 + fraction * (track.Bounds.Height - thumb)));
+        }
+        double width = track.Thumb?.Bounds.Width ?? 12;
+        return new Point(width / 2 + fraction * (track.Bounds.Width - width), track.Bounds.Height / 2);
     }
 
     internal static Point ReadyTrackPoint(Slider slider, double fraction, bool requireEnabled = true)

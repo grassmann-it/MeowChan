@@ -18,7 +18,8 @@ public sealed record ShortcutHelpContext(
     CommandScope ScopeContext = CommandScope.None,
     IReadOnlyList<string>? NoteKeys = null,
     bool AssignedOnly = true,
-    IReadOnlyList<string>? ExpandedAreas = null)
+    IReadOnlyList<string>? ExpandedAreas = null,
+    bool? TaggingWalk = null)
 {
     /// <summary>The context of the Settings button: every area, every action, nothing preselected.</summary>
     public static ShortcutHelpContext Settings { get; } = new(null, Array.Empty<string>(), AssignedOnly: false);

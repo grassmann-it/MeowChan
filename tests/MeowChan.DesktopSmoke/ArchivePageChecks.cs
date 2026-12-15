@@ -27,6 +27,7 @@ internal static class ArchivePageChecks
         await ArchiveSearchStateChecks.RunAsync();
         await CheckArchiveColumnsAsync(page);
         await CheckEmptySearchAsync(window, page);
+        await CheckDownFromSearchAsync(page);
         await ReaderPassiveFocusChecks.RunAsync(window, page, id);
         ListBox threads = page.FindControl<ListBox>("ArchiveThreads")!;
         threads.SelectedIndex = 0;
@@ -123,6 +124,11 @@ internal static class ArchivePageChecks
         await Program.WaitUntilAsync(() => window.FocusManager!.GetFocusedElement() is Visual focused
             && focused.GetVisualAncestors().Contains(page.FindControl<ListBox>("ArchivePosts")!));
 
+        Click(page.FindControl<Button>("ArchiveOpenGallery")!);
+        await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.Content is GalleryViewer viewer
+            && viewer.CurrentEntry?.Key.Thread == id);
+        Click(GalleryControl<Button>((GalleryViewer)gallery.Content!, "GalleryClose"));
+
         // A captured self-quote exercises the real quote/reader path without changing source data.
         CapturedPost quotePost = page.CurrentThread!.GetPosts().Single();
         ArchiveAssetRow quoteAsset = media.ItemsSource.Cast<ArchiveAssetRow>().Single();
@@ -179,17 +185,21 @@ internal static class ArchivePageChecks
         if (mediaTiles.IsVisible) mediaTiles.SelectedItem = previewAsset;
         else media.SelectedItem = previewAsset;
         await FlushAsync();
-        Require(page.FindControl<Button>("PreviewArchiveMediaButton")!.IsEnabled,
-            "Selecting the visible saved-media item did not enable its preview action.");
+        Button openSavedMedia = page.FindControl<Button>("ArchiveMediaSelectionGallery")!;
+        Require(openSavedMedia.IsEffectivelyVisible && openSavedMedia.IsEnabled,
+            "Selecting the visible saved-media item did not enable its gallery action.");
         // Supersede an off-thread saved-media association before it can publish its overlay.
-        Click(page.FindControl<Button>("PreviewArchiveMediaButton")!);
+        Control mediaList = mediaTiles.IsVisible ? mediaTiles : media;
+        KeyEventArgs quickView = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space };
+        mediaList.RaiseEvent(quickView);
+        Require(quickView.Handled, "Space in the saved-media list did not start a quick view.");
         await window.OpenGalleryAsync(id, origin: focusOrigin);
         GalleryViewer associationWinner = (GalleryViewer)gallery.Content!;
         await FlushAsync();
         Require(ReferenceEquals(gallery.Content, associationWinner),
             "A superseded saved-media association replaced the newer gallery.");
         Click(GalleryControl<Button>(associationWinner, "GalleryClose"));
-        Click(page.FindControl<Button>("PreviewArchiveMediaButton")!);
+        Click(openSavedMedia);
         await Program.WaitUntilAsync(() => gallery.IsVisible);
         try
         {
@@ -246,9 +256,13 @@ internal static class ArchivePageChecks
                 Border readerContent = page.FindControl<Border>("ArchiveReaderContent")!;
                 double blankBelowReader = page.Bounds.Height - (readerContent.TranslatePoint(default, page)!.Value.Y + readerContent.Bounds.Height);
                 bool errorShown = page.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ArchiveErrorBanner")!.IsVisible;
-                Console.WriteLine($"SMOKE archive stacked footer {mode}/{language}: listVisible={page.FindControl<Grid>("ArchiveListPane")!.IsVisible}, readerRows={readerPane.RowDefinitions.Count}, statusStrip={root.RowDefinitions[2].ActualHeight}, blankBelowReader={blankBelowReader}, errorShown={errorShown}");
+                StackPanel status = page.FindControl<StackPanel>("ArchiveStatusStrip")!;
+                Require(root.RowDefinitions.Count == 2 && Grid.GetRow(status) == 1,
+                    "The archive error strip must occupy the second root row.");
+                double statusHeight = root.RowDefinitions[1].ActualHeight;
+                Console.WriteLine($"SMOKE archive stacked footer {mode}/{language}: listVisible={page.FindControl<Grid>("ArchiveListPane")!.IsVisible}, readerRows={readerPane.RowDefinitions.Count}, statusStrip={statusHeight}, blankBelowReader={blankBelowReader}, errorShown={errorShown}");
                 Require(readerPane.RowDefinitions.Count == 2 && page.FindControl<TextBlock>("ArchivePartialHint") == null
-                    && (errorShown || blankBelowReader <= root.Margin.Bottom + 1),
+                    && (errorShown || statusHeight <= 1 && blankBelowReader <= root.Margin.Bottom + 1),
                     "The stacked archive reader still reserves a footer or status row below its content.");
                 if (mode == "Barebones" && language == "en") await CheckNarrowStatusOverlayAsync(window, page, id);
             }
@@ -264,6 +278,41 @@ internal static class ArchivePageChecks
         await ArchiveNavigationChecks.RunAsync(window);
         await GalleryViewerChecks.RunAsync(window);
         Console.WriteLine("SMOKE archive: real post capture, restart, watch removal, plain offline reader, verified image preview, independent media loading and compact EN/DE pages passed.");
+    }
+
+    private static async Task CheckDownFromSearchAsync(ArchivePage page)
+    {
+        TextBox search = page.FindControl<TextBox>("ArchiveSearchText")!;
+        Control results = page.ThreadListFocusTarget;
+        object? Selected() => results switch
+        {
+            ListBox cards => cards.SelectedItem,
+            DataGrid table => table.SelectedItem,
+            _ => null
+        };
+        void ClearSelection()
+        {
+            if (results is ListBox cards) cards.SelectedItems!.Clear();
+            else ((DataGrid)results).SelectedItems.Clear();
+        }
+        static void SendDown(Control control) => control.RaiseEvent(new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down
+        });
+
+        ClearSelection();
+        Require(search.Focus(), "Could not focus the archive text search.");
+        SendDown(search);
+        Require(results.IsKeyboardFocusWithin && Selected() is ArchiveThreadRow,
+            "Down from the archive search must focus and select its first result.");
+        await Program.WaitUntilAsync(() => !page.IsBusy);
+
+        ClearSelection();
+        Require(results.Focus(), "Could not focus the unselected archive results.");
+        SendDown(results);
+        Require(Selected() is ArchiveThreadRow, "Down in an unselected result list must select its first row.");
+        await Program.WaitUntilAsync(() => !page.IsBusy);
+        ClearSelection();
     }
 
     private static async Task CheckEmptySearchAsync(MainWindow window, ArchivePage page)
@@ -350,7 +399,9 @@ internal static class ArchivePageChecks
         await RequireHitAsync(() => !overlay.IsVisible && Hits(lastRow, list), lastRow, "The empty narrow status overlay is shown or takes the pointer from the list.");
         Show(text);
         box = Bounds(overlay);
-        Rect resultBox = Bounds(results), barBox = Bounds(bar);
+        // A5: a one-page list without a selection has no docked footer; the overlay then stands above the results border's lower edge.
+        Rect resultBox = Bounds(results);
+        Rect barBox = bar.IsEffectivelyVisible ? Bounds(bar) : new Rect(resultBox.Left, resultBox.Bottom, resultBox.Width, 0);
         Console.WriteLine($"SMOKE archive narrow status overlay list: overlay={box}, results={resultBox}, pager={barBox}, list={listBox}, lastRowProbe={lastRow}");
         Require(overlay.IsEffectivelyVisible && Inside(resultBox, box) && box.Bottom <= barBox.Top + 1 && !box.Intersects(barBox),
             $"The narrow archive status overlay is not shown inside the stacked list above its docked pager: overlay={box}, results={resultBox}, pager={barBox}.");
@@ -417,6 +468,11 @@ internal static class ArchivePageChecks
                 long builds = viewer.ContextBuildCount;
                 Texts.SetLanguage(language);
                 await window.ArchivePage.ReaderLocalizationTask;
+                await viewer.MediaDetailsTask.WaitAsync(TimeSpan.FromSeconds(10));
+                // Publishing the session again, as a panel preference write does, must reuse unchanged metadata.
+                await window.SessionHost.CaptureProjectionAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                await FlushAsync();
+                await viewer.MediaDetailsTask.WaitAsync(TimeSpan.FromSeconds(10));
                 await FlushAsync();
                 Require(viewer.ContextBuildCount == builds + 1,
                     $"Shell gallery localization expected one context rebuild, observed {viewer.ContextBuildCount - builds}.");

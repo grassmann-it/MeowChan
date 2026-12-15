@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
@@ -14,11 +13,14 @@ public sealed class SettingsLanguageRefreshStateTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void LabelRefreshPreservesSemanticDraftRevisionAndPendingWait(bool simulateBindingClears)
+    public void LabelRefreshPreservesSemanticDraftRevisionAndPendingWait(bool simulateBindingClears) =>
+        ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
-        // Exercise the production choice-refresh helper and CLR setters, not a source
-        // string model. No Avalonia controls, dispatcher, filesystem probe or Save runs.
-        var editor = CreateEditor();
+        using var wait = new CancellationTokenSource();
+        using SettingsEditor editor = new(new Config
+        {
+            Theme = "Dark", WorkspaceMode = "Advanced", ReadingFontSize = "Large", GalleryPlaybackMode = "Slideshow", Language = "en"
+        });
         var notifications = new List<string?>();
         var slideshowVisibility = new List<bool>();
         editor.PropertyChanged += (_, e) =>
@@ -37,7 +39,6 @@ public sealed class SettingsLanguageRefreshStateTests : IDisposable
                 case nameof(SettingsEditor.GalleryPlaybackModeChoices): editor.SelectedGalleryPlaybackMode = null; break;
             }
         };
-        using var wait = new CancellationTokenSource();
         Set(editor, "_destinationWait", wait);
         Set(editor, "_destinationStatus", DownloadDestinationStatus.BelowReserve);
         Set(editor, "_draftRevision", 37L);
@@ -45,9 +46,9 @@ public sealed class SettingsLanguageRefreshStateTests : IDisposable
         // Includes a same-code label refresh as well as actual EN/DE transitions.
         foreach (string language in new[] { "de", "en", "en", "de" })
         {
-            Texts.SetLanguage(language);
             int visibilityStart = slideshowVisibility.Count;
-            RefreshChoiceLabels(editor);
+            if (language == Texts.Language) Texts.Initialize();
+            else Texts.SetLanguage(language);
 
             // A transient ComboBox clear must not publish a hidden slideshow
             // field: that removes focus and collapses raw caret/selection in UI.
@@ -83,14 +84,16 @@ public sealed class SettingsLanguageRefreshStateTests : IDisposable
         Assert.False(editor.IsGallerySlideshow);
         Assert.Equal(new[] { false }, slideshowVisibility);
         Assert.Equal(39L, Get<long>(editor, "_draftRevision"));
-    }
+    });
 
     [Fact]
-    public void GuardRestoresOnFailureAndDoesNotSuppressUnrelatedRealInput()
+    public void GuardRestoresOnFailureAndDoesNotSuppressUnrelatedRealInput() =>
+        ReaderSettingsEditorTests.RunWithSettingsResources(() =>
     {
-        var editor = CreateEditor();
         using var wait = new CancellationTokenSource();
+        using SettingsEditor editor = new();
         Set(editor, "_destinationWait", wait);
+        long revision = Get<long>(editor, "_draftRevision");
         editor.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(SettingsEditor.ThemeChoices)) return;
@@ -98,29 +101,12 @@ public sealed class SettingsLanguageRefreshStateTests : IDisposable
             throw new InvalidOperationException("binding failure");
         };
 
-        var error = Assert.Throws<TargetInvocationException>(() => RefreshChoiceLabels(editor));
-        Assert.IsType<InvalidOperationException>(error.InnerException);
+        var error = Assert.Throws<InvalidOperationException>(() => Texts.SetLanguage("de"));
+        Assert.Equal("binding failure", error.Message);
         Assert.False(Get<bool>(editor, "_refreshingLanguageLabels"));
-        Assert.Equal(1L, Get<long>(editor, "_draftRevision"));
+        Assert.Equal(revision + 1, Get<long>(editor, "_draftRevision"));
         Assert.True(wait.IsCancellationRequested);
-    }
-
-    private static SettingsEditor CreateEditor()
-    {
-        // Match existing CLR-only Settings tests; bypass InitializeComponent entirely.
-        var editor = (SettingsEditor)RuntimeHelpers.GetUninitializedObject(typeof(SettingsEditor));
-        Set(editor, "_config", new Config());
-        Set(editor, "_selectedTheme", new SettingsChoice("Dark", "old theme label"));
-        Set(editor, "_selectedWorkspaceMode", new SettingsChoice("Advanced", "old mode label"));
-        Set(editor, "_selectedReadingFontSize", new SettingsChoice("Large", "old font label"));
-        Set(editor, "_selectedGalleryPlaybackMode", new SettingsChoice("Slideshow", "old gallery label"));
-        Set(editor, "_selectedLanguage", new LanguageInfo("en", "old language label"));
-        return editor;
-    }
-
-    private static void RefreshChoiceLabels(SettingsEditor editor) =>
-        typeof(SettingsEditor).GetMethod("RefreshChoiceLabels", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(editor, null);
+    });
 
     private static void Set(SettingsEditor editor, string fieldName, object? value) =>
         typeof(SettingsEditor).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(editor, value);

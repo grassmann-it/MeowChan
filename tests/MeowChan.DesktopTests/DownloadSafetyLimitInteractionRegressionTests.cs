@@ -261,7 +261,7 @@ public sealed class DownloadSafetyLimitInteractionRegressionTests : IDisposable
             Assert.False(string.IsNullOrWhiteSpace(editor.ParallelSafetyHint));
             Assert.NotEqual("settings.parallelSafetyLimit", Texts.T("settings.parallelSafetyLimit"));
             Assert.Equal(Texts.T("settings.parallelSafetyLimit"), editor.ParallelSafetyLabel);
-            Assert.Equal(Texts.T("settings.parallelSafetyHint"), editor.ParallelSafetyHint);
+            Assert.Equal(Texts.T("settings.parallelSafetyHint", DownloadQueue.ProtectiveParallelDownloadsCeiling, Config.MaxParallelDownloadsMinimum, DownloadQueue.MaximumParallelDownloadsSafetyLimit), editor.ParallelSafetyHint);
             Assert.Contains("1–256", editor.ParallelSafetyHint);
             Assert.Contains("32", editor.ParallelSafetyHint);
             Assert.DoesNotContain("Effective parallelism is the smaller", editor.ParallelSafetyHint);

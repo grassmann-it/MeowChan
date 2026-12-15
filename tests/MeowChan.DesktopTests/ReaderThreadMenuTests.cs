@@ -46,14 +46,16 @@ public sealed class ReaderThreadMenuTests : IDisposable
     {
         string[] expected =
         [
+            "reader.thread-info", "reader.jump-to-day", "thread.tags", "thread.favorite-toggle", "export.open-html-dialog",
             "archive.capture-toggle", "watch.check", "watch.retry-media", "rules.edit-scope",
-            "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "location.open-source", "selection.copy-links", "watch.remove"
+            "thread.details", "thread.show-in-media", "location.open-folder",
+            "location.open-source", "selection.copy-links", "watch.remove"
         ];
         Assert.Equal(expected, ArchivePage.ReaderThreadMenuIds);
-        // The builder adds exactly those entries, in that order (separators after the media rules and before the watch).
+        // The builder adds exactly those entries, in that order (separators between thread management, reading, locations and removal).
         string source = Source("Desktop/Views/Archive/ArchivePage.ThreadMenu.cs");
         Assert.Equal(expected, AddedCommandIds(source, "internal ContextMenu BuildReaderThreadMenu()"));
-        Assert.Equal(2, Regex.Matches(source, "new Separator\\(\\)").Count);
+        Assert.Equal(4, Regex.Matches(source, @"builder\.Section\(\)").Count);
         // Deleting a thread permanently stays in the lists.
         Assert.DoesNotContain("archive.delete-permanently", source);
     }
@@ -84,7 +86,7 @@ public sealed class ReaderThreadMenuTests : IDisposable
     }
 
     [Fact]
-    public void TheToolbarHasAThreadMenuButtonRightBeforeTheSettingsGearAndNoCaptureButton()
+    public void TheToolbarKeepsTheThreadMenuInTheThreadGroupAndSettingsAtTheEnd()
     {
         XDocument page = XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml"));
         XElement[] items = page.Descendants().Where(element => element.Name.LocalName == "ActionToolBar").Single(bar => (string?)bar.Attribute(X + "Name") == "ReaderToolbar")
@@ -92,7 +94,10 @@ public sealed class ReaderThreadMenuTests : IDisposable
         string?[] names = items.Select(item => (string?)item.Attribute(X + "Name")).ToArray();
         Assert.DoesNotContain("CapturePostsButton", names);
         int gear = Array.IndexOf(names, "ReaderSettingsOpen"), thread = Array.IndexOf(names, "ReaderThreadOpen");
-        Assert.True(thread >= 0 && gear == thread + 1, "Thread ▾ stands right before the settings gear (Tom, F16 21.11.: thread, then settings).");
+        Assert.True(thread >= 0 && gear > thread);
+        Assert.Equal(thread - 1, Array.IndexOf(names, "ReaderThreadInfoOpen"));
+        Assert.Equal(thread + 1, Array.IndexOf(names, "ReaderPostFiltersOpen"));
+        Assert.Contains(items[gear].Attributes(), attribute => attribute.Name.LocalName == "ActionToolBar.PanelSlot" && attribute.Value == "Right");
         Assert.DoesNotContain("ReaderViewOpen", names);
         Assert.Contains("OnReaderThreadMenuClick", (string?)items[thread].Attribute("Click"));
         // Work-view id of the menu button (the policy row of the same id decides bar or More).
@@ -156,11 +161,36 @@ public sealed class ReaderThreadMenuTests : IDisposable
     [Fact]
     public void TheShortcutToggleAndTheMenuEntryDoNotBothHandleTheKey()
     {
-        // The shell routes Ctrl+Shift+L itself (ToggleFollowLiveByShortcut); the view options' key handler must skip that entry,
-        // otherwise one key press would switch it on and off again.
+        // The shell routes Ctrl+Shift+L itself (ToggleFollowLiveByShortcut) once for the active reader;
+        // the view options' key handler skips that entry and the Thread menu does not handle it a second time.
         string live = Source("Desktop/Views/Archive/ArchivePage.Live.cs");
         Assert.Contains("shortcutViaRouter: true", live);
-        Assert.Contains("option.ShortcutViaRouter ||", Source("Desktop/Views/Archive/ArchivePage.ReaderView.cs"));
-        Assert.Contains("live.ToggleFollowLiveByShortcut", Source("Desktop/Shell/MainWindow.Shortcuts.cs"));
+        Assert.True(Regex.IsMatch(live, @"RegisterViewOption\(""watch\.follow-live""[^;]*shortcutViaRouter:\s*true\)"),
+            "watch.follow-live must declare shortcutViaRouter: true so OnReaderViewKeyDown skips it.");
+        string readerView = Source("Desktop/Views/Archive/ArchivePage.ReaderView.cs");
+        int skip = readerView.IndexOf("if (option.ShortcutViaRouter) continue;", StringComparison.Ordinal);
+        int match = readerView.IndexOf("CommandBindings.Matches(e, option.CommandId)", skip, StringComparison.Ordinal);
+        Assert.True(skip >= 0 && match > skip);
+        string threadMenu = Source("Desktop/Views/Archive/ArchivePage.ThreadMenu.cs");
+        Assert.DoesNotContain("watch.follow-live", threadMenu);
+        Assert.DoesNotContain("ToggleFollowLiveByShortcut", threadMenu);
+        string shortcuts = Source("Desktop/Shell/MainWindow.Shortcuts.cs");
+        Assert.Contains("if (_shortcutRouter == null || _archivePage is not { } archive || _archiveTagAndFilterCommandsRegistered) return;", shortcuts);
+        Assert.Contains("_archiveTagAndFilterCommandsRegistered = true;", shortcuts);
+        Assert.Contains("if (archive.FindControl<Control>(\"ArchiveReaderPane\") is { } readerPane)", shortcuts);
+        Assert.Contains("bool ReaderShown() => _gallery == null && !HasBlockingPageDecision()", shortcuts);
+        Assert.Contains("&& (_largeReaderOpen || _selectedPage == WorkspacePage.Archive);", shortcuts);
+        Assert.Contains("new CommandRegistration(\"watch.follow-live\", readerPane, ReaderShown,", shortcuts);
+        Assert.Contains("() => archive.CanToggleFollowLiveByShortcut, archive.ToggleFollowLiveByShortcut", shortcuts);
+        Assert.Equal(1, Regex.Matches(shortcuts, @"new CommandRegistration\(""watch\.follow-live""").Count);
+        Assert.Equal(1, Regex.Matches(shortcuts, @"\bToggleFollowLiveByShortcut\b").Count);
+        string navigation = Source("Desktop/Shell/MainWindow.Navigation.cs");
+        int ensureStart = navigation.IndexOf("private void EnsureArchivePage()", StringComparison.Ordinal);
+        Assert.True(ensureStart >= 0);
+        int ensureEnd = navigation.IndexOf("private void EnsureSettingsPage()", ensureStart, StringComparison.Ordinal);
+        Assert.True(ensureEnd > ensureStart);
+        string ensure = navigation[ensureStart..ensureEnd];
+        Assert.Contains("if (_isClosing || _archivePage != null) return;", ensure);
+        Assert.Equal(1, Regex.Matches(ensure, @"\bRegisterArchiveTagAndFilterCommands\(\);").Count);
     }
 }

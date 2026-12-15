@@ -16,6 +16,9 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.WorkViews;
 using Texts = MeowChan.Desktop.Localization.Texts;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
@@ -70,8 +73,12 @@ internal static class ReaderUxChecks
                 await File.WriteAllTextAsync(Path.Combine(threadMedia, "unrelated.txt"), "keep me");
             }
             posts = await StrictMediaFixture.BindAsync(threadMedia, id, posts);
+            // The selection smoke re-registers 1000–1004 as watches. Keep those
+            // archive directories out of the final page's permanent-deletion batch.
+            DateTimeOffset captured = deletionFixture && thread is 1050 or 1051
+                ? DateTimeOffset.UnixEpoch.AddDays(thread) : DateTimeOffset.UtcNow;
             await catalog.CaptureAsync(new CapturedThreadSnapshot(id, "https://boards.4chan.org/g/thread/" + thread,
-                "Reader UX " + thread, ThreadSourceState.Archived, DateTimeOffset.UtcNow, threadMedia, posts));
+                "Reader UX " + thread, ThreadSourceState.Archived, captured, threadMedia, posts));
         }
         if (!deletionFixture) await ReaderStabilityChecks.SeedAsync(catalog, media);
         if (!deletionFixture) await ReaderPostWidthChecks.SeedAsync(catalog, media);
@@ -138,6 +145,11 @@ internal static class ReaderUxChecks
             await ReaderPostWidthChecks.RunAsync(window);
             return;
         }
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_TYPOGRAPHY_ONLY") == "1")
+        {
+            await ReaderPostWidthChecks.RunTypographyAsync(window);
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MEOWCHAN_READER_STABILITY_ONLY") == "1")
         {
             await ReaderStabilityChecks.RunAsync(window);
@@ -190,6 +202,7 @@ internal static class ReaderUxChecks
         if (Environment.GetEnvironmentVariable("MEOWCHAN_READER_TOOLBAR_ONLY") == "1")
         {
             await ReaderToolbarChecks.RunAsync(window);
+            await ReaderToolbarChecks.CheckContinueFromHiddenListAsync(window, Hero);
             return;
         }
         window.Width = 1520; window.Height = 920;
@@ -247,18 +260,16 @@ internal static class ReaderUxChecks
         Console.WriteLine("SMOKE reader UX: full-window ownership, readable media, real arrow routing, continuous post list, frozen thread navigation, A→D return, zoom, Tab and list-origin restore passed.");
     }
 
-    // Each scoped journey starts from its own real archive query and opened reader.
-    // No prior journey's selected post, gallery session or query snapshot is reused.
-    private static WindowStartupFit SetReaderJourneyGeometry(MainWindow window)
+    internal static WindowStartupFit SetFittedReaderWindow(MainWindow window, Size desired)
     {
         Avalonia.Platform.Screen screen = window.Screens.ScreenFromWindow(window)
             ?? throw new InvalidOperationException("Reader journey fixture has no native screen.");
         Size client = window.ClientSize;
         Size frame = window.FrameSize ?? client;
         WindowStartupFit target = WindowStartupGeometry.Fit(
-            new Size(1520, 920),
-            new Size(1520 + Math.Max(0, frame.Width - client.Width),
-                920 + Math.Max(0, frame.Height - client.Height)),
+            desired,
+            new Size(desired.Width + Math.Max(0, frame.Width - client.Width),
+                desired.Height + Math.Max(0, frame.Height - client.Height)),
             new Size(window.MinWidth, window.MinHeight), screen.WorkingArea, window.RenderScaling,
             window.Position, WindowStartupGeometry.NormalFrameInsetPixels);
         window.Width = target.Client.Width;
@@ -269,7 +280,8 @@ internal static class ReaderUxChecks
 
     internal static async Task RunJourneyAsync(MainWindow window, string id)
     {
-        WindowStartupFit target = SetReaderJourneyGeometry(window);
+        // Each scoped journey starts from its own real archive query and opened reader.
+        WindowStartupFit target = SetFittedReaderWindow(window, new Size(1520, 920));
         try
         {
             await Program.WaitUntilAsync(() =>
@@ -517,49 +529,57 @@ internal static class ReaderUxChecks
             .Single(button => AutomationProperties.GetAutomationId(button) == "ArchiveResultsGallery");
         Click(page.FindControl<Button>("NextThreadsButton")!);
         await Program.WaitUntilAsync(() => !page.IsBusy && results.ItemCount == 2);
-        TextBlock pager = page.FindControl<TextBlock>("ArchiveThreadPage")!;
-        string? listPage = pager.Text;
+        Ursa.Controls.Pagination pager = page.FindControl<Ursa.Controls.Pagination>("ArchiveResultsPagination")!;
+        int? listPage = pager.CurrentPage;
         double? originalSplit = page.ArchiveSplitPreference;
+        ToolbarLayoutSet originalLayouts = ToolbarCustomization.Current;
         try
         {
-            foreach ((double width, bool overflow) in new[] { (1000d, false), (270d, true) })
+            foreach (var (width, fromMenu) in new[] { (1000d, true), (270d, true), (1000d, false) })
             {
                 page.ArchiveSplitPreference = width;
+                if (!fromMenu)
+                {
+                    ToolbarLayout layout = new(ToolbarLabels.Text, [], [new("archive.results.gallery", ToolbarPlacement.Bar, true)]);
+                    ToolbarCustomization.Load(originalLayouts.With("ArchiveResultActions", layout).Format());
+                    page.ApplyToolbarLayouts();
+                }
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                bool underMore = resultActions.OverflowHost?.Children.Contains(resultsGallery) == true;
-                Require(underMore == overflow, $"The {width}-DIP results pane did not exercise the expected gallery presentation.");
 
                 var selected = (ArchiveThreadRow)results.Items[0]!;
                 results.SelectedItem = selected;
                 await Program.WaitUntilAsync(() => !page.IsBusy);
                 await page.MediaLoadTask;
-                ToggleButton? more = resultActions.GetVisualDescendants().OfType<ToggleButton>()
-                    .SingleOrDefault(button => AutomationProperties.GetAutomationId(button) == "ArchiveResultActionsMore");
-                if (overflow)
+                ScrollViewer scroll = results.Scroll as ScrollViewer
+                    ?? throw new InvalidOperationException("The archive results have no scroll viewer.");
+                double listOffset = scroll.Offset.Y;
+                ItemsControl? menu = null;
+                GalleryViewer viewer;
+                if (fromMenu)
                 {
-                    Require(more is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "The list-origin gallery overflow is not reachable.");
-                    more!.IsChecked = true;
+                    Require(ActionToolBar.IsOmitted(resultsGallery) && resultActions.OverflowHost?.Children.Contains(resultsGallery) != true,
+                        $"The {width}-DIP results pane duplicated the gallery action outside the Archive menu.");
+                    ItemsControl archiveMenu = SmokeActionClick.OpenArchiveMenu(page);
+                    menu = archiveMenu;
+                    await Program.WaitUntilAsync(() => SmokeActionClick.IsOpen(archiveMenu));
+                    MenuItem action = archiveMenu.Items.OfType<MenuItem>()
+                        .Single(item => AutomationProperties.GetAutomationId(item) == "gallery.open-results");
+                    await Program.WaitUntilAsync(() => GalleryActionIsReachable(action),
+                        () => $"Gallery entry at {width} DIP: bounds={action.Bounds}, root={TopLevel.GetTopLevel(action)}");
+                    viewer = await EnterListGalleryAsync(window, gallery, archiveMenu, action, width);
                 }
-
-                await Program.WaitUntilAsync(() => GalleryActionIsReachable(resultsGallery),
-                    () => $"gallery action at {width} DIP: bounds={resultsGallery.Bounds}, root={TopLevel.GetTopLevel(resultsGallery)}");
-                Require(resultsGallery.Focus(), "The list-origin gallery action could not receive focus.");
-                await Program.WaitUntilAsync(() => ReferenceEquals(TopLevel.GetTopLevel(resultsGallery)?.FocusManager?.GetFocusedElement(), resultsGallery));
-                // Enter runs both ICommand and the actual Click used to close the overflow.
-                int galleryClicks = 0;
-                void ObserveGalleryClick(object? sender, RoutedEventArgs args) => galleryClicks++;
-                resultsGallery.Click += ObserveGalleryClick;
-                try
+                else
                 {
-                    resultsGallery.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-                    resultsGallery.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Enter });
+                    await Program.WaitUntilAsync(() => !resultActions.IsInOverflow(resultsGallery)
+                        && resultActions.IsVisualAncestorOf(resultsGallery) && GalleryActionIsReachable(resultsGallery),
+                        () => $"Pinned results gallery at {width} DIP: bounds={resultsGallery.Bounds}, visible={resultsGallery.IsEffectivelyVisible}.");
+                    Require(resultsGallery.Focus(NavigationMethod.Tab) && resultsGallery.IsFocused,
+                        "The pinned results gallery button could not receive focus.");
+                    SmokeActionClick.Execute(resultsGallery);
+                    await Program.WaitUntilAsync(() => gallery is { IsVisible: true, Content: GalleryViewer }
+                        && gallery.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap));
+                    viewer = (GalleryViewer)gallery.Content!;
                 }
-                finally { resultsGallery.Click -= ObserveGalleryClick; }
-                Require(galleryClicks == 1, "The list-origin gallery Enter did not invoke exactly one actual button click.");
-                if (overflow) await Program.WaitUntilAsync(() => more!.IsChecked != true);
-
-                await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap));
-                GalleryViewer viewer = (GalleryViewer)gallery.Content!;
                 if (!viewer.CaptureState().ContextOpen) Click(GalleryButton(viewer, "GalleryToggleContext"));
                 await Program.WaitUntilAsync(() => viewer.CaptureState().ContextOpen
                     && viewer.GetGalleryVisualDescendants().OfType<Button>().Any(button => button.Name == "GalleryReadPost"
@@ -567,15 +587,19 @@ internal static class ReaderUxChecks
                 Click(GalleryButton(viewer, "GalleryReadPost"));
                 await Program.WaitUntilAsync(() => reader.IsVisible && !gallery.IsVisible && !page.IsBusy);
                 Click(page.FindControl<Button>("ArchiveGalleryReturn")!);
+                Require(gallery.IsVisible && ReferenceEquals(gallery.Content, viewer),
+                    "Reader return did not bring back the same list-origin gallery.");
                 Click(GalleryButton(viewer, "GalleryClose"));
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
 
                 // Release plan §1 P2: result actions return to the selected row or the results list.
-                Require(!reader.IsVisible && !gallery.IsVisible && pager.Text == listPage && search.Text == "Reader UX",
+                Require(!reader.IsVisible && !gallery.IsVisible && pager.CurrentPage == listPage && search.Text == "Reader UX",
                     "List-origin gallery close lost the search or page.");
                 Require(results.SelectedItems!.OfType<ArchiveThreadRow>().Select(row => row.Summary.Id).SequenceEqual([selected.Summary.Id]),
                     "List-origin gallery close changed the selected result.");
-                Require(more?.IsChecked != true, "Returning from the list-origin gallery reopened its overflow popup.");
+                Require(Math.Abs(scroll.Offset.Y - listOffset) <= 1,
+                    $"List-origin gallery close changed the results scroll position at {width} DIP: {listOffset} → {scroll.Offset.Y}.");
+                Require(menu == null || !SmokeActionClick.IsOpen(menu), "Returning from the list-origin gallery reopened the Archive menu.");
                 Control? focus = window.FocusManager?.GetFocusedElement() as Control;
                 string focusState = $"type={focus?.GetType().Name}; id={focus?.Name}; bounds={focus?.Bounds}; "
                     + $"visible={focus?.IsEffectivelyVisible}; focusable={focus?.Focusable}; inResults={focus != null && results.IsVisualAncestorOf(focus)}";
@@ -588,13 +612,62 @@ internal static class ReaderUxChecks
                 RawKeyboardInput.Press(window, Key.Down);
                 await Program.WaitUntilAsync(() => results.SelectedItem is ArchiveThreadRow row && row.Summary.Id == next,
                     () => $"Down did not move the restored results selection at {width} DIP.");
-                Console.WriteLine($"SMOKE list-origin round trip: width={width}, overflow={overflow}, focus={focus?.GetType().Name}, preserved search/page/selection and moved to the next result.");
+                Console.WriteLine($"SMOKE list-origin round trip: width={width}, origin={(fromMenu ? "Archive menu" : "results toolbar")}, "
+                    + $"focus={focus?.GetType().Name}, preserved search/page/selection and moved to the next result.");
             }
         }
-        finally { page.ArchiveSplitPreference = originalSplit; }
+        finally
+        {
+            page.ArchiveSplitPreference = originalSplit;
+            ToolbarCustomization.Load(originalLayouts.Format());
+            page.ApplyToolbarLayouts();
+        }
     }
 
-    private static bool GalleryActionIsReachable(Button action)
+    private static async Task<GalleryViewer> EnterListGalleryAsync(Window window, ContentControl gallery,
+        ItemsControl menu, MenuItem action, double width)
+    {
+        Require(action.Command?.CanExecute(action.CommandParameter) == true,
+            "The list-origin gallery entry has no executable command.");
+        Require(action.Focus(NavigationMethod.Tab) && action.IsFocused,
+            "The list-origin gallery entry could not receive focus.");
+
+        int commandActivations = 0, galleryMounts = 0;
+        void ObserveActivation(object? sender, RoutedEventArgs args)
+        {
+            // MenuItem.OnClick handles this event after executing its bound command.
+            if (args.Handled && ReferenceEquals(args.Source, action)) commandActivations++;
+        }
+        void ObserveGallery(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property == ContentControl.ContentProperty && gallery.Content is GalleryViewer) galleryMounts++;
+        }
+
+        action.AddHandler(MenuItem.ClickEvent, ObserveActivation, RoutingStrategies.Bubble, handledEventsToo: true);
+        gallery.PropertyChanged += ObserveGallery;
+        try
+        {
+            RawKeyboardInput.Press(TopLevel.GetTopLevel(action)!, Key.Enter);
+            await Program.WaitUntilAsync(() => !SmokeActionClick.IsOpen(menu),
+                () => $"Enter did not dismiss the Archive menu at {width} DIP. Command activations: {commandActivations}.");
+            Require(commandActivations == 1,
+                $"One Enter at {width} DIP executed the list-origin gallery command {commandActivations} times.");
+            await Program.WaitUntilAsync(() => gallery is { IsVisible: true, Content: GalleryViewer }
+                && gallery.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap),
+                () => $"The gallery opened by Enter at {width} DIP did not show an image. Gallery mounts: {galleryMounts}.");
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Require(commandActivations == 1 && galleryMounts == 1,
+                $"One Enter at {width} DIP must execute one command and mount one gallery, got {commandActivations} and {galleryMounts}.");
+            return (GalleryViewer)gallery.Content!;
+        }
+        finally
+        {
+            gallery.PropertyChanged -= ObserveGallery;
+            action.RemoveHandler(MenuItem.ClickEvent, ObserveActivation);
+        }
+    }
+
+    private static bool GalleryActionIsReachable(Control action)
     {
         if (!action.IsEffectivelyVisible || !action.IsEffectivelyEnabled
             || TopLevel.GetTopLevel(action) is not { IsVisible: true } root) return false;
@@ -654,7 +727,7 @@ internal static class ReaderUxChecks
         {
             foreach (string layout in new[] { "List", "Table" })
             {
-                SmokeActionClick.Execute(page.FindControl<Button>("ArchiveLayout" + layout)!);
+                SmokeActionClick.SetArchiveView(page, layout);
                 await Program.WaitUntilAsync(() => page.ArchiveLayoutPreference == layout);
                 DataGrid table = page.FindControl<DataGrid>("ArchiveThreadTable")!;
                 ListBox cards = page.FindControl<ListBox>("ArchiveThreads")!;
@@ -738,7 +811,7 @@ internal static class ReaderUxChecks
         {
             await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
             {
-                SmokeActionClick.Execute(page.FindControl<Button>("ArchiveLayout" + originalLayout)!);
+                SmokeActionClick.SetArchiveView(page, originalLayout);
                 await Program.WaitUntilAsync(() => page.ArchiveLayoutPreference == originalLayout);
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in ReaderUxChecks: " + exception));
         }
@@ -752,7 +825,9 @@ internal static class ReaderUxChecks
         var mediaBefore = window.SessionHost.GetFavorites().ToArray();
         var bookmarksBefore = await window.SessionHost.ReadPostBookmarksAsync();
         ResourceId id = page.CurrentThread!.Summary.Id;
-        Button star = page.FindControl<ArchiveThreadFavoriteButton>("ArchiveCurrentThreadFavorite")!;
+        const string favoriteCommand = "thread.favorite-toggle";
+        Button threadMenu = page.FindControl<Button>("ReaderThreadOpen")!;
+        ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
         bool Marked() => window.SessionHost.GetThreadFavorites().Contains(id);
         Require(!Marked(), "Thread-favorite reader fixture must start unmarked.");
         Exception? failureBeforeCleanup = null;
@@ -761,36 +836,50 @@ internal static class ReaderUxChecks
             foreach (string language in new[] { "de", "en" })
             {
                 Texts.SetLanguage(language);
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                string add = language == "de" ? "Thread als Favorit markieren" : "Favorite thread";
-                Require(Avalonia.Automation.AutomationProperties.GetName(star) == add && MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) == false,
-                    "Reader thread star lost its localized add label or unmarked state.");
-                star.Focus(); Click(star);
-                await Program.WaitUntilAsync(() => Marked() && MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) == true,
-                    () => "star: marked " + Marked() + ", shown mark " + MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) + ", attached " + star.IsAttachedToVisualTree()
-                        + ", enabled " + star.IsEnabled + ", visible " + star.IsEffectivelyVisible + ", bounds " + star.Bounds + ", row " + (star.DataContext as ArchiveThreadRow)?.Summary.Id
-                        + ", current " + id);
-                string remove = language == "de" ? "Threadfavorit entfernen" : "Remove thread favorite";
-                Require(Avalonia.Automation.AutomationProperties.GetName(star) == remove,
-                    "Reader thread star lost its localized remove label.");
-                Click(star);
-                await Program.WaitUntilAsync(() => !Marked() && MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) == false);
+                await page.ReaderLocalizationTask;
+                await ToggleFromMenuAsync("archive.threadFavorite.add");
+                await Program.WaitUntilAsync(Marked);
+                await ToggleFromMenuAsync("archive.threadFavorite.remove");
+                await Program.WaitUntilAsync(() => !Marked());
             }
             Config customized = original.Clone();
-            customized.ShortcutBindings = customized.ShortcutBindings.Set("thread.favorite-toggle",
-                new[] { MeowChan.Desktop.Commands.ShortcutGesture.Parse("Primary+Shift+F9") });
-            long revision = MeowChan.Desktop.Commands.ShortcutService.Revision;
+            customized.ShortcutBindings = customized.ShortcutBindings.Set(favoriteCommand, [ShortcutGesture.Parse("Primary+Shift+F9")]);
+            long revision = ShortcutService.Revision;
             await window.SessionHost.ApplySettingsAsync(customized);
-            await Program.WaitUntilAsync(() => MeowChan.Desktop.Commands.ShortcutService.Revision > revision);
-            Button toolbarOrigin = page.FindControl<Button>("ArchiveOpenGallery")!;
-            KeyModifiers modifiers = (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control) | KeyModifiers.Shift;
-            for (int attempt = 0; attempt < 2; attempt++)
+            await Program.WaitUntilAsync(() => ShortcutService.Revision > revision);
+            Grid pane = page.FindControl<Grid>("ArchiveReaderPane")!;
+            Button openGallery = page.FindControl<Button>("ArchiveOpenGallery")!;
+            Control? ToolbarAnchor() => bar.IsInOverflow(openGallery) ? bar.More : openGallery;
+            RawInputModifiers modifiers = (OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control) | RawInputModifiers.Shift;
+            KeyEventArgs? delivery = null;
+            void ObserveKeyDown(object? sender, KeyEventArgs args) { if (args.Key == Key.F9) delivery = args; }
+            pane.AddHandler(InputElement.KeyDownEvent, ObserveKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+            try
             {
-                toolbarOrigin.Focus();
-                toolbarOrigin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F9, KeyModifiers = modifiers });
-                bool expected = attempt == 0;
-                await Program.WaitUntilAsync(() => Marked() == expected && MeowChan.Desktop.Controls.FavoriteStar.MarkOf(star.Content) == expected);
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    await Program.WaitUntilAsync(() => ToolbarAnchor() is { Focusable: true } anchor
+                        && pane.IsVisualAncestorOf(anchor) && GalleryActionIsReachable(anchor)
+                        && CommandRouter.IsRoutingContextActive(pane, anchor),
+                        () => $"Thread favorite toolbar: anchor={ToolbarAnchor()?.Name}, bounds={ToolbarAnchor()?.Bounds}, "
+                            + $"visible={ToolbarAnchor()?.IsEffectivelyVisible}, overflow={bar.IsInOverflow(openGallery)}, active={window.IsActive}, "
+                            + $"popup={CommandRouter.HasOpenPopup(window)}.");
+                    Control toolbarOrigin = ToolbarAnchor()!;
+                    Require(toolbarOrigin.Focus(NavigationMethod.Tab) && ReferenceEquals(window.FocusManager?.GetFocusedElement(), toolbarOrigin),
+                        $"The thread favorite shortcut anchor {toolbarOrigin.Name} did not receive focus.");
+                    delivery = null;
+                    RawKeyboardInput.Press(window, Key.F9, modifiers);
+                    string state = $"anchor={toolbarOrigin.Name}, bounds={toolbarOrigin.Bounds}, deliveredTo={(delivery?.Source as Control)?.Name}, "
+                        + $"modifiers={delivery?.KeyModifiers}, handled={delivery?.Handled}, binding={ShortcutService.Current.Display(favoriteCommand)}";
+                    Require(delivery != null && ReferenceEquals(delivery.Source, toolbarOrigin) && delivery.Handled,
+                        "The reader did not handle the remapped favorite key from its focused toolbar anchor. " + state);
+                    bool expected = attempt == 0;
+                    await Program.WaitUntilAsync(() => Marked() == expected,
+                        () => $"Thread {id}: expected marked={expected}, actual={Marked()}. {state}.");
+                    Console.WriteLine($"SMOKE thread favorite shortcut: thread={id}, marked={Marked()}, {state}.");
+                }
             }
+            finally { pane.RemoveHandler(InputElement.KeyDownEvent, ObserveKeyDown); }
             var bookmarksAfter = await window.SessionHost.ReadPostBookmarksAsync();
             Require(mediaBefore.SequenceEqual(window.SessionHost.GetFavorites()) && bookmarksBefore.Revision == bookmarksAfter.Revision
                 && bookmarksBefore.Bookmarks.SequenceEqual(bookmarksAfter.Bookmarks),
@@ -801,14 +890,39 @@ internal static class ReaderUxChecks
         {
             await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
             {
-                long restoreRevision = MeowChan.Desktop.Commands.ShortcutService.Revision;
+                long restoreRevision = ShortcutService.Revision;
                 await window.SessionHost.ApplySettingsAsync(original);
-                await Program.WaitUntilAsync(() => MeowChan.Desktop.Commands.ShortcutService.Revision > restoreRevision);
+                await Program.WaitUntilAsync(() => ShortcutService.Revision > restoreRevision);
                 Texts.SetLanguage(originalLanguage);
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in ReaderUxChecks: " + exception));
         }
         Console.WriteLine("SMOKE thread favorites: reader commit/unmark, EN/DE, toolbar custom shortcut and independent media/bookmarks passed.");
+
+        async Task ToggleFromMenuAsync(string labelKey)
+        {
+            var favorite = page.FindControl<ArchiveThreadFavoriteButton>("ArchiveCurrentThreadFavorite")!;
+            bool marked = labelKey == "archive.threadFavorite.remove";
+            await Program.WaitUntilAsync(() => favorite.DataContext is ArchiveThreadRow row
+                && row.ThreadFavorite == marked && row.CanToggleThreadFavorite,
+                () => $"Thread favorite state has not settled to {marked} for {id}");
+            ItemsControl menu;
+            if (bar.IsInOverflow(threadMenu)) menu = SmokeActionClick.OpenToolbarSubmenu(bar, threadMenu);
+            else
+            {
+                await Program.WaitUntilAsync(() => GalleryActionIsReachable(threadMenu));
+                SmokeActionClick.Execute(threadMenu);
+                menu = threadMenu.ContextMenu!;
+            }
+            await Program.WaitUntilAsync(() => SmokeActionClick.IsOpen(menu));
+            MenuItem entry = menu.Items.OfType<MenuItem>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == favoriteCommand);
+            string label = Texts.T(labelKey);
+            Require(Equals(entry.Header, label) && AutomationProperties.GetName(entry) == label && entry.IsEffectivelyEnabled,
+                $"The Thread menu favorite entry must offer '{label}' in {Texts.Language}.");
+            SmokeActionClick.Execute(entry);
+            SmokeActionClick.Close(menu);
+        }
     }
 
     private static async Task CheckEmbeddedArchiveFooterAsync(MainWindow window, ArchivePage page)
@@ -829,7 +943,7 @@ internal static class ReaderUxChecks
             foreach (string code in new[] { "en", "de" })
             {
                 if (page.ArchiveLayoutPreference != layout)
-                    SmokeActionClick.Execute(page.FindControl<Button>("ArchiveLayout" + layout)!);
+                    SmokeActionClick.SetArchiveView(page, layout);
                 await Program.WaitUntilAsync(() => page.ArchiveLayoutPreference == layout && !page.IsBusy);
                 Texts.SetLanguage(code);
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
@@ -867,25 +981,25 @@ internal static class ReaderUxChecks
                     TraceNext("readiness-timeout");
                     throw;
                 }
-                TextBlock label = page.FindControl<TextBlock>("ArchiveThreadPage")!;
                 Grid listPane = page.FindControl<Grid>("ArchiveListPane")!;
                 Grid readerPane = page.FindControl<Grid>("ArchiveReaderPane")!;
                 Control activeList = layout == "Table" ? page.FindControl<DataGrid>("ArchiveThreadTable")!
                     : page.FindControl<ListBox>("ArchiveThreads")!;
                 Rect left = Bounds(results), right = Bounds(reader), footerBox = Bounds(footer);
-                Rect pageBox = Bounds(pagination), labelBox = Bounds(label), listBox = Bounds(activeList);
+                Rect pageBox = Bounds(pagination), listBox = Bounds(activeList);
+                Grid root = page.FindControl<Grid>("ArchiveRoot")!;
+                StackPanel statusStrip = page.FindControl<StackPanel>("ArchiveStatusStrip")!;
+                double statusStripHeight = root.RowDefinitions[Grid.GetRow(statusStrip)].ActualHeight;
                 Console.WriteLine("SMOKE embedded archive footer: " + JsonSerializer.Serialize(new
                 {
                     layout, language = Texts.Language, theme = window.ActualThemeVariant.ToString(), scale = window.RenderScaling,
                     client = window.ClientSize.ToString(), results = left.ToString(), reader = right.ToString(),
-                    footer = footerBox.ToString(), pagination = pageBox.ToString(), label = labelBox.ToString(),
-                    range = label.Text, list = listBox.ToString(),
+                    footer = footerBox.ToString(), pagination = pageBox.ToString(), list = listBox.ToString(),
                     listRows = listPane.RowDefinitions.Count, readerRows = readerPane.RowDefinitions.Count,
-                    statusStripHeight = page.FindControl<Grid>("ArchiveRoot")!.RowDefinitions[2].ActualHeight,
+                    statusStripHeight,
                     blankBelowFooter = Bounds(page).Bottom - footerBox.Bottom,
                     blankBelowResults = Bounds(page).Bottom - left.Bottom,
-                    blankBelowReader = Bounds(page).Bottom - right.Bottom,
-                    footerInline = page.FindControl<ArchiveFooterLayout>("ArchiveResultsRange")!.IsInline
+                    blankBelowReader = Bounds(page).Bottom - right.Bottom
                 }));
                 Require(results.IsEffectivelyVisible && reader.IsEffectivelyVisible
                     && Math.Abs(left.Bottom - right.Bottom) <= 1,
@@ -894,36 +1008,28 @@ internal static class ReaderUxChecks
                 // below the list and never over it; neither pane keeps a footer row below its border.
                 Border bar = page.FindControl<Border>("ArchiveResultsBar")!;
                 Rect barBox = Bounds(bar);
-                Require(ReferenceEquals(footer.Parent, bar) && Grid.GetRow(bar) == 1
-                    && bar.GetVisualAncestors().Contains(results)
+                Require(ReferenceEquals(footer.Parent, bar) && bar.Parent is Grid resultRows
+                    && Grid.GetRow(bar) == resultRows.RowDefinitions.Count - 1
+                    && Grid.GetRow(activeList) < Grid.GetRow(bar) && bar.GetVisualAncestors().Contains(results)
                     && listPane.RowDefinitions.Count == 2 && readerPane.RowDefinitions.Count == 2,
                     "Archive pagination is not docked in its result border, or a pane keeps a footer row.");
-                Require(footer.IsEffectivelyVisible && pagination.IsEffectivelyVisible && label.IsEffectivelyVisible
-                    && !string.IsNullOrWhiteSpace(label.Text) && label.DesiredSize.Width <= label.Bounds.Width + 1
-                    && Contains(footerBox, pageBox) && Contains(footerBox, labelBox)
+                Require(footer.IsEffectivelyVisible && pagination.IsEffectivelyVisible
+                    && page.FindControl<TextBlock>("ArchiveThreadPage") == null
+                    && Contains(footerBox, pageBox) && Math.Abs(footerBox.Width - pageBox.Width) <= 1
                     && Contains(left, barBox) && Contains(new Rect(default(Point), window.ClientSize), footerBox)
                     && listBox.Bottom <= barBox.Top + 1 && barBox.Top - listBox.Bottom <= 3
                     && left.Bottom - barBox.Bottom <= 3,
-                    "Archive pagination/range is clipped, covers the list, or leaves unused space in the result border.");
-                // ARCH-DENSE-01: one line when pager and range fit, otherwise range below pager; never overlapping.
-                ArchiveFooterLayout range = page.FindControl<ArchiveFooterLayout>("ArchiveResultsRange")!;
-                bool besidePager = pageBox.Right + ArchiveFooterLayout.InlineGap - 1 <= labelBox.Left
-                    && labelBox.Top >= pageBox.Top - 1 && labelBox.Bottom <= pageBox.Bottom + 1;
-                Require(range.IsInline ? besidePager : pageBox.Bottom <= labelBox.Top,
-                    "Archive pager and range label overlap or do not match the chosen footer arrangement.");
-                Require(layout != "List" || range.IsInline,
-                    "Archive pager and range label still use two lines although both fit the default list pane.");
-                // ARCH-DENSE-01 (user decision 11.11.2026): status and loading messages are an
-                // overlay; without an error the status row reserves nothing and both boxes end
+                    "Archive pagination does not fill the results footer or the footer covers the list.");
+                // ARCH-DENSE-01: transient status messages use an overlay. Without an error,
+                // the status row reserves nothing and both boxes end
                 // at the page margin. Showing a message must not move list, pager or reader.
-                Grid root = page.FindControl<Grid>("ArchiveRoot")!;
                 double rootMargin = root.Margin.Bottom;
                 Require(page.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ArchiveErrorBanner")!.IsVisible
                     // The split spans the empty status row, so measure the visible edges, not the row.
                     || (Bounds(page).Bottom - left.Bottom <= rootMargin + 1
                         && Bounds(page).Bottom - right.Bottom <= rootMargin + 1),
                     "Archive status row still reserves idle height below the result and reader boxes: "
-                    + $"statusRow={root.RowDefinitions[2].ActualHeight}, belowResults={Bounds(page).Bottom - left.Bottom}, belowReader={Bounds(page).Bottom - right.Bottom}, margin={rootMargin}.");
+                    + $"statusRow={statusStripHeight}, belowResults={Bounds(page).Bottom - left.Bottom}, belowReader={Bounds(page).Bottom - right.Bottom}, margin={rootMargin}.");
                 MethodInfo operationMessage = typeof(ArchivePage).GetMethod("OperationMessage", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 MethodInfo expireMessage = typeof(ArchivePage).GetMethod("ExpireStatusMessage", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 static bool Same(Rect a, Rect b) => Math.Abs(a.X - b.X) <= 0.5 && Math.Abs(a.Y - b.Y) <= 0.5
@@ -948,7 +1054,6 @@ internal static class ReaderUxChecks
                 string previousMessage = message.Text ?? string.Empty;
                 // Empty: the overlay is not shown and the content beneath takes the pointer.
                 operationMessage.Invoke(page, new object?[] { "action", string.Empty, false });
-                // Saved-media loading is its own channel; it ends with its load, then the overlay goes.
                 await Program.WaitUntilAsync(() => { window.UpdateLayout(); return !overlay.IsVisible; });
                 Point probe = new(right.Left + 24, right.Bottom - 20);
                 await RequireHitAsync(() => !overlay.IsVisible && HitsReader(probe), probe,
@@ -1003,7 +1108,7 @@ internal static class ReaderUxChecks
                 Require(message.IsVisible == !string.IsNullOrWhiteSpace(previousMessage)
                     && Same(Bounds(results), left) && Same(Bounds(reader), right),
                     "Restoring the archive status message left a blank status item or moved the boxes.");
-                Require(page.FindControl<WrapPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
+                Require(page.FindControl<DockPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
                     "Embedded archive lost its reader status line.");
                 Ursa.Controls.PaginationButton next = pagination.GetVisualDescendants().OfType<Ursa.Controls.PaginationButton>()
                     .Single(button => button.Name == Ursa.Controls.Pagination.PART_NextButton);
@@ -1019,7 +1124,7 @@ internal static class ReaderUxChecks
         finally
         {
             if (page.ArchiveLayoutPreference != originalLayout)
-                SmokeActionClick.Execute(page.FindControl<Button>("ArchiveLayout" + originalLayout)!);
+                SmokeActionClick.SetArchiveView(page, originalLayout);
             Texts.SetLanguage(language);
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
         }
@@ -1034,7 +1139,7 @@ internal static class ReaderUxChecks
             "ArchiveReaderFullscreen", "ExportArchiveButton", "ArchiveHistoryBack",
             "ReaderPreviousThread", "ReaderPreviousPost", "ReaderNextPost", "ReaderNextThread"
         };
-        string[] labeled = { "ArchiveCloseReader", "ArchiveOpenGallery", "ArchiveReaderFullscreen", "ExportArchiveButton", "ArchiveHistoryBack" };
+        string[] labeled = { "ArchiveCloseReader", "ArchiveOpenGallery", "ExportArchiveButton", "ArchiveHistoryBack" };
         try
         {
             foreach (string language in new[] { "de", "en" })
@@ -1048,18 +1153,13 @@ internal static class ReaderUxChecks
                     Button button = page.FindControl<Button>(name)!;
                     if (button.Content is not Control icon)
                         throw new InvalidOperationException(name + " lost its compact icon after language change.");
-                    if (labeled.Contains(name))
-                        Require(icon is StackPanel panel && panel.Children.OfType<TextBlock>().Any(text => !string.IsNullOrWhiteSpace(text.Text)),
-                            name + " lost its visible action label.");
-                    if (name == "ArchiveHistoryBack")
-                    {
-                        string label = MeowChan.Desktop.Commands.CommandCatalog.Label("reader.history-back");
-                        Require(icon is StackPanel historyPanel && historyPanel.Children.OfType<TextBlock>().Any(text => text.Text == label)
-                            && Avalonia.Automation.AutomationProperties.GetName(button) == label,
-                            "Reader history lost its localized visible label or accessible command name.");
-                    }
+
+                    if (name == "ArchiveReaderFullscreen")
+                        Require(icon is Border { OpacityMask: Avalonia.Media.ImageBrush }
+                            && Avalonia.Automation.AutomationProperties.GetName(button) == MeowChan.Desktop.Commands.CommandCatalog.Label("window.fullscreen"),
+                            "Full screen lost its icon or localized accessible name.");
                     // A detached control keeps a stale IsEffectivelyVisible; a work view's omitted item is parked outside the bar.
-                    if (!button.IsEffectivelyVisible || Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(button)
+                    if (Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(button)
                         .OfType<ActionToolBar>().Any(bar => bar.OmittedHost.Children.Contains(button))) continue;
                     // R2 (Thread ▾) made the bar fuller: an action the bar moved into "More" is checked where the user finds it,
                     // in the opened overflow popup (as HtmlExportButtonLabelChecks does for Export).
@@ -1069,8 +1169,21 @@ internal static class ReaderUxChecks
                     {
                         Require(overflow.More?.IsEffectivelyVisible == true, name + " moved into More, but the bar shows no More toggle.");
                         overflow.More!.IsChecked = true;
-                        await Program.WaitUntilAsync(() => { window.UpdateLayout(); return button.IsAttachedToVisualTree() && button.Bounds.Width > 0; },
+                        await Program.WaitUntilAsync(() => { window.UpdateLayout(); return button.IsAttachedToVisualTree()
+                            && button.IsEffectivelyVisible && button.Bounds.Width > 0; },
                             () => name + " is not shown in the opened More popup.");
+                    }
+                    else if (!button.IsEffectivelyVisible) continue;
+                    if (labeled.Contains(name))
+                    {
+                        Require(icon is IconLabel { Label: { IsEffectivelyVisible: true, Bounds.Width: > 0 }, Text.Length: > 0 },
+                            name + " lost its visible action label.");
+                        if (name == "ArchiveHistoryBack")
+                        {
+                            string label = MeowChan.Desktop.Commands.CommandCatalog.Label("reader.history-back");
+                            Require(((IconLabel)icon).Text == label && Avalonia.Automation.AutomationProperties.GetName(button) == label,
+                                "Reader history lost its localized visible label or accessible command name.");
+                        }
                     }
                     Point? position = icon.TranslatePoint(default, button);
                     Require(button.Bounds.Width > 0 && (labeled.Contains(name) || button.Bounds.Width <= 40)
@@ -1267,10 +1380,20 @@ internal static class ReaderUxChecks
         Click(GalleryButton(viewer, "GalleryFit"));
         await ResizeGalleryAsync(new Size(2200, 1500), "bounded maximum fit");
         Require(MatchesFit(), "Fit did not follow the enlarged viewport.");
-        Click(GalleryButton(viewer, "GalleryActual"));
-        await Program.WaitUntilAsync(() => viewer.CaptureState().PhysicalZoom == 1
-            && viewer.GetGalleryVisualDescendants().OfType<Image>().Any(image => image.Name == "GalleryImage"
-            && image.Source is Bitmap bitmap && bitmap.PixelSize.Width == 1800));
+        Button actual = GalleryButton(viewer, "GalleryActual");
+        IEnumerable<Bitmap> GalleryBitmaps() => viewer.GetGalleryVisualDescendants().OfType<Image>()
+            .Where(image => image.Name == "GalleryImage").Select(image => image.Source).OfType<Bitmap>();
+        string ActualSizeState() => $"post={viewer.CaptureState().PostId}, physicalZoom={viewer.CaptureState().PhysicalZoom}, "
+            + $"renderScaling={TopLevel.GetTopLevel(viewer)?.RenderScaling}, bitmapPixels=[{string.Join(", ", GalleryBitmaps().Select(bitmap => bitmap.PixelSize))}], "
+            + $"viewport={viewport.Bounds.Size}, actualVisible={actual.IsEffectivelyVisible}, actualEnabled={actual.IsEffectivelyEnabled}.";
+        Console.WriteLine("SMOKE gallery zoom before Original size: " + ActualSizeState());
+        Click(actual);
+        try
+        {
+            await Program.WaitUntilAsync(() => viewer.CaptureState().PhysicalZoom == 1
+                && GalleryBitmaps().Any(bitmap => bitmap.PixelSize.Width == 1800), ActualSizeState);
+        }
+        finally { Console.WriteLine("SMOKE gallery zoom after Original size: " + ActualSizeState()); }
         Click(GalleryButton(viewer, "GalleryFit"));
         await ResizeGalleryAsync(originalSize, "original viewport restored");
         window.Position = originalPosition;
@@ -1356,9 +1479,11 @@ internal static class ReaderUxChecks
     private static Button GalleryButton(GalleryViewer viewer, string name) => viewer.GetGalleryVisualDescendants().OfType<Button>().Single(button => button.Name == name);
     private static void PressKey(Control control, Key key) { control.Focus(); control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key }); }
     private static void Click(Control control) => control.RaiseEvent(new RoutedEventArgs(control is MenuItem ? MenuItem.ClickEvent : Button.ClickEvent));
-    // R8: the large reader's host holds the frame (ReaderLargeFrame) with the media sidebar beside the pane, not the pane itself.
+    // The large reader layout hosts the thread list beside the frame that owns the pane and media sidebar.
     internal static bool HostsLargeReader(ContentControl reader, ArchivePage page) =>
-        page.FindControl<Grid>("ArchiveReaderPane")!.Parent is Grid { Name: "ReaderLargeFrame" } frame && ReferenceEquals(reader.Content, frame);
+        page.FindControl<Grid>("ArchiveReaderPane")!.Parent is Grid { Name: "ReaderLargeFrame", Parent: Grid { Name: "ReaderLargeLayout" } layout }
+        && ReferenceEquals(reader.Content, layout)
+        && ReferenceEquals(page.FindControl<Grid>("ArchiveListPane")!.Parent, layout);
 
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

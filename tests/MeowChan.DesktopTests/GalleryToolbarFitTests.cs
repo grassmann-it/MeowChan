@@ -1,6 +1,17 @@
+using System.Security.Cryptography;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
@@ -19,7 +30,7 @@ public sealed class GalleryToolbarFitTests : IDisposable
     // ---- the cost of each control (dip) -----------------------------------------------------------------------------------
 
     private const double Square = 32;            // Workspace.Size.Input: every icon-only button
-    private const double GroupGap = 12;          // the sides' Spacing and the toolbar's ColumnSpacing
+    private const double GroupGap = 8;           // the sides' Spacing and the gap around the pager
     private const double InGroup = 8;            // workspace-tool-group Spacing (the mode switch uses 4)
     private const double ButtonPadding = 24;     // a labelled button: 12 either side
     private const double CharWidth = 7.5;        // an average character of the 13 px UI font, rounded up so the check errs on the narrow side
@@ -40,42 +51,30 @@ public sealed class GalleryToolbarFitTests : IDisposable
 
     private static double Group(params double[] controls) => controls.Sum() + InGroup * (controls.Length - 1);
 
-    private static double SlideshowToggle(GalleryChromePlan plan, string start, string pause)
-    {
-        // Compact (below 1100): the icon and the split button's arrow. Wider: icon, 4, the longer of the two labels, and the arrow.
-        double toggle = plan.ModeIcons ? Square : ButtonPadding + 14 + 4 + Labelled(start, pause);
-        return toggle + Square;
-    }
-
-
-    private static double LayoutButton(GalleryChromePlan plan) => ButtonPadding + 16 + 8 + Text(Texts.T("gallery.layout.button")) + 8 + 16; // icon, label, chevron
-
     /// <summary>The width the plan's bar needs in dip: centred navigation plus two equal outside columns.</summary>
     private static double Demand(GalleryChromePlan plan)
     {
-        string start = Texts.T("viewer.playback.start"), pause = Texts.T("viewer.playback.pause");
+        // The fit panel removes optional labels before the pager needs a line of its own.
         List<double> left = new(), right = new();
         if (plan.ModeSwitch) left.Add(ModeSwitch(plan));
-        if (plan.Zoom) left.Add(plan.ActualSize ? Group(Square, Square) : Square);
-        if (plan.PanelToggle || plan.Favorite)
-            left.Add(Group(Enumerable.Repeat(Square, (plan.PanelToggle ? 1 : 0) + (plan.Favorite ? 1 : 0)).ToArray()));
-        List<double> tools = new();
-        if (plan.Tags) tools.Add(Square);
-        if (plan.Help) tools.Add(Square);
-        if (tools.Count > 0) left.Add(Group(tools.ToArray()));
-        if (plan.Slideshow) right.Add(SlideshowToggle(plan, start, pause));
+        if (plan.More) right.Add(plan.Favorite ? Group(Square, Square) : Square);
         List<double> view = new();
-        if (plan.More) view.Add(Square);
-        if (plan.LayoutOnBar) view.Add(LayoutButton(plan));
-        if (view.Count > 0) right.Add(Group(view.ToArray()));
-        if (plan.ToolsToggle) right.Add(Square);
+        if (plan.Zoom) view.Add(plan.ActualSize ? Group(Square, Square) : Square);
+        if (plan.Tags) view.Add(Square);
+        if (plan.Help) view.Add(Square);
+        if (plan.Slideshow) view.Add(2 * Square);
+        if (plan.LayoutOnBar) view.Add(16 + 16 + 4 + 14); // padding, icon, gap and chevron
+        if (plan.ToolsToggle) view.Add(Square);
+        if (view.Count > 0) right.Add(Group(view.ToArray()) + InGroup);
+        if (plan.PanelToggle || plan.TagInput) right.Add(Square);
         double Side(List<double> groups) => groups.Count == 0 ? 0 : groups.Sum() + GroupGap * (groups.Count - 1);
-        return (plan.Nav ? Navigation() : 0) + 2 * Math.Max(Side(left), Side(right)) + 2 * GroupGap;
+        double outside = 2 * Math.Max(Side(left), Side(right));
+        return (plan.Nav ? Navigation() : 0) + outside + 2 * GroupGap;
     }
 
     // ---- the widths worth checking: both sides of every stage edge, the window's minimum and wide ones -----------------------
 
-    private static readonly double[] Widths = [760, 800, 899, 900, 1099, 1100, 1279, 1280, 1440, 1920];
+    private static readonly double[] Widths = [759, 760, 800, 899, 900, 1099, 1100, 1279, 1280, 1440, 1920];
 
     private static GalleryChromePlan Plan(WorkView view, double width, bool slideshowActive, bool video = false) =>
         GalleryChromePlan.Resolve(new GalleryChromeInput(GalleryChromeMode.View, view, GalleryLayoutChoice.Default, MediaFocus: false,
@@ -94,7 +93,7 @@ public sealed class GalleryToolbarFitTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Cases))]
-    public void TheBarOfEveryViewAndLanguageFitsOnOneRowAtEveryWidthFromTheWindowMinimum(WorkView view, string language, double width, bool slideshow)
+    public void TheBarOfEveryViewAndLanguageFitsOnOneRowAtTheMeasuredWidths(WorkView view, string language, double width, bool slideshow)
     {
         Texts.SetLanguage(language);
         GalleryChromePlan plan = Plan(view, width, slideshow);
@@ -105,14 +104,127 @@ public sealed class GalleryToolbarFitTests : IDisposable
     }
 
     [Fact]
-    public void TheWindowMinimumIsTheNarrowestBarAndItIsStageThree()
+    public void CompactShellMinimumUsesStageFourAndKeepsGalleryNavigation()
     {
-        // MainWindow.axaml: MinWidth 760. The gallery is as wide as the window, so 760 is the narrowest bar there is (stage 4 is only
-        // reached by a viewer hosted in something narrower than the window).
+        const double minimum = 340;
         string window = File.ReadAllText(Root("Desktop/Shell/MainWindow.axaml"));
-        Assert.Contains("MinWidth=\"760\"", window);
+        Assert.Contains($"MinWidth=\"{minimum}\"", window);
+        Assert.Equal(4, GalleryChromePlan.OverflowStage(minimum));
         Assert.Equal(3, GalleryChromePlan.OverflowStage(760));
+        GalleryChromePlan plan = Plan(WorkView.Advanced, minimum, slideshowActive: true);
+        Assert.True(plan.Nav && plan.More && plan.Slideshow);
+        Assert.False(plan.ActualSize || plan.Zoom || plan.ModeSwitch);
+        Assert.True(plan.PanelToggle);
+        Assert.True(plan.MenuTools && plan.ModeSwitchInMenu && plan.FavoriteInMenu);
+        Assert.True(Demand(plan) > Room(minimum)); // the centred pager gets its own row at the window minimum
     }
+
+    [Fact]
+    public void GalleryLabelsRetainTheirStateBetweenTheHideAndReturnWidths() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        GalleryToolbarActionContent label = new(new Border(), "Gallery action");
+        Button action = new() { Content = label, Classes = { "gallery-toolbar-action" } };
+        Border pager = new() { Width = 120, Height = 32 };
+        GalleryToolbarPanel toolbar = new() { Children = { new Border { Width = 32 }, pager, action } };
+        Window window = new() { Width = 800, Height = 120, Content = toolbar };
+        try
+        {
+            window.Show();
+            BooruComponentDispatcher.DrainJobs();
+            window.UpdateLayout();
+            Assert.True(label.ShowLabel);
+            double threshold = Math.Ceiling(pager.DesiredSize.Width + 2 * (action.DesiredSize.Width + GroupGap));
+            double insideBand = threshold + 4;
+            SetWidth(threshold - 4, showLabel: false);
+            SetWidth(insideBand, showLabel: false);
+            SetWidth(threshold + 2 * ToolbarLabelTiers.LabelReturnRoom + 4, showLabel: true);
+            SetWidth(insideBand, showLabel: true);
+
+            void SetWidth(double width, bool showLabel)
+            {
+                toolbar.Width = width;
+                window.UpdateLayout();
+                BooruComponentDispatcher.DrainJobs();
+                Assert.Equal(showLabel, label.ShowLabel);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(340)]
+    [InlineData(360)]
+    public void BothNavigationButtonsFitAndCanNavigateBesideTheSlideshow(double width) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory directory = new();
+        string name = "toolbar.png";
+        string path = Path.Combine(directory.Path, name);
+        byte[] bytes = Convert.FromBase64String((string)GalleryViewerTests.Formats().Single(row => (string)row[0] == "PNG")[1]);
+        File.WriteAllBytes(path, bytes);
+        MediaAssetReference asset = new(name, name, "original", name, path, bytes.Length,
+            Convert.ToHexString(SHA256.HashData(bytes)), "", name, true);
+        MediaAssetSnapshot manifest = new(directory.Path, MediaManifestStatus.Available, 1, "fixture", [asset]);
+        GalleryEntry entry = new(new(new("fixture", "gallery", "1"), directory.Path, name), manifest, asset, null, null, false, false);
+
+        Window window = new() { Width = width, Height = 500 };
+        GalleryViewer viewer = new();
+        window.Content = viewer;
+        try
+        {
+            viewer.ApplyWorkView(WorkView.Advanced);
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(Mode: GalleryPlaybackMode.Slideshow, ImageSeconds: 60,
+                OverlayControls: false, AutoHideControls: false));
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            BooruComponentDispatcher.Wait(viewer.ShowAsync(entry, CancellationToken.None));
+            viewer.SetPosition("9999 / 9999", previous: true, next: true);
+            BooruComponentDispatcher.Wait(viewer.ExecutePlaybackActionAsync("gallery.slideshow-toggle"));
+            window.UpdateLayout();
+
+            Control toolbar = viewer.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "GalleryToolbar");
+            List<VisualClipGuard.Finding> toolbarFindings = [];
+            VisualClipGuard.Inspect(window, finding =>
+            {
+                if (finding.Path.Contains("/GalleryToolbar/", StringComparison.Ordinal)) toolbarFindings.Add(finding);
+            });
+            Assert.Empty(toolbarFindings);
+            Button previous = Assert.IsAssignableFrom<Button>(viewer.WorkViewControl("gallery.nav.previous"));
+            Button next = Assert.IsAssignableFrom<Button>(viewer.WorkViewControl("gallery.nav.next"));
+            ToggleButton slideshow = Assert.IsAssignableFrom<ToggleButton>(viewer.WorkViewControl("gallery.toolbar.slideshow"));
+            Assert.True(slideshow.IsChecked);
+            Rect BoundsInToolbar(Control button) => new(Assert.IsType<Point>(button.TranslatePoint(default, toolbar)), button.Bounds.Size);
+
+            Rect left = BoundsInToolbar(previous);
+            Rect right = BoundsInToolbar(next);
+            Assert.True(left.Left >= 0 && left.Right < right.Left && right.Right <= toolbar.Bounds.Width);
+            Assert.True(left.Width >= 30 && right.Width >= 30);
+            Rect slideshowBounds = BoundsInToolbar(slideshow);
+            Assert.True(right.Top >= slideshowBounds.Bottom || right.Right <= slideshowBounds.Left);
+            Control pager = toolbar.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "GalleryToolbarMiddle");
+            Assert.InRange(Math.Abs(BoundsInToolbar(pager).Center.X - toolbar.Bounds.Width / 2), 0, 1);
+            Assert.True(slideshow.IsEffectivelyVisible);
+            Assert.True(previous.IsEffectivelyEnabled && next.IsEffectivelyEnabled);
+            List<int> moves = new();
+            viewer.MoveRequested += moves.Add;
+            foreach (Button arrow in new[] { previous, next })
+            {
+                Point center = Assert.IsType<Point>(arrow.TranslatePoint(new Rect(arrow.Bounds.Size).Center, window));
+                window.MouseDown(center, MouseButton.Left);
+                window.MouseUp(center, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.Equal(new[] { -1, 1 }, moves);
+        }
+        finally
+        {
+            window.Close();
+            BooruComponentDispatcher.Wait(viewer.DisposeAsync().AsTask());
+        }
+    });
 
     [Theory]
     [InlineData("de")]

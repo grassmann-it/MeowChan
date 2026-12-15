@@ -1,0 +1,187 @@
+{
+  "repository": "https://github.com/tinted-theming/schemes",
+  "branch": "spec-0.11",
+  "commit": "6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6",
+  "commitDate": "2026-11-30T20:32:27Z",
+  "license": "MIT",
+  "licenseFile": "LICENSE.tinted-theming.txt",
+  "licenseSha256": "7edf0999a3912df0383b383f1464e9e97c282051a4de95f651fdaa63dd224231",
+  "schemes": [
+    {
+      "path": "base16/ayu-dark.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.ayu-dark.yaml",
+      "system": "base16",
+      "variant": "dark",
+      "name": "Ayu Dark",
+      "sha256": "e6f397c63d899cc6632409fa7b4493b337aa6c39779dff98e3dab85c43036fbb"
+    },
+    {
+      "path": "base16/ayu-light.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.ayu-light.yaml",
+      "system": "base16",
+      "variant": "light",
+      "name": "Ayu Light",
+      "sha256": "37812ef9d5be55da62b148d8ca2c5b9b0b0b7ac9aadfdb0dcc22811047551d65"
+    },
+    {
+      "path": "base16/ayu-mirage.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.ayu-mirage.yaml",
+      "system": "base16",
+      "variant": "dark",
+      "name": "Ayu Mirage",
+      "sha256": "a1861ff0c9a1d3726646220b8b0769b340ec98c660cc74f9d867b9f3634536de"
+    },
+    {
+      "path": "base16/catppuccin-latte.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.catppuccin-latte.yaml",
+      "system": "base16",
+      "variant": "light",
+      "name": "Catppuccin Latte",
+      "sha256": "c3d7315b518d27b8d64fe2e96bdb5989362306d666eb743b43e1a1ed1bcd25eb"
+    },
+    {
+      "path": "base16/catppuccin-mocha.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.catppuccin-mocha.yaml",
+      "system": "base16",
+      "variant": "dark",
+      "name": "Catppuccin Mocha",
+      "sha256": "fbf69d921c2e5bfde3089dff116c72cfdf6ed77cae4e4f45aaacb4619e0a3cf6"
+    },
+    {
+      "path": "base16/dracula.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.dracula.yaml",
+      "system": "base16",
+      "variant": "dark",
+      "name": "Dracula",
+      "sha256": "f6f5a7f3a28a3c305a021328b32a8849ca76cfce3da340dc2c1e69f3cbd8bc17"
+    },
+    {
+      "path": "base16/gruvbox-dark-hard.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.gruvbox-dark-hard.yaml",
+      "system": "base16",
+      "variant": "dark",
+      "name": "Gruvbox dark, hard",
+      "sha256": "0220d1e6aa0abb7e639ddc2d3e55b75525300615230c45eee169ccf039b60f15"
+    },
+    {
+      "path": "base16/gruvbox-light-hard.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.gruvbox-light-hard.yaml",
+      "system": "base16",
+      "variant": "light",
+      "name": "Gruvbox light, hard",
+      "sha256": "9f9f1ac1a743b96c715fe9d80b3f28ff0401bf787872eb6280e71bf6953aea3e"
+    },
+    {
+      "path": "base16/monokai.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.monokai.yaml",
+      "system": "base16",
+      "variant": "dark",
+      "name": "Monokai",
+      "sha256": "fd949370aadb9d0847ee46091dec77122975021b59259222ba765b290cc71b85"
+    },
+    {
+      "path": "base16/nord.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.nord.yaml",
+      "system": "base16",
+      "variant": "dark",
+      "name": "Nord",
+      "sha256": "bf0620d47f2326576d9f7f28302c9acd67fb4c753c5d496986d34687027c717b"
+    },
+    {
+      "path": "base16/onedark.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.onedark.yaml",
+      "system": "base16",
+      "variant": "dark",
+      "name": "OneDark",
+      "sha256": "890c1cea4a835ea1e59ca605387304546c9711cc9366c0c9c83cc11e42e1d338"
+    },
+    {
+      "path": "base16/solarized-dark.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.solarized-dark.yaml",
+      "system": "base16",
+      "variant": "dark",
+      "name": "Solarized Dark",
+      "sha256": "22d8250ac9958985dddcff9f438435a5c0429a672ff86f6fc984332c991bc5a9"
+    },
+    {
+      "path": "base16/solarized-light.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.solarized-light.yaml",
+      "system": "base16",
+      "variant": "light",
+      "name": "Solarized Light",
+      "sha256": "9e9ab6cfab64904e85250ae097a52dfd2de7bde320d28a64997e86b1fe42e306"
+    },
+    {
+      "path": "base16/tokyo-night-dark.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.tokyo-night-dark.yaml",
+      "system": "base16",
+      "variant": "dark",
+      "name": "Tokyo Night Dark",
+      "sha256": "98e88daa15855821c156441c1db963e97fbf89d40912b10d11ee2226c9f48755"
+    },
+    {
+      "path": "base16/tomorrow-night.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base16.tomorrow-night.yaml",
+      "system": "base16",
+      "variant": "dark",
+      "name": "Tomorrow Night",
+      "sha256": "d8f80157b8087065e11ffbad97f3676468b75086a70314e2c44a68ce774dcb36"
+    },
+    {
+      "path": "base24/ayu-dark.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base24.ayu-dark.yaml",
+      "system": "base24",
+      "variant": "dark",
+      "name": "Ayu Dark",
+      "sha256": "3cef8c4c4a5fbff926c1a1f3a4eb6921b1af3e9bc8f29b94a5d4d4d6b0b76009"
+    },
+    {
+      "path": "base24/ayu-light.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base24.ayu-light.yaml",
+      "system": "base24",
+      "variant": "light",
+      "name": "Ayu Light",
+      "sha256": "0d07b6cda3b14824b9c71a44d9c69ace4c9114e8e3dc56aa47300c0d054bbea0"
+    },
+    {
+      "path": "base24/catppuccin-latte.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base24.catppuccin-latte.yaml",
+      "system": "base24",
+      "variant": "light",
+      "name": "Catppuccin Latte",
+      "sha256": "e9fc3d22d8916a02df46b10aca0a5a841f9981ac5b5ee0750f8778aa0746b5de"
+    },
+    {
+      "path": "base24/catppuccin-mocha.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base24.catppuccin-mocha.yaml",
+      "system": "base24",
+      "variant": "dark",
+      "name": "Catppuccin Mocha",
+      "sha256": "54c359be467d013e916a2f8ec56c437abdf088d5d5f2b6c2eb36757fd1887b62"
+    },
+    {
+      "path": "base24/dracula.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base24.dracula.yaml",
+      "system": "base24",
+      "variant": "dark",
+      "name": "Dracula",
+      "sha256": "ba509a68187e1236f06ed660100881f8c6967257e6ddc3bc54ccd370a77a1621"
+    },
+    {
+      "path": "base24/one-dark.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base24.one-dark.yaml",
+      "system": "base24",
+      "variant": "dark",
+      "name": "One Dark",
+      "sha256": "ae7a46b06878dd184cf62b30f3a762a3902a177644363b65333e81bf8e0b5e8b"
+    },
+    {
+      "path": "base24/tokyo-night-dark.yaml",
+      "resource": "MeowChan.DesktopTests.Fixtures.Themes.base24.tokyo-night-dark.yaml",
+      "system": "base24",
+      "variant": "dark",
+      "name": "Tokyo Night Dark",
+      "sha256": "e1cb0f0d3622f0cb39850c3d59470f93a911dd9da31efe0f8939e0292d6f8612"
+    }
+  ]
+}

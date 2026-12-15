@@ -13,9 +13,9 @@ public sealed class QueueSnapshotTests
     public async Task CountsSeparateActiveAndQueuedJobsForEachRequestedThread()
     {
         using TempDirectory directory = new TempDirectory();
-        HeldMediaHandler handler = new HeldMediaHandler();
+        using HeldMediaHandler handler = new HeldMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(2, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(2, UnthrottledBandwidth);
         IThread first = board.GetThread(new Uri("https://stub.test/g/thread/1"));
         IThread second = board.GetThread(new Uri("https://stub.test/g/thread/2"));
         IThread idle = board.GetThread(new Uri("https://stub.test/g/thread/3"));
@@ -60,9 +60,9 @@ public sealed class QueueSnapshotTests
     public async Task ReplacementInstanceDoesNotInheritItsPredecessorsCounts()
     {
         using TempDirectory directory = new TempDirectory();
-        HeldMediaHandler handler = new HeldMediaHandler();
+        using HeldMediaHandler handler = new HeldMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         IThread original = new CanonicallyEqualThread(board.Board, new Uri("https://stub.test/g/thread/1"));
         IThread replacement = new CanonicallyEqualThread(board.Board, new Uri("https://stub.test/g/thread/1"));
 
@@ -98,9 +98,9 @@ public sealed class QueueSnapshotTests
     public async Task CancellationClearsCurrentCountsWithoutChangingEarlierSnapshots()
     {
         using TempDirectory directory = new TempDirectory();
-        HeldMediaHandler handler = new HeldMediaHandler();
+        using HeldMediaHandler handler = new HeldMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         IThread thread = board.GetThread(new Uri("https://stub.test/g/thread/1"));
 
         try
@@ -130,9 +130,9 @@ public sealed class QueueSnapshotTests
     public async Task SnapshotMapAndCopiedCountsCannotMutateQueueState()
     {
         using TempDirectory directory = new TempDirectory();
-        HeldMediaHandler handler = new HeldMediaHandler();
+        using HeldMediaHandler handler = new HeldMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         IThread thread = board.GetThread(new Uri("https://stub.test/g/thread/1"));
 
         try

@@ -12,9 +12,8 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopSmoke;
 
-// R8: the media sidebar of the large reader. Off by default; the View-menu switch shows it beside the posts in the same frame,
-// the selected post's medium follows ↑/↓ (throttled), the inline enlargement steps back while it is shown, a narrow reader hides
-// it, Escape inside it closes only it, the right side mirrors it, and closing the reader puts the pane back into the archive split.
+// The large reader starts with the media sidebar on the right. It follows the selected post, can mirror to the left
+// or dock below the posts, and returns focus to the posts on Escape.
 internal static class ReaderMediaSidebarChecks
 {
     internal static async Task RunAsync(MainWindow window, bool headerOnly = false)
@@ -38,7 +37,10 @@ internal static class ReaderMediaSidebarChecks
         ContentControl host = window.FindControl<ContentControl>("ReaderHost")!;
         await Program.WaitUntilAsync(() => host.IsVisible && !page.IsBusy);
         await page.MediaLoadTask;
-        Require(host.Content is Grid { Name: "ReaderLargeFrame" } && pane.Parent == host.Content, "The large reader is not framed for the sidebar.");
+        Require(ReaderUxChecks.HostsLargeReader(host, page), "The large reader layout did not host both the thread list and the media frame.");
+        Grid layout = (Grid)host.Content!;
+        Grid frame = (Grid)pane.Parent!;
+        Control threads = page.FindControl<Control>("ArchiveListPane")!;
         // On by default: the large reader shows the sidebar at once. It is switched off once for the plain-pane checks and back on below.
         await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && page.MediaSidebar!.IsEffectivelyVisible);
         ReaderMediaSidebar sidebar = page.MediaSidebar!;
@@ -65,7 +67,7 @@ internal static class ReaderMediaSidebarChecks
             Require(gallery.IsEffectivelyVisible && closeButton.IsEffectivelyVisible, "The header lost its gallery button or its cross.");
             Rect InHeader(Control control) => new(control.TranslatePoint(default, header)!.Value, control.Bounds.Size);
             Rect title = InHeader(Find<TextBlock>("ReaderMediaSidebarHeading")), positionBounds = InHeader(position), close = InHeader(closeButton);
-            Rect file = InHeader(Find<TextBlock>("ReaderMediaSidebarMeta"));
+            Require(!Find<TextBlock>("ReaderMediaSidebarMeta").IsEffectivelyVisible, "File details must start closed.");
             bool belowTitle = positionBounds.Top >= title.Bottom - 1;
             // Fable overlay spec §2: a 32 DIP control row and a 16 DIP metadata
             // line when wrapped. The bar padding is outside this control.
@@ -74,16 +76,14 @@ internal static class ReaderMediaSidebarChecks
             Require(!requireSingleRow || !belowTitle, "The wide reader header did not fit in one row.");
             Require(position.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(position.Text) && positionBounds.Width > 0
                 && Math.Abs(title.Left) <= 1 && Math.Abs(close.Right - header.Bounds.Width) <= 1
-                && Math.Abs(positionBounds.Top - file.Top) <= 1 && positionBounds.Right <= file.Left + 1
                 && (belowTitle ? Math.Abs(positionBounds.Left) <= 1 : title.Right <= positionBounds.Left + 1),
-                "The reader header title, position, filename and close button are misaligned.");
+                "The reader header title, position and close button are misaligned.");
             if (belowTitle) return;
 
-            // W112-72, Fable variant A §2.1: “Datei · Größe · Rest frei · Knöpfe”.
-            Button[] actions = [Find<Button>("ReaderMediaSidebarFavorite"), Find<Button>("ReaderMediaSidebarInfoToggle"),
+            Button[] actions = [Find<Button>("ReaderMediaSidebarFavorite"), Find<Button>("ReaderMediaSidebarRateAndTag"), Find<Button>("ReaderMediaSidebarInfoToggle"),
                 gallery, Find<Button>("ReaderMediaSidebarSettings"), closeButton];
             double firstActionLeft = actions.Where(action => action.IsEffectivelyVisible).Min(action => InHeader(action).Left);
-            Require(file.Right <= firstActionLeft + 1, "The reader header filename overlaps the first visible action button.");
+            Require(positionBounds.Right <= firstActionLeft + 1, "The reader header position overlaps the first visible action button.");
         }
 
         await Flush();
@@ -104,9 +104,14 @@ internal static class ReaderMediaSidebarChecks
             await Program.WaitUntilAsync(() => sidebar.Close.Opacity == 1);
             Program.CaptureWindow(window, "smoke-reader-media-sidebar-header.png");
         }
-        if (!sidebar.Details.IsVisible) Click(sidebar.InfoToggle);
+        Require(!sidebar.FactsFlyout.IsOpen && !sidebar.Details.IsEffectivelyVisible, "The reader starts with both edit surfaces closed.");
+        Rect mediaFrame = sidebar.Frame.Bounds;
+        Click(sidebar.InfoToggle);
+        await Program.WaitUntilAsync(() => sidebar.FactsFlyout.IsOpen);
+        Require(sidebar.Frame.Bounds == mediaFrame, "File details reduce the height available to the image.");
+        Click(sidebar.InfoToggle);
         await Flush();
-        Button edit = Find<Button>("ReaderMediaSidebarEditTags");
+        Button edit = Find<Button>("ReaderMediaSidebarRateAndTag");
         Click(edit);
         await Program.WaitUntilAsync(() => QuickTagPopover.Current?.Anchor == edit);
         QuickTagPopover.Current!.Close();
@@ -115,26 +120,24 @@ internal static class ReaderMediaSidebarChecks
 
         page.ToggleMediaSidebar();
         await Program.WaitUntilAsync(() => !page.IsMediaSidebarShown);
-        Require(!page.IsMediaSidebarShown && KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Cycle,
-            "Without the sidebar the pane lost its own Tab cycle.");
+        Require(KeyboardNavigation.GetTabNavigation(threads.IsEffectivelyVisible ? layout : pane) == KeyboardNavigationMode.Cycle,
+            "Without the sidebar the reader lost its Tab cycle.");
 
         // R11/RL1: while the sidebar is off and the reader wide enough, its row in the settings popover names the shortcut (and nothing turned it on).
         await ReaderSettingsProbe.CheckGearRoutesAsync(page, window);
-        QuickSettingsSurface settings = await ReaderSettingsProbe.OpenAsync(page);
-        string? shortcut = MeowChan.Desktop.Commands.CommandCatalog.ShortcutDisplay("reader.sidebar.toggle");
-        Require(shortcut == null || settings.ShortcutTextOf("reader.sidebar.toggle").Contains(shortcut, StringComparison.Ordinal),
-            "The settings row of the sidebar does not show its shortcut while the sidebar is off: '" + settings.ShortcutTextOf("reader.sidebar.toggle") + "'.");
+        ViewFlyout settings = await ReaderSettingsProbe.OpenAsync(page);
+        Require(ReaderSettingsProbe.Switch(settings, "reader.sidebar.toggle") is { IsChecked: false, IsEnabled: true },
+            "View does not expose the available, switched-off media sidebar.");
         await ReaderSettingsProbe.CloseAsync(page);
         Require(!page.ReaderMedia.Sidebar && !page.IsMediaSidebarShown, "The discovery hint turned the sidebar on.");
         try
         {
             page.ToggleMediaSidebar();
             await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && page.MediaSidebar!.IsEffectivelyVisible);
-            Grid frame = (Grid)host.Content!;
             Require(page.FocusedMediaPresentedElsewhere, "The inline enlargement did not step back for the sidebar.");
-            Require(KeyboardNavigation.GetTabNavigation(frame) == KeyboardNavigationMode.Cycle
+            Require(KeyboardNavigation.GetTabNavigation(threads.IsEffectivelyVisible ? layout : frame) == KeyboardNavigationMode.Cycle
                 && KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Continue, "Tab does not reach the sidebar.");
-            Require(Grid.GetColumn(sidebar) == 0 && Grid.GetColumn(pane) == 2, "The default side is not left.");
+            Require(Grid.GetColumn(sidebar) == 2 && Grid.GetColumn(pane) == 0, "The default side is not right.");
             await CheckFullHeightAsync(sidebar, frame);
             using (MediaNativeInput native = new(window))
             {
@@ -144,9 +147,10 @@ internal static class ReaderMediaSidebarChecks
                 await Program.WaitUntilAsync(() => sidebar.Close.Opacity == 1 && sidebar.Close.IsHitTestVisible);
             }
             // The column takes its width in the next layout pass after the sidebar is shown.
-            await Program.WaitUntilAsync(() => Math.Abs(frame.ColumnDefinitions[0].ActualWidth - page.ReaderMedia.SidebarWidth) <= 1,
-                () => "The sidebar does not have its configured width: column " + frame.ColumnDefinitions[0].ActualWidth + " (" + frame.ColumnDefinitions[0].Width
-                    + ", min " + frame.ColumnDefinitions[0].MinWidth + ", max " + frame.ColumnDefinitions[0].MaxWidth + "), configured " + page.ReaderMedia.SidebarWidth
+            ColumnDefinition side = frame.ColumnDefinitions[2];
+            await Program.WaitUntilAsync(() => Math.Abs(side.ActualWidth - page.ReaderMedia.SidebarWidth) <= 1,
+                () => "The sidebar does not have its configured width: column " + side.ActualWidth + " (" + side.Width
+                    + ", min " + side.MinWidth + ", max " + side.MaxWidth + "), configured " + page.ReaderMedia.SidebarWidth
                     + ", frame " + frame.Bounds.Size + ", sidebar " + sidebar.Bounds.Size + ", window " + window.Bounds.Size);
 
             posts.SelectedItem = withMedia;
@@ -160,11 +164,13 @@ internal static class ReaderMediaSidebarChecks
             await Program.WaitUntilAsync(() => sidebar.LiveText.Contains(last.Id, StringComparison.Ordinal));
             if (last.IsStub || last.HasMediaHiddenLine)
                 Require(sidebar.StatusText == Texts.T("reader.sidebar.hidden", last.Id), "The hidden post shows no reason.");
-            else if (!last.ShowsMedia)
+            else if (!last.HasAttachments)
             {
                 ScrollViewer detail = Find<ScrollViewer>("ReaderSidebarPostDetail");
                 Require(detail.IsEffectivelyVisible && AutomationProperties.GetName(detail) == Texts.T("reader.sidebar.postDetail", last.Id),
                     "The sidebar does not show the selected text post.");
+                Require(Find<ReaderBodyTextBlock>("ReaderSidebarPostBody") is { IsEffectivelyVisible: true } body
+                    && ReferenceEquals(body.Document, last.BodyDocument), "A post without media did not show its text in the sidebar.");
             }
 
             // R11: several files in one post: the strip shows all of them (at most the configured number), the current one is marked and
@@ -178,8 +184,7 @@ internal static class ReaderMediaSidebarChecks
                 await page.MediaSidebarTask;
                 await page.MediaSidebarStripTask;
                 int count = several.Attachments.Count;
-                int shownFiles = Math.Min(count, page.ReaderMedia.Clamped().StripLimit);
-                Require(sidebar.StripVisible && sidebar.StripIndexes.Count == shownFiles, "The strip does not show the files of a post with several media.");
+                Require(sidebar.StripVisible && sidebar.StripIndexes.Count == count, "The strip does not show all files of a post with several media.");
                 Require(sidebar.StripCurrent == page.MediaSidebarIndex && sidebar.Strip.SelectedIndex >= 0, "The strip does not mark the current file.");
                 // No overlay arrows and no "2 / 3" counter over the medium, also for a post with several media (the strip and Alt+Shift+Left/Right step).
                 Require(!HasOverlayNavigation(sidebar), "A post with several media shows overlay arrows or a counter over the medium.");
@@ -212,12 +217,12 @@ internal static class ReaderMediaSidebarChecks
                 Require(!HasOverlayNavigation(sidebar), "A post with one file shows overlay arrows or a counter.");
             }
 
-            // Right side.
-            page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarRight = true });
-            await Flush();
-            Require(Grid.GetColumn(sidebar) == 2 && Grid.GetColumn(pane) == 0, "The sidebar did not move to the right.");
-            await CheckFullHeightAsync(sidebar, frame);
+            // Mirror the sidebar to the left.
             page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarRight = false });
+            await Flush();
+            Require(Grid.GetColumn(sidebar) == 0 && Grid.GetColumn(pane) == 2, "The sidebar did not move to the left.");
+            await CheckFullHeightAsync(sidebar, frame);
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarRight = true });
 
             ReaderMediaPreferences widthPreferences = page.ReaderMedia;
             page.ApplyReaderMediaPreferences(page.ReaderMedia with
@@ -225,7 +230,7 @@ internal static class ReaderMediaSidebarChecks
                 SidebarWidth = ReaderDisplayPreferences.MediaSidebarWidthMaximum,
                 SidebarMinimumReaderWidth = ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum
             });
-            await Program.WaitUntilAsync(() => !page.IsMediaSidebarShown);
+            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && page.IsMediaSidebarAtBottom);
             ToggleButton toggle = page.FindControl<ToggleButton>("ReaderMediaSidebarToggle")!;
             Require(toggle.IsEnabled && toggle.Parent is SidebarToggleGroup group && Ursa.Controls.ToolBar.GetOverflowMode(group) == Ursa.Controls.OverflowMode.Never,
                 "The narrow reader lost its sidebar switch.");
@@ -234,28 +239,29 @@ internal static class ReaderMediaSidebarChecks
                 SidebarWidth = widthPreferences.SidebarWidth,
                 SidebarMinimumReaderWidth = widthPreferences.SidebarMinimumReaderWidth
             });
-            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown);
-            Require(toggle.IsEnabled && Ursa.Controls.ToolBar.GetOverflowMode(toggle) == Ursa.Controls.OverflowMode.AsNeeded,
+            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && !page.IsMediaSidebarAtBottom);
+            Require(toggle.IsEffectivelyVisible && toggle.IsEnabled,
                 "The sidebar toggle did not return to the direct toolbar when enough width became available.");
 
-            // Escape inside the sidebar only takes the focus back to the posts: the sidebar stays on (its choice is stored, only the × and the
-            // switch change it) and the reader stays open.
-            sidebar.Open.Focus();
+            // RD-01: while the sidebar is shown, pane and sidebar keep their one shared Tab cycle (the frame cycles, the pane continues into it).
+            Require(KeyboardNavigation.GetTabNavigation(threads.IsEffectivelyVisible ? layout : frame) == KeyboardNavigationMode.Cycle
+                && KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Continue, "Pane and sidebar did not share one Tab cycle.");
+            // D55: in the large reader, Escape returns from the reader even when focus sits in the sidebar (without turning the sidebar preference off).
+            Require(sidebar.Frame.Focus(NavigationMethod.Tab), "The sidebar media frame could not take focus.");
             await Flush();
-            KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = sidebar.Open };
-            sidebar.Open.RaiseEvent(escape);
-            await Flush();
-            Require(escape.Handled && host.IsVisible && page.ReaderMedia.Sidebar && page.IsMediaSidebarShown,
-                "Escape in the sidebar closed the reader or switched the sidebar off.");
-            Require(!sidebar.IsKeyboardFocusWithin && pane.IsKeyboardFocusWithin, "Escape in the sidebar did not take the focus back to the posts.");
-            // RD-01: the sidebar stays shown, so pane and sidebar keep their one shared Tab cycle (the frame cycles, the pane continues into it).
-            Require(KeyboardNavigation.GetTabNavigation(frame) == KeyboardNavigationMode.Cycle
-                && KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Continue, "After Escape in the sidebar Tab no longer reaches the sidebar.");
-            // The live close control switches the sidebar off and gives the pane its own Tab cycle back.
+            KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = sidebar.Frame };
+            sidebar.Frame.RaiseEvent(escape);
+            await Program.WaitUntilAsync(() => !host.IsVisible);
+            Require(escape.Handled && page.ReaderMedia.Sidebar,
+                "Escape in the sidebar did not close the large reader or switched the sidebar preference off.");
+            // Re-open the large reader to verify the live close control switches the sidebar off and gives the pane its own Tab cycle back.
+            Click(page.FindControl<Button>("ArchiveReadPosts")!);
+            await Program.WaitUntilAsync(() => host.IsVisible && !page.IsBusy && page.IsMediaSidebarShown);
             using (MediaNativeInput native = new(window))
                 await native.ClickAsync(Find<Button>("ReaderMediaSidebarClose"));
             await Program.WaitUntilAsync(() => !page.IsMediaSidebarShown);
-            Require(KeyboardNavigation.GetTabNavigation(pane) == KeyboardNavigationMode.Cycle, "The pane did not get its Tab cycle back when the sidebar was switched off.");
+            Require(KeyboardNavigation.GetTabNavigation(threads.IsEffectivelyVisible ? layout : pane) == KeyboardNavigationMode.Cycle,
+                "The reader did not get its Tab cycle back when the sidebar was switched off.");
         }
         finally
         {
@@ -301,7 +307,7 @@ internal static class ReaderMediaSidebarChecks
             await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && page.IsMediaSidebarInArchiveView && page.MediaSidebar!.IsEffectivelyVisible);
             ReaderMediaSidebar sidebar = page.MediaSidebar!;
             Require(page.ReaderMedia.Sidebar && page.ReaderMedia.SidebarAlways, "The archive view's switch did not choose Always.");
-            Require(sidebar.Parent == pane && Grid.GetRow(sidebar) == 0 && Grid.GetRowSpan(sidebar) == 2
+            Require(sidebar.Parent == pane && Grid.GetRow(sidebar) == 0 && Grid.GetRowSpan(sidebar) == pane.RowDefinitions.Count
                 && Grid.GetColumn(sidebar) == (page.ReaderMedia.SidebarRight ? 2 : 0)
                 && Grid.GetColumn(content) == (page.ReaderMedia.SidebarRight ? 0 : 2), "The sidebar does not span the archive reader beside its posts column.");
             foreach (bool right in new[] { false, true })
@@ -324,12 +330,12 @@ internal static class ReaderMediaSidebarChecks
                 SidebarWidth = ReaderDisplayPreferences.MediaSidebarWidthMaximum,
                 SidebarMinimumReaderWidth = ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum
             });
-            await Program.WaitUntilAsync(() => !page.IsMediaSidebarShown);
+            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && page.IsMediaSidebarAtBottom);
             ToggleButton toggle = page.FindControl<ToggleButton>("ReaderMediaSidebarToggle")!;
             Require(toggle.IsEnabled && toggle.Parent is SidebarToggleGroup group && Ursa.Controls.ToolBar.GetOverflowMode(group) == Ursa.Controls.OverflowMode.Never,
                 "The narrow archive view lost its sidebar switch.");
             page.ApplyReaderMediaPreferences(page.ReaderMedia with { SidebarWidth = ReaderDisplayPreferences.MediaSidebarWidthMinimum });
-            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown);
+            await Program.WaitUntilAsync(() => page.IsMediaSidebarShown && !page.IsMediaSidebarAtBottom);
             page.ToggleMediaSidebar();
             await Program.WaitUntilAsync(() => !page.IsMediaSidebarShown);
             Require(page.ReaderMedia.Sidebar && !page.ReaderMedia.SidebarAlways, "Hiding the archive view's sidebar took it from the large reader.");
@@ -364,7 +370,7 @@ internal static class ReaderMediaSidebarChecks
             Program.CaptureWindow(window, $"smoke-reader-full-height-{host.Name}-{Grid.GetColumn(sidebar)}.png");
     }
 
-    internal static bool HeaderControlsReachable(ReaderMediaSidebar sidebar, out string state)
+    internal static bool HeaderControlsReachable(ReaderMediaSidebar sidebar, out string state, Control? readerHeader = null)
     {
         // Fable overlay spec §§1–2: the docked bar starts at the 8 DIP panel inset.
         // An overlay bar starts at the media frame. Both have 4 DIP of inner padding.
@@ -379,11 +385,24 @@ internal static class ReaderMediaSidebarChecks
             ? new Rect(closeOrigin, close.Bounds.Size) : null;
         state = $"barTop={barTop}; headerTop={headerTop}; headerVisible={header?.IsEffectivelyVisible}; "
             + $"close={closeBounds}; sidebar={sidebar.Bounds.Size}.";
-        return header is { IsEffectivelyVisible: true } && barTop.HasValue && headerTop.HasValue
-            && Math.Abs(headerTop.Value - barTop.Value - 4) <= 1
-            && close is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsHitTestVisible: true }
-            && closeBounds is { Width: > 0, Height: > 0 } position
-            && new Rect(sidebar.Bounds.Size).Inflate(1).Contains(position)
+        if (header is not { IsEffectivelyVisible: true } || headerTop == null
+            || close is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsHitTestVisible: true }
+            || closeBounds is not { Width: > 0, Height: > 0 } position
+            || !new Rect(sidebar.Bounds.Size).Inflate(1).Contains(position)) return false;
+        if (readerHeader != null)
+        {
+            // The detached dock stage shares the reader's first row. Its 28 DIP close
+            // button is centred in that row, independent of the old overlay padding.
+            double? rowTop = readerHeader.TranslatePoint(default, sidebar)?.Y;
+            state += $" readerTop={rowTop}, height={header.Bounds.Height}.";
+            return readerHeader.IsEffectivelyVisible && rowTop.HasValue && Math.Abs(rowTop.Value) <= 1
+                && Math.Abs(headerTop.Value - rowTop.Value) <= 1
+                && Math.Abs(header.Bounds.Height - DockStageMetrics.HeaderHeight) <= 1
+                && Math.Abs(readerHeader.Bounds.Height - WorkspaceMetrics.InputHeight) <= 1
+                && Math.Abs(position.Height - DockStageMetrics.CompactControl) <= 1
+                && Math.Abs(position.Center.Y - rowTop.Value - readerHeader.Bounds.Height / 2) <= 1;
+        }
+        return barTop.HasValue && Math.Abs(headerTop.Value - barTop.Value - 4) <= 1
             && Math.Abs(position.Top - barTop.Value - 4) <= 1;
     }
 

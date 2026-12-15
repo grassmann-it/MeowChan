@@ -31,6 +31,21 @@ internal static class PluginSdkBinding
         {
             using FileStream stream = File.OpenRead(assemblyPath);
             using PEReader pe = new(stream);
+            return FindMissingSdkReference(plugin, pe);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BadImageFormatException
+            or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    internal static string? FindMissingSdkReference(Assembly plugin, PEReader pe)
+    {
+        ArgumentNullException.ThrowIfNull(plugin);
+        ArgumentNullException.ThrowIfNull(pe);
+        try
+        {
             if (!pe.HasMetadata) return null;
             MetadataReader reader = pe.GetMetadataReader();
             Module module = plugin.ManifestModule;

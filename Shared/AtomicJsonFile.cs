@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
 
@@ -12,10 +13,53 @@ internal static class AtomicJsonFile
     // Do not fall back to delete/move: that would silently replace a user-controlled link.
     internal static bool CanAtomicallyReplaceSymbolicLink => !OperatingSystem.IsWindows();
 
-    private enum PreviousFile { RotateToBackup, PreserveForRecovery, Replace }
+    private enum PreviousFile { RotateToBackup, RotateWithEquivalentAcl, PreserveForRecovery, Replace }
 
-    public static void WriteAllText(string filePath, string contents, bool backupCurrentFile, CancellationToken cancellationToken = default) =>
-        WriteAllText(filePath, contents, backupCurrentFile ? PreviousFile.RotateToBackup : PreviousFile.PreserveForRecovery, cancellationToken);
+    public static void WriteAllText(string filePath, string contents, bool backupCurrentFile, CancellationToken cancellationToken = default,
+        bool allowEquivalentWindowsAcl = false)
+    {
+        PreviousFile previousFile = !backupCurrentFile ? PreviousFile.PreserveForRecovery
+            : allowEquivalentWindowsAcl ? PreviousFile.RotateWithEquivalentAcl : PreviousFile.RotateToBackup;
+        WriteAllText(filePath, contents, previousFile, cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="WriteAllText(string, string, bool, CancellationToken, bool)"/> for a document that is already UTF-8
+    /// (P53-PERF-V8 / P-062). Skips the decode to a string and the re-encode, so a large profile document is held once,
+    /// not three times. Line endings are normalized exactly like the text overload (CRLF → LF); bytes without a CR are
+    /// written as they are. The array is not modified.
+    /// </summary>
+    internal static void WriteAllUtf8(string filePath, byte[] utf8, bool backupCurrentFile, CancellationToken cancellationToken = default,
+        bool allowEquivalentWindowsAcl = false, Action? checkAuthority = null)
+    {
+        ArgumentNullException.ThrowIfNull(utf8);
+        cancellationToken.ThrowIfCancellationRequested();
+        PreviousFile previousFile = !backupCurrentFile ? PreviousFile.PreserveForRecovery
+            : allowEquivalentWindowsAcl ? PreviousFile.RotateWithEquivalentAcl : PreviousFile.RotateToBackup;
+        Write(filePath, NormalizeLineEndings(utf8), previousFile, useFixedStage: false, checkAuthority, cancellationToken);
+    }
+
+    internal static byte[] NormalizeLineEndings(byte[] utf8)
+    {
+        // A UTF-8 continuation or lead byte is never 0x0D/0x0A, so a byte search finds exactly the text CRLFs.
+        int first = utf8.AsSpan().IndexOf("\r\n"u8);
+        if (first < 0) return utf8;
+        byte[] buffer = new byte[utf8.Length];
+        int written = 0;
+        ReadOnlySpan<byte> rest = utf8;
+        while (true)
+        {
+            int index = rest.IndexOf("\r\n"u8);
+            if (index < 0) break;
+            rest[..index].CopyTo(buffer.AsSpan(written));
+            written += index;
+            buffer[written++] = (byte)'\n';
+            rest = rest[(index + 2)..];
+        }
+        rest.CopyTo(buffer.AsSpan(written));
+        written += rest.Length;
+        return buffer.AsSpan(0, written).ToArray();
+    }
 
     // The caller has already prepared a compatible backup of the previous snapshot.
     internal static void ReplaceAllText(string filePath, string contents, CancellationToken cancellationToken) =>
@@ -24,19 +68,36 @@ internal static class AtomicJsonFile
     private static void WriteAllText(string filePath, string contents, PreviousFile previousFile, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        Write(filePath, Encoding.UTF8.GetBytes(contents.Replace("\r\n", "\n", StringComparison.Ordinal)),
+            previousFile, useFixedStage: false, checkAuthority: null, cancellationToken);
+    }
+
+    // The caller serializes writers across processes. One fixed staging file bounds crash residue
+    // and is safe to discard before a retried write because the primary is the commit record.
+    internal static void ReplaceUnderLease(string filePath, byte[] bytes, Action? checkAuthority, CancellationToken cancellationToken,
+        bool flushDirectory = false, Action? beforeDirectoryFlushForTests = null)
+        => Write(filePath, bytes, PreviousFile.Replace, useFixedStage: true, checkAuthority, cancellationToken,
+            flushDirectory, beforeDirectoryFlushForTests);
+
+    private static void Write(string filePath, byte[] bytes, PreviousFile previousFile, bool useFixedStage,
+        Action? checkAuthority, CancellationToken cancellationToken, bool flushDirectory = false,
+        Action? beforeDirectoryFlushForTests = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         string directory = Path.GetDirectoryName(filePath)
             ?? throw new ArgumentException("An absolute destination path is required.", nameof(filePath));
         Directory.CreateDirectory(directory);
+        ProfileDirectoryIdentity? directoryIdentity = flushDirectory && !OperatingSystem.IsWindows()
+            ? ProfileDirectoryIdentity.Capture(directory) : null;
+        using SafeFileHandle? directoryHandle = directoryIdentity?.OpenMatchingDirectory(directory);
         if (IsReparsePoint(filePath) && !CanAtomicallyReplaceSymbolicLink)
             throw new IOException("Atomic replacement of a symbolic-link destination is not supported on this platform.");
-        string temporaryPath = Path.Combine(directory, $".{Path.GetFileName(filePath)}.{Guid.NewGuid():N}.tmp");
+        string name = Path.GetFileName(filePath);
+        string temporaryPath = Path.Combine(directory, useFixedStage ? $".{name}.tmp" : $".{name}.{Guid.NewGuid():N}.tmp");
+        if (useFixedStage) File.Delete(temporaryPath);
 
         try
         {
-            // Persist JSON with a platform-independent newline so byte-stable files remain
-            // interchangeable between Windows and Unix writers. Escaped JSON string newlines
-            // are backslash sequences, not affected by this normalization.
-            byte[] bytes = Encoding.UTF8.GetBytes(contents.Replace("\r\n", "\n", StringComparison.Ordinal));
             using (FileStream stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 stream.Write(bytes);
@@ -51,7 +112,25 @@ internal static class AtomicJsonFile
             // through to a platform-specific create/move error (and never exposes
             // that error's private path).
             bool destinationExists = File.Exists(filePath) || IsReparsePoint(filePath);
-            if (!destinationExists)
+            if (!useFixedStage && checkAuthority != null)
+            {
+                checkAuthority();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            if (useFixedStage)
+            {
+                if (IsReparsePoint(filePath)) throw new IOException("The profile store needs a regular destination.");
+                checkAuthority?.Invoke();
+                directoryIdentity?.EnsureMatches(directory);
+                File.Move(temporaryPath, filePath, overwrite: destinationExists);
+                if (directoryHandle != null)
+                {
+                    beforeDirectoryFlushForTests?.Invoke();
+                    ProfileDirectoryIdentity.FlushPosixDirectory(directoryHandle);
+                    directoryIdentity!.EnsureMatches(directory);
+                }
+            }
+            else if (!destinationExists)
             {
                 File.Move(temporaryPath, filePath);
             }
@@ -67,9 +146,13 @@ internal static class AtomicJsonFile
                 PreserveDanglingLink(filePath);
                 File.Move(temporaryPath, filePath, overwrite: true);
             }
-            else if (previousFile == PreviousFile.RotateToBackup)
+            else if (previousFile is PreviousFile.RotateToBackup or PreviousFile.RotateWithEquivalentAcl)
             {
-                File.Replace(temporaryPath, filePath, filePath + ".bak");
+                string backupPath = filePath + ".bak";
+                if (previousFile == PreviousFile.RotateWithEquivalentAcl && OperatingSystem.IsWindows()
+                    && !IsReparsePoint(filePath) && !IsReparsePoint(temporaryPath) && !IsReparsePoint(backupPath)
+                    && WindowsProfileCopyAccess.TryReplaceWithEquivalentAcl(temporaryPath, filePath, backupPath)) return;
+                File.Replace(temporaryPath, filePath, backupPath);
             }
             else
             {
@@ -123,7 +206,10 @@ internal static class AtomicJsonFile
         if (IsDanglingSymbolicLink(filePath))
             return PreserveDanglingLink(filePath);
         string preservedPath = $"{filePath}.corrupt-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}";
+        // Keep native copy semantics for recovery evidence (metadata, permissions and links).
         File.Copy(filePath, preservedPath, overwrite: false);
+        if (RegularProfileFile.TryGetIdentity(preservedPath) is { } copied)
+            RegularProfileFile.CountLocalDiskRead(copied.Size);
         return preservedPath;
     }
 

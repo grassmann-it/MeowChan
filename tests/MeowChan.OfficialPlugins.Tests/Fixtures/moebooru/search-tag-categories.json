@@ -1,0 +1,28 @@
+{
+  "posts": [
+    {
+      "id": 9003,
+      "rating": "s",
+      "tags": "artist_one circle_one series_x char_a general_a fault_a style_a unlisted_a"
+    },
+    {
+      "id": 9002,
+      "rating": "s",
+      "tags": ""
+    },
+    {
+      "id": 9001,
+      "rating": "s",
+      "tags": null
+    }
+  ],
+  "tags": {
+    "artist_one": "artist",
+    "circle_one": "circle",
+    "series_x": "copyright",
+    "char_a": "character",
+    "general_a": "general",
+    "fault_a": "faults",
+    "style_a": "style"
+  }
+}

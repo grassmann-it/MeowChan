@@ -23,7 +23,7 @@ public sealed class ArchiveExportOriginFocusTests
     [InlineData(true, true, false)]
     [InlineData(true, false, true)]
     [InlineData(true, true, true)]
-    public void EscapeReturnsToTheWorkItemForDirectAndOverflowedExports(bool results, bool overflow, bool macOS) =>
+    public void ClosingReturnsToTheWorkItemForDirectAndOverflowedExports(bool results, bool overflow, bool macOS) =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: macOS);
@@ -47,28 +47,33 @@ public sealed class ArchiveExportOriginFocusTests
                 IsAvailable = true, ArchiveColumnModePreference = WorkViewSetting.AdvancedName,
                 LastExportDirectoryPreference = profile.Path
             };
-            Window window = new() { Width = 1440, Height = 840, Content = page };
+            Window window = new() { Width = 1920, Height = 840, Content = page };
+            string barId = results ? "ArchiveResultActions" : "ReaderToolbar";
+            string workViewId = results ? "archive.results.export" : "reader.toolbar.export";
+            ToolbarLayoutSet originalLayouts = ToolbarCustomization.Current;
+            ToolbarLayout layout = overflow ? ToolbarLayout.Default : new(ToolbarLabels.Text, [], [new(workViewId, ToolbarPlacement.Bar, true)]);
             try
             {
+                ToolbarCustomization.Load(originalLayouts.With(barId, layout).Format());
+                page.ApplyToolbarLayouts();
                 window.Show();
                 window.PlatformImpl!.Activated?.Invoke();
                 if (results) await page.ApplySearchAsync();
                 else await page.LoadThreadAsync(thread.Summary.Id, preparedThread: thread);
                 window.UpdateLayout();
 
-                string barId = results ? "ArchiveResultActions" : "ReaderToolbar";
                 var bar = Assert.Single(window.GetVisualDescendants().OfType<ActionToolBar>(), item => Id(item) == barId);
                 string actionId = results ? "ArchiveResultsExport" : "ExportArchiveButton";
-                var origin = Assert.Single(bar.Items.OfType<Button>(), item => Id(item) == actionId);
-                bar.Width = overflow ? 100 : 3000;
-                window.UpdateLayout();
+                Button action = Assert.Single(bar.Items.OfType<Button>(), item => Id(item) == actionId);
+                Button origin = action;
                 if (overflow)
                 {
-                    Assert.Contains(origin, bar.OverflowHost!.Children);
-                    Assert.True(bar.More!.IsEffectivelyVisible);
-                    Assert.False(bar.More.IsChecked == true);
+                    Assert.True(ActionToolBar.GetOmitted(action));
+                    Button menuHost = Assert.IsType<Button>(page.FindControl<Button>(results ? "ArchivePageMenu" : "ReaderThreadOpen"));
+                    origin = menuHost.IsEffectivelyVisible ? menuHost : Assert.IsAssignableFrom<Button>(bar.More);
                 }
-                else Assert.Contains(bar, origin.GetVisualAncestors());
+                else Assert.Contains(bar, action.GetVisualAncestors());
+                Assert.True(origin.IsEffectivelyVisible);
 
                 string listId = results ? "ArchiveThreads" : "ArchivePosts";
                 var list = Assert.Single(window.GetVisualDescendants().OfType<ListBox>(), item => Id(item) == listId);
@@ -101,18 +106,31 @@ public sealed class ArchiveExportOriginFocusTests
                 }
                 Assert.True(row.Focus());
 
-                if (results) await page.OpenExportForAllResultsAsync(origin);
-                else await page.OpenExportForThreadAsync(thread.Summary.Id, origin);
-                Assert.True(page.IsReaderDialogOpen);
-                var destination = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), item => Id(item) == "ArchiveExportDestination");
-                Assert.True(destination.IsKeyboardFocusWithin, $"Expected the export destination, focused {window.FocusManager!.GetFocusedElement()}.");
-                Assert.False(list.IsKeyboardFocusWithin);
-                RateAndTagWindowFixture.Escape(window);
-                Assert.False(page.IsReaderDialogOpen);
-                Assert.Same(row, window.FocusManager!.GetFocusedElement());
-                Dispatcher.UIThread.RunJobs();
-                Assert.Same(row, window.FocusManager.GetFocusedElement());
-                if (results) AssertSelection();
+                foreach (string close in new[] { "Escape", "ArchiveExportHeaderClose", "ArchiveExportClose" })
+                {
+                    if (results) await page.OpenExportForAllResultsAsync(origin);
+                    else await page.OpenExportForThreadAsync(thread.Summary.Id, origin);
+                    Assert.True(page.IsReaderDialogOpen);
+                    var destination = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), item => Id(item) == "ArchiveExportDestination");
+                    Assert.True(destination.IsKeyboardFocusWithin, $"Expected the export destination, focused {window.FocusManager!.GetFocusedElement()}.");
+                    Assert.False(list.IsKeyboardFocusWithin);
+                    if (close == "Escape") RateAndTagWindowFixture.Escape(window);
+                    else
+                    {
+                        Button button = Assert.Single(window.GetVisualDescendants().OfType<Button>(), item => Id(item) == close);
+                        window.UpdateLayout();
+                        Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                        Point point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+                        window.MouseDown(point, MouseButton.Left);
+                        window.MouseUp(point, MouseButton.Left);
+                    }
+                    Assert.False(page.IsReaderDialogOpen);
+                    Assert.Same(row, window.FocusManager!.GetFocusedElement());
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Same(row, window.FocusManager.GetFocusedElement());
+                    if (results) AssertSelection();
+                }
 
                 void AssertSelection() => Assert.True(new[] { thread.Summary.Id, leadId }.ToHashSet()
                     .SetEquals(list.SelectedItems!.Cast<ArchiveThreadRow>().Select(hit => hit.Summary.Id)));
@@ -121,6 +139,7 @@ public sealed class ArchiveExportOriginFocusTests
             {
                 page.EndLifetime();
                 window.Close();
+                ToolbarCustomization.Load(originalLayouts.Format());
             }
         });
 

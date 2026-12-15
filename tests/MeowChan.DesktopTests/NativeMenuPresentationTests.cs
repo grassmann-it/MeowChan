@@ -1,5 +1,3 @@
-using System.Collections;
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
@@ -8,6 +6,7 @@ using Avalonia.Styling;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
@@ -18,8 +17,7 @@ public sealed class NativeMenuPresentationTests
     private static void WithApplication(Action<Application> test) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable scope = AvaloniaLocator.EnterScope();
-        Application app = new();
-        AvaloniaLocator.CurrentMutable.Bind<Application>().ToConstant(app);
+        Application app = TokenApplication.Bind();
         app.RequestedThemeVariant = ThemeVariant.Light;
         ShortcutBindingsSection previous = ShortcutService.CurrentSection;
         try { test(app); }
@@ -100,35 +98,57 @@ public sealed class NativeMenuPresentationTests
         CommandBindings.Apply(item, "media.export-original");
         Assert.Same(light, item.Icon);
         Assert.Equal(4, changes);
+
+        // ApplyNativeIcon updates submenu/standalone native items on theme change without adding custom headers.
+        NativeMenuItem submenu = new("Profile");
+        CommandBindings.ApplyNativeIcon(submenu, "profile.open-folder");
+        Assert.Equal("Profile", submenu.Header);
+        Bitmap folderLight = Assert.IsType<Bitmap>(submenu.Icon);
+        AssertToneAndAlpha(folderLight, "profile.open-folder", 30);
+        app.RequestedThemeVariant = ThemeVariant.Dark;
+        ShortcutService.Publish(new ShortcutBindingsSection());
+        Bitmap folderDark = Assert.IsType<Bitmap>(submenu.Icon);
+        Assert.NotSame(folderLight, folderDark);
+        AssertToneAndAlpha(folderDark, "profile.open-folder", 240);
     });
 
     [Fact]
     public void CacheIsBoundedByDistinctCatalogMasksAndTwoTonesNotItemOrCommandCount() => WithApplication(app =>
     {
-        var observed = new Dictionary<(string, bool), object>();
-        foreach (bool dark in new[] { false, true })
+        var observed = new Dictionary<(string Role, bool Dark), Bitmap>();
+        for (int pass = 0; pass < 3; pass++)
         {
-            app.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
-            foreach (CommandDefinition command in CommandCatalog.All)
+            foreach (bool dark in new[] { false, true })
             {
-                NativeMenuItem item = new();
-                CommandBindings.Apply(item, command.Id);
-                var key = (command.Icon, dark);
-                if (observed.TryGetValue(key, out object? prior)) Assert.Same(prior, item.Icon);
-                else observed.Add(key, item.Icon!);
+                app.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+                foreach (CommandDefinition command in CommandCatalog.All)
+                {
+                    NativeMenuItem item = new();
+                    CommandBindings.RefreshNativeIcon(item, command.Id);
+                    Bitmap icon = Assert.IsType<Bitmap>(item.Icon);
+                    var key = (IconCatalog.Role(command.Icon), dark);
+                    if (observed.TryGetValue(key, out Bitmap? prior)) Assert.Same(prior, icon);
+                    else observed.Add(key, icon);
+                }
             }
         }
-        var cache = (IDictionary)typeof(CommandBindings).GetField("NativeIcons", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-        int bound = 2 * CommandCatalog.All.Select(c => c.Icon).Distinct(StringComparer.Ordinal).Count();
+        int bound = 2 * CommandCatalog.All.Select(c => IconCatalog.Role(c.Icon))
+            .Distinct(StringComparer.Ordinal).Count();
         Assert.Equal(bound, observed.Count);
-        Assert.Equal(bound, cache.Count);
-        MethodInfo resolve = typeof(CommandBindings).GetMethod("NativeIcon", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assert.Equal(bound, observed.Values.Distinct(ReferenceEqualityComparer.Instance).Count());
+
+        NativeMenuItem invalid = new();
+        CommandBindings.Apply(invalid, "media.export-original");
+        Bitmap priorIcon = Assert.IsType<Bitmap>(invalid.Icon);
+        int observers = CommandBindings.ObserverCount;
         for (int i = 0; i < 10; i++)
         {
-            TargetInvocationException error = Assert.Throws<TargetInvocationException>(() => resolve.Invoke(null, ["not-a-catalog-command-" + i]));
-            Assert.IsType<KeyNotFoundException>(error.InnerException);
+            Assert.Throws<KeyNotFoundException>(() => CommandBindings.Apply(new NativeMenuItem(), "not-a-catalog-command-" + i));
+            Assert.Throws<KeyNotFoundException>(() => CommandBindings.Apply(invalid, "not-a-catalog-command-" + i));
         }
-        Assert.Equal(bound, cache.Count);
+        Assert.Equal(observers, CommandBindings.ObserverCount);
+        ShortcutService.Publish(new ShortcutBindingsSection());
+        Assert.Same(priorIcon, invalid.Icon);
     });
 
     [Fact]
@@ -152,7 +172,10 @@ public sealed class NativeMenuPresentationTests
     {
         using Stream source = AssetLoader.Open(new Uri(CommandBindings.IconUri("download")));
         using Bitmap owned = new(source);
-        NativeMenuItem item = new() { Icon = owned };
+        NativeMenuItem item = new();
+        CommandBindings.Apply(item, "media.export-original");
+        Assert.NotSame(owned, item.Icon);
+        item.Icon = owned;
         int iconChanges = 0;
         item.PropertyChanged += (_, e) => { if (e.Property == NativeMenuItem.IconProperty) iconChanges++; };
         string label = "First";
@@ -165,12 +188,67 @@ public sealed class NativeMenuPresentationTests
         Assert.Equal(0, iconChanges);
         Assert.Equal("Changed  " + CommandCatalog.ShortcutDisplay("media.export-original"), item.Header);
         Assert.Null(item.Gesture);
-        var cache = (IDictionary)typeof(CommandBindings).GetField("NativeIcons", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-        Assert.DoesNotContain(cache.Values.Cast<object>(), cached => ReferenceEquals(cached, owned));
+        NativeMenuItem shared = new();
+        CommandBindings.ApplyNativeIcon(shared, "media.export-original");
+        Bitmap original = Assert.IsType<Bitmap>(shared.Icon);
+        Assert.NotSame(owned, original);
+        string role = CommandCatalog.Get("media.export-original").Icon;
+        NativeMenuItem tray = new();
+        CommandBindings.Apply(tray, "media.export-original", applyIcon: false);
+        IconRuntime.FollowNative(tray, role, () => true);
+        Assert.Same(original, tray.Icon);
+        ShortcutService.Publish(new ShortcutBindingsSection());
+        Assert.Same(original, tray.Icon);
+
+        byte[] replacement = new byte[IconPack.MaskSize * IconPack.MaskSize];
+        Array.Fill(replacement, byte.MaxValue, 0, replacement.Length / 2);
+        IconPack? previousPack = IconRuntime.ActivePack;
+        try
+        {
+            IconRuntime.Publish(new IconPack("Test", "Test", "CC0-1.0", new Dictionary<string, byte[]> { [role] = replacement }), 32);
+            Bitmap replaced = Assert.IsType<Bitmap>(shared.Icon);
+            Assert.NotSame(original, replaced);
+            Assert.Same(replaced, tray.Icon);
+            Assert.Same(owned, item.Icon);
+            Assert.Equal(0, iconChanges);
+            using MemoryStream encoded = new();
+            replaced.Save(encoded);
+            using SKBitmap mask = SKBitmap.Decode(encoded.ToArray());
+            Assert.Equal(new SKColor(240, 240, 240), mask.GetPixel(0, 0));
+            Assert.Equal(0, mask.GetPixel(0, mask.Height - 1).Alpha);
+        }
+        finally { IconRuntime.Publish(previousPack, 32); }
+        AssertToneAndAlpha(Assert.IsType<Bitmap>(shared.Icon), "media.export-original", 240);
+        Assert.Same(owned, item.Icon);
+        Assert.Equal(0, iconChanges);
         using MemoryStream pixels = new();
         owned.Save(pixels); // Apply/Publish did not dispose the caller-owned image either.
         Assert.True(pixels.Length > 0);
         item.Icon = null; // Only this caller owns and disposes its source; no shared icon was handed to it.
+    });
+
+    [Fact]
+    public void MacNativeIconsFollowSystemAppearanceOverAppTheme() => WithApplication(app =>
+    {
+        Assert.True(CommandBindings.UseDarkNativeIcons(isMacOS: true, PlatformThemeVariant.Dark, ThemeVariant.Light));
+        Assert.False(CommandBindings.UseDarkNativeIcons(isMacOS: true, PlatformThemeVariant.Light, ThemeVariant.Dark));
+        Assert.True(CommandBindings.UseDarkNativeIcons(isMacOS: true, platformTheme: null, ThemeVariant.Dark));
+        Assert.False(CommandBindings.UseDarkNativeIcons(isMacOS: true, platformTheme: null, ThemeVariant.Light));
+
+        Assert.False(CommandBindings.UseDarkNativeIcons(isMacOS: false, PlatformThemeVariant.Dark, ThemeVariant.Light));
+        Assert.True(CommandBindings.UseDarkNativeIcons(isMacOS: false, PlatformThemeVariant.Light, ThemeVariant.Dark));
+
+        NativeMenuItem item = new();
+        CommandBindings.RefreshNativeIcon(item, "media.export-original");
+        Bitmap light = Assert.IsType<Bitmap>(item.Icon);
+        int changes = 0;
+        item.PropertyChanged += (_, e) => { if (e.Property == NativeMenuItem.IconProperty) changes++; };
+        CommandBindings.RefreshNativeIcon(item, "media.export-original");
+        Assert.Equal(0, changes);
+        app.RequestedThemeVariant = ThemeVariant.Dark;
+        CommandBindings.RefreshNativeIcon(item, "media.export-original");
+        Assert.NotSame(light, item.Icon);
+        Assert.Equal(1, changes);
     });
 
     private static void AssertToneAndAlpha(Bitmap bitmap, string id, byte tone)
@@ -180,14 +258,19 @@ public sealed class NativeMenuPresentationTests
         using MemoryStream encoded = new();
         bitmap.Save(encoded);
         using SKBitmap actual = SKBitmap.Decode(encoded.ToArray());
-        Assert.Equal(mask.Width, actual.Width);
-        Assert.Equal(mask.Height, actual.Height);
+        Assert.Equal(24, actual.Width);
+        Assert.Equal(24, actual.Height);
+        Assert.Equal(actual.Width * 2, mask.Width);
+        Assert.Equal(actual.Height * 2, mask.Height);
         int opaque = 0;
-        for (int y = 0; y < mask.Height; y++)
-            for (int x = 0; x < mask.Width; x++)
+        for (int y = 0; y < actual.Height; y++)
+            for (int x = 0; x < actual.Width; x++)
             {
                 SKColor pixel = actual.GetPixel(x, y);
-                Assert.Equal(mask.GetPixel(x, y).Alpha, pixel.Alpha);
+                int sx = 2 * x, sy = 2 * y;
+                int alpha = mask.GetPixel(sx, sy).Alpha + mask.GetPixel(sx + 1, sy).Alpha
+                    + mask.GetPixel(sx, sy + 1).Alpha + mask.GetPixel(sx + 1, sy + 1).Alpha;
+                Assert.Equal((alpha + 2) / 4, pixel.Alpha);
                 if (pixel.Alpha != 255) continue; // Avoid RGB rounding from premultiplication on antialiased edges.
                 opaque++;
                 Assert.Equal(tone, pixel.Red);

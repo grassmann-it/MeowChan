@@ -6,7 +6,9 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -28,13 +30,22 @@ internal sealed partial class GalleryViewer
 {
     private readonly Border _favoriteConfirmPanel = new()
     {
-        Name = "GalleryFavoriteConfirm", Classes = { "workspace-section" }, IsVisible = false,
+        // E4 overlay (Overlay surface, radius 8, the overlay shadow) over a scrim that dims the picture behind the question.
+        Name = "GalleryFavoriteConfirm", Classes = { "workspace-overlay" }, IsVisible = false,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(12), MaxWidth = 380
+        Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset), MaxWidth = 380,
+        [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Overlay"),
+        [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
     };
-    private readonly TextBlock _favoriteConfirmTitle = new() { Classes = { "section-title" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly Border _favoriteConfirmScrim = new()
+    {
+        Name = "GalleryFavoriteConfirmScrim", IsVisible = false, ZIndex = 39,
+        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.OverlayScrim")
+    };
+    private readonly Button _favoriteConfirmClose = new() { Name = "GalleryFavoriteConfirmClose" };
+    private readonly TextBlock _favoriteConfirmTitle = new() { Classes = { "dialog-title" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly TextBlock _favoriteConfirmHint = new() { Classes = { "workspace-help" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly Button _favoriteConfirmKeep = new() { Name = "GalleryFavoriteConfirmKeep", IsDefault = true };
+    private readonly Button _favoriteConfirmKeep = new() { Name = "GalleryFavoriteConfirmKeep", Classes = { "primary" }, IsDefault = true };
     private readonly Button _favoriteConfirmRemove = new() { Name = "GalleryFavoriteConfirmRemove" };
     // The confirmation belongs to one exact medium in one viewer generation (_request + session token).
     // It holds no writer token: nothing is queued until the user explicitly confirms.
@@ -48,15 +59,29 @@ internal sealed partial class GalleryViewer
     private void InitializeFavoriteConfirm()
     {
         _favoriteConfirmKeep.Click += (_, _) => KeepFavoriteFromConfirm();
+        _favoriteConfirmClose.Click += (_, _) => KeepFavoriteFromConfirm(); // × is "keep": nothing is removed
+        _favoriteConfirmScrim.PointerPressed += (_, e) => { e.Handled = true; KeepFavoriteFromConfirm(); };
+        _favoriteConfirmRemove.Classes.Add("danger");
         _favoriteConfirmRemove.Click += (_, _) => ConfirmFavoriteRemove();
-        WrapPanel actions = new() { Classes = { "workspace-toolbar" } };
-        actions.Children.Add(_favoriteConfirmKeep);
-        actions.Children.Add(_favoriteConfirmRemove);
+        // Right-aligned and platform-ordered like a dialog footer: GNOME/macOS put the safe default last, Windows/KDE first.
+        WrapPanel actions = new()
+        {
+            Orientation = Orientation.Horizontal,
+            ItemSpacing = WorkspaceMetrics.Space8,
+            LineSpacing = WorkspaceMetrics.Space8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, 0)
+        };
+        foreach (Control action in DialogFooter.Order(_favoriteConfirmKeep, [_favoriteConfirmRemove]))
+            actions.Children.Add(action);
         _favoriteConfirmPanel.Child = new StackPanel
         {
-            Spacing = 8, Children = { _favoriteConfirmTitle, _favoriteConfirmHint, actions }
+            Spacing = WorkspaceMetrics.Space8,
+            Children = { OverlayFrame.Header(_favoriteConfirmTitle, _favoriteConfirmClose, Texts.T("viewer.favorite.confirm.keep")), _favoriteConfirmHint, actions }
         };
+        KeyboardNavigation.SetTabNavigation(_favoriteConfirmPanel, KeyboardNavigationMode.Cycle);
         _favoriteConfirmPanel.ZIndex = 40;
+        _visualRoot.Children.Add(_favoriteConfirmScrim);
         _visualRoot.Children.Add(_favoriteConfirmPanel);
     }
 
@@ -74,6 +99,7 @@ internal sealed partial class GalleryViewer
         _favoriteConfirmRemove.Content = Texts.T("viewer.favorite.confirm.remove");
         AutomationProperties.SetName(_favoriteConfirmKeep, Texts.T("viewer.favorite.confirm.keep"));
         AutomationProperties.SetName(_favoriteConfirmRemove, Texts.T("viewer.favorite.confirm.remove"));
+        OverlayFrame.MakeClose(_favoriteConfirmClose, Texts.T("viewer.favorite.confirm.keep"));
     }
 
     // Still the exact medium, viewer generation and session this confirmation was opened for.
@@ -88,13 +114,13 @@ internal sealed partial class GalleryViewer
         _favoriteConfirmRequest = _request;
         _favoriteConfirmSession = _sessionCancellation;
         UpdateFavoriteConfirmText();
-        _favoriteConfirmPanel.IsVisible = true;
+        _favoriteConfirmPanel.IsVisible = _favoriteConfirmScrim.IsVisible = true;
         // Same hold as the shortcut help: no automatic advance while the question is open.
         HoldSlideshowAdvance();
         RefreshPlaybackControls();
         if (!this.IsAttachedToVisualTree()) return;
         UpdateLayout();
-        _favoriteConfirmKeep.Focus(NavigationMethod.Tab);
+        _favoriteConfirmKeep.Focus(WorkspaceFocusInput.Current);
     }
 
     // Called with every settled/pending state report of the shown medium: a question is only
@@ -111,9 +137,9 @@ internal sealed partial class GalleryViewer
         if (!IsFavoriteConfirmOpen) return;
         bool hadFocus = _favoriteConfirmPanel.IsKeyboardFocusWithin;
         _favoriteConfirmKey = null;
-        _favoriteConfirmPanel.IsVisible = false;
+        _favoriteConfirmPanel.IsVisible = _favoriteConfirmScrim.IsVisible = false;
         RefreshPlaybackControls();
-        if (hadFocus && !_terminalRetirement) FocusGallerySurface();
+        if (hadFocus && !_terminalRetirement) RestoreGallerySurfaceFocus();
     }
 
     private void KeepFavoriteFromConfirm() => CloseFavoriteConfirm();
@@ -130,7 +156,7 @@ internal sealed partial class GalleryViewer
     // Keyboard entry for favorites.toggle. Toolbar and context-menu clicks keep ToggleFavorite.
     private void RequestFavoriteFromKeyboard()
     {
-        if (!CanRequestFavorite || _entry is not { } entry) return;
+        if (_detailsPending || !CanRequestFavorite || _entry is not { } entry) return;
         switch (GalleryFavoriteKeyPolicy.Decide(_favoriteKnown, _favoriteSelected, _favoritePending))
         {
             case GalleryFavoriteKeyAction.Add: RequestFavorite(true); break;
@@ -176,7 +202,9 @@ internal sealed partial class GalleryViewer
     private void OnHostWindowDeactivated(object? sender, EventArgs e)
     {
         _favoriteGestureKey = null;
-        if (!_terminalRetirement && !_viewerInteractionStopped) ReleaseTransientOverlays();
+        if (_terminalRetirement || _viewerInteractionStopped) return;
+        if (!IsGalleryWindowActive) ReleaseTransientOverlays();
+        UpdateViewerInteractionTimer();
     }
 
     /// <summary>Whether the held-key latch of the favourite keys is set (tests).</summary>

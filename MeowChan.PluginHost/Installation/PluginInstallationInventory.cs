@@ -3,6 +3,7 @@ using System.Text.Json;
 using MeowChan.PluginHost.Compilation;
 using MeowChan.PluginHost.Configuration;
 using MeowChan.PluginHost.Contracts;
+using MeowChan.PluginHost.Runtime;
 using MeowChan.PluginSdk;
 
 namespace MeowChan.PluginHost.Installation;
@@ -28,7 +29,7 @@ public sealed class PluginInstallationInventory(int maximumCandidates = 256, int
         if (candidate.Kind != PluginCandidateKind.PrebuiltManifest || candidate.Diagnostics.Count != 0 ||
             !string.Equals(Path.GetDirectoryName(fullPath), root, comparison) ||
             !string.Equals(CompilerWire.ResolvePath(root, Path.GetFileName(fullPath)), fullPath, comparison) ||
-            candidate.CandidateId != CompilerWire.Hash(Encoding.UTF8.GetBytes(OperatingSystem.IsWindows() ? fullPath.ToUpperInvariant() : fullPath)))
+            candidate.CandidateId != CandidateIdForPath(fullPath))
             throw new InvalidDataException("Candidate is not an exact validated member of the shipped inventory.");
         byte[] bytes = await CompilerWire.ReadBoundedAsync(fullPath, 1024 * 1024, cancellationToken).ConfigureAwait(false);
         PluginBundleManifest manifest = JsonSerializer.Deserialize<PluginBundleManifest>(bytes, CompilerWire.JsonOptions)
@@ -44,16 +45,32 @@ public sealed class PluginInstallationInventory(int maximumCandidates = 256, int
             .SelectMany(r => new[] { r.Name, r.RelativePath, r.Sha256, r.Rid ?? "" })).ToArray());
         if (artifact.CompilationFingerprint != compilation || artifact.ExecutionRevision != execution)
             throw new InvalidDataException("Delivered execution identity does not match the manifest.");
-        if (CompilerWire.Hash(await CompilerWire.ReadBoundedAsync(CompilerWire.ResolvePath(root, manifest.AssemblyRelativePath),
-                32 * 1024 * 1024, cancellationToken).ConfigureAwait(false)) != artifact.AssemblySha256)
-            throw new InvalidDataException("Delivered assembly changed since import.");
+        string assemblyPath = CompilerWire.ResolvePath(root, manifest.AssemblyRelativePath);
+        if (!ArtifactVerifier.TryMatchVerifiedStamp(assemblyPath, artifact.AssemblySha256, out long assemblyLength)
+            || assemblyLength > 32 * 1024 * 1024)
+        {
+            (_, string actualAssemblySha256, FileStamp assemblyStamp) = await CompilerWire.HashBoundedWithStampAsync(
+                assemblyPath, 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+            if (actualAssemblySha256 != artifact.AssemblySha256)
+                throw new InvalidDataException("Delivered assembly changed since import.");
+            ArtifactVerifier.RecordVerifiedStamp(assemblyPath, actualAssemblySha256, assemblyStamp);
+        }
         int remainingResourceBytes = 32 * 1024 * 1024;
         foreach (PluginArtifactResource resource in manifest.Resources)
         {
-            byte[] resourceBytes = await CompilerWire.ReadBoundedAsync(CompilerWire.ResolvePath(root, resource.RelativePath),
-                remainingResourceBytes, cancellationToken).ConfigureAwait(false);
-            remainingResourceBytes -= resourceBytes.Length;
-            if (CompilerWire.Hash(resourceBytes) != resource.Sha256) throw new InvalidDataException("Delivered resource changed since import.");
+            string resourcePath = CompilerWire.ResolvePath(root, resource.RelativePath);
+            if (ArtifactVerifier.TryMatchVerifiedStamp(resourcePath, resource.Sha256, out long resourceLength))
+            {
+                if (resourceLength > remainingResourceBytes)
+                    throw new InvalidDataException($"File exceeds {remainingResourceBytes} bytes: {resourcePath}");
+                remainingResourceBytes -= (int)resourceLength;
+                continue;
+            }
+            (long actualLength, string actualSha256, FileStamp resourceStamp) = await CompilerWire.HashBoundedWithStampAsync(
+                resourcePath, remainingResourceBytes, cancellationToken).ConfigureAwait(false);
+            remainingResourceBytes -= (int)actualLength;
+            if (actualSha256 != resource.Sha256) throw new InvalidDataException("Delivered resource changed since import.");
+            ArtifactVerifier.RecordVerifiedStamp(resourcePath, actualSha256, resourceStamp);
         }
         return new(1, BundledCandidateMigration.Slot(Path.GetFileName(fullPath)), candidate.CandidateId,
             description.PluginId, artifact.ExecutionRevision, fullPath, CompilerWire.Hash(bytes),
@@ -70,15 +87,15 @@ public sealed class PluginInstallationInventory(int maximumCandidates = 256, int
         if (current != proof) throw new InvalidDataException("Delivered repair target changed; rescan before confirming.");
         string cacheRoot = Path.GetDirectoryName(artifact.AssemblyPath)!;
         string assembly = CompilerWire.ResolvePath(cacheRoot, Path.GetFileName(artifact.AssemblyPath));
-        if (CompilerWire.Hash(await CompilerWire.ReadBoundedAsync(assembly, 32 * 1024 * 1024, token).ConfigureAwait(false)) != artifact.AssemblySha256)
+        if ((await CompilerWire.HashBoundedAsync(assembly, 32 * 1024 * 1024, token).ConfigureAwait(false)).Sha256 != artifact.AssemblySha256)
             throw new InvalidDataException("Cached repair assembly failed integrity validation.");
         int remainingResourceBytes = 32 * 1024 * 1024;
         foreach (PluginArtifactResource resource in artifact.Resources)
         {
-            byte[] resourceBytes = await CompilerWire.ReadBoundedAsync(CompilerWire.ResolvePath(artifact.ResourceRootPath ?? cacheRoot,
+            (long resourceLength, string resourceSha256) = await CompilerWire.HashBoundedAsync(CompilerWire.ResolvePath(artifact.ResourceRootPath ?? cacheRoot,
                 resource.RelativePath), remainingResourceBytes, token).ConfigureAwait(false);
-            remainingResourceBytes -= resourceBytes.Length;
-            if (CompilerWire.Hash(resourceBytes) != resource.Sha256) throw new InvalidDataException("Cached repair resource failed integrity validation.");
+            remainingResourceBytes -= (int)resourceLength;
+            if (resourceSha256 != resource.Sha256) throw new InvalidDataException("Cached repair resource failed integrity validation.");
         }
     }
 
@@ -105,30 +122,33 @@ public sealed class PluginInstallationInventory(int maximumCandidates = 256, int
                 if (kind == PluginCandidateKind.Source && size == 0) issues.Add(new("MCEMPTY", "The source file is empty.", path));
                 if (kind == PluginCandidateKind.Source && size > maximumSourceBytes) issues.Add(new("MCLIMIT", $"Source exceeds {maximumSourceBytes} bytes.", path));
                 if (kind == PluginCandidateKind.Unsupported) issues.Add(new("MCUNSUPPORTED", "Expected one .cs source file or a delivered .plugin.json bundle manifest.", path));
-                using (Microsoft.Win32.SafeHandles.SafeFileHandle probe = CompilerWire.OpenRead(path))
+                if (kind == PluginCandidateKind.PrebuiltManifest && size <= 1024 * 1024)
                 {
-                    _ = RandomAccess.Read(probe, Span<byte>.Empty, 0);
+                    // ReadBoundedAsync performs the same nonblocking regular-file open in one descriptor instead of opening twice.
+                    byte[] bytes = await CompilerWire.ReadBoundedAsync(path, 1024 * 1024, cancellationToken).ConfigureAwait(false);
+                    PluginBundleManifest? bundle = JsonSerializer.Deserialize<PluginBundleManifest>(bytes, CompilerWire.JsonOptions);
+                    if (bundle is null || bundle.SchemaVersion != 1 || !CompilerWire.IsHash(bundle.AssemblySha256) ||
+                        !CompilerWire.IsHash(bundle.SdkFingerprint) || !CompilerWire.IsHash(bundle.CompilerFingerprint) || bundle.Resources is null || bundle.Resources.Count > 128)
+                        issues.Add(new("MCMANIFEST", "The bundle manifest is unsupported or incomplete.", path));
                 }
-                if (kind == PluginCandidateKind.PrebuiltManifest)
+                else
                 {
-                    if (size > 1024 * 1024) issues.Add(new("MCLIMIT", "Bundle manifest exceeds 1 MiB.", path));
-                    else
+                    using (Microsoft.Win32.SafeHandles.SafeFileHandle probe = CompilerWire.OpenRead(path, asynchronous: false))
                     {
-                        byte[] bytes = await CompilerWire.ReadBoundedAsync(path, 1024 * 1024, cancellationToken).ConfigureAwait(false);
-                        PluginBundleManifest? bundle = JsonSerializer.Deserialize<PluginBundleManifest>(bytes, CompilerWire.JsonOptions);
-                        if (bundle is null || bundle.SchemaVersion != 1 || !CompilerWire.IsHash(bundle.AssemblySha256) ||
-                            !CompilerWire.IsHash(bundle.SdkFingerprint) || !CompilerWire.IsHash(bundle.CompilerFingerprint) || bundle.Resources is null || bundle.Resources.Count > 128)
-                            issues.Add(new("MCMANIFEST", "The bundle manifest is unsupported or incomplete.", path));
+                        _ = RandomAccess.Read(probe, Span<byte>.Empty, 0);
                     }
+                    if (kind == PluginCandidateKind.PrebuiltManifest && size > 1024 * 1024)
+                        issues.Add(new("MCLIMIT", "Bundle manifest exceeds 1 MiB.", path));
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or NotSupportedException)
         { issues.Add(new("MCIO", exception.Message, path)); }
-        string identityPath = OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
-        string candidateId = CompilerWire.Hash(Encoding.UTF8.GetBytes(identityPath));
-        return new(candidateId, path, kind, size, issues);
+        return new(CandidateIdForPath(path), path, kind, size, issues);
     }
+
+    internal static string CandidateIdForPath(string path) =>
+        CompilerWire.Hash(Encoding.UTF8.GetBytes(OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path));
 
     private async Task<PluginInventory> ScanAsyncCore(string directory, CancellationToken cancellationToken)
     {

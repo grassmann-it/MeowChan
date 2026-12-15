@@ -32,54 +32,108 @@ internal static class MediaMenuBuilder
     internal static ContextMenu Build(MediaMenuSession session, MediaMenuModel model,
         IReadOnlyDictionary<MediaMenuAction, Func<Task>> handlers, Func<Func<Task>, Task> run,
         IReadOnlyList<Control>? contextItems = null, Action<string>? explain = null, IReadOnlyList<Control>? leadingItems = null,
-        Func<string?>? openExternalReason = null, IReadOnlyList<Control>? sourceItems = null, bool keyboard = false)
+        Func<string?>? openExternalReason = null, IReadOnlyList<Control>? sourceItems = null, bool keyboard = false, ContextMenu? existingMenu = null,
+        Func<string?>? postSourceReason = null, Func<string?>? localFileReason = null, MediaMenuVariant variant = MediaMenuVariant.Standard)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(handlers);
         ArgumentNullException.ThrowIfNull(run);
         List<Control> items = new();
-        if (leadingItems is { Count: > 0 })
+        if (leadingItems != null) items.AddRange(leadingItems);
+        foreach (MediaMenuItemModel entry in model.Items.Where(item => !item.Omitted))
         {
-            items.AddRange(leadingItems);
-            items.Add(new Separator());
+            Func<string?>? liveReason = entry.Action switch
+            {
+                MediaMenuAction.OpenExternal => openExternalReason,
+                MediaMenuAction.OpenProviderPost or MediaMenuAction.CopyProviderPost => postSourceReason,
+                MediaMenuAction.ShowInThread => null,
+                _ => localFileReason
+            };
+            items.Add(Item(session, entry, handlers, run, liveReason));
         }
-        int group = -1;
-        foreach (MediaMenuItemModel entry in model.Items)
-        {
-            if (group >= 0 && entry.Group != group) items.Add(new Separator());
-            group = entry.Group;
-            items.Add(Item(session, entry, handlers, run, entry.Action == MediaMenuAction.OpenExternal ? openExternalReason : null));
-        }
-        if (sourceItems is { Count: > 0 })
-        {
-            if (items.Count > 0) items.Add(new Separator());
-            items.AddRange(sourceItems);
-        }
-        if (contextItems is { Count: > 0 })
-        {
-            if (items.Count > 0) items.Add(new Separator());
-            items.AddRange(contextItems);
-        }
-        string[] unavailable = model.Unavailable.ToArray();
+        if (sourceItems != null) items.AddRange(sourceItems);
+        if (contextItems != null) items.AddRange(contextItems);
+        string[] unavailable = model.Items.Where(item => !item.Omitted && !item.Available && item.Reason != null)
+            .Select(item => item.Label + ": " + item.Reason).ToArray();
         if (unavailable.Length > 0 && explain != null)
         {
             string explanation = string.Join(Environment.NewLine, unavailable);
             MenuItem info = new() { Header = Texts.T("archive.command.unavailable"), Icon = CommandBindings.Icon("thread.details"), Tag = "media.menu.unavailable" };
+            AutomationProperties.SetAutomationId(info, "media.menu.unavailable");
             AutomationProperties.SetName(info, info.Header.ToString());
             AutomationProperties.SetHelpText(info, explanation);
             ToolTip.SetTip(info, explanation);
             info.Click += (_, _) => { if (session.IsCurrent) explain(explanation); };
             items.Add(info);
         }
-        ContextMenu menu = keyboard ? new(new KeyboardMenuInteraction()) : new();
-        menu.ItemsSource = items;
+        ContextMenu menu = existingMenu ?? (keyboard ? new(new KeyboardMenuInteraction()) : new());
+        menu.Classes.Add("media-action-menu");
+        IReadOnlyList<Control> layout = MediaMenuLayout.Arrange(items, model.Surface, variant);
+        foreach (MenuItem item in layout.OfType<MenuItem>()) PrepareRow(item);
+        if (existingMenu == null)
+        {
+            menu.ItemsSource = layout;
+            MediaSourceMenu.ResolveOnOpen(menu);
+        }
+        else RefreshCommands(menu, layout);
         session.Invalidated += () =>
         {
-            foreach (MenuItem item in items.OfType<MenuItem>()) item.IsEnabled = false;
+            foreach (MenuItem item in MenuItems(menu)) item.IsEnabled = false;
             menu.Close();
         };
         return menu;
+    }
+
+    // A manifest arriving while the popup is open updates the original rows in place. In
+    // particular, it cannot change the path to a row or reset the keyboard selection.
+    private static void RefreshCommands(ContextMenu menu, IReadOnlyList<Control> layout)
+    {
+        var resolved = layout.OfType<MenuItem>().SelectMany(row => MenuItems(row).Prepend(row))
+            .Where(row => row.ItemCount == 0 && row.Command != null && row.Tag is string)
+            .ToLookup(row => (string)row.Tag!, StringComparer.Ordinal);
+        foreach (MenuItem row in MenuItems(menu))
+        {
+            if (row.ItemCount != 0 || row.Command == null || row.Tag is not string id
+                || resolved[id].FirstOrDefault() is not { } replacement) continue;
+            // Keep the source commands that own their own asynchronous lookup.
+            if (MediaSourceMenu.HasResolver(row)) continue;
+            row.Command = replacement.Command;
+            row.IsEnabled = replacement.IsEnabled;
+            row.Header = replacement.Header;
+            object? icon = replacement.Icon;
+            replacement.Icon = null;
+            row.Icon = icon;
+            ToolTip.SetTip(row, ToolTip.GetTip(replacement));
+            ToolTip.SetShowOnDisabled(row, ToolTip.GetShowOnDisabled(replacement));
+            AutomationProperties.SetName(row, AutomationProperties.GetName(replacement));
+            AutomationProperties.SetHelpText(row, AutomationProperties.GetHelpText(replacement));
+        }
+    }
+
+    internal static IEnumerable<MenuItem> MenuItems(ItemsControl owner, Func<MenuItem, bool>? enter = null)
+    {
+        foreach (MenuItem item in owner.Items.OfType<MenuItem>())
+        {
+            yield return item;
+            if (enter?.Invoke(item) != false)
+                foreach (MenuItem child in MenuItems(item, enter)) yield return child;
+        }
+    }
+
+    internal static void PrepareRow(MenuItem item)
+    {
+        if (item.Tag == null && item.Classes.Contains("menu-group-label")) return;
+        if (!item.Classes.Contains("menu-group-label"))
+            item.Icon ??= CommandBindings.NamedIcon(item.Tag is "media.menu.note" ? "info" : "more-horizontal");
+        if (item.Tag is string id && string.IsNullOrEmpty(AutomationProperties.GetAutomationId(item)))
+            AutomationProperties.SetAutomationId(item, id);
+        if (string.IsNullOrEmpty(AutomationProperties.GetName(item)) && item.Header is string label)
+            AutomationProperties.SetName(item, label);
+        if (item.Tag is CommandCatalog.MoveMediaToTrash or "media.trash.delete-permanently") item.Classes.Add("danger");
+        // Source and digest lookups can add children after the menu has opened.
+        MenuLayout.SetIsSubmenuManaged(item, true);
+        foreach (MenuItem child in item.Items.OfType<MenuItem>()) PrepareRow(child);
     }
 
     private sealed class KeyboardMenuInteraction() : DefaultMenuInteractionHandler(isContextMenu: true)
@@ -123,18 +177,25 @@ internal static class MediaMenuBuilder
         if (entry.Available && !executable) MediaMenuHandlers.NoOp?.Invoke(session.Surface, entry.Action);
         void Execute()
         {
-            if (!session.IsCurrent || !handlers.TryGetValue(entry.Action, out Func<Task>? handler)) return;
+            if (!CanExecute() || !handlers.TryGetValue(entry.Action, out Func<Task>? handler)) return;
             _ = run(handler);
         }
         bool CanExecute() => executable && session.IsCurrent && liveBlockedReason?.Invoke() == null;
         MenuItem item;
-        if (entry.CommandId is { } id)
-            item = CommandBindings.CreateMenuItem(id, Execute, CanExecute, () => executable ? liveBlockedReason?.Invoke() : entry.Reason ?? MediaMenuReasons.Unavailable,
-                () => entry.Label, entry.ShowShortcut);
+        string? command = entry.CommandId;
+        if (command == null && liveBlockedReason != null)
+            command = entry.Action == MediaMenuAction.CopyProviderPost ? "post.copy-link" : "post.open-source";
+        if (command != null)
+            item = CommandBindings.CreateMenuItem(command, Execute, CanExecute,
+                () => executable ? liveBlockedReason?.Invoke() : entry.Reason ?? MediaMenuReasons.Unavailable,
+                () => entry.Label, entry.CommandId != null && entry.ShowShortcut, keyContext: null,
+                state: entry.Action == MediaMenuAction.Favorite ? () => entry.Checked == true ? "marked" : "unmarked" : null);
         else
         {
-            item = new MenuItem { Header = entry.Label, Command = new DelegateCommand(Execute, CanExecute), IsEnabled = CanExecute() };
+            item = new MenuItem { Header = CommandBindings.LiteralMenuHeader(entry.Label), Command = new DelegateCommand(Execute, CanExecute), IsEnabled = CanExecute() };
             if (entry.Icon != null) item.Icon = CommandBindings.IconFromKey(entry.Icon);
+            if (entry.Action == MediaMenuAction.Favorite)
+                item.Icon = CommandBindings.IconFromKey(entry.Checked == true ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart);
             AutomationProperties.SetName(item, entry.Label);
             if (!executable) AutomationProperties.SetHelpText(item, entry.Reason ?? MediaMenuReasons.Unavailable);
             ToolTip.SetTip(item, executable ? entry.Label : entry.Label + " · " + (entry.Reason ?? MediaMenuReasons.Unavailable));
@@ -144,8 +205,9 @@ internal static class MediaMenuBuilder
         item.Click += (_, _) => RetireIfStale(session);
         // A disabled item must still say why, so its tooltip is shown on the disabled control as well.
         ToolTip.SetShowOnDisabled(item, true);
-        if (entry.Checked is { } isChecked)
+        if (entry.Action != MediaMenuAction.Favorite && entry.Checked is { } isChecked)
         {
+            if (item.Icon != null) item.Classes.Add("menu-choice-icon");
             item.ToggleType = MenuItemToggleType.CheckBox;
             item.IsChecked = isChecked;
         }
@@ -194,7 +256,7 @@ internal static class MediaMenuBuilder
             if (session.IsCurrent) _ = run(action);
         }
         bool CanExecute() => available() && session.IsCurrent;
-        MenuItem item = new() { Header = label, Tag = id, Command = new DelegateCommand(Execute, CanExecute) };
+        MenuItem item = new() { Header = CommandBindings.LiteralMenuHeader(label), Tag = id, Command = new DelegateCommand(Execute, CanExecute) };
         AutomationProperties.SetAutomationId(item, id);
         if (icon != null) item.Icon = CommandBindings.IconFromKey(icon);
         item.IsEnabled = CanExecute();
@@ -209,23 +271,27 @@ internal static class MediaMenuBuilder
         return item;
     }
 
-    /// <summary>Builds a context-specific submenu while retaining the media menu's stale-target guard.</summary>
-    internal static MenuItem Submenu(MediaMenuSession session, string id, string label, IReadOnlyList<Control> children,
-        Func<bool>? available = null, string? reason = null, string? icon = null)
+    internal static IReadOnlyList<Control> Choices(string id, string label, IReadOnlyList<MenuItem> choices, string icon)
     {
-        ArgumentNullException.ThrowIfNull(children);
-        bool enabled = available == null || available();
-        MenuItem item = new() { Header = label, Tag = id, IsEnabled = enabled, ItemsSource = children };
-        if (icon != null) item.Icon = CommandBindings.IconFromKey(icon);
-        AutomationProperties.SetName(item, label);
-        if (!enabled && reason != null)
+        if (choices.Count >= 3)
         {
-            ToolTip.SetTip(item, reason);
-            ToolTip.SetShowOnDisabled(item, true);
-            AutomationProperties.SetHelpText(item, reason);
+            var parent = new MenuItem
+            {
+                Tag = id, Header = CommandBindings.LiteralMenuHeader(label), ItemsSource = choices,
+                Icon = CommandBindings.IconFromKey(icon)
+            };
+            AutomationProperties.SetAutomationId(parent, id);
+            AutomationProperties.SetName(parent, label);
+            MenuLayout.SetIsSubmenuManaged(parent, true);
+            return [parent];
         }
-        session.Invalidated += () => item.IsEnabled = false;
-        return item;
+        foreach (MenuItem choice in choices)
+        {
+            string combined = Texts.T("menu.inlineChoice", label, AutomationProperties.GetName(choice) ?? choice.Header?.ToString() ?? string.Empty);
+            choice.Header = CommandBindings.LiteralMenuHeader(combined);
+            AutomationProperties.SetName(choice, combined);
+        }
+        return choices;
     }
 
     /// <summary>A context-specific item that is a catalog command (its icon and shortcut show), with its own visible label.</summary>
@@ -314,6 +380,7 @@ internal sealed class MediaMenuPresenter
             }
             RestoreFocus(menu, session, origin, previousFocus as Control, fallbackFocus);
         };
+        MenuLayout.ApplyWindowHeightLimit(menu, origin);
         menu.Open(origin);
     }
 

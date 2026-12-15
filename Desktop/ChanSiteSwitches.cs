@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using MeowChan.Booru;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Configuration;
 using Serilog;
@@ -10,7 +11,7 @@ using Serilog;
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// The on/off switch of each site of an engine-family chan plugin, in <c>chan-sources.json</c> next to the plugin
+/// The on/off switch of each site of an engine-family chan or Booru plugin, in <c>chan-sources.json</c> next to the plugin
 /// profile. A site is used only while its family plugin (the master switch) and its own switch are both on. A site
 /// nobody chose keeps <see cref="ChanSourceFamilies.DefaultEnabled"/>. The first start after the single-site plugins
 /// were replaced takes each site's state over from its old plugin's enabled state, once per old plugin.
@@ -30,8 +31,10 @@ internal sealed class ChanSiteSwitches
     private Dictionary<string, bool> _enabled = new(StringComparer.Ordinal);
     private HashSet<string> _migrated = new(StringComparer.Ordinal);
     private bool _loaded;
+    private bool _bundledDefaults;
 
-    private sealed record Document(int Version, Dictionary<string, bool> Enabled, List<string> Migrated);
+    private sealed record Document(int Version, Dictionary<string, bool> Enabled, List<string> Migrated,
+        bool BundledDefaults = false);
 
     internal ChanSiteSwitches(string profileDirectory, ILogger? logger = null)
     {
@@ -43,25 +46,73 @@ internal sealed class ChanSiteSwitches
     /// <summary>True when the stored file exists but cannot be read; every family site is then off and no switch can change.</summary>
     internal bool IsUnreadable { get; private set; }
 
-    /// <summary>
-    /// The site's own state. Sources of other plugins have no site switch and are always on here. With an unusable
-    /// file every family site is off (fail safe): the stored choices are unknown, so no default may turn a site on.
-    /// </summary>
-    internal bool IsEnabled(string pluginId, string sourceId)
+    internal bool UsesBundledDefaults
     {
-        if (!ChanSourceFamilies.IsFamily(pluginId)) return true;
+        get { lock (_sync) { Load(); return _bundledDefaults; } }
+    }
+
+    internal bool EnableBundledDefaultsForNewProfile()
+    {
         lock (_sync)
         {
             Load();
             if (IsUnreadable) return false;
-            return _enabled.TryGetValue(sourceId, out bool enabled) ? enabled : ChanSourceFamilies.DefaultEnabled(pluginId, sourceId);
+            if (_bundledDefaults) return true;
+            _bundledDefaults = true;
+            if (!Write(_enabled, _migrated)) _bundledDefaults = false;
+            return _bundledDefaults;
+        }
+    }
+
+    /// <summary>
+    /// The site's own state. Sources of other plugins have no site switch and are always on here. With an unusable
+    /// file every family site is off (fail safe): the stored choices are unknown, so no default may turn a site on.
+    /// </summary>
+    internal bool IsEnabled(string pluginId, string sourceId, bool requiresOptIn = false)
+    {
+        if (!ChanSourceFamilies.IsFamily(pluginId)) return true;
+        if (requiresOptIn) return IsEnabled(UpgradeKey(pluginId, sourceId), defaultEnabled: false);
+        return IsEnabled(sourceId, ChanSourceFamilies.DefaultEnabled(pluginId, sourceId, UsesBundledDefaults));
+    }
+
+    internal static bool HasBooruSwitch(string sourceId) =>
+        sourceId is DanbooruPostReference.ProviderId or AIBooruSource.Id or "e621" or "e926"
+            or "gelbooru" or "gelbooru.com" or "safebooru" or "safebooruorg" or "konachan" or "yandere"
+            or DerpibooruRules.SourceId;
+
+    internal bool IsBooruEnabled(string sourceId, string? upgradeOwner = null) => upgradeOwner is not null
+        ? IsEnabled(UpgradeKey(upgradeOwner, sourceId), defaultEnabled: false)
+        : !HasBooruSwitch(sourceId) || IsEnabled(sourceId, DefaultBooruEnabled(sourceId, UsesBundledDefaults));
+
+    private static string UpgradeKey(string owner, string sourceId) => "bundled-opt-in:" + owner + ":" + sourceId;
+
+    /// <summary>
+    /// Fresh profiles use bundled defaults. Older profiles keep their original defaults.
+    /// Gelbooru.com is an explicit opt-in in either case.
+    /// </summary>
+    internal static bool DefaultBooruEnabled(string sourceId, bool bundledDefaults = true) =>
+        sourceId != "gelbooru"
+        && (bundledDefaults || !HasBooruSwitch(sourceId) || sourceId is DanbooruPostReference.ProviderId or "e926" or "safebooru");
+
+    private bool IsEnabled(string sourceId, bool defaultEnabled)
+    {
+        lock (_sync)
+        {
+            Load();
+            if (IsUnreadable) return false;
+            return _enabled.GetValueOrDefault(sourceId, defaultEnabled);
         }
     }
 
     /// <summary>Stores the user's choice for one site of a family plugin. False for other plugins, an unreadable file or a write failure.</summary>
-    internal bool SetEnabled(string pluginId, string sourceId, bool enabled)
+    internal bool SetEnabled(string pluginId, string sourceId, bool enabled, bool requiresOptIn = false) =>
+        ChanSourceFamilies.IsFamily(pluginId) && SetEnabled(requiresOptIn ? UpgradeKey(pluginId, sourceId) : sourceId, enabled);
+
+    internal bool SetBooruEnabled(string sourceId, bool enabled, string? upgradeOwner = null) =>
+        HasBooruSwitch(sourceId) && SetEnabled(upgradeOwner is null ? sourceId : UpgradeKey(upgradeOwner, sourceId), enabled);
+
+    private bool SetEnabled(string sourceId, bool enabled)
     {
-        if (!ChanSourceFamilies.IsFamily(pluginId)) return false;
         lock (_sync)
         {
             Load();
@@ -127,6 +178,7 @@ internal sealed class ChanSiteSwitches
                 ?? throw new InvalidDataException("The site switch file is empty.");
             if (document.Version != Version || document.Enabled is null || document.Migrated is null)
                 throw new InvalidDataException("The site switch file has an unknown version or shape.");
+            _bundledDefaults = document.BundledDefaults;
             foreach ((string sourceId, bool value) in document.Enabled.Where(pair => pair.Key is { Length: > 0 and <= 128 }))
                 _enabled[sourceId] = value;
             foreach (string pluginId in document.Migrated.Where(id => id is { Length: > 0 and <= 512 })) _migrated.Add(pluginId);
@@ -136,7 +188,7 @@ internal sealed class ChanSiteSwitches
             IsUnreadable = true;
             _enabled.Clear();
             _migrated.Clear();
-            _logger.Warning(exception, "The chan site switches in {File} cannot be used; no site of a chan family plugin is used and no switch can change until the file is fixed or removed", FileName);
+            _logger.Warning(exception, "The site switches in {File} cannot be used; sources with a site switch are disabled until the file is fixed or removed", FileName);
         }
     }
 
@@ -148,7 +200,7 @@ internal sealed class ChanSiteSwitches
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version,
                 enabled.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
-                migrated.Order(StringComparer.Ordinal).ToList()), new JsonSerializerOptions { WriteIndented = true });
+                migrated.Order(StringComparer.Ordinal).ToList(), _bundledDefaults), new JsonSerializerOptions { WriteIndented = true });
             // The retirement of the old single-site records relies on this file being durable: the bytes must be on disk
             // before the rename, as the plugin profile store does for its own writes (WriteThrough plus Flush(true)).
             using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
@@ -161,7 +213,7 @@ internal sealed class ChanSiteSwitches
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            _logger.Warning(exception, "The chan site switches could not be saved");
+            _logger.Warning(exception, "The site switches could not be saved");
             try { File.Delete(temporary); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
             return false;
         }

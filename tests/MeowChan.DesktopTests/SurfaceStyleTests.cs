@@ -14,7 +14,7 @@ public sealed class SurfaceStyleTests
         Assert.Equal("{DynamicResource Workspace.Card}", Setting("Border.workspace-card", "Background"));
         Assert.Equal("{DynamicResource Workspace.CardEdge}", Setting("Border.workspace-card", "BorderBrush"));
         Assert.Equal("1", Setting("Border.workspace-card", "BorderThickness"));
-        Assert.Equal("{StaticResource Workspace.Radius.Control}", Setting("Border.workspace-card", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Card}", Setting("Border.workspace-card", "CornerRadius"));
         Assert.Null(Style("Border.workspace-card").Elements(A + "Setter").FirstOrDefault(setter => (string?)setter.Attribute("Property") == "BoxShadow"));
     }
 
@@ -23,7 +23,7 @@ public sealed class SurfaceStyleTests
     {
         Assert.Equal("{DynamicResource Workspace.AccentSurface}", Setting("Border.workspace-card.workspace-card-active", "Background"));
         Assert.Equal("{DynamicResource Workspace.Accent}", Setting("Border.workspace-card.workspace-card-active", "BorderBrush"));
-        Assert.Equal("3,1,1,1", Setting("Border.workspace-card.workspace-card-active", "BorderThickness"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.CardThickness}", Setting("Border.workspace-card.workspace-card-active", "BorderThickness"));
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public sealed class SurfaceStyleTests
     {
         Assert.Equal("{DynamicResource Workspace.Overlay}", Setting("Border.workspace-overlay", "Background"));
         Assert.Equal("{DynamicResource Workspace.ControlBorder}", Setting("Border.workspace-overlay", "BorderBrush"));
-        Assert.Equal("{StaticResource Workspace.Radius.Group}", Setting("Border.workspace-overlay", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Overlay}", Setting("Border.workspace-overlay", "CornerRadius"));
     }
 
     [Theory]
@@ -64,7 +64,7 @@ public sealed class SurfaceStyleTests
         // Cards belong to the shared view; the window is only a host after the workspace extraction.
         string booru = File.ReadAllText(Root("Desktop/Views/Booru/BooruWorkbenchView.cs"));
         Assert.Contains("BooruWatcher:\" + watcher.WatcherId };\n        card.Classes.Add(\"workspace-card\")", booru.Replace("\r\n", "\n"));
-        Assert.Contains("frame.Classes.Add(\"workspace-thumb-placeholder\")", booru);
+        Assert.Contains("preview.Frame.Classes.Set(\"workspace-thumb-placeholder\", bitmap is null)", booru);
         Assert.DoesNotContain("frame.Classes.Add(\"raised\")", booru); // no box around a thumbnail inside a card
     }
 
@@ -105,11 +105,40 @@ public sealed class SurfaceStyleTests
     public void EveryOverlaySemiDrawsHasTheGroupRadiusAndTheInWindowOverlayNoShadow()
     {
         XElement root = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
-        string group = Assert.Single(root.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == "Workspace.Radius.Group")).Value.Trim();
+        XElement tokens = XDocument.Load(Root("Desktop/Theming/DesignTokens.axaml")).Root!;
+        string overlay = Assert.Single(tokens.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == "Workspace.Shape.Radius.Overlay")).Value.Trim();
         foreach (string key in new[] { "MenuFlyoutCornerRadius", "FlyoutCornerRadius", "ToolTipCornerRadius", "NotificationCardCornerRadius", "ComboBoxPopupBoxCornerRadius", "AutoCompleteBoxPopupCornerRadius" })
-            Assert.Equal(group, Assert.Single(root.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == key)).Value.Trim());
+            Assert.Equal(overlay, Assert.Single(root.Descendants(A + "CornerRadius").Where(element => (string?)element.Attribute(X + "Key") == key)).Value.Trim());
+        // Dialog section cards keep radius 8 (Overlay), while in-flow dialog banners use card radius 6 (Card).
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Overlay}", Setting("Border.dialog-section-card", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Card}", Setting("Border.dialog-banner", "CornerRadius"));
         // Measured (smoke "motion shadow cost"): a blurred shadow on an in-window overlay costs frames while the grid behind it scrolls.
         Assert.Null(Style("Border.workspace-overlay").Elements(A + "Setter").FirstOrDefault(setter => (string?)setter.Attribute("Property") == "BoxShadow"));
+    }
+
+    // MR-07 / P5: the details rows are flat; the 3-px leading selection bar is reserved transparently at rest so selecting never shifts text.
+    [Fact]
+    public void DetailsRowsAreFlatAndSelectedRowsAreTintedNotOutlined()
+    {
+        Assert.Equal("Transparent", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderBrush"));
+        Assert.Equal("{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}", Setting("ListBox.inspector-recent-posts > ListBoxItem", "BorderThickness"));
+        Assert.Equal("{DynamicResource Workspace.SelectionSurface}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "Background"));
+        XElement selected = Style("ListBox.inspector-recent-posts > ListBoxItem:selected");
+        Assert.DoesNotContain(selected.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "BorderThickness");
+        Assert.Equal("{DynamicResource Workspace.Accent}", Setting("ListBox.inspector-recent-posts > ListBoxItem:selected", "BorderBrush"));
+        Assert.Equal("NoWrap", Setting("ListBox.inspector-recent-posts TextBlock.inspector-recent-meta", "TextWrapping"));
+        Assert.Contains("):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected", File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml")));
+    }
+
+    [Fact]
+    public void ElevatedSurfaceIsBrighterThanPanelInLightAndLighterInDark()
+    {
+        string xaml = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
+        Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Panel\">#101014</SolidColorBrush>", xaml);
+        Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Elevated\">#161619</SolidColorBrush>", xaml);
+        Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Panel\">#EEECE8</SolidColorBrush>", xaml);
+        Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Elevated\">#FFFFFF</SolidColorBrush>", xaml);
+        Assert.Contains("_thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension(\"Workspace.Elevation.E0\");", File.ReadAllText(Root("Desktop/Controls/InspectorRecentPostList.cs")));
     }
 
     private static XElement Style(string selector) =>

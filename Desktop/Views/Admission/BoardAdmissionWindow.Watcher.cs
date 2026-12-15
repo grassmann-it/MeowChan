@@ -26,13 +26,20 @@ internal sealed partial class BoardAdmissionWindow
         AutomationProperties.SetAutomationId(interval, "BoardAdmissionWatcherInterval");
         var nameLabel = WatcherLabel(name, "wizard.watcher.name");
         var intervalLabel = WatcherLabel(interval, "wizard.watcher.interval");
+        nameLabel.VerticalAlignment = VerticalAlignment.Center;
+        intervalLabel.VerticalAlignment = VerticalAlignment.Center;
         var unit = Localized(new TextBlock { VerticalAlignment = VerticalAlignment.Center },
             control => control.Text = Texts.T("wizard.watcher.minutes"));
         var intervalEditor = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { interval, unit } };
-        var nameField = new StackPanel { Spacing = 4, Children = { nameLabel, name } };
-        var intervalField = new StackPanel { Spacing = 4, Children = { intervalLabel, intervalEditor } };
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 16, Children = { nameField, intervalField } };
-        Grid.SetColumn(intervalField, 1);
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 8 };
+        row.Children.Add(nameLabel);
+        Grid.SetColumn(name, 1);
+        row.Children.Add(name);
+        intervalLabel.Margin = new Avalonia.Thickness(8, 0, 0, 0);
+        Grid.SetColumn(intervalLabel, 2);
+        row.Children.Add(intervalLabel);
+        Grid.SetColumn(intervalEditor, 3);
+        row.Children.Add(intervalEditor);
         var hint = Help(string.Empty);
         AutomationProperties.SetLiveSetting(hint, AutomationLiveSetting.Polite);
         Localized(hint, control => UpdateWatcherIntervalText(interval, control));
@@ -60,11 +67,14 @@ internal sealed partial class BoardAdmissionWindow
     private static void UpdateWatcherIntervalText(TextBox interval, TextBlock hint)
     {
         bool invalid = !ReadWatcherInterval(interval.Text, out _);
-        hint.Text = Texts.T(invalid ? "wizard.watcher.intervalInvalid" : "wizard.watcher.intervalHint",
+        string text = Texts.T(invalid ? "wizard.watcher.intervalInvalid" : "wizard.watcher.intervalHint",
             Config.BoardWatcherIntervalMinutesMinimum, Config.BoardWatcherIntervalMinutesMaximum);
+        hint.Text = text;
+        hint.IsVisible = invalid;
         hint.Classes.Set("workspace-error", invalid);
         interval.Classes.Set("workspace-invalid", invalid);
-        AutomationProperties.SetHelpText(interval, hint.Text);
+        ToolTip.SetTip(interval, text);
+        AutomationProperties.SetHelpText(interval, text);
     }
 
     private static bool ReadWatcherInterval(string? text, out int? minutes)

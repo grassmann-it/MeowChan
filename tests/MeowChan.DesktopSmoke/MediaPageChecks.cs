@@ -29,13 +29,16 @@ namespace MeowChan.DesktopSmoke;
 internal static partial class MediaPageChecks
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
+    private static KeyModifiers PrimaryModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
     private static readonly byte[] Png = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII=");
     // Files named dup-* share one content on purpose; every other file gets its own bytes (a trailing note after the PNG data),
     // because the page merges equal bytes into one tile.
     // snd-*, mute-* and odd-* are real MP4 bytes with sound, real MP4 bytes without, and bytes no probe can decide.
     // The WebM path uses the checked-in decoder fixture; the odd case stays deliberately undecodable.
-    private static byte[] BytesOf(string name) => name.StartsWith("snd-", StringComparison.Ordinal) ? SoundMp4.Value
+    private static readonly byte[] PortraitPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAsAAAARCAIAAACEg8GMAAAAFUlEQVR4nGPImrYFP2IYVTGqAg8CAGs5PowEELBpAAAAAElFTkSuQmCC");
+    private static byte[] BytesOf(string name) => name == "stage-portrait.png" ? PortraitPng
+        : name.StartsWith("snd-", StringComparison.Ordinal) ? SoundMp4.Value
         : name.StartsWith("mute-", StringComparison.Ordinal) ? SilentMp4.Value
         : name.StartsWith("odd-", StringComparison.Ordinal) ? [.. UndecodableVideoBytes, .. System.Text.Encoding.UTF8.GetBytes(name)]
         : name.EndsWith(".webm", StringComparison.Ordinal) ? VideoBytes : name.StartsWith("dup-", StringComparison.Ordinal) ? Png : [.. Png, .. System.Text.Encoding.UTF8.GetBytes(name)];
@@ -57,25 +60,44 @@ internal static partial class MediaPageChecks
     internal static async Task RunAsync(MainWindow owner)
     {
         string language = Texts.Language;
-        if (HeaderCaptureDirectory is { } captures)
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_MEDIA_SIZE_OVERVIEW_ONLY") == "1")
         {
-            // Evidence run of the header and grid stability check only (MediaPageChecks.HeaderStability.cs).
+            await SizeOverviewAsync(owner);
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_MEDIA_COLOR_LABELS_ONLY") == "1")
+        {
+            await RunColorLabelsAsync(owner);
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_MEDIA_COLLECTIONS_ONLY") == "1")
+        {
+            await CollectionsJourneyAsync(owner);
+            return;
+        }
+        string? captures = HeaderCaptureDirectory;
+        if (captures != null && Environment.GetEnvironmentVariable("MEOWCHAN_MEDIA_FULL_WITH_HEADER_CAPTURES") != "1")
+        {
             await HeaderStabilityAsync(owner, captures);
+            await GalleryReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-gallery-return-"), filteredCaptures: captures);
             return;
         }
         string profile = TemporaryWorkspacePaths.CreateDirectory("media-page-native-");
         try
         {
             Texts.SetLanguage("en");
-            await HeaderStabilityAsync(owner, captures: null);
+            await HeaderStabilityAsync(owner, captures);
             new Config().SaveConfig(profile);
             await SeedAsync(profile);
             await PageJourneyAsync(owner, profile);
             await RunPanelSelectionAsync(owner);
             await RatingsManagerEntryAsync(owner, profile);
+            await RunColorLabelsAsync(owner);
+            await CollectionsJourneyAsync(owner);
             await FilterJourneyAsync(owner, profile);
             await BackgroundPresentRacesAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-present-races-"));
             await FilterSurfaceAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-filter-surface-"));
+            await SizeOverviewAsync(owner);
             await SortToolbarAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-sort-toolbar-"));
             await Cx03MediaFilterClosureAsync(owner);
             await OwnStateJourneyAsync(owner, profile);
@@ -84,7 +106,8 @@ internal static partial class MediaPageChecks
             await NavigationAsync(owner);
             await HostPathsAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-host-"));
             await ReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-return-"));
-            await GalleryReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-gallery-return-"));
+            await GalleryReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-gallery-return-"), filteredCaptures: captures);
+            await GalleryMenuWindowAsync(owner);
             string videoProfile = TemporaryWorkspacePaths.CreateDirectory("media-video-native-");
             new Config().SaveConfig(videoProfile);
             await SeedVideosAsync(videoProfile);
@@ -181,8 +204,12 @@ internal static partial class MediaPageChecks
             second.Show(owner);
             DateTime written = File.GetLastWriteTimeUtc(cache);
             Task update = again.ActivateAsync();
-            Require(again.LoadingCache && again.Snapshot == null && C<TextBlock>(again, "MediaStatus").Text!.Contains(Texts.T("media.cache.loading")),
-                "The cached index was not loading in the background: " + C<TextBlock>(again, "MediaStatus").Text);
+            TextBlock cacheStatus = C<TextBlock>(again, "MediaStatus");
+            string loading = Texts.T("media.cache.loading");
+            Require(again.LoadingCache && again.Snapshot == null
+                && ToolTip.GetTip(cacheStatus)?.ToString()?.Contains(loading, StringComparison.Ordinal) == true
+                && cacheStatus.Text?.Contains(loading, StringComparison.Ordinal) != true,
+                "The saved index should load in the background with progress in the status tooltip.");
             await UntilAsync(() => again.Snapshot != null);
             Require(again.ShownEntries.Count == 3, "Cached index was not shown.");
             await update.WaitAsync(Deadline);
@@ -342,13 +369,18 @@ internal static partial class MediaPageChecks
             }
             finally { page.BackgroundPresentEntries = 2000; }
             Require(name.Text == string.Empty && kind.SelectedIndex == 0, "Reset did not clear name and type.");
-            Require(source.Items.Count == 2 && source.Items[1]!.ToString() == "media-fixture", "Source choice must list the archived source.");
+            Require(source.Items.Cast<object>().Any(item => item.ToString() == "media-fixture"), "Source choice must list the archived source.");
+            string allImageboards = Texts.T("media.filter.sourceKind.count", Texts.T("media.filter.sourceKind.imageboard"), 3);
+            source.SelectedItem = source.Items.Cast<object>().Single(item => item.ToString() == allImageboards);
+            Require(page.CurrentFilter().SourceKind == MediaSourceKind.Imageboard && page.ShownEntries.Count == 3,
+                "The imageboard source kind must show the fixture's archived media.");
+            page.ResetFilters();
             Require(board.Items.Count == 2 && board.Items[1]!.ToString() == Texts.T("media.filter.boardOfSource", "g", "media-fixture"),
                 "Board choice must name its source while no source is chosen.");
             board.SelectedIndex = 1;
             Require(page.ShownEntries.Count == 3 && page.CurrentFilter().Source == "media-fixture" && page.CurrentFilter().Board == "g",
                 "A board alone must filter by its source and board.");
-            source.SelectedIndex = 1;
+            source.SelectedItem = source.Items.Cast<object>().Single(item => item.ToString() == "media-fixture");
             Require(board.SelectedIndex == 1 && board.Items[1]!.ToString() == "/g/", "Choosing the board's own source must keep the board.");
             page.ResetFilters();
 
@@ -393,6 +425,7 @@ internal static partial class MediaPageChecks
             List<MediaLibraryEntry> edited = new();
             MediaPage page = new(host.OpenArchiveReaderAsync) { ReadUserData = () => UserData(host), EditTags = entry => { edited.Add(entry); return Task.CompletedTask; } };
             page.InitializeSharedMediaMenus();
+            page.ApplyLayout(MediaPageLayout.Standard with { Caption = MediaTileCaption.All }, save: false);
             Window window = new() { Width = 1400, Height = 900, Content = page, Title = "Synthetic media state", ShowInTaskbar = false };
             try
             {
@@ -426,7 +459,7 @@ internal static partial class MediaPageChecks
                 MediaLibraryTileView chipTile = chip.FindAncestorOfType<MediaLibraryTileView>()!;
                 Point? chipEnd = chip.TranslatePoint(new Point(chip.Bounds.Width, chip.Bounds.Height), chipTile);
                 Require(chipEnd is { } end && end.Y <= chipTile.Bounds.Height && end.X <= chipTile.Bounds.Width
-                    && (chipTile.Content as Control)!.DesiredSize.Height <= MediaLibraryTileView.TileHeight, "The tag chip must fit inside its tile: " + chipEnd);
+                    && (chipTile.Content as Control)!.DesiredSize.Height <= page.TileAppearance.CellHeight, "The tag chip must fit inside its tile: " + chipEnd);
                 Program.CaptureWindow(window, "smoke-media-tag-chips.png");
                 Require(!chip.Focus(), "A tag chip must leave focus on the tile.");
                 await UseTileTagMenuAsync(TagPickerMenu.Include);
@@ -673,6 +706,8 @@ internal static partial class MediaPageChecks
                 export = C<Button>(page, "MediaSelectionExport"), clear = C<Button>(page, "MediaSelectionClear");
             TextBlock bar = C<TextBlock>(page, "MediaSelectionStatus");
             string[] Selected() => page.SelectedTiles.Select(tile => tile.Entry.Name!).ToArray();
+            string ExpectedSelectionStatus(int count) => MediaPage.FormatSelectionStatus(count, 0,
+                page.SelectedTiles.Sum(tile => tile.Entry.Presence == MediaLibraryPresence.Present && tile.Entry.Length is > 0 and long length ? length : 0L));
             // The tile's check mark; false while the tile has no container yet.
             bool Marked(int index) => page.GetVisualDescendants().OfType<ListBoxItem>().FirstOrDefault(item => item.DataContext is MediaLibraryTileRow row && row.Index == index)
                 ?.GetVisualDescendants().OfType<Border>().FirstOrDefault(border => border.Name == "MediaTileSelected")?.IsVisible == true;
@@ -683,36 +718,43 @@ internal static partial class MediaPageChecks
                 "Without a selection the actions must be disabled.");
             Require(ToolTip.GetTip(tag) as string == Texts.T("media.selection.reason.none"), "A disabled action must give its reason.");
 
-            // Plain click selects one, Shift+click a range, Escape clears, Ctrl+A takes every shown tile.
+            // Plain click selects one, Shift+click a range, Escape clears, Select All takes every shown tile.
             await ClickTileAsync(page, window, 0);
-            Require(Selected().SequenceEqual(["sel-z.png"]) && bar.Text == Texts.T("media.selection.count", 1), "A plain click must select one tile: " + string.Join(",", Selected()));
+            Require(Selected().SequenceEqual(["sel-z.png"]) && bar.Text == ExpectedSelectionStatus(1), "A plain click must select one tile: " + string.Join(",", Selected()));
             // The row appears with the first selected tile, counter and actions on one line; the how-to is the tag action's tooltip.
             Require(selectionRow.IsVisible && bar.IsEffectivelyVisible && tag.IsEffectivelyVisible && clear.IsEffectivelyVisible, "The action row must appear with a selection.");
-            Require(new Control[] { bar, tag, gallery, export, clear }.Select(control => (int)Math.Round(control.TranslatePoint(new Point(0, control.Bounds.Height / 2), page)!.Value.Y)).Distinct().Count() == 1,
+            Button selectionMore = C<Button>(page, "MediaSelectionMore");
+            Require(export.IsEffectivelyVisible && !selectionMore.IsEffectivelyVisible, "When all applicable selection actions fit, keep export inline and omit More.");
+            Require((string?)tag.Content == Texts.T("media.tags.edit") && (string?)gallery.Content == Texts.T("media.selection.openGallery"),
+                "The single-item selection must use single-item labels.");
+            Require(new Control[] { bar, tag, gallery, selectionMore, clear }.Where(control => control.IsEffectivelyVisible)
+                .Select(control => (int)Math.Round(control.TranslatePoint(new Point(0, control.Bounds.Height / 2), page)!.Value.Y)).Distinct().Count() == 1,
                 "The counter and the actions must share one line.");
-            Require((ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.howTo")) && (ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.tag.hint")),
+            Require((ToolTip.GetTip(tag) as string)!.Contains(PlatformKeyNames.MediaSelectionHowTo()) && (ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.editTags.hint")),
                 "The tag action's tooltip must carry the how-to sentence.");
             await ClickTileAsync(page, window, 2, KeyModifiers.Shift);
-            Require(Selected().SequenceEqual(order[..3]) && bar.Text == Texts.T("media.selection.count", 3), "Shift+click must select the range: " + string.Join(",", Selected()));
+            Require(Selected().SequenceEqual(order[..3]) && bar.Text == ExpectedSelectionStatus(3), "Shift+click must select the range: " + string.Join(",", Selected()));
+            Require((string?)tag.Content == Texts.T("command.tagging.tag-together") && (string?)gallery.Content == Texts.T("media.selection.gallery"),
+                "The multi-item selection must use batch labels.");
             await UntilAsync(() => Marked(0) && Marked(1) && Marked(2) && !Marked(3));
             grid.Focus();
             grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             Require(Selected().Length == 0 && !selectionRow.IsVisible && !gallery.IsEnabled, "Escape must clear the selection and hide the action row.");
             await UntilAsync(() => !Marked(0) && !Marked(1));
-            grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.A, KeyModifiers = KeyModifiers.Control });
-            Require(Selected().SequenceEqual(order) && bar.Text == Texts.T("media.selection.count", 4), "Ctrl+A must select every shown tile.");
+            grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.A, KeyModifiers = PrimaryModifier });
+            Require(Selected().SequenceEqual(order) && bar.Text == ExpectedSelectionStatus(4), "Select All must select every shown tile.");
             ClickRaise(clear);
             Require(Selected().Length == 0, "Clear selection did not clear.");
 
-            // Ctrl+click adds and removes single tiles: the pair, sel-b and sel-a end up selected, sel-z does not.
+            // A click with the primary modifier toggles one tile at a time.
             await ClickTileAsync(page, window, 1);
-            await ClickTileAsync(page, window, 2, KeyModifiers.Control);
-            await ClickTileAsync(page, window, 3, KeyModifiers.Control);
-            await ClickTileAsync(page, window, 2, KeyModifiers.Control);
-            Require(Selected().SequenceEqual(["dup-800.png", "sel-a.png"]), "Ctrl+click must toggle a tile off: " + string.Join(",", Selected()));
-            await ClickTileAsync(page, window, 2, KeyModifiers.Control);
+            await ClickTileAsync(page, window, 2, PrimaryModifier);
+            await ClickTileAsync(page, window, 3, PrimaryModifier);
+            await ClickTileAsync(page, window, 2, PrimaryModifier);
+            Require(Selected().SequenceEqual(["dup-800.png", "sel-a.png"]), "Clicking with the primary modifier must toggle a tile off: " + string.Join(",", Selected()));
+            await ClickTileAsync(page, window, 2, PrimaryModifier);
             string[] chosen = ["dup-800.png", "sel-b.png", "sel-a.png"];
-            Require(Selected().SequenceEqual(chosen) && bar.Text == Texts.T("media.selection.count", 3) && tag.IsEnabled && gallery.IsEnabled && export.IsEnabled,
+            Require(Selected().SequenceEqual(chosen) && bar.Text == ExpectedSelectionStatus(3) && tag.IsEnabled && gallery.IsEnabled && export.IsEnabled,
                 "Three selected tiles must enable all actions: " + string.Join(",", Selected()));
 
             // Auswahl als Galerie: exactly the three shown files in page order, nothing else.
@@ -731,6 +773,9 @@ internal static partial class MediaPageChecks
             page.SelectionTagPopover.Surface.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => page.SelectionTagWindow != null);
             MediaSelectionTagDialog dialog = (MediaSelectionTagDialog)page.SelectionTagWindow!;
+            Expander occurrenceFrame = C<Expander>(dialog, "MediaSelectionOccurrencesExpander");
+            Require(!occurrenceFrame.IsExpanded && dialog.OccurrenceBoxes.Count == 0, "The collapsed panel must not have occurrence check boxes yet.");
+            occurrenceFrame.IsExpanded = true;
             await UntilAsync(() => dialog.OccurrenceBoxes.Count == 4);
             Require(dialog.OccurrenceBoxes.All(box => box.IsChecked == true) && dialog.Session.Chosen.Count == 4, "Every occurrence must be ticked by default.");
             Require(dialog.OccurrenceBoxes.Select(box => box.Name).Distinct(StringComparer.Ordinal).Count() == 4,
@@ -820,7 +865,7 @@ internal static partial class MediaPageChecks
             TextBox name = C<TextBox>(page, "MediaNameFilter");
             name.Text = "sel-";
             await UntilAsync(() => page.Tiles.Count == 3);
-            Require(Selected().SequenceEqual(["sel-b.png", "sel-a.png"]) && bar.Text == Texts.T("media.selection.count", 2), "A filter must drop the hidden pair from the selection: " + string.Join(",", Selected()));
+            Require(Selected().SequenceEqual(["sel-b.png", "sel-a.png"]) && bar.Text == ExpectedSelectionStatus(2), "A filter must drop the hidden pair from the selection: " + string.Join(",", Selected()));
             C<ComboBox>(page, "MediaSort").SelectedIndex = 1;
             Require(Selected().Length == 2, "Another order must keep the shown selected tiles.");
             C<ComboBox>(page, "MediaSort").SelectedIndex = 2;
@@ -836,15 +881,15 @@ internal static partial class MediaPageChecks
             holding = true;
             ClickRaise(C<Button>(page, "MediaRefresh"));
             await UntilAsync(() => !tag.IsEnabled && !gallery.IsEnabled && !export.IsEnabled);
-            // UX review 17.11.2026: the reason stands after the last action (muted, cut with its full text as tooltip), the counter alone before them.
+            // The reason uses the middle space beside the actions while the right end still holds the count and Clear.
             TextBlock reason = C<TextBlock>(page, "MediaSelectionReason");
             page.UpdateLayout(); // the reason was just shown: lay it out before reading where it stands
             Require(ToolTip.GetTip(export) as string == Texts.T("media.selection.reason.building") && reason.IsEffectivelyVisible
                 && reason.Text == Texts.T("media.selection.reason.building") && ToolTip.GetTip(reason) as string == reason.Text
-                && reason.TranslatePoint(default, page)!.Value.X >= clear.TranslatePoint(default, page)!.Value.X + clear.Bounds.Width
-                && bar.Text == Texts.T("media.selection.count", 2) && Selected().Length == 2, "Actions must be disabled with a reason while the index is rebuilt: tip '"
+                && reason.TranslatePoint(default, page)!.Value.X + reason.Bounds.Width <= bar.TranslatePoint(default, page)!.Value.X
+                && bar.Text == ExpectedSelectionStatus(2) && Selected().Length == 2, "Actions must be disabled with a reason while the index is rebuilt: tip '"
                 + ToolTip.GetTip(export) + "', reason '" + reason.Text + "' shown " + reason.IsEffectivelyVisible + " at " + reason.TranslatePoint(default, page)
-                + " (clear ends at " + (clear.TranslatePoint(default, page)!.Value.X + clear.Bounds.Width) + "), counter '" + bar.Text + "', selected " + Selected().Length);
+                + ", counter '" + bar.Text + "' at " + bar.TranslatePoint(default, page) + ", selected " + Selected().Length);
             holding = false;
             hold.SetResult();
             await page.BuildTask.WaitAsync(Deadline);
@@ -1028,10 +1073,14 @@ internal static partial class MediaPageChecks
             await page.BuildTask.WaitAsync(Deadline);
             Require(media.Classes.Contains("selected") && !archive.Classes.Contains("selected"), "Media navigation is not marked as selected.");
             Require(C<TextBlock>(page, "MediaEmpty").IsVisible, "An empty archive must say that there are no saved media.");
-            // The empty state is the sentence and one primary action (like the empty Downloads list): no filters, counters, selection row or other actions.
+            // The empty state offers an import and keeps the separate title menu reachable.
             Button goDownloads = C<Button>(page, "MediaGoDownloads");
             Require(goDownloads.IsEffectivelyVisible && AutomationProperties.GetName(goDownloads) == Texts.T("nav.goDownloads"),
                 "The empty media page did not offer a labelled Downloads button.");
+            Button importFiles = C<Button>(page, "MediaImportFiles"), more = C<Button>(page, "MediaMore");
+            Require(importFiles.IsEffectivelyVisible && importFiles.Classes.Contains("primary") && !goDownloads.Classes.Contains("primary")
+                && more.IsEffectivelyVisible && page.HeaderMoreIds.Contains("media.toolbar.refresh"),
+                "Import must lead the empty state and Refresh must stay available in the title menu.");
             Require(!C<Avalonia.Controls.Primitives.ToggleButton>(page, "MediaFilters").IsEffectivelyVisible && !C<ComboBox>(page, "MediaSort").IsEffectivelyVisible
                 && !C<TextBlock>(page, "MediaStatus").IsEffectivelyVisible && !C<Control>(page, "MediaSelectionRow").IsEffectivelyVisible
                 && !C<Button>(page, "MediaExportAll").IsEffectivelyVisible && !C<Button>(page, "MediaRefresh").IsEffectivelyVisible,
@@ -1100,7 +1149,7 @@ internal static partial class MediaPageChecks
         finally { await PresentationChecks.SwitchModeAsync(owner, mode); }
     }
 
-    internal static async Task SeedAsync(string profile)
+    internal static async Task SeedAsync(string profile, bool incomingReply = false)
     {
         string a = Path.Combine(profile, "media", "a"), b = Path.Combine(profile, "media", "b");
         CapturedAttachment boundA = await WriteAsync(a, A, ("one.png", "m1", "100"), ("loose.png", "m9", null));
@@ -1110,7 +1159,8 @@ internal static partial class MediaPageChecks
         await catalog.CaptureAsync(new CapturedThreadSnapshot(A, "https://offline.invalid/100", "Thread A",
             ThreadSourceState.Archived, new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero), a,
             [new CapturedPost("100", 0, PostFieldPresence.All, Html: "op", Attachments: [boundA]),
-             new CapturedPost("101", 1, PostFieldPresence.All, Html: "reply",
+             new CapturedPost("101", 1, PostFieldPresence.All, Html: incomingReply
+                    ? "<a href='#100'>&gt;&gt;100</a> <a href='#100'>&gt;&gt;100 (OP)</a> reply to image" : "reply",
                 Attachments: [new CapturedAttachment(0, "m2", "original", "https://offline.invalid/gone.png", "gone.png")])]));
         await catalog.CaptureAsync(new CapturedThreadSnapshot(B, "https://offline.invalid/200", "Thread B",
             ThreadSourceState.Archived, new DateTimeOffset(2026, 11, 2, 0, 0, 0, TimeSpan.Zero), b,
@@ -1269,7 +1319,11 @@ internal static partial class MediaPageChecks
     }
 
     /// <summary>Writes real PNG files and a manifest that binds them like a capture does; returns the first bound attachment.</summary>
-    private static async Task<CapturedAttachment> WriteAsync(string directory, ResourceId resource, params (string Name, string MediaId, string? Post)[] files)
+    private static Task<CapturedAttachment> WriteAsync(string directory, ResourceId resource, params (string Name, string MediaId, string? Post)[] files) =>
+        WriteVariantAsync(directory, resource, "original", files);
+
+    private static async Task<CapturedAttachment> WriteVariantAsync(string directory, ResourceId resource, string variant,
+        params (string Name, string MediaId, string? Post)[] files)
     {
         Directory.CreateDirectory(directory);
         static string Md5Of(string name) => Convert.ToBase64String(MD5.HashData(BytesOf(name)));
@@ -1279,7 +1333,7 @@ internal static partial class MediaPageChecks
         {
             byte[] bytes = BytesOf(file.Name);
             await File.WriteAllBytesAsync(Path.Combine(directory, file.Name), bytes);
-            entries[file.Name] = new { MediaIdentifier = file.MediaId, Variant = "original", SourceUrl = "https://offline.invalid/" + file.Name,
+            entries[file.Name] = new { MediaIdentifier = file.MediaId, Variant = variant, SourceUrl = "https://offline.invalid/" + file.Name,
                 FileName = file.Name, OriginalFileName = file.Name, Length = bytes.Length, Md5 = Md5Of(file.Name), Sha256 = ShaOf(file.Name) };
         }
         string path = Path.Combine(directory, ".meowchan-manifest.json");
@@ -1294,9 +1348,9 @@ internal static partial class MediaPageChecks
             if (file.Post == null) continue;
             string md5 = Md5Of(file.Name), sha = ShaOf(file.Name);
             int length = BytesOf(file.Name).Length;
-            CapturedAttachment attachment = new CapturedAttachment(0, file.MediaId, "original", "https://offline.invalid/" + file.Name, file.Name,
+            CapturedAttachment attachment = new CapturedAttachment(0, file.MediaId, variant, "https://offline.invalid/" + file.Name, file.Name,
                 ExpectedSize: length, ExpectedMd5: md5) { ExpectedSha256 = sha };
-            MediaProviderMetadata provider = new(file.MediaId, "original", attachment.Url!, file.Name, length, md5, sha);
+            MediaProviderMetadata provider = new(file.MediaId, variant, attachment.Url!, file.Name, length, md5, sha);
             string key = MediaRevisionKeys.CreateAttachmentKey(resource, file.Post, 0, provider);
             bindings[key] = new(new(resource, file.Post, 0, key), MediaRevisionKeys.CreateAcquisitionKey(resource, provider),
                 asset.AssetId, provider, new(asset.Length, asset.Md5, asset.Sha256), new(MediaAcceptanceKind.Strict, false, false, DateTimeOffset.UnixEpoch));

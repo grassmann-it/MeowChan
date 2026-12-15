@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
@@ -34,7 +35,7 @@ internal sealed partial class GalleryViewer
         /// <summary>The control the flyout row sits before (null: at the end); stable because no view moves it.</summary>
         internal Control? Anchor { get; } = anchor;
         internal Action<Button>? AddRow { get; } = addRow;
-        internal int Order => WorkViewPolicy.Get(Id).OverflowOrder;
+        internal int Order => ToolbarCustomization.OrderOf(Id); // R15: the person's order, else the policy's
         internal bool OnBar { get; set; }
     }
 
@@ -104,11 +105,9 @@ internal sealed partial class GalleryViewer
         WorkViewElement.SetId(_zoomIn, "gallery.menu.zoom-in"); Mark(_zoomIn);
         WorkViewElement.SetId(_zoomOut, "gallery.menu.zoom-out"); Mark(_zoomOut);
         WorkViewElement.SetId(_rotate, "gallery.menu.rotate"); Mark(_rotate);
-        WorkViewElement.SetId(_manageRatingsButton, "gallery.menu.manage-ratings"); Mark(_manageRatingsButton);
+        WorkViewElement.SetId(_findSimilarButton, "gallery.menu.find-similar"); Mark(_findSimilarButton);
         WorkViewElement.SetId(_exportOriginal, "gallery.menu.export-original"); Mark(_exportOriginal);
         WorkViewElement.SetId(_saveFrame, "gallery.menu.save-frame"); Mark(_saveFrame);
-        WorkViewElement.SetId(_videoRepeatToggle, "gallery.menu.video-repeat"); Mark(_videoRepeatToggle);
-        WorkViewElement.SetId(_videoRule, "gallery.menu.video-rule"); Mark(_videoRule);
         WorkViewElement.SetId(_overlayToggle, "gallery.menu.overlay-toggle"); Mark(_overlayToggle);
         WorkViewElement.SetId(_postOverlayToggle, "gallery.menu.post-overlay-toggle"); Mark(_postOverlayToggle);
         WorkViewElement.SetId(_fullscreenButton, "gallery.menu.fullscreen"); Mark(_fullscreenButton);
@@ -122,7 +121,7 @@ internal sealed partial class GalleryViewer
         WorkViewElement.SetId(_slideshowStatus, "gallery.status.slideshow"); Mark(_slideshowStatus);
         WorkViewElement.SetId(_overlayFallbackNotice, "gallery.status.overlay-fallback"); Mark(_overlayFallbackNotice);
         WorkViewElement.SetId(_favoriteConfirmPanel, "gallery.favorite.confirm"); Mark(_favoriteConfirmPanel);
-        // The scope line is registered first in the constructor (its gate runs before this method); the transport when the player exists.
+        // The scope line gets its id at the start of the constructor; the transport is registered when the player exists.
         Mark(_scope);
     }
 
@@ -134,7 +133,7 @@ internal sealed partial class GalleryViewer
             button => AddOverflowItem(button, "media.tags.edit", label: TagsLabel)));
         _toolSlots.Add(new("gallery.toolbar.slideshow-seconds", _slideshowSeconds, _secondsSetting, null, null));
         _toolSlots.Add(new("gallery.toolbar.playback-mode", _playbackMode, _modeSetting, null, null));
-        _toolSlots.Add(new("gallery.toolbar.help", _helpButton, _overflowPanel, null,
+        _toolSlots.Add(new("gallery.toolbar.help", _helpButton, _overflowPanel, _trashMenuSeparator,
             button => AddOverflowItem(button, "viewer.shortcut-help", label: () => CommandCatalog.Label("viewer.shortcut-help"))));
         _toolSlots.Sort((a, b) => a.Order.CompareTo(b.Order));
     }
@@ -162,6 +161,8 @@ internal sealed partial class GalleryViewer
         if (slot.OnBar) return;
         Control control = slot.Control;
         bool hadFocus = control.IsKeyboardFocusWithin;
+        if (control is CascadingMenu cascade) cascade.Row.Classes.Set("toolbar-choice", true);
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(control);
         (control.Parent as Panel)?.Children.Remove(control);
         if (control is Button button)
         {
@@ -179,7 +180,8 @@ internal sealed partial class GalleryViewer
         slot.OnBar = true;
         int index = _workViewTools.Children.Count(child => SlotOf(child) is { } other && other.Order < slot.Order);
         _workViewTools.Children.Insert(index, control);
-        if (hadFocus && control.IsEffectivelyVisible) control.Focus(NavigationMethod.Tab);
+        if (hadFocus && control.IsEffectivelyVisible)
+            (control is CascadingMenu menu ? menu.Row : control).Focus(method);
     }
 
     private void PlaceToolInMenu(ToolSlot slot)
@@ -187,6 +189,7 @@ internal sealed partial class GalleryViewer
         if (!slot.OnBar && slot.Control.Parent != null) return;
         Control control = slot.Control;
         bool hadFocus = control.IsKeyboardFocusWithin;
+        if (control is CascadingMenu cascade) cascade.Row.Classes.Set("toolbar-choice", false);
         (control.Parent as Panel)?.Children.Remove(control);
         slot.OnBar = false;
         if (control is Button button)

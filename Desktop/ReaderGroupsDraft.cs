@@ -33,6 +33,15 @@ internal sealed class ReaderGroupsDraft
         (members[index], members[index + delta]) = (members[index + delta], members[index]);
         return group with { Members = members };
     });
+    internal void MoveTo(Guid id, int from, int to) => Replace(id, group =>
+    {
+        if (from == to || from < 0 || from >= group.Members.Count || to < 0 || to >= group.Members.Count) return group;
+        List<ResourceId> members = group.Members.ToList();
+        ResourceId member = members[from];
+        members.RemoveAt(from);
+        members.Insert(to, member);
+        return group with { Members = members.ToArray() };
+    });
     private void Replace(Guid id, Func<ReaderGroup, ReaderGroup> transform)
     {
         int index = Groups.FindIndex(group => group.Id == id);

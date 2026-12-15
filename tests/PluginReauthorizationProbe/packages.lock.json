@@ -74,12 +74,18 @@
       "meowchan.pluginhost": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.1.2, )",
-          "libmeowchan": "[1.1.2, )"
+          "MeowChan.PluginSdk": "[1.2.0, )",
+          "libmeowchan": "[1.2.0, )"
         }
       },
       "meowchan.pluginsdk": {
         "type": "Project"
+      },
+      "pluginreauthorizationfixture": {
+        "type": "Project",
+        "dependencies": {
+          "MeowChan.PluginSdk": "[1.2.0, )"
+        }
       }
     }
   }

@@ -182,7 +182,7 @@ public sealed class NativeTextImportFenceTests
         Assert.Equal(0L, Scalar(db, "SELECT count(*) FROM archive_posts WHERE attachments_were_null IS NOT 0"));
         Assert.Equal(1L, Scalar(db, "SELECT count(*) FROM archive_import_fence"));
         NativeTextImportPlan plan = await Prepare(upgraded);
-        await upgraded.RegisterThreadAsync(new(Id, Url, "migration intervening registration", Path.Combine(profile.Path, "inert"), false));
+        await upgraded.RegisterThreadAsync(new(Id, Url, "migration intervening registration", Path.Combine(profile.Path, "new-media-root"), false));
         lease.Admission.CompleteStartup();
         using (ProfileAdmissionToken owner = await lease.Admission.EnterExclusiveAsync())
             await AssertStaleWithoutMutation(profile.Path, upgraded, owner, plan);

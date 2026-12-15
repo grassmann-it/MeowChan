@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
@@ -32,7 +33,8 @@ internal static class UpdateGuiChecks
         using HttpClient updateClient = new(handler);
         await using Program.FixtureShell fixture = await Program.FixtureShell.CreateAsync(
             () => new DesktopSessionHost(profile, [], updateSessionFactory: (path, settings) =>
-                new UpdateSession(path, settings, updateClient, disableEnvironment: () => disabled)), TimeSpan.FromSeconds(15));
+                new UpdateSession(path, settings, updateClient, disableEnvironment: () => disabled,
+                    channel: InstallChannel.LinuxSystemVlc)), TimeSpan.FromSeconds(15));
         MainWindow window = fixture.Window;
         DesktopSessionHost host = window.SessionHost;
         AboutWindow? about = null;
@@ -48,13 +50,12 @@ internal static class UpdateGuiChecks
             about = window.OwnedWindows.OfType<AboutWindow>().Single();
             await Program.WaitUntilAsync(() => about.FindControl<TextBlock>("AvailableUpdateText")!.Text!.Contains("9.8.7"));
             Require(handler.Requests == 1, "Help update action did not perform exactly one fixture request.");
-            about.FindControl<Button>("UpdateReleaseButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length >= 42);
-            about.FindControl<Button>("UpdateDownloadButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length >= 49);
-            string[] handoffs = File.ReadAllLines(browserCapture);
-            Require(handoffs[37] == Handler.ReleaseUrl && handoffs[44] == Handler.DownloadUrl,
-                "Update browser handoff differs: " + handoffs[37] + " | " + handoffs[44] + "; runtime=" + System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier);
+            int priorHandoffs = File.ReadAllLines(browserCapture).Length / AboutLinkChecks.BrowserHandoffLines;
+            await AboutLinkChecks.ClickAndVerifyAsync(about.FindControl<Button>("UpdateReleaseButton")!, browserCapture,
+                priorHandoffs, Handler.ReleaseUrl);
+            await AboutLinkChecks.ClickAndVerifyAsync(about.FindControl<Button>("UpdateDownloadButton")!, browserCapture,
+                priorHandoffs + 1, Handler.DownloadUrl);
+            await VerifyVersionIdentityAsync(about);
             about.Close();
             about = null;
 
@@ -142,12 +143,12 @@ internal static class UpdateGuiChecks
             Capture(about, "smoke-updates-manual-error-de.png");
             int handoffLines = File.ReadAllLines(browserCapture).Length;
             about.FindControl<Button>("UpdateReleaseButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length == handoffLines + 7);
+            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length == handoffLines + AboutLinkChecks.BrowserHandoffLines);
             about.FindControl<Button>("UpdateDownloadButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length == handoffLines + 14);
+            await Program.WaitUntilAsync(() => File.ReadAllLines(browserCapture).Length == handoffLines + 2 * AboutLinkChecks.BrowserHandoffLines);
             string[] retainedHandoffs = File.ReadAllLines(browserCapture);
-            Require(retainedHandoffs[handoffLines + 2] == Handler.ReleaseUrl
-                && retainedHandoffs[handoffLines + 9] == Handler.DownloadUrl,
+            Require(retainedHandoffs[handoffLines + 1] == Handler.ReleaseUrl
+                && retainedHandoffs[handoffLines + AboutLinkChecks.BrowserHandoffLines + 1] == Handler.DownloadUrl,
                 "A failed check changed the retained release or download action target.");
             await CheckRetainedUpdateGeometryAsync(about);
             Texts.SetLanguage("en");
@@ -244,6 +245,24 @@ internal static class UpdateGuiChecks
         await Program.WaitUntilAsync(() => privacy.TranslatePoint(default, scroll) is { } bottom
             && automatic.TranslatePoint(default, scroll) is { } top
             && top.Y >= -1 && bottom.Y + privacy.Bounds.Height <= scroll.Bounds.Height + 1);
+    }
+
+    private static async Task VerifyVersionIdentityAsync(AboutWindow about)
+    {
+        string version = typeof(AboutWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
+            .InformationalVersion.Split('+', 2)[0];
+        string expected = InstallChannelDetector.Current.FormatVersion(version);
+        SelectableTextBlock versionText = about.GetVisualDescendants().OfType<SelectableTextBlock>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "about.version");
+        Button copy = about.GetVisualDescendants().OfType<Button>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "about.copy-version");
+        Require(versionText.Text == Texts.T("shell.version", expected), "About did not show the installed version identity.");
+        bool copied = await ClipboardChecks.CheckIsolatedCopyAsync(about, () =>
+        {
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return Task.CompletedTask;
+        }, [], [], exactText: expected);
+        Require(copied, "The isolated clipboard was unavailable for Copy version.");
     }
 
     private static void Capture(Window window, string name)

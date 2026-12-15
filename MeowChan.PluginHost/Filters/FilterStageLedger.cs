@@ -3,18 +3,26 @@ using MeowChan.Diagnostics;
 
 namespace MeowChan.PluginHost.Filters;
 
-/// <summary>Per-path upper bounds, including writes in flight. Only confirmed deletion or rename releases a promise.</summary>
+/// <summary>
+/// Per-path upper bounds, including writes in flight. Only confirmed deletion or rename releases a promise.
+/// P53-PERF-V8 / P-094: totals are maintained incrementally (no full recount per chunk, rename or deletion), and a
+/// running inventory is only retried after a structural change (a path added, removed or renamed). Byte growth of
+/// a path the ledger already knows cannot make a scan stale: the charge is always the maximum of promise and
+/// observation, so an adopted inventory never erases an in-flight write.
+/// </summary>
 internal sealed class FilterStageLedger(string directory, FilterTemporaryBudget budget, long maximum, Action? beforeAdoption = null)
 {
     private readonly Dictionary<string, long> _owned = new(PathComparer);
     private Dictionary<string, long> _inventory = new(PathComparer);
     private readonly object _reconcile = new();
-    private long _version, _scans, _bytes;
+    private long _version, _structure, _scans, _bytes;
     private int _files;
     private bool _valid;
     private readonly long _diagnosticId = PerformanceDiagnostics.NextId();
     private static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     internal long ScanCount => Interlocked.Read(ref _scans);
+    /// <summary>Structural revision: advances when a path is added, removed or renamed, never for byte growth.</summary>
+    internal long StructureRevision { get { lock (budget.Sync) return _structure; } }
     internal bool IsCurrent { get { lock (budget.Sync) return _valid; } }
     internal long Bytes { get { lock (budget.Sync) return _valid ? _bytes : Math.Max(maximum + 1, _bytes); } }
     internal int Files { get { lock (budget.Sync) return _files; } }
@@ -23,6 +31,22 @@ internal sealed class FilterStageLedger(string directory, FilterTemporaryBudget 
     private long Charge(string path) => Math.Max(_owned.GetValueOrDefault(path), _inventory.GetValueOrDefault(path));
     private bool Contains(string path) => _owned.ContainsKey(path) || _inventory.ContainsKey(path);
     private void Publish() { _version++; budget.Stage(this, _valid ? _bytes : Math.Max(maximum + 1, _bytes)); }
+    // Incremental bookkeeping. A saturated total (overflow) falls back to the exact recount.
+    // Returns false when it recounted everything (bytes and files) instead; the caller then skips its file delta.
+    private bool Account(long before, long after)
+    {
+        if (_bytes == long.MaxValue || after > before && after - before > long.MaxValue - _bytes) { Recount(); return false; }
+        _bytes += after - before;
+        return true;
+    }
+    private void Forget(string path)
+    {
+        if (!Contains(path)) return;
+        long before = Charge(path);
+        _owned.Remove(path); _inventory.Remove(path);
+        if (Account(before, 0) && InDirectory(path)) _files--;
+        _structure++;
+    }
     private void Recount()
     {
         _bytes = 0; _files = 0;
@@ -50,7 +74,7 @@ internal sealed class FilterStageLedger(string directory, FilterTemporaryBudget 
                 || InDirectory(path) && !_owned.ContainsKey(path) && !_inventory.ContainsKey(path) && Files >= 1024) throw Limit();
             bool present = Contains(path);
             _owned[path] = after; _bytes += after - before;
-            if (!present && InDirectory(path)) _files++;
+            if (!present) { _structure++; if (InDirectory(path)) _files++; }
             Publish();
         }
     }
@@ -60,19 +84,32 @@ internal sealed class FilterStageLedger(string directory, FilterTemporaryBudget 
     }
     internal void Retain(string path, long bytes)
     {
-        lock (budget.Sync) { _owned[path] = Math.Max(_owned.GetValueOrDefault(path), Math.Clamp(bytes, 0, maximum + 1)); Recount(); Publish(); }
+        lock (budget.Sync)
+        {
+            bool present = Contains(path);
+            long before = present ? Charge(path) : 0;
+            _owned[path] = Math.Max(_owned.GetValueOrDefault(path), Math.Clamp(bytes, 0, maximum + 1));
+            bool incremental = Account(before, Charge(path));
+            if (!present) { _structure++; if (incremental && InDirectory(path)) _files++; }
+            Publish();
+        }
     }
     internal void Deleted(string path)
     {
-        lock (budget.Sync) { _owned.Remove(path); _inventory.Remove(path); Recount(); Publish(); }
+        lock (budget.Sync) { Forget(path); Publish(); }
     }
     internal void Renamed(string temporary, string destination)
     {
         lock (budget.Sync)
         {
             long bytes = _owned[temporary];
-            _owned.Remove(temporary); _inventory.Remove(temporary); _inventory.Remove(destination);
-            _owned[destination] = bytes; Recount(); Publish();
+            Forget(temporary);
+            // The renamed file replaces whatever the destination held before (promise and observation).
+            Forget(destination);
+            _owned[destination] = bytes;
+            if (Account(0, bytes) && InDirectory(destination)) _files++;
+            _structure++;
+            Publish();
         }
     }
     internal void Invalidate() { lock (budget.Sync) { _valid = false; Publish(); } }
@@ -86,7 +123,7 @@ internal sealed class FilterStageLedger(string directory, FilterTemporaryBudget 
             for (int attempt = 0; attempt < 16; attempt++)
             {
                 long version; string[] external;
-                lock (budget.Sync) { version = _version; external = _owned.Keys.Where(path => !InDirectory(path)).ToArray(); }
+                lock (budget.Sync) { version = _structure; external = _owned.Keys.Where(path => !InDirectory(path)).ToArray(); }
                 Dictionary<string, long> observed = new(PathComparer);
                 bool valid = true;
                 Interlocked.Increment(ref _scans);
@@ -105,7 +142,7 @@ internal sealed class FilterStageLedger(string directory, FilterTemporaryBudget 
                 beforeAdoption?.Invoke(); // Deterministic race seam; production supplies no callback.
                 lock (budget.Sync)
                 {
-                    if (version != _version)
+                    if (version != _structure)
                     {
                         long merged = 0;
                         foreach (string path in observed.Keys.Union(_owned.Keys, PathComparer))

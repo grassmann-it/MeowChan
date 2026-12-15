@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
+using Serilog;
 
 namespace MeowChan.Desktop.Updates;
 
@@ -25,7 +26,10 @@ public sealed class UpdateStateStore
         try
         {
             StateDocument? document = JsonSerializer.Deserialize<StateDocument>(stream);
-            if (document is null || document.SchemaVersion != 1) throw new InvalidDataException("Unsupported update state.");
+            if (document is null) throw new InvalidDataException("Unsupported update state.");
+            // A newer schema is valid data of a newer build, not corruption; it must stay at its original path.
+            if (document.SchemaVersion > 1) throw new UnsupportedUpdateStateVersionException(document.SchemaVersion);
+            if (document.SchemaVersion != 1) throw new InvalidDataException("Unsupported update state.");
             SemanticVersion? skipped = null;
             if (document.SkippedVersion is not null && !SemanticVersion.TryParse(document.SkippedVersion, out skipped))
                 throw new InvalidDataException("Invalid skipped update version.");
@@ -41,9 +45,25 @@ public sealed class UpdateStateStore
             }
             else if (document.ReleaseUrl is not null || document.DownloadUrl is not null)
                 throw new InvalidDataException("Incomplete stored update.");
-            return new UpdateState(document.LastCheckedUtc, found, skipped);
+            return new UpdateState(document.LastCheckedUtc, found, skipped)
+                { LastAttemptHadTransportFailure = document.LastAttemptHadTransportFailure };
         }
         catch (JsonException error) { throw new InvalidDataException("Update state contains invalid JSON; it has been preserved.", error); }
+    }
+
+    internal UpdateState LoadForCheck()
+    {
+        try { return Load(); }
+        catch (InvalidDataException error)
+        {
+            string invalid = FilePath + ".invalid";
+            if (File.Exists(invalid) || Directory.Exists(invalid))
+                invalid = FilePath + "." + Guid.NewGuid().ToString("N") + ".invalid";
+            // Load has closed its stream. If we cannot preserve the file, fail without overwriting it.
+            File.Move(FilePath, invalid);
+            Log.Warning(error, "Invalid update state moved to {BackupName}.", Path.GetFileName(invalid));
+            return new UpdateState();
+        }
     }
 
     public void Save(UpdateState state, CancellationToken cancellationToken = default)
@@ -57,6 +77,7 @@ public sealed class UpdateStateStore
         {
             SchemaVersion = 1,
             LastCheckedUtc = state.LastCheckedUtc,
+            LastAttemptHadTransportFailure = state.LastAttemptHadTransportFailure,
             FoundVersion = state.FoundUpdate?.Version.ToString(),
             ReleaseUrl = state.FoundUpdate?.ReleaseUri.AbsoluteUri,
             DownloadUrl = state.FoundUpdate?.DownloadUri.AbsoluteUri,
@@ -85,11 +106,16 @@ public sealed class UpdateStateStore
         }
     }
 
+    /// <summary>State written by a newer schema. Never quarantined or replaced; the check fails without a request.</summary>
+    internal sealed class UnsupportedUpdateStateVersionException(int version)
+        : IOException("Update state uses unsupported schema version " + version + "; it has been preserved.");
+
     private sealed class StateDocument
     {
         public StateDocument() { }
         public int SchemaVersion { get; set; }
         public DateTimeOffset? LastCheckedUtc { get; set; }
+        public bool LastAttemptHadTransportFailure { get; set; }
         public string? FoundVersion { get; set; }
         public string? ReleaseUrl { get; set; }
         public string? DownloadUrl { get; set; }

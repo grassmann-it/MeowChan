@@ -95,6 +95,12 @@ public partial class ArchivePage
             target.Text = query;
             target.Focus();
             if (scope == SearchScope.Text && !_busy) _ = ApplySearchAsync();
+        },
+        keepCurrent: () =>
+        {
+            if (_ended) return;
+            ShowThreadListForListCommand();
+            FocusAtEnd(ArchiveScopedBox);
         });
     }
 
@@ -112,7 +118,21 @@ public partial class ArchivePage
             SearchBox target = ReaderScopedBox;
             target.Text = query;
             target.Focus();
+        },
+        keepCurrent: () =>
+        {
+            if (_ended || !ReaderFindBar.IsVisible) return;
+            FocusAtEnd(ReaderScopedBox);
         });
+    }
+
+    private static void FocusAtEnd(SearchBox target)
+    {
+        target.Focus();
+        int end = (target.Text ?? string.Empty).Length;
+        target.SelectionStart = end;
+        target.SelectionEnd = end;
+        target.CaretIndex = end;
     }
 
     // Find bar -> archive field, same scope. A large reader closes first so the archive field is visible.
@@ -151,6 +171,7 @@ public partial class ArchivePage
         _archiveHashRejected = false;
         UpdateUnifiedSearch();
         ApplyArchiveSearchScope(); // a scope other than Text shows its chip in every work view
+        if (_threadStripApplied) FitThreadStrip(CurrentStripPaneWidth(), CurrentStripPaneHeight());
         UpdateActions();
     }
 
@@ -168,6 +189,9 @@ public partial class ArchivePage
             ++_threadFindRequest;
             _threadFindCancellation?.Cancel();
             _threadFindResult = null;
+            _threadFindProjection = null;
+            _threadFindRevealedSpoilers = null;
+            ReaderFindListToggle.IsChecked = false;
             _threadFindCursor = -1;
             _threadFindStatus = "readerFind.ready";
         }
@@ -177,6 +201,7 @@ public partial class ArchivePage
     /// <summary>Primary+F in the archive list: the text scope of the archive field gets the focus.</summary>
     internal void FocusArchiveTextSearch()
     {
+        if (_largeReader && !IsThreadListVisible) return;
         ShowThreadListForListCommand();
         ArchiveSearchScope.Scope = SearchScope.Text;
         ArchiveSearchText.Focus();
@@ -215,14 +240,34 @@ public partial class ArchivePage
         ArchiveSearchText.IsVisible = archive == SearchScope.Text;
         ArchiveFilenameQuery.IsVisible = archive == SearchScope.FileName;
         ArchiveHashQuery.IsVisible = archive == SearchScope.Sha256;
-        ArchiveScopedBox.ScopeChip = ArchiveSearchScope; // the chip sits inside the shown field (S5)
+        if (_threadStripApplied)
+        {
+            ArchiveSearchText.ScopeChip = null;
+            ArchiveFilenameQuery.ScopeChip = null;
+            ArchiveHashQuery.ScopeChip = null;
+            ArchiveSearchText.ExternalScopeChip = ArchiveSearchScope;
+            ArchiveFilenameQuery.ExternalScopeChip = ArchiveSearchScope;
+            ArchiveHashQuery.ExternalScopeChip = ArchiveSearchScope;
+            ArchiveSearchScope.Owner = ArchiveScopedBox;
+            ArchiveSearchScope.ApplyOwnerHelp();
+        }
+        else
+        {
+            ArchiveSearchText.ExternalScopeChip = null;
+            ArchiveFilenameQuery.ExternalScopeChip = null;
+            ArchiveHashQuery.ExternalScopeChip = null;
+            ArchiveScopedBox.ScopeChip = ArchiveSearchScope; // the chip sits inside the shown field (S5)
+        }
+        PlaceThreadStripSearchButton();
         string archiveHint = ScopeHint(archive, _archiveHashRejected);
-        ArchiveSearchScopeHint.Text = archiveHint;
-        ArchiveSearchScopeHint.IsVisible = archiveHint.Length > 0;
-        // One line in the narrow search column (A4); a refused hash draft wraps so its reason stays readable.
+        ArchiveSearchScope.FieldHelpNote = archiveHint;
+        if (archive != SearchScope.Text) ToolTip.SetTip(ArchiveScopedBox, archiveHint);
+        bool showArchiveHint = archive == SearchScope.Sha256 && (_archiveHashRejected || !CanRunArchiveScope);
+        ArchiveSearchScopeHint.Text = showArchiveHint ? archiveHint : null;
+        ArchiveSearchScopeHint.IsVisible = showArchiveHint;
         ArchiveSearchScopeHint.TextWrapping = archive == SearchScope.Sha256 && _archiveHashRejected
             ? Avalonia.Media.TextWrapping.Wrap : Avalonia.Media.TextWrapping.NoWrap;
-        ToolTip.SetTip(ArchiveSearchScopeHint, archiveHint.Length > 0 ? archiveHint : null);
+        ToolTip.SetTip(ArchiveSearchScopeHint, ArchiveSearchScopeHint.Text);
         ArchiveSearchScopeHint.Classes.Set("workspace-error", archive == SearchScope.Sha256 && _archiveHashRejected);
         ArchiveSearchScopeHint.Classes.Set("muted", !(archive == SearchScope.Sha256 && _archiveHashRejected));
         if (archive != SearchScope.Text) SearchArchiveButton.IsEnabled = CanRunArchiveScope;
@@ -232,15 +277,19 @@ public partial class ArchivePage
         ReaderFilenameQuery.IsVisible = reader == SearchScope.FileName;
         ReaderHashQuery.IsVisible = reader == SearchScope.Sha256;
         ReaderScopedBox.ScopeChip = ReaderFindScope;
+        string readerHint = ScopeHint(reader, _readerHashRejected);
+        ReaderFindScope.FieldHelpNote = readerHint;
         ReaderFindNavigation.IsVisible = text;
         ReaderFindSearch.IsVisible = !text;
         ReaderFindSearch.IsEnabled = !text && CanRunReaderScope;
         if (!text)
         {
             ReaderFindRetry.IsVisible = false;
-            ReaderFindStatus.Text = ScopeHint(reader, _readerHashRejected);
+            ToolTip.SetTip(ReaderScopedBox, readerHint);
+            ReaderFindStatus.Text = reader == SearchScope.Sha256 && (_readerHashRejected || !CanRunReaderScope) ? readerHint : null;
             ReaderFindStatus.Classes.Set("workspace-error", reader == SearchScope.Sha256 && _readerHashRejected);
             ReaderFindExcerpt.Inlines?.Clear();
+            ReaderFindExcerpt.IsVisible = false;
         }
         else ReaderFindStatus.Classes.Set("workspace-error", false);
         ReaderFindStatus.IsVisible = !string.IsNullOrEmpty(ReaderFindStatus.Text);

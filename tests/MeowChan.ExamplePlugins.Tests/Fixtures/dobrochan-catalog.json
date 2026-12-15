@@ -1,0 +1,9 @@
+[
+  {
+    "page": 0,
+    "threads": [
+      { "no": 123, "resto": 0, "sub": "Window cats", "com": "<p>Two cats on a windowsill.</p>", "replies": 1, "images": 0 }
+    ]
+  },
+  { "page": 1, "threads": [{ "no": 120, "resto": 0, "sub": "Quiet garden", "replies": 0, "images": 0 }] }
+]

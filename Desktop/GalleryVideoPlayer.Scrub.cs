@@ -38,14 +38,15 @@ internal sealed partial class GalleryVideoPlayer
     private readonly TextBlock _scrubTime = new()
     {
         Name = "GalleryVideoScrubTime",
+        Classes = { "workspace-meta", "tnum" },
+        FontWeight = FontWeight.SemiBold,
         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted"),
+        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"),
         IsHitTestVisible = false
     };
     private readonly Border _scrubPreviewFrame = new()
     {
         Name = "GalleryVideoScrubPreviewFrame",
-        BorderThickness = new Thickness(1),
         IsHitTestVisible = false
     };
     // Hide-trigger state machine (pure, unit tested) plus the window facts that feed it. The popup is a separate
@@ -78,7 +79,7 @@ internal sealed partial class GalleryVideoPlayer
         if (cache != null && _scrubEntry != null && !IsDisposed)
         {
             _scrubSessionGeneration = _generation;
-            _scrubSession = cache.OpenSession(_scrubEntry.Manifest, _scrubEntry.Asset);
+            _scrubSession = cache.OpenSession(_scrubEntry.Manifest, _scrubEntry.Asset, MediaTileThumbnails.Verified); // P-041
         }
         if (previous != null) RetireScrubSession(previous);
     }
@@ -97,14 +98,22 @@ internal sealed partial class GalleryVideoPlayer
 
     private void InitializeScrubPreview()
     {
+        Border imageFrame = new()
+        {
+            Name = "GalleryVideoScrubImageFrame",
+            ClipToBounds = true,
+            IsHitTestVisible = false,
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0"),
+            Child = _scrubImage
+        };
         StackPanel content = new() { IsHitTestVisible = false };
-        content[!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.8");
-        content.Children.Add(_scrubImage);
+        content[!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.4");
+        content.Children.Add(imageFrame);
         content.Children.Add(_scrubTime);
-        _scrubPreviewFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
-        _scrubPreviewFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
-        _scrubPreviewFrame[!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Chip");
-        _scrubPreviewFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        // E4 overlay (Overlay surface, overlay edge, radius 8); the popup it sits in carries no shadow of its own.
+        _scrubPreviewFrame.Classes.Add("workspace-overlay");
+        _scrubPreviewFrame.Padding = new Thickness(WorkspaceMetrics.Space8);
         _scrubPreviewFrame.Child = content;
         _scrubPopup.Child = _scrubPreviewFrame;
         _scrubPopup.PlacementTarget = _seek;
@@ -282,7 +291,12 @@ internal sealed partial class GalleryVideoPlayer
         {
             VideoScrubFrame? frame = await session.GetSlotAsync(slot, duration, cancellation.Token).ConfigureAwait(false);
             if (frame == null || cancellation.IsCancellationRequested) return;
-            await Dispatcher.UIThread.InvokeAsync(() => ShowScrubFrame(session, generation, revision, slot, frame));
+            // P-086: the bitmap of a freshly loaded frame is made here, off the UI thread; the UI only swaps it in.
+            Bitmap? decoded = DecodeScrubBitmap(frame.Png);
+            if (decoded == null) return;
+            if (cancellation.IsCancellationRequested) { decoded.Dispose(); return; }
+            try { await Dispatcher.UIThread.InvokeAsync(() => { Bitmap? owned = decoded; decoded = null; ShowScrubFrame(session, generation, revision, slot, frame, owned); }); }
+            finally { decoded?.Dispose(); } // not shown (stale request, teardown): nobody else owns it
         }
         catch (OperationCanceledException)
         {
@@ -310,16 +324,21 @@ internal sealed partial class GalleryVideoPlayer
         cancellation.Dispose();
     }
 
-    private void ShowScrubFrame(VideoScrubPreviewSession session, long generation, int revision, int slot, VideoScrubFrame frame)
+    // decoded: a bitmap of frame made off the UI thread (P-086); this method takes ownership of it in every case.
+    private void ShowScrubFrame(VideoScrubPreviewSession session, long generation, int revision, int slot, VideoScrubFrame frame,
+        Bitmap? decoded = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (!IsCurrentScrubRequest(generation, revision, slot, _scrubSessionGeneration, _scrubHoverRevision,
                 _scrubHoverSlot, _length > 0) || !IsCurrent(generation) || !ReferenceEquals(session, _scrubSession) || IsDisposed)
+        {
+            decoded?.Dispose();
             return;
+        }
         // A frame that finishes loading after the window was minimised/deactivated/hidden must not open a popup.
-        if (!ApplyScrubEnvironment() || !_scrubGate.MayShow) { CancelScrubPreviewRequest(); return; }
+        if (!ApplyScrubEnvironment() || !_scrubGate.MayShow) { decoded?.Dispose(); CancelScrubPreviewRequest(); return; }
 
-        Bitmap? bitmap = DecodeScrubBitmap(frame.Png);
+        Bitmap? bitmap = decoded ?? DecodeScrubBitmap(frame.Png);
         if (bitmap == null) return;
 
         Bitmap? previous = _scrubBitmap;
@@ -328,7 +347,16 @@ internal sealed partial class GalleryVideoPlayer
         _scrubTime.Text = FormatVideoTime((long)Math.Clamp(frame.Fraction * _length, 0, _length));
         previous?.Dispose();
         _scrubPopup.IsOpen = true;
-        _scrubWatchdog.Start();
+        UpdateScrubWatchdog();
+    }
+
+    private void UpdateScrubWatchdog()
+    {
+        // The paused preview follows pointer, focus and window events.
+        // Keep the missed-pointer-event fallback for active playback.
+        if (_scrubPopup.IsOpen && _isPlaying && _intent.Current.Mode == VideoPlaybackMode.Playing)
+            _scrubWatchdog.Start();
+        else _scrubWatchdog.Stop();
     }
 
     private Bitmap? DecodeScrubBitmap(byte[] pngBytes)
@@ -338,7 +366,7 @@ internal sealed partial class GalleryVideoPlayer
             using MemoryStream png = new(pngBytes, writable: false);
             return new Bitmap(png);
         }
-        catch (ArgumentException) when (!IsDisposed)
+        catch (ArgumentException)
         {
             // A malformed optional PNG must not affect the seek control or native playback.
             return null;
@@ -442,7 +470,7 @@ internal sealed partial class GalleryVideoPlayer
         VideoScrubPreviewSession? previous = DetachScrubSession();
         _scrubEntry = entry;
         _scrubSessionGeneration = generation;
-        _scrubSession = _scrubCache?.OpenSession(entry.Manifest, entry.Asset);
+        _scrubSession = _scrubCache?.OpenSession(entry.Manifest, entry.Asset, MediaTileThumbnails.Verified); // P-041
         if (previous != null) RetireScrubSession(previous);
     }
 }

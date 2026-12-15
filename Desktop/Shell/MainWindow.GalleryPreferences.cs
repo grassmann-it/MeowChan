@@ -16,15 +16,20 @@ public partial class MainWindow
     private bool? _pendingGalleryContext;
     private int? _pendingGalleryVolume;
     private bool? _desiredGalleryContext;
+    private bool? _pendingGalleryThreadDock;
+    private bool? _desiredGalleryThreadDock;
     private int? _desiredGalleryVolume;
+    private GalleryFitMode? _pendingGalleryFitMode;
+    private GalleryFitMode? _desiredGalleryFitMode;
+    private (bool Limited, int Percent)? _pendingGalleryFitEnlargement;
+    private (bool Limited, int Percent)? _desiredGalleryFitEnlargement;
     private GalleryPlaybackPreferences? _pendingGalleryPlayback;
     private GalleryPlaybackPreferences? _pendingGalleryPlaybackBaseline;
     private GalleryPlaybackPreferences? _desiredGalleryPlayback;
     private GalleryPlaybackPreferences? _presentedGalleryPlayback;
     private Task _galleryPreferenceSave = Task.CompletedTask;
+    private ReaderSpoilerMode _threadTitleSpoilers;
     private Task _galleryPreferenceWrite = Task.CompletedTask;
-
-    private double ReadingFontSize() => _config.ReadingFontSize switch { "Small" => 13, "Large" => 18, _ => 15 };
 
     private void ApplyGalleryPreferences()
     {
@@ -36,24 +41,43 @@ public partial class MainWindow
             _config.VideoAutoplay, _config.VideoStartMuted, _desiredGalleryVolume ?? _config.VideoVolume);
         _presentedGalleryPlayback = _desiredGalleryPlayback ?? GalleryPlaybackPreferences.FromConfig(_config);
         _gallery?.ConfigurePlayback(_presentedGalleryPlayback);
-        _gallery?.ConfigureFit(ReaderSettingsPreferences.Gallery(_config));
+        GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_config);
+        if (_desiredGalleryFitEnlargement is { } enlargement)
+            fit = fit with { Limit = enlargement.Limited, MaxUpscalePercent = enlargement.Percent };
+        _gallery?.ConfigureFit(fit with { Mode = _desiredGalleryFitMode ?? GalleryFitPreferences.ParseMode(_config.GalleryFitMode) });
         _gallery?.ConfigureZoomLimits(_config.GalleryMaxZoomPercent);
         _gallery?.ConfigureWheelMode(_config.GalleryWheelMode);
         _gallery?.ConfigureBackground(_config.GalleryBackground);
+        _gallery?.ConfigureViewerBackdrop(MeowChan.Desktop.Effects.ViewerBackdropSettings.FromConfig(_config));
         if (_gallery != null) _gallery.ControlsIdleHideMs = _config.ControlsIdleHideMs;
         if (_gallery != null) _gallery.VideoSeekStepSeconds = _config.GalleryVideoSeekStepSeconds;
-        if (_gallery != null) _gallery.StatusDwellMs = _config.GalleryStatusDwellMs;
+        if (_gallery != null) _gallery.VideoSeekShortSeconds = _config.GalleryVideoSeekShortSeconds;
+        if (_gallery != null) _gallery.VideoSeekFarSeconds = _config.GalleryVideoSeekFarSeconds;
+        if (_gallery != null) _gallery.VideoVolumeWheelStep = _config.GalleryVideoVolumeWheelStep;
+        if (_gallery != null)
+        {
+            _gallery.StatusDwellMs = _config.GalleryStatusDwellMs;
+            _gallery.MediaUnavailableDelayMs = _config.MediaUnavailableDelayMs;
+        }
         if (_gallery != null) _gallery.PostTagChipLimit = _config.GalleryPostTagChipLimit;
+        if (_gallery != null) _gallery.ThreadDockHeight = _config.GalleryThreadDockHeight;
         if (_gallery != null) _gallery.PanelWidth = GalleryPanelWidthPreference();
+        if (_gallery != null) _gallery.ThreadDockExpanded = _desiredGalleryThreadDock ?? _config.GalleryThreadDockExpanded;
         ConfigureGalleryFilmstrip();
         if (_archivePage != null)
         {
-            _archivePage.ReadingFontSizePreference = ReadingFontSize();
             _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
             ReaderSettingsPreferences.Apply(_archivePage, _config);
             _archivePage.ReaderNavigationIdleDelayMs = _config.ControlsIdleHideMs;
             _archivePage.ReaderNavigationMode = _config.ReaderNavigationMode;
             _archivePage.ReaderNavigationShowPosition = _config.ReaderNavigationShowPosition;
+        }
+        ReaderSpoilerMode spoilers = ReaderSettingsPreferences.Spoilers(_config);
+        if (_threadTitleSpoilers != spoilers)
+        {
+            _threadTitleSpoilers = spoilers;
+            RefreshMediaPostRules();
+            _archivePage?.RefreshArchiveDialogPreviewRules();
         }
     }
 
@@ -78,6 +102,24 @@ public partial class MainWindow
     {
         _pendingGalleryPlaybackBaseline ??= _presentedGalleryPlayback ?? GalleryPlaybackPreferences.FromConfig(_config);
         _pendingGalleryPlayback = _desiredGalleryPlayback = _presentedGalleryPlayback = preferences;
+        QueueGalleryPreference(null, null);
+    }
+
+    private void QueueGalleryFitMode(GalleryFitMode mode)
+    {
+        _pendingGalleryFitMode = _desiredGalleryFitMode = mode;
+        QueueGalleryPreference(null, null);
+    }
+
+    private void QueueGalleryFitEnlargement(bool limited, int percent)
+    {
+        _pendingGalleryFitEnlargement = _desiredGalleryFitEnlargement = (limited, percent);
+        QueueGalleryPreference(null, null);
+    }
+
+    private void QueueGalleryThreadDock(bool expanded)
+    {
+        _pendingGalleryThreadDock = _desiredGalleryThreadDock = expanded;
         QueueGalleryPreference(null, null);
     }
 
@@ -107,14 +149,20 @@ public partial class MainWindow
     {
         _galleryPreferenceTimer?.Stop();
         bool? context = _pendingGalleryContext;
+        bool? threadDock = _pendingGalleryThreadDock;
         int? volume = _pendingGalleryVolume;
+        GalleryFitMode? fitMode = _pendingGalleryFitMode;
+        var fitEnlargement = _pendingGalleryFitEnlargement;
         GalleryPlaybackPreferences? playback = _pendingGalleryPlayback;
         GalleryPlaybackPreferences? baseline = _pendingGalleryPlaybackBaseline;
         GalleryLayoutChoice? layoutView = _pendingGalleryLayoutView, layoutTag = _pendingGalleryLayoutTag;
         _pendingGalleryContext = null; _pendingGalleryVolume = null;
+        _pendingGalleryThreadDock = null;
+        _pendingGalleryFitMode = null;
+        _pendingGalleryFitEnlargement = null;
         _pendingGalleryPlayback = null; _pendingGalleryPlaybackBaseline = null;
         _pendingGalleryLayoutView = null; _pendingGalleryLayoutTag = null;
-        if (!context.HasValue && !volume.HasValue && playback == null && layoutView == null && layoutTag == null)
+        if (!context.HasValue && !threadDock.HasValue && !volume.HasValue && !fitMode.HasValue && !fitEnlargement.HasValue && playback == null && layoutView == null && layoutTag == null)
         {
             // A later explicit Settings/Close flush may retry a retained failed
             // host draft. Do not permanently chain the earlier faulted observer.
@@ -131,7 +179,14 @@ public partial class MainWindow
             write = _session.SaveViewPreferencesAsync(current =>
             {
                 if (context.HasValue) current.GalleryContextOpen = context.Value;
+                if (threadDock.HasValue) current.GalleryThreadDockExpanded = threadDock.Value;
                 if (volume.HasValue) current.VideoVolume = volume.Value;
+                if (fitMode.HasValue) current.GalleryFitMode = fitMode.Value.ToString();
+                if (fitEnlargement is { } enlargement)
+                {
+                    current.GalleryFitUpscaleLimited = enlargement.Limited;
+                    current.GalleryFitMaxUpscalePercent = enlargement.Percent;
+                }
                 if (playback != null && baseline != null) playback.ApplyChangesTo(current, baseline);
                 ApplyGalleryLayoutChanges(current, layoutView, layoutTag);
             });
@@ -139,14 +194,21 @@ public partial class MainWindow
         catch (Exception error)
         {
             _pendingGalleryContext ??= context;
+            _pendingGalleryThreadDock ??= threadDock;
             _pendingGalleryVolume ??= volume;
+            _pendingGalleryFitMode ??= fitMode;
+            _pendingGalleryFitEnlargement ??= fitEnlargement;
             _pendingGalleryPlayback ??= playback;
             _pendingGalleryPlaybackBaseline ??= baseline;
             _pendingGalleryLayoutView ??= layoutView;
             _pendingGalleryLayoutTag ??= layoutTag;
             write = Task.FromException(error);
         }
-        if (!ReferenceEquals(write, _galleryPreferenceWrite))
+        // A quick change back to the saved value can reuse an already completed write.
+        // Confirm that result too, so a desired snapshot cannot mask a later Settings edit.
+        bool confirmUnchangedChoice = write.IsCompletedSuccessfully
+            && (fitMode.HasValue || fitEnlargement.HasValue || playback != null);
+        if (!ReferenceEquals(write, _galleryPreferenceWrite) || confirmUnchangedChoice)
         {
             _galleryPreferenceWrite = write;
             _galleryPreferenceSave = ObserveGalleryPreferenceWriteAsync(write);
@@ -163,8 +225,23 @@ public partial class MainWindow
             if (!_isClosing) ConfigureMediaPanel();
             if (_pendingGalleryContext == null && _desiredGalleryContext == _config.GalleryContextOpen)
                 _desiredGalleryContext = null;
+            if (_pendingGalleryThreadDock == null && _desiredGalleryThreadDock == _config.GalleryThreadDockExpanded)
+                _desiredGalleryThreadDock = null;
             if (_pendingGalleryVolume == null && _desiredGalleryVolume == _config.VideoVolume)
                 _desiredGalleryVolume = null;
+            if (ReferenceEquals(write, _galleryPreferenceWrite) && _pendingGalleryFitMode == null
+                && _desiredGalleryFitMode == GalleryFitPreferences.ParseMode(_config.GalleryFitMode))
+                _desiredGalleryFitMode = null;
+            if (ReferenceEquals(write, _galleryPreferenceWrite) && _pendingGalleryFitEnlargement == null
+                && _desiredGalleryFitEnlargement == (_config.GalleryFitUpscaleLimited, _config.GalleryFitMaxUpscalePercent))
+            {
+                _desiredGalleryFitEnlargement = null;
+                if (!_isClosing)
+                {
+                    if (_archivePage != null) _archivePage.ReaderMediaSidebarFit = ReaderSettingsPreferences.Gallery(_config);
+                    _settingsEditor?.RefreshConfirmedGalleryFitEnlargement();
+                }
+            }
             if (ReferenceEquals(write, _galleryPreferenceWrite) && _pendingGalleryPlayback == null)
                 _desiredGalleryPlayback = null;
             if (ReferenceEquals(write, _galleryPreferenceWrite) && !GalleryLayoutPending)
@@ -172,7 +249,7 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", error.Message), NotificationType.Error, context: "gallery", operation: "preferences.gallery");
+            if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("preferences.failed", UserFacingError.Describe(error)), NotificationType.Error, context: "gallery", operation: "preferences.gallery");
             // The host retains the failed draft for explicit retry. Keep current live
             // volume/mode/layout intent too: presentation of a persistence failure must
             // never reconfigure a playing/paused medium from the last durable snapshot.

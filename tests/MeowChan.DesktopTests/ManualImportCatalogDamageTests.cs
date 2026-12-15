@@ -47,7 +47,7 @@ public sealed class ManualImportCatalogDamageTests : IDisposable
             case "invalid-utf8": File.WriteAllBytes(catalog, [.. Encoding.UTF8.GetBytes("{\"Version\":1,\"Revision\":0,\"Batches\":[],\"X\":\""), 0xC3, 0x28, (byte)'"', (byte)'}']); break;
             case "wrong-root": File.WriteAllText(catalog, "[]"); break;
             case "duplicate-field": File.WriteAllText(catalog, "{\"Version\":1,\"Revision\":0,\"Revision\":1,\"Batches\":[]}"); break;
-            case "future-version": File.WriteAllText(catalog, "{\"Version\":2,\"Revision\":0,\"Batches\":[]}"); break;
+            case "future-version": File.WriteAllText(catalog, "{\"Version\":3,\"Revision\":0,\"Batches\":[]}"); break;
             case "directory": Directory.CreateDirectory(catalog); break;
             case "symlink-to-valid-file":
                 File.WriteAllText(Path.Combine(temp.Path, "valid.json"), good);

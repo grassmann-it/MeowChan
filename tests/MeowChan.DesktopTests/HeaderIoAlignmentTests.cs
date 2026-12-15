@@ -1,6 +1,9 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia.Controls;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Theming;
 using MeowChan.DesktopTests.DesignLint;
 
 namespace MeowChan.DesktopTests;
@@ -55,8 +58,8 @@ public sealed class HeaderIoAlignmentTests
             XElement word = Named(name);
             Assert.Equal("TextBlock", word.Name.LocalName);
             Assert.Equal("muted", (string?)word.Attribute("Classes"));
-            Assert.Equal("{StaticResource Workspace.Text.Caption}", (string?)word.Attribute("FontSize"));
-            Assert.Equal("15", (string?)word.Attribute("LineHeight"));
+            Assert.Equal("{DynamicResource Workspace.Type.Caption.Size}", (string?)word.Attribute("FontSize"));
+            Assert.Null(word.Attribute("LineHeight"));
             Assert.Equal("Normal", (string?)word.Attribute("FontWeight"));
             Assert.Equal("Raw", (string?)word.Attribute("AutomationProperties.AccessibilityView"));
         }
@@ -67,9 +70,9 @@ public sealed class HeaderIoAlignmentTests
             Assert.Equal("tnum", (string?)value.Attribute("FontFeatures"));
             Assert.Equal("0 B/s", (string?)value.Attribute("Text"));
             Assert.Equal("Normal", (string?)value.Attribute("FontWeight"));
-            Assert.Equal("{StaticResource Workspace.Text.Meta}", (string?)value.Attribute("FontSize"));
+            Assert.Equal("{DynamicResource Workspace.Type.Caption.Size}", (string?)value.Attribute("FontSize"));
             Assert.Equal("{DynamicResource Workspace.Text}", (string?)value.Attribute("Foreground"));
-            Assert.Equal("15", (string?)value.Attribute("LineHeight"));
+            Assert.Null(value.Attribute("LineHeight"));
             Assert.Equal("Raw", (string?)value.Attribute("AutomationProperties.AccessibilityView"));
         }
         foreach (string name in new[] { "TransferNetworkTitle", "TransferDiskTitle" })
@@ -79,9 +82,9 @@ public sealed class HeaderIoAlignmentTests
             Assert.Equal("muted", (string?)title.Attribute("Classes"));
             Assert.Equal("Center", (string?)title.Attribute("HorizontalAlignment"));
             Assert.Equal("Center", (string?)title.Attribute("TextAlignment"));
-            Assert.Equal("{StaticResource Workspace.Text.HeaderMetricTitle}", (string?)title.Attribute("FontSize"));
-            Assert.Equal("SemiBold", (string?)title.Attribute("FontWeight"));
-            Assert.Equal("12", (string?)title.Attribute("LineHeight"));
+            Assert.Equal("{DynamicResource Workspace.Type.Caption.Size}", (string?)title.Attribute("FontSize"));
+            Assert.Equal("{DynamicResource Workspace.Type.Caption.Weight}", (string?)title.Attribute("FontWeight"));
+            Assert.Null(title.Attribute("LineHeight"));
             Assert.Equal("Raw", (string?)title.Attribute("AutomationProperties.AccessibilityView"));
         }
         foreach (string name in new[] { "TransferSpeedText", "TransferDiskText" })
@@ -101,48 +104,88 @@ public sealed class HeaderIoAlignmentTests
     }
 
     [Fact]
-    public void WideMetricBlocksKeepTheTitleAboveTheTwoRates()
+    public void WideMetricBlocksKeepBothRateRowsInsideTheTitleBand()
     {
         Grid grid = new() { ColumnDefinitions = new("Auto,Auto"), RowDefinitions = new("Auto,Auto,Auto") };
         TextBlock title = new(), firstValue = new(), secondValue = new();
         Control firstWord = new(), secondWord = new();
 
-        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: true);
+        var type = HeaderType(100, 1440);
+        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: true, type);
 
-        Assert.Equal(3, grid.RowDefinitions.Count);
+        Assert.False(type.ShowTitle);
+        Assert.Equal(2, grid.RowDefinitions.Count);
         Assert.Equal(0, Grid.GetRow(title));
         Assert.Equal(0, Grid.GetColumn(title));
         Assert.Equal(2, Grid.GetColumnSpan(title));
-        Assert.Equal(1, Grid.GetRow(firstWord));
-        Assert.Equal(1, Grid.GetRow(firstValue));
-        Assert.Equal(2, Grid.GetRow(secondWord));
-        Assert.Equal(2, Grid.GetRow(secondValue));
+        Assert.Equal(0, Grid.GetRow(firstWord));
+        Assert.Equal(0, Grid.GetRow(firstValue));
+        Assert.Equal(1, Grid.GetRow(secondWord));
+        Assert.Equal(1, Grid.GetRow(secondValue));
         Assert.Equal(0, Grid.GetColumn(firstWord));
         Assert.Equal(1, Grid.GetColumn(firstValue));
+        Assert.Equal(0, Grid.GetColumn(secondWord));
+        Assert.Equal(1, Grid.GetColumn(secondValue));
+        Assert.True(2 * type.RateLineHeight + type.RowSpacing + 4 <= WorkspaceMetrics.TitleBarHeight);
     }
 
     // Screenshot 18.11.2026: the stacked Network/Disk titles were clipped at the top of the title bar. Title, gaps and two rate lines
-    // must leave room inside the 48 dip title bar; returning to one line restores the regular rate line height.
+    // must leave room inside the 40 dip title bar; returning to one line restores the regular rate line height.
     [Fact]
-    public void StackedMetricBlocksSetTheirRateLinesTightSoTheTitleFitsTheTitleBar()
+    public void StackedMetricBlocksKeepCaptionLineHeightAndHideHeadingsThatDoNotFit()
     {
         Grid grid = new();
         TextBlock title = new() { FontSize = 10, LineHeight = 12 }, firstValue = new() { LineHeight = 14 }, secondValue = new() { LineHeight = 14 };
         TextBlock firstText = new() { LineHeight = 14 }, secondText = new() { LineHeight = 14 };
         Grid firstWord = new() { Children = { firstText } }, secondWord = new() { Children = { secondText } };
 
-        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: true);
+        var stacked = HeaderType(100, 1440);
+        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: true, stacked);
 
         foreach (TextBlock line in new[] { firstValue, secondValue, firstText, secondText })
-            Assert.Equal(MainWindow.StackedRateLineHeight, line.LineHeight);
-        Assert.True(title.LineHeight >= title.FontSize, "The title line box must not clip its own glyphs.");
-        double block = title.LineHeight + 2 * grid.RowSpacing + 2 * MainWindow.StackedRateLineHeight;
+            Assert.Equal(14, line.LineHeight);
+        Assert.False(stacked.ShowTitle);
+        Assert.Equal(2, grid.RowDefinitions.Count);
+        double block = grid.RowSpacing + 2 * stacked.RateLineHeight;
         Assert.True(block + 2 * 2 <= MeowChan.Desktop.WorkspaceMetrics.TitleBarHeight,
             $"A {block} dip block with button padding must fit the title bar.");
 
-        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: false);
+        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: false, HeaderType(100, 860));
         foreach (TextBlock line in new[] { firstValue, secondValue, firstText, secondText })
-            Assert.Equal(MainWindow.RateLineHeight, line.LineHeight);
+            Assert.Equal(14, line.LineHeight);
+    }
+
+    [Theory]
+    [InlineData(90, 860, 12.6, false)]
+    [InlineData(90, 1440, 12.6, false)]
+    [InlineData(150, 860, 18, false)]
+    [InlineData(150, 1440, 18, false)]
+    public void ScaledLinesFitTheFixedTitleBand(int percent, double width, double expectedHeight, bool showTitle)
+    {
+        var type = HeaderType(percent, width);
+        Assert.Equal(expectedHeight, type.RateLineHeight);
+        Assert.Equal(showTitle, type.ShowTitle);
+        Assert.True(2 * type.RateLineHeight + (showTitle ? type.TitleLineHeight : type.RowSpacing) + 4 <= WorkspaceMetrics.TitleBarHeight);
+    }
+
+    private static MainWindow.HeaderRateTypography HeaderType(int percent, double width)
+    {
+        var config = new Config { UiTextPercent = percent };
+        var type = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!.Typography;
+        return MainWindow.HeaderRateTypography.Resolve(type, IoStatsDisplay.ResolveHeaderLayout(null, width));
+    }
+
+    [Theory]
+    [InlineData(900, false)]
+    [InlineData(901, true)]
+    [InlineData(1380, true)]
+    public void TheCompactTitleBandDropsOnlyDiskRates(double width, bool showsDisk)
+    {
+        Config config = new() { StatsHeaderGraph = IoStatsDisplay.HeaderGraphNetworkAndDisk, ShowTitleBarNetwork = true, ShowTitleBarDisk = true };
+        var layout = MainWindow.ResolveTitleBarLayout(config, width);
+        Assert.True(layout.NetValue);
+        Assert.Equal(showsDisk, layout.DiskValue);
+        Assert.Equal(width >= IoStatsDisplay.HeaderGraphsMinimumWidth, layout.DiskGraph);
     }
 
     [Fact]
@@ -153,6 +196,11 @@ public sealed class HeaderIoAlignmentTests
         XElement Named(string name) => document.Descendants().Single(node => (string?)node.Attribute(x + "Name") == name);
         Assert.Equal("128", (string?)Named("TransferSpeedGraph").Attribute("Width"));
         Assert.Equal("14", (string?)Named("TransferSpeedGraph").Attribute("Height"));
+        foreach (string name in new[] { "TransferSpeedLabel", "TransferUploadLabel", "TransferDiskReadLabel", "TransferDiskLabel" })
+        {
+            Assert.Equal("{DynamicResource Workspace.Type.Caption.Size}", (string?)Named(name).Attribute("FontSize"));
+            Assert.Equal("{DynamicResource Workspace.Text}", (string?)Named(name).Attribute("Foreground"));
+        }
         Assert.Equal("128", (string?)Named("TransferDiskGraph").Attribute("Width"));
         Assert.Equal("14", (string?)Named("TransferDiskGraph").Attribute("Height"));
         string chrome = File.ReadAllText(Root("Desktop/Shell/MainWindow.Chrome.cs"));
@@ -195,9 +243,9 @@ public sealed class HeaderIoAlignmentTests
     }
 
     [Theory]
-    [InlineData("Down", "NetworkDown", "Workspace.Accent")]
-    [InlineData("Up", "NetworkUp", "Workspace.Accent")]
-    [InlineData("Read", "DiskRead", "Workspace.Stats.Disk")]
+    [InlineData("Down", "NetworkDown", "Workspace.Stats.Network")]
+    [InlineData("Up", "NetworkUp", "Workspace.Stats.Network")]
+    [InlineData("Read", "DiskRead", "Workspace.Stats.Read")]
     [InlineData("Write", "DiskWrite", "Workspace.Stats.Disk")]
     public void OptionalMarkersUseGraphColoursAndKeepOneAccessibleButton(string name, string direction, string brush)
     {
@@ -212,7 +260,23 @@ public sealed class HeaderIoAlignmentTests
         Assert.Equal("Raw", (string?)cell.Attribute("AutomationProperties.AccessibilityView"));
         Assert.Equal("Transparent", (string?)cell.Attribute("Background"));
         Assert.DoesNotContain(cell.DescendantsAndSelf().Attributes(), a => a.Name.LocalName is "Click" or "PointerPressed");
-        Assert.Equal("Button", cell.Ancestors().First(node => node.Name.LocalName == "Button").Name.LocalName);
+        Assert.Single(cell.Ancestors(), node => node.Name.LocalName == "Button");
+    }
+
+    [Fact]
+    public void TheHeaderDiskGraphUsesTheSameReadAndWriteBrushesAsStatistics()
+    {
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        XElement Named(XDocument document, string name) =>
+            document.Descendants().Single(node => (string?)node.Attribute(x + "Name") == name);
+        XElement header = Named(XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")), "TransferDiskGraph");
+        XDocument statistics = XDocument.Load(Root("Desktop/Views/Statistics/StatisticsPage.axaml"));
+        XElement read = Named(statistics, "DiskReadGraph");
+        XElement write = Named(statistics, "DiskWriteGraph");
+
+        Assert.Equal((string?)read.Attribute("Stroke"), (string?)header.Attribute("Stroke"));
+        Assert.Equal((string?)read.Attribute("Fill"), (string?)header.Attribute("Fill"));
+        Assert.Equal((string?)write.Attribute("Stroke"), (string?)header.Attribute("SecondaryStroke"));
     }
 
     private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>

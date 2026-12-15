@@ -1,16 +1,26 @@
+using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
 
@@ -50,6 +60,30 @@ public sealed class ManualImportDesktopTests : IDisposable
                 ? new string('a', 64) : null, disposition == ManualImportDisposition.AlreadyInLibrary ? 2 : 0);
 
     [Fact]
+    public async Task ImportProjectionAndNewestSortUseTimestampsNotLocalizedNames()
+    {
+        using TempDirectory folder = new();
+        ManualImportBatch Batch(DateTimeOffset created)
+        {
+            Guid id = Guid.NewGuid();
+            return new(id, ManualImportSession.DefaultBatchName(created), created, created, ManualImportBatchState.Completed,
+                Path.Combine(folder.Path, id.ToString("N")), null, false, false, [], false,
+                [new(Guid.NewGuid(), ManualImportItemState.Committed, new string('a', 64), 100, "photo.png", SavedMediaKind.Image, ".png", "asset")]);
+        }
+
+        ManualImportBatch earlier = Batch(new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero));
+        ManualImportBatch later = Batch(new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+        Assert.True(StringComparer.Ordinal.Compare(earlier.Name, later.Name) > 0);
+
+        var (entries, _) = await ManualImportMediaProjection.EntriesAsync(new(1, [later, earlier]), (directory, _) =>
+            Task.FromResult(new MediaAssetSnapshot(directory, MediaManifestStatus.Missing, null, null, [])));
+        Assert.Equal(new[] { earlier.Thread, later.Thread }, entries.Select(entry => entry.Thread));
+        Assert.Equal(new[] { earlier.Name, later.Name }, entries.Select(entry => entry.ThreadTitle));
+        Assert.Equal(new[] { later.Thread, earlier.Thread }, MediaLibraryView.Select(entries, MediaLibrarySort.Newest, includeMissing: true)
+            .Select(entry => entry.Thread));
+    }
+
+    [Fact]
     public async Task SessionChecksOnEverySelectionChangeAndImportsWithNameAndTags()
     {
         List<ManualImportRequest> requests = new();
@@ -58,11 +92,12 @@ public sealed class ManualImportDesktopTests : IDisposable
             Candidate("c.txt", ManualImportDisposition.Unsupported), Candidate("d.png", ManualImportDisposition.Unreadable));
         ManualImportBatch batch = new(Guid.NewGuid(), "x", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, ManualImportBatchState.Completed,
             "/dl/meowchan-import/x", null, false, false, new[] { "cat" }, true, Array.Empty<ManualImportItem>());
+        DateTimeOffset now = new(2026, 11, 13, 10, 5, 0, TimeSpan.Zero);
         ManualImportSession session = new((request, _, _) => { requests.Add(request); return Task.FromResult(plan); },
             (_, options, _, _) => { used = options; return Task.FromResult(new ManualImportOutcome(batch, true, true, null)); },
-            new DateTimeOffset(2026, 11, 13, 10, 5, 0, TimeSpan.Zero));
+            now);
 
-        Assert.StartsWith("Import 2026-11-13", session.BatchName);
+        Assert.Equal("Import " + TimestampText.Detail(now), session.BatchName);
         Assert.False(session.CanImport);
         session.AddRoots(new[] { "/tmp/one", "/tmp/one/", "/tmp/two" });
         await session.WorkTask;
@@ -162,10 +197,69 @@ public sealed class ManualImportDesktopTests : IDisposable
         Assert.Equal((ManualImportStage.Selecting, "import.check.cancelled"), (session.Stage, session.MessageKey));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RemovingTheLastSourceRetiresItsCheckEvenIfItCompletesLate(bool finishBeforeReplacement) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            TaskCompletionSource<ManualImportPlan> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<ManualImportPlan> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            List<(string Source, IProgress<ManualImportCheckProgress> Progress, CancellationToken Token)> checks = [];
+            List<ManualImportPlan> imports = [];
+            ManualImportSession session = new((request, progress, token) =>
+            {
+                checks.Add((Path.GetFileName(Assert.Single(request.Roots)), progress, token));
+                return checks.Count == 1 ? first.Task : second.Task;
+            }, (plan, _, _, _) =>
+            {
+                imports.Add(plan);
+                return Task.FromResult(new ManualImportOutcome(SummaryBatch(true, SummaryItem(ManualImportItemState.Committed)),
+                    false, false, null));
+            }, DateTimeOffset.UnixEpoch);
+            List<int> reports = [];
+            session.ProgressUpdated += () => reports.Add(session.CheckProgress!.FilesDone);
+            session.AddRoots(["first.png"]);
+            Task old = session.WorkTask;
+            session.RemoveRoot(0);
+            Assert.True(Assert.Single(checks).Token.IsCancellationRequested);
+            Assert.Empty(session.Roots);
+            Assert.Equal(ManualImportStage.Selecting, session.Stage);
+            Assert.Null(session.Plan);
+            Assert.Null(session.CheckProgress);
+            Assert.False(session.CanImport);
+            if (finishBeforeReplacement) await FinishFirst();
+
+            session.AddRoots(["second.png"]);
+            Assert.Equal(new[] { "first.png", "second.png" }, checks.Select(check => check.Source));
+            Assert.Equal(ManualImportStage.Checking, session.Stage);
+            checks[0].Progress.Report(new(1, 2, 10, 20));
+            checks[1].Progress.Report(new(2, 2, 20, 20));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { 2 }, reports);
+            ManualImportPlan current = Plan(Candidate("second.png", ManualImportDisposition.New));
+            second.SetResult(current);
+            await session.WorkTask;
+            if (!finishBeforeReplacement) await FinishFirst();
+            Assert.Same(current, session.Plan);
+            Assert.True(session.CanImport);
+            Assert.Null(session.MessageKey);
+            await session.ImportAsync();
+            Assert.Same(current, Assert.Single(imports));
+            Assert.Equal(ManualImportStage.Done, session.Stage);
+
+            async Task FinishFirst()
+            {
+                first.SetResult(Plan(Candidate("first.png", ManualImportDisposition.New)));
+                await old;
+            }
+        });
+
     // S4 F4: the shutdown start cancels a running import through the dialog's session (MainWindow.CancelLongOperationsForShutdown), so the
     // session's stop does not wait for the whole copy until the time limit ends the process in its middle. The copy sees the cancellation.
     [Fact]
-    public async Task CancelAtTheShutdownStartStopsTheRunningImport()
+    public async Task SessionCancelStopsTheRunningImport()
     {
         TaskCompletionSource<CancellationToken> copying = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ManualImportSession session = new((_, _, _) => Task.FromResult(Plan(Candidate("a.png", ManualImportDisposition.New))),
@@ -187,6 +281,113 @@ public sealed class ManualImportDesktopTests : IDisposable
     }
 
     [Fact]
+    public void ImportGridRealizesOnlyNearbyFilesAndUsesSelectedLocalBytes() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory folder = new();
+        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");
+        string selectedPath = Path.Combine(folder.Path, "a.png");
+        File.WriteAllBytes(selectedPath, png);
+        var selected = Candidate("a.png", ManualImportDisposition.AlreadyInLibrary) with
+        {
+            SourcePath = selectedPath, Length = png.Length, Sha256 = Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant()
+        };
+        var unsupported = Candidate("bad.png", ManualImportDisposition.Unsupported) with { Sha256 = selected.Sha256 };
+        ManualImportPlan plan = Plan([selected, unsupported, .. Enumerable.Range(0, 4_000)
+            .Select(i => Candidate($"unsupported-{i}.txt", ManualImportDisposition.Unsupported))]);
+        int imports = 0;
+        ManualImportSession session = new((_, _, _) => Task.FromResult(plan), (_, _, _, _) =>
+        {
+            imports++;
+            return Task.FromResult(new ManualImportOutcome(SummaryBatch(true, SummaryItem(ManualImportItemState.Committed)),
+                false, false, null));
+        }, DateTimeOffset.UnixEpoch);
+        using ManualImportDialog dialog = new(session, () => folder.Path, () => null);
+        dialog.Show();
+        try
+        {
+            session.AddRoots([folder.Path]);
+            await session.WorkTask;
+            InspectorMediaGrid grid = Assert.IsType<InspectorMediaGrid>(dialog.List);
+            await BooruTestSupport.WaitAsync(() => grid.ItemCount == plan.Items.Count, "import grid populated");
+            ContextGestures.Settle(dialog);
+            Assert.InRange(grid.GetRealizedContainers().Count(), 2, 100);
+            Assert.Equal(0, imports);
+            var first = Assert.IsType<InspectorDialogMediaItem>(grid.Items[0]);
+            var second = Assert.IsType<InspectorDialogMediaItem>(grid.Items[1]);
+            Assert.Equal(ManualImportSession.StatusText(selected), first.Status);
+            Assert.Equal(ManualImportSession.StatusText(unsupported), second.Status);
+            Assert.Equal(selectedPath, first.PreviewSource?.Asset.Path);
+            Assert.Null(second.PreviewSource);
+
+            DialogMediaStage stage = Assert.Single(dialog.GetVisualDescendants().OfType<DialogMediaStage>());
+            grid.SelectedIndex = 0;
+            await BooruTestSupport.WaitAsync(() => stage.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null),
+                "stage decoded from the selected file even though its bytes are already in the library");
+            dialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Assert.False(stage.IsVisible);
+            Assert.True(dialog.IsVisible);
+            grid.SelectedIndex = 1;
+            Assert.False(stage.IsVisible);
+            var tile = Assert.IsAssignableFrom<Control>(grid.ContainerFromIndex(1));
+            Assert.Contains(ManualImportSession.StatusText(unsupported), Avalonia.Automation.AutomationProperties.GetName(tile));
+            ContextGestures.KeyStroke(tile, Key.Enter, PhysicalKey.Enter);
+            await BooruTestSupport.WaitAsync(() => imports == 1, "Enter ran the link-only main action");
+        }
+        finally { dialog.CloseForLifetime(); }
+    });
+
+    [Fact]
+    public void ShortImportWindowScrollsTheBodyAndKeepsTheFooterReachable() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory folder = new();
+        ManualImportPlan plan = Plan(Enumerable.Range(1, 200)
+            .Select(i => Candidate($"file-{i}.png", ManualImportDisposition.New)).ToArray());
+        TaskCompletionSource<ManualImportOutcome> copy = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ManualImportSession session = new((_, _, _) => Task.FromResult(plan), (_, _, _, _) => copy.Task,
+            DateTimeOffset.UnixEpoch);
+        using ManualImportDialog dialog = new(session, () => folder.Path, () => null) { ShowBatch = _ => { } };
+        try
+        {
+            dialog.Show();
+            dialog.MinHeight = 300;
+            dialog.PlatformImpl!.Resize(new Size(780, 400), WindowResizeReason.User);
+            session.AddRoots(Enumerable.Range(1, 30).Select(i => Path.Combine(folder.Path, $"file-{i}.png")));
+            await session.WorkTask;
+            ContextGestures.Settle(dialog);
+            var scroll = FindNamed<ScrollViewer>(dialog, DialogFrame.BodyName);
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+            scroll.ScrollToEnd();
+            ContextGestures.Settle(dialog);
+            Assert.True(scroll.Offset.Y > 0);
+            Check(dialog.ImportButton);
+            ContextGestures.Click(dialog.ImportButton);
+            Assert.Equal(ManualImportStage.Importing, session.Stage);
+            Check(dialog.CancelButton);
+            copy.SetResult(new ManualImportOutcome(SummaryBatch(false, SummaryItem(ManualImportItemState.Committed)),
+                false, false, null));
+            await session.WorkTask;
+            ContextGestures.Settle(dialog);
+            Check(dialog.ShowBatchButton);
+            Check(FindNamed<TextBlock>(dialog, "ManualImportStatus"));
+
+            void Check(Control item)
+            {
+                Assert.True(item.IsEffectivelyVisible && item.IsEffectivelyEnabled, item.Name);
+                Assert.DoesNotContain(scroll, item.GetVisualAncestors());
+                Rect bounds = new(item.TranslatePoint(default, dialog)!.Value, item.Bounds.Size);
+                Assert.True(bounds.Height > 0 && new Rect(dialog.ClientSize).Contains(bounds), $"{item.Name} {bounds}");
+            }
+        }
+        finally
+        {
+            copy.TrySetCanceled();
+            dialog.CloseForLifetime();
+        }
+    });
+
+    [Fact]
     public void CopyProgressKeepsThePreviewStableAndTheDialogCanStillCancel() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -203,7 +404,7 @@ public sealed class ManualImportDesktopTests : IDisposable
             return new ManualImportOutcome(SummaryBatch(true, SummaryItem(ManualImportItemState.Committed),
                 SummaryItem(ManualImportItemState.Committed)), false, false, null);
         }, DateTimeOffset.UnixEpoch);
-        using ManualImportDialog dialog = new(session, fixture.Path, () => null);
+        using ManualImportDialog dialog = new(session, () => fixture.Path, () => null);
         session.AddRoots([fixture.Path]);
         await session.WorkTask;
         Dispatcher.UIThread.RunJobs();
@@ -252,6 +453,191 @@ public sealed class ManualImportDesktopTests : IDisposable
         Assert.Same(previewItems, firstItems);
         Assert.Same(previewItems, secondItems);
     });
+
+    [Fact]
+    public void EmptyDropZoneAndLinkedPreviewShareTheImportActions() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory fixture = new();
+        string mascotMode = MascotStore.Mode;
+        ManualImportSession session = new(
+            (_, _, _) => Task.FromResult(Plan(Candidate("linked.png", ManualImportDisposition.AlreadyInLibrary))),
+            (_, _, _, _) => throw new InvalidOperationException("The test only previews."),
+            DateTimeOffset.UnixEpoch);
+        using ManualImportDialog dialog = new(session, () => fixture.Path, () => null);
+        try
+        {
+            MascotStore.SetMode(Config.MascotModeHidden);
+            dialog.Show();
+            dialog.PlatformImpl?.Activated?.Invoke();
+            dialog.UpdateLayout();
+
+            Border zone = FindNamed<Border>(dialog, "ManualImportDropZone");
+            WorkspaceEmptyState empty = FindNamed<WorkspaceEmptyState>(dialog, "ManualImportDropEmpty");
+            Button files = FindNamed<Button>(dialog, "ManualImportAddFiles");
+            Button folder = FindNamed<Button>(dialog, "ManualImportAddFolder");
+            Assert.True(empty.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("import.drop.title"), empty.Title);
+            Assert.Equal(Texts.T("import.drop.text"), empty.Sentence!.Text);
+            Assert.False(empty.Mascot!.IsEffectivelyVisible);
+            Assert.Null(empty.Mascot.Source);
+            Assert.True(files.IsEffectivelyVisible && folder.IsEffectivelyVisible);
+            Assert.Same(files, dialog.FocusManager?.GetFocusedElement());
+            Assert.Equal(Texts.T("import.start.idle"), dialog.ImportButton.Content);
+            Assert.False(dialog.ImportButton.IsEnabled);
+            Assert.True(ToolTip.GetShowOnDisabled(dialog.ImportButton));
+            Assert.Equal(Texts.T("import.start.idle.tip"), ToolTip.GetTip(dialog.ImportButton));
+
+            session.AddRoots([fixture.Path]);
+            await session.WorkTask;
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            Assert.Contains("has-roots", zone.Classes);
+            Assert.DoesNotContain(empty, dialog.GetLogicalDescendants());
+            Assert.Same(files, FindNamed<Button>(dialog, "ManualImportAddFiles"));
+            Assert.Same(folder, FindNamed<Button>(dialog, "ManualImportAddFolder"));
+            Assert.Contains(zone.GetLogicalDescendants().OfType<TextBlock>(), label => label.Text == Texts.T("import.roots", 1));
+            Assert.Equal(Texts.T("import.start.linkOnly"), dialog.ImportButton.Content);
+            Assert.True(dialog.ImportButton.IsEnabled);
+
+            ListBox roots = FindNamed<ListBox>(dialog, "ManualImportRoots");
+            ContextGestures.Settle(dialog);
+            Assert.Single(roots.GetVisualDescendants().OfType<Button>(), button => button.Content != null)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(session.Roots);
+            Assert.True(empty.IsEffectivelyVisible);
+            Assert.DoesNotContain("has-roots", zone.Classes);
+            Assert.Equal(Texts.T("import.start.idle"), dialog.ImportButton.Content);
+            Assert.False(dialog.ImportButton.IsEnabled);
+        }
+        finally
+        {
+            dialog.CloseForLifetime();
+            MascotStore.SetMode(mascotMode);
+        }
+    });
+
+    [Fact]
+    public void ImportDropFeedbackFollowsAdmissionAndClearsOnLeaveAndDrop() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory fixture = new();
+        using FixtureFolder folder = new(new Uri(fixture.Path));
+        using DataTransfer valid = new();
+        valid.Add(DataTransferItem.CreateFile(folder));
+        using DataTransfer invalid = new();
+        invalid.Add(DataTransferItem.CreateText("https://example.invalid/"));
+        ManualImportSession session = new((_, _, _) => Task.FromResult(Plan()),
+            (_, _, _, _) => throw new InvalidOperationException("The test only drops files."), DateTimeOffset.UnixEpoch);
+        using ManualImportDialog dialog = new(session, () => fixture.Path, () => null);
+        try
+        {
+            dialog.Show();
+            dialog.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(dialog);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Border zone = FindNamed<Border>(dialog, "ManualImportDropZone");
+            WorkspaceEmptyState empty = FindNamed<WorkspaceEmptyState>(dialog, "ManualImportDropEmpty");
+            Point location = zone.TranslatePoint(new Rect(zone.Bounds.Size).Center, dialog)!.Value;
+            Assert.Contains(zone, Assert.IsAssignableFrom<Visual>(dialog.InputHitTest(location)).GetSelfAndVisualAncestors());
+            DroppedContent offered = DroppedLinks.Read(valid);
+            Assert.True(offered.HasCompleteFilePaths);
+            Assert.Equal(fixture.Path, Assert.Single(offered.Paths));
+            IInputRoot root = (IInputRoot)typeof(TopLevel).GetProperty("InputRoot", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dialog)!;
+            DragDropEffects Raise(RawDragEventType type, IDataTransfer transfer)
+            {
+                RawDragEvent drag = new(DragDropDevice.Instance, type, root, location, transfer, DragDropEffects.Copy, RawInputModifiers.None);
+                DragDropDevice.Instance.ProcessRawEvent(drag);
+                return drag.Effects;
+            }
+
+            Raise(RawDragEventType.DragEnter, invalid);
+            Assert.Equal(DragDropEffects.None, Raise(RawDragEventType.DragOver, invalid));
+            Assert.DoesNotContain("dragover", zone.Classes);
+            Assert.Equal(Texts.T("import.drop.title"), empty.Title);
+            Raise(RawDragEventType.DragLeave, invalid);
+            Assert.Empty(session.Roots);
+
+            Raise(RawDragEventType.DragEnter, valid);
+            Assert.Equal(DragDropEffects.Copy, Raise(RawDragEventType.DragOver, valid));
+            Assert.Contains("dragover", zone.Classes);
+            Assert.Equal(Texts.T("import.drop.active"), empty.Title);
+            Raise(RawDragEventType.DragLeave, valid);
+            Assert.DoesNotContain("dragover", zone.Classes);
+            Assert.Equal(Texts.T("import.drop.title"), empty.Title);
+            Assert.Empty(session.Roots);
+
+            Raise(RawDragEventType.DragEnter, valid);
+            Raise(RawDragEventType.DragOver, valid);
+            Assert.Equal(DragDropEffects.Copy, Raise(RawDragEventType.Drop, valid));
+            Assert.DoesNotContain("dragover", zone.Classes);
+            Assert.Equal(fixture.Path, Assert.Single(session.Roots));
+        }
+        finally { dialog.CloseForLifetime(); }
+    });
+
+    [Fact]
+    public void BatchSummaryTracksTheDraftAndDestinationIsReadAgainOnActivation() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory fixture = new();
+        string target = Path.Combine(fixture.Path, "first", "meowchan-import");
+        int changes = 0;
+        List<string> checkedTargets = new();
+        ManualImportSession session = new((_, _, _) =>
+        {
+            checkedTargets.Add(target);
+            return Task.FromResult(Plan());
+        }, (_, _, _, _) => throw new InvalidOperationException("The test only edits presentation."), DateTimeOffset.UnixEpoch);
+        using ManualImportDialog dialog = new(session, () => target, () => null, changeTarget: () => changes++);
+        try
+        {
+            dialog.Show();
+            dialog.UpdateLayout();
+            Expander batch = FindNamed<Expander>(dialog, "ManualImportBatchSection");
+            TextBlock summary = FindNamed<TextBlock>(dialog, "ManualImportBatchSummary");
+            Assert.False(batch.IsExpanded);
+            Assert.Equal(session.BatchName + " · " + Texts.T("import.tags.none"), summary.Text);
+
+            dialog.BatchNameBox.Text = "";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(batch.IsExpanded);
+            dialog.BatchNameBox.Text = "Edited batch";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Edited batch · " + Texts.T("import.tags.none"), summary.Text);
+            batch.IsExpanded = false;
+            Assert.True(session.AddTag("cat"));
+            Assert.True(session.AddTag("beach"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(batch.IsExpanded);
+            Assert.Equal("Edited batch · cat, beach", summary.Text);
+
+            Button change = FindNamed<Button>(dialog, "ManualImportChangeTarget");
+            SelectableTextBlock path = FindNamed<SelectableTextBlock>(dialog, "ManualImportTarget");
+            Assert.True(change.IsVisible);
+            Assert.Equal(target, path.Text);
+            change.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, changes);
+            session.AddRoots([fixture.Path]);
+            await session.WorkTask;
+            Assert.Equal(target, Assert.Single(checkedTargets));
+            string previousTarget = target;
+            target = Path.Combine(fixture.Path, "second", "meowchan-import");
+            dialog.PlatformImpl!.Deactivated?.Invoke();
+            dialog.PlatformImpl.Activated?.Invoke();
+            await session.WorkTask;
+            Assert.Equal(target, path.Text);
+            Assert.Equal(target, ToolTip.GetTip(path));
+            Assert.Equal(new[] { previousTarget, target }, checkedTargets);
+            Assert.Equal("Edited batch", session.BatchName);
+            Assert.Equal(new[] { "cat", "beach" }, session.Tags);
+        }
+        finally { dialog.CloseForLifetime(); }
+    });
+
+    private static T FindNamed<T>(Control root, string name) where T : Control =>
+        Assert.Single(root.GetLogicalDescendants().OfType<T>(), control => control.Name == name);
 
     private static T FindByAutomationId<T>(Control root, string id) where T : Control =>
         Assert.Single(root.GetLogicalDescendants().OfType<T>(), control => ControlAutomationPeer.CreatePeerForElement(control)?.GetAutomationId() == id);
@@ -330,6 +716,46 @@ public sealed class ManualImportDesktopTests : IDisposable
         Assert.Equal(0, (await host.InspectLocalMediaTagOrphansAsync())!.OrphanedFiles);
     }
 
+    [Fact]
+    public async Task FavoritedManualImportsResolveFromTheImportCatalog()
+    {
+        using TempDirectory temp = new();
+        string downloads = Path.Combine(temp.Path, "downloads"), source = Path.Combine(temp.Path, "source");
+        Directory.CreateDirectory(source);
+        File.WriteAllBytes(Path.Combine(source, "a.png"), Png);
+        File.WriteAllBytes(Path.Combine(source, "b.jpg"), Jpg);
+        string profile = Path.Combine(temp.Path, "profile");
+        new Config { DownloadPath = downloads, DownloadsPaused = true }.SaveConfig(profile);
+
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        host.ManualImportFreeSpaceForTests = _ => null;
+        ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest(new[] { source }),
+            _ => Task.FromResult(ManualImportKnownMedia.Empty), null, default);
+        ManualImportOutcome outcome = await host.RunManualImportAsync(plan, new ManualImportOptions("Favorites", Array.Empty<string>()), null, default);
+
+        MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, MediaAssetReader.OpenAsync,
+            readBooruCatalog: host.ReadBooruCatalog, readImportCatalog: host.ReadManualImportCatalog);
+        IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveAsync(index.Entries, host.OpenArchiveReaderAsync,
+            MediaAssetReader.OpenAsync, default, host.ReadBooruCatalog, host.ReadManualImportCatalog);
+        Assert.Equal(2, entries.Count);
+        foreach (GalleryEntry entry in entries)
+            Assert.True(await host.SetFavoriteAsync(entry, true));
+        Assert.Equal(2, host.GetFavorites().Count);
+
+        FavoriteResolutionSnapshot resolved = await host.ResolveFavoriteAssetsAsync();
+        Assert.Equal(2, resolved.Available.Count);
+        Assert.Empty(resolved.Missing);
+        Assert.All(resolved.Available, item => Assert.Equal(outcome.Batch.Directory, item.Manifest.Directory));
+
+        // A damaged import catalog reports the favorites unavailable without removing them or probing legacy chan paths.
+        File.WriteAllText(Path.Combine(profile, ManualImportCatalogStore.FileName), "{ not json");
+        FavoriteResolutionSnapshot degraded = await host.ResolveFavoriteAssetsAsync();
+        Assert.Empty(degraded.Available);
+        Assert.Equal(2, degraded.Missing.Count);
+        Assert.Equal(2, host.GetFavorites().Count);
+    }
+
     private static ManualImportBatch SummaryBatch(bool cancelled, params ManualImportItem[] items) =>
         new(Guid.NewGuid(), "Trip", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, ManualImportBatchState.Completed,
             Path.Combine(Path.GetTempPath(), "meowchan-import", "x"), null, false, cancelled, new[] { "a", "b", "c" }, false, items);
@@ -365,6 +791,98 @@ public sealed class ManualImportDesktopTests : IDisposable
         Assert.Contains("1 could not be saved because the batch folder or its manifest", text);
         Assert.Contains("Try the import again", text);
         Assert.DoesNotContain("after current file", Texts.T("import.cancel.run"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DedupeCheckExcludesBooruMediaWithheldByTheContentBoundary(bool blockedAfterFirstCheck)
+    {
+        using TempDirectory temp = new();
+        string downloads = Path.Combine(temp.Path, "downloads");
+        string source = Path.Combine(temp.Path, "incoming");
+        Directory.CreateDirectory(downloads);
+        Directory.CreateDirectory(source);
+        byte[] allowedBytes = [.. Png, 1];
+        byte[] blockedBytes = [.. Png, 2];
+        await File.WriteAllBytesAsync(Path.Combine(source, "allowed.png"), allowedBytes);
+        await File.WriteAllBytesAsync(Path.Combine(source, "blocked.png"), blockedBytes);
+
+        string profile = Path.Combine(temp.Path, "profile");
+        new Config { DownloadPath = downloads, DownloadsPaused = true }.SaveConfig(profile);
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            lease.Admission.CompleteStartup();
+            BooruContentProfileStore content = new(lease);
+            using (ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter())
+                content.SaveAdmitted(new(BooruPostClaimRating.General, "", []), content.Load().Revision, writer);
+            BooruCatalogStore catalog = new(profile, lease);
+            await SeedBooruOriginalAsync(catalog, downloads, "41", BooruPostClaimRating.General, "g", allowedBytes);
+            await SeedBooruOriginalAsync(catalog, downloads, "42",
+                blockedAfterFirstCheck ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit,
+                blockedAfterFirstCheck ? "g" : "e", blockedBytes);
+        }
+
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        host.ManualImportFreeSpaceForTests = _ => null;
+        MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, MediaAssetReader.OpenAsync,
+            readBooruCatalog: host.ReadBooruCatalog, readImportCatalog: host.ReadManualImportCatalog);
+        int builds = 0;
+        using ManualImportKnownMediaSource known = new(_ =>
+        {
+            builds++;
+            return Task.FromResult(ManualImportKnownMedia.From(index));
+        });
+        if (blockedAfterFirstCheck)
+        {
+            ManualImportPlan first = await host.PlanManualImportAsync(new ManualImportRequest([Path.Combine(source, "blocked.png")]),
+                known.GetAsync, null, default);
+            Assert.Equal(ManualImportDisposition.AlreadyInLibrary, Assert.Single(first.Items).Disposition);
+            Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog).UpsertPost(
+                new("danbooru", "42", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit, RawRating: "e"),
+                DateTimeOffset.UnixEpoch.AddSeconds(1));
+        }
+        ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest([source]), known.GetAsync, null, default);
+
+        Assert.Equal(1, builds);
+        Assert.Equal(ManualImportDisposition.AlreadyInLibrary,
+            Assert.Single(plan.Items, item => item.Name == "allowed.png").Disposition);
+        Assert.Equal(ManualImportDisposition.New,
+            Assert.Single(plan.Items, item => item.Name == "blocked.png").Disposition);
+
+        MediaLibraryEntry missingProviderIdentity = Assert.Single(index.Entries, entry => entry.BooruPostId == "41") with { BooruPostId = null };
+        var malformed = ManualImportKnownMedia.From(new([missingProviderIdentity], [], [], complete: true));
+        ManualImportPlan unconfirmed = await host.PlanManualImportAsync(new ManualImportRequest([Path.Combine(source, "allowed.png")]),
+            _ => Task.FromResult(malformed), null, default);
+        Assert.Equal(ManualImportDisposition.New, Assert.Single(unconfirmed.Items).Disposition);
+    }
+
+    private static async Task SeedBooruOriginalAsync(BooruCatalogStore catalog, string downloads, string id,
+        BooruPostClaimRating rating, string raw, byte[] bytes)
+    {
+        string directory = Path.Combine(downloads, "danbooru", id);
+        Directory.CreateDirectory(directory);
+        string name = id + ".png";
+        string path = Path.Combine(directory, name);
+        await File.WriteAllBytesAsync(path, bytes);
+        var item = new
+        {
+            MediaIdentifier = BooruMediaIdentity.MediaIdentifier(id),
+            Variant = "original",
+            SourceUrl = "https://offline.invalid/" + id,
+            FileName = name,
+            OriginalFileName = name,
+            Length = bytes.Length,
+            Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+            Md5 = Convert.ToBase64String(MD5.HashData(bytes))
+        };
+        await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"),
+            JsonSerializer.Serialize(new { Version = 1, Entries = new Dictionary<string, object> { [name] = item } }));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+        catalog.UpsertPost(new BooruPostClaim("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: raw), DateTimeOffset.UnixEpoch);
+        catalog.LinkLocalAsset("danbooru", id, asset.AssetId, path);
     }
 
     private sealed class FixtureFolder(Uri path) : IStorageFolder

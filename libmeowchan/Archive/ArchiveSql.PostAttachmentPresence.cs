@@ -86,7 +86,10 @@ internal static partial class ArchiveSql
     // catalog is schema11 by the time ReadThread is reached, so a missing column is not repaired
     // or silently upgraded here.
     internal static string PostAttachmentPresenceColumn(SqliteConnection connection, SqliteTransaction? transaction)
-        => GetPragma(connection, "user_version", transaction) >= 11 ? "attachments_were_null" : "0";
+        => PostAttachmentPresenceColumn(GetPragma(connection, "user_version", transaction));
+
+    internal static string PostAttachmentPresenceColumn(int version)
+        => version >= 11 ? "attachments_were_null" : "0";
 
     internal static bool ReadPostAttachmentPresence(SqliteDataReader reader, int ordinal,
         PostFieldPresence fields, bool hasAttachmentRows)

@@ -1,14 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using static MeowChan.Desktop.QuickSetting;
 
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// The reader's settings popover (the gear "Settings" of the reader toolbar, RL1): the display options readers reach for most often, in
-/// four sections: the view of this session (switches of the open view, not saved), media, text and layout, and the thread. Each setting
-/// is the same setting as on the settings page, under the same id, label and limits; the popover only offers it closer.
+/// The reader's settings popover (the gear "Settings" of the reader toolbar, RL1) brings display options closer,
+/// starting with the color scheme, followed by session view switches and sections for media, video, text and layout, and the thread.
+/// Each saved setting uses the same id, label and limits as on the settings page.
 /// <para>
 /// A setting joins the popover in two steps: its line in <see cref="Catalog"/> (its <see cref="SettingsFieldId"/>, the name of its input
 /// on the settings page without "Input"; the label and hint keys the page already uses; how to read and write it in <see cref="Config"/>),
@@ -18,17 +20,28 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class ReaderQuickSettings
 {
+    internal const string ColorSchemeLabelKey = "settings.reader.palette";
+    internal const string ColorSchemeHintKey = "settings.reader.palette.hint";
+
+    internal static readonly QuickChoiceField ColorSchemeField = new(SettingsFieldId.ReaderColorScheme, ColorSchemeLabelKey, ColorSchemeHintKey,
+        ReaderPalette.Presets.Select(preset => new QuickSettingChoice(preset.Name))
+            .Prepend(new QuickSettingChoice(ReaderPalette.AppTheme, "settings.reader.palette.app")).ToArray(),
+        config => config.ReaderColorScheme, (config, value) => config.ReaderColorScheme = value);
+
     // Every setting the popover can hold (the display order is Layout's).
     private static readonly IReadOnlyList<QuickSettingField> Catalog = new[]
     {
-        // The choice behind a click on a medium (merged with the old inline video switch), first because it is the one readers reach for.
+        ColorSchemeField,
+        // The choice behind a click on a medium (merged with the old inline video switch) is the first row in Media.
         Choice(SettingsFieldId.ReaderMediaClick, "settings.reader.mediaClick", "settings.reader.mediaClick.hint", Options((ReaderMediaClickRules.SidebarKey, "settings.reader.mediaClick.sidebar"), (ReaderMediaClickRules.PostKey, "settings.reader.mediaClick.post"), (ReaderMediaClickRules.GalleryKey, "settings.reader.mediaClick.gallery")), c => ReaderMediaClickRules.ToKey(c.EffectiveReaderMediaClick), (c, v) => c.ChooseReaderMediaClick(ReaderMediaClickRules.FromKey(v))),
         Choice(SettingsFieldId.ReaderPostWidth, "reader.postWidth", "reader.postWidth.hint", Options((Config.ReaderPostWidthFit, "reader.postWidth.fit"), (Config.ReaderPostWidthFull, "reader.postWidth.full"), (Config.ReaderPostWidthColumn, "reader.postWidth.column")), c => c.ReaderPostWidth, (c, v) => c.ReaderPostWidth = v),
         Integer(SettingsFieldId.ReaderThumbnailWidth, "settings.reader.thumbnailWidth", "settings.reader.thumbnailWidth.hint", Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum, 10, c => c.ReaderThumbnailWidth, (c, v) => c.ReaderThumbnailWidth = v),
-        Choice(SettingsFieldId.ReadingFontSize, "r08d.settings.readingFontSize", null, Options(("Small", "r08d.settings.fontSmall"), ("Normal", "r08d.settings.fontNormal"), ("Large", "r08d.settings.fontLarge")), c => c.ReadingFontSize, (c, v) => c.ReadingFontSize = v),
+        Choice(SettingsFieldId.ReadingFontSize, "r08d.settings.readingFontSize", null, Options(("Small", "r08d.settings.fontSmall"), ("Normal", "r08d.settings.fontNormal"), ("Large", "r08d.settings.fontLarge")), c => c.EffectiveReadingFontSizeChoice ?? string.Empty, (c, v) => c.ChooseReadingFontSize(v)),
         Choice(SettingsFieldId.ReaderDateStyle, "settings.reader.dateStyle", "settings.reader.dateStyle.hint", Options(("System", "settings.reader.dateStyle.system"), ("Long", "settings.reader.dateStyle.long"), ("SinceOp", "settings.reader.dateStyle.sinceOp"), ("RelativeToNow", "settings.reader.dateStyle.relative")), c => c.ReaderDateStyle, (c, v) => c.ReaderDateStyle = v),
         Choice(SettingsFieldId.ReaderSpoilers, "settings.reader.spoilers", "settings.reader.spoilers.hint", Options(("Hide", "settings.reader.spoilers.hide"), ("Hover", "settings.reader.spoilers.hover"), ("Always", "settings.reader.spoilers.always")), c => c.ReaderSpoilers, (c, v) => c.ReaderSpoilers = v),
-        Toggle(SettingsFieldId.ReaderExpandReplies, "settings.reader.expandReplies", "settings.reader.expandReplies.hint", c => c.ReaderExpandReplies, (c, v) => c.ReaderExpandReplies = v),
+        Choice(SettingsFieldId.ReaderExpandReplies, "settings.reader.expandReplies", "settings.reader.expandReplies.hint",
+            Options((Config.ReaderRepliesFocus, "settings.reader.replies.focus"), (Config.ReaderRepliesAlways, "settings.reader.replies.always"),
+                (Config.ReaderRepliesOff, "settings.reader.replies.off")), c => c.ReaderReplyExpansion, (c, v) => c.ReaderReplyExpansion = v),
         // R5/R6: the reading history and the reader media sizes, same ids and steps as on the settings page.
         Integer(SettingsFieldId.ReadingHistoryLimit, "settings.reader.historyLimit", "settings.reader.historyLimit.hint", Config.ReadingHistoryLimitMinimum, Config.ReadingHistoryLimitMaximum, 1, c => c.ReadingHistoryLimit, (c, v) => c.ReadingHistoryLimit = v),
         Integer(SettingsFieldId.ReadingHistoryMenuEntries, "settings.reader.historyMenuEntries", "settings.reader.historyMenuEntries.hint", Config.ReadingHistoryMenuEntriesMinimum, Config.ReadingHistoryMenuEntriesMaximum, 1, c => c.ReadingHistoryMenuEntries, (c, v) => c.ReadingHistoryMenuEntries = v),
@@ -69,18 +82,19 @@ internal static class ReaderQuickSettings
     /// <summary>The field of "Clicking a medium" (Config.ReaderMediaClick: Sidebar / Post / Gallery), the first row of the popover's Media section.</summary>
     internal const string MediaClickFieldId = SettingsFieldId.ReaderMediaClick;
 
-    private static QuickSettingField Setting(string id) => Catalog.Single(field => string.Equals(field.Id, id, StringComparison.Ordinal));
+    internal static QuickSettingField Setting(string id) => Catalog.Single(field => string.Equals(field.Id, id, StringComparison.Ordinal));
     private static QuickSettingsFieldEntry Row(string id, string? when = null, string? shortcut = null) => new(Setting(id), when, shortcut);
 
     /// <summary>The popover's lines in order. Session rows are the commands of the open view (the former View menu); the rest are settings.</summary>
     internal static readonly IReadOnlyList<QuickSettingsEntry> Layout = new QuickSettingsEntry[]
     {
-        new QuickSettingsSection("quicksettings.reader.section.view"),
+        Row(SettingsFieldId.ReaderColorScheme),
+        new QuickSettingsSection("quicksettings.reader.section.view", "display"),
         new QuickSettingsSessionEntry("reader.view.media-only"),
         new QuickSettingsSessionEntry("reader.view.hide-media"),
         new QuickSettingsSessionEntry("reader.view.conversation"),
         new QuickSettingsSessionEntry("reader.post-filters", IsAction: true),
-        new QuickSettingsSection("quicksettings.reader.section.media"),
+        new QuickSettingsSection("quicksettings.reader.section.media", "media"),
         // "Clicking a medium" (Config.ReaderMediaClick; Sidebar / Post / Gallery, feature/reader-inline-video-minimal) replaces the old inline video switch here.
         Row(MediaClickFieldId),
         Row(SettingsFieldId.ReaderKeepImagesExpanded),
@@ -93,29 +107,38 @@ internal static class ReaderQuickSettings
         Row(SettingsFieldId.ReaderFocusedMediaEnlarge, shortcut: "reader.view.focused-enlarge"),
         Row(SettingsFieldId.ReaderFocusedMediaScalePercent, when: SettingsFieldId.ReaderFocusedMediaEnlarge),
         Row(SettingsFieldId.ReaderHoverEnlarge, shortcut: "reader.view.hover-enlarge"),
+        Row(SettingsFieldId.ReaderHoverEnlargeDelayMs, when: SettingsFieldId.ReaderHoverEnlarge),
         Row(SettingsFieldId.ReaderThumbnailWidth),
         // Videos: the ones in posts (inline) and the ones in the media sidebar are separate groups; the volume is one memory for both.
-        new QuickSettingsSection("quicksettings.reader.section.postVideo"),
+        new QuickSettingsSection("quicksettings.reader.section.postVideo", "video"),
         Row(SettingsFieldId.ReaderInlineVideoAutoplayMuted),
         Row(SettingsFieldId.GalleryVideoRepeat),
         Row(SettingsFieldId.VideoStartMuted),
         Row(SettingsFieldId.VideoVolume),
-        new QuickSettingsSection("quicksettings.reader.section.sidebarVideo"),
+        new QuickSettingsSection("quicksettings.reader.section.sidebarVideo", "video"),
         Row(SettingsFieldId.ReaderSidebarVideoAutoplay),
         Row(SettingsFieldId.ReaderSidebarVideoLoop),
         Row(SettingsFieldId.ReaderSidebarVideoStartMuted),
-        new QuickSettingsSection("quicksettings.reader.section.text"),
+        new QuickSettingsSection("quicksettings.reader.section.text", "display"),
         Row(SettingsFieldId.ReaderPostWidth),
         Row(SettingsFieldId.ReadingFontSize),
         Row(SettingsFieldId.ReaderDateStyle),
         Row(SettingsFieldId.ReaderSpoilers),
         Row(SettingsFieldId.ReaderExpandReplies),
-        new QuickSettingsSection("quicksettings.reader.section.thread"),
+        new QuickSettingsSection("quicksettings.reader.section.thread", "display"),
         new QuickSettingsSessionEntry("watch.follow-live"),
     };
 
     /// <summary>The settings in the popover, in its order.</summary>
     internal static readonly IReadOnlyList<QuickSettingField> Fields = Layout.OfType<QuickSettingsFieldEntry>().Select(entry => entry.Field).ToArray();
 
-    internal static readonly QuickSettingsSpec Spec = QuickSettingsSpec.WithLayout(QuickSettingsSurfaces.Reader, "quicksettings.reader.title", "quicksettings.reader.all", Layout);
+    /// <summary>The category tabs (R15): view and text with the thread switch first (the colour scheme above the first section belongs to it), then media, then videos.</summary>
+    internal static readonly IReadOnlyList<QuickSettingsTab> Tabs = new[]
+    {
+        new QuickSettingsTab("display", "quicksettings.reader.tab.display"),
+        new QuickSettingsTab("media", "quicksettings.reader.section.media"),
+        new QuickSettingsTab("video", "quicksettings.reader.tab.video"),
+    };
+
+    internal static readonly QuickSettingsSpec Spec = QuickSettingsSpec.WithLayout(QuickSettingsSurfaces.Reader, "quicksettings.reader.title", "quicksettings.reader.all", Layout, Tabs);
 }

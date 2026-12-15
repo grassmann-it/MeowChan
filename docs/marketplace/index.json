@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "kind": "plugin",
+      "id": "meowchan.tagger.joytag",
+      "name": "JoyTag tagger",
+      "publisher": "MeowChan",
+      "official": true,
+      "version": "0.1.0",
+      "description": "Example CPU adapter package for the separately installed JoyTag model.",
+      "minAppVersion": "1.2.0",
+      "minSdkVersion": "1.1.0",
+      "rids": [
+        "win-x64"
+      ],
+      "licenses": {
+        "code": "Artistic-2.0",
+        "runtime": "MIT"
+      },
+      "files": [
+        {
+          "role": "bundle",
+          "path": "joytag.plugin.json",
+          "url": "packages/joytag/win-x64/joytag.plugin.json",
+          "bytes": 1280,
+          "sha256": "60d1cf43a64071a4c05b4ab293141d8732c9ef91d0e0a831c1741bb491a498fc"
+        },
+        {
+          "role": "assembly",
+          "path": "joytag.dll",
+          "url": "packages/joytag/win-x64/joytag.dll",
+          "bytes": 65536,
+          "sha256": "c79c69045af76f9d8e54d239831f50688c1747dec3e6193b6c1eb4852ee9fb57"
+        },
+        {
+          "role": "runtime",
+          "path": "runtimes/onnxruntime.dll",
+          "url": "packages/joytag/win-x64/onnxruntime.dll",
+          "bytes": 20552090,
+          "sha256": "503c7d007f39e81f356c36e3366aa40a82e3dd69081f36862eaafc44d0bfdc7f"
+        },
+        {
+          "role": "license",
+          "path": "NOTICE.txt",
+          "url": "packages/joytag/NOTICE.txt",
+          "bytes": 4096,
+          "sha256": "3af09c24d2c567d6eef634122bd6bc16e3a162a13cffe48c3032a4a4678d253f"
+        }
+      ]
+    },
+    {
+      "kind": "model-pack",
+      "id": "joytag",
+      "name": "JoyTag model",
+      "publisher": "MeowChan",
+      "official": true,
+      "version": "0.1.0",
+      "description": "Example JoyTag model pack with ordered labels in the local model manifest.",
+      "minAppVersion": "1.2.0",
+      "minSdkVersion": "1.1.0",
+      "rids": [
+        "any"
+      ],
+      "licenses": {
+        "weights": "Apache-2.0"
+      },
+      "files": [
+        {
+          "role": "model-manifest",
+          "path": "manifest.json",
+          "url": "packages/joytag/model/manifest.json",
+          "bytes": 263740,
+          "sha256": "3a49fc6c474d791cc4bfa1c312d14ac9d3d65fd5e3343b4ca0cb1a12d20aa7f8"
+        },
+        {
+          "role": "weights",
+          "path": "model.onnx",
+          "url": "https://github.com/grassmann-it/meowplugins/releases/download/joytag-example/model.onnx",
+          "bytes": 366116154,
+          "sha256": "613f1abeaebc0fd9c48952b2bd1053059c52b48e4fc1c95eff592e6c72533c3e"
+        }
+      ]
+    }
+  ]
+}

@@ -15,7 +15,7 @@ internal sealed record ExportHistoryLimits(int SizeMiB, int Entries)
 
     internal string? ReadText(string path)
     {
-        try { return RegularProfileFile.ReadBoundedText(path, MaximumBytes); }
+        try { return RegularProfileFile.ReadBoundedText(path, MaximumBytes, countDiskRead: true); }
         catch (ProfileDocumentTooLargeException) { throw new InvalidDataException(LimitError); }
     }
 
@@ -31,6 +31,6 @@ internal sealed record ExportHistoryLimits(int SizeMiB, int Entries)
         string json = JsonSerializer.Serialize(index);
         if (Encoding.UTF8.GetByteCount(json) > MaximumBytes)
             throw new InvalidDataException(LimitError);
-        AtomicJsonFile.WriteAllText(path, json, backupCurrentFile: true, token);
+        AtomicJsonFile.WriteAllText(path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
     }
 }

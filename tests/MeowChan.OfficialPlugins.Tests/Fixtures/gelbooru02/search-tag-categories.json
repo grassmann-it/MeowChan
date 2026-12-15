@@ -1,0 +1,24 @@
+{
+  "@attributes": {
+    "limit": 3,
+    "offset": 0,
+    "count": 3
+  },
+  "post": [
+    {
+      "id": 9003,
+      "rating": "general",
+      "tags": "artist:sample_artist meta:highres rock_&amp;_roll general_tag"
+    },
+    {
+      "id": 9002,
+      "rating": "general",
+      "tags": ""
+    },
+    {
+      "id": 9001,
+      "rating": "general",
+      "tags": null
+    }
+  ]
+}

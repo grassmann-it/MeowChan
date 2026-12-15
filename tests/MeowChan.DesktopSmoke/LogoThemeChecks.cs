@@ -37,6 +37,7 @@ internal static class LogoThemeChecks
             RequireIcon(window, ThemeVariant.Light, "main window");
             RequireThemeLogo(window, workspaceLogo, ThemeVariant.Light, "main window header");
             RequireHeaderFits(window, workspaceLogo, "main window header (Light)");
+            RequireHeaderWithMascotHidden(window, workspaceLogo, ThemeVariant.Light);
             RequireTray(tray, ThemeVariant.Light);
             Program.CaptureWindow(window, "smoke-logo-main-light.png");
             CaptureControl(window.FindControl<Border>("WorkspaceTitleBarFrame")!, "smoke-logo-header-light.png");
@@ -65,6 +66,7 @@ internal static class LogoThemeChecks
             RequireIcon(window, ThemeVariant.Dark, "main window");
             RequireThemeLogo(window, workspaceLogo, ThemeVariant.Dark, "main window header");
             RequireHeaderFits(window, workspaceLogo, "main window header (Dark)");
+            RequireHeaderWithMascotHidden(window, workspaceLogo, ThemeVariant.Dark);
             RequireIcon(about, ThemeVariant.Dark, "About");
             RequirePair(about, catLogo, catLogoDark, ThemeVariant.Dark, "About");
             Require(ReferenceEquals(plain.Icon, ThemeLogo.IconFor(ThemeVariant.Dark)), "An open dialog kept the orange cat in Dark.");
@@ -177,29 +179,26 @@ internal static class LogoThemeChecks
     private static Rect BoundsIn(Control control, Visual root) =>
         new(control.TranslatePoint(default, root) ?? throw new InvalidOperationException(control.Name + " is not in the window."), control.Bounds.Size);
 
-    // The single theme-specific header cat must not push the brand text, version or right-hand controls out.
+    // The single theme-specific header cat must not push the brand text or right-hand controls out.
     private static void RequireHeaderFits(MainWindow window, Image logo, string name)
     {
         window.UpdateLayout();
         Rect logoBounds = BoundsIn(logo, window);
-        Control version = window.FindControl<TextBlock>("WorkspaceVersion")!;
-        Rect versionBounds = BoundsIn(version, window);
         Rect brand = BoundsIn(window.FindControl<Grid>("WorkspaceHeader")!.GetLogicalDescendants().OfType<TextBlock>()
             .First(text => text.Classes.Contains("brand")), window);
         Require(logoBounds.Left >= 0 && logoBounds.Right <= window.Bounds.Width + 0.5, name + ": the logo is clipped by the window.");
-        Require(logoBounds.Right <= brand.Left + 0.5 && brand.Right <= versionBounds.Left + 0.5,
-            $"{name}: the logo overlaps the brand text ({logoBounds} / {brand} / {versionBounds}).");
-        Require(version.IsEffectivelyVisible && versionBounds.Right <= window.Bounds.Width + 0.5, name + ": the version is clipped.");
+        Require(logoBounds.Right <= brand.Left + 0.5 && brand.Right <= window.Bounds.Width + 0.5,
+            $"{name}: the logo overlaps the brand text ({logoBounds} / {brand}).");
         double rightEdge = new[] { "TransferSpeed", "ContinueReadingButton", "ContinueReadingHistoryButton", "PauseButton", "FullscreenButton", "ThemeToggleButton" }
             .Select(id => window.FindControl<Control>(id)!).Where(control => control.IsEffectivelyVisible)
             .Min(control => BoundsIn(control, window).Left);
-        Require(versionBounds.Right <= rightEdge + 0.5,
-            $"{name}: the left cluster (right edge {versionBounds.Right:F1}) overlaps the header controls (left edge {rightEdge:F1}).");
+        Require(brand.Right <= rightEdge + 0.5,
+            $"{name}: the left cluster (right edge {brand.Right:F1}) overlaps the header controls (left edge {rightEdge:F1}).");
         Require(window.FindControl<MenuItem>("WorkspaceMenuItem")!.IsEffectivelyVisible
             && BoundsIn(window.FindControl<MenuItem>("WorkspaceMenuItem")!, window).Right <= window.Bounds.Width + 0.5,
             name + ": the workspace menu is clipped.");
         Console.WriteLine($"SMOKE logo theme header: {name}; logo={logoBounds.Left:F1}..{logoBounds.Right:F1} brand={brand.Left:F1}..{brand.Right:F1} " +
-            $"version right={versionBounds.Right:F1}; controls left={rightEdge:F1}; window={window.Bounds.Width:F0}");
+            $"controls left={rightEdge:F1}; window={window.Bounds.Width:F0}");
     }
 
     // The header has one image and it always renders the effective theme's cat.
@@ -210,6 +209,17 @@ internal static class LogoThemeChecks
         Require(logo.IsEffectivelyVisible && logo.Bounds.Width > 0 && logo.Bounds.Height > 0,
             name + " is not visible in " + theme + ".");
         RequireRendered(owner, logo, orange: !IsDark(theme), name + " " + Cat(theme) + " cat", theme);
+    }
+
+    private static void RequireHeaderWithMascotHidden(MainWindow window, Image logo, ThemeVariant theme)
+    {
+        string originalMode = MascotStore.Mode;
+        try
+        {
+            MascotStore.SetMode(Config.MascotModeHidden);
+            RequireThemeLogo(window, logo, theme, "main window header with mascot hidden");
+        }
+        finally { MascotStore.SetMode(originalMode); }
     }
 
     // One automation name for the About pair; the images are hidden from the accessibility tree.

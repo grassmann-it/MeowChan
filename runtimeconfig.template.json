@@ -1,0 +1,9 @@
+{
+  "configProperties": {
+    "System.GC.ConserveMemory": 5,
+    "System.GC.RetainVM": false,
+    "System.GC.Concurrent": true,
+    "System.GC.Server": false,
+    "System.GC.DynamicAdaptationMode": 0
+  }
+}

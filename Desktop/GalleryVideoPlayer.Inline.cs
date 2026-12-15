@@ -1,7 +1,10 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace MeowChan.Desktop;
 
@@ -11,6 +14,8 @@ namespace MeowChan.Desktop;
 // the compact bar: the gallery's bar is not changed.
 internal sealed partial class GalleryVideoPlayer
 {
+    private const string InlineTransportName = "ReaderInlineVideoBar";
+    private readonly InlineVideoBarPanel _transportBar;
     private InlineVideoBarPanel? _minimalBar;
 
     /// <summary>The user chose mute or unmute with the bar's speaker (true = muted now): the reader keeps the choice for this session.</summary>
@@ -26,23 +31,30 @@ internal sealed partial class GalleryVideoPlayer
     /// <summary>Whether repeat can be changed now (not while a running slideshow owns it).</summary>
     internal bool CanToggleLoopNow => !IsDisposed && _loop.IsEnabled;
 
-    private static void Detach(Control control) => (control.Parent as Panel)?.Children.Remove(control);
+    internal void FitInlineFrame(bool crop = true)
+    {
+        _video.MinHeight = _softwareVideo.MinHeight = 0;
+        _softwareVideo.Stretch = crop ? Stretch.UniformToFill : Stretch.Uniform;
+    }
 
-    /// <summary>
-    /// Replaces the full transport (time row, buttons, volume, status line) by the minimal bar. Call once, before the transport is hosted.
-    /// <paramref name="open"/> is the optional "Open in gallery" icon button of the owner.
-    /// </summary>
+    internal void FitBooruPicture(StretchDirection direction = StretchDirection.Both)
+    {
+        _fitBooruPicture = true;
+        FitInlineFrame(crop: false);
+        _softwareHost.MinHeight = 0;
+        _softwareVideo.StretchDirection = direction;
+        _root.Background = null;
+    }
+
+    /// <summary>Uses the shared transport within the bounds of an inline video.</summary>
     internal void UseMinimalTransport(Control? open = null)
     {
         Avalonia.Threading.Dispatcher.UIThread.VerifyAccess();
         if (_minimalBar != null || IsDisposed) return;
-        Detach(_playPause); Detach(_seek); Detach(_time); Detach(_mute);
-        _seek.MinWidth = 0;
-        _time.MinWidth = 0;
-        _time.TextAlignment = Avalonia.Media.TextAlignment.Right;
         _mute.Click += (_, _) => MuteChosen?.Invoke(_muteIntent.Muted);
-        _minimalBar = new InlineVideoBarPanel(_playPause, _seek, _time, _mute, open) { Name = "ReaderInlineVideoBar" };
-        _transportPanel.Child = _minimalBar;
+        _minimalBar = _transportBar;
+        _minimalBar.AddOpen(open);
+        _status.IsVisible = false;
         RefreshTransportPresentation();
     }
 

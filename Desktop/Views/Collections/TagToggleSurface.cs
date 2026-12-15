@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -29,6 +30,7 @@ internal sealed class TagToggleSurface : IDisposable
     private readonly Func<TagDialogChange?> _lastChange;
     private readonly Func<bool> _undone;
     private readonly QueryDebounce _filter;
+    private bool _canCommitEntry;
     private bool _ended;
 
     internal TagToggleSurface(bool many, string name, IdentitySuggestionBox input, Func<PrivateTagStoreSnapshot?> snapshot,
@@ -43,12 +45,15 @@ internal sealed class TagToggleSurface : IDisposable
         Model = new TagToggleList(many);
         List = new TagToggleListBox { Name = name + "List", MinHeight = 96 };
         Summary = new TextBlock { Name = name + "Summary", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
-        Empty = new TextBlock { Name = name + "Empty", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8), IsVisible = false };
+        _emptyState = WorkspaceEmptyState.Create(name + "EmptyState", string.Empty, sentenceName: name + "Empty", iconRole: "tag");
+        _emptyState.IsVisible = false;
+        Empty = _emptyState.Sentence!;
+        Empty[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.EmptyStateText");
         Notice = new TextBlock { Name = name + "Notice", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         Undo = new Button { Name = name + "Undo", IsVisible = false };
         AutomationProperties.SetLiveSetting(Summary, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(Notice, AutomationLiveSetting.Polite);
-        ListArea = new Grid { Children = { List, Empty } };
+        ListArea = new Grid { Children = { List, _emptyState } };
         Sort = TagSortChoice.Create(name + "Sort");
         SummaryRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         SummaryRow.Children.Add(Summary);
@@ -63,6 +68,7 @@ internal sealed class TagToggleSurface : IDisposable
     internal TagToggleListBox List { get; }
     internal TextBlock Summary { get; }
     internal TextBlock Empty { get; }
+    private readonly WorkspaceEmptyState _emptyState;
     /// <summary>What the last change did, or that it was undone.</summary>
     internal TextBlock Notice { get; }
     internal Button Undo { get; }
@@ -120,19 +126,32 @@ internal sealed class TagToggleSurface : IDisposable
         Relayout();
     }
 
+    internal static string? EntryError(TagEntry entry) => entry.TooMany ? "tags.entry.tooMany"
+        : entry.Invalid.Count > 0 ? "tags.error.invalidName" : null;
+
+    internal void UpdateEntry(Button add, TextBlock status, string? sessionMessage)
+    {
+        PrivateTagStoreSnapshot? snapshot = _snapshot();
+        TagEntry entry = TagEntryParser.Parse(_input.Text, snapshot);
+        string? error = EntryError(entry);
+        _canCommitEntry = _input.IsEnabled && error == null && entry.Items.Count > 0;
+        add.IsEnabled = _input.IsEnabled && error == null;
+        add.Classes.Set("primary", _canCommitEntry);
+        string? message = snapshot == null ? "tags.unavailable" : error ?? sessionMessage;
+        status.Text = message == null ? string.Empty : Texts.T(message);
+        status.IsVisible = status.Text.Length > 0;
+        UpdateEmptyText();
+    }
+
     private void UpdateTexts()
     {
         PrivateTagStoreSnapshot? snapshot = Model.Snapshot;
         (int all, int some) = Model.Counts();
         Summary.Text = snapshot == null ? string.Empty
-            : _many ? Texts.T("tags.dialog.summaryMany", all, some, Model.TagCount)
-            : Texts.T("tags.dialog.summary", all, Model.TagCount);
+            : _many ? Texts.T("tags.dialog.summaryAssignedMany", all, some)
+            : Texts.T(string.IsNullOrWhiteSpace(Model.Filter) ? "tags.dialog.summaryAssigned" : "tags.dialog.summaryFiltered", all);
         Summary.IsVisible = Summary.Text.Length > 0;
-        string filter = (_input.Text ?? string.Empty).Trim();
-        Empty.Text = snapshot == null || Model.Rows.Count > 0 ? string.Empty
-            : Model.TagCount == 0 ? Texts.T("tags.dialog.empty")
-            : Texts.T("tags.dialog.noMatch", filter);
-        Empty.IsVisible = Empty.Text.Length > 0;
+        UpdateEmptyText();
         List.IsVisible = snapshot != null && Model.Rows.Count > 0;
         TagDialogChange? change = _lastChange();
         Notice.Text = change is { } last
@@ -141,6 +160,15 @@ internal sealed class TagToggleSurface : IDisposable
             : _undone() ? Texts.T("tags.dialog.undone") : string.Empty;
         Notice.IsVisible = Notice.Text.Length > 0;
         Undo.IsVisible = change != null;
+    }
+
+    private void UpdateEmptyText()
+    {
+        string filter = (_input.Text ?? string.Empty).Trim();
+        Empty.Text = Model.Snapshot == null || Model.Rows.Count > 0 ? string.Empty
+            : Model.TagCount == 0 ? Texts.T("tags.dialog.empty")
+            : Texts.T(_canCommitEntry ? "tags.dialog.noMatch" : "tags.dialog.noMatchOnly", filter);
+        _emptyState.IsVisible = Empty.Text.Length > 0;
     }
 
     /// <summary>After an undo the button is gone: the cursor goes back to the undone tag, or to the tag field.</summary>

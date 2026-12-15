@@ -83,7 +83,7 @@ public sealed class LocalCollectionMigrationTests
         }
         byte[] before = File.ReadAllBytes(files.Database);
         await using (var catalog = await ArchiveCatalog.OpenAsync(files.Directory, lease)) { }
-        Assert.Equal(before, File.ReadAllBytes(files.Database));
+        TestWait.AssertUnchangedDatabasePages(before, File.ReadAllBytes(files.Database));
         using var read = ArchiveSql.OpenConnection(files.Database, SqliteOpenMode.ReadOnly);
         Assert.Equal(fence, ArchiveSql.ReadImportFence(read, null));
         Assert.Equal(13, ArchiveSql.GetPragma(read, "user_version"));

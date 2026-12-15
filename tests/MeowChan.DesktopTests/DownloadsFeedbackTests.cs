@@ -55,16 +55,18 @@ public sealed class DownloadsFeedbackTests
             window.Show();
             Button first = Find("FeedbackToastActionButton");
             Button second = Find("FeedbackToastActionButton2");
-            Button third = Find("FeedbackToastActionButton3");
-            first.MinWidth = second.MinWidth = third.MinWidth = 100;
+            Button more = Find("FeedbackToastMoreActions");
+            first.MinWidth = second.MinWidth = 130;
+            Assert.Equal(2, toast.ActionButtons.Count);
+            Assert.Equal("Remove", Assert.IsType<MenuItem>(Assert.Single(Assert.IsType<MenuFlyout>(more.Flyout).Items)).Header);
             window.UpdateLayout();
 
             Rect firstBounds = Bounds(first);
             Rect secondBounds = Bounds(second);
-            Rect thirdBounds = Bounds(third);
+            Rect moreBounds = Bounds(more);
             Assert.InRange(Math.Abs(secondBounds.Top - firstBounds.Top), 0, 1);
             Assert.InRange(secondBounds.Left - firstBounds.Right, 7, 9);
-            Assert.InRange(thirdBounds.Top - Math.Max(firstBounds.Bottom, secondBounds.Bottom), 3, 5);
+            Assert.InRange(moreBounds.Top - Math.Max(firstBounds.Bottom, secondBounds.Bottom), 0, 12);
         }
         finally { window.Close(); }
 
@@ -216,7 +218,7 @@ public sealed class DownloadsFeedbackTests
             Texts.SetLanguage("de");
             Assert.Equal("Restliche Medien werden geladen", Texts.T("work.runout"));
             Assert.Equal("Erneuter Versuch nötig", Texts.T("work.intervention"));
-            Assert.Equal("Pausiert (global)", Texts.T("work.paused"));
+            Assert.Equal("Pausiert (alle)", Texts.T("work.paused"));
             Texts.SetLanguage("en");
             Assert.Equal("Needs a retry", Texts.T("work.intervention"));
 
@@ -236,7 +238,7 @@ public sealed class DownloadsFeedbackTests
     }
 
     [Fact]
-    public void CompactStatusIsHiddenOnlyWhileItRepeatsTheVisibleStatusColumn()
+    public void CompactStatusAppearsOnlyWhenTheDedicatedStatusColumnIsHidden()
     {
         ThreadSnapshot snapshot = RowSnapshot(Work(WorkIntent.Watching, Media("m", MediaWorkStatus.Succeeded))) with
         { Work = null, Activity = MeowChan.Interfaces.ThreadActivity.Pending };
@@ -248,10 +250,14 @@ public sealed class DownloadsFeedbackTests
         row.StatusColumnVisible = true;
         Assert.False(row.ShowCompactStatus);
         Assert.Contains(nameof(ThreadRow.ShowCompactStatus), changed);
-        row.SetPaused(true); // Pause adds something the column does not say.
-        Assert.NotEqual(row.Status, row.CompactStatus);
-        Assert.True(row.ShowCompactStatus);
+        string pending = row.Status;
+        row.SetPaused(true);
+        Assert.Equal(pending + " · " + Texts.T("work.paused"), row.Status);
+        Assert.Equal(row.Status, row.CompactStatus);
+        Assert.False(row.ShowCompactStatus);
         row.SetPaused(false);
+        Assert.Equal(pending, row.Status);
+        Assert.Equal(pending, row.CompactStatus);
         Assert.False(row.ShowCompactStatus);
         row.StatusColumnVisible = false;
         Assert.True(row.ShowCompactStatus);
@@ -287,10 +293,10 @@ public sealed class DownloadsFeedbackTests
 
     [Theory]
     // Fable 23: the idle tooltip only shows the app name in every language.
-    [InlineData("en", false, "Pause downloads and checks", "pause", "MeowChan")]
-    [InlineData("en", true, "Resume downloads and checks", "play", "MeowChan · paused")]
-    [InlineData("de", false, "Downloads und Prüfungen pausieren", "pause", "MeowChan")]
-    [InlineData("de", true, "Downloads und Prüfungen fortsetzen", "play", "MeowChan · pausiert")]
+    [InlineData("en", false, "Pause all downloads and checks", "pause", "MeowChan")]
+    [InlineData("en", true, "Resume all downloads and checks", "play", "MeowChan · paused")]
+    [InlineData("de", false, "Alle Downloads und Prüfungen pausieren", "pause", "MeowChan")]
+    [InlineData("de", true, "Alle Downloads und Prüfungen fortsetzen", "play", "MeowChan · pausiert")]
     public void TrayPauseEntryNamesTheActionItWillPerformAndTheTooltipSaysWhenPaused(string language, bool paused, string header, string icon, string tooltip)
     {
         string previous = Texts.Language;
@@ -347,7 +353,7 @@ public sealed class DownloadsFeedbackTests
     {
         ResourceUrl = "https://fixture.test/b/thread/1", Generation = 1, MediaIdentifier = id,
         DestinationPath = "/fixture/" + id, DownloadUrl = "https://fixture.test/" + id,
-        OriginalFileName = id + ".jpg", Status = status, HttpStatus = 404, Attempts = 2,
+        OriginalFileName = id + ".jpg", Status = status, HttpStatus = 404, Attempts = 2, TargetVolume = "fixture:known",
         DueAt = status == MediaWorkStatus.Waiting ? End.AddMinutes(15) : null
     };
 }

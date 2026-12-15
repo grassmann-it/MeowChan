@@ -29,8 +29,8 @@ public sealed class MediaPanelTests
 
     [Theory]
     [InlineData(999, false, 0)]
-    [InlineData(1000, true, 342)]
-    [InlineData(1001, true, 343)]
+    [InlineData(1000, true, 330)]
+    [InlineData(1001, true, 331)]
     public void ThePanelHidesBelowTheSettingAndLeavesRoomForTheToolbarWhenItReturns(double bodyWidth, bool shown, double panelWidth)
     {
         MediaPanelColumns columns = MediaPanelColumns.Of(MediaPageLayout.Standard, bodyWidth, MinimumPage);
@@ -65,9 +65,9 @@ public sealed class MediaPanelTests
     public void TheMinimumPageWidthIsBroughtIntoItsRange()
     {
         // A setting below the range still has to leave space for the toolbar beside the panel.
-        Assert.Equal(898, MediaPanelColumns.MinimumBodyWidth(MediaPageLayout.Standard, 100));
-        Assert.False(MediaPanelColumns.Of(MediaPageLayout.Standard, 897, 100).PanelShown);
-        Assert.True(MediaPanelColumns.Of(MediaPageLayout.Standard, 898, 100).PanelShown);
+        Assert.Equal(910, MediaPanelColumns.MinimumBodyWidth(MediaPageLayout.Standard, 100));
+        Assert.False(MediaPanelColumns.Of(MediaPageLayout.Standard, 909, 100).PanelShown);
+        Assert.True(MediaPanelColumns.Of(MediaPageLayout.Standard, 910, 100).PanelShown);
         Assert.True(MediaPanelColumns.Of(MediaPageLayout.Standard, 2999, 100_000).CollapsedByWidth);
         Assert.True(MediaPanelColumns.Of(MediaPageLayout.Standard, 3000, 100_000).PanelShown);
     }
@@ -99,20 +99,20 @@ public sealed class MediaPanelTests
     }
 
     // Narrowing with both sidebars wanted: the viewer folds first (it needs 616 + its own minimum beside the tag list), then the tag list yields
-    // below 838 DIP (616 toolbar + 180 list + 42 chrome), and both come back in the reverse order on widening.
+    // below 850 DIP (616 toolbar + 180 list + 54 chrome), and both come back in the reverse order on widening.
     [Theory]
     [InlineData(1400, true, true)]
-    [InlineData(1096, true, true)]   // 616 + 42 + 18 + 180 + 240: both sidebars at their minimum
-    [InlineData(1095, false, true)]  // the viewer folds first
-    [InlineData(839, false, true)]
-    [InlineData(838, false, true)]   // the tag list and a 616 DIP toolbar fit exactly
-    [InlineData(837, false, false)]  // the tag list yields too
+    [InlineData(1120, true, true)]   // 616 + 54 + 30 + 180 + 240: both sidebars at their minimum
+    [InlineData(1119, false, true)]  // the viewer folds first
+    [InlineData(851, false, true)]
+    [InlineData(850, false, true)]   // the tag list and a 616 DIP toolbar fit exactly
+    [InlineData(849, false, false)]  // the tag list yields too
     [InlineData(760, false, false)]  // the window minimum of Simple/Advanced
     [InlineData(640, false, false)]  // the window minimum of Barebones
     public void TheViewerCollapsesBeforeTheTagListAndBothReturnOnWidening(double bodyWidth, bool viewer, bool tagList)
     {
         MediaPageLayout layout = WithTagList();
-        Assert.Equal(838, CombinedContentMinimum + MediaPageLayoutPlan.BodyChrome + MeowChan.Config.MediaTagListWidthMinimum);
+        Assert.Equal(850, CombinedContentMinimum + MediaPageLayoutPlan.BodyChrome + MeowChan.Config.MediaTagListWidthMinimum);
         MediaPanelColumns columns = MediaPanelColumns.Of(layout, bodyWidth, 600);
         Assert.Equal(viewer, columns.PanelShown);
         Assert.Equal(!viewer, columns.CollapsedByWidth);
@@ -134,7 +134,7 @@ public sealed class MediaPanelTests
         foreach (int saved in new[] { 180, 256, 480 })
         {
             MediaPageLayout layout = WithTagList(saved) with { Panel = panel };
-            for (double width = 838; width <= 1600; width += 3)
+            for (double width = 850; width <= 1600; width += 3)
             {
                 MediaPanelColumns columns = MediaPanelColumns.Of(layout, width, minimumPageWidth);
                 Assert.True(MediaPanelColumns.TagListShown(layout, width, columns));
@@ -147,7 +147,7 @@ public sealed class MediaPanelTests
                     $"{layout.Format()} @{width}: drag limit {dragLimit}");
             }
         }
-        Assert.Equal(186, MediaPanelColumns.Of(WithTagList() with { Panel = panel }, 844, minimumPageWidth).TagListWidth);
+        Assert.Equal(186, MediaPanelColumns.Of(WithTagList() with { Panel = panel }, 856, minimumPageWidth).TagListWidth);
     }
 
     [Fact]
@@ -185,9 +185,9 @@ public sealed class MediaPanelTests
         MediaPanelKeys.Route(key, modifiers, id => id == matched || id == alsoMatched, panelShown, videoOffered, nativeInput, fromPanel);
 
     [Fact]
-    public void ThePanelHasNoArrowCommandsAndTheGridsArrowKeysAreNoPanelKeys()
+    public void TheGridsArrowKeysStayOutsideThePanelVideoRouter()
     {
-        // The panel shows exactly one medium: no previous/next command, no route that steps. The grid's own arrow keys are not panel keys.
+        // The panel stage handles plain Left and Right locally when it owns the focus.
         Assert.DoesNotContain(CommandCatalog.All, command => command.Id is "media.panel.previous" or "media.panel.next");
         Assert.Equal(["None", "Video", "ReturnToGrid"], Enum.GetNames<MediaPanelKeyKind>());
         Assert.Equal(MediaPanelKeyRoute.None, Route(null, Key.Right));

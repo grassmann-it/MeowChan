@@ -8,6 +8,9 @@ namespace MeowChan.Desktop.WorkViews;
 // The history graphs themselves (header graph options) are another package's; this page only registers its sections.
 public static partial class WorkViewPolicy
 {
+    internal static ToolbarLabelPlan StatisticsLabels { get; } = new("StatisticsActions",
+        Core: [], Secondary: ["statistics.reset"], Never: []);
+
     private static IEnumerable<WorkViewEntry> StatisticsEntries() =>
     [
         Same("statistics.now", WorkViewPage.Statistics, WorkViewKind.Element, Required),

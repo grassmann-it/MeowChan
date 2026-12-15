@@ -103,7 +103,7 @@ public sealed class GalleryMeasuredGeometryTests
         Assert.Equal(32, cross.Width, 0.5);
         Assert.Equal(32, cross.Height, 0.5);
         Assert.True(tabs.Right + 8 <= position.Left + 0.5);
-        Assert.Equal((tabs.Right + cross.Left) / 2, position.Center.X, 0.5);
+        Assert.Equal(cross.Left - MediaSidebarHeader.HeaderGap, position.Right, 0.5); // the counter sits against the close button
         Assert.Equal(header.Bounds.Width, cross.Right, 0.5);
         Assert.Equal(cross.Center.Y, position.Center.Y, 0.5);
     }
@@ -196,19 +196,24 @@ public sealed class GalleryMeasuredGeometryTests
     [Fact]
     public void AtVeryNarrowWidthsTheCounterEllipsizesAndRecoversWhenWidened() => WithSidePanel(108, panel =>
     {
-        panel.Position.Show(new(12345, 67890, true));
+        GalleryTagPanelPosition position = new(12345, 67890, true);
+        panel.Position.Show(position);
         panel.UpdateLayout();
 
         Assert.False(panel.Position.IsVisible);
-        Assert.Equal(32, panel.CloseButton.Bounds.Width);
-        panel.Width = 164;
+        Assert.Equal(WorkspaceMetrics.InputHeight, panel.CloseButton.Bounds.Width, 0.5);
+        const int firstVisibleWidth = 176;
+        panel.Width = firstVisibleWidth - 1;
+        panel.UpdateLayout();
+        Assert.False(panel.Position.IsVisible);
+        panel.Width = firstVisibleWidth;
         panel.UpdateLayout();
         AssertHeaderRow(panel);
         TextBlock label = panel.Position.Label;
-        Assert.Equal("12345 / 67890+", label.Text);
+        Assert.Equal(MediaPositionText.Bare(position), label.Text);
         Assert.True(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
 
-        for (int width = 164; width <= 480; width += 4)
+        for (int width = firstVisibleWidth; width <= 480; width += 4)
         {
             panel.Width = width;
             panel.UpdateLayout();
@@ -229,7 +234,7 @@ public sealed class GalleryMeasuredGeometryTests
         galleryScope.Arrange(new Rect(0, 0, 1100, 720));
         ScrollViewer post = Find<ScrollViewer>(viewer, "GalleryPanelPostScroll");
         Border frame = Find<Border>(viewer, "GalleryContext");
-        Assert.Equal(new Thickness(16), frame.Padding);
+        Assert.Equal(new Thickness(16, MediaSidebarHeader.TopInset, 16, 16), frame.Padding);
         Assert.Equal(frame.Padding.Left, frame.Padding.Right);
         Assert.Equal(16, frame.Padding.Left);
         Assert.Equal(0, post.Padding.Left);
@@ -238,9 +243,11 @@ public sealed class GalleryMeasuredGeometryTests
         ReaderMediaSidebar reader = new();
         ThemeVariantScope readerScope = new() { RequestedThemeVariant = ThemeVariant.Dark, Child = reader };
         readerScope.Resources["Workspace.Inset.Section"] = new Thickness(16);
+        readerScope.Resources["Workspace.Inset.MediaCard"] = new Thickness(8);
         readerScope.Measure(new Size(420, 720));
         readerScope.Arrange(new Rect(0, 0, 420, 720));
-        Assert.Equal(reader.Padding.Left, reader.Padding.Right);
-        Assert.Equal(8, reader.Padding.Left);
+        Assert.Equal(new Thickness(8), reader.Padding);
+        readerScope.Resources["Workspace.Inset.MediaCard"] = new Thickness(12);
+        Assert.Equal(new Thickness(12), reader.Padding);
     });
 }

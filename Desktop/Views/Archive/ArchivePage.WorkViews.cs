@@ -39,6 +39,8 @@ public partial class ArchivePage
         };
         _appliedWorkView = ArchiveWorkView;
         ApplyArchiveWorkView(viewChanged: false);
+        // Initialize the page menus and result actions after the dynamically installed bookmarks button exists.
+        RefreshArchiveResultActions();
     }
 
     /// <summary>Applies the view to the parts of the page that are not toolbars of the results bar; the results bar follows in RefreshArchiveResultActions.</summary>
@@ -61,26 +63,31 @@ public partial class ArchivePage
         return changed;
     }
 
-    // ---- Header tools: one toolbar, so a reduced tool sits under the same "More" ----
+    private ChangeGate<string> _archiveActionLanguage;
 
-    // Placement, labels and the compact/labelled form of Refresh follow (view, form, language) only; the enabled state is
-    // refreshed on every call because it follows the page state.
-    private ChangeGate<(WorkView View, bool UnderMore, string Language)> _headerActionsGate;
+    private Button[] ArchivePageActions =>
+        [ArchivePostLinkOpen, ArchiveTransferPreview, ArchiveTransferExport, ArchiveCleanupOpen, RefreshArchiveButton];
 
-    private void ApplyArchiveHeaderActions()
+    private void ApplyArchivePageActions()
     {
-        WorkView view = ArchiveWorkView;
-        // Under More an icon alone would not say what the entry is; on the bar it stays the compact icon.
-        bool underMore = WorkViewPolicy.Resolve("archive.header.refresh", view) == Presence.Overflow;
-        if (_headerActionsGate.Changed((view, underMore, Texts.Language)))
+        if (_archiveActionLanguage.Changed(Texts.Language))
         {
-            ActionToolBar toolbar = ArchiveHeaderActions;
-            WorkViewPresenter.ApplyToolBar(toolbar, view);
-            CommandBindings.Apply(RefreshArchiveButton, "archive.refresh", iconOnly: !underMore, iconWithLabel: underMore);
-            AutomationProperties.SetName(toolbar, Texts.T("nav.archive"));
-            toolbar.RefreshOverflowLabel();
+            ArchiveAccessibleHeading.Text = ArchivePageName;
+            AutomationProperties.SetName(ArchiveAccessibleHeading, ArchivePageName);
+            AutomationProperties.SetName(ArchiveRoot, ArchivePageName);
+            AutomationProperties.SetName(ArchiveThreads, ArchivePageName);
+            AutomationProperties.SetName(ArchiveThreadTable, ArchivePageName);
+            CommandBindings.Apply(ArchivePostLinkOpen, "archive.post-link", iconWithLabel: true, keyContext: "archive");
+            CommandBindings.Apply(RefreshArchiveButton, "archive.refresh", iconWithLabel: true, keyContext: "archive");
+            CommandBindings.Apply(ReaderCopyPostLink, "post.copy-link", iconWithLabel: true, keyContext: "reader");
+            if (_postBookmarksButton != null)
+                CommandBindings.Apply(_postBookmarksButton, "post-bookmarks.open-manager", iconWithLabel: true);
+            ApplyArchivePageMenu();
+            ReaderToolbar.InvalidateLabelWidths();
         }
-        foreach (Button button in new[] { ArchiveTransferPreview, ArchiveTransferExport, ArchiveCleanupOpen, RefreshArchiveButton }) CommandBindings.Refresh(button);
+        foreach (Button button in ArchivePageActions)
+            CommandBindings.Refresh(button);
+        CommandBindings.Refresh(ReaderCopyPostLink);
     }
 
     // ---- Search scope chip (R6: any scope other than Text is shown, whatever the view) ----
@@ -181,12 +188,11 @@ public partial class ArchivePage
             problems.Add("The More filters section is visible without fields, or hidden with fields.");
         bool chipExpected = WorkViewGate.Visible(ArchiveSearchScope, view, ArchiveScope != SearchScope.Text);
         if (ArchiveSearchScope.IsVisible != chipExpected) problems.Add($"archive.search.scope is {(ArchiveSearchScope.IsVisible ? "shown" : "hidden")} but the view says {chipExpected}.");
-        foreach (Control item in ArchiveHeaderActions.Items.OfType<Control>())
+        foreach (Control item in ArchivePageActions)
         {
             string id = WorkViewElement.GetId(item)!;
-            Presence presence = WorkViewPolicy.Resolve(id, view);
-            if (Ursa.Controls.ToolBar.GetOverflowMode(item) != WorkViewPresenter.ToolBarMode(presence))
-                problems.Add($"{id} has the overflow mode of another view ({presence} expected).");
+            if (ActionToolBar.GetOmitted(item) != InPageMenu(id))
+                problems.Add($"{id} is on the wrong side of the Archive actions menu.");
         }
         return problems;
     }

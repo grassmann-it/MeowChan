@@ -9,7 +9,8 @@ internal static class GalleryPlaybackCatalog
     internal static string Repeat => Texts.T("settings.galleryPlayback.repeat");
     internal static string Slideshow => Texts.T("settings.galleryPlayback.slideshow");
     internal static string ImageSeconds => Texts.T("settings.galleryPlayback.imageSeconds");
-    internal static string ImageSecondsHelp => Texts.T("settings.galleryPlayback.imageSecondsHelp");
+    internal static string ImageSecondsHelp => Texts.T("settings.galleryPlayback.imageSecondsHelp",
+        new GalleryPlaybackPreferences().ImageSeconds, GalleryPlaybackPreferences.ImageSecondsMinimum, GalleryPlaybackPreferences.ImageSecondsMaximum);
     internal static string ModeHelp => Texts.T("settings.galleryPlayback.modeHelp");
     internal static string MediaFocus => Texts.T("settings.galleryPlayback.mediaFocus");
     internal static string OverlayControls => Texts.T("settings.galleryPlayback.overlayControls");
@@ -21,7 +22,7 @@ internal static class GalleryPlaybackCatalog
     // Data-only entries integrated into the normal global EN/DE catalog and language packs.
     internal static readonly (string Key, string English, string German)[] Entries =
     {
-        ("viewer.playback.status.ready", "Ready — start slideshow explicitly", "Bereit — Diashow bewusst starten"),
+        ("viewer.playback.status.ready", "Ready — start slideshow explicitly", "Bereit — Diashow mit ▶ starten"),
         ("viewer.playback.status.running", "Slideshow running", "Diashow läuft"),
         ("viewer.playback.status.loading", "Waiting for the medium to load", "Wartet auf das Laden des Mediums"),
         ("viewer.playback.status.context", "Paused — close post context to continue", "Pausiert — Post-Kontext zum Fortsetzen schließen"),
@@ -31,13 +32,18 @@ internal static class GalleryPlaybackCatalog
         ("viewer.playback.status.ended", "End of this sequence", "Ende dieser Medienfolge"),
         ("viewer.playback.status.noMedia", "No playable medium selected", "Kein abspielbares Medium ausgewählt"),
         ("viewer.playback.status.failed", "Playback failed — inspect the media error", "Wiedergabe fehlgeschlagen — Medienfehler prüfen"),
-        ("viewer.playback.status.seekPaused", "Paused after seeking — resume explicitly", "Nach Spulen pausiert — bewusst fortsetzen"),
-        ("viewer.playback.status.paused", "Paused — resume explicitly", "Pausiert — bewusst fortsetzen"),
+        ("viewer.playback.status.seekPaused", "Paused after seeking — resume explicitly", "Nach Spulen pausiert — mit ▶ fortsetzen"),
+        ("viewer.playback.status.paused", "Paused — resume explicitly", "Pausiert — mit ▶ fortsetzen"),
         ("viewer.playback.status.tagHold", "Slideshow waits while you tag — it goes on with this medium when you leave the tag panel", "Diashow wartet, während du taggst — sie macht mit diesem Medium weiter, wenn du das Tag-Panel verlässt"),
         ("viewer.playback.menu", "Slideshow settings", "Diashow-Einstellungen"),
         ("viewer.playback.menuHelp", "Playback mode, seconds per image and what happens with videos", "Wiedergabemodus, Sekunden pro Bild und Umgang mit Videos"),
         ("viewer.playback.group.playback", "Playback", "Wiedergabe"),
         ("viewer.playback.group.view", "View", "Ansicht"),
+        ("viewer.playback.group.zoom", "Fit & zoom", "Einpassen & Zoom"),
+        ("viewer.playback.group.rotate", "Rotate & background", "Drehen & Hintergrund"),
+        ("viewer.playback.group.spread", "Double page", "Doppelseite"),
+        ("viewer.playback.group.tags", "Tags & metadata", "Tags & Metadaten"),
+        ("viewer.playback.group.file", "File & export", "Datei & Export"),
         ("viewer.playback.menu.mode", "Mode", "Modus"),
         ("viewer.playback.menu.seconds", "Seconds per image", "Sekunden pro Bild"),
         ("viewer.playback.menu.videos", "Videos", "Videos"),
@@ -49,13 +55,15 @@ internal static class GalleryPlaybackCatalog
         ("viewer.playback.pause", "Pause slideshow", "Diashow pausieren"),
         ("viewer.playback.start", "Start slideshow", "Diashow starten"),
         ("viewer.playback.controlsOverlay", "Auto-hide controls overlay", "Overlay-Bedienelemente automatisch ausblenden"),
-        ("viewer.playback.autoHide", "Auto-hide", "Auto-Hide"),
-        ("viewer.playback.autoHideHelp", "Reveal controls at the bottom edge; leave the panel to hide it. Keyboard access remains available.", "Controls am unteren Rand einblenden; beim Verlassen einklappen. Tastaturzugriff bleibt verfügbar."),
+        ("viewer.playback.autoHide", "Auto-hide", "Automatisch ausblenden"),
+        ("viewer.playback.autoHideHelp", "Controls hide after idle time in View. They stay visible while tagging or while the side panel is open. Move the pointer, press Tab or use the bottom edge to show them.", "In der Ansicht blendet die Steuerung nach der eingestellten Ruhezeit aus. Beim Taggen oder mit offenem Seitenpanel bleibt sie sichtbar. Mausbewegung, Tab oder der untere Rand blenden sie wieder ein."),
         ("viewer.playback.postOverlay", "Post overlay", "Post-Overlay"),
         ("viewer.playback.overlayUnavailable", "Overlay unavailable for this native video surface. Controls remain docked.", "Overlay für diese native Videofläche nicht verfügbar. Die Bedienelemente bleiben angedockt."),
         ("viewer.playback.enableOverlay", "Enable a supported controls overlay first", "Zuerst unterstützte Overlay-Bedienelemente aktivieren"),
         ("viewer.playback.repeatHelp", "Repeats the shown video outside a slideshow. In a running slideshow the video rule decides.", "Wiederholt das gezeigte Video außerhalb der Diashow. In einer laufenden Diashow entscheidet die Videoregel."),
         ("viewer.playback.repeatInSlideshow", "The running slideshow decides about repeating (⋯ → Videos in the slideshow)", "Die laufende Diashow entscheidet über Wiederholungen (⋯ → Videos in der Diashow)"),
+        ("viewer.playback.keepSpeed", "Keep playback speed for next video", "Geschwindigkeit fürs nächste Video behalten"),
+        ("viewer.playback.keepSpeedHelp", "Off by default. Keeps the chosen playback speed when moving to another video in the gallery instead of resetting to 1×.", "Standardmäßig aus. Behält die gewählte Abspielgeschwindigkeit beim Wechsel zum nächsten Video in der Galerie bei, statt auf 1× zurückzusetzen."),
         ("viewer.playback.videoRule", "Videos in the slideshow", "Videos in der Diashow"),
         ("viewer.playback.videoRule.once", "Play once", "Einmal abspielen"),
         ("viewer.playback.videoRule.atLeast", "Loop for a minimum time", "Für eine Mindestdauer wiederholen"),
@@ -67,6 +75,13 @@ internal static class GalleryPlaybackCatalog
         ("viewer.playback.numberHelp", "{0} + arrow keys ±1, Page Up/Page Down ±10", "{0} + Pfeiltasten ±1, Bild auf/Bild ab ±10"),
         ("viewer.playback.pauseOnFocusLoss", "Pause when MeowChan loses focus", "Bei Fokusverlust pausieren"),
         ("viewer.playback.pauseOnFocusLossHelp", "Off: the slideshow keeps running while another window has the focus, while MeowChan is minimised or in the tray. On: it waits until you are back, then shows the current medium for a full period.", "Aus: Die Diashow läuft weiter, während ein anderes Fenster den Fokus hat, MeowChan minimiert oder im Tray ist. An: Sie wartet, bis du zurück bist, und zeigt das aktuelle Medium dann wieder die volle Zeit."),
+        ("viewer.playback.pictureOnly", "Picture only", "Nur Bild"),
+        ("viewer.playback.pictureOnlyHelp", "Press Esc or click the picture to pause and restore the gallery controls.", "Esc oder ein Klick aufs Bild pausiert die Diashow und holt die Bedienelemente zurück."),
+        ("viewer.playback.order", "Order", "Reihenfolge"),
+        ("viewer.playback.order.view", "As in the view", "Wie in der Ansicht"),
+        ("viewer.playback.order.reverse", "Reverse", "Rückwärts"),
+        ("viewer.playback.order.shuffle", "Shuffle", "Zufällig"),
+        ("viewer.playback.orderHelp", "Shuffle plays each loaded item once.", "Zufällig spielt jedes geladene Medium einmal."),
         ("viewer.playback.reducedMotion", "Reduced motion is on: videos play once in the slideshow.", "Reduzierte Bewegung ist an: Videos laufen in der Diashow einmal."),
     };
 

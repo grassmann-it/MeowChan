@@ -84,7 +84,10 @@ public sealed partial class ArchiveCatalog
         string target = Path.Combine(Path.GetDirectoryName(plan.FullDirectory)!,
             "promote-" + plan.Conflict.Entry.Identity.IdentitySha256[..32]);
         if (!Directory.Exists(target))
-            await store.CreatePromoteRootAsync(plan.FullDirectory, target, candidate, replaced, cancellationToken).ConfigureAwait(false);
+        {
+            try { await store.CreatePromoteRootAsync(plan.FullDirectory, target, candidate, replaced, cancellationToken, _lease.ProfileDirectory).ConfigureAwait(false); }
+            catch (LegacyTrashMediaUnavailableException) { return new(MediaPromoteStatus.BytesUnavailable); }
+        }
         else
         {
             // A retry after a crash between root creation and the transaction: accept only an identical root.

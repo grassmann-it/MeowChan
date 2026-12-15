@@ -101,31 +101,23 @@ public sealed class ArchiveSegmentStretchTests
     }
 
     [Fact]
-    public void TheArchiveListAndTablePairFillsTheEndSlotAndStaysJoinedAndNeverOverflows()
+    public void ArchiveResultsKeepColumnsAtTheRightAndPutTheViewInThePageMenu()
     {
         XElement[] items = Toolbar("ArchiveResultActions").Elements().Where(element => !element.Name.LocalName.Contains('.')).ToArray();
-        string[] stretching = items.Where(Stretches).Select(item => (string)item.Attribute(X + "Name")!).ToArray();
-        Assert.Equal(["ArchiveLayoutList", "ArchiveLayoutTable"], stretching);
-        // UX-LEDGER-25: fill the free room, retaining UX-LEDGER-01's end order and b7549cefb's Never policy.
-        XElement[] pair = items.TakeLast(2).ToArray();
-        Assert.Equal(["ArchiveLayoutList", "ArchiveLayoutTable"], pair.Select(item => (string)item.Attribute(X + "Name")!));
-        Assert.All(pair, item =>
-        {
-            Assert.Contains("segment", (string)item.Attribute("Classes")!);
-            Assert.Equal("True", item.Attributes().Single(attribute => attribute.Name.LocalName == "ActionToolBar.End").Value);
-            Assert.Equal("Never", item.Attributes().Single(attribute => attribute.Name.LocalName == "ToolBar.OverflowMode").Value);
-        });
+        Assert.DoesNotContain(items, Stretches);
+        XElement columns = items[^1];
+        Assert.Equal("ArchiveThreadColumnsButton", (string?)columns.Attribute(X + "Name"));
+        Assert.Equal("True", columns.Attributes().Single(attribute => attribute.Name.LocalName == "ActionToolBar.End").Value);
+        Assert.Equal("Never", columns.Attributes().Single(attribute => attribute.Name.LocalName == "ToolBar.OverflowMode").Value);
     }
 
     [Fact]
-    public void ArchiveSegmentsKeepTheirJoinedAlignmentWithinTheNaturalToolbarSlot()
+    public void TheArchivePageMenuOffersBothResultViewsAsOneRadioGroup()
     {
-        XElement[] items = Toolbar("ArchiveResultActions").Elements()
-            .Where(element => !element.Name.LocalName.Contains('.')).TakeLast(2).ToArray();
-
-        // ActionToolBar allocates the spare row width in the control slots. Avalonia otherwise keeps a ToggleButton
-        // at its natural width inside that slot, recreating the large empty gap even though the panel is stretched.
-        Assert.All(items, item => Assert.Equal("Stretch", (string?)item.Attribute("HorizontalAlignment")));
+        string source = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.ActionToolBar.cs"));
+        Assert.Contains(".GroupHeading(\"archive.view.heading\", Texts.T(\"archive.view\"))", source);
+        Assert.Contains(".Radio(\"archive.view\", \"archive.view.list\"", source);
+        Assert.Contains(".Radio(\"archive.view\", \"archive.view.table\"", source);
     }
 
     [Fact]

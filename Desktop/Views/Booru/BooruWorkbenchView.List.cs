@@ -33,13 +33,6 @@ internal sealed partial class BooruWorkbenchView
         }
     }
 
-    private bool UsedDecodeWidth(int width) => _resultView switch
-    {
-        BooruResultView.List => width == _renderedListDecodeEdge,
-        BooruResultView.Grid => width == 0,
-        _ => false
-    };
-
     private void OnListLayoutUpdated(object? sender, EventArgs e)
     {
         // The host has committed its render scaling by the time the new layout is published.
@@ -57,44 +50,35 @@ internal sealed partial class BooruWorkbenchView
         Border card = new()
         {
             Name = "BooruResult:" + postId, Classes = { "workspace-card" },
-            Padding = new Thickness(listInset.Left, 0, listInset.Right, 0)
+            Padding = new Thickness(listInset.Left, 0, listInset.Right, 0),
+            ClipToBounds = true
         };
-        Border frame = CreatePreview(row, 0, _renderedListDecodeEdge);
-        if (frame.Child is Image image)
-        {
-            image.HorizontalAlignment = HorizontalAlignment.Center;
-            image.VerticalAlignment = VerticalAlignment.Center;
-            frame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
-        }
+        Border frame = CreatePreview(result.Target.Revision, row, 0, _renderedListDecodeEdge);
         Control preview = WithPreviewCorners(frame, post, 0);
         if (preview is Panel corners && corners.Children.Count > 1 && corners.Children[1] is Border kind)
         {
             kind.HorizontalAlignment = HorizontalAlignment.Left;
-            kind.Margin = new Thickness(4, 4, 0, 0);
+            kind.Margin = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0, 0);
         }
 
-        WrapPanel viewerActions = CreateResultViewerActions(result, compact: true);
-        Button gallery = (Button)viewerActions.Children[0];
-        CheckBox select = (CheckBox)viewerActions.Children[1];
-        viewerActions.Children.Clear();
-        AutomationProperties.SetAutomationId(gallery, gallery.Name);
-        AutomationProperties.SetAutomationId(select, select.Name);
+        Button gallery = CreateListGalleryButton(result);
+        CheckBox select = CreateHitSelection(result);
         AutomationProperties.SetAutomationId(frame, frame.Name);
         select.Classes.Add("booru-tile-select");
         select.HorizontalAlignment = HorizontalAlignment.Right;
         select.VerticalAlignment = VerticalAlignment.Top;
-        select.Margin = new Thickness(0, 4, 4, 0);
+        select.Margin = new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
 
         Panel picture = new() { Name = "BooruResultPicture:" + postId, Children = { preview, select } };
         Border local = WorkspaceChips.CreateCornerMark("BooruResultLocal:" + postId, HorizontalAlignment.Right, VerticalAlignment.Bottom);
-        local.Margin = new Thickness(0, 0, 4, 4);
+        local.Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4);
         WorkspaceChips.SetCornerMark(local, row.Load == BooruRowLoad.AlreadyLoaded ? BooruTileMetrics.LocalMark : null, Texts.T("booru.ui.tile.local"));
         picture.Children.Add(local);
 
         Border selectionBar = new()
         {
             Name = "BooruListSelectionBar:" + postId, Classes = { "booru-tile-bar" },
-            IsVisible = _selectedResults.Contains(postId), IsHitTestVisible = false
+            IsHitTestVisible = false
         };
         AutomationProperties.SetAccessibilityView(selectionBar, AccessibilityView.Raw);
 
@@ -104,24 +88,23 @@ internal sealed partial class BooruWorkbenchView
             Text = Texts.T("booru.ui.post.title", postId), Classes = { "card-title" }, TextWrapping = TextWrapping.Wrap
         };
 
-        StackPanel notices = new() { Spacing = 4 };
+        StackPanel notices = new() { Spacing = WorkspaceMetrics.Space4 };
         AutomationProperties.SetAutomationId(notices, "BooruResultNotices:" + postId);
+        if (CreateAttribution(post, result) is { } attribution) notices.Children.Add(attribution);
         bool withdrawn = post.IsDeleted || post.IsBanned;
         if (withdrawn || post.OriginalAccess != BooruOriginalAccess.Available)
             notices.Children.Add(new TextBlock
             {
-                Text = BooruText.Original(post.OriginalAccess, withdrawn), TextWrapping = TextWrapping.Wrap,
-                FontWeight = FontWeight.Medium, Classes = { "workspace-warning" }
+                Text = BooruText.Original(post.OriginalAccess, withdrawn, post.SourceId), TextWrapping = TextWrapping.Wrap,
+                FontWeight = FontWeight.SemiBold, Classes = { "workspace-warning" }
             });
 
         BooruListTagFlow tags = CreateTags(post, result, card);
-        card.Child = new BooruListCardLayout(card, ListLayout, picture, preview, frame, new BooruListFacts(postId, title, facts),
-            CreateListActionRow(row, result, gallery, card), tags, notices, selectionBar);
-        ConfigureHitCard(card, row, result, menu =>
-        {
-            menu.Section().Command("gallery.open", () => { if (result.IsCurrent()) OpenGallery(postId); }, showShortcut: false);
-            tags.AddFoldAction(menu);
-        });
+        BooruListCardLayout layout = new(card, ListLayout, picture, preview, frame, new BooruListFacts(postId, title, facts),
+            CreateListActionRow(row, result, gallery, card), tags, notices, select, selectionBar);
+        layout.ShowSelection(_selectedResults.Contains(postId));
+        card.Child = layout;
+        ConfigureHitCard(card, row, result, tags.AddFoldAction);
         return card;
     }
 
@@ -148,7 +131,7 @@ internal sealed partial class BooruWorkbenchView
         }
     }
 
-    private static TextBlock CreateListFacts(BooruPostView post)
+    internal static TextBlock CreateListFacts(BooruPostView post)
     {
         List<string> values = [];
         List<string> descriptions = [];
@@ -173,7 +156,7 @@ internal sealed partial class BooruWorkbenchView
             if (original.Width is { } width && original.Height is { } height)
                 media.Append(width.ToString(CultureInfo.InvariantCulture)).Append('×').Append(height.ToString(CultureInfo.InvariantCulture));
             if (!string.IsNullOrEmpty(original.Extension))
-                media.Append(media.Length > 0 ? " " : string.Empty).Append(original.Extension.TrimStart('.'));
+                media.Append(media.Length > 0 ? " " : string.Empty).Append(original.Extension.TrimStart('.').ToUpperInvariant());
             string? size = original.ExpectedSize is { } bytes ? Size(bytes) : null;
             string file = media.ToString();
             if (file.Length > 0) values.Add(file);
@@ -184,7 +167,7 @@ internal sealed partial class BooruWorkbenchView
         if (post.Score is { } score) Add("score", score.ToString(Texts.Culture), Texts.T("booru.ui.result.short.score", score));
         if (post.FavoriteCount is { } favorites)
             Add("favorites", favorites.ToString(Texts.Culture), Texts.T("booru.ui.result.short.favorites", favorites));
-        if (post.CreatedAt is { } created) Add("created", created.ToLocalTime().ToString("d", Texts.Culture));
+        if (post.CreatedAt is { } created) Add("created", TimestampText.Detail(created), TimestampText.List(created));
 
         TextBlock details = new()
         {
@@ -202,9 +185,9 @@ internal sealed partial class BooruWorkbenchView
 
 internal sealed class BooruListFacts : Panel
 {
-    private const double InlineGap = 20;
+    private const double InlineGap = WorkspaceMetrics.Space16;
     private const double InlineMinimumWidth = 560;
-    private const double StackedGap = 4;
+    private const double StackedGap = WorkspaceMetrics.Space4;
 
     private readonly TextBlock _title;
     private readonly TextBlock _details;
@@ -253,8 +236,14 @@ internal sealed class BooruListFacts : Panel
 /// <summary>Uses the width offered by the scroll presenter, including on a resize of either host.</summary>
 internal sealed class BooruListCardLayout : Panel
 {
-    private const double Gap = 12;
+    private const double Gap = WorkspaceMetrics.Space12;
     private const double StackedTextWidth = 224;
+    private static readonly StyledProperty<double> RowHeightAdjustmentProperty =
+        AvaloniaProperty.Register<BooruListCardLayout, double>("RowHeightAdjustment");
+    private static readonly StyledProperty<Thickness> ListCardInsetProperty =
+        AvaloniaProperty.Register<BooruListCardLayout, Thickness>("ListCardInset", new Thickness(WorkspaceMetrics.Space12));
+
+    static BooruListCardLayout() => AffectsMeasure<BooruListCardLayout>(RowHeightAdjustmentProperty, ListCardInsetProperty);
 
     private readonly Border _card;
     private readonly BooruListLayoutSettings _settings;
@@ -267,11 +256,13 @@ internal sealed class BooruListCardLayout : Panel
     private readonly BooruResultActionRow _actions;
     private readonly BooruListTagFlow _tags;
     private readonly Panel _notices;
+    private readonly CheckBox _select;
     private readonly Border _selectionBar;
     private Rect _pictureSlot, _factsSlot, _actionsSlot, _tagsSlot, _noticesSlot;
 
     internal BooruListCardLayout(Border card, BooruListLayoutSettings settings, Control picture, Control preview,
-        Control frame, Control facts, BooruResultActionRow actions, BooruListTagFlow tags, Panel notices, Border selectionBar)
+        Control frame, Control facts, BooruResultActionRow actions, BooruListTagFlow tags, Panel notices, CheckBox select,
+        Border selectionBar)
     {
         _card = card;
         _settings = settings;
@@ -282,8 +273,31 @@ internal sealed class BooruListCardLayout : Panel
         _actions = actions;
         _tags = tags;
         _notices = notices;
+        _select = select;
         _selectionBar = selectionBar;
+        this[!RowHeightAdjustmentProperty] = new DynamicResourceExtension("Workspace.Layout.ListRowHeightAdjustment");
+        this[!ListCardInsetProperty] = new DynamicResourceExtension("Workspace.Inset.ListCard");
+        ApplyCardHorizontalPadding(GetValue(ListCardInsetProperty));
         Children.AddRange([picture, facts, actions, tags, notices, selectionBar]);
+    }
+
+    internal void ShowSelection(bool selected)
+    {
+        _select.IsChecked = selected;
+        _selectionBar.IsVisible = selected;
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ListCardInsetProperty)
+            ApplyCardHorizontalPadding(change.GetNewValue<Thickness>());
+    }
+
+    private void ApplyCardHorizontalPadding(Thickness inset)
+    {
+        Thickness horizontal = new(inset.Left, 0, inset.Right, 0);
+        if (_card.Padding != horizontal) _card.Padding = horizontal;
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -299,16 +313,16 @@ internal sealed class BooruListCardLayout : Panel
         double pictureWidth = stacked ? width : band.Width;
         double textX = stacked ? 0 : pictureWidth + Gap;
         double textWidth = stacked ? width : remaining;
-        double rowHeight = band.RowHeight - verticalEdges;
+        double rowHeight = band.RowHeight + GetValue(RowHeightAdjustmentProperty) - verticalEdges;
         double factsY = stacked ? band.Height + textInset : textInset;
         _facts.Measure(new Size(textWidth, double.PositiveInfinity));
         _factsSlot = new Rect(textX, factsY, textWidth, _facts.DesiredSize.Height);
-        _actions.Measure(new Size(textWidth, BooruListLayoutSettings.ActionHeight));
+        _actions.Measure(new Size(textWidth, double.PositiveInfinity));
 
         // Side-by-side results share one bottom edge for the preview and actions, above the card inset.
         double pictureInset = tagsAlongside ? textInset : 0;
         double minimumActionsBottom = tagsAlongside ? Math.Max(pictureInset + band.Height, rowHeight - pictureInset)
-            : band.Height + BooruListLayoutSettings.ActionHeight;
+            : band.Height + _actions.DesiredSize.Height;
         double actionsBottom = Math.Max(minimumActionsBottom, _factsSlot.Bottom + textInset + _actions.DesiredSize.Height);
         double tagsX = tagsAlongside ? textX : 0;
         double tagsY = tagsAlongside ? _factsSlot.Bottom + _factsTagGap : actionsBottom + textInset;

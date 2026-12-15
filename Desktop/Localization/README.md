@@ -14,9 +14,12 @@ it does not create or write language packs. Select an accepted language in Setti
 
 ## Bundled Untested previews
 
-The [bundled packs](Packs/README.md) are embedded assembly resources, loaded at
-normal startup without copying files into a profile; the file name `Packs/<code>.json`
-is the language code. The choices read like `Español (Untested)` or
+The [bundled packs](Packs/README.md) are validated at build time and embedded as
+individual gzip assembly resources, without copying files into a profile; the file
+name `Packs/<code>.json` is the language code. Startup reads only a small index of
+codes and names for the chooser. A bundled catalog is decompressed (bounded by the
+2 MiB pack ceiling) and parsed only when its language is selected; startup does
+not parse the other bundled languages. The choices read like `Español (Untested)` or
 `简体中文 (Untested)`. CJK text needs an installed CJK system font on Linux
 (Noto Sans CJK); see the pack README.
 They are AI-authored and not qualified-human-reviewed supported locales. Existing
@@ -41,7 +44,7 @@ created, rewritten or deleted by initialization.
   "strings": {
     "settings.title": "Préférences",
     "action.add": "Ajouter",
-    "admission.summary": "{0} ajoutées · {1} présentes · {2} refusées"
+    "admission.status.rejected": "{0} refusées"
   }
 }
 ```
@@ -78,11 +81,12 @@ may be reordered or repeated. For example, `{0}` cannot become `{1}` or `{0:N2}`
 the source's `{2:0.##}` must remain `{2:0.##}`. Literal braces use `{{` and `}}`.
 Strings are plain text: no XAML, HTML or executable expressions are interpreted.
 
-A file may be at most 2 MiB (2,097,152 bytes), contain at most 8,000 string entries, and use at most
-10,000 characters per translation. These are fixed technical ceilings, not settings:
-the size limit bounds memory, the entry limit stops files of countless tiny entries.
-The bundled packs (about 2,900 entries, 250-340 KiB) are tested against 75 % of both
-ceilings so a growing catalog is noticed before the loader would refuse them. Empty values, unsupported schemas, malformed
+A file may be at most 2 MiB and use at most 10,000 characters per translation.
+Profile packs allow 13,000 entries by default. Change `LanguagePackEntries` under
+Storage and limits (12,000–16,000) and restart to apply the limit. The previous
+default left less than 25 % reserve for the largest bundled packs.
+The bundled packs are tested against 75 % of the default entry and size limits so a growing catalog
+is noticed before the loader would refuse them. Empty values, unsupported schemas, malformed
 JSON, invalid placeholders and unknown metadata reject that file. Other valid
 packs and built-in languages remain usable. Warnings are exposed through
 `Texts.Warnings` for the desktop to display. If a previously selected pack is no
@@ -90,7 +94,7 @@ longer available, the desktop uses English and reports the fallback.
 
 ## Desktop integration
 
-Call `Texts.Initialize(languagePackDirectory)` and then
+Call `Texts.Initialize(languagePackDirectory, config.LanguagePackEntries)` and then
 `Texts.SetLanguage(config.Language)` during profile initialization. SetLanguage
 does not write configuration. Only persist a preference after the desktop's
 normal settings commit succeeds.

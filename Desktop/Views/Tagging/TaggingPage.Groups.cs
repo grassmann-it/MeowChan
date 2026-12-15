@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -22,7 +23,7 @@ namespace MeowChan;
 public sealed partial class TaggingPage
 {
     private readonly ComboBox _group = new() { Name = "TaggingGroup", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly Button _groupManage = new() { Name = "TaggingGroupManage" };
+    private readonly Button _groupManage = new() { Name = "TaggingGroupManage", Classes = { "bar-flat" } };
     private ContextMenuHost? _groupManageHost;
     private string? _selectedGroupId;
     private bool _ungroupedSelected;
@@ -35,10 +36,18 @@ public sealed partial class TaggingPage
     internal Button GroupManageButton => _groupManage;
 
     private Func<TagQueueItem, bool>? _effectiveScope;
+    private (TaggingQueueFilter Filter, string? GroupId, bool Ungrouped, Func<TagQueueItem, bool>? Custom) _renderedScope;
+    internal int FocusWalkScopeRevision { get; private set; }
 
-    // Freeze membership once per render so the marker, commands and asynchronous gallery handoff share one scope.
     private void CaptureScope(TagQueueSnapshot queue)
     {
+        var scope = (Filter, _selectedGroupId, _ungroupedSelected, Scope);
+        if (scope != _renderedScope)
+        {
+            _renderedScope = scope;
+            FocusWalkScopeRevision++;
+        }
+
         bool untagged = Filter == TaggingQueueFilter.Untagged;
         if (!untagged && Scope == null && _selectedGroupId == null && !_ungroupedSelected)
         {
@@ -60,7 +69,10 @@ public sealed partial class TaggingPage
     private void InitializeGroups()
     {
         AutomationProperties.SetAutomationId(_group, "tagging.group");
-        _group.ItemTemplate = GroupChoiceTemplate();
+        // Closed field: one line trimmed with the tooltip (TrimTipTextBlock, kept for callers and tests); the open drop-down
+        // wraps the whole name instead, so long DE/RU group names stay readable there (like TagManagerDialog's merge target).
+        _group.ItemTemplate = new FuncDataTemplate<TaggingGroupChoice>((choice, _) => new TextBlock { Text = choice?.Label, TextWrapping = TextWrapping.Wrap });
+        _group.SelectionBoxItemTemplate = GroupChoiceTemplate();
         _group.SelectionChanged += (_, _) =>
         {
             if (_groupLocalizing || _group.SelectedItem is not TaggingGroupChoice choice) return;
@@ -70,6 +82,7 @@ public sealed partial class TaggingPage
             Render();
         };
         PopupToggle.Prepare(_groupManage);
+        ToolTip.SetShowOnDisabled(_groupManage, true);
         _groupManageHost = new ContextMenuHost(_group, ComposeGroupManageMenu, fallbackFocus: () => FocusContent(),
             resolveOrigin: () => _groupManage.IsEffectivelyVisible && _groupManage.IsAttachedToVisualTree() ? _groupManage : _group,
             acceptSource: _ => !_group.IsDropDownOpen, toggle: true, allowNativeContextKey: true);
@@ -101,8 +114,7 @@ public sealed partial class TaggingPage
     private void LocalizeGroups()
     {
         string manage = Texts.T("tagging.page.group.manage");
-        _groupManage.Content = manage;
-        CommandBindings.EnsureIconBeforeText(_groupManage, TaggingCommands.GroupMenuIcon);
+        SetHeaderContent(_groupManage, TaggingCommands.GroupMenuIcon, manage, opensMenu: true);
         ToolTip.SetTip(_groupManage, manage);
         AutomationProperties.SetName(_groupManage, manage);
         AutomationProperties.SetName(_group, Texts.T("tagging.page.group"));
@@ -151,13 +163,53 @@ public sealed partial class TaggingPage
         if (_selectedGroupId == null || TopLevel.GetTopLevel(this) is not Window owner || _queueWork.Queue.Group(_selectedGroupId) is not { } group) return;
         string message = Texts.T("tagging.page.group.delete.ask", group.Name);
         if (group.Stamp.Count > 0) message += "\n" + Texts.T("tagging.page.group.delete.stamp");
+        if (group.Checklist.Count > 0) message += "\n" + Texts.T("tagging.checklist.delete");
         bool confirmed = await DialogPrompt.ConfirmAsync(owner, Texts.T("tagging.page.group.delete"),
-            message, Texts.T("tagging.page.group.delete"), Texts.T("queue.ask.no"), automationId: "tagging.group.delete");
+            message, Texts.T("tagging.page.group.delete"), Texts.T("action.cancel"), automationId: "tagging.group.delete");
         if (!confirmed) return;
         bool done = await _queueWork.DeleteGroupAsync(group.Id);
         if (done) { _selectedGroupId = null; _ungroupedSelected = true; }
         Show();
         ShowStatus(_queueWork.Status);
+    }
+
+    private async Task EditChecklistAsync()
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        string? groupId = _selectedGroupId;
+        TagQueueGroup? group = _queueWork.Queue.Groups.FirstOrDefault(candidate => candidate.Id == groupId);
+        string scope = group?.Name ?? Texts.T("tagging.page.group.ungrouped");
+        Window dialog = DialogWindow.Create(Texts.T("tagging.checklist.edit", scope), DialogSize.S, modal: true, heightToContent: true);
+        string hint = Texts.T("tagging.checklist.input", TagQueueSnapshot.MaximumStamp);
+        TextBox input = new()
+        {
+            Text = string.Join(Environment.NewLine, _queueWork.Queue.ChecklistFor(groupId)),
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 220
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(input, ScrollBarVisibility.Disabled);
+        TextBlock error = new() { TextWrapping = TextWrapping.Wrap };
+        input.TextChanged += (_, _) => error.Text = string.Empty;
+        StackPanel field = DialogSections.Field(Texts.T("tagging.checklist.title"), input, hint);
+        Button save = new() { Content = Texts.T("tagging.checklist.save"), Classes = { "primary" } };
+        Button cancel = new() { Content = Texts.T("action.cancel"), Classes = { "subtle" } };
+        save.Click += (_, _) =>
+        {
+            string[] names = (input.Text ?? string.Empty).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            HashSet<string> keys = new(StringComparer.Ordinal);
+            if (names.Length > TagQueueSnapshot.MaximumStamp
+                || names.Any(name => !PrivateTagName.TryCreate(name, out PrivateTagName? tag, out _) || tag == null || !keys.Add(tag.Key)))
+            {
+                error.Text = Texts.T("tagging.checklist.invalid");
+                return;
+            }
+            dialog.Close(names);
+        };
+        cancel.Click += (_, _) => dialog.Close(null);
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(field), DialogFooter.Build(save, new Control[] { cancel }), DialogFrame.ErrorStrip(error)), modal: true);
+        DialogEscape.Attach(dialog, close: () => dialog.Close(null));
+        dialog.Opened += (_, _) => input.Focus();
+        string[]? result = await dialog.ShowDialog<string[]?>(owner);
+        if (result != null) await AfterAsync(_queueWork.SetChecklistAsync(groupId, result));
     }
 
     /// <summary>The "Manage groups" menu as plain data (tests and smokes).</summary>
@@ -174,7 +226,9 @@ public sealed partial class TaggingPage
             .Item("tagging.group.rename", Texts.T("tagging.page.group.rename"), () => _ = RunGroupAction(RenameGroupDialogAsync),
                 named, icon: CommandCatalog.Get("reader-groups.rename").Icon)
             .Item("tagging.group.delete", Texts.T("tagging.page.group.delete"), () => _ = RunGroupAction(DeleteGroupAsync),
-                named, icon: CommandCatalog.Get("reader-groups.delete").Icon);
+                named, icon: CommandCatalog.Get("reader-groups.delete").Icon)
+            .Item("tagging.group.checklist", Texts.T("tagging.checklist.edit", _queueWork.ActiveGroup?.Name ?? Texts.T("tagging.page.group.ungrouped")),
+                () => _ = RunGroupAction(EditChecklistAsync), CanChange, icon: "check-square");
     }
 
     private Task AssignSelectionToGroupAsync(string? groupId) => AfterAsync(_queueWork.AssignGroupAsync(Selected.Select(row => row.Key).ToArray(), groupId));
@@ -185,14 +239,15 @@ public sealed partial class TaggingPage
         {
             if (TopLevel.GetTopLevel(owner) is not Window windowOwner) return null;
             Window dialog = DialogWindow.Create(title, DialogSize.S, modal: true, heightToContent: true);
-            TextBox input = new() { Text = initial, MinWidth = 300, PlaceholderText = Texts.T("tagging.page.group.name") };
-            AutomationProperties.SetName(input, Texts.T("tagging.page.group.name"));
-            Button cancel = new() { Content = Texts.T("queue.ask.no") };
+            string label = Texts.T("tagging.page.group.name");
+            TextBox input = new() { Text = initial, PlaceholderText = label };
+            StackPanel field = DialogSections.Field(label, input);
+            Button cancel = new() { Content = Texts.T("action.cancel"), Classes = { "subtle" } };
             Button accept = new() { Content = Texts.T("queue.ask.yes"), Classes = { "primary" } };
-            accept.Click += (_, _) => dialog.Close(input.Text.Trim());
+            accept.Click += (_, _) => dialog.Close((input.Text ?? string.Empty).Trim());
             cancel.Click += (_, _) => dialog.Close(null);
-            input.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) { e.Handled = true; dialog.Close(input.Text.Trim()); } };
-            DialogWindow.Frame(dialog, DialogFrame.Build(null, new Border { Child = input, Padding = new Thickness(16, 0, 16, 16) },
+            input.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) { e.Handled = true; dialog.Close((input.Text ?? string.Empty).Trim()); } };
+            DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(field),
                 DialogFooter.Build(accept, new Control[] { cancel })), modal: true);
             DialogEscape.Attach(dialog, close: () => dialog.Close(null));
             dialog.Opened += (_, _) => { input.Focus(); input.SelectAll(); };

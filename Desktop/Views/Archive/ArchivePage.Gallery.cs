@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 
@@ -44,40 +45,25 @@ public partial class ArchivePage
     private bool _galleryReturnOffered;
     internal bool CanReturnToGallery => GalleryReturn != null && _galleryReturnOffered && !_ended;
     internal void ReturnToGalleryByShortcut() { if (CanReturnToGallery) GalleryReturn?.Invoke(); }
-    internal void ShowGalleryReturn(bool visible) { _galleryReturnOffered = visible; ArchiveGalleryReturn.IsVisible = visible; }
+    internal void ShowGalleryReturn(bool visible)
+    {
+        _galleryReturnOffered = visible;
+        ArchiveGalleryReturn.IsVisible = visible;
+        UpdateReaderOriginChrome();
+    }
     private void OnGalleryReturnClick(object? sender, RoutedEventArgs e) => GalleryReturn?.Invoke();
-    /// <summary>Back to the Medien page after its "show in thread"; the shell owns the return point and shows the button.</summary>
-    internal Action? MediaReturn { get; set; }
-    // F5: the same command names the page it goes back to ("Back to Tagging" after the Tagging page's jump); null is the catalog's "Back to media".
-    private string? _mediaReturnLabelKey;
-    internal void ShowMediaReturn(bool visible, string? labelKey = null)
-    {
-        ArchiveMediaReturn.IsVisible = visible;
-        if (_mediaReturnLabelKey == labelKey) return;
-        _mediaReturnLabelKey = labelKey;
-        ApplyMediaReturnLabel();
-    }
-    private void ApplyMediaReturnLabel()
-    {
-        if (_mediaReturnLabelKey is { } key)
-            MeowChan.Desktop.Commands.CommandBindings.ApplyLabeled(ArchiveMediaReturn, "media.return", MeowChan.Desktop.Localization.Texts.T(key));
-        else MeowChan.Desktop.Commands.CommandBindings.Apply(ArchiveMediaReturn, "media.return", iconWithLabel: true);
-    }
-    internal string MediaReturnLabel => _mediaReturnLabelKey is { } key
-        ? MeowChan.Desktop.Localization.Texts.T(key) : MeowChan.Desktop.Commands.CommandCatalog.Label("media.return");
-    private void OnMediaReturnClick(object? sender, RoutedEventArgs e) => MediaReturn?.Invoke();
-
     internal ThreadMediaPositions? ThreadMediaForGallery(IReadOnlyList<GalleryEntry> entries) =>
         !_archiveFavoritesOnly && _mediaRatingFilter == 0 && _thread is { } thread
             && entries.Count == _shownMedia.Count && entries.All(entry => entry.Key.Thread == thread.Summary.Id)
             ? thread.MediaPositions : null;
 
     private static GalleryEntry[] BuildVisibleGalleryEntries(ArchivedThreadView thread,
-        ArchiveAssetRow[] assets, ArchiveAssetRow[] visible)
+        ArchiveAssetRow[] assets, ArchiveAssetRow[] visible, CancellationToken token = default, bool displaySavedVersions = false)
     {
         ResourceId threadId = thread.Summary.Id;
-        GalleryThreadResult associated = GallerySelection.Build(thread,
-            assets.Select(asset => asset.Manifest).DistinctBy(manifest => manifest.Directory), true, includeOtherMedia: true);
+        GalleryThreadResult associated = GallerySelection.BuildCancellable(thread,
+            assets.Select(asset => asset.Manifest).DistinctBy(manifest => manifest.Directory), true, includeOtherMedia: true,
+            token, displaySavedVersions);
         // Prefer a post-associated entry; otherwise keep the selection's own unassigned entry, which carries
         // the loose-file (local tag) eligibility a hand-made entry never has.
         Dictionary<GalleryAssetKey, GalleryEntry> postByAsset = associated.Entries
@@ -114,7 +100,8 @@ public partial class ArchivePage
         }
     }
 
-    private async Task OpenAssetGalleryAsync(ArchiveAssetRow row, Control? origin)
+    private async Task OpenAssetGalleryAsync(ArchiveAssetRow row, Control? origin,
+        IReadOnlyList<ArchiveAssetRow>? allowed = null, Func<bool>? stillAllowed = null)
     {
         if (!_available || _ended || _lifetime.IsCancellationRequested || _busy || IsReaderDialogOpen
             || _selectedThread == null || OpenMediaGallery == null || _thread == null) return;
@@ -127,17 +114,17 @@ public partial class ArchivePage
         int content = _contentRequest;
         ResourceId threadId = _selectedThread;
         ArchivedThreadView thread = _thread;
-        ArchiveAssetRow[] visible = VisibleAssets().ToArray();
+        ArchiveAssetRow[] visible = (allowed ?? VisibleAssets()).ToArray();
         ArchiveAssetRow[] assets = _assets.ToArray();
         GalleryAssetKey key = new(threadId, row.Manifest.Directory, row.Asset.AssetId);
         // Freeze the visible sequence on the UI thread; matching a large archive runs off it.
         try
         {
-            GalleryEntry[] entries = await Task.Run(() => BuildVisibleGalleryEntries(thread, assets, visible), token);
+            GalleryEntry[] entries = await Task.Run(() => BuildVisibleGalleryEntries(thread, assets, visible, token, displaySavedVersions: true), token);
             bool Current() => _available && !_ended && !_busy && !IsReaderDialogOpen
                 && !token.IsCancellationRequested && request == _gallerySelectionRequest && content == _contentRequest
                 && _selectedThread == threadId && ReferenceEquals(_thread, thread) && _showReader
-                && ReferenceEquals(open, OpenMediaGallery);
+                && ReferenceEquals(open, OpenMediaGallery) && stillAllowed?.Invoke() != false;
             if (!Current()) return;
             GalleryEntry? selected = entries.FirstOrDefault(entry => entry.Key == key);
             if (selected != null)
@@ -164,7 +151,7 @@ public partial class ArchivePage
         ArchiveSearchRequest? appliedSearch = _appliedSearch;
         var appliedWork = _appliedWork;
         Action restoreDraft = CaptureSearchDraft();
-        int listOffset = _listOffset, listTotal = _listTotal, workFilter = _workFilter;
+        int listOffset = _listOffset, listTotal = _listTotal, listPageSize = _archivePageSize, workFilter = _workFilter;
         int mediaSort = _mediaSort;
         bool allVersions = _allVersions;
         var listRows = (ArchiveThreads.ItemsSource as IEnumerable<ArchiveThreadRow>)?.ToArray() ?? Array.Empty<ArchiveThreadRow>();
@@ -177,6 +164,7 @@ public partial class ArchivePage
         string? postSelection = (ArchivePosts.SelectedItem as ArchivePostRow)?.Id;
         InlineRepliesSnapshot inlineReplies = CaptureInlineReplyState();
         var history = _history.ToArray();
+        var forwardHistory = _forwardHistory.ToArray();
         ReaderAnchor? backlinkOrigin = _backlinkOriginAnchor;
         ArchivePostId? backlinkPost = _backlinkPost;
         int referenceOffset = _referenceOffset;
@@ -199,11 +187,21 @@ public partial class ArchivePage
             bool sameMediaRead = ReferenceEquals(media, _mediaRead) && ReferenceEquals(thread, _thread);
             if (!sameMediaRead) CancelMediaLoad();
             _busy = false;
-            _query = query; _appliedSearch = appliedSearch; _appliedWork = appliedWork; UpdateAppliedFilters(); _listOffset = listOffset; _listTotal = listTotal; _workFilter = workFilter;
+            int anchor = listOffset;
+            if ((selected ?? listLead) is { } anchorId)
+            {
+                int anchorIndex = Array.FindIndex(listRows, row => row.Summary.Id == anchorId);
+                if (anchorIndex >= 0) anchor = listOffset + anchorIndex;
+            }
+            int restoredOffset = listPageSize == _archivePageSize
+                ? AlignListOffset(listOffset, listTotal, _archivePageSize)
+                : AlignListOffset(anchor, listTotal, _archivePageSize);
+            _query = query; _appliedSearch = appliedSearch; _appliedWork = appliedWork; UpdateAppliedFilters(); _listOffset = restoredOffset; _listTotal = listTotal; _workFilter = workFilter;
             _mediaSort = mediaSort; _allVersions = allVersions;
             restoreDraft();
-            _history.Clear();
+            ClearQuoteHistory();
             foreach (ReaderHistoryEntry position in history) _history.AddLast(position);
+            foreach (ReaderHistoryEntry position in forwardHistory) _forwardHistory.AddLast(position);
             _backlinkOriginAnchor = backlinkOrigin;
             _backlinkPost = backlinkPost;
             _referenceOffset = referenceOffset;
@@ -214,7 +212,7 @@ public partial class ArchivePage
             ArchiveReferencesPage.Text = referencePage;
             ShowReferencesTab(referencesCount, present: backlinkPost != null && referencesCount == null);
             PreviousReferences.IsEnabled = backlinkPost != null && referenceOffset > 0;
-            NextReferences.IsEnabled = backlinkPost != null && referenceOffset + PageSize < referenceTotal;
+            NextReferences.IsEnabled = backlinkPost != null && referenceOffset + BacklinksPageSize < referenceTotal;
             CloseThreadFind();
             _thread = thread; _selectedThread = selected;
             ReaderSnapshotLoaded();
@@ -263,6 +261,8 @@ public partial class ArchivePage
                 FollowSavedMediaSelection();
             }
             if (readerAnchor != null) _ = RestoreReaderAnchorAsync(readerAnchor, restoreReaderFocus, preserveTab: true);
+            if (listPageSize != _archivePageSize && _listLoaded && appliedSearch != null && !_ended && !_busy && CanRead && _openReader != null && !IsFilenameSearchOpen)
+                OpenActions.Start(() => LoadListAsync(new ListLoad(appliedSearch, restoredOffset, appliedWork, ReloadShownThread: false)), "archive.gallery.restore-results");
         };
     }
 
@@ -320,7 +320,16 @@ public partial class ArchivePage
     {
         if (!_available || _ended || _lifetime.IsCancellationRequested || _busy || IsFilenameSearchOpen) return;
         if (_selectedThread is { } selected && OpenGallery != null)
-            await OpenActions.RunAsync(() => OpenThreadGalleryAsync(selected, null, sender as Control), "archive.current.gallery");
+            await OpenActions.RunAsync(() => OpenCurrentThreadGalleryAsync(selected, sender as Control), "archive.current.gallery");
+    }
+
+    private Task OpenCurrentThreadGalleryAsync(ResourceId thread, Control? origin)
+    {
+        if (OpenMediaGallery != null && ActionableSavedMediaSidebarRow is { } saved) return OpenAssetGalleryAsync(saved, origin);
+        GalleryEntryKey? start = !ArchiveMediaTab.IsSelected && _mediaSidebarShown && !_obscuredByGallery
+            && _displayedSidebarMedium is { } shown && ReferenceEquals(shown.Thread, _thread)
+            ? shown.Attachment.DisplayEntry?.EntryKey : null;
+        return OpenThreadGalleryAsync(thread, start, origin);
     }
 
     private async void OnResultsGalleryClick(object? sender, RoutedEventArgs e)
@@ -330,7 +339,7 @@ public partial class ArchivePage
 
     private async Task OpenResultsGalleryAsync(Control? origin)
     {
-        if (!_available || _ended || _lifetime.IsCancellationRequested || _busy || IsReaderDialogOpen || OpenResultsGallery == null) return;
+        if (!ResultActionsReady || _lifetime.IsCancellationRequested || IsReaderDialogOpen || OpenResultsGallery == null) return;
         CancelPendingGalleryOpen();
         int request = _gallerySelectionRequest, content = _contentRequest;
         using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -368,7 +377,19 @@ public partial class ArchivePage
     {
         if (e.Handled || !_available || _ended || _lifetime.IsCancellationRequested || _busy || IsReaderDialogOpen || sender is not Control list) return;
         if (TryRouteFavoriteKey(list, e) || TryRouteArchiveMediaShortcut(list, e)) return;
-        if (!MeowChan.Desktop.Commands.CommandBindings.Matches(e, "gallery.open") || !MainWindow.IsListCommandSource(e.Source, list)) return;
+        if (!MainWindow.IsListCommandSource(e.Source, list)) return;
+        if (!ShortcutService.IsCapturing && IsReaderMediaGesture(e, ShortcutService.Current))
+        {
+            if (!MediaSelectionReady || _obscuredByGallery || !ReferenceEquals(list, VisibleMediaList) || OpenMediaGallery == null
+                || !CommandRouter.IsRoutingContextActive(list, e.Source) || SelectedMediaRow() is not { } selected) return;
+            e.Handled = true;
+            await OpenActions.RunAsync(() => OpenAssetGalleryAsync(selected, e.Source as Control, [selected],
+                () => MediaSelectionReady && !_obscuredByGallery && ReferenceEquals(list, VisibleMediaList)
+                    && ReferenceEquals(SelectedMediaRow(), selected)),
+                "archive.media.open");
+            return;
+        }
+        if (!CommandBindings.Matches(e, "gallery.open")) return;
         ArchiveAssetRow? row = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Control>()
             .Select(control => control.DataContext).OfType<ArchiveAssetRow>().FirstOrDefault() ?? SelectedMediaRow();
         if (row == null) return;

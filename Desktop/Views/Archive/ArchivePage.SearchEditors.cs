@@ -87,8 +87,11 @@ public partial class ArchivePage
         try { _draftTimeZone = DeviceTimeZone(); DraftEdited("date"); UpdateTimeZoneLabel(); SearchEditorError(""); }
         catch (Exception exception) { SearchEditorError(exception.Message); }
     }
-    private void UpdateTimeZoneLabel() => ArchiveDateZone.Text =
-        Texts.T("archive.dateZone", _draftTimeZone ?? Texts.T("archive.zoneOnUse"));
+    private void UpdateTimeZoneLabel()
+    {
+        ArchiveDateZone.Text = Texts.T("archive.dateZone", _draftTimeZone ?? Texts.T("archive.zoneOnUse"));
+        ToolTip.SetTip(ArchiveDateZone, ArchiveDateZone.Text);
+    }
     private void SearchEditorError(string message)
     {
         ArchiveSearchError.Text = message;
@@ -369,11 +372,9 @@ public partial class ArchivePage
         foreach (string name in new[] { "ArchiveAddSource", "ArchiveAddBoard" }) Control<Button>(name).Content = Texts.T("archive.addFilter");
         AutomationProperties.SetName(ArchiveBoardScope, Texts.T("archive.boardSourceScope"));
         ArchiveDateTitle.Text = Texts.T("archive.dateBasis");
-        ArchiveDateHint.Text = Texts.T("archive.dateHint");
+        ToolTip.SetTip(ArchiveDateTitle, Texts.T("archive.dateHint"));
         ArchiveStartDate.SetLabel(Texts.T("archive.dateFrom"));
         ArchiveEndDate.SetLabel(Texts.T("archive.dateTo"));
-        ArchiveDateFromLabel.Text = Texts.T("archive.dateFrom");
-        ArchiveDateToLabel.Text = Texts.T("archive.dateTo");
         ArchiveUseDeviceZone.Content = Texts.T("archive.useDeviceZone");
         ArchiveRetrySearch.Content = Texts.T("action.retry");
         LocalizeTagFilterEditor();

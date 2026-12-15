@@ -28,8 +28,8 @@ public sealed class IconSquareDismissTests
     {
         Assert.Equal("{StaticResource Workspace.Size.Icon}", Setting("Path.glyph-icon", "Width"));
         Assert.Equal("1.5", Setting("Path.glyph-icon", "StrokeThickness"));
-        Assert.Equal("{StaticResource Workspace.Size.Input}", Setting("Button.icon-square", "Width"));
-        Assert.Equal("{StaticResource Workspace.Size.Input}", Setting("Button.icon-square", "Height"));
+        Assert.Equal("{DynamicResource Workspace.Size.Input}", Setting("Button.icon-square", "Width"));
+        Assert.Equal("{DynamicResource Workspace.Size.Input}", Setting("Button.icon-square", "Height"));
         Assert.Equal("M4,4 L12,12 M12,4 L4,12", WorkspaceIcons.DataOf(WorkspaceIcons.Close));
     }
 

@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Metadata;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -20,7 +21,7 @@ namespace MeowChan.Desktop.Controls;
 /// details panel; Tom's item 35), with no back slot, no back gap and no separator. Children marked
 /// <see cref="IsEndProperty"/> are the row's remaining buttons, right-aligned; everything else is the row's content (title,
 /// toolbar) and fills the room between. Between a back slot and the content lie <see cref="BackGap"/> dip of empty room with one thin
-/// vertical separator (the Workspace.Border token) in the middle, so the way back never reads as one more action.
+/// vertical separator (the Workspace.Line.Strong token) in the middle, so the way back never reads as one more action.
 /// </summary>
 /// <remarks>
 /// <para>Keyboard order (documented choice): the back slot first, then the row's own content, the remaining buttons last, in
@@ -66,10 +67,32 @@ public sealed class HeaderBar : Control
     public static readonly AttachedProperty<bool> IsEndProperty =
         AvaloniaProperty.RegisterAttached<HeaderBar, Control, bool>("IsEnd");
 
+    /// <summary>Lets a scrollable end slot use the width left after the back controls.</summary>
+    public static readonly StyledProperty<bool> ConstrainEndProperty =
+        AvaloniaProperty.Register<HeaderBar, bool>(nameof(ConstrainEnd));
+
+    public static readonly StyledProperty<bool> UseOriginLayoutProperty =
+        AvaloniaProperty.Register<HeaderBar, bool>(nameof(UseOriginLayout));
+
+    public bool UseOriginLayout
+    {
+        get => GetValue(UseOriginLayoutProperty);
+        set => SetValue(UseOriginLayoutProperty, value);
+    }
+
+    private double OriginGap => UseOriginLayout ? WorkspaceMetrics.Space8 : BackGap;
+
+    public bool ConstrainEnd
+    {
+        get => GetValue(ConstrainEndProperty);
+        set => SetValue(ConstrainEndProperty, value);
+    }
+
     private readonly Avalonia.Controls.Controls _children = new();
     private double? _separatorX;
     private double _separatorHeight;
     private IBrush? _separatorBrush;
+    private TopLevel? _scaleOwner;
 
     public HeaderBar()
     {
@@ -84,6 +107,7 @@ public sealed class HeaderBar : Control
 
     static HeaderBar()
     {
+        AffectsMeasure<HeaderBar>(ConstrainEndProperty, UseOriginLayoutProperty);
         IsBackProperty.Changed.AddClassHandler<Control>((control, args) =>
         {
             control.Classes.Set(BackClass, args.GetNewValue<bool>());
@@ -231,15 +255,21 @@ public sealed class HeaderBar : Control
         if (compact != IsCompact) PseudoClasses.Set(":compact", compact);
         Control[] back = Visible(Slot.Back), end = Visible(Slot.End);
         bool hasContent = Visible(Slot.Content).Length > 0;
-        double height = 0;
-        foreach (Control control in back.Concat(end))
-        {
+        foreach (Control control in back)
             control.Measure(new Size(double.PositiveInfinity, availableSize.Height));
-            height = Math.Max(height, control.DesiredSize.Height);
-        }
-        double backWidth = RowWidth(back, BackSpacing), endWidth = RowWidth(end, EndSpacing);
+        double backWidth = RowWidth(back, BackSpacing);
         bool separate = back.Length > 0 && (hasContent || end.Length > 0);
-        double backReach = back.Length == 0 ? 0 : backWidth + (separate ? BackGap : 0);
+        double backReach = back.Length == 0 ? 0 : backWidth + (separate ? OriginGap : 0);
+        double endAvailable = ConstrainEnd
+            ? availableSize.Width - backReach - (hasContent ? EndGap : 0) - EndSpacing * Math.Max(0, end.Length - 1)
+            : double.PositiveInfinity;
+        foreach (Control control in end)
+        {
+            control.Measure(new Size(Math.Max(0, endAvailable), availableSize.Height));
+            endAvailable -= control.DesiredSize.Width;
+        }
+        double height = Math.Max(RowHeight(back), RowHeight(end));
+        double endWidth = RowWidth(end, EndSpacing);
         double endReach = end.Length == 0 ? 0 : endWidth + (hasContent ? EndGap : 0);
         double contentAvailable = Math.Max(0, availableSize.Width - backReach - endReach);
         double contentWidth = 0;
@@ -258,7 +288,7 @@ public sealed class HeaderBar : Control
         bool hasContent = Visible(Slot.Content).Length > 0;
         double backWidth = RowWidth(back, BackSpacing), endWidth = RowWidth(end, EndSpacing);
         bool separate = back.Length > 0 && (hasContent || end.Length > 0);
-        double backReach = back.Length == 0 ? 0 : backWidth + (separate ? BackGap : 0);
+        double backReach = back.Length == 0 ? 0 : backWidth + (separate ? OriginGap : 0);
         double endReach = end.Length == 0 ? 0 : endWidth + (hasContent ? EndGap : 0);
         double x = 0;
         foreach (Control control in back)
@@ -279,8 +309,8 @@ public sealed class HeaderBar : Control
             x += control.DesiredSize.Width + EndSpacing;
         }
         // The separator stands in the middle of the gap behind the back slot, as tall as the slot's tallest control.
-        double? separatorX = separate ? Math.Round(backWidth + (BackGap - SeparatorThickness) / 2) : null;
-        double separatorHeight = separate ? Math.Min(finalSize.Height, RowHeight(back)) : 0;
+        double? separatorX = separate && !UseOriginLayout ? Math.Round(backWidth + (BackGap - SeparatorThickness) / 2) : null;
+        double separatorHeight = separatorX.HasValue ? Math.Min(finalSize.Height, RowHeight(back)) : 0;
         if (separatorX != _separatorX || separatorHeight != _separatorHeight)
         {
             _separatorX = separatorX;
@@ -302,14 +332,21 @@ public sealed class HeaderBar : Control
     {
         base.OnAttachedToVisualTree(e);
         ActualThemeVariantChanged += OnThemeChanged;
+        _scaleOwner = TopLevel.GetTopLevel(this);
+        if (_scaleOwner != null) _scaleOwner.ScalingChanged += OnScalingChanged;
         _separatorBrush = null;
+        InvalidateVisual();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         ActualThemeVariantChanged -= OnThemeChanged;
+        if (_scaleOwner != null) _scaleOwner.ScalingChanged -= OnScalingChanged;
+        _scaleOwner = null;
         base.OnDetachedFromVisualTree(e);
     }
+
+    private void OnScalingChanged(object? sender, EventArgs e) => InvalidateVisual();
 
     private void OnThemeChanged(object? sender, EventArgs e) => ResetSeparatorBrush();
 
@@ -322,8 +359,14 @@ public sealed class HeaderBar : Control
     public override void Render(DrawingContext context)
     {
         if (_separatorX is not { } x || _separatorHeight <= 0) return;
-        // The token of the app's decorative lines; without the application resources (unit tests) nothing is drawn.
-        _separatorBrush ??= this.TryFindResource("Workspace.Border", ActualThemeVariant, out object? found) ? found as IBrush : null;
-        if (_separatorBrush != null) context.FillRectangle(_separatorBrush, new Rect(x, 0, SeparatorThickness, _separatorHeight));
+        _separatorBrush ??= this.TryFindResource(DesignTokenKeys.LineStrong, ActualThemeVariant, out object? found) && found is IBrush line
+            ? line
+            : this.TryFindResource("Workspace.Border", ActualThemeVariant, out found) ? found as IBrush : null;
+        if (_separatorBrush == null) return;
+
+        double hairline = DesignTokenContract.PhysicalHairlineDip(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0);
+        double width = Math.Min(SeparatorThickness, hairline);
+        using (context.PushRenderOptions(new RenderOptions { EdgeMode = EdgeMode.Aliased }))
+            context.FillRectangle(_separatorBrush, new Rect(x + (SeparatorThickness - width) / 2, 0, width, _separatorHeight));
     }
 }

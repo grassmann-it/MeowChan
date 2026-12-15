@@ -24,48 +24,58 @@ internal sealed class GalleryDecisionRow : StackPanel
     /// <summary>Edge of a star glyph in dip.</summary>
     private const int FavoriteGlyphSize = 16;
     private readonly int _starGlyphSize;
-    private readonly TranslateTransform _starOffset = new();
     private readonly bool _popover;
     private readonly bool _sidebar;
+    private readonly bool _keyboardRating;
     private readonly StackPanel _bar = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _unavailable = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+    private readonly ContentControl _noticeSlot = new();
     private readonly TextBlock _error = new() { Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Grid _group = new()
     {
-        ColumnDefinitions = new ColumnDefinitions("Auto,8,Auto,8,Auto"),
+        ColumnDefinitions = new ColumnDefinitions
+        {
+            new(GridLength.Auto),
+            new(WorkspaceMetrics.Space8, GridUnitType.Pixel),
+            new(GridLength.Auto),
+            new(WorkspaceMetrics.Space8, GridUnitType.Pixel),
+            new(GridLength.Auto)
+        },
         HorizontalAlignment = HorizontalAlignment.Left
     };
-    private readonly TextBlock _favoriteLabel = new() { Classes = { "panel-action-label" }, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Grid _favoriteContent;
+    private readonly TextBlock _favoriteLabel = new() { Classes = { "panel-action-label" } };
+    private readonly IconLabel _favoriteContent;
     private bool? _favoriteAvailable;
     private GalleryDecisionView _view = GalleryDecisionView.Unavailable;
     // The star the pointer is on (1 to 5): the stars up to it show as set. Never a state of the row, never a request.
     private int? _preview;
     private bool _restoreFocus;
     private bool _attached;
+    private bool _gallerySidebarChrome;
+    private Control? _labelButton;
     private string? _keyContext;
 
-    internal GalleryDecisionRow(string name, bool compact = false, bool favorite = true, bool sidebar = false)
+    internal GalleryDecisionRow(string name, bool compact = false, bool favorite = true, bool sidebar = false, bool keyboardInSidebar = false, bool dockChrome = false)
     {
         Name = name;
-        _starGlyphSize = compact ? 20 : 24;
-        _popover = !compact;
+        _starGlyphSize = dockChrome ? (int)WorkspaceMetrics.IconNormal : compact ? 20 : 24;
+        _popover = !compact && !dockChrome;
         _sidebar = sidebar;
-        Spacing = 4;
+        _keyboardRating = !sidebar || keyboardInSidebar;
+        Spacing = WorkspaceMetrics.Space4;
         _group.Children.Add(_bar);
         FavoriteVisible = favorite;
         _favorite.Name = name + "Favorite"; _clear.Name = name + "RatingClear"; _group.Name = name + "Rating";
         _favorite.IsThreeState = true;
-        _favoriteContent = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8,
-            Children = { FavoriteStar.Create(false, FavoriteGlyphSize), _favoriteLabel } };
-        Grid.SetColumn(_favoriteLabel, 1);
+        _favoriteContent = new IconLabel(FavoriteStar.Create(false, FavoriteGlyphSize), _favoriteLabel) { SlotThenCenter = true };
+        _favorite.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _favorite.Content = _favoriteContent;
         for (int index = 0; index < _stars.Length; index++)
         {
             int number = index + 1;
             ToggleButton star = _stars[index] = new ToggleButton { Name = name + "Rating" + number, Classes = { "rating-star" } };
             AutomationProperties.SetAutomationId(star, star.Name);
-            if (sidebar) star.Focusable = false;
+            star.Focusable = _keyboardRating;
             star.Click += (_, _) => OnStar(number);
             TransientHover.Attach(star, over => { if (over) Preview(number); else if (_preview == number) Preview(null); });
             _bar.Children.Add(star);
@@ -84,7 +94,7 @@ internal sealed class GalleryDecisionRow : StackPanel
         _group.Children.Add(_clear);
         _group.Children.Add(_favorite);
         Children.Add(_group);
-        Children.Add(_unavailable);
+        Children.Add(_noticeSlot);
         Children.Add(_error);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
         _favorite.Click += OnFavorite;
@@ -101,18 +111,13 @@ internal sealed class GalleryDecisionRow : StackPanel
         double width = !_popover ? WorkspaceMetrics.RatingStarMinWidth
             : availableSize.Width < 336 ? WorkspaceMetrics.InputHeight : WorkspaceMetrics.RatingPopoverStarSize;
         double height = Math.Max(WorkspaceMetrics.InputHeight, width);
-        // The label is the same for on, off and mixed. Measure it even while the icon form is shown.
-        double labelWidth = new FormattedText(_favoriteLabel.Text ?? "", Texts.Culture, FlowDirection,
-            new Typeface(_favoriteLabel.FontFamily, _favoriteLabel.FontStyle, _favoriteLabel.FontWeight),
-            _favoriteLabel.FontSize, _favoriteLabel.Foreground).Width;
-        double favoriteWidth = 2 + 24 + FavoriteGlyphSize + 8 + Math.Ceiling(labelWidth);
-        bool labelFits = availableSize.Width >= width * _stars.Length + 48 + favoriteWidth;
-        _favoriteLabel.IsVisible = labelFits;
-        _favoriteContent.ColumnSpacing = labelFits ? 8 : 0;
+        double labelPadding = _gallerySidebarChrome ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space12;
+        double favoriteWidth = 2 + 2 * labelPadding + _favoriteContent.SlotWidth + Math.Ceiling(_favoriteContent.MeasureLabelWidth());
+        double clearWidthWithGaps = _clear.Width + _group.ColumnDefinitions[1].Width.Value + _group.ColumnDefinitions[3].Width.Value;
+        bool labelFits = _labelButton?.IsVisible != true && availableSize.Width >= width * _stars.Length + clearWidthWithGaps + favoriteWidth;
+        _favoriteContent.ShowLabel = labelFits;
         _favorite.Width = labelFits ? favoriteWidth : WorkspaceMetrics.InputHeight;
-        _favorite.Padding = new Thickness(labelFits ? 12 : 0, 0);
-        _group.ColumnDefinitions[3].Width = new GridLength(FavoriteVisible ? 8 : 0);
-        _starOffset.X = (_starGlyphSize - width) / 2;
+        _favorite.Padding = new Thickness(labelFits ? labelPadding : 0, 0);
         foreach (ToggleButton star in _stars)
         {
             star.Width = width;
@@ -121,15 +126,52 @@ internal sealed class GalleryDecisionRow : StackPanel
         return base.MeasureOverride(availableSize);
     }
 
+    internal void AttachLabelButton(Control button)
+    {
+        _labelButton = button;
+        _group.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        Grid.SetColumn(button, _group.ColumnDefinitions.Count - 1);
+        _group.Children.Add(button);
+    }
+
     internal ToggleButton FavoriteButton => _favorite;
+
+    internal void UseGallerySidebarChrome()
+    {
+        _gallerySidebarChrome = true;
+        _favoriteContent.LabelGap = WorkspaceMetrics.IconTextGapCompact;
+        FavoriteButton.Classes.Add("bar-flat");
+        ClearButton.Classes.Add("bar-flat");
+    }
     /// <summary>False hides the favourite button (a popover whose host has no favourites call for its targets); the stars stay.</summary>
-    internal bool FavoriteVisible { get => _favorite.IsVisible; set => _favorite.IsVisible = value; }
+    internal bool FavoriteVisible
+    {
+        get => _favorite.IsVisible;
+        set
+        {
+            _favorite.IsVisible = value;
+            _group.ColumnDefinitions[3].Width = new GridLength(value ? WorkspaceMetrics.Space8 : 0);
+        }
+    }
     internal IReadOnlyList<ToggleButton> StarButtons => _stars;
     internal Button ClearButton => _clear;
     internal double ClearGap { set => _group.ColumnDefinitions[1].Width = new GridLength(value); }
     internal Control RatingBar => _bar;
     internal GalleryDecisionView View => _view;
     internal Control RatingGroup => _group;
+    internal Func<bool>? CanChange { get; set; }
+    internal bool ReserveNoticeSpace
+    {
+        set
+        {
+            _noticeSlot.MinHeight = value ? WorkspaceMetrics.Space16 : 0;
+            _unavailable.MaxLines = value ? 1 : 0;
+            _unavailable.TextTrimming = value ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+            _unavailable.TextWrapping = value ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        }
+    }
+
+    private bool ChangesAllowed => CanChange?.Invoke() != false;
 
     internal void SetError(string? message)
     {
@@ -140,11 +182,11 @@ internal sealed class GalleryDecisionRow : StackPanel
     /// <summary>The star that takes the focus: the checked one (the current rating), star 1 while the medium is unrated.</summary>
     internal ToggleButton FocusStar => _stars.FirstOrDefault(star => star.IsChecked == true) ?? _stars[0];
 
-    /// <summary>Puts the keyboard focus on <see cref="FocusStar"/> (as a Tab would); false when the row cannot take it (disabled or not shown).</summary>
-    internal bool FocusRating()
+    /// <summary>Moves focus to <see cref="FocusStar"/>; false when the row cannot take it (disabled or not shown).</summary>
+    internal bool FocusRating(NavigationMethod method = NavigationMethod.Unspecified)
     {
         ToggleButton star = FocusStar;
-        return star.IsEffectivelyEnabled && star.IsEffectivelyVisible && star.Focus(NavigationMethod.Tab);
+        return star.IsEffectivelyEnabled && star.IsEffectivelyVisible && star.Focus(method);
     }
 
     /// <summary>True while the keyboard focus is on one of the stars or the remove button.</summary>
@@ -171,7 +213,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     /// </summary>
     internal bool RequestRating(int? value)
     {
-        if (!_view.Available || value is < 1 or > 5) return false;
+        if (!ChangesAllowed || !_view.Available || value is < 1 or > 5) return false;
         if (value == null && !_view.Rating.HasValue && !_view.RatingMixed) return true; // nothing to remove: the key is the row's, it changes nothing
         Show(_view, _favoriteAvailable);
         RatingRequested?.Invoke(value);
@@ -184,7 +226,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     /// </summary>
     internal bool RequestFavorite(FavoriteKeyAction action)
     {
-        if (!_favorite.IsEnabled || !FavoriteVisible || action == FavoriteKeyAction.None) return false;
+        if (!ChangesAllowed || !_favorite.IsEnabled || !FavoriteVisible || action == FavoriteKeyAction.None) return false;
         bool wanted = action switch { FavoriteKeyAction.Add => true, FavoriteKeyAction.Remove => false, _ => _view.NextFavorite };
         bool all = _view.Favorite == GalleryDecisionCoverage.All, none = _view.Favorite == GalleryDecisionCoverage.None;
         if (action == FavoriteKeyAction.Add && all || action == FavoriteKeyAction.Remove && none) return true;
@@ -207,10 +249,11 @@ internal sealed class GalleryDecisionRow : StackPanel
     {
         _favoriteAvailable = favoriteAvailable;
         _view = view ?? throw new ArgumentNullException(nameof(view));
+        if (!view.Available) _preview = null;
         bool all = view.Favorite == GalleryDecisionCoverage.All;
         _favorite.IsEnabled = favoriteAvailable ?? view.Available;
         _favorite.IsChecked = view.Favorite == GalleryDecisionCoverage.Some ? null : all;
-        _favoriteContent.Children[0] = FavoriteStar.Create(all, FavoriteGlyphSize, mixed: view.Favorite == GalleryDecisionCoverage.Some);
+        _favoriteContent.Icon = FavoriteStar.Create(all, FavoriteGlyphSize, mixed: view.Favorite == GalleryDecisionCoverage.Some);
         _favoriteLabel.Text = Texts.T("gallery.decision.favorite");
         ToolTip.SetTip(_favorite, view.Favorite == GalleryDecisionCoverage.Some ? GalleryDecisionText.Favorite(view)
             : _favoriteLabel.Text + " · " + Texts.T("gallery.decision.favorite.tip"));
@@ -223,7 +266,7 @@ internal sealed class GalleryDecisionRow : StackPanel
             ToggleButton star = _stars[index];
             star.IsEnabled = view.Available;
             star.IsChecked = view.Available && !view.RatingMixed && rating == index + 1;
-            star.IsTabStop = !_sidebar && index == stopIndex;
+            star.IsTabStop = _keyboardRating && index == stopIndex;
         }
         _clear.IsTabStop = false;
         _clear.IsEnabled = view.Available && (view.Rating.HasValue || view.RatingMixed);
@@ -233,12 +276,15 @@ internal sealed class GalleryDecisionRow : StackPanel
         AutomationProperties.SetHelpText(_bar, caption);
         AutomationProperties.SetAccessibilityView(_bar, AccessibilityView.Content);
         ToolTip.SetTip(_bar, caption);
-        _unavailable.IsVisible = !_sidebar && !view.Available;
-        _unavailable.Text = Texts.T("gallery.decision.status.unavailable");
+        bool showNotice = view.HasValue && !view.Available && (!_sidebar || view.ShowUnavailableNotice);
+        _unavailable.Text = showNotice ? caption : null;
+        ToolTip.SetTip(_unavailable, _unavailable.Text);
+        _noticeSlot.Content = showNotice ? _unavailable : null;
+        _noticeSlot.IsVisible = showNotice || _noticeSlot.MinHeight > 0;
         if (_sidebar)
         {
             ToolTip.SetShowOnDisabled(_group, true);
-            ToolTip.SetTip(_group, view.Available ? caption : _unavailable.Text);
+            ToolTip.SetTip(_group, caption);
         }
         // Keep the current rating available to assistive technology and hover.
         AutomationProperties.SetHelpText(_group, ShortcutHelp.Append(GalleryDecisionText.Summary(view),
@@ -253,7 +299,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     /// </summary>
     internal void Preview(int? number)
     {
-        if (number is < 1 or > 5 || !_view.Available) number = null;
+        if (number is < 1 or > 5 || !_view.Available || !ChangesAllowed) number = null;
         if (_preview == number) return;
         _preview = number;
         Paint();
@@ -272,9 +318,7 @@ internal sealed class GalleryDecisionRow : StackPanel
         for (int index = 0; index < _stars.Length; index++)
         {
             ToggleButton star = _stars[index];
-            Border glyph = RatingStar.Create(index < shown, _starGlyphSize, tinted: !previewing);
-            glyph.RenderTransform = _starOffset;
-            star.Content = glyph;
+            star.Content = RatingStar.Create(index < shown, _starGlyphSize, tinted: !previewing);
             star.Classes.Set("rating-preview", previewing && index < shown);
         }
     }
@@ -290,6 +334,16 @@ internal sealed class GalleryDecisionRow : StackPanel
         set { if (string.Equals(_keyContext, value, StringComparison.Ordinal)) return; _keyContext = value; Localize(); }
     }
 
+    private bool _tagLayerHints;
+
+    internal void UseTagLayerHints()
+    {
+        _tagLayerHints = true;
+        foreach (Control control in _stars.Cast<Control>().Append(_favorite).Append(_clear))
+            QuickTagSurface.KeepFocusOnPointer(control);
+        Localize();
+    }
+
     /// <summary>Names, tooltips (with the gestures as bound now) and the group name, in the current language.</summary>
     internal void Localize()
     {
@@ -301,6 +355,13 @@ internal sealed class GalleryDecisionRow : StackPanel
             string label = CommandCatalog.Label(id);
             AutomationProperties.SetName(_stars[number - 1], label);
             string tip = CommandCatalog.ShortcutTooltipDisplay(id, _keyContext) is { } gesture ? label + " · " + gesture : label;
+            if (_tagLayerHints)
+            {
+                EffectiveShortcutBindings bindings = ShortcutService.Current;
+                string writing = string.Join(" / ", TagKeyScope.RatingGestures(number, bindings, _keyContext, shifted: true)
+                    .Select(key => key.Display(bindings.Platform)));
+                if (writing.Length > 0) tip += " · " + Texts.T("tags.quick.layer.starWriting", writing);
+            }
             ToolTip.SetTip(_stars[number - 1], tip);
             AutomationProperties.SetHelpText(_stars[number - 1], tip);
         }
@@ -323,20 +384,20 @@ internal sealed class GalleryDecisionRow : StackPanel
     private void OnFavorite(object? sender, RoutedEventArgs e)
     {
         Show(_view, _favoriteAvailable);
-        FavoriteRequested?.Invoke(_view.NextFavorite);
+        if (ChangesAllowed) FavoriteRequested?.Invoke(_view.NextFavorite);
         GiveFocusBack();
     }
 
     private void OnStar(int number)
     {
         Show(_view, _favoriteAvailable);
-        RatingRequested?.Invoke(!_view.RatingMixed && _view.Rating == number ? null : number);
+        if (ChangesAllowed) RatingRequested?.Invoke(!_view.RatingMixed && _view.Rating == number ? null : number);
         GiveFocusBack();
     }
 
     private void OnClear(object? sender, RoutedEventArgs e)
     {
-        RatingRequested?.Invoke(null);
+        if (ChangesAllowed) RatingRequested?.Invoke(null);
         GiveFocusBack();
     }
 

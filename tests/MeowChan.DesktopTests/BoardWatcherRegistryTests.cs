@@ -136,7 +136,8 @@ public sealed class BoardWatcherRegistryTests
         string url = source.Board.BoardUri.AbsoluteUri;
         TimeSpan ownInterval = TimeSpan.FromMinutes(12);
         using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
-        await using (Registry registry = CreateRegistry(profile.Path, source, lease))
+        await using (DownloadQueue queue = new(1, 1024 * 1024))
+        await using (Registry registry = CreateRegistry(profile.Path, source, lease, queue))
         {
             await registry.StartAsync(lease);
             await registry.ApplyBoardAdmissionAsync(url, new BoardAdmissionPolicy([], null, null, 12));
@@ -145,7 +146,8 @@ public sealed class BoardWatcherRegistryTests
 
         var reopened = new DirectSource();
         using ProfileLease reopenedLease = ProfileLease.Acquire(profile.Path);
-        await using Registry restored = CreateRegistry(profile.Path, reopened, reopenedLease);
+        await using DownloadQueue reopenedQueue = new(1, 1024 * 1024);
+        await using Registry restored = CreateRegistry(profile.Path, reopened, reopenedLease, reopenedQueue);
         await restored.StartAsync(reopenedLease);
         Assert.Same(reopened.Board, Assert.Single(restored.Boards));
         Assert.Equal(ownInterval, Assert.Single(reopened.Board.ScheduledDelays));
@@ -171,9 +173,9 @@ public sealed class BoardWatcherRegistryTests
         Assert.Equal(newGlobalInterval, reopened.Board.ScheduledDelays[^1]);
     }
 
-    private static Registry CreateRegistry(string path, DirectSource source, ProfileLease lease)
+    private static Registry CreateRegistry(string path, DirectSource source, ProfileLease lease, DownloadQueue queue)
     {
-        var registry = new Registry([source], new DownloadQueue(1, 1024 * 1024), path,
+        var registry = new Registry([source], queue, path,
             TimeSpan.FromSeconds(70), 70, new SessionStore(path, lease));
         registry.ConfigureBoardAdmission(new BoardAdmissionStore(path, lease));
         return registry;

@@ -22,9 +22,14 @@ internal sealed record ManualImportOutcome(ManualImportBatch Batch, bool TagsReq
 /// </summary>
 internal sealed partial class DesktopSessionHost
 {
+    private const string ManualImportAdmissionAction = nameof(RunManualImportAsync);
+    private const string ManualImportAdmissionTarget = "manual-import";
+
     private readonly object _manualImportSync = new();
     private ManualImportCatalogStore? _manualImportStore;
     private readonly MediaStore _manualImportMedia = new();
+
+    private MediaStore ManualImportMedia => ManualImportMediaForTests ?? _manualImportMedia;
 
     private ManualImportCatalogStore ManualImportStore
     {
@@ -79,11 +84,15 @@ internal sealed partial class DesktopSessionHost
         ObjectDisposedException.ThrowIf(_disposed, this);
         ManualImportLimits limits = Config.ImportLimits;
         string root = ManualImportDownloadRoot;
-        return Task.Run(() => ManualImportPlanner.PlanAsync(request, limits, root, knownMedia, progress, token), token);
+        return Task.Run(() => ManualImportPlanner.PlanAsync(request, limits, root, knownMedia, progress, token,
+            profileDirectory: ProfileDirectory, readBoundary: ReadLocalMediaBoundary), token);
     }
 
     /// <summary>Test seam: replaces the volume free-space probe of the import.</summary>
     internal Func<string, long?>? ManualImportFreeSpaceForTests { get; set; }
+
+    /// <summary>Test seam: replaces the media store used by manual and video imports.</summary>
+    internal MediaStore? ManualImportMediaForTests { get; set; }
 
     /// <summary>
     /// Copies the new files of a checked plan into a fresh batch and then gives the batch tags to the copied files.
@@ -96,10 +105,10 @@ internal sealed partial class DesktopSessionHost
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(options);
         ManualImportCatalogStore store = ManualImportStore;
-        ManualImportExecutor executor = new(store, _manualImportMedia, freeSpace: ManualImportFreeSpaceForTests);
+        ManualImportExecutor executor = new(store, ManualImportMedia, freeSpace: ManualImportFreeSpaceForTests);
         string root = ManualImportDownloadRoot;
         ManualImportOptions effective = options with { ReserveBytes = Math.Max(0, Config.MinimumFreeSpaceGiB) * 1024L * 1024 * 1024 };
-        ManualImportResult result = await RunInteractiveWithAdmissionAsync(nameof(RunManualImportAsync), "manual-import",
+        ManualImportResult result = await RunInteractiveWithAdmissionAsync(ManualImportAdmissionAction, ManualImportAdmissionTarget,
             admission => Task.Run(() => executor.ExecuteAsync(plan, effective, root, admission, progress, token), CancellationToken.None))
             .ConfigureAwait(false);
         SignalChanged();
@@ -115,7 +124,7 @@ internal sealed partial class DesktopSessionHost
             // => no tag defined, files stay imported, batch marked "tags not applied", a later retry is idempotent).
             await DefineAndSetMediaSubjectTagBatchAsync(batch.Tags, subjects, null, CancellationToken.None).ConfigureAwait(false);
             added.AddRange(batch.Tags);
-            batch = await RunInteractiveWithAdmissionAsync("manual-import-tags", ManualImportIdentity.Format(batch.Id),
+            batch = await RunInteractiveWithAdmissionAsync(ManualImportAdmissionAction, ManualImportAdmissionTarget,
                 admission => Task.Run(() => executor.MarkTagsApplied(batch.Id, admission, CancellationToken.None))).ConfigureAwait(false);
             return new(batch, true, true, null, added, Array.Empty<string>());
         }

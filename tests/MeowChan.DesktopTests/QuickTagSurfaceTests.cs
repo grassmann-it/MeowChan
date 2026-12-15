@@ -10,6 +10,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -56,6 +57,73 @@ public sealed class QuickTagSurfaceTests : IDisposable
         return name!;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LayerHelpWrapsAtSidebarWidth(bool fieldLayer) => BooruComponentDispatcher.Run(() =>
+    {
+        TagKeyLayer layer = fieldLayer ? TagKeyLayer.Field : TagKeyLayer.Picture;
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        using var session = new QuickTagSession(QuickTagTarget.For(Single(store, Entry("a", 'a'))));
+        using var surface = new QuickTagSurface(session, platform: ShortcutPlatform.Linux) { HasPictureLayer = true };
+        surface.UseSidebarHeader();
+        surface.PresentLayer(layer, canSkip: true);
+        var window = new Window { Width = 360, Height = 620, Content = surface };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var labels = surface.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            TextBlock actions = Assert.Single(labels, label => label.Name == "QuickTagLayerActions");
+            TextBlock escape = Assert.Single(labels, label => label.Name == "QuickTagLayerEscape");
+            Assert.Contains(layer == TagKeyLayer.Field ? "Shift+1" : "1", actions.Text);
+            Assert.Equal(Avalonia.Media.TextWrapping.Wrap, actions.TextWrapping);
+            Assert.Equal(Avalonia.Media.TextWrapping.Wrap, escape.TextWrapping);
+            Assert.All(actions.TextLayout.TextLines, line => Assert.False(line.HasCollapsed));
+            Assert.True(escape.TranslatePoint(default, actions)!.Value.Y >= actions.Bounds.Height);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void TheQuickTagKeycapFitsItsShapedCaptionAtMaximumUiScale() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        TagId tag = store.Define("surface").Tag;
+        using var session = new QuickTagSession(QuickTagTarget.For(Single(store, Entry("a", 'a'))));
+        using var surface = new QuickTagSurface(session, platform: ShortcutPlatform.Linux)
+        {
+            Suggestions = new DelegateQuickTagSuggestions(request =>
+                [new(request.Snapshot.Find(tag)!.Name, tag, 9, QuickTagReason.Thread, 4)])
+        };
+        var window = new Window { Width = 480, Height = 220, Content = surface };
+        try
+        {
+            var config = new Config { UiTextPercent = 150 };
+            DesignTokenRuntime.WriteResources(Assert.IsType<ResourceDictionary>(window.Resources),
+                ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!);
+            window.Show();
+            window.UpdateLayout();
+            Button suggestion = Assert.Single(surface.SuggestionButtons);
+            Border keycap = Assert.Single(suggestion.GetVisualDescendants().OfType<Border>(),
+                border => border.Classes.Contains("chip-key") && border.IsEffectivelyVisible);
+            var label = Assert.IsType<TextBlock>(keycap.Child);
+            Assert.Equal(16.5, label.FontSize);
+            Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
+            Point top = label.TranslatePoint(default, keycap)!.Value;
+            Assert.InRange(top.Y, 0, keycap.Bounds.Height);
+            Assert.InRange(top.Y + label.TextLayout.Height, 16.5, keycap.Bounds.Height + 0.01);
+            Assert.InRange(top.X + label.TextLayout.Width, 1, keycap.Bounds.Width + 0.01);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void GalleryHeaderCounterKeepsLiveTextVisibilityAndAccessibleNameInTheSidebar()
     {
@@ -70,6 +138,14 @@ public sealed class QuickTagSurfaceTests : IDisposable
         counter.Show(new(4, 27, false));
         Assert.Equal("No. 4 / 27", label.Text);
         Assert.Equal("Medium 4 of 27", AutomationProperties.GetName(counter));
+        Assert.Equal("Medium 4 of 27", ToolTip.GetTip(counter));
+        Texts.SetLanguage("de");
+        counter.Localize();
+        Assert.Equal("Nr. 4 / 27", label.Text);
+        Assert.Equal("Medium 4 von 27", AutomationProperties.GetName(counter));
+        Texts.SetLanguage("en");
+        counter.Localize();
+        Assert.Equal("No. 4 / 27", label.Text);
         Assert.Equal("Medium 4 of 27", ToolTip.GetTip(counter));
         Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(counter));
         Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(label));
@@ -463,6 +539,20 @@ public sealed class QuickTagSurfaceTests : IDisposable
             var unbound = EffectiveShortcutBindings.Build(changed.Set(id, Array.Empty<ShortcutGesture>()), platform);
             Assert.Empty(rebound.Issues);
             Assert.Empty(unbound.Issues);
+            if (id == QuickTagCommands.FocusField)
+            {
+                string? PictureFocusBinding(KeyGesture key, EffectiveShortcutBindings snapshot) =>
+                    TagKeyScope.Classify(true, TagKeyLayer.Picture, true, false, false,
+                        new KeyEventArgs { Key = key.Key, KeyModifiers = key.KeyModifiers }, snapshot).CommandId;
+                foreach (var old in EffectiveShortcutBindings.Defaults(CommandCatalog.Get(id), platform))
+                {
+                    Assert.NotEqual(id, PictureFocusBinding(old.Resolve(platform), rebound));
+                    Assert.NotEqual(id, PictureFocusBinding(old.Resolve(platform), unbound));
+                }
+                Assert.Equal(id, PictureFocusBinding(replacement.Resolve(platform), rebound));
+                Assert.NotEqual(id, PictureFocusBinding(replacement.Resolve(platform), unbound));
+                continue;
+            }
             foreach (QuickTagFocus focus in Enum.GetValues<QuickTagFocus>())
             {
                 QuickTagKeyRoute Route(KeyGesture key, EffectiveShortcutBindings snapshot) => QuickTagKeys.Route(key.Key,
@@ -479,8 +569,10 @@ public sealed class QuickTagSurfaceTests : IDisposable
     }
 
     [Theory]
-    // Alt+n toggles suggestions. In the field, bare digits and macOS Option+n stay with text input.
+    // Alt+n (Ctrl+n on macOS) toggles suggestions in the field and the strip. Bare digits and macOS Option+n stay with text input.
     [InlineData(Key.D3, KeyModifiers.Alt, QuickTagFocus.Field, false, false, ShortcutPlatform.Linux, QuickTagKeyAction.ToggleSuggestion, 2)]
+    [InlineData(Key.D1, KeyModifiers.Control, QuickTagFocus.Field, false, true, ShortcutPlatform.MacOS, QuickTagKeyAction.ToggleSuggestion, 0)]
+    [InlineData(Key.D3, KeyModifiers.Control, QuickTagFocus.Field, false, false, ShortcutPlatform.MacOS, QuickTagKeyAction.ToggleSuggestion, 2)]
     [InlineData(Key.NumPad9, KeyModifiers.Alt, QuickTagFocus.Assigned, false, true, ShortcutPlatform.Windows, QuickTagKeyAction.None, 0)]
     [InlineData(Key.D1, KeyModifiers.Meta, QuickTagFocus.Field, false, true, ShortcutPlatform.MacOS, QuickTagKeyAction.None, 0)]
     [InlineData(Key.D1, KeyModifiers.Alt, QuickTagFocus.Field, false, true, ShortcutPlatform.MacOS, QuickTagKeyAction.None, 0)]
@@ -513,7 +605,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
     [InlineData(Key.Z, KeyModifiers.Meta, QuickTagFocus.Assigned, false, true, ShortcutPlatform.MacOS, QuickTagKeyAction.Undo, 0)]
     // Escape is layered and never needs more than two presses (Tom, 16.11.2026): text in the field goes first (with its list), an open list over an
     // empty field next, then the surface closes, from any of its elements.
-    [InlineData(Key.Escape, KeyModifiers.None, QuickTagFocus.Field, true, false, ShortcutPlatform.Linux, QuickTagKeyAction.ClearField, 0)]
+    [InlineData(Key.Escape, KeyModifiers.None, QuickTagFocus.Field, true, false, ShortcutPlatform.Linux, QuickTagKeyAction.CloseList, 0)]
     [InlineData(Key.Escape, KeyModifiers.None, QuickTagFocus.Field, false, false, ShortcutPlatform.Linux, QuickTagKeyAction.ClearField, 0)]
     [InlineData(Key.Escape, KeyModifiers.None, QuickTagFocus.Field, true, true, ShortcutPlatform.Linux, QuickTagKeyAction.CloseList, 0)]
     [InlineData(Key.Escape, KeyModifiers.None, QuickTagFocus.Field, false, true, ShortcutPlatform.Linux, QuickTagKeyAction.Close, 0)]
@@ -533,6 +625,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
     [InlineData(Key.PageDown, KeyModifiers.Shift, QuickTagKeyAction.MarkNext)]
     [InlineData(Key.PageUp, KeyModifiers.Shift, QuickTagKeyAction.UnmarkPrevious)]
     [InlineData(Key.Enter, KeyModifiers.Control, QuickTagKeyAction.CommitAndNext)]
+    [InlineData(Key.V, KeyModifiers.Control | KeyModifiers.Shift, QuickTagKeyAction.CopyPrevious)]
     [InlineData(Key.T, KeyModifiers.Control, QuickTagKeyAction.ThreadSection)]
     public void GalleryNavigationKeysExistOnlyWhereTheHostMoves(Key key, KeyModifiers modifiers, object expected)
     {
@@ -548,7 +641,8 @@ public sealed class QuickTagSurfaceTests : IDisposable
     {
         Assert.Equal("Alt+1", QuickTagKeys.SuggestionGesture(0, ShortcutPlatform.Linux));
         Assert.Equal("Alt+9", QuickTagKeys.SuggestionGesture(8, ShortcutPlatform.Windows));
-        Assert.Equal("⌥1", QuickTagKeys.SuggestionGesture(0, ShortcutPlatform.MacOS));
+        Assert.Equal("⌃1 / ⌥1", QuickTagKeys.SuggestionGesture(0, ShortcutPlatform.MacOS));
+        Assert.Equal("⌃9 / ⌥9", QuickTagKeys.SuggestionGesture(8, ShortcutPlatform.MacOS));
         Assert.Null(QuickTagKeys.SuggestionGesture(9, ShortcutPlatform.Linux));
         Assert.Equal("Ctrl+Z", QuickTagKeys.UndoGesture(ShortcutPlatform.Linux));
         Assert.Equal("⌘Z", QuickTagKeys.UndoGesture(ShortcutPlatform.MacOS));
@@ -626,7 +720,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
 
     [Theory]
     [InlineData(ShortcutPlatform.Linux, "Alt+1", "Alt+2")]
-    [InlineData(ShortcutPlatform.MacOS, "⌥1", "⌥2")]
+    [InlineData(ShortcutPlatform.MacOS, "⌃1", "⌃2")]
     public async Task SuggestionChipsCarryNumberReasonAndUsesInTheirNameAndToggleThroughTheSession(
         ShortcutPlatform platform, string firstKey, string secondKey)
     {
@@ -669,7 +763,8 @@ public sealed class QuickTagSurfaceTests : IDisposable
             await surface.ToggleSuggestionAsync(2); // Alt+3 creates blue_eyes
             surface.Refresh();
             Assert.Equal(new[] { "blue_eyes", "wip" }, NamesOn(store, entry));
-            Assert.Equal(new[] { "surface" }, surface.Shown.Select(item => item.Name.Display)); // carried tags leave the strip
+            Assert.Equal(new[] { "surface", "wip", "blue_eyes" }, surface.Shown.Select(item => item.Name.Display));
+            Assert.Contains(WorkspaceChips.TagPillAssigned, surface.SuggestionButtons[1].Classes);
             Assert.True(surface.Execute(new QuickTagKeyRoute(QuickTagKeyAction.ToggleSuggestion, 5))); // Alt+6 without a sixth chip: swallowed
             Assert.False(surface.Execute(new QuickTagKeyRoute(QuickTagKeyAction.ToggleBadge, 'Q')));     // no chip has Q
 
@@ -683,7 +778,9 @@ public sealed class QuickTagSurfaceTests : IDisposable
             Assert.Contains("workspace-meta", surface.Status.Classes);
             Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(surface.Status));
             Assert.Equal("Tags for 1699999999123.jpg", AutomationProperties.GetName(surface));
-            Assert.Equal("Suggestions: 1, assigned: 2. Escape closes.", AutomationProperties.GetHelpText(surface));
+            Assert.Equal("Suggestions: 3, assigned: 2. Escape closes.", AutomationProperties.GetHelpText(surface));
+            await surface.ToggleSuggestionAsync(2);
+            Assert.Equal(new[] { "wip" }, NamesOn(store, entry));
         }
     }
 
@@ -784,9 +881,12 @@ public sealed class QuickTagSurfaceTests : IDisposable
             Assert.Equal("Close", AutomationProperties.GetName(surface.CloseButton));
             Assert.Equal("Close · Esc", ToolTip.GetTip(surface.CloseButton));
             Assert.Equal(HorizontalAlignment.Stretch, surface.Footer.HorizontalAlignment); // the tag editor sits at the right edge of the row
-            Assert.Equal(new Control[] { surface.UndoButton, surface.StampButton, surface.AdvancedButton }, surface.Footer.Children.ToArray());
+            // r92: the footer keeps the command that leaves the editor; Undo sits in the status row, the stamp under the suggestions.
+            Assert.Equal(new Control[] { surface.AdvancedButton }, surface.Footer.Children.ToArray());
+            Assert.Same(surface.StatusRow, surface.UndoButton.Parent);
             Assert.DoesNotContain(surface.CloseButton, surface.Footer.Children);
             Assert.False(surface.UndoButton.IsEnabled); // nothing to undo yet
+            Assert.False(surface.UndoButton.IsVisible);
             Assert.Equal("Tags · 1699999999123.jpg", surface.Title.Text);
             Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, surface.Title.TextTrimming);
 
@@ -816,9 +916,11 @@ public sealed class QuickTagSurfaceTests : IDisposable
         using (session)
         using (surface)
         {
-            Button[] buttons = { surface.UndoButton, surface.StampButton, surface.AdvancedButton };
-            string[] icons = { "corner-up-left", "check-square", "external-link" };
-            string[] texts = { Texts.T("tags.quick.undo"), Texts.T("tags.quick.stamp.button"), Texts.T("tags.quick.advanced") };
+            // r92: only the editor command stays in the footer; Undo and the stamp live in the flow (QuickTagFieldActionsTests).
+            Button[] buttons = { surface.AdvancedButton };
+            string[] icons = { "external-link" };
+            string[] texts = { Texts.T("tags.quick.advanced") };
+            Assert.Equal(("corner-up-left", Texts.T("tags.quick.undo")), surface.FooterLabelOf(surface.UndoButton));
             void AssertLabels()
             {
                 for (int index = 0; index < buttons.Length; index++)
@@ -830,7 +932,9 @@ public sealed class QuickTagSurfaceTests : IDisposable
                     Assert.Equal(1, text.MaxLines);
                     Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, text.TextWrapping);
                     Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, text.TextTrimming);
-                    Assert.Equal(HorizontalAlignment.Left, buttons[index].HorizontalContentAlignment);
+                    IconLabel content = Assert.IsType<IconLabel>(buttons[index].Content);
+                    Assert.Equal(surface.FooterStacked, content.SlotThenCenter);
+                    Assert.Equal(Avalonia.Media.TextAlignment.Center, text.TextAlignment);
                     Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(buttons[index])));
                     Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetHelpText(buttons[index])));
                     Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(buttons[index]) as string));
@@ -842,10 +946,10 @@ public sealed class QuickTagSurfaceTests : IDisposable
             Assert.False(surface.FooterStacked);
             Assert.Equal(HorizontalAlignment.Stretch, surface.Footer.HorizontalAlignment);
             Assert.Single(surface.Footer.RowDefinitions);
-            Assert.Equal(3, surface.Footer.ColumnDefinitions.Count);
-            Assert.Equal(new[] { 0, 1, 2 }, buttons.Select(Grid.GetColumn));
+            Assert.Single(surface.Footer.ColumnDefinitions);
+            Assert.Equal(new[] { 0 }, buttons.Select(Grid.GetColumn));
             Assert.All(buttons, button => Assert.Equal(0, Grid.GetRow(button)));
-            Assert.Equal(new[] { HorizontalAlignment.Left, HorizontalAlignment.Left, HorizontalAlignment.Right }, buttons.Select(button => button.HorizontalAlignment));
+            Assert.Equal(new[] { HorizontalAlignment.Right }, buttons.Select(button => button.HorizontalAlignment));
             AssertLabels();
 
             // Side panel width (the default panel is 320 dip wide): one column, one button per line, each at full width, 8 dip apart.
@@ -853,13 +957,13 @@ public sealed class QuickTagSurfaceTests : IDisposable
             Assert.True(surface.FooterStacked);
             Assert.Equal(HorizontalAlignment.Stretch, surface.Footer.HorizontalAlignment);
             Assert.Single(surface.Footer.ColumnDefinitions);
-            Assert.Equal(3, surface.Footer.RowDefinitions.Count);
-            Assert.Equal(new[] { 0, 1, 2 }, buttons.Select(Grid.GetRow));
+            Assert.Single(surface.Footer.RowDefinitions);
+            Assert.Equal(new[] { 0 }, buttons.Select(Grid.GetRow));
             Assert.All(buttons, button => Assert.Equal(0, Grid.GetColumn(button)));
             Assert.All(buttons, button => Assert.Equal(HorizontalAlignment.Stretch, button.HorizontalAlignment));
             Assert.Equal(8, surface.Footer.RowSpacing);
             Assert.Equal(0, surface.Footer.ColumnSpacing);
-            Assert.Equal(buttons, surface.Footer.Children.ToArray()); // the tab order stays undo, stamp, editor
+            Assert.Equal(buttons, surface.Footer.Children.ToArray());
             AssertLabels();
 
             // Back to the row from the compact width on; a width of 0 (not laid out yet) changes nothing.
@@ -966,9 +1070,9 @@ public sealed class QuickTagSurfaceTests : IDisposable
     [InlineData("ja", "元に戻す", "スタンプ", "タグエディターを開く")]
     [InlineData("ko", "실행 취소", "스탬프", "태그 편집기 열기")]
     [InlineData("pt-BR", "Desfazer", "Carimbo", "Abrir editor de tags")]
-    [InlineData("cs", "Zpět", "Razítko", "Otevřít editor štítků")]
+    [InlineData("cs", "Zpět", "Razítko", "Upravit štítky…")]
     [InlineData("it", "Annulla", "Timbro", "Apri editor dei tag")]
-    [InlineData("pl", "Cofnij", "Stempel", "Otwórz edytor tagów")]
+    [InlineData("pl", "Cofnij", "Stempel", "Edytuj tagi…")]
     public void TheFooterLabelsAreRealTranslationsThatFitOnOneLineInEveryLanguage(string code, string undo, string stamp, string editor)
     {
         Texts.SetLanguage(code);
@@ -978,12 +1082,8 @@ public sealed class QuickTagSurfaceTests : IDisposable
         Assert.InRange(WeightedLength(undo), 1, 14);
         Assert.InRange(WeightedLength(stamp), 1, 14);
         Assert.InRange(WeightedLength(editor), 1, 24);
-        // The bundled packs use the action wording; only the built-in English/German entries retain the wave8 ellipsis.
-        if (code is not ("en" or "de"))
-        {
-            Assert.NotEqual("Edit tags…", editor);
-            Assert.DoesNotContain("…", editor);
-        }
+        Assert.Equal(code is "en" or "de" or "cs" or "pl", editor.EndsWith("…", StringComparison.Ordinal));
+        if (code != "en") Assert.NotEqual("Edit tags…", editor);
         Assert.False(string.IsNullOrWhiteSpace(editor));
         Assert.Contains("X", Texts.T("tags.quick.undoTip", "X"));
         Assert.False(string.IsNullOrWhiteSpace(Texts.T("tags.quick.advancedHelp")));
@@ -1003,7 +1103,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
         using (surface)
         {
             Assert.Equal(("corner-up-left", "Rückgängig"), surface.FooterLabelOf(surface.UndoButton));
-            Assert.Equal(("check-square", "Stempel"), surface.FooterLabelOf(surface.StampButton));
+            Assert.False(surface.StampButton.IsVisible); // r92: an empty stamp takes no room in the flyout
             Assert.Equal(("external-link", "Tags bearbeiten…"), surface.FooterLabelOf(surface.AdvancedButton));
             Assert.Equal("Letzte Tagänderung rückgängig machen · Strg+Z", ToolTip.GetTip(surface.UndoButton));
             Assert.Equal("Den vollständigen Tagdialog öffnen, um Fundstellen zu wählen, zu sortieren und lange Listen zu durchsuchen", ToolTip.GetTip(surface.AdvancedButton));
@@ -1084,8 +1184,8 @@ public sealed class QuickTagSurfaceTests : IDisposable
             Assert.True(some.IsTabStop);
 
             // No gap between the halves: the host puts the cross right after the chip.
-            StackPanel host = Assert.IsType<StackPanel>(all.Parent);
-            Assert.Equal(0, host.Spacing);
+            Grid host = Assert.IsType<Grid>(all.Parent);
+            Assert.Equal(0, host.ColumnSpacing);
             Assert.Equal(new Control[] { all, allRemove }, host.Children.ToArray());
             all.Width = 80; all.Height = 28; allRemove.Width = 28; allRemove.Height = 28;
             host.Measure(new Avalonia.Size(400, 100));
@@ -1143,7 +1243,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
         Assert.Equal(codes.Order(StringComparer.Ordinal), Texts.BundledPackCodes().Order(StringComparer.Ordinal));
         foreach (string code in codes)
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument document = JsonDocument.Parse(stream);
             JsonElement strings = document.RootElement.GetProperty("strings");
             bool hasOne = PluralRules.Category(code, 1) == "one";
@@ -1188,10 +1288,10 @@ public sealed class QuickTagSurfaceTests : IDisposable
             "a size change caused by the refresh's own layout starts no debounce timer");
         // The fit asks for the configured count as its minimum, and a measured size is kept per width.
         string fit = Between(source, "private void ApplyFit()", "private StripItem EnsureItem(");
-        Assert.Contains("new(width, height, StripItemSpacing, StripMinimum, MinimumSuggestionRows)", fit);
+        Assert.Contains("new(width, height, StripItemSpacing, StripMinimum, MinimumSuggestionRows, MaximumSuggestionRows)", fit);
         Assert.Contains("QuickTagStripFit.NeedsMeasure(item.Measured, item.MeasuredWidth, width)", fit);
         Assert.Contains("item.MeasuredWidth = width;", fit);
-        Assert.DoesNotContain("QuickTagOptions.NumberedSuggestions", fit);
+        Assert.Contains("if (_stageEditor) limit = Math.Min(limit, QuickTagOptions.NumberedSuggestions);", fit);
     }
 
     private static string Between(string source, string start, string end)

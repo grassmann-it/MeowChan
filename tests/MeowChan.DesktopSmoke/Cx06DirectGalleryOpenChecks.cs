@@ -34,7 +34,7 @@ internal static partial class MediaPageChecks
         {
             object? rows = page.Grid.ItemsSource;
             MediaLibraryEntry[] shown = page.ShownEntries.ToArray();
-            present.Invoke(page, [false]); // a query presentation (keepView: false), as before
+            present.Invoke(page, [false, false]); // a query presentation (keepView: false, boundaryChanged: false)
             Require(!ReferenceEquals(rows, page.Grid.ItemsSource) && shown.SequenceEqual(page.ShownEntries),
                 "CX-06 must replace the rows without changing the frozen logical presentation.");
         }
@@ -161,7 +161,7 @@ internal static partial class MediaPageChecks
             try
             {
                 opening = outcome is "menu-request" or "valid-menu"
-                    ? page.ExecuteMediaMenuActionAsync!("media.open", page.ShownEntries[0], () => menuCurrent)
+                    ? page.OpenGalleryForMenuAsync!([chosen], 0, () => menuCurrent)
                     : outcome == "valid-enter" ? EnterAsync()
                     : outcome == "valid-selection" ? page.OpenSelectionGalleryAsync() : page.OpenSelectedAsync();
                 await UntilAsync(() => Request() != priorRequest || opening!.IsCompleted);

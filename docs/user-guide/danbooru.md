@@ -1,11 +1,114 @@
-# Danbooru-Suche und Suchbeobachtungen (MeowChan 1.1.1)
+# Booru in MeowChan und Danbooru-Suche in 1.1.1
+
+## Erste Schritte in MeowChan 1.2.0
+
+### Bestehendes Profil übernehmen
+
+1. Beende 1.1.3 und alle anderen Programme, die in das Profil schreiben.
+   Sichere das Profil und seine Medienordner separat, insbesondere Medien
+   außerhalb des Profilordners. Einen Downgrade-Pfad gibt es nicht: 1.1.3 kann
+   ein Profil, das 1.2.0 verwendet hat, nicht weiterverwenden. Starte 1.2.0 mit
+   dem bisherigen Profil.
+2. Beim ersten Upgrade prüft MeowChan eine Sicherung des alten Profils, bevor
+   es eine getrennte Arbeitskopie öffnet. Heißt dein bisheriger Profilordner
+   `MeinProfil`, liegt die Sicherung unter `MeinProfil.1.2.0/before-upgrade`
+   und die aktive 1.2.0-Kopie unter `MeinProfil.1.2.0/profile`. Der Ordner
+   `MeinProfil.1.2.0` liegt neben `MeinProfil`. **Lösche den alten
+   1.1.3-Profilordner nicht.** Heruntergeladene Medien bleiben am ursprünglichen
+   Speicherort, auch in Downloadordnern innerhalb des alten Profils.
+3. Nach der Migration erinnert dich der Upgrade-Hinweis daran, den alten
+   Ordner zu behalten. Die Sicherung findest du unter
+   **Einstellungen → Profilsicherungen**.
+
+### Booru einrichten
+
+1. Öffne **Booru** in der Fußleiste, unter **Mehr** oder mit Strg+Umschalt+B
+   (⌘⇧B auf macOS). Wähle beim ersten Öffnen die Inhaltsobergrenze für dein
+   Profil und klicke auf **Inhaltsregeln speichern**. **Allgemein und sensibel
+   (g/s)** ist vorausgewählt. Die Obergrenze gilt für alle Booru-Quellen, auch
+   für Downloads aus Suchbeobachtungen und für die Anzeige gespeicherter
+   Booru-Medien unter Medien und in der Galerie. Unter **Inhaltsregeln** kannst
+   du die Obergrenze und die Tag-Blacklist ändern.
+2. Wähle **e926**, gib einen Tag ein und klicke auf **Suchen**. Danbooru, e926
+   und e621 sind im neuen Profil vorausgewählt. Ist die gewünschte Quelle
+   deaktiviert, wähle sie im Booru-Tab und klicke auf **Aktivieren**.
+3. Für Gelbooru.com schaltest du die Quelle ein und speicherst unter
+   **Einstellungen → Quellen / Konten** den API-Schlüssel und die numerische
+   Benutzer-ID (nicht-geheime Kontofelder wie Benutzername und Benutzer-ID
+   erscheinen im Klartext). Gib das Konto für Suche und Einzelposts frei.
+   **Suchbeobachtungen für Gelbooru.com bleiben in 1.2.0 gesperrt:** Weder
+   Zugangsdaten noch eine Kontofreigabe schalten sie frei. Bei AIBooru und
+   Derpibooru ist das Konto optional. [Konten je Quelle](../Help.md#booru-accounts)
+4. **Post-Link oder ID → Post abrufen** zeigt die Metadaten und verfügbare Vorschauen.
+   **Original herunterladen** (kurz **Laden**) reiht ein verfügbares Original ein.
+   Über **Downloads → Hinzufügen** fordert ein unterstützter Postlink das Original
+   bei Verfügbarkeit gleich mit an. Ein Suchlink öffnet nur die vorausgefüllte Suche.
+
+Mit **Alle Treffer**, **Noch zu laden** und **Gespeichert** filterst du die aktuelle
+Ergebnisseite nach lokalem Downloadstatus. Über **Beobachten** speicherst du bei
+unterstützten Quellen die Tag-Suche. **Tag folgen** im Kontextmenü eines Treffer-Tags
+beobachtet nur diesen Tag auf derselben Quelle und Instanz. Die erste erfolgreiche
+Prüfung erfasst den Ausgangsbestand, ohne vorhandene Originale zu laden. Erst
+spätere Prüfungen reihen neue passende Originale ein.
+
+Nach einer bestätigten Familienreparatur und dem Neustart bleiben neu
+hinzugekommene Quellen zunächst aus. Das gilt auch beim Start mit
+`--accept-bundled-plugins`. Wähle in der Quellenauswahl von **Booru**
+**AIBooru · Deaktiviert** oder **Gelbooru (gelbooru.com) · Deaktiviert** und klicke im Tab
+auf **Aktivieren**. Das erteilt keine Konto- oder Watcherfreigabe. AIBooru
+funktioniert anonym; für Gelbooru.com brauchst du ein freigegebenes Konto
+([Booru-Konten](../Help.md#booru-accounts)).
+
+Die Blacklist blendet passende Treffer aus und zeigt ihre Anzahl.
+Suchbeobachtungen überspringen gefilterte Treffer. Bereits gespeicherte
+Originale bleiben bei Regeländerungen erhalten. Beim Tippen eines Tags zeigt
+**Aus deinem Katalog** Vorschläge aus lokal bekannten Posts der ausgewählten
+Quelle und Instanz. Mit **In anderer Quelle suchen** kannst du eine ausgeführte
+Tag-Suche in einem neuen Tab für diese Quelle wiederverwenden. MeowChan zeigt
+an, welche quellenspezifischen Suchbegriffe dabei entfernt wurden.
+
+Im Medienmenü einer gespeicherten Datei kannst du **Per MD5 suchen**, wenn
+eine aktive Quelle den Prüfsummenabgleich unterstützt. Der Danbooru-Stapelabgleich
+unter Medien benötigt die Freigabe, lokale Prüfsummen zu senden. Im Menü einer
+Medienkachel zeigt **Alle Fundstellen…** für Booru-Fundstellen Quelle, Instanz
+und Post-ID. Bytegleiche lokale Originale können eine Kachel teilen und behalten
+ihre einzelnen Fundstellen. Der Dialog kann Quelltags eines überprüften,
+passenden Booru-Originals gemäß den aktuellen Inhaltsregeln anzeigen.
+
+### Zu 1.1.3 zurückkehren
+
+**Kein Downgrade.** 1.2.0 kann sein Profil nicht für 1.1.3 zurückwandeln, und
+1.1.3 kann ein von 1.2.0 verwendetes Profil nicht öffnen. Zurück geht es nur zum
+Stand vor dem Upgrade, also mit deiner eigenen Sicherung oder der folgenden
+Wiederherstellung. Änderungen aus 1.2.0 werden nicht übernommen.
+
+1. Falls der Dialog geschlossen ist, öffne im Appmenü **Profil → Zu MeowChan
+   1.1.3 zurückkehren…**. Wähle **Kopie wiederherstellen…** und einen
+   übergeordneten Ordner außerhalb des alten Profils, des 1.2.0-Ordners und
+   der verwalteten Medienordner. MeowChan legt einen frischen Ordner an und
+   zeigt dir dessen Pfad. Das wiederhergestellte Profil entspricht dem im
+   Dialog angezeigten Sicherungszeitpunkt.
+2. Beende 1.2.0. Starte die Programmdatei von 1.1.3 mit
+   `--profile "<wiederhergestellter-ordner>"` und setze den angezeigten Pfad ein.
+   Spätere Änderungen aus 1.2.0 bleiben in der getrennten Arbeitskopie unter
+   `MeinProfil.1.2.0/profile`.
+
+Eine manuelle Sicherung aus 1.2.0 kann bereits Beiträge aus mehreren
+Booru-Quellen enthalten. Der Katalog verwendet dann Schema 2. Öffne diese
+Kopie mit 1.2.0. Für die Rückkehr zu 1.1.3 verwende die unter **Vor dem
+Upgrade** aufgeführte Sicherung. Wiederhergestellte Booru-Suchtabs im
+1.2.0-Format werden in 1.2.0 wieder sichtbar.
+
+## Danbooru in der 1.1-Linie
+
+Die folgenden Abschnitte beschreiben die Danbooru-Funktionen in 1.1.
 
 MeowChan behandelt Danbooru in der 1.1-Linie als **öffentliche,
 schreibgeschützte Quelle**. Die Oberfläche zeigt Treffer und Provider-Metadaten;
-ein Original kommt erst durch **Original laden** oder einen anderen ausdrücklichen
+ein Original kommt erst durch **Original herunterladen** oder einen anderen ausdrücklichen
 Downloadauftrag in die normale MeowChan-Downloadwarteschlange. Das Markieren eines
-Treffers allein startet keinen Download. Es gibt keine Provider-Anmeldung und keine
-Provider-Credentials in MeowChan. Für Änderungen an Tabs, gespeicherten Suchen und
+Treffers allein startet keinen Download. Die Danbooru-Suche in dieser Version
+läuft ohne Provider-Konto. Für Änderungen an Tabs, gespeicherten Suchen und
 Galerie siehe die [deutschen Release Notes für 1.1.1](../releases/v1.1.1.md#deutsch).
 
 Das mitgelieferte Danbooru-Plugin ist standardmäßig aktiv. Öffne **Booru** in der
@@ -55,7 +158,7 @@ Fußleistenknopf ausblendest, bleibt die Seite unter **Mehr** und erhält
 [Hilfe](../Help.md#page-shortcuts-and-footer-numbering). Eine gespeicherte Belegung
 eines anderen Befehls, etwa Plugins auf Strg+6 oder Strg+8, hat Vorrang vor dem
 Booru-Standard und behält ihre Bedeutung; eine gespeicherte Plugins-Belegung öffnet
-**Alle Plugins** auf der Seite Plugins. Vorhandene Bereichskürzel für Statistik
+**Alle Typen** auf der Seite Plugins. Vorhandene Bereichskürzel für Statistik
 und Diagnose bleiben erhalten; die Status-Ziffer öffnet den zuletzt benutzten
 Status-Bereich. F1 und die Fußleisten-Tooltips zeigen die wirksamen Belegungen, nicht
 einen zweiten Standard über deiner gespeicherten Wahl. Fußleiste und Menü folgen der
@@ -95,7 +198,7 @@ Deaktivieren des Plugins unter Plugins.
 - Eine Danbooru-Post-URL oder eine numerische Post-ID kann auf der Booru-Seite über
   **Post abrufen** geladen werden. Das legt keine Suchbeobachtung an. Die Vorschau
   und die Provider-Metadaten werden zuerst angezeigt; das Original kommt erst nach
-  **Original laden** in die Downloadwarteschlange.
+  **Original herunterladen** in die Downloadwarteschlange.
 - Eine Danbooru-Suchadresse oder die Danbooru-Website-Adresse kann in **Downloads**
   eingefügt werden. Sie öffnet die Booru-Seite mit vorbefüllter Suche und
   fragt noch nichts beim Provider an. Eine Post-Adresse über **Downloads →
@@ -109,11 +212,11 @@ Deaktivieren des Plugins unter Plugins.
 
 ## Treffer in der Vorschau durchsehen
 
-**Galerie** über den Ergebnissen und **In Galerie öffnen** auf einer Trefferkarte
+**Galerie** über den Ergebnissen und **In der Galerie öffnen** auf einer Trefferkarte
 öffnen die Galerie. **In neuem Fenster öffnen** zeigt denselben Treffer im Popout. Enter
 oder ein Doppelklick auf den Kartenkörper eines noch nicht gespeicherten Treffers
 öffnet dieselbe Ansicht. Ist das Original schon lokal gespeichert, führen diese
-beiden Hauptgesten weiterhin zu **In Medien anzeigen**. Schaltflächen, Tags und
+beiden Hauptgesten weiterhin zu **In Medien zeigen**. Schaltflächen, Tags und
 Text innerhalb der Karte behalten ihre eigenen Aktionen.
 
 Beide Ansichten zeigen zuerst die bereits von der Suche geladene **Vorschau**, sofern
@@ -122,7 +225,7 @@ größere, vom Anbieter verkleinerte Fassung (**Sample**) nachladen. Dafür gelt
 die eingestellten Grenzen für Downloadgröße (MiB), Pixelzahl und Antwortfrist.
 Auch die dekodierte Bildbreite ist einstellbar. Beim Wechsel zu einem anderen
 Treffer oder beim Schließen bricht die Galerie den laufenden Sample-Abruf ab.
-**Original laden** oder das zugehörige Tastenkürzel reiht das Original ausdrücklich
+**Original herunterladen** oder das zugehörige Tastenkürzel reiht das Original ausdrücklich
 zum Download ein.
 
 | Taste oder Aktion | Wirkung in der Booru-Vorschau |
@@ -130,7 +233,7 @@ zum Download ein.
 | Links / Rechts, Zurück / Weiter | Vorheriger/nächster Treffer auf der aktuellen Ergebnisseite; kein Umlauf am Rand |
 | Leertaste / Enter auf dem Bild | Angezeigten Treffer markieren oder die Markierung entfernen |
 | Auswahlkästchen | Gleiche Markierung wie auf der Trefferkarte; bleibt beim Schließen und Wiederöffnen auf derselben Ergebnisseite erhalten |
-| **Original laden**, Strg+E (⌘+E auf macOS) | Nur das angezeigte Original einreihen beziehungsweise erneut versuchen, nicht alle markierten Treffer |
+| **Original herunterladen**, Strg+E (⌘+E auf macOS) | Nur das angezeigte Original einreihen beziehungsweise erneut versuchen, nicht alle markierten Treffer |
 | Esc / Schließen | Vorschau schließen und den Fokus auf die zuletzt betrachtete Trefferkarte zurückgeben |
 
 Das Downloadkürzel folgt deiner eigenen Belegung für **Exportieren**. Die üblichen
@@ -153,6 +256,25 @@ Trefferkarte bietet beide Aktionen; eine Karte der Suchbeobachtung bietet sie f�
 den neuesten von ihr gesehenen Post. Die Aktionen öffnen beziehungsweise kopieren
 nur den Provider-Link; sie laden nicht automatisch das Original. Das bewusste
 Öffnen im Browser verlässt die lokale App und kann den Provider kontaktieren.
+
+## Treffer durchstöbern
+
+In **Details** stehen Rating, Punktzahl, Maße, Format und Dateigröße im Kopf,
+soweit die Quelle sie liefert. Unter dem Bild führt **Speichern** das Original
+der Download-Warteschlange zu. **Gespeichert** springt zur lokalen Datei in
+**Medien**, falls sie verfügbar ist. Bewerten, eigene Tags und Favoriten sind
+über das Kontextmenü eines gespeicherten Treffers erreichbar.
+
+Klicke in **Quelltags** auf einen Tag, um ihn ins Suchfeld zu übernehmen.
+Mit **Umschalt+Klick** oder **Alt+Klick** schließt du ihn aus. Rechtsklick öffnet
+weitere Aktionen. **+ n weitere** klappt eine lange Gruppe auf. Die Dateiangaben
+findest du unter **Info**. Ist die Leiste oben oder unten angedockt, ist **Info**
+offen. Am Seitenrand wechseln die Pfeile in **Details** zur vorherigen oder
+nächsten Ergebnisseite. In der Galerie bestätigst du den Wechsel auf der Endkarte.
+
+Kacheln zeigen Rating und Punktzahl beim Überfahren oder beim Tastaturfokus.
+Die Auswahl **Kachel-Infos** im Ansichtsmenü erlaubt auch eine dauerhafte Anzeige
+oder das Ausschalten der Zeile.
 
 ## Rating, Quelltags und Provenienz
 
@@ -233,7 +355,7 @@ Ein temporärer Providerfehler löscht keine Suchbeobachtung und pausiert nicht
 still die übrigen lokalen Medien.
 
 Ist das Danbooru-Plugin deaktiviert oder läuft es nicht, werden neue Suchen,
-Postabrufe, **Original laden** und Befehle für Suchbeobachtungen mit dem Hinweis
+Postabrufe, **Original herunterladen** und Befehle für Suchbeobachtungen mit dem Hinweis
 abgelehnt, dass das Plugin nicht verfügbar ist; es läuft auch keine Prüfung. Eine
 Prüfung, die beim Deaktivieren noch läuft, wird verworfen und legt keine Baseline
 fest. Bereits in die Downloadwarteschlange aufgenommene Originale bleiben dort und
@@ -243,11 +365,13 @@ Beobachtungen aus dem gespeicherten Katalog neu. Sobald das Beenden beginnt,
 stoppen die Beobachtungen zuerst und neue Danbooru-Anfragen werden abgelehnt.
 
 Nach einem automatischen Check, der neue Originale in die Downloadwarteschlange
-legt, zeigt MeowChan eine Info-Meldung mit dem Titel **Danbooru-Suchbeobachtung**.
+legt, zeigt MeowChan eine Info-Meldung mit dem Titel **Booru-Suchbeobachtung**.
 Sie nennt die Beobachtung und die Zahl der hinzugefügten Originale; bei manuellen
 Treffern erscheint diese Meldung nicht automatisch.
 
-**Entfernen** beendet nur die Beobachtung. Bereits geladene Medien,
+**Entfernen** (auf der Booru-Karte sowie unter **Downloads → Booru-Suchbeobachtungen** im
+Menü **⋯**, im Kontextmenü der Zeile oder mit **Entf**) beendet nur die
+Beobachtung. Bereits geladene Medien,
 Provider-Metadaten, Quelltags, Fundstellen und private MeowChan-Tags werden nicht
 lokal gelöscht. Eine später neu angelegte Beobachtung ist eine neue Beobachtung.
 

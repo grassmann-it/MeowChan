@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -52,6 +53,7 @@ internal static partial class ReaderPostFilterChecks
             Task dialog = page.OpenPostFiltersAsync();
             await Program.WaitUntilAsync(() => page.PostFilterWindow is { IsVisible: true } shown && !shown.Model.IsBusy, () => "post filter dialog not open");
             PostFilterDialog filterDialog = page.PostFilterWindow!;
+            filterDialog.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PostFilterPattern").Text = "example draft";
             await DialogGalleryChecks.RecordWindowAsync(filterDialog, "post-filters-dialog");
             filterDialog.Close();
             await dialog;
@@ -66,8 +68,8 @@ internal static partial class ReaderPostFilterChecks
             ArchivePostRow target = Rows().First(row => row.Id == "706");
             await DialogGalleryChecks.RecordMenuAsync(page.BuildPostMenu(target, list), list, "post-context-menu");
             // RL1: the former View menu is the settings popover; its capture keeps the gallery slot, now as a popover.
-            QuickSettingsSurface settings = await ReaderSettingsProbe.OpenAsync(page);
-            DialogGallery.RecordSurface(settings, "reader-settings-popover", "popover", "the gear's settings popover with the session rows and the post filter action");
+            ViewFlyout settings = await ReaderSettingsProbe.OpenAsync(page);
+            DialogGallery.RecordSurface(settings.Surface, "reader-settings-popover", "popover", "Reader View with saved display controls");
             await ReaderSettingsProbe.CloseAsync(page);
             await DialogFrameChecks.Settle();
 

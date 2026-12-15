@@ -287,22 +287,37 @@ public sealed class SearchBoxTests : IDisposable
     [Fact]
     public void MediaSearchFollowsARebindingAndYieldsToSavedMediaCommands()
     {
-        var section = new ShortcutBindingsSection().Set("input.focus-media-search", new[] { ShortcutGesture.Parse("Primary+K") });
+        var section = new ShortcutBindingsSection().Set("input.focus-media-search", new[] { ShortcutGesture.Parse("Primary+Shift+K") });
         var bindings = EffectiveShortcutBindings.Build(section, ShortcutPlatform.Linux);
-        Assert.Empty(bindings.Issues);
-        Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.K, KeyModifiers = KeyModifiers.Control }, "input.focus-media-search"));
+        var rebound = new KeyEventArgs { Key = Key.K, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift };
+        ShortcutIssue navigationConflict = Assert.Single(bindings.Issues);
+        Assert.False(navigationConflict.BlocksSave);
+        Assert.Equal("navigation.tagging", navigationConflict.CommandId);
+        Assert.Equal("input.focus-media-search", navigationConflict.OtherCommandId);
+        Assert.True(bindings.Matches(rebound, "input.focus-media-search", "media"));
+        Assert.False(bindings.Matches(rebound, "navigation.tagging", "media"));
         Assert.False(bindings.Matches(new KeyEventArgs { Key = Key.F, KeyModifiers = KeyModifiers.Control }, "input.focus-media-search"));
 
         // A saved binding of another Media command on the same gesture wins: the new default yields instead of
         // disabling the user's binding.
         var gesture = new[] { ShortcutGesture.Parse("Primary+F") };
-        var saved = EffectiveShortcutBindings.Build(new ShortcutBindingsSection().Set("media.rating.edit", gesture), ShortcutPlatform.Linux);
+        var savedSection = new ShortcutBindingsSection().Set("media.rating.edit", gesture);
+        var saved = EffectiveShortcutBindings.Build(savedSection, ShortcutPlatform.Linux);
         // The global search keeps its own Ctrl+F conflict; only the media search default steps aside without blocking.
         Assert.DoesNotContain(saved.Issues, issue => issue.BlocksSave
             && (issue.CommandId == "input.focus-media-search" || issue.OtherCommandId == "input.focus-media-search"));
         Assert.Contains(saved.Issues, issue => !issue.BlocksSave && issue.CommandId == "input.focus-media-search"
             && issue.OtherCommandId == "media.rating.edit");
-        Assert.False(saved.Matches(new KeyEventArgs { Key = Key.F, KeyModifiers = KeyModifiers.Control }, "input.focus-media-search"));
+        var previousDefault = new KeyEventArgs { Key = Key.F, KeyModifiers = KeyModifiers.Control };
+        Assert.False(saved.Matches(previousDefault, "input.focus-media-search", "media"));
+        Assert.Contains(saved.Issues, issue => issue.BlocksSave
+            && (issue.CommandId == "media.rating.edit" && issue.OtherCommandId == "input.focus-search"
+                || issue.CommandId == "input.focus-search" && issue.OtherCommandId == "media.rating.edit"));
+
+        var withoutArchiveConflict = EffectiveShortcutBindings.Build(
+            savedSection.Set("input.focus-search", Array.Empty<ShortcutGesture>()), ShortcutPlatform.Linux);
+        Assert.False(withoutArchiveConflict.Matches(previousDefault, "input.focus-media-search", "media"));
+        Assert.True(withoutArchiveConflict.Matches(previousDefault, "media.rating.edit", "media"));
     }
 
     [Fact]

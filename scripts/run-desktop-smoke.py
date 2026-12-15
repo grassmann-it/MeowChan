@@ -64,6 +64,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "Linux run and continue after failures; entries the registry marks as skipped are recorded.")
     parser.add_argument("--only", action="append", default=[], metavar="ID",
                         help="With --registry: run only these registry ids (repeatable).")
+    parser.add_argument("--require-passed", action="store_true",
+                        help="Require exactly one passing result for every explicitly selected registry id.")
     args = parser.parse_args(argv)
     if args.registry:
         if args.mode or args.expect_scenario is not None or args.native_display or args.scale is not None:
@@ -72,6 +74,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             parser.error("--registry runs only on Linux in the isolated runner")
     elif args.only:
         parser.error("--only requires --registry")
+    if args.require_passed and (not args.registry or not args.only or len(set(args.only)) != len(args.only)):
+        parser.error("--require-passed requires --registry and distinct --only ids")
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")
     args.modes = tuple(dict.fromkeys(args.mode or STANDARD_MODES))
@@ -163,7 +167,7 @@ def prepare_environment(base: dict[str, str], isolated: bool, directory: Path) -
 
 
 def owned_process_group_is_empty(process: subprocess.Popen) -> bool:
-    """Confirm absence, not permission to signal, using a complete POSIX process table.
+    """Confirm the leader exited and the POSIX process table has no live group members.
 
     Do not use ``ps -g``: its selector is not portable between BSD/macOS and
     Linux, and a no-match exit status is not proof that the query succeeded.
@@ -172,17 +176,21 @@ def owned_process_group_is_empty(process: subprocess.Popen) -> bool:
     if os.name == "nt" or process.poll() is None:
         return False
     try:
-        probe = subprocess.run(["ps", "-A", "-o", "pid=,pgid="],
+        probe = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,stat="],
                                capture_output=True, text=True, check=False, timeout=5)
         if probe.returncode != 0 or not probe.stdout.strip():
             return False
-        groups = []
+        live_groups = set()
         for line in probe.stdout.splitlines():
-            pid, pgid = map(int, line.split())
-            if pid <= 0 or pgid <= 0:
+            pid_text, pgid_text, state = line.split()
+            pid, pgid = int(pid_text), int(pgid_text)
+            if pid < 0 or pgid < 0:
                 return False
-            groups.append(pgid)
-        return process.pid not in groups
+            # macOS can list kernel_task as PID/PGID 0. A defunct group member
+            # has exited and cannot hold the display or the profile open.
+            if sys.platform != "darwin" or not state.startswith("Z"):
+                live_groups.add(pgid)
+        return process.pid not in live_groups
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
 
@@ -209,12 +217,17 @@ def stop_owned_processes(process: subprocess.Popen) -> None:
             return True
         except ProcessLookupError:
             return False
-        except PermissionError:
-            # EPERM is not absence. Accept only independently verified absence;
-            # an alive child, failed ps, or malformed inventory remains fatal.
+        except PermissionError as error:
+            # Darwin can return EPERM during the last member's exit. Give the
+            # leader a short chance to be reaped before checking the whole group.
+            if sys.platform == "darwin" and process.poll() is None:
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
             if owned_process_group_is_empty(process):
                 return False
-            raise
+            raise PermissionError(error.errno, f"{error.strerror} (signal {sig}, owned group {process.pid})") from error
 
     def wait_for_group(seconds: float) -> bool:
         deadline = time.monotonic() + seconds
@@ -223,7 +236,7 @@ def stop_owned_processes(process: subprocess.Popen) -> None:
             if not signal_group(0):
                 return True
             if time.monotonic() >= deadline:
-                return False
+                return sys.platform == "darwin" and owned_process_group_is_empty(process)
             time.sleep(0.05)
 
     if signal_group(signal.SIGTERM) and not wait_for_group(2):
@@ -317,6 +330,9 @@ def run_mode(mode: str, assembly: Path, destination: Path, environment: dict[str
         return run_mode_staged(mode, staged, destination, environment, isolated, timeout, expected_scenario)
 
 
+FIRST_AVALONIA_ERROR = re.compile(r"^SMOKE AVALONIA FIRST: .+$", re.MULTILINE)
+
+
 def run_mode_staged(mode: str, assembly: Path, destination: Path, environment: dict[str, str],
              isolated: bool, timeout: float, expected_scenario: str | None = None) -> dict[str, object]:
     destination = destination.resolve()
@@ -407,6 +423,7 @@ def run_mode_staged(mode: str, assembly: Path, destination: Path, environment: d
                     except (OSError, subprocess.TimeoutExpired) as exception:
                         error = f"Process cleanup failed: {exception}"
     log_text = (destination / "output.log").read_text(encoding="utf-8", errors="replace")
+    first_avalonia_error = FIRST_AVALONIA_ERROR.search(log_text)
     if "MEOWCHAN_MAC_SCREENSHOT_DIR" in child_environment:
         for line in log_text.splitlines():
             if line.startswith("WARNING macOS screenshot "):
@@ -457,9 +474,13 @@ def run_mode_staged(mode: str, assembly: Path, destination: Path, environment: d
     if not passed:
         if error:
             print(error, flush=True)
-        print("\n".join(log_text.splitlines()[-20:]), flush=True)
+        tail = FIRST_AVALONIA_ERROR.sub("", log_text).splitlines()[-20:]
+        print("\n".join(tail), flush=True)
+        if first_avalonia_error:
+            print(first_avalonia_error.group(0), flush=True)
     return {"mode": mode, "status": "passed" if passed else "failed", "exit_code": exit_code,
             "timed_out": timed_out, "interrupted": interrupted, "error": error, "passed": passed,
+            "first_avalonia_error": first_avalonia_error.group(0) if first_avalonia_error else None,
             "xvfb_teardown_ignored": xvfb_teardown_ignored,
             "expected_scenario": scenario, "scenario": observed_scenario,
             "watchdog": watchdog_result,
@@ -569,6 +590,8 @@ def run_registry(args: argparse.Namespace) -> int:
             results.append({"id": identifier, "kind": entry.get("kind"), "mode": entry["mode"], "scenario": entry["scenario"],
                             "status": "passed" if passed else "failed", "passed": passed, "attempts": attempts})
             print(f"Registry {identifier}: {'passed' if passed else 'FAILED'} ({entry['scenario']})", flush=True)
+            if not passed and attempts[-1].get("first_avalonia_error"):
+                print(attempts[-1]["first_avalonia_error"], flush=True)
             write_report(False)
     except (KeyboardInterrupt, InterruptedError):
         failed, counts = write_report(False, interrupted=True)
@@ -577,6 +600,10 @@ def run_registry(args: argparse.Namespace) -> int:
     failed, counts = write_report(True)
     print("Registry summary: " + ", ".join(f"{status} {count}" for status, count in counts.items())
           + (" ; failed: " + ", ".join(failed) if failed else ""), flush=True)
+    if args.require_passed and (sorted(result["id"] for result in results) != sorted(args.only)
+                                or counts["passed"] != len(args.only)):
+        print("Required registry ids must each have exactly one passing result.", file=sys.stderr)
+        return 1
     return 1 if failed else 0
 
 
@@ -603,7 +630,8 @@ def child_result(destination: Path, mode: object) -> dict[str, object]:
                 line = None
             error = line.group(0)[:400] if line else f"exit {result.get('exit_code')} without a SMOKE failure line"
     return {"child_passed": result.get("passed"), "timed_out": result.get("timed_out"),
-            "observed_scenario": result.get("scenario"), "error": error}
+            "observed_scenario": result.get("scenario"), "error": error,
+            "first_avalonia_error": result.get("first_avalonia_error")}
 
 
 def main(argv: list[str] | None = None) -> int:

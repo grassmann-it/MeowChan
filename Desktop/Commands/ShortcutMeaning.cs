@@ -12,7 +12,6 @@ internal static class ShortcutMeaning
         new[] { "tagging.continue-here", "thread.read", "media.open", "gallery.open", "reader.media.activate" },
         new[] { "tagging.mark-skipped", "tags.queue.skip" },
         new[] { "tags.quick.commit-next", "tags.queue.done-next" },
-        new[] { "tagging.remove", "watch.remove" },
         new[] { "tagging.show-in-media", "thread.show-in-media" },
         new[] { "plugins.refresh", "watch.check" },
         new[] { "selection.select-all", "media.select-all", "archive.select-page" },
@@ -33,7 +32,8 @@ internal static class ShortcutMeaning
         new[] { "reader.next-thread", "gallery.next" },
         new[] { "export.open-html-dialog", "media.export-original" },
         new[] { "reader.sidebar.toggle", "media.panel.toggle" },
-        new[] { "thread.tags", "tags.quick.thread-section" }
+        new[] { "thread.tags", "tags.quick.thread-section" },
+        new[] { "media.tags.edit", "tagging.tag-together" }
     };
 
     internal static bool Same(string first, string second) => first == second

@@ -1,8 +1,11 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Skia;
 using MeowChan.Desktop;
+using MeowChan.Storage;
 using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
@@ -436,6 +439,109 @@ public sealed class ExifOrientationTests
     }
 
     [Fact]
+    public void WebpFitAndOriginalDecodeAcrossShortReads()
+    {
+        using IDisposable platform = Platform();
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        byte[] bytes = encoded.ToArray();
+        using var fitSource = new ShortReadWebpStream(bytes, bytes.Length);
+        using Bitmap fit = GalleryImageDecoder.DecodeFit(fitSource, new PixelSize(W / 2, H / 2));
+        Assert.Equal("RGBY", Letters(fit));
+        Assert.True(fitSource.CanRead);
+
+        using var originalSource = new ShortReadWebpStream(bytes, bytes.Length);
+        using Bitmap original = ImageOrientation.DecodeOriginal(originalSource);
+        Assert.Equal(new PixelSize(W, H), original.PixelSize);
+        Assert.Equal("RGBY", Letters(original));
+
+        using var thumbnailSource = new ShortReadWebpStream(bytes, bytes.Length);
+        using Bitmap thumbnail = ImageOrientation.DecodeToWidth(thumbnailSource, W / 4);
+        Assert.Equal(new PixelSize(W / 4, H / 4), thumbnail.PixelSize);
+        Assert.Equal("RGBY", Letters(thumbnail));
+    }
+
+    [Fact]
+    public void WebpWithAnInterruptedReadReportsAnUnsupportedImage()
+    {
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        byte[] bytes = encoded.ToArray();
+        using var interrupted = new ShortReadWebpStream(bytes[..(bytes.Length / 2)], bytes.Length);
+        Assert.Throws<InvalidDataException>(() => GalleryImageDecoder.Inspect(interrupted));
+        Assert.True(interrupted.CanRead);
+    }
+
+    [Fact]
+    public void WebpCodecOwnsItsBytesAfterTheSourceIsClosed()
+    {
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        SKCodec codec;
+        using (var stream = new ShortReadWebpStream(encoded.ToArray(), (int)encoded.Size))
+            codec = ImageOrientation.OpenCodec(stream);
+        using (codec)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            using SKBitmap decoded = SKBitmap.Decode(codec);
+            Assert.Equal("RGBY", Letters(decoded));
+        }
+    }
+
+    [Fact]
+    public void WebpCancellationDuringTheManagedCopyIsPropagated()
+    {
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        byte[] bytes = new byte[3 * 64 * 1024];
+        encoded.AsSpan().CopyTo(bytes);
+        using MemoryStream stream = new(bytes);
+        using CancellationTokenSource cancellation = new();
+        int reads = 0;
+        using BudgetedMediaReadStream budgeted = new(stream, (_, _) =>
+        {
+            // Let the header through, then interrupt the full WebP copy as a native callback used to do.
+            if (++reads == 2) cancellation.Cancel();
+            return Task.CompletedTask;
+        }, cancellation.Token, nativeCallbacks: true);
+        Assert.ThrowsAny<OperationCanceledException>(() => ImageOrientation.OpenCodec(budgeted, cancellation.Token));
+        Assert.Equal(2, reads);
+        Assert.True(stream.CanRead);
+    }
+
+    [Fact]
+    public void WebpHeaderProbeKeepsItsReadCeilingWithoutDroppingTheImage()
+    {
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        // A trailing payload makes the file larger than the probe window without requiring giant pixels.
+        byte[] bytes = new byte[ReaderPreviewReservation.HeaderReadCeilingBytes * 2];
+        encoded.AsSpan().CopyTo(bytes);
+        using MemoryStream stream = new(bytes);
+        ImageHeaderShape shape = ImageOrientation.ReadShape(stream, CancellationToken.None, out long read);
+        Assert.True(shape.Readable);
+        Assert.Equal(new PixelSize(W, H), shape.DisplaySize);
+        Assert.InRange(read, 1, ReaderPreviewReservation.HeaderReadCeilingBytes);
+    }
+
+    [Fact]
+    public void OversizedEncodedWebpIsReportedAsAnErrorBeforeAllocating()
+    {
+        using SKBitmap source = Quadrants();
+        using SKData encoded = source.Encode(SKEncodedImageFormat.Webp, 100);
+        using var stream = new ShortReadWebpStream(encoded.ToArray(), (long)int.MaxValue + 1);
+        Assert.Throws<InvalidDataException>(() => GalleryImageDecoder.Inspect(stream));
+    }
+
+    private sealed class ShortReadWebpStream(byte[] bytes, long reportedLength) : MemoryStream(bytes, writable: false)
+    {
+        public override long Length => reportedLength;
+        public override int Read(byte[] buffer, int offset, int count) => base.Read(buffer, offset, Math.Min(count, 7));
+        public override int Read(Span<byte> buffer) => base.Read(buffer[..Math.Min(buffer.Length, 7)]);
+    }
+
+    [Fact]
     public void AJpegWithoutAnyExifIsUnchanged()
     {
         using IDisposable platform = Platform();
@@ -531,5 +637,58 @@ public sealed class ExifOrientationTests
         using Bitmap viaAvalonia = new(new MemoryStream(bytes));
         Assert.Equal(viaAvalonia.PixelSize, original.PixelSize);
         Assert.Equal(Letters(viaAvalonia), Letters(original));
+    }
+
+    [Fact]
+    public async Task DecodeThumbnailAsyncDecodesApngAndRejectsAspectRatiosTallerThanMaximumHeight()
+    {
+        using IDisposable platform = Platform();
+        using TempDirectory temp = new();
+
+        static byte[] EncodePng(int width, int height)
+        {
+            using SKBitmap bitmap = new(width, height);
+            using SKCanvas canvas = new(bitmap);
+            canvas.Clear(SKColors.SteelBlue);
+            using SKImage image = SKImage.FromBitmap(bitmap);
+            using SKData data = image.Encode(SKEncodedImageFormat.Png, 90);
+            return data.ToArray();
+        }
+
+        static async Task<ArchiveAssetRow> CreateRowAsync(string root, string subDirectory, string name, byte[] bytes)
+        {
+            string directory = Path.Combine(root, subDirectory);
+            Directory.CreateDirectory(directory);
+            await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes);
+            await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"), JsonSerializer.Serialize(new
+            {
+                Version = 1,
+                Entries = new Dictionary<string, object>
+                {
+                    [name] = new
+                    {
+                        MediaIdentifier = name,
+                        SourceUrl = "https://offline.invalid/" + name,
+                        FileName = name,
+                        Length = bytes.Length,
+                        Sha256 = Convert.ToHexString(SHA256.HashData(bytes)),
+                        Md5 = Convert.ToBase64String(MD5.HashData(bytes))
+                    }
+                }
+            }));
+            MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory);
+            return new ArchiveAssetRow(manifest, Assert.Single(manifest.GetPage()));
+        }
+
+        ArchiveAssetRow apngRow = await CreateRowAsync(temp.Path, "apng", "clip.apng", EncodePng(16, 16));
+        using Bitmap? apng = await ArchivePage.DecodeThumbnailAsync(apngRow, CancellationToken.None, 160, 120);
+        Assert.NotNull(apng);
+        Assert.Equal(new PixelSize(16, 16), apng!.PixelSize);
+
+        // 10x1500 has height > 120 * width (= 1200) and previously slipped past the hardcoded 180x ratio guard,
+        // decoding a 1x150 bitmap that failed ImageTileDiskCache's 160x120 integrity check on every reload.
+        ArchiveAssetRow tallRow = await CreateRowAsync(temp.Path, "tall", "tall.png", EncodePng(10, 1500));
+        await Assert.ThrowsAsync<InvalidDataException>(() => ArchivePage.DecodeThumbnailAsync(tallRow, CancellationToken.None, 160, 120));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ArchivePage.DecodeThumbnailAsync(tallRow, CancellationToken.None, 0, 120));
     }
 }

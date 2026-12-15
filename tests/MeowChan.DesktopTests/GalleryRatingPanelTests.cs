@@ -185,22 +185,19 @@ public sealed class GalleryRatingPanelTests : IDisposable
     }
 
     [Fact]
-    public void ThePostTagsSectionListsTheTagsAsChipButtonsThatOpenTheTagsSegment()
+    public void ThePostTagsSectionListsOnlyReadOnlyAssignments()
     {
         Fixture h = new();
         SetField(h.Viewer, "_tagNames", new[] { "alpha", "beta", "gamma" });
         StackPanel section = (StackPanel)BuildTags(h.Viewer);
         WrapPanel chips = Assert.IsType<WrapPanel>(section.Children.OfType<WrapPanel>().Single());
         Assert.Equal(3, chips.Children.Count);
-        // Dead-affordance review 15.11.: a chip is a real, enabled button (it opens the Tags segment); the one link is the keyboard's way, so the
-        // chips stay out of the Tab order.
         Assert.All(chips.Children, chip =>
         {
-            Button button = Assert.IsType<Button>(chip);
-            Assert.True(button.IsEnabled);
-            Assert.False(button.Focusable);
-            Assert.Equal(Texts.T("gallery.post.tags.edit"), ToolTip.GetTip(button));
-            Click(button); // the viewer of this fixture has no open panel: nothing to open, nothing may throw
+            Border badge = Assert.IsType<Border>(chip);
+            TextBlock label = Assert.IsType<TextBlock>(badge.Child);
+            Assert.False(badge.Focusable);
+            Assert.Equal(label.Text, ToolTip.GetTip(badge));
         });
         Assert.Contains("alpha, beta, gamma", AutomationProperties.GetName(chips));
     }
@@ -214,7 +211,7 @@ public sealed class GalleryRatingPanelTests : IDisposable
         WrapPanel chips = ((StackPanel)BuildTags(h.Viewer)).Children.OfType<WrapPanel>().Single();
         Assert.Equal(6, chips.Children.Count); // five chips and "+7 more"
         Assert.Equal("GalleryPostTagsMore", ((Control)chips.Children[^1]).Name);
-        Assert.Equal(Texts.T("gallery.post.tags.more", 7), ((TextBlock)((Button)chips.Children[^1]).Content!).Text);
+        Assert.Equal(Texts.T("gallery.post.tags.more", 7), ((TextBlock)((Border)chips.Children[^1]).Child!).Text);
         SetField(h.Viewer, "_postTagChipLimit", 12); // exactly as many as there are: no overflow chip
         chips = ((StackPanel)BuildTags(h.Viewer)).Children.OfType<WrapPanel>().Single();
         Assert.Equal(12, chips.Children.Count);
@@ -247,7 +244,7 @@ public sealed class GalleryRatingPanelTests : IDisposable
         WrapPanel chips = section.Children.OfType<WrapPanel>().Single();
         Assert.Equal(limit + 1, chips.Children.Count);
         Assert.Equal("GalleryPostTagsMore", ((Control)chips.Children[^1]).Name);
-        Assert.IsType<Button>(chips.Children[^1]);
+        Assert.IsType<Border>(chips.Children[^1]);
         SetField(h.Viewer, "_tagNames", Array.Empty<string>());
         section = (StackPanel)BuildTags(h.Viewer);
         Assert.Contains(section.Children, child => child.Name == "GalleryPostTagsEmpty");
@@ -274,11 +271,11 @@ public sealed class GalleryRatingPanelTests : IDisposable
         Assert.Contains("RequestRateAndTag, Priority: 200", viewer);
         // The Tags segment opens first (when it can), then the tag field takes focus; without a field the Post stars remain reachable.
         Assert.Contains("if (!_tagPanelOpen && CanOpenTagPanel) RequestTags();", post);
-        int field = post.IndexOf("if (_tagPanelOpen && _tagSurface != null) { _tagSurface.FocusField(); return; }", StringComparison.Ordinal);
-        int stars = post.IndexOf("if (FocusRatingStars()) return;", StringComparison.Ordinal);
+        int field = post.IndexOf("if (_tagPanelOpen && _tagSurface != null) { _tagSurface.FocusField(method); return; }", StringComparison.Ordinal);
+        int stars = post.IndexOf("if (FocusRatingStars(method)) return;", StringComparison.Ordinal);
         Assert.True(field >= 0 && stars > field, "R must prefer the tag field, not the stars.");
-        Assert.Contains("if (_tagPanelOpen && _decisionRow is { } tagsRow) return _contextOpen && tagsRow.FocusRating();", post);
-        Assert.Contains("return _postDecision is { } row && row.FocusRating();", post);
+        Assert.Contains("if (_tagPanelOpen && _decisionRow is { } tagsRow) return _contextOpen && tagsRow.FocusRating(method);", post);
+        Assert.Contains("return _postDecision is { } row && row.FocusRating(method);", post);
         Assert.DoesNotContain("BuildRatingMenu", post + Source("Desktop", "MediaActions", "MediaMenuBuilder.cs"));
         Assert.DoesNotContain("ShowRatingMenu", viewer + post);
         // R opening the Post segment is an explicit open: the saved panel-open preference follows (notify), as with the Post toggle.
@@ -300,6 +297,21 @@ public sealed class GalleryRatingPanelTests : IDisposable
         Assert.Contains("OpenRateAndTagForFocusAsync", Source("Desktop", "Views", "Archive", "ArchivePage.Ratings.cs"));
         Assert.Contains("RatingMenuAnchor", Source("Desktop", "Views", "Archive", "ArchivePage.Ratings.cs"));
     }
+
+    [Fact]
+    public void TheRatingSegmentIsMutedAtRestAndTakesTheLinkToneOnlyWhenPointedAtOrFocused() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        // V3 (polish plan 04.12.2026): "Rating: Unrated" no longer stands in accent colour in a passive, muted line.
+        Assert.False(GalleryViewer.RatingStatusShowsLinkTone(pointerOver: false, focused: false));
+        Assert.True(GalleryViewer.RatingStatusShowsLinkTone(pointerOver: true, focused: false));
+        Assert.True(GalleryViewer.RatingStatusShowsLinkTone(pointerOver: false, focused: true));
+        TextBlock status = new() { Text = "Rating: Unrated" };
+        Button button = GalleryViewer.MakeRatingStatusInteractive(status, () => { });
+        // No local foreground at rest: the text keeps its own (muted meta) style.
+        Assert.False(status.IsSet(TextBlock.ForegroundProperty));
+        Assert.DoesNotContain("status.Bind(TextBlock.ForegroundProperty", Source("Desktop", "GalleryViewer.InfoLine.cs"));
+    });
 
     [Fact]
     public void TheGalleryInfoLineHasAKeyboardStopAndTheTileRatingCaptionNamesItsShortcut() => BooruComponentDispatcher.Run(() =>

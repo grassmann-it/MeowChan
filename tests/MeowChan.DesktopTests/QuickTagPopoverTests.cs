@@ -1,7 +1,8 @@
-using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -29,8 +30,6 @@ public sealed class QuickTagPopoverTests : IDisposable
 
     public QuickTagPopoverTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
-
-    private static string ThisFile([CallerFilePath] string path = "") => path;
 
     private static MediaLibraryEntry Entry(string thread, char hash) =>
         new(new ResourceId("s", "b", thread), "T" + thread, 1, Day, Day, "1", 1, null, 0,
@@ -124,7 +123,7 @@ public sealed class QuickTagPopoverTests : IDisposable
         Assert.Equal(440, QuickTagPopover.Width); // wider than the 360 of the first design: Tom, 16.11.2026 ("quite narrow")
         Assert.Equal(QuickTagPopover.Width, popover.Frame.Width);
         Assert.Equal(new Avalonia.Thickness(12), popover.Frame.Padding);
-        Assert.Equal(QuickTagPopover.MaximumHeight, popover.Frame.MaxHeight);
+        Assert.Equal(QuickTagPopover.FallbackMaximumHeight, popover.Frame.MaxHeight);
         Assert.Equal(KeyboardNavigationMode.Cycle, KeyboardNavigation.GetTabNavigation(popover.Frame));
         Assert.Same(popover.Surface, popover.Frame.Child);
         Assert.Same(popover.Frame, popover.Flyout.Content);
@@ -181,6 +180,7 @@ public sealed class QuickTagPopoverTests : IDisposable
             try
             {
                 Pump();
+                PopupContentAssertions.Rendered(popover.Flyout.Popup, "Quick tag editor");
                 IdentitySuggestionBox input = Find<IdentitySuggestionBox>("TestQuickTagInput");
                 TextBox editor = Find<TextBox>("TestQuickTagInputEditor");
                 ListBox matches = Find<ListBox>("TestQuickTagInputSuggestions");
@@ -228,6 +228,11 @@ public sealed class QuickTagPopoverTests : IDisposable
                     Assert.Contains(chip, Assert.IsAssignableFrom<Visual>(root.InputHitTest(hit)).GetSelfAndVisualAncestors());
                     root.MouseDown(hit, MouseButton.Left);
                     Pump();
+                    Assert.True(chip.IsPressed);
+                    // A pending viewport-width refit can run while the button is held.
+                    // Exercise that ordering at both widths without waiting on the debounce timer.
+                    popover.Surface!.RefitStrip();
+                    Assert.True(chip.IsPressed);
                     Assert.Contains(chip, Assert.IsAssignableFrom<Visual>(root.InputHitTest(hit)).GetSelfAndVisualAncestors());
                     root.MouseUp(hit, MouseButton.Left);
                     Pump();
@@ -247,20 +252,85 @@ public sealed class QuickTagPopoverTests : IDisposable
         }
     });
 
-    [Fact]
-    public void TheFrameIsFittedToTheWindowWhenTheFlyoutOpensAndTheSurfaceHostsAreNotTouched()
+    [Theory]
+    [InlineData(320, 288)]
+    [InlineData(720, 440)]
+    public void TheFrameIsFittedToTheWindowWhenTheFlyoutOpensAndTheSurfaceHostsAreNotTouched(int hostWidth, double expectedWidth) => BooruComponentDispatcher.Run(() =>
     {
-        string popover = File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../../Desktop/Controls/QuickTagPopover.cs")));
-        Assert.Contains("_flyout.Opening += OnFlyoutOpening;", popover);
-        Assert.Contains("_frame.Width = WidthFor(TopLevel.GetTopLevel(_anchor)?.ClientSize.Width ?? 0);", popover);
-        // The presenter's ceiling stays above the widest popover.
-        string styles = File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../../Desktop/WorkspaceStyles.axaml")));
-        int at = styles.IndexOf("<Style Selector=\"FlyoutPresenter.quick-tag-popover\">", StringComparison.Ordinal);
-        Assert.True(at >= 0);
-        string block = styles[at..styles.IndexOf("</Style>", at, StringComparison.Ordinal)];
-        Assert.Contains("Property=\"MaxWidth\" Value=\"480\"", block);
-        Assert.True(480 >= QuickTagPopover.Width + 2);
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using Fixture fixture = new();
+        Button anchor = new() { Content = "Edit tags", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        Window window = new() { Width = hostWidth, Height = 700, Content = anchor };
+        window.Show();
+        try
+        {
+            ContextGestures.Settle(window);
+            Assert.Equal(hostWidth, window.ClientSize.Width);
+            QuickTagPopover popover = QuickTagPopover.Open(anchor, fixture.Session(), "photo", new QuickTagPopoverOptions { RestoreFocus = false });
+            try
+            {
+                ContextGestures.Settle(window);
+                Assert.True(popover.IsOpen);
+                Assert.Equal(expectedWidth, popover.Frame.Width);
+                Assert.Equal(expectedWidth, popover.Frame.Bounds.Width);
+                Assert.Same(anchor, window.Content);
+                Assert.Equal(hostWidth, window.ClientSize.Width);
+            }
+            finally { popover.Close(); }
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory, InlineData(1), InlineData(1.25), InlineData(1.5), InlineData(2)]
+    public void TheOverflowingPopoverKeepsItsInputAndContentClearOfTheScrollbar(double scale) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using Fixture fixture = new();
+        var target = MediaLibraryFilterEngine.TagTarget(fixture.Entry)!;
+        for (int i = 0; i < 60; i++) fixture.Store.SetMedia(fixture.Store.Define($"assigned_{i:00}").Tag, target, true);
+
+        Button anchor = new() { Content = "Edit tags", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        Window window = new() { Width = 380, Height = 400, Content = anchor };
+        window.Show();
+        try
+        {
+            window.SetRenderScaling(scale);
+            ContextGestures.Settle(window);
+            QuickTagPopover popover = QuickTagPopover.Open(anchor, fixture.Session(), "photo", new QuickTagPopoverOptions { RestoreFocus = false });
+            try
+            {
+                ContextGestures.Settle(window);
+                QuickTagSurface surface = popover.Surface!;
+                Grid layout = Assert.IsType<Grid>(surface.Content);
+                ScrollViewer scroll = Assert.Single(layout.Children.OfType<ScrollViewer>());
+                ScrollBar bar = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollBar>(),
+                    part => part.Name == "PART_VerticalScrollBar" && ReferenceEquals(part.TemplatedParent, scroll));
+                ScrollContentPresenter viewport = Assert.Single(scroll.GetVisualDescendants().OfType<ScrollContentPresenter>(),
+                    part => ReferenceEquals(part.TemplatedParent, scroll));
+                TextBox editor = Assert.Single(surface.Input.GetVisualDescendants().OfType<TextBox>());
+                Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+                Assert.True(bar.IsEffectivelyVisible && bar.Bounds.Width > 0);
+                double barLeft = bar.TranslatePoint(default, scroll)!.Value.X;
+                var gutter = Assert.IsType<Thickness>(surface.FindResource("Workspace.Scroll.VerticalGutter"));
+                Assert.Equal(gutter, viewport.Margin);
+                Assert.InRange(RightOf(viewport) + gutter.Right, barLeft - 1, barLeft);
+                Assert.True(RightOf(surface.Input) <= barLeft - 2);
+                Assert.True(RightOf(editor) <= barLeft - 2);
+                Assert.True(RightOf((Control)scroll.Content!) <= barLeft - 2);
+                Assert.True(surface.Footer.Bounds.Top >= scroll.Bounds.Bottom);
+                Assert.InRange(surface.Footer.Bounds.Bottom, surface.Footer.Bounds.Top + 1, surface.Bounds.Height);
+                Rect footer = surface.Footer.Bounds;
+                scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height);
+                ContextGestures.Settle(window);
+                Assert.True(scroll.Offset.Y > 0);
+                Assert.Equal(footer, surface.Footer.Bounds);
+
+                double RightOf(Control control) => control.TranslatePoint(new Point(control.Bounds.Width, 0), scroll)!.Value.X;
+            }
+            finally { popover.Close(); }
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void ThePopoverSaysTheRatingCaptionPolitelyAndTheBlockedOneToo()
@@ -432,23 +502,39 @@ public sealed class QuickTagPopoverTests : IDisposable
     }
 
     [Fact]
-    public void ExplicitStarFocusIsStillAvailableButGeneralRateAndTagDefaultsToTheField()
+    public void ExplicitStarFocusIsStillAvailableButGeneralRateAndTagDefaultsToTheField() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         Assert.Equal(QuickTagInitialFocus.TagInput, new RateAndTagRequest().InitialFocus);
         using Fixture fixture = new();
-        DecisionHost host = new();
-        using QuickTagSession ownedSession10 = fixture.Session();
-        QuickTagPopover popover = QuickTagPopover.Create(new Border(), ownedSession10, "x",
-            new QuickTagPopoverOptions { RestoreFocus = false, Decision = host.Make(initialFocus: QuickTagInitialFocus.Rating, withFavorite: false) });
-        Assert.False(popover.DecisionRow!.FavoriteVisible);
-        Assert.False(popover.Surface!.FocusOnAttach);
-        popover.Close();
-        using QuickTagSession ownedSession11 = fixture.Session();
-        QuickTagPopover field = QuickTagPopover.Create(new Border(), ownedSession11, "x",
-            new QuickTagPopoverOptions { RestoreFocus = false, Decision = new DecisionHost().Make(initialFocus: QuickTagInitialFocus.TagInput) });
-        Assert.True(field.Surface!.FocusOnAttach);
-        field.Close();
-    }
+        Button anchor = new() { Content = "Edit tags" };
+        Window window = new() { Width = 720, Height = 640, Content = anchor };
+        window.Show();
+        try
+        {
+            ContextGestures.Settle(window);
+            foreach (QuickTagInitialFocus focus in new[] { QuickTagInitialFocus.Rating, new RateAndTagRequest().InitialFocus })
+            {
+                using QuickTagSession session = fixture.Session();
+                QuickTagPopover popover = QuickTagPopover.Open(anchor, session, "photo", new QuickTagPopoverOptions
+                {
+                    RestoreFocus = false, Decision = new DecisionHost().Make(initialFocus: focus, withFavorite: false)
+                });
+                try
+                {
+                    await BooruTestSupport.WaitAsync(() => focus == QuickTagInitialFocus.Rating
+                        ? popover.DecisionRow?.IsRatingFocused == true : popover.Surface?.Input.IsKeyboardFocusWithin == true,
+                        $"initial {focus} focus in the rendered tag editor");
+                    PopupContentAssertions.Rendered(popover.Flyout.Popup, "Quick tag editor");
+                    Assert.False(popover.DecisionRow!.FavoriteVisible);
+                    Assert.False(popover.Surface!.FocusOnAttach);
+                    if (focus == QuickTagInitialFocus.Rating) Assert.True(popover.DecisionRow.FocusStar.IsFocused);
+                }
+                finally { popover.Close(); }
+            }
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void ABlockedPopoverStillOffersTheStarsAboveItsReason()

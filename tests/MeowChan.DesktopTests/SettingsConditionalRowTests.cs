@@ -190,6 +190,7 @@ public sealed class SettingsConditionalRowTests
 }
 
 /// <summary>SP1: the pure parts of the header and the results: the label panel arithmetic, the section chip, "/", the header layout.</summary>
+[Collection(SettingsConditionalCollection.Name)]
 public sealed class SettingsSearchPresentationTests
 {
     [Theory]

@@ -113,18 +113,24 @@ public sealed class FirstRunEffectiveLimitTests : IDisposable
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
+    [InlineData("cs")]
     [InlineData("es")]
     [InlineData("fr")]
+    [InlineData("it")]
+    [InlineData("ja")]
+    [InlineData("ko")]
+    [InlineData("pl")]
+    [InlineData("pt-BR")]
     [InlineData("ru")]
+    [InlineData("zh-Hans")]
     public void EveryNewKeyIsIntegratedAndPreviewUsesActiveLanguage(string code)
     {
         Texts.SetLanguage(code);
         Assert.Equal(code, Texts.Language);
         Dictionary<string, string> pack = new();
-        if (code is "es" or "fr" or "ru")
+        if (code is not ("en" or "de"))
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-                "MeowChan.Desktop.Localization.Packs." + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             Assert.NotNull(stream);
             using JsonDocument document = JsonDocument.Parse(stream);
             pack = document.RootElement.GetProperty("strings").EnumerateObject()
@@ -152,23 +158,36 @@ public sealed class FirstRunEffectiveLimitTests : IDisposable
         };
         Assert.Equal(string.Format(Texts.Culture, expectedFormat, 32, 64, 32),
             FirstRunSetupWindow.FormatParallelLimitPreview("64", 32, CultureInfo.InvariantCulture));
+        string range = Texts.T("setup.parallelRange", new Config().MaxParallelDownloads,
+            Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
+        foreach (string input in new[] { "5", "invalid" })
+            Assert.EndsWith(range, FirstRunSetupWindow.FormatParallelLimitHint(input, 32, CultureInfo.InvariantCulture));
     }
 
     [Fact]
-    public void LiveSummaryAndExplanationStayNextToRequestedInputInsideScrollableFields()
+    public void LiveSummaryStaysBesideTheRequestedInputAndLongExplanationIsUnderDetails()
     {
         XElement root = XDocument.Load(Source("Desktop/Views/Settings/FirstRunSetupWindow.axaml")).Root!;
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         XElement fields = root.Descendants().Single(e => (string?)e.Attribute(x + "Name") == "SetupFields");
         Assert.Contains(fields.Ancestors(), e => e.Name.LocalName == "ScrollViewer");
-        XElement[] controls = fields.Elements().ToArray();
-        int input = Array.FindIndex(controls, e => (string?)e.Attribute(x + "Name") == "SetupParallelInput");
-        Assert.True(input >= 0);
-        Assert.Equal("OnDraftChanged", (string?)controls[input].Attribute("TextChanged"));
-        Assert.Equal("SetupEffectiveParallelLimit", (string?)controls[input + 1].Attribute(x + "Name"));
-        Assert.Equal("Polite", (string?)controls[input + 1].Attribute("AutomationProperties.LiveSetting"));
-        Assert.Equal("SetupParallelSafetyHint", (string?)controls[input + 2].Attribute(x + "Name"));
-        Assert.Equal("SetupLimitsError", (string?)controls[input + 3].Attribute(x + "Name"));
+        XElement Named(string name) => fields.Descendants().Single(e => (string?)e.Attribute(x + "Name") == name);
+        XElement input = Named("SetupParallelInput"), summary = Named("SetupEffectiveParallelLimit");
+        Assert.Equal("OnDraftChanged", (string?)input.Attribute("TextChanged"));
+        Assert.Same(input.Parent, summary.Parent);
+        Assert.Equal((string?)input.Attribute("Grid.Column"), (string?)summary.Attribute("Grid.Column"));
+        Assert.Equal("2", (string?)summary.Attribute("Grid.Row"));
+        Assert.Equal("Polite", (string?)summary.Attribute("AutomationProperties.LiveSetting"));
+        Assert.Contains(Named("SetupDetails"), Named("SetupParallelSafetyHint").Ancestors());
+        XElement error = Named("SetupLimitsError");
+        XElement errorSurface = error.Parent!;
+        Assert.Equal("Border", errorSurface.Name.LocalName);
+        Assert.Equal("workspace-error", (string?)errorSurface.Attribute("Classes"));
+        Assert.Equal("{Binding #SetupLimitsError.IsVisible}", (string?)errorSurface.Attribute("IsVisible"));
+        Assert.Equal("Assertive", (string?)error.Attribute("AutomationProperties.LiveSetting"));
+        Assert.Same(input.Parent!.Parent, errorSurface.Parent);
+        Assert.Same(fields, errorSurface.Parent!.Parent);
+        Assert.DoesNotContain(Named("SetupDetails"), error.Ancestors());
     }
 
     [Fact]
@@ -179,7 +198,7 @@ public sealed class FirstRunEffectiveLimitTests : IDisposable
         Assert.Contains("RefreshPreview();", synchronize);
         string preview = Between(source, "private void RefreshPreview()", "private void RefreshLabels()");
         Assert.Contains("RefreshParallelLimitPreview();", preview);
-        Assert.Contains("_baseline.ParallelDownloadsSafetyLimit, CultureInfo.CurrentCulture", preview);
+        Assert.Contains("_baseline.ParallelDownloadsSafetyLimit, _inputCulture", preview);
         Assert.Contains("TryParseLimits(\"1\", parallel, inputCulture", preview);
         Assert.Contains("Math.Min(requested, safetyLimit)", preview);
         Assert.Contains("AutomationProperties.SetHelpText(SetupParallelInput", preview);

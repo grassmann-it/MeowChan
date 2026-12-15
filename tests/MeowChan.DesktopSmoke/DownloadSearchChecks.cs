@@ -5,11 +5,14 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using System.ComponentModel;
 using MeowChan.Persistence;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopSmoke;
@@ -24,7 +27,7 @@ internal static class DownloadSearchChecks
         ThreadRow complete = rows[0], waiting = rows[1];
         MediaWork Saved(int value) => new() { ResourceUrl = complete.Url, Generation = 1, MediaIdentifier = value.ToString(),
             DestinationPath = "/never/read/" + value, DownloadUrl = "https://fixture.invalid/" + value,
-            OriginalFileName = value + ".jpg", Status = MediaWorkStatus.Succeeded };
+            OriginalFileName = value + ".jpg", TargetVolume = "fixture:known", Status = MediaWorkStatus.Succeeded };
         ThreadWorkSnapshot completeWork = new(complete.Url, WorkIntent.Watching, ThreadSourceStateValue.Active, null, false,
             Enumerable.Range(1, 5).Select(Saved).ToArray());
         complete.UpdateSnapshot(new DesktopThreadEntry(complete.WatchId, complete.Snapshot with { KnownMedia = 10, CompletedMedia = 5,
@@ -60,8 +63,11 @@ internal static class DownloadSearchChecks
             Require(input.IsVisible && search.IsChecked == true && input.IsKeyboardFocusWithin,
                 "The search button did not open the field.");
             Click(search);
-            Require(!input.IsVisible && search.IsChecked == false && grid.IsKeyboardFocusWithin && !search.Focusable,
-                "A second click did not close the search and return to the active list.");
+            Require(!input.IsVisible && search.IsChecked == false,
+                $"A second click did not close the search (field visible={input.IsVisible}, toggle checked={search.IsChecked}).");
+            Require(grid.IsKeyboardFocusWithin,
+                $"A second click did not return focus to the active list (focused={(window.FocusManager?.GetFocusedElement() as Control)?.Name}).");
+            Require(search.Focusable, "The search button is no longer keyboard focusable after closing the search.");
             RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
             RawKeyboardInput.Press(window, Key.F, primary);
             Require(input.IsVisible && input.IsKeyboardFocusWithin, "The search shortcut did not open the field.");
@@ -110,18 +116,16 @@ internal static class DownloadSearchChecks
             url.Text = "not-a-valid-url";
             Button add = window.FindControl<Button>("AddUrlButton")!;
             Click(add);
-            // A previous admission can already have left this panel visible.
-            // Wait for this submission's completed feedback, not the old panel.
-            await Program.WaitUntilAsync(() => add.IsEnabled
-                && window.FindControl<Control>("AdmissionRepairPanel")!.IsVisible
-                && AutomationProperties.GetName(window.FindControl<SelectableTextBlock>("AdmissionRepairText")!)
-                    ?.StartsWith("not-a-valid-url · ", StringComparison.Ordinal) == true);
+            Button status = DownloadsFeedbackChecks.Status(window);
+            await Program.WaitUntilAsync(() => add.IsEnabled && status.IsEffectivelyVisible
+                && AutomationProperties.GetLiveSetting(status) == AutomationLiveSetting.Assertive);
             Require(url.Text == "not-a-valid-url", "Rejected input was lost.");
-            Require(window.FindControl<SelectableTextBlock>("AdmissionRepairText")!.Text?.Contains("HTTP") == true,
+            ScrollViewer report = await DownloadsFeedbackChecks.OpenReportAsync(window);
+            SelectableTextBlock repair = report.GetVisualDescendants().OfType<SelectableTextBlock>().Single(block => block.Name == "AdmissionRepairText");
+            Require(repair.Text?.StartsWith("not-a-valid-url · ", StringComparison.Ordinal) == true && repair.Text.Contains("HTTP", StringComparison.Ordinal),
                 "URL rejection did not expose the cause and repair form.");
             Program.CaptureWindow(window, "smoke-download-url-repair.png");
-            window.FindControl<Control>("AdmissionRepairPanel")!.IsVisible = false;
-            window.FindControl<Border>("AdmissionResultsPanel")!.IsVisible = false;
+            window.AdmissionFlyoutForTests.Hide();
             url.Text = "";
             await PresentationChecks.SwitchModeAsync(window, "Advanced");
             DataGridColumn missingColumn = grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.MissingMedia));
@@ -137,10 +141,11 @@ internal static class DownloadSearchChecks
             }
             await Program.WaitUntilAsync(() => columnsButton.IsEffectivelyVisible && columnsButton.IsEffectivelyEnabled);
             SmokeActionClick.Execute(columnsButton);
-            MenuItem missingItem = columnsButton.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(item => Equals(item.Header, Texts.T("column.missingMedia")));
-            missingItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            columnsButton.ContextMenu.Close();
+            ViewFlyout view = window.DownloadsView;
+            Require(view.IsOpen, "Downloads View did not open.");
+            SmokeActionClick.Execute((ToggleButton)view.EditorOf("ThreadsDataGrid.MissingMedia")!);
+            Require(view.IsOpen, "Toggling a column closed View.");
+            view.Hide();
             if (columnActions.More != null) columnActions.More.IsChecked = false;
             await Program.WaitUntilAsync(() => missingColumn.IsVisible);
             grid.CollectionView.SortDescriptions.Clear();
@@ -190,44 +195,38 @@ internal static class DownloadSearchChecks
                         }
                         finally
                         {
-                            Console.WriteLine($"SMOKE download header resize: mode={mode}, width={width}, requested={window.Width}x{window.Height}, client={window.Bounds.Size}, frame={window.FrameSize}, minimum={window.MinWidth}x{window.MinHeight}, scale={window.RenderScaling}, screen={window.Screens.ScreenFromWindow(window)?.WorkingArea}.");
+                            Console.WriteLine($"SMOKE download header resize: mode={mode}, language={language}, theme={theme.Key}, width={width}, requested={window.Width}x{window.Height}, client={window.Bounds.Size}, frame={window.FrameSize}, minimum={window.MinWidth}x{window.MinHeight}, scale={window.RenderScaling}, screen={window.Screens.ScreenFromWindow(window)?.WorkingArea}.");
                         }
                         window.UpdateLayout();
                         Button columns = window.FindControl<Button>("DownloadsColumnsButton")!;
-                        Button copy = window.FindControl<Button>("CopyAllUrlsButton")!;
+                        Button copy = window.FindControl<Button>("CopyListUrlsButton")!;
                         ActionToolBar toolbar = window.FindControl<ActionToolBar>("WorkspaceListActions")!;
-                        var more = toolbar.More!;
-                        bool columnsOverflow = toolbar.OverflowHost!.Children.Contains(columns);
-                        bool copyOverflow = toolbar.OverflowHost!.Children.Contains(copy);
-                        Require(mode != "Barebones" || more.IsEffectivelyVisible && columnsOverflow && copyOverflow,
-                            "Barebones exposed rare actions outside More after resizing.");
-                        // WV1 (46d79bf3): Columns and Copy URLs are Direct only in Advanced; Simple keeps them under More at any width.
-                        Require(mode == "Barebones" || width < 1380 || (mode == "Simple"
-                                ? columnsOverflow && copyOverflow && more.IsEffectivelyVisible
-                                : !columnsOverflow && !copyOverflow && !more.IsVisible),
-                            "A wide " + mode + " header does not follow the work-view matrix (Simple: Columns and Copy URLs under More; Advanced: no overflow menu).");
-                        Require(window.FindControl<Button>("DownloadSearchButton")!.IsEffectivelyVisible
-                            && window.FindControl<Button>("DetailsToggleButton")!.IsEffectivelyVisible,
+                        Button intake = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
+                        MenuFlyout menu = (MenuFlyout)intake.Flyout!;
+                        ActionToolBarPanel direct = toolbar.DirectHost!;
+                        bool overflow = toolbar.OverflowHost!.Children.Contains(copy);
+                        Require(direct.Children.Contains(columns) && columns.IsEffectivelyVisible,
+                            "Columns must stay visible on the Downloads toolbar.");
+                        Require(details.Parent is SidebarToggleGroup group && direct.Children.Contains(group) && details.IsEffectivelyVisible,
+                            "Details must stay visible in its Downloads toolbar group.");
+                        Point? detailsLeft = details.TranslatePoint(default, direct);
+                        Require(detailsLeft is { } left && columns.Bounds.Right <= left.X,
+                            $"Columns must precede Details on the Downloads toolbar (Columns right={columns.Bounds.Right}, Details left={detailsLeft?.X}).");
+                        Require(!menu.Items.OfType<MenuItem>().Any(item => CommandBindings.ActionId(item) == "watch.copy-all-links")
+                            && direct.Children.Contains(copy) != overflow && toolbar.More!.IsVisible == overflow,
+                            "Copy list URLs must have exactly one placement in the list toolbar.");
+                        Require(width != 1380 || !overflow, "The wide Downloads toolbar overflowed Copy list URLs.");
+                        if (!overflow) Require(copy.Bounds.Right <= columns.Bounds.Left, "Copy list URLs must precede Columns.");
+                        Require(window.FindControl<Button>("DownloadSearchButton")!.IsEffectivelyVisible && details.IsEffectivelyVisible,
                             "Header resizing hid a primary action.");
                         CheckHeaderAlignment(tabs, toolbar, window);
-                        if (more.IsVisible)
+                        if (overflow) toolbar.More!.IsChecked = true;
+                        await Program.WaitUntilAsync(() => copy.IsEffectivelyVisible && copy.IsEffectivelyEnabled);
+                        Require(copy.Focus(NavigationMethod.Tab), "The list copy action cannot receive keyboard focus.");
+                        if (overflow)
                         {
-                            var command = columns.Command;
-                            more.IsChecked = true;
-                            await Task.Delay(40);
-                            Require(toolbar.OverflowHost!.Children.Contains(columns) == columnsOverflow
-                                && toolbar.OverflowHost.Children.Contains(copy) == copyOverflow
-                                && ReferenceEquals(command, columns.Command), "Overflow duplicated or replaced action commands.");
-                            if (columnsOverflow)
-                            {
-                                SmokeActionClick.Execute(columns);
-                                Require(columns.ContextMenu!.Items.OfType<MenuItem>().Any(), "Overflow did not open column choices.");
-                                columns.ContextMenu.Close();
-                            }
-                            toolbar.OverflowHost.RaiseEvent(new KeyEventArgs
-                                { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-                            await Task.Delay(40);
-                            Require(more.IsFocused, "Closing overflow lost its return focus.");
+                            copy.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                            await Program.WaitUntilAsync(() => toolbar.More!.IsChecked != true);
                         }
                         Program.CaptureWindow(window, "smoke-download-header-" + mode.ToLowerInvariant() + "-" + language
                             + "-" + theme.Key.ToString()!.ToLowerInvariant() + "-" + (width == 1380 ? "wide" : "minimum") + ".png");
@@ -244,7 +243,9 @@ internal static class DownloadSearchChecks
             double footerHeight = window.FindControl<Border>("WorkspaceNavigation")!.Bounds.Height;
             modes.IsDropDownOpen = true;
             await Task.Delay(60);
-            Require(modes.Items.OfType<ComboBoxItem>().All(item => item.Content is StackPanel), "Opened modes did not explain their detail level.");
+            Require(modes.Items.OfType<ComboBoxItem>().All(item => item.Content is string
+                && item.GetVisualDescendants().OfType<TextBlock>().Count(text => text.IsEffectivelyVisible) == 3),
+                "Opened modes did not show their title, description and same-session hint.");
             Require(Math.Abs(window.FindControl<Border>("WorkspaceNavigation")!.Bounds.Height - footerHeight) < 1,
                 "Opening mode descriptions enlarged the footer.");
             modes.IsDropDownOpen = false;
@@ -266,11 +267,11 @@ internal static class DownloadSearchChecks
 
     private static async Task CheckRowFocusAsync(MainWindow window, DataGrid grid, ThreadRow first, ThreadRow second)
     {
+        using MediaNativeInput native = new(window);
+        TextBox url = window.FindControl<TextBox>("UrlInput")!;
         DataGridColumn title = grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.Title));
         DataGridColumn next = grid.Columns.Where(column => column.IsVisible && column.DisplayIndex > title.DisplayIndex)
             .MinBy(column => column.DisplayIndex)!;
-        grid.ScrollIntoView(first, next);
-        window.UpdateLayout();
 
         DataGridRow Row(ThreadRow item) => grid.GetVisualDescendants().OfType<DataGridRow>()
             .Single(row => ReferenceEquals(row.DataContext, item));
@@ -278,8 +279,15 @@ internal static class DownloadSearchChecks
             .Single(button => button.Classes.Contains("row-action"));
         Border RowBackground(DataGridRow row) => row.GetVisualDescendants().OfType<Border>()
             .Single(border => border.Name == "BackgroundBorder");
-        void AssertRowFocus(DataGridRow row)
+        string FocusName() => window.FocusManager?.GetFocusedElement() is Control control
+            ? control.Name ?? control.GetType().Name : "<no focus>";
+
+        void AssertRowFocus(DataGridRow row, bool keyboard = true)
         {
+            bool keyboardModality = grid.Classes.Contains("keyboard-row-focus");
+            bool currentRow = row.Classes.Contains("current-cell-row");
+            Require(grid.IsKeyboardFocusWithin && keyboardModality == keyboard && currentRow,
+                $"Downloads focus owner={FocusName()}, focus within grid={grid.IsKeyboardFocusWithin}, keyboard-row-focus={keyboardModality} (expected {keyboard}), current-cell-row={currentRow}.");
             var cells = row.GetVisualDescendants().OfType<DataGridCell>().ToArray();
             DataGridCell current = cells.Single(cell => cell.Classes.Contains(":current"));
             foreach (string part in new[] { "CurrencyVisual", "FocusVisual" })
@@ -290,27 +298,61 @@ internal static class DownloadSearchChecks
                         .Where(control => control.Name == part).All(control => control.Opacity == 0),
                     $"A realized Downloads cell exposes {part}.");
             }
-            Require(RowBackground(row).BorderThickness == new Thickness(3, 1, 1, 1),
-                "The focused Downloads row lacks a border.");
+            Thickness expected = keyboard ? new Thickness(3, 1, 1, 1) : new Thickness(3, 0, 0, 0);
+            Border border = RowBackground(row);
+            Require(border.IsEffectivelyVisible && border.BorderBrush is ISolidColorBrush { Color.A: > 0, Opacity: > 0 }
+                && border.BorderThickness == expected,
+                $"The current Downloads row has the wrong decoration for {(keyboard ? "keyboard" : "pointer")} input (expected {expected}, observed {border.BorderThickness}).");
         }
 
-        DataGridCell titleCell = PriorityAction(Row(first)).GetVisualAncestors().OfType<DataGridCell>().Single();
-        await SelectionChecks.PressAsync(window, titleCell);
-        Require(ReferenceEquals(grid.SelectedItem, first) && grid.CurrentColumn == title,
-            "Clicking the Downloads title did not select its row.");
-        AssertRowFocus(Row(first));
+        async Task ClickTitleAsync()
+        {
+            await Program.WaitUntilAsync(() => !window.SessionRowsApplying,
+                () => "The Downloads rows are still being applied before the native click.");
+            grid.ScrollIntoView(first, title);
+            window.UpdateLayout();
+            DataGridCell cell = PriorityAction(Row(first)).GetVisualAncestors().OfType<DataGridCell>().Single();
+            await native.ClickAsync(cell, new Point(Math.Min(20, cell.Bounds.Width / 2), cell.Bounds.Height / 2));
+            Require(grid.SelectedItems.Count == 1 && ReferenceEquals(grid.SelectedItem, first) && grid.CurrentColumn == title,
+                "Clicking the Downloads title did not select just its row and make the title cell current.");
+            AssertRowFocus(Row(first), keyboard: false);
+        }
+
+        async Task ClickOutsideGridAsync()
+        {
+            await native.ClickAsync(url);
+            Require(url.IsFocused && !grid.IsKeyboardFocusWithin,
+                $"The URL field did not take focus away from the Downloads table (focused={FocusName()}).");
+        }
+
+        async Task TabIntoGridAsync()
+        {
+            await ClickOutsideGridAsync();
+            // Header controls can move into overflow, so follow the live Tab order.
+            List<string> focusPath = [];
+            HashSet<IInputElement> visited = new(ReferenceEqualityComparer.Instance);
+            for (int step = 0; step < 32 && !grid.IsKeyboardFocusWithin; step++)
+            {
+                focusPath.Add(FocusName());
+                if (window.FocusManager?.GetFocusedElement() is not { } focused || !visited.Add(focused)) break;
+                await native.KeyAsync(MediaNativeInput.Tab);
+            }
+            Require(grid.IsKeyboardFocusWithin && grid.Classes.Contains("keyboard-row-focus"),
+                $"Native Tab did not give the Downloads table keyboard focus (focused={FocusName()}, keyboard-row-focus={grid.Classes.Contains("keyboard-row-focus")}). Focus path: {string.Join(" → ", focusPath)}.");
+        }
+
+        await ClickTitleAsync();
         foreach (DataGridColumn column in grid.Columns.Where(column => column.IsVisible))
         {
             grid.CurrentColumn = column;
             grid.ScrollIntoView(first, column);
             window.UpdateLayout();
-            AssertRowFocus(Row(first));
+            AssertRowFocus(Row(first), keyboard: false);
         }
         grid.CurrentColumn = next;
-        Require(grid.Focus(NavigationMethod.Tab), "The Downloads table did not take keyboard focus.");
-        window.UpdateLayout();
+        await TabIntoGridAsync();
         AssertRowFocus(Row(first));
-        grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+        await native.KeyAsync(MediaNativeInput.Left);
         Require(grid.CurrentColumn == title && ReferenceEquals(grid.SelectedItem, first),
             "Left Arrow did not reach the title cell in the same row.");
         AssertRowFocus(Row(first));
@@ -319,28 +361,41 @@ internal static class DownloadSearchChecks
         {
             Button action = PriorityAction(Row(first));
             window.UpdateLayout();
-            ((Control)window.FocusManager!.GetFocusedElement()!).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+            await native.KeyAsync(MediaNativeInput.Tab);
             window.UpdateLayout();
-            Require(action.IsFocused && action.Focusable && AutomationProperties.GetName(action) == first.PriorityActionDescription
-                && window.GetVisualDescendants().OfType<Border>().Any(border =>
-                    ReferenceEquals(border.GetValue(AdornerLayer.AdornedElementProperty), action)
-                    && border.BorderThickness == new Thickness(2) && border.IsEffectivelyVisible),
-                "The priority action did not take Tab focus with an accessible name and its own visible ring.");
+            Require(action.IsFocused && ReferenceEquals(window.FocusManager?.GetFocusedElement(), action),
+                $"Native Tab did not focus the priority action (focused={FocusName()}).");
+            Require(action.Focusable, "The focused priority action is not focusable.");
+            string? actionName = AutomationProperties.GetName(action);
+            Require(!string.IsNullOrWhiteSpace(actionName) && actionName == first.PriorityActionDescription,
+                $"Priority action accessible name was '{actionName}', expected '{first.PriorityActionDescription}'.");
+
+            var rings = AdornerLayer.GetAdornerLayer(action)?.Children.OfType<WorkspaceFocusRing>()
+                .Where(ring => ReferenceEquals(AdornerLayer.GetAdornedElement(ring), action)).ToArray() ?? [];
+            // Row actions use the shared inset keyboard focus ring.
+            Require(rings.Length == 1 && rings[0] is { IsEffectivelyVisible: true, Opacity: > 0,
+                Bounds: { Width: > 0, Height: > 0 }, BorderBrush: ISolidColorBrush { Color.A: > 0, Opacity: > 0 } }
+                && rings[0].BorderThickness == new Thickness(1),
+                $"The priority action needs one visible 1-DIP focus ring. Observed: {string.Join(", ", rings.Select(ring => $"{ring.BorderThickness}, bounds={ring.Bounds}, visible={ring.IsEffectivelyVisible}"))}.");
             AssertRowFocus(Row(first));
         }
         finally { first.ApplyUserPriority(false); }
-        Require(grid.Focus(NavigationMethod.Tab), "The Downloads table did not retake keyboard focus.");
-        grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+        await TabIntoGridAsync();
+        await native.KeyAsync(MediaNativeInput.Right);
         Require(grid.CurrentColumn == next, "Right Arrow did not return to the adjacent ordinary cell.");
-        grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down, KeyModifiers = KeyModifiers.Shift });
+        await native.ShiftKeyAsync(MediaNativeInput.Down);
         Require(grid.SelectedItems.Count == 2 && grid.SelectedItems.Contains(first) && grid.SelectedItems.Contains(second),
             "Shift+Down did not extend selection to the second row.");
         Require(RowBackground(Row(first)).BorderThickness == new Thickness(3, 0, 0, 0),
             "The previous current row did not retain just its selection strip.");
         AssertRowFocus(Row(second));
-        window.FindControl<TextBox>("UrlInput")!.Focus(NavigationMethod.Tab);
+        await ClickOutsideGridAsync();
         Require(new[] { first, second }.All(item => RowBackground(Row(item)).BorderThickness == new Thickness(3, 0, 0, 0)),
             "Moving focus out of the table did not leave both selection strips.");
+        await ClickTitleAsync();
+        Require(!Row(second).IsSelected && RowBackground(Row(second)).BorderThickness == new Thickness(1, 0, 0, 0),
+            "The pointer selection left a keyboard ring or selection strip on the previous Downloads row.");
+        Console.WriteLine("SMOKE Downloads row focus: native click, Tab, arrows, priority action, and pointer reselection passed.");
     }
 
     private static void CheckHeaderAlignment(TabControl tabs, ActionToolBar toolbar, Window window)
@@ -350,20 +405,29 @@ internal static class DownloadSearchChecks
 
         TabItem firstTab = tabs.Items.OfType<TabItem>().First();
         Border header = window.FindControl<Border>("DownloadsListHeader")!;
-        var controls = tabs.Items.OfType<TabItem>().Cast<Control>()
-            .Concat(toolbar.DirectHost!.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible))
+        var controls = tabs.Items.OfType<TabItem>().Where(tab => tab.IsEffectivelyVisible).Cast<Control>()
+            .Concat(toolbar.DirectHost!.Children
+                .SelectMany(item => item is SidebarToggleGroup group ? group.Children.AsEnumerable() : new[] { item })
+                .OfType<Button>().Where(button => button.IsEffectivelyVisible))
             .Concat(toolbar.More is { IsEffectivelyVisible: true } more ? [more] : Array.Empty<Control>());
         foreach (Control control in controls)
         {
             Point? right = control.TranslatePoint(new Point(control.Bounds.Width, 0), header);
             Require(right is { } edge && edge.X <= header.Bounds.Width - header.Padding.Right + 1,
-                $"The Downloads header control {control.Name} is clipped or outside the header.");
+                $"The Downloads header control {control.Name} is clipped or outside the header "
+                + $"(edge {right?.X}, header {header.Bounds.Width}, toolbar {toolbar.Bounds.Width}, fit {toolbar.LabelDecisionWidth} DIP).");
             Require(Math.Abs(Centre(firstTab, window) - Centre(control, window)) <= 1,
                 $"The Downloads header control {control.Name} is vertically misaligned ({Centre(control, window)} vs {Centre(firstTab, window)}).");
             Require(Math.Abs(firstTab.Bounds.Height - control.Bounds.Height) <= 1,
                 $"The Downloads header control {control.Name} has a different height from the tabs ({control.Bounds.Height} vs {firstTab.Bounds.Height}).");
             if (control is Button { Content: StackPanel label })
-                Require(label.Spacing == 8, $"The icon and label in {control.Name} are too close.");
+                Require(label.TryFindResource("Workspace.Layout.Space.IconText", label.ActualThemeVariant, out object? token)
+                    && token is double gap && label.Spacing >= gap,
+                    $"The icon and label in {control.Name} are only {label.Spacing} DIP apart.");
+            if (control is Button { Content: IconLabel face } && face.Label.IsEffectivelyVisible)
+                Require(face.TryFindResource("Workspace.Layout.Space.IconText", face.ActualThemeVariant, out object? faceToken)
+                    && faceToken is double faceGap && face.LabelGap >= faceGap,
+                    $"The icon and label in {control.Name} are only {face.LabelGap} DIP apart.");
         }
     }
 

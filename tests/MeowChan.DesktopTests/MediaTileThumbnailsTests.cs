@@ -80,7 +80,8 @@ public sealed class MediaTileThumbnailsTests
         File.Delete(Path.Combine(second.Directory!, "clip.webm"));
         Assert.Null(await Load());
         Assert.Equal(1, decodes);
-        Preview next = cache.Add("another", new());
+        using Preview decodedNext = new();
+        Preview next = cache.Add("another", decodedNext);
         Assert.True(initial.Disposed); cache.Release(next); // no double lease in the warm/failed paths
     }
 
@@ -108,10 +109,10 @@ public sealed class MediaTileThumbnailsTests
         VerifiedFileMemo memo = new();
         DateTime stamp = File.GetLastWriteTimeUtc(file);
         await using (await manifest.OpenSessionVerifiedReadAsync(entry.AssetId!, memo)) { }
-        // Unix reuses the identity memo; Windows deliberately hashes every session read because its change-time identity is
-        // not a reliable fence for a rapid same-length rewrite.
-        Assert.Equal(OperatingSystem.IsWindows() ? 0 : 1, memo.Count);
-        // Untouched: the remembered check stands on Unix; Windows repeats the safe full verification.
+        // Unix reuses the identity memo. Windows only remembers the identity of the write-denying handle together with the file's
+        // change-journal record (P-041); a volume without a journal hashes every session read as before.
+        Assert.InRange(memo.Count, OperatingSystem.IsWindows() ? 0 : 1, 1);
+        // Untouched: the remembered check stands; without a journal record Windows repeats the safe full verification.
         await using (await manifest.OpenSessionVerifiedReadAsync(entry.AssetId!, memo)) { }
         // Same length, last write time restored (cp -p, rsync -a, a backup restore): the status-change time and the inode differ,
         // so the file is verified again and the changed bytes are refused.
@@ -134,6 +135,40 @@ public sealed class MediaTileThumbnailsTests
         // A file of another length is refused whatever the memory says.
         await File.WriteAllBytesAsync(file, new byte[] { 1, 2 });
         await Assert.ThrowsAsync<InvalidDataException>(() => manifest.OpenSessionVerifiedReadAsync(entry.AssetId!, memo));
+    }
+
+    [Fact]
+    public async Task GallerySidebarOriginalVerifiesAndRejectsSameLengthMutation()
+    {
+        using TempDirectory temp = new();
+        MediaLibraryEntry media = await VideoEntryAsync(temp.Path, "sidebar");
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(media.Directory!);
+        MediaAssetReference asset = manifest.FindById(media.AssetId!)!;
+        GalleryEntry entry = new(new GalleryAssetKey(media.Thread, media.Directory!, asset.AssetId), manifest, asset,
+            Post: null, Attachment: null, Historical: false, Unassigned: true);
+
+        byte[] first = new byte[VideoBytes.Length];
+        await using (Stream opened = await GallerySidebarOriginal.OpenAsync(entry, CancellationToken.None))
+        {
+            await opened.ReadExactlyAsync(first);
+            Assert.Equal(-1, opened.ReadByte());
+        }
+        Assert.Equal(VideoBytes, first);
+
+        // Second open exercises the session memo hit path (including Windows USN/File-ID).
+        byte[] second = new byte[VideoBytes.Length];
+        await using (Stream reopened = await GallerySidebarOriginal.OpenAsync(entry, CancellationToken.None))
+        {
+            await reopened.ReadExactlyAsync(second);
+            Assert.Equal(-1, reopened.ReadByte());
+        }
+        Assert.Equal(VideoBytes, second);
+
+        // Same-length rewrite with restored timestamp must still be rejected.
+        DateTime stamp = File.GetLastWriteTimeUtc(asset.Path);
+        await File.WriteAllBytesAsync(asset.Path, new byte[] { 9, 8, 7, 6, 5, 4 });
+        File.SetLastWriteTimeUtc(asset.Path, stamp);
+        await Assert.ThrowsAsync<InvalidDataException>(() => GallerySidebarOriginal.OpenAsync(entry, CancellationToken.None));
     }
 
     [Fact]
@@ -180,10 +215,12 @@ public sealed class MediaTileThumbnailsTests
     public void ThePreviewSetKeepsTheMostRecentlyUsedAndNeverDisposesAPreviewATileStillShows()
     {
         MediaThumbnailCache<Preview> cache = new(2);
-        Preview a = cache.Add("a", new Preview()), b = cache.Add("b", new Preview());
+        using Preview decodedA = new(), decodedB = new();
+        Preview a = cache.Add("a", decodedA), b = cache.Add("b", decodedB);
         cache.Release(b);
         Assert.Same(a, cache.TryAcquire("a")); // a is used again, b is now the oldest
-        Preview c = cache.Add("c", new Preview());
+        using Preview decodedC = new();
+        Preview c = cache.Add("c", decodedC);
         Assert.Equal(2, cache.Count);
         Assert.True(b.Disposed); // pushed out and nobody shows it
         Assert.Null(cache.TryAcquire("b"));
@@ -201,12 +238,13 @@ public sealed class MediaTileThumbnailsTests
     public void ADuplicateAddSharesTheStoredPreviewAndDisposesTheNewDecode()
     {
         MediaThumbnailCache<Preview> cache = new(4);
-        Preview first = cache.Add("k", new Preview()), second = new();
+        using Preview decodedFirst = new(), second = new();
+        Preview first = cache.Add("k", decodedFirst);
         Assert.Same(first, cache.Add("k", second));
         Assert.True(second.Disposed);
         Assert.False(first.Disposed);
         Assert.Equal(1, cache.Count);
-        Preview unknown = new();
+        using Preview unknown = new();
         cache.Release(unknown); // not from the set: the caller's own bitmap
         Assert.True(unknown.Disposed);
     }

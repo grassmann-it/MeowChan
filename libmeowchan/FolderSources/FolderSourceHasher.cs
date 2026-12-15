@@ -6,6 +6,8 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
+using MeowChan.Storage;
 
 namespace MeowChan.FolderSources;
 
@@ -46,7 +48,8 @@ internal sealed record FolderSourceHashStatus(int Pending, long HashedThisSessio
 /// view (the opened gallery), which is served before the background pass; the waiting views are bounded by
 /// <see cref="ViewQueueLimit"/>, the oldest giving way to the newest. Tile previews never hash (they open manifests with
 /// <see cref="Storage.MediaAssetReader.OpenForPreviewAsync"/>). The background pass hashes the rest in catalog order, only while
-/// it is not paused and the user has been idle for <see cref="IdleDelay"/>. Files are opened read-only with
+/// it is not paused and the user has been idle for <see cref="IdleDelay"/>. Background reads share
+/// <see cref="BackgroundReadMiBPerMinute"/> and release their slots while waiting for the budget. Files are opened read-only with
 /// <see cref="FileShare.Read"/>, links are refused, and a digest is recorded only when length and write time were the same
 /// before and after reading, so a file that changes while it is read is never given a wrong identity. Digests are committed in
 /// batches (W3-06): a view or a user action commits at once, the background pass every <see cref="CommitBatch"/> digests or
@@ -56,6 +59,9 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
 {
     internal const int DefaultParallelism = 2, MinimumParallelism = 1, ParallelismCeiling = 8;
     internal const int DefaultMaxFileGiB = 8, MinimumMaxFileGiB = 1, MaxFileGiBCeiling = 1_024;
+    internal const int DefaultBackgroundReadMiBPerMinute = LocalMediaReadBudget.DefaultMiBPerMinute,
+        MinimumBackgroundReadMiBPerMinute = LocalMediaReadBudget.MinimumMiBPerMinute,
+        MaximumBackgroundReadMiBPerMinute = LocalMediaReadBudget.MaximumMiBPerMinute;
     /// <summary>Fixed: how long the user must have been idle before the background pass reads again.</summary>
     internal static readonly TimeSpan IdleDelay = TimeSpan.FromSeconds(3);
     /// <summary>Fixed: background digests committed in one transaction at most, and the longest a background digest waits for it.</summary>
@@ -64,6 +70,7 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     /// <summary>Waiting view jobs by default: the gallery window of 16 files on each side and the opened one.</summary>
     internal const int DefaultViewQueueLimit = 33;
     private const int BufferBytes = 1024 * 1024;
+    private const int BackgroundBlockBytes = LocalMediaReadBudget.BlockBytes;
 
     private sealed class Job(Guid item, FolderSourceHashPriority priority, CancellationTokenSource cancel)
     {
@@ -73,39 +80,53 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         internal int Waiters; // under _sync
         internal long Order; // under _sync
         internal bool HoldsSlot; // under _sync
-        internal TaskCompletionSource Granted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Granted { get; set; } = null!; // Assigned under _sync when requesting a slot.
         internal TaskCompletionSource<FolderSourceHashResult> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private sealed record PendingDigest(FolderSourceDigest Digest, TaskCompletionSource<bool>? Recorded);
+    private sealed class PendingDigest(FolderSourceDigest digest)
+    {
+        internal FolderSourceDigest Digest { get; } = digest;
+        internal TaskCompletionSource<bool>? Recorded; // Attached under _sync, only by a foreground request.
+    }
 
     private readonly FolderSourceCatalog _catalog;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly TimeProvider _readClock;
     private readonly object _sync = new();
     private readonly Dictionary<Guid, Job> _running = new();
     private readonly List<Job> _queue = new();
     private readonly Dictionary<Guid, PendingDigest> _pending = new();
     private readonly HashSet<Guid> _committing = new();
-    private readonly SemaphoreSlim _commitGate = new(1, 1);
+    private Task _commitTail = Task.CompletedTask;
     private readonly Timer _commitTimer;
     private bool _commitArmed;
     private readonly CancellationTokenSource _lifetime = new();
+    private bool _stopping;
+    private int _workerCount;
+    private TaskCompletionSource? _jobsDrained;
     private int _parallelism = DefaultParallelism;
     private int _viewQueueLimit = DefaultViewQueueLimit;
     private int _active;
     private long _order;
     private long _maxFileBytes = (long)DefaultMaxFileGiB * 1024 * 1024 * 1024;
+    private readonly LocalMediaReadBudget _readBudget;
     private long _hashed;
     private long _lastActivityTicks = DateTime.UtcNow.Ticks - TimeSpan.FromHours(1).Ticks;
     private bool _paused;
+    private bool _backgroundDeferred;
+    private long _backgroundDeferrals;
     private Task? _background;
     private CancellationTokenSource? _backgroundStop;
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    internal FolderSourceHasher(FolderSourceCatalog catalog, Func<DateTimeOffset>? clock = null)
+    internal FolderSourceHasher(FolderSourceCatalog catalog, Func<DateTimeOffset>? clock = null, TimeProvider? readClock = null,
+        LocalMediaReadBudget? readBudget = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
+        _readClock = readClock ?? TimeProvider.System;
+        _readBudget = readBudget ?? new(_readClock);
         _commitTimer = new Timer(_ => _ = CommitPendingAsync(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -133,11 +154,20 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         set => Interlocked.Exchange(ref _maxFileBytes, Math.Clamp(value, (long)MinimumMaxFileGiB << 30, (long)MaxFileGiBCeiling << 30));
     }
 
+    internal int BackgroundReadMiBPerMinute
+    {
+        get => _readBudget.MiBPerMinute;
+        set => _readBudget.MiBPerMinute = value;
+    }
+
     /// <summary>Raised after digests were committed (on a worker; observers coalesce).</summary>
     internal event Action? Hashed;
 
     /// <summary>Test seam: replaces how a file's bytes are read and hashed.</summary>
     internal Func<string, FolderSourceItem, CancellationToken, Task<(FolderSourceHashOutcome, string?)>>? HashFileForTests { get; set; }
+
+    /// <summary>Test seam: signals that a digest has been queued, outside the queue lock.</summary>
+    internal Action? DigestQueuedForTests { get; set; }
 
     internal FolderSourceHashStatus Status
     {
@@ -157,6 +187,28 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     }
 
     /// <summary>
+    /// The opt-in background profile defers the background pass while the window is hidden in the tray (P-096). Unlike
+    /// <see cref="Paused"/> this is not the user's choice and is not shown as paused; views and user actions still hash.
+    /// Clearing it wakes a waiting pass once, which then continues where it stopped.
+    /// </summary>
+    internal bool BackgroundDeferred
+    {
+        get { lock (_sync) return _backgroundDeferred; }
+        set
+        {
+            lock (_sync)
+            {
+                if (_backgroundDeferred == value) return;
+                _backgroundDeferred = value;
+            }
+            Wake();
+        }
+    }
+
+    /// <summary>How often the background pass had to wait for the background profile (tests, diagnostics).</summary>
+    internal long BackgroundDeferrals => Interlocked.Read(ref _backgroundDeferrals);
+
+    /// <summary>
     /// Hashes one item now (or joins the running job for it). Never throws for the file's state: the outcome says what
     /// happened. Throws only when the catalog itself cannot be read or written. Cancelling <paramref name="token"/> ends this
     /// request; the read itself stops once no request waits for it.
@@ -167,24 +219,42 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         Job job;
         lock (_sync)
         {
-            ObjectDisposedException.ThrowIf(_lifetime.IsCancellationRequested, this);
+            ObjectDisposedException.ThrowIf(_stopping, this);
             // A user action may read above the size limit, so it never joins a job that will refuse to; any other request joins.
             if (!_running.TryGetValue(item, out Job? running) || running.Cancel.IsCancellationRequested
                 || priority == FolderSourceHashPriority.UserAction && running.Priority != FolderSourceHashPriority.UserAction)
             {
-                job = new Job(item, priority, CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token));
+                job = QueueJob(item, priority);
                 _running[item] = job;
-                // A real thread pool start: the catalog lookup, the stat and the open never run on the caller's (UI) thread.
-                _ = Task.Run(() => RunJobAsync(job));
             }
             else
             {
                 job = running;
-                if (priority > job.Priority) job.Priority = priority; // A waiting job moves up in the queue.
+                if (priority > job.Priority)
+                {
+                    job.Priority = priority;
+                    Wake(); // A promoted view can resume a throttled read immediately.
+                }
             }
             job.Waiters++;
         }
         return WaitForAsync(job, token);
+    }
+
+    // Called with _sync held. The worker takes that lock before reading or retiring the job.
+    private Job QueueJob(Guid item, FolderSourceHashPriority priority)
+    {
+        CancellationTokenSource? cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        try
+        {
+            Job job = new(item, priority, cancellation);
+            // Dispatch must run even after cancellation, so the worker can complete Done and dispose the linked source.
+            _ = Task.Run(() => RunJobAsync(job), CancellationToken.None);
+            _workerCount++;
+            cancellation = null; // RunJobAsync now owns the linked source.
+            return job;
+        }
+        finally { cancellation?.Dispose(); }
     }
 
     private async Task<FolderSourceHashResult> WaitForAsync(Job job, CancellationToken token)
@@ -226,6 +296,8 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
             lock (_sync)
                 if (_running.TryGetValue(job.Item, out Job? current) && ReferenceEquals(current, job)) _running.Remove(job.Item);
             job.Cancel.Dispose();
+            lock (_sync)
+                if (--_workerCount == 0) _jobsDrained?.TrySetResult();
         }
     }
 
@@ -241,25 +313,31 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         if (uncommitted) await CommitPendingAsync().ConfigureAwait(false);
         (FolderSourceItem Item, FolderSourceRoot Root)? found = _catalog.Find(itemId);
         if (found is not { } pair || pair.Item.State == FolderSourceItemState.Missing) return new(FolderSourceHashOutcome.Missing, found?.Item);
-        if (pair.Item.State == FolderSourceItemState.Hashed) return new(FolderSourceHashOutcome.AlreadyHashed, pair.Item);
+        string path = FolderSourceIdentity.AbsolutePath(pair.Root.Path, pair.Item.RelativePath);
+        if (pair.Item.State == FolderSourceItemState.Hashed)
+            return Storage.LegacyTrashMediaAccess.IsReserved(_catalog.ProfileDirectory, path)
+                ? new(FolderSourceHashOutcome.Missing, null) : new(FolderSourceHashOutcome.AlreadyHashed, pair.Item);
         if (PriorityOf(job) != FolderSourceHashPriority.UserAction && pair.Item.Length > MaxFileBytes) return new(FolderSourceHashOutcome.TooLarge, pair.Item);
         await AcquireAsync(job, token).ConfigureAwait(false);
         (FolderSourceHashOutcome outcome, string? sha) result;
         try
         {
             token.ThrowIfCancellationRequested(); // Granted while the last request was leaving: nothing is read.
-            string path = FolderSourceIdentity.AbsolutePath(pair.Root.Path, pair.Item.RelativePath);
+            if (Storage.LegacyTrashMediaAccess.IsReserved(_catalog.ProfileDirectory, path)) return new(FolderSourceHashOutcome.Missing, null);
+            bool foreground = PriorityOf(job) != FolderSourceHashPriority.Background;
             result = HashFileForTests is { } fake ? await fake(path, pair.Item, token).ConfigureAwait(false)
-                : await HashFileAsync(pair.Root.Path, pair.Item, PriorityOf(job) != FolderSourceHashPriority.Background, token).ConfigureAwait(false);
+                : await HashFileAsync(pair.Root.Path, pair.Item, foreground, token,
+                    foreground ? null : bytes => WaitForBackgroundReadAsync(job, bytes, token)).ConfigureAwait(false);
         }
         finally { Release(job); }
         if (result.outcome != FolderSourceHashOutcome.Hashed || result.sha == null) return new(result.outcome, pair.Item);
+        if (Storage.LegacyTrashMediaAccess.IsReserved(_catalog.ProfileDirectory, path)) return new(FolderSourceHashOutcome.Missing, null);
         FolderSourceItem hashed = pair.Item with { Sha256 = result.sha, State = FolderSourceItemState.Hashed };
         // Only a view or a user action waits for its digest to be committed; the background pass goes on reading.
         if (!await RecordAsync(new(itemId, pair.Item.Length, pair.Item.ModifiedTicks, result.sha), PriorityOf(job) != FolderSourceHashPriority.Background)
                 .ConfigureAwait(false))
         {
-            // A scan changed the row meanwhile: report what the catalog says now.
+            // This digest was superseded or the row changed: report what the catalog says now.
             (FolderSourceItem Item, FolderSourceRoot Root)? now = _catalog.Find(itemId);
             return now is { Item.State: FolderSourceItemState.Hashed } current ? new(FolderSourceHashOutcome.AlreadyHashed, current.Item)
                 : new(FolderSourceHashOutcome.Changed, now?.Item ?? pair.Item);
@@ -272,15 +350,18 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     /// plain (no link); length and write time must match the catalog before and after reading. <paramref name="token"/> stops the
     /// read between two blocks.
     /// </summary>
-    internal static async Task<(FolderSourceHashOutcome Outcome, string? Sha256)> HashFileAsync(string rootPath, FolderSourceItem item, CancellationToken token) =>
-        await HashFileAsync(rootPath, item, allowRecall: true, token).ConfigureAwait(false);
+    internal static Task<(FolderSourceHashOutcome Outcome, string? Sha256)> HashFileAsync(string rootPath, FolderSourceItem item, CancellationToken token) =>
+        HashFileAsync(rootPath, item, allowRecall: true, token);
 
     /// <summary>
     /// <see cref="HashFileAsync(string, FolderSourceItem, CancellationToken)"/>; a file whose content is not on this device (a cloud
     /// placeholder) is only read when <paramref name="allowRecall"/>, else the outcome is <see cref="FolderSourceHashOutcome.NotLocal"/>.
     /// </summary>
-    internal static async Task<(FolderSourceHashOutcome Outcome, string? Sha256)> HashFileAsync(string rootPath, FolderSourceItem item, bool allowRecall,
-        CancellationToken token)
+    internal static Task<(FolderSourceHashOutcome Outcome, string? Sha256)> HashFileAsync(string rootPath, FolderSourceItem item, bool allowRecall,
+        CancellationToken token) => HashFileAsync(rootPath, item, allowRecall, token, null);
+
+    private static async Task<(FolderSourceHashOutcome Outcome, string? Sha256)> HashFileAsync(string rootPath, FolderSourceItem item, bool allowRecall,
+        CancellationToken token, Func<int, Task>? waitForRead)
     {
         string path = FolderSourceIdentity.AbsolutePath(rootPath, item.RelativePath);
         try
@@ -292,7 +373,9 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
             if (before.Length != item.Length || before.LastWriteTimeUtc.Ticks != item.ModifiedTicks) return (FolderSourceHashOutcome.Changed, null);
             if (!allowRecall && FolderSourceEntries.NeedsRecall(before.Attributes)) return (FolderSourceHashOutcome.NotLocal, null);
             using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferBytes);
+            SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+            int blockBytes = waitForRead == null ? BufferBytes : BackgroundBlockBytes;
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(blockBytes);
             long total = 0;
             try
             {
@@ -302,9 +385,14 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
                     Options = FileOptions.Asynchronous | FileOptions.SequentialScan
                 });
                 if (stream.Length != item.Length) return (FolderSourceHashOutcome.Changed, null);
-                int read;
-                while ((read = await stream.ReadAsync(buffer.AsMemory(0, BufferBytes), token).ConfigureAwait(false)) > 0)
+                while (total < item.Length)
                 {
+                    int count = (int)Math.Min(blockBytes, item.Length - total);
+                    if (waitForRead != null) await waitForRead(count).ConfigureAwait(false);
+                    int read = await stream.ReadAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                    if (read == 0) break;
+                    Interlocked.Add(ref counters.DiskRead, read);
+                    MediaReadAttribution.Record(MediaReadLane.FolderAndPhotoHash, read);
                     hash.AppendData(buffer, 0, read);
                     total += read;
                     token.ThrowIfCancellationRequested();
@@ -321,6 +409,48 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         { return (FolderSourceHashOutcome.Unreadable, null); }
     }
+
+    private async Task WaitForBackgroundReadAsync(Job job, int bytes, CancellationToken token)
+    {
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            Task wake;
+            TimeSpan wait;
+            lock (_sync)
+            {
+                if (job.Priority != FolderSourceHashPriority.Background) return;
+                wait = BackgroundReadDeferralLocked();
+                if (wait == TimeSpan.Zero && _readBudget.TryTake(bytes, out _))
+                    return;
+                wake = _wake.Task;
+            }
+            // Foreground work may take the slot while this file keeps its partial hash.
+            Release(job);
+            bool reserved = false;
+            if (wait == TimeSpan.Zero)
+            {
+                // Keep our FIFO position until admitted, unless a policy change or promotion interrupts the wait.
+                using var reservation = CancellationTokenSource.CreateLinkedTokenSource(token);
+                Task credit = _readBudget.ReserveAsync(bytes, reservation.Token);
+                if (await Task.WhenAny(credit, wake).ConfigureAwait(false) == wake) reservation.Cancel();
+                try { await credit.ConfigureAwait(false); reserved = true; }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+            }
+            else
+            {
+                try { await wake.WaitAsync(wait, _readClock, token).ConfigureAwait(false); }
+                catch (TimeoutException) { }
+            }
+            await AcquireAsync(job, token).ConfigureAwait(false);
+            // A block granted just as work was paused is charged but not read.
+            lock (_sync)
+                if (reserved && (job.Priority != FolderSourceHashPriority.Background || BackgroundReadDeferralLocked() == TimeSpan.Zero)) return;
+        }
+    }
+
+    private TimeSpan BackgroundReadDeferralLocked() => _paused || _backgroundDeferred ? Timeout.InfiniteTimeSpan
+        : TimeSpan.FromTicks(Math.Max(0, IdleDelay.Ticks - (DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastActivityTicks))));
 
     // True when the file and each folder between it and the root exist as plain entries (none is a link or junction; a cloud
     // placeholder is plain, see FolderSourceEntries).
@@ -347,6 +477,7 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         List<Job> evicted;
         lock (_sync)
         {
+            job.Granted = new(TaskCreationOptions.RunContinuationsAsynchronously);
             job.Order = _order++;
             _queue.Add(job);
             evicted = EvictViewsLocked();
@@ -416,14 +547,21 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
 
     // ---- Batched commits ----
 
-    // True when the digest was recorded. A view or a user action (urgent) waits for its commit; the background pass only queues it.
-    private async Task<bool> RecordAsync(FolderSourceDigest digest, bool urgent)
+    // A view or a user action (urgent) needs this digest's commit result. Background success acknowledges queueing only.
+    private Task<bool> RecordAsync(FolderSourceDigest digest, bool urgent)
     {
-        PendingDigest pending = new(digest, urgent ? new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously) : null);
+        Task<bool>? recorded = null;
         bool commitNow;
         lock (_sync)
         {
-            _pending[digest.Item] = pending;
+            if (!_pending.TryGetValue(digest.Item, out PendingDigest? pending) || pending.Digest != digest)
+            {
+                // Only the latest digest will be written. Its commit cannot confirm different bytes or metadata.
+                pending?.Recorded?.TrySetResult(false);
+                pending = new(digest);
+                _pending[digest.Item] = pending;
+            }
+            if (urgent) recorded = (pending.Recorded ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
             commitNow = urgent || _pending.Count >= CommitBatch;
             if (!commitNow && !_commitArmed)
             {
@@ -432,7 +570,8 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
             }
         }
         if (commitNow) _ = CommitPendingAsync(); // Never throws: failures reach the waiting digests.
-        return pending.Recorded == null || await pending.Recorded.Task.ConfigureAwait(false);
+        DigestQueuedForTests?.Invoke();
+        return recorded ?? Task.FromResult(true);
     }
 
     /// <summary>Commits every digest not committed yet (the background pass's batch); returns once they are written or failed.</summary>
@@ -440,7 +579,15 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
 
     private async Task CommitPendingAsync()
     {
-        await _commitGate.WaitAsync().ConfigureAwait(false);
+        // The timer hands work off asynchronously. Follow it through the same commit queue as any foreground flush.
+        Task previous;
+        TaskCompletionSource finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_sync)
+        {
+            previous = _commitTail;
+            _commitTail = finished.Task;
+        }
+        await previous.ConfigureAwait(false);
         PendingDigest[] batch = Array.Empty<PendingDigest>();
         try
         {
@@ -471,7 +618,7 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         finally
         {
             lock (_sync) foreach (PendingDigest pending in batch) _committing.Remove(pending.Digest.Item);
-            _commitGate.Release();
+            finished.SetResult();
         }
     }
 
@@ -482,7 +629,8 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     {
         lock (_sync)
         {
-            if (_lifetime.IsCancellationRequested || _background is { IsCompleted: false }) { Wake(); return; }
+            if (_stopping || _background is { IsCompleted: false }) { Wake(); return; }
+            _backgroundStop?.Dispose();
             _backgroundStop = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             CancellationToken token = _backgroundStop.Token;
             _background = Task.Run(() => RunBackgroundAsync(token));
@@ -516,8 +664,13 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         {
             token.ThrowIfCancellationRequested();
             Task wake;
-            bool paused;
-            lock (_sync) { wake = _wake.Task; paused = _paused; }
+            bool paused, deferred;
+            lock (_sync) { wake = _wake.Task; deferred = _backgroundDeferred; paused = _paused || deferred; }
+            if (deferred)
+            {
+                Interlocked.Increment(ref _backgroundDeferrals);
+                MeowChan.Diagnostics.PerformanceDiagnostics.Record("folder.hash", "deferred", value: 1);
+            }
             TimeSpan idle = TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastActivityTicks));
             if (!paused && idle >= IdleDelay && !ForegroundWaiting()) return;
             TimeSpan wait = paused ? Timeout.InfiniteTimeSpan : idle < IdleDelay ? IdleDelay - idle : TimeSpan.FromMilliseconds(200);
@@ -559,17 +712,33 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await StopBackgroundAsync().ConfigureAwait(false);
-        Task[] running;
+        Task jobsDrained;
+        Task? background;
         lock (_sync)
         {
-            if (_lifetime.IsCancellationRequested) return;
+            if (_stopping) return;
+            _stopping = true;
             _lifetime.Cancel(); // Cancels every job: waiting ones leave the queue, reading ones stop between two blocks.
-            running = _running.Values.Select(job => (Task)job.Done.Task).ToArray();
+            // A newer request can replace an in-flight job in _running. Drain the older workers too.
+            jobsDrained = _workerCount == 0 ? Task.CompletedTask : (_jobsDrained = new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+            background = _background;
         }
-        try { await Task.WhenAll(running).ConfigureAwait(false); }
-        catch (Exception) { /* Cancelled or failed requests end here; their callers already observed them. */ }
-        // What the background pass hashed is kept: the profile is still leased while the session stops.
-        await CommitPendingAsync().ConfigureAwait(false);
-        await _commitTimer.DisposeAsync().ConfigureAwait(false);
+        try
+        {
+            await jobsDrained.ConfigureAwait(false);
+            if (background != null) { try { await background.ConfigureAwait(false); } catch (OperationCanceledException) { } }
+            await _commitTimer.DisposeAsync().ConfigureAwait(false);
+            // What the background pass hashed is kept: the profile is still leased while the session stops.
+            await CommitPendingAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_sync)
+            {
+                _backgroundStop?.Dispose();
+                _backgroundStop = null;
+                _lifetime.Dispose();
+            }
+        }
     }
 }

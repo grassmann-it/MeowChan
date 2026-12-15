@@ -8,8 +8,8 @@ public sealed partial class DownloadQueueTests
     [Fact]
     public async Task SafetyLimitDefaultsTo32AndIsInstanceLocal()
     {
-        DownloadQueue first = new(int.MaxValue, UnthrottledBandwidth);
-        DownloadQueue second = new(100, UnthrottledBandwidth);
+        await using DownloadQueue first = new(int.MaxValue, UnthrottledBandwidth);
+        await using DownloadQueue second = new(100, UnthrottledBandwidth);
         try
         {
             Assert.Equal(32, DownloadQueue.ProtectiveParallelDownloadsCeiling);
@@ -42,7 +42,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new();
         using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
-        DownloadQueue queue = new(requested, UnthrottledBandwidth);
+        await using DownloadQueue queue = new(requested, UnthrottledBandwidth);
         try
         {
             if (cap != 32) queue.UpdateParallelDownloadsSafetyLimit(cap);
@@ -83,7 +83,7 @@ public sealed partial class DownloadQueueTests
     [InlineData(int.MaxValue)]
     public async Task InvalidSafetyLimitDoesNotMutateEitherConcurrencySetting(int invalid)
     {
-        DownloadQueue queue = new(7, UnthrottledBandwidth);
+        await using DownloadQueue queue = new(7, UnthrottledBandwidth);
         try
         {
             queue.UpdateParallelDownloadsSafetyLimit(4);
@@ -107,7 +107,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new();
         using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
-        DownloadQueue queue = new(8, UnthrottledBandwidth);
+        await using DownloadQueue queue = new(8, UnthrottledBandwidth);
         try
         {
             queue.UpdateParallelDownloadsSafetyLimit(5);
@@ -175,7 +175,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new();
         using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
-        DownloadQueue queue = new(raiseRequested ? 2 : 8, UnthrottledBandwidth);
+        await using DownloadQueue queue = new(raiseRequested ? 2 : 8, UnthrottledBandwidth);
         queue.UpdateParallelDownloadsSafetyLimit(raiseRequested ? 8 : 2);
         MemoryWorkStateStore work = new();
         await using Registry registry = new([board], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
@@ -220,7 +220,7 @@ public sealed partial class DownloadQueueTests
     public async Task RegistryRejectsInvalidSafetyOptionsBeforeSettingsCallbackOrQueueMutation()
     {
         using TempDirectory directory = new();
-        DownloadQueue queue = new(7, UnthrottledBandwidth);
+        await using DownloadQueue queue = new(7, UnthrottledBandwidth);
         queue.UpdateParallelDownloadsSafetyLimit(4);
         await using Registry registry = new([], queue, directory.Path, TimeSpan.FromMinutes(1), 60, persistSession: false);
         bool committed = false;

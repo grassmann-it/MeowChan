@@ -1,9 +1,12 @@
+using Avalonia;
+using Avalonia.Controls;
 using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
@@ -57,6 +60,42 @@ public sealed class ArchiveAttachmentMatchingTests
         await Assert.ThrowsAsync<InvalidDataException>(() => ArchivePage.DecodeThumbnailAsync(row!, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task DisplayVersionUsesNewestCompleteFileAndBreaksTimestampTiesByLength()
+    {
+        using Fixture fixture = await Fixture.CreateAsync(bound: false);
+        DateTime newest = new(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+        MediaAssetReference older = Version('1', newest.AddDays(-1), 400);
+        MediaAssetReference smaller = Version('2', newest, 100);
+        MediaAssetReference largest = Version('3', newest, 200);
+        MediaAssetReference partial = Version('4', newest.AddDays(1), 500);
+        File.WriteAllBytes(partial.Path, [1]);
+        MediaAssetSnapshot manifest = new(fixture.Directory, MediaManifestStatus.Available, 1, "fixture",
+            [older, smaller, largest, partial]);
+        MediaAttachmentResolver.SnapshotSet resolver = new([manifest], CancellationToken.None);
+        ResolvedMediaAttachment resolved = Assert.IsType<ResolvedMediaAttachment>(resolver.ResolveForDisplay(Resource, "43", fixture.Attachment));
+        Assert.True(resolved.IsDifferentSavedVersion);
+        Assert.Equal(largest, resolved.Asset);
+        Assert.Equal(new[] { largest, smaller, older }, resolved.SavedVersions!.Select(version => version.Asset));
+        Assert.Null(resolver.Resolve(Resource, "43", fixture.Attachment));
+        Assert.Null(resolver.ResolveForDisplay(BooruMediaIdentity.Thread("43"), "43", fixture.Attachment));
+        Assert.Null(resolver.ResolveForDisplay(Resource, "43", fixture.Attachment with { IsDeleted = true }));
+
+        MediaAssetReference Version(char id, DateTime written, int length)
+        {
+            string path = Path.Combine(fixture.Directory, id + ".png");
+            byte[] bytes = new byte[length];
+            File.WriteAllBytes(path, bytes);
+            File.SetLastWriteTimeUtc(path, written);
+            return fixture.Asset with
+            {
+                AssetId = new(id, 64), Path = path, Length = length,
+                Sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
+                Md5 = Convert.ToBase64String(MD5.HashData(bytes))
+            };
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -104,25 +143,69 @@ public sealed class ArchiveAttachmentMatchingTests
         finally { Texts.SetLanguage(previous); }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProviderMismatchUsesAFileLineBadgeWithoutAddingHeight(bool compact)
+    {
+        using Fixture fixture = await Fixture.CreateAsync();
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            var view = new ArchiveAttachmentView();
+            var regular = new ArchiveAttachmentRow(fixture.Attachment) { Compact = compact, KnownAspect = 1 };
+            Panel column = Assert.IsAssignableFrom<Panel>(view.Content);
+            Grid fileLine = Assert.IsType<Grid>(column.Children[0]);
+            Border badge = Assert.Single(fileLine.Children.OfType<Border>(), item => item.Name == "ArchiveAttachmentIntegrity");
+            Window window = new() { Width = 200, Height = 760,
+                Content = new StackPanel { Children = { view } } };
+            try
+            {
+                window.Show();
+                view.DataContext = regular;
+                ContextGestures.Settle(window);
+                double normalHeight = view.Bounds.Height;
+                Assert.True(normalHeight > 0);
+                Assert.False(badge.IsVisible);
+                Assert.Null(ToolTip.GetTip(badge));
+
+                view.DataContext = regular with { Binding = fixture.Binding };
+                ContextGestures.Settle(window);
+                Assert.True(badge.IsVisible);
+                string warning = Texts.T("media.provenance.providerMismatch");
+                Assert.Equal(warning, ToolTip.GetTip(badge));
+                Assert.Contains(warning, Avalonia.Automation.AutomationProperties.GetName(view.PreviewButton));
+                Assert.Equal(normalHeight, view.Bounds.Height, precision: 1);
+
+                view.DataContext = regular;
+                ContextGestures.Settle(window);
+                Assert.False(badge.IsVisible);
+                Assert.Null(ToolTip.GetTip(badge));
+                Assert.Equal(normalHeight, view.Bounds.Height, precision: 1);
+            }
+            finally { window.Close(); }
+        });
+    }
+
     internal sealed record Fixture(string Directory, MediaAssetSnapshot Snapshot, MediaAssetReference Asset,
         CapturedAttachment Attachment, MediaAttachmentBinding? Binding) : IDisposable
     {
         internal static async Task<Fixture> CreateAsync(bool bound = true, bool mismatch = true, bool extended = false,
-            byte[]? image = null, string fileName = "a.png")
+            byte[]? image = null, string fileName = "a.png", ResourceId? resource = null, string mediaId = "777")
         {
             string directory = Path.Combine(Path.GetTempPath(), "meowchan-consumer-" + Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(directory);
             byte[] bytes = image ?? Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII=");
             await File.WriteAllBytesAsync(Path.Combine(directory, fileName), bytes);
             string url = "https://fixture.invalid/" + fileName;
-            object entry = new { MediaIdentifier = "777", Variant = "original", SourceUrl = url,
+            object entry = new { MediaIdentifier = mediaId, Variant = "original", SourceUrl = url,
                 FileName = fileName, Length = bytes.Length, Sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
                 Md5 = Convert.ToBase64String(MD5.HashData(bytes)), Sha1 = extended ? Convert.ToBase64String(SHA1.HashData(bytes)) : null, OriginalFileName = fileName };
             string path = Path.Combine(directory, ".meowchan-manifest.json");
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { Version = 1, Entries = new Dictionary<string, object> { [fileName] = entry } }));
             MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory);
             MediaAssetReference asset = Assert.Single(snapshot.GetPage());
-            MediaProviderMetadata provider = new("777", "original", url, fileName,
+            MediaProviderMetadata provider = new(mediaId, "original", url, fileName,
                 mismatch ? bytes.Length + 17 : bytes.Length,
                 mismatch ? Convert.ToBase64String(MD5.HashData(new byte[] { 3, 1, 4 })) : asset.Md5, null)
                 { ExpectedSha1 = extended ? asset.Sha1 : null, ProviderSizeHint = extended ? new("2.4e1", "Кб") : null };
@@ -132,8 +215,9 @@ public sealed class ArchiveAttachmentMatchingTests
             MediaAttachmentBinding? binding = null;
             if (bound)
             {
-                string key = MediaRevisionKeys.CreateAttachmentKey(Resource, "43", 0, provider);
-                binding = new(new(Resource, "43", 0, key), MediaRevisionKeys.CreateAcquisitionKey(Resource, provider), asset.AssetId,
+                ResourceId thread = resource ?? Resource;
+                string key = MediaRevisionKeys.CreateAttachmentKey(thread, "43", 0, provider);
+                binding = new(new(thread, "43", 0, key), MediaRevisionKeys.CreateAcquisitionKey(thread, provider), asset.AssetId,
                     provider, new(asset.Length, asset.Md5, asset.Sha256) { Sha1 = asset.Sha1 }, mismatch
                         ? new(MediaAcceptanceKind.ExplicitProviderMismatch, true, true, DateTimeOffset.UtcNow, "profile", "owner", Resource.Source, 1)
                         : new(MediaAcceptanceKind.Strict, false, false, DateTimeOffset.UtcNow));

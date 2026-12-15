@@ -2,6 +2,10 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Gallery;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 
@@ -46,25 +50,90 @@ public sealed class ReaderGalleryShortcutParityTests
         Assert.Contains("owner.AddHandler(KeyUpEvent, OnReaderMediaKeyUp", observer);
     }
 
-    [Fact]
-    public void MediumActivationCarriesAdmissionPolicyThroughEveryGuard()
-    {
-        string inline = Source("ArchivePage.InlineVideo.cs");
-        Assert.Contains("const bool largeReaderOnly = false;", inline);
-        Assert.Contains("ReaderMediaContextIsCurrent(source, post, needsGallery: false, largeReaderOnly: largeReaderOnly)", inline);
-        Assert.Contains("TryActivatePostMedium(e, post, source, largeReaderOnly)", inline);
-        Assert.Contains("cancellation, row, largeReaderOnly)", Source("ArchivePage.MediaActivation.cs"));
-        string reader = Source("ArchivePage.Reader.cs");
-        Assert.Contains("ArchiveAttachmentRow? only = null, bool largeReaderOnly = true)", reader);
-        Assert.Contains("ReaderMediaContextIsCurrent(origin, post, largeReaderOnly: largeReaderOnly)", reader);
-    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MediumActivationCarriesAdmissionPolicyThroughEveryGuard(bool invalidate) =>
+        WithEmbeddedMedium(async (page, posts, _, expected) =>
+        {
+            TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            page.BeforeReaderMediaActivationAsync = () =>
+            {
+                entered.TrySetResult();
+                return resume.Task;
+            };
+            List<GalleryEntryKey?> opens = [];
+            page.OpenGallery = (_, key, _) => { opens.Add(key); return Task.CompletedTask; };
+            KeyEventArgs key = PressKey(Assert.IsAssignableFrom<Control>(posts.ContainerFromIndex(0)), KeyModifiers.None);
+            Assert.True(key.Handled);
+            await BooruTestSupport.WaitAsync(() => entered.Task.IsCompleted, "the admitted medium activation");
+            Assert.Empty(opens);
+            if (invalidate) posts.SelectedIndex = 1;
+            resume.SetResult();
+            await page.ReaderMediaActivationTask;
+            if (invalidate) Assert.Empty(opens);
+            else Assert.Equal(expected, Assert.Single(opens));
+        });
 
     [Fact]
-    public void FocusedMediumGalleryRoutePrecedesGenericThreadGalleryFallback()
+    public void FocusedMediumGalleryRoutePrecedesGenericThreadGalleryFallback() =>
+        WithEmbeddedMedium(async (page, _, view, expected) =>
+        {
+            List<GalleryEntryKey?> opens = [];
+            page.OpenGallery = (_, key, _) => { opens.Add(key); return Task.CompletedTask; };
+            Assert.True(view.PreviewButton.Focus(NavigationMethod.Tab));
+            KeyEventArgs key = PressKey(view.PreviewButton, KeyModifiers.Shift);
+            Assert.True(key.Handled);
+            await BooruTestSupport.WaitAsync(() => opens.Count > 0, "the focused medium gallery handoff");
+            Assert.Equal(expected, Assert.Single(opens));
+        });
+
+    private static void WithEmbeddedMedium(Func<ArchivePage, ListBox, ArchiveAttachmentView, GalleryEntryKey, Task> exercise) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            using var media = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false);
+            ArchivedThreadView thread = RateAndTagWindowFixture.View(media);
+            await RateAndTagWindowFixture.SeedAsync(profile.Path, thread);
+            ArchivePage page = new(token => ArchiveReader.OpenAsync(profile.Path, token), (_, _) => Task.CompletedTask, _ => { },
+                (_, _) => Task.FromResult(media.Snapshot)) { IsAvailable = true };
+            page.ApplyReaderMediaPreferences(ReaderMediaPreferences.Default with { Sidebar = false });
+            Window window = new() { Content = page, Width = 1400, Height = 880 };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await page.LoadThreadAsync(thread.Summary.Id, preparedThread: thread);
+                await page.MediaLoadTask;
+                ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+                posts.SelectedIndex = 0;
+                posts.ScrollIntoView(0);
+                ContextGestures.Settle(window);
+                Control first = Assert.IsAssignableFrom<Control>(posts.ContainerFromIndex(0));
+                Assert.True(first.Focus(NavigationMethod.Tab));
+                ArchiveAttachmentView attachment = Assert.Single(first.GetVisualDescendants().OfType<ArchiveAttachmentView>(),
+                    view => view.IsEffectivelyVisible && view.DataContext is ArchiveAttachmentRow);
+                GalleryEntryKey expected = new(new GalleryAssetKey(thread.Summary.Id, media.Snapshot.Directory, media.Asset.AssetId),
+                    "43", media.Attachment.Position);
+                await exercise(page, posts, attachment, expected);
+            }
+            finally
+            {
+                page.EndLifetime();
+                window.Close();
+            }
+        });
+
+    private static KeyEventArgs PressKey(Control source, KeyModifiers modifiers)
     {
-        string source = Source("ArchivePage.Reader.cs");
-        Assert.Contains("TryOpenFocusedReaderMedium(e)", source);
-        Assert.Contains("StartReaderMediumGalleryOpen(source, post, row, largeReaderOnly)", Source("ArchivePage.MediaActivation.cs"));
+        KeyEventArgs key = new()
+        {
+            Key = Key.Enter, KeyModifiers = modifiers, RoutedEvent = InputElement.KeyDownEvent, Source = source
+        };
+        using (EffectiveShortcutBindings.EnterKeyContext("reader")) source.RaiseEvent(key);
+        return key;
     }
 
     [Fact]

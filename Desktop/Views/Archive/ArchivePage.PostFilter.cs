@@ -52,6 +52,7 @@ public partial class ArchivePage
             }
             else _viewOptions.RemoveAll(option => option.CommandId == PostFiltersCommand);
             ApplyPostFilterSnapshot(value?.Current);
+            LocalizePostFilterButton();
         }
     }
 
@@ -78,10 +79,16 @@ public partial class ArchivePage
         PostFilterSnapshot? previous = _appliedPostFilters;
         if (snapshot != null && previous != null && snapshot.Revision == previous.Revision && snapshot.State == previous.State) return;
         _appliedPostFilters = snapshot;
+        SidebarQuotePreview.Hide();
         ResourceId? open = _thread?.Summary.Id;
         bool before = open != null && _postFilter.IsActive(open);
         _postFilter.Update(snapshot);
-        if (before || open != null && _postFilter.IsActive(open)) RequestProjectionRebuild();
+        RefreshArchiveTitleRules();
+        if (before || open != null && _postFilter.IsActive(open))
+        {
+            ValidateReaderReference();
+            RequestProjectionRebuild();
+        }
     }
 
     private bool CanChangePostFilters => !_ended && !IsFilenameSearchOpen && _postFilters?.Current?.CanWrite == true;
@@ -110,7 +117,8 @@ public partial class ArchivePage
 
     private void OnPostFilterKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || !ArchivePostsTab.IsSelected || ShortcutService.IsCapturing || !CommandRouter.IsRoutingContextActive(sender as Control ?? ArchiveReaderPane, e.Source)
+        if (e.Handled || IsInlineMediaTagSource(e.Source) || IsReaderReferenceSource(e.Source) || !ArchivePostsTab.IsSelected
+            || ShortcutService.IsCapturing || !CommandRouter.IsRoutingContextActive(sender as Control ?? ArchiveReaderPane, e.Source)
             || ReaderSelectionOwnsActivationKey(e) || IsReaderDialogOpen || !CanChangePostFilters || _thread == null
             || ArchivePosts.SelectedItem is not ArchivePostRow row || _thread.FindPostIndex(row.Id) < 0) return;
         ResourceId thread = _thread.Summary.Id;
@@ -153,6 +161,31 @@ public partial class ArchivePage
 
     // ---- Dialog -------------------------------------------------------------------------------------------------------
 
+    private static readonly string[] SessionPostFilterIds =
+        ["reader.view.media-only", "reader.view.hide-media", "reader.view.conversation"];
+
+    private void LocalizePostFilterButton()
+    {
+        string label = CommandCatalog.Label(PostFiltersCommand);
+        ReaderPostFiltersOpen.Content = label;
+        ReaderPostFiltersOpen.IsEnabled = _postFilters != null;
+        ReaderPostFiltersOpen.Classes.Set("popup-open", !_readerView.IsDefault);
+        Avalonia.Automation.AutomationProperties.SetName(ReaderPostFiltersOpen, label);
+        Avalonia.Automation.AutomationProperties.SetItemStatus(ReaderPostFiltersOpen,
+            _readerView.IsDefault ? string.Empty : Texts.T("reader.settings.active"));
+        ToolTip.SetTip(ReaderPostFiltersOpen, CommandBindings.Tooltip(PostFiltersCommand, null,
+            _readerView.IsDefault ? null : Texts.T("reader.settings.active")));
+    }
+
+    private void OnReaderPostFiltersClick(object? sender, RoutedEventArgs e) => PostFilterTask = OpenPostFiltersAsync();
+
+    private QuickSettingsSessionItem[] SessionPostFilterOptions() => SessionPostFilterIds.Select(id =>
+    {
+        ReaderViewOption option = _viewOptions.First(candidate => candidate.CommandId == id);
+        return new QuickSettingsSessionItem(id, option.IsChecked, () => ToggleReaderViewOption(id),
+            () => !_ended && !IsFilenameSearchOpen && (option.IsEnabled?.Invoke() ?? true), option.Note);
+    }).ToArray();
+
     internal async Task OpenPostFiltersAsync()
     {
         Window? owner = TopLevel.GetTopLevel(ArchiveReaderPane) as Window ?? TopLevel.GetTopLevel(this) as Window;
@@ -162,7 +195,7 @@ public partial class ArchivePage
         try
         {
             PostFilterDialogModel model = new(filters, _thread?.Summary.Id);
-            PostFilterDialog dialog = new(model, _lifetime.Token)
+            PostFilterDialog dialog = new(model, _lifetime.Token, SessionPostFilterOptions(), _readerView.Reset)
             {
                 Width = Math.Max(360, Math.Min(720, owner.ClientSize.Width - 32)),
                 Height = Math.Max(360, Math.Min(640, owner.ClientSize.Height - 32))
@@ -208,7 +241,7 @@ public partial class ArchivePage
         {
             if (!show || QuotePreviewBody.Parent is not Panel panel) return;
             _quotePreviewFilterNote = new TextBlock { Name = "QuotePreviewFilterNote", TextWrapping = TextWrapping.Wrap, FontStyle = FontStyle.Italic };
-            _quotePreviewFilterNote.Classes.Add("workspace-meta");
+            _quotePreviewFilterNote.Classes.Add("reader-meta");
             panel.Children.Insert(panel.Children.IndexOf(QuotePreviewBody) + 1, _quotePreviewFilterNote);
         }
         _quotePreviewFilterNote.IsVisible = show;

@@ -61,7 +61,9 @@ public sealed class ReaderPageDeadAffordanceTests
         Assert.Contains("if (_largeReader) CloseReaderRequested?.Invoke();", tags);
         Assert.Contains("await ApplySearchAsync();", tags);
         string commands = Source("Desktop/Views/Archive/ArchivePage.Commands.cs");
-        Assert.Contains("if (ids.Length == 1) AddThreadTagFilterSubmenu(builder, lead.Summary.Id);", commands);
+        Assert.Matches(@"if \(ids.Length == 1\)\s*\{\s*ContextMenuBuilder tagsMenu", commands);
+        Assert.Contains("AddThreadTagFilterItems(tagsMenu, lead.Summary.Id);", commands);
+        Assert.Contains("Submenu(\"media.sections.tags\"", commands);
     }
 
     [Fact]

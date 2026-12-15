@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.IO;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -20,9 +21,12 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Diagnostics;
 
 namespace MeowChan.Desktop;
@@ -31,6 +35,7 @@ internal sealed record GalleryViewerState(GalleryAssetKey? Key, string? PostId, 
     bool ManualZoom, double PhysicalZoom, double PanX, double PanY, bool ContextOpen, bool ActualZoom, int Rotation = 0)
 {
     internal bool Flipped { get; init; }
+    internal string? AssetSha256 { get; init; }
 }
 
 // A frozen mapping revision owns only data, never controls. Navigation uses an O(1) asset lookup;
@@ -60,15 +65,18 @@ internal sealed record GalleryDiagnosticNotice(string Operation, GalleryEntry? E
 
 internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 {
-    private static readonly IBrush LetterboxBrush = Brushes.Black;
+    internal static readonly IBrush LetterboxBrush = Brushes.Black;
     private readonly TranslateTransform _imageTranslation = new();
     private readonly RotateTransform _imageRotation = new();
     private readonly ScaleTransform _imageFlip = new();
     private readonly Image _image = new() { Name = "GalleryImage", Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private int _imageSwitchTransitionRequest = -1;
     private readonly Grid _viewport = new() { Name = "GalleryViewport", ClipToBounds = true, Background = LetterboxBrush };
     private readonly TextBlock _status = new() { Name = "GalleryStatus", TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), IsHitTestVisible = false };
     private readonly TextBlock _scope = new() { Name = "GalleryScope", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _provenance = new() { Name = "GalleryProvenance", [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly SavedMediaIntegrityBadge _savedIntegrity = new("GallerySavedMediaIntegrity");
+    internal event Action<GalleryEntry, GalleryEntry>? SavedVersionRequested;
     // Warnings travel as diagnostics and never fill this line; keep it out of the layout so it does not leave an empty row.
     private readonly TextBlock _warnings = new() { Name = "GalleryWarnings", [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly SelectableTextBlock _favoriteError = new() { Name = "GalleryFavoriteError", Classes = { "workspace-error" },
@@ -79,11 +87,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, MinWidth = 44 };
     private readonly List<Control> _secondaryTools = new();
     private readonly ToggleButton _toolsToggle;
+    internal VideoDecodingSession? VideoDecoding { get; init; }
+
     private bool _mediaFocus;
     private readonly TextBlock _quality = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly MediaPanelSections _context = new();
+    private readonly MediaPanelSections _context = new(infoBeforeTags: true);
     private readonly Border _contextPanel = new() { Name = "GalleryContext", Classes = { "workspace-section" }, IsVisible = false };
-    private readonly Grid _body = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+    // The picture and lower dock share column 0. The splitter separates them from the full-height side panel.
+    private readonly Grid _body = new()
+    {
+        ColumnDefinitions = new ColumnDefinitions("*,0,0"),
+        RowDefinitions = new RowDefinitions("*,Auto,Auto")
+    };
     private readonly Grid _visualRoot = new() { Background = Brushes.Transparent, ClipToBounds = true, RowDefinitions = new RowDefinitions("*,Auto,Auto") };
     private readonly Grid _nativeVideoOverlay = new NativeVideoOverlayRoot() { Background = Brushes.Transparent, ClipToBounds = true };
     private readonly Button _previous;
@@ -96,24 +111,40 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly Button _zoomOut;
     private readonly Button _rotate;
     private readonly Button _exportOriginal;
+    private readonly Button _importSidecar = new() { Name = "GalleryImportSidecar", IsEnabled = false };
+    private LatestUiWork<SidecarCheck>? _sidecarChecks;
+    private SidecarCheck? _sidecarCheck;
+    private bool _sidecarAvailable;
     // "Save frame as image" (⋯ and Shift+S): the shown video frame as a PNG; only while a video is shown.
     private readonly Button _saveFrame;
     private readonly ToggleButton _favorite;
+    private readonly SidebarToggleGroup _panelSlot = new() { Name = "GalleryPanelSlot" };
     private readonly ToggleButton _contextToggle;
+    private GalleryToolbarPanel _toolbar = null!;
     private readonly Button _helpButton;
     private Button _fullscreenButton = null!;
-    private readonly Border _helpPanel = new() { Name = "GalleryShortcutHelp", Classes = { "workspace-section" }, IsVisible = false };
-    private readonly StackPanel _helpContent = new() { Spacing = 8 };
+    // E4 overlay (Overlay surface, radius 8, the overlay shadow): the help floats over the picture like every in-window overlay.
+    private readonly Border _helpPanel = new()
+    {
+        Name = "GalleryShortcutHelp", Classes = { "workspace-overlay" }, IsVisible = false,
+        [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Overlay"),
+        [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
+    };
+    private readonly StackPanel _helpContent = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _helpTitle = new();
-    private readonly Button _helpClose;
+    private readonly PanelCloseButton _helpClose;
     private readonly Border _chrome = new() { Name = "GalleryOverlayControls", Classes = { "workspace-media-tools" },
-        Margin = new Thickness(8, 0, 8, 0), [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaTools"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        Margin = new Thickness(WorkspaceMetrics.GalleryChromeGap, 0, WorkspaceMetrics.GalleryChromeGap, 0), [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaTools"), HorizontalAlignment = HorizontalAlignment.Stretch };
     // GL1+GL2: the docked dock below the picture, without a gap to it: [filmstrip (when at the bottom)] [_chrome: video bar row
     // (GalleryDockTransportHost, GL2), tools] [info line]. The floating footer (_overlayFooter) has the same order: [filmstrip]
     // [GalleryOverlayTransportHost] [_chrome] [info]. The Windows transparency fallback keeps the video bar under the picture.
     private readonly StackPanel _dockStack = new() { Name = "GalleryDock", Classes = { "gallery-footer-tips" }, HorizontalAlignment = HorizontalAlignment.Stretch };
+    // V2 (polish plan 04.12.2026): the info line is no second bar under the toolbar: no frame of its own and, docked, no surface of its own
+    // (ApplyOverlayBackgrounds keeps the translucent plate only over the picture, where the text needs it). Its texts are muted meta text.
     private readonly Border _infoOverlay = new() { Name = "GalleryOverlayInfo", Classes = { "workspace-media-caption" },
-        Margin = new Thickness(8, 0, 8, 8), Padding = new Thickness(8, 2), HorizontalAlignment = HorizontalAlignment.Stretch }; // GL5b: one 20 dip line (it grows with a safety line)
+        Margin = new Thickness(WorkspaceMetrics.GalleryChromeGap, 0, WorkspaceMetrics.GalleryChromeGap, WorkspaceMetrics.GalleryChromeGap),
+        [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.GalleryInfo"), HorizontalAlignment = HorizontalAlignment.Stretch,
+        BorderThickness = new Thickness(0), Background = Brushes.Transparent }; // GL5b: one 20 dip line (it grows with a safety line)
     private readonly Border _statusPlate = new() { Classes = { "workspace-media-caption" },
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         MaxWidth = 650, IsHitTestVisible = false, IsVisible = false };
@@ -122,6 +153,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private GalleryEntry? _videoDiagnosticEntry;
     private long _videoDiagnosticRevision;
     private bool _videoSuspended;
+    private bool? _suspendedVideoAutoplay;
     private bool _nativeOverlayActive;
     private bool _nativeOverlayFallback;
     private bool _nativeOverlayUnsupported;
@@ -136,6 +168,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     // Instance seam keeps controlled decodes isolated from other viewers.
     internal Func<GalleryEntry, GalleryDecodeRequest, CancellationToken,
         Task<(Bitmap Bitmap, GalleryImageInfo Info)>> DecodeImageAsync { get; set; } = GalleryImageCache.DecodeAsync;
+    internal Func<GalleryEntry, bool>? AllowsMedia { get; init; }
     private Bitmap? _fitBitmap;
     private Bitmap? _highBitmap;
     private GalleryImageInfo? _info;
@@ -154,7 +187,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private bool _videoStartMuted;
     private int _videoVolume = 70;
     private bool _dragging;
-    private Point _dragPoint;
+    private Point _dragPoint, _dragStart;
+    private bool _dragMoved;
     private int _request;
     private readonly long _diagnosticEpoch = PerformanceDiagnostics.NextId();
     private long _navigationId;
@@ -168,6 +202,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal event Action? CloseRequested;
     internal event Action? ReadPostsRequested;
     internal event Action<int>? MoveRequested;
+    internal event Action<bool>? BoundaryMoveRequested;
     internal event Action<GalleryEntry>? ReadPostRequested;
     internal event Action<ArchiveQuote>? QuoteRequested;
     internal event Action<GalleryEntry>? AssociationRequested;
@@ -177,10 +212,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal event Action<Views.Shortcuts.ShortcutHelpContext>? ShortcutHelpRequested;
     internal event EventHandler<KeyEventArgs>? ShellKeyRequested;
     internal event Action<GalleryEntry>? FavoriteToggleRequested;
-    /// <summary>The saved-ratings manager (the shell's dialog), from the rating rows of the "⋯" menu.</summary>
-    internal event Action? ManageRatingsRequested;
-    private readonly Button _manageRatingsButton = new() { Name = "GalleryManageRatings" };
-    internal Button ManageRatingsButton => _manageRatingsButton;
+    private readonly Button _findSimilarButton = new() { Name = "GalleryFindSimilar" };
+    internal Button FindSimilarButton => _findSimilarButton;
     internal event Action<GalleryEntry, int?>? RatingSetRequested;
     /// <summary>"Rate and tag…" of a filmstrip tile's menu: the shell opens the popover for that tile's medium on the filmstrip.</summary>
     internal event Action<GalleryEntry, Control>? RateAndTagTileRequested;
@@ -195,8 +228,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // A text selection in the post panel does not keep R (a bare letter does nothing to it; Ctrl+C stays the selection's).
         router.RegisterOwned(new("media.rating.edit", owner, () => owner.IsEffectivelyVisible, () => _entry != null && !_terminalRetirement,
             RequestRateAndTag, Priority: 200, AllowInTextSelection: true));
-        router.RegisterOwned(new("media.rating.manage", owner, () => owner.IsEffectivelyVisible, () => ManageRatingsRequested != null,
-            () => ManageRatingsRequested?.Invoke(), Priority: 200));
         router.RegisterOwned(new("media.rating.clear", owner, () => owner.IsEffectivelyVisible, Ready,
             () => RequestRating(null), Priority: 200));
         for (int value = 1; value <= 5; value++)
@@ -232,15 +263,16 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal event Action<GalleryEntry, string?>? LabelSetRequested;
     private void RequestLabel(string? color)
     {
-        if (_entry == null) return;
+        if (_entry == null || _detailsPending) return;
         LabelSetRequested?.Invoke(_entry, color);
     }
     private void UpdateRatingStatusText()
     {
-        string text = MediaRatingText.Label + ": " + MediaRatingText.Value(_ratingValue);
+        string text = MediaRatingText.Label + ": " + (ReadMediaDetails != null && _hasPresentedDetails
+            && _mediaDetails?.RatingKnown != true ? MediaRatingText.LocalizedUnavailable : MediaRatingText.Value(_ratingValue));
         _ratingStatus.Text = _labelColor == null ? text : text + " · " + MediaLabelText.Name(_labelColor);
     }
-    internal void SetRating(int? value, string? error, bool available = true, bool pending = false)
+    internal void SetRating(int? value, string? error, bool available = true, bool pending = false, bool refreshRows = true, bool flash = true)
     {
         bool changedError = _ratingError != error;
         // A change of the shown medium's rating (never its first known value) flashes the heart and its stars like a favourite change.
@@ -249,20 +281,24 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         UpdateRatingStatusText();
         if (changedError) ReportDiagnostic("rating", error);
         UpdateRatingIndicators();
-        if (changed) FlashFavoriteBadge();
+        if (changed && flash) FlashFavoriteBadge();
         ApplyChrome();
-        RefreshDecisionRow(); // the Tags panel's row shows the same rating
-        RefreshPostDecision(); // and so does the Post row, with the error of a failed write under it
+        if (refreshRows)
+        {
+            RefreshDecisionRow();
+            RefreshPostDecision();
+        }
     }
 
     internal event Action<GalleryEntry>? ExportOriginalRequested;
+    internal event Action<GalleryEntry>? ImportSidecarRequested;
     internal event Action<GalleryEntry>? ShowInFolderRequested;
     /// <summary>"Add to tagging queue" for the shown medium (menu and shortcut); the owner writes the queue and tells the person what happened.</summary>
     internal event Action<GalleryEntry>? QueueRequested;
     internal event Action<GalleryEntry>? DetailsRequested;
     /// <summary>
     /// Extra context lines for an entry that is not a chan post (a downloaded provider medium), or null. The owner supplies
-    /// them from local data; the viewer only shows them in place of the "no post" line.
+    /// them from local data. The tag panel invokes this reader on a worker.
     /// </summary>
     internal Func<GalleryEntry, IReadOnlyList<string>?>? ProviderContext { get; set; }
     internal event Action<int>? VideoVolumeChanged;
@@ -278,12 +314,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal IEnumerable<Visual> GetGalleryVisualDescendants() =>
         ((Visual)this).GetVisualDescendants().Concat(_nativeVideoOverlay.GetVisualDescendants())
             .Concat(_overflowPanel.GetVisualDescendants()).Prepend(_overflowPanel)
-            .Concat(_slideshowHome?.GetVisualDescendants() ?? []).Distinct(); // G2: the slideshow settings also while the flyout borrows them
+            .Distinct();
     internal bool TryDismissOverlay()
     {
+        if (_video?.TryCancelSeekGesture() == true) return true;
+        if (TryExitPictureOnlySlideshow()) return true;
         if (IsFavoriteConfirmOpen) { CloseFavoriteConfirm(); return true; }
         if (_helpOpen) { SetHelp(false); return true; }
-        if (TryDismissThreadTagSection()) return true;
+        if (TryDismissTagScope()) return true;
+        if (_galleryPostReplies?.FoldReply() == true) return true;
         if (_contextOpen) { SetContextOpen(false); return true; }
         return false;
     }
@@ -299,8 +338,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         SetContextOpen(contextOpen, notify: false);
     }
 
-    internal void SetFavorite(bool selected, bool pending = false)
+    internal void SetFavorite(bool selected, bool pending = false, bool refreshRow = true, bool flash = true)
     {
+        if (_detailsPending)
+        {
+            _nextFavorite = (selected, pending);
+            return;
+        }
         // A change of the shown medium's favourite (never its first known state) flashes the badge while the controls are auto-hidden.
         bool changed = _favoriteKnown && (_favoriteSelected != selected || pending && !_favoritePending);
         _favoriteKnown = true;
@@ -308,8 +352,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _favoriteSelected = selected;
         ReconcileFavoriteConfirm(selected, pending);
         UpdateFavorite();
-        if (changed) FlashFavoriteBadge();
-        RefreshDecisionRow(); // the panel's row and the header star stay in step
+        if (changed && flash) FlashFavoriteBadge();
+        if (refreshRow)
+        {
+            RefreshDecisionRow();
+            RefreshPostDecision();
+        }
     }
 
     internal void SetFavoriteError(string? error)
@@ -320,13 +368,20 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ReportDiagnostic("favorite", error);
     }
 
-    // Compatible fallback for callers that do not track revisions: each call supplies a new snapshot.
-    internal void SetAssociations(IReadOnlyList<GalleryEntry> entries)
+    // The content boundary changed around the current medium. Keep its active decode and view placement.
+    internal void RefreshEntries(GalleryEntry current, IReadOnlyList<GalleryEntry> entries, long revision)
     {
-        PauseSlideshow(); // A replacement mapping is not permission to navigate an old selection.
-        SetAssociationIndex(entries, AssociationRevision + 1);
-        if (_entry is { } current)
-            _entry = _associationIndex!.For(current.Key).FirstOrDefault(value => value.EntryKey == current.EntryKey) ?? current;
+        TimeSpan? duration = _filmstrip.DurationAt(_filmstrip.CurrentIndex);
+        _navigationPending = false;
+        _browseQueue.Clear();
+        PauseSlideshow();
+        InvalidateMediaMenu();
+        SetAssociationIndex(entries, revision);
+        if (_filmstrip.IsKeyboardFocusWithin) FocusGallerySurface();
+        FilmstripShown(current, entries, duration);
+        RestrictFocusTagTransfer(current, entries);
+        RefreshTagPanelEntries(current, entries);
+        RefreshFocusTagTransfer();
         UpdateContext();
     }
 
@@ -344,24 +399,38 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         long revision, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (AllowsMedia?.Invoke(entry) == false) return Task.CompletedTask;
         SetAssociationIndex(associations, revision);
         FilmstripShown(entry, associations);
         return ShowAsync(entry, cancellationToken);
     }
 
-    internal GalleryViewer()
+    private readonly bool _externalChrome;
+    private readonly bool _booruPlayback;
+    internal Func<Task>? RetireExternalPlayback { get; set; }
+    internal event Action? ExternalPlaybackFailed;
+    private readonly string _shortcutContext;
+
+    internal GalleryViewer() : this(externalChrome: false) { }
+
+    // Preview hosts can supply their own actions and context while reusing the image surface.
+    internal GalleryViewer(bool externalChrome, string shortcutContext = "gallery", bool booruPlayback = false)
     {
+        _externalChrome = externalChrome;
+        _booruPlayback = booruPlayback;
+        _shortcutContext = shortcutContext;
+        _ = new VideoPlaybackHost(this, OnPlaybackHostVisibilityChanged);
         // The "where am I" line goes through the work-view gate (ApplyChrome), which needs its id from the first frame.
         WorkViewElement.SetId(_scope, "gallery.info.scope");
         // Subscribe before any of these subtrees can enter a presentation root.
-        foreach (Control control in new Control[] { _overlayFooter, _chrome, _infoOverlay,
-            _contextPanel, _helpPanel, _favoriteConfirmPanel, _controlsEdgeIndicator, _postEdgeIndicator })
+        foreach (Control control in new Control[] { _overlayFooterSlot, _chrome, _infoOverlay,
+            _contextPanel, _helpPanel, _favoriteConfirmScrim, _favoriteConfirmPanel, _controlsEdgeIndicator, _postEdgeIndicator })
             GalleryControlTransfer.Track(control, () => !_terminalRetirement);
         foreach (Control indicator in new Control[] { _controlsEdgeIndicator, _postEdgeIndicator })
             GalleryControlTransfer.Track(indicator, () => !_terminalRetirement && !_viewerInteractionStopped);
         // Where the keys of a surface of their own (the filmstrip, the tagging strip, the info line's rating, the post and help panels, the
         // question) or the edge handles take the click, the focus is theirs: the pointer reclaim below leaves these subtrees alone.
-        foreach (Control region in new Control[] { _filmstrip, _taggingStrip, _infoOverlay, _contextPanel, _helpPanel, _favoriteConfirmPanel,
+        foreach (Control region in new Control[] { _filmstrip, _taggingStrip, _infoOverlay, _contextPanel, _helpPanel, _favoriteConfirmScrim, _favoriteConfirmPanel,
             _controlsEdgeIndicator, _postEdgeIndicator })
             PointerFocusReclaim.SetExempt(region, true);
         AttachedToVisualTree += (_, _) =>
@@ -377,11 +446,17 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         Grid root = _visualRoot;
         // One non-wrapping line with a true window-centred navigation group. Unequal action groups at the edges must not move the
-        // previous/position/next group away from the picture's centre; at constrained widths the centre yields to the real edge gap.
-        GalleryToolbarPanel toolbar = new() { Name = "GalleryToolbar", VerticalAlignment = VerticalAlignment.Center };
+        // previous/position/next group away from the picture's centre; where the icon-only edges cannot leave it there, the bar wraps the
+        // group onto its own centred row (WrapToKeepCentre) instead of letting it dodge.
+        GalleryToolbarPanel toolbar = _toolbar = new() { Name = "GalleryToolbar", VerticalAlignment = VerticalAlignment.Center, WrapWhenNarrow = true, WrapToKeepCentre = true };
+        // R15: "Customize toolbar…" on the gallery bar: which movable tools stand on it or under "⋯", and their order under "⋯".
+        ToolbarCustomizer.Attach(toolbar, ToolbarCustomizer.GalleryBarKey, () => _workView, () => WorkViewPolicy.GalleryMovableToolIds
+            .Select(id => (Id: id, Control: _registeredWorkViewControls.GetValueOrDefault(id)!)).Where(pair => pair.Control != null));
         StackPanel Side(string name, HorizontalAlignment align)
         {
-            StackPanel side = new() { Name = name, Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center };
+            StackPanel side = new() { Name = name, Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8, HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center };
+            KeyboardNavigation.SetTabNavigation(side, KeyboardNavigationMode.Local);
+            KeyboardNavigation.SetTabIndex(side, toolbar.Children.Count);
             toolbar.Children.Add(side);
             return side;
         }
@@ -397,12 +472,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         InitializeModeSwitch(ToolGroup("GalleryModeTools", leftSide));
         StackPanel navigation = _navigationTools = ToolGroup("GalleryNavigationTools", middleSide);
         // Layout, media and view actions form the trailing task region. Navigation remains the sole centre owner.
-        StackPanel zoom = _zoomTools = ToolGroup("GalleryZoomTools", rightSide);
         StackPanel media = _mediaTools = ToolGroup("GalleryMediaTools", rightSide);
+        StackPanel view = _viewTools = ToolGroup("GalleryViewTools", rightSide);
+        view.Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0);
+        rightSide.Children.Add(_overflowButton);
+        rightSide.Children.Add(_panelSlot);
+        StackPanel zoom = _zoomTools = ToolGroup("GalleryZoomTools", view);
         // The tools a work view brings onto the bar (rating, tags, slideshow numbers, mode, help): a group of its own, away from
         // the favourite and the way back; empty (hidden) in Barebones.
-        _workViewTools = ToolGroup("GalleryWorkViewTools", rightSide);
-        StackPanel view = _viewTools = ToolGroup("GalleryViewTools", rightSide);
+        _workViewTools = ToolGroup("GalleryWorkViewTools", view);
         // Frequent controls stay on the toolbar; the rare ones are rows of the "⋯" menu (GalleryViewer.Overflow.cs).
         // The way back is not a toolbar button: it floats at the top LEFT edge of the picture, before everything else (Tom's rule of
         // 14.11.: back and close come first, other buttons stand apart on the right), names where it returns to and is
@@ -412,7 +490,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         navigation.Children.Remove(_close);
         _close.HorizontalAlignment = HorizontalAlignment.Left;
         _close.VerticalAlignment = VerticalAlignment.Top;
-        _close.Margin = new Thickness(12);
+        _close.Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset);
         _close.ZIndex = 17; // Above the picture, the edge hints and the favorite badge; below the post panel and the help.
         _close.Classes.Add("gallery-back");
         PointerFocusReclaim.SetExempt(_close, true); // the way back leaves the viewer: nothing to give the keys back to
@@ -425,38 +503,65 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _next = Command(navigation, "GalleryNext", Texts.T("gallery.viewer2"), () => Move(1));
         _fit = Command(zoom, "GalleryFit", Texts.T("gallery.fit"), Fit);
         _actual = Command(zoom, "GalleryActual", "1:1", ActualPixels);
-        _contextToggle = (ToggleButton)Command(media, "GalleryToggleContext", Texts.T("gallery.context"), ToggleContext);
+        _previous.Classes.Add("gallery-toolbar-action");
+        _next.Classes.Add("gallery-toolbar-action");
+        _contextToggle = (ToggleButton)Command(_panelSlot, "GalleryToggleContext", Texts.T("gallery.context"), OpenOrClosePanelFromToolbar);
+        InitializeTagInputButton();
         _favorite = (ToggleButton)Command(media, "GalleryFavorite", Texts.T("viewer.favorite.add"), ToggleFavorite);
+        InitializeAlbumDragControls(media);
         _readPosts = Command(view, "GalleryReadPosts", Texts.T("gallery.read"), () => { PauseSlideshow(); ReadPostsRequested?.Invoke(); });
         _readPosts.IsVisible = false;
-        view.Children.Add(_overflowButton);
-        view.Children.Add(_layoutButton); // GL3 (Tom's E2): the Layout menu is a button of its own beside "More" (GalleryViewer.LayoutMenu.cs)
         _zoomIn = Command(_overflowPanel, "GalleryPlus", "+", () => Zoom(1.1), overflow: true, keepOpen: true);
         _zoomOut = Command(_overflowPanel, "GalleryMinus", "−", () => Zoom(1 / 1.1), overflow: true, keepOpen: true);
-        // GL5d (S2 stage 4): below GalleryChromePlan.TinyWidth the 1:1 button of the bar is this row of "More" (the key 1 works everywhere).
+        // The 1:1 action remains available here when the zoom group moves off the toolbar.
         _actualRow = Command(_overflowPanel, "GalleryActualMenu", "1:1", ActualPixels, overflow: true, keepOpen: true);
         _actualRow.IsVisible = false;
-        _rotate = Command(_overflowPanel, "GalleryRotate", CommandCatalog.Label("gallery.rotate"), () => RotateView(), overflow: true, keepOpen: true);
-        InitializeAppearanceMenu();
         AddOverflowSeparator();
-        CommandBindings.Apply(_manageRatingsButton, "media.rating.manage");
-        _manageRatingsButton.Click += (_, _) => { PauseSlideshow(); ManageRatingsRequested?.Invoke(); };
-        AddOverflowItem(_manageRatingsButton, "media.rating.manage", label: () => CommandCatalog.Label("media.rating.manage"));
+        _rotate = Command(_overflowPanel, "GalleryRotate", CommandCatalog.Label("gallery.rotate"), () => RotateView(), overflow: true, keepOpen: true);
+        InitializeSavedRotationMenu();
+        InitializeAppearanceMenu();
+        AddOverflowSeparator(_spreadSingle);
+        InitializeSpreadMenu();
+        AddOverflowSeparator();
+        ToolTip.SetShowOnDisabled(_findSimilarButton, true);
+        _findSimilarButton.Click += (_, _) => RequestFindSimilar(explain: false);
+        AddOverflowItem(_findSimilarButton, PhotoSimilarityMenu.CommandId, label: () => CommandCatalog.Label(PhotoSimilarityMenu.CommandId));
         CreateTagsButton(_overflowPanel);
+        AddOverflowSeparator();
         _exportOriginal = Command(_overflowPanel, "GalleryExportOriginal", Texts.T("viewer.menu.exportOriginal"), () =>
         { if (_entry != null) ExportOriginalRequested?.Invoke(_entry); }, overflow: true);
+        // Keep the menu open for the recheck so dismissing it can cancel the import.
+        AddOverflowItem(_importSidecar, "media.sidecar.import", keepOpen: true,
+            label: () => Texts.T("media.sidecar.import"), iconKey: "download-cloud");
+        _importSidecar.Click += (_, _) =>
+        {
+            RefreshSidecarButton();
+            if (_importSidecar.IsEnabled) StartSidecarCheck(import: true);
+        };
         _saveFrame = Command(_overflowPanel, "GallerySaveFrame", CommandCatalog.Label("video.snapshot"), RequestSaveFrame, overflow: true);
         _saveFrame.IsEnabled = false; // Only a shown video has a frame to save.
-        _secondaryTools.AddRange(new Control[] { zoom, media, view });
-        _focusTools = ToolGroup("GalleryFocusTools", middleSide);
-        // The tools toggle is the far right of the bar in a group of its own: the secondary groups (with "More" and the layout button)
-        // go away in focus mode, the toggle must stay.
-        StackPanel toggleGroup = ToolGroup("GalleryToolsToggleGroup", rightSide);
+        _secondaryTools.AddRange(new Control[] { zoom, view });
+        _focusTools = ToolGroup("GalleryFocusTools", view);
+        StackPanel toggleGroup = ToolGroup("GalleryToolsToggleGroup", view);
         _toolsToggle = (ToggleButton)Command(toggleGroup, "GalleryToolsToggle", string.Empty, () => SetMediaFocus(!_mediaFocus));
+        toggleGroup.Bind(IsVisibleProperty, _toolsToggle.GetObservable(IsVisibleProperty));
+        view.Children.Add(_layoutButton); // Layout is the last view action before More.
+        InitializeCompactTools();
         InitializePlaybackControls(toolbar, _focusTools);
         InitializeGifControls(_focusTools);
+        if (_booruPlayback)
+        {
+            _focusTools.Children.Remove(_gifPlayPause);
+            _gifPlayPause.HorizontalAlignment = HorizontalAlignment.Center;
+            _gifPlayPause.VerticalAlignment = VerticalAlignment.Bottom;
+            _gifPlayPause.ZIndex = 1;
+            _viewport.Children.Add(_gifPlayPause);
+        }
+        _focusTools.Bind(IsVisibleProperty, _gifPlayPause.GetObservable(IsVisibleProperty));
+        _focusTools.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateViewToolsVisibility(); };
+        _readPosts.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateViewToolsVisibility(); };
         AddOverflowSeparator();
-        _slideshowLoan.PlaceAtHome(); // FP1: the one owner of the settings panel is "⋯"; placing it twice is a no-op (the flyout borrows it later)
+        _overflowPanel.Children.Add(_slideshowHome);
         AddOverflowSeparator();
         _overflowPanel.Children.Add(_viewHeading);
         AddOverflowItem(_overlayToggle, "gallery.overlay-toggle", check: true);
@@ -464,8 +569,10 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _fullscreenButton = Command(_overflowPanel, "GalleryFullscreen", Texts.T("viewer.fullscreen"), () => FullscreenRequested?.Invoke(), overflow: true);
         _helpButton = Command(_overflowPanel, "GalleryHelp", Texts.T("viewer.help"), RequestShortcutHelp, overflow: true);
         InitializeOverflowMenu();
+        InitializeOverflowHeadings();
         InitializeLayoutMenu();
-        PlaceSlideshowToggle();
+        InitializeMoveToTrash();
+        CommandBindings.ObservePresentation(_toolsToggle, UpdateMediaFocusPresentation);
         UpdateMediaFocusPresentation();
         // Reserve navigation below the picture; secondary tools collapse only on request.
         // The media viewport keeps its black matte; the footer follows the host theme.
@@ -481,9 +588,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _helpTitle.Classes.Add("section-title");
         _helpTitle.VerticalAlignment = VerticalAlignment.Center;
         _helpTitle.TextWrapping = TextWrapping.Wrap;
-        Grid helpHeader = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 8) };
+        Grid helpHeader = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space8) };
         helpHeader.Children.Add(_helpTitle);
-        _helpClose = CloseLayerButton("GalleryHelpClose", () => SetHelp(false));
+        _helpClose = CreatePanelCloseButton("GalleryHelpClose", () => SetHelp(false));
         helpHeader.Children.Add(_helpClose); Grid.SetColumn(_helpClose, 1);
         ScrollViewer helpScroll = new() { Content = _helpContent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Grid helpRoot = new() { RowDefinitions = new RowDefinitions("Auto,*") };
@@ -492,20 +599,23 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _helpPanel.Child = helpRoot;
         _helpPanel.HorizontalAlignment = HorizontalAlignment.Right;
         _helpPanel.VerticalAlignment = VerticalAlignment.Top;
-        _helpPanel.Margin = new Thickness(12, TopRowClearance, 12, 12); // below the top row of the way back and the star (kept below it: the help is also centred over the picture in narrow viewers)
+        _helpPanel.Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset, TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, WorkspaceMetrics.GalleryFloatingInset); // below the top row of the way back and the star (kept below it: the help is also centred over the picture in narrow viewers)
         _helpPanel.MaxWidth = 390;
         _helpPanel.MaxHeight = 350;
         AutomationProperties.SetAutomationId(_viewport, "GalleryViewport");
         AutomationProperties.SetAutomationId(_image, "GalleryImage");
+        AutomationProperties.SetAutomationId(_quality, "GalleryQuality");
         _viewport.Children.Add(_themeBackdrop);
+        InitializeBlurredBackdrop();
         _viewport.Children.Add(_image);
+        InitializeSpreadStage();
         _statusPlate.Child = _status;
         _viewport.Children.Add(_statusPlate);
         InitializeFileOnlyPlate();
         _status.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty || e.Property == IsVisibleProperty)
-                _statusPlate.IsVisible = _status.IsVisible && !string.IsNullOrWhiteSpace(_status.Text);
+                RefreshMediaStatusPlate();
         };
         _body.Children.Add(_viewport);
         // Inherit native control states from the host, including popups and focus.
@@ -516,22 +626,36 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
         };
+        _context.ReserveScrollGutter(postScroll, new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0));
         CreateSidePanel(postScroll);
-        _body.Children.Add(_contextPanel); Grid.SetColumn(_contextPanel, 1);
-        root.Children.Add(_close); // First child: first in the tab order, as the toolbar button was.
-        GalleryControlTransfer.Track(_close, () => !_terminalRetirement);
+        if (!_externalChrome)
+        {
+            _body.Children.Add(_contextPanel); Grid.SetColumn(_contextPanel, 2); Grid.SetRow(_contextPanel, 0); Grid.SetRowSpan(_contextPanel, 3);
+            root.Children.Add(_close); // First child: first in the tab order, as the toolbar button was.
+            GalleryControlTransfer.Track(_close, () => !_terminalRetirement);
+        }
         root.Children.Add(_body);
-        _dockStack.Children.Add(_chrome);
-        _dockStack.Children.Add(_infoOverlay);
-        root.Children.Add(_dockStack); Grid.SetRow(_dockStack, 1);
-        root.Children.Add(_helpPanel);
-        root.Children.Add(_modeAnnouncement); // the mode's live region, at no size (GalleryViewer.Chrome.cs)
+        if (!_externalChrome)
+        {
+            _dockStack.Children.Add(_chrome);
+            _dockStack.Children.Add(_infoOverlay);
+            _body.Children.Add(_dockStack); Grid.SetColumn(_dockStack, 0); Grid.SetRow(_dockStack, 1);
+            root.Children.Add(_helpPanel);
+            root.Children.Add(_modeAnnouncement); // the mode's live region, at no size (GalleryViewer.Chrome.cs)
+            AutomationProperties.SetLiveSetting(_pictureOnlyAnnouncement, AutomationLiveSetting.Polite);
+            root.Children.Add(_pictureOnlyAnnouncement);
+        }
         Content = root;
-        InitializeOverlayInteraction();
-        InitializeFavoriteIndicators();
-        InitializeRatingIndicators(); // the five stars right of the heart, a badge of their own in each root (Tom, 25.11.2026)
-        InitializeFavoriteConfirm();
+        if (!_externalChrome)
+        {
+            InitializeOverlayInteraction();
+            InitializeFavoriteIndicators();
+            InitializeRatingIndicators(); // the five stars right of the heart, a badge of their own in each root (Tom, 25.11.2026)
+            InitializeFavoriteConfirm();
+        }
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        _nativeVideoOverlay.AddHandler(GotFocusEvent, OnTagLayerFocus, RoutingStrategies.Bubble, handledEventsToo: true);
+        _nativeVideoOverlay.AddHandler(KeyUpEvent, (_, _) => _tagSurface?.ClearChordPreview(), RoutingStrategies.Tunnel, handledEventsToo: true);
         _nativeVideoOverlay.AddHandler(KeyUpEvent, OnFavoriteKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         _nativeVideoOverlay.AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnNativeOverlayKeyDown, RoutingStrategies.Bubble);
@@ -543,7 +667,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             LayoutContext();
             ApplyChrome(); // the width moves blocks under "More" in the plan's overflow order
         };
-        _viewport.SizeChanged += (_, _) => FitIfAutomatic();
+        _viewport.SizeChanged += (_, _) =>
+        {
+            FitIfAutomatic();
+            RefreshSpread();
+        };
         InitializeViewTransform();
         _viewport.PointerWheelChanged += OnViewWheel;
         _viewport.PointerPressed += OnViewportPointerPressed;
@@ -562,6 +690,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // The keyboard's Menu key and Shift+F10 come from the focused control (the viewer or a toolbar button), not from the viewport.
         AddHandler(ContextRequestedEvent, OnKeyboardContextRequested);
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(GotFocusEvent, OnTagLayerFocus, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(KeyUpEvent, OnFavoriteKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true); // the key-up of a context key the gallery handled
         AttachedToVisualTree += (_, _) =>
@@ -579,6 +708,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 hostWindow.Activated += OnHostWindowActivated;
                 hostWindow.Deactivated += OnHostWindowDeactivated;
             }
+            UpdateGifPresentation();
+            AttachBlurredBackdropEnvironment();
+            _lastOverlayActivity = Stopwatch.GetTimestamp();
             ApplyOverlayPlacement();
             UpdateViewerInteractionTimer();
         };
@@ -595,30 +727,34 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             }
             _favoriteGestureKey = null;
             _scaleOwner = null;
+            DetachBlurredBackdropEnvironment();
+            SuspendMediaDetails();
+            ResetSidecarCheck();
             StopViewerInteraction();
         };
         // The star keeps its place beside the way back, and the panels start below the top row, whatever width the label gives it.
         _close.SizeChanged += (_, _) => { UpdateFavoriteIndicators(); if (_contextOpen) LayoutContextPlacement(); };
         InitializeWorkViewTools();
         RegisterWorkViewIds();
-        InitializeFilmstrip();
+        if (!_externalChrome) InitializeFilmstrip();
         InitializeWheelMode();
         UpdateFavorite();
-        _exportOriginal.IsEnabled = false;
+        _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false;
+        UpdateFindSimilarButton();
         UpdateContextButton();
         UpdateHelp();
         UpdateHelpButtonTooltip();
         SetImageCommands(false);
         UpdatePictureBackground();
         ApplyCloseLabel();
+        _chromeReady = true;
+        RefreshPlaybackControls();
     }
-
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
         { Avalonia.Threading.Dispatcher.UIThread.Post(() => OnLanguageChanged(sender, e)); return; }
-        CommandBindings.Apply(_manageRatingsButton, "media.rating.manage");
         SetRating(_ratingValue, _ratingError, _ratingAvailable, _ratingPending);
         if (IsFavoriteConfirmOpen) UpdateFavoriteConfirmText();
         UpdateTagsButton();
@@ -626,12 +762,17 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         PresentLayoutButton();
         RefreshFileOnlyText();
         UpdateHelpButtonTooltip();
-        UpdateContext(); UpdateQuality(); UpdateHelp();
+        if (!ReferenceEquals(sender, this)) _sidePanel?.Position.Localize();
+        UpdateContext(refreshMediaDetails: !ReferenceEquals(sender, this));
+        UpdateQuality(); UpdateHelp();
         RefreshPlaybackControls();
         RefreshOverflowItems();
         RefreshGifTransport();
         RefreshAppearanceMenuText();
+        RefreshSpreadMenu();
         RefreshTaggingTexts();
+        ApplyChrome();
+        UpdateGalleryStampBar();
         PresentModeSwitch();
     }
 
@@ -651,12 +792,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (button.Name != null && CommandId(button.Name) is { } id)
             {
                 if (!PresentToolbarAction(button, button.Name, id))
-                    CommandBindings.Apply(button, id, iconOnly: IsIconOnly(button.Name) && button.Tag is not OverflowItem);
+                    CommandBindings.Apply(button, id,
+                        iconOnly: IsIconOnly(button.Name) && button.Tag is not OverflowItem,
+                        iconWithLabel: IsIconWithLabel(button.Name) && button.Tag is not OverflowItem);
             }
             else if (button.Name != null && labels.TryGetValue(button.Name, out string? key))
             { button.Content = Texts.T(key); AutomationProperties.SetName(button, Texts.T(key)); }
         }
         ApplyCloseLabel();
+        LocalizeAlbumDragControls();
         UpdateFavorite(); UpdateContextButton(); UpdateMediaFocusPresentation();
         PresentMovableTools();
         RefreshOverflowItems();
@@ -676,6 +820,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         AutomationProperties.SetHelpText(_helpButton, tip);
     }
 
+    private static bool IsIconWithLabel(string name) => name is "GalleryOpenExternal" or "GalleryFileOnlyFolder";
+
     private static string? CommandId(string name) => name switch
     {
         "GalleryClose" => "gallery.close", "GalleryPrevious" => "gallery.previous",
@@ -691,6 +837,68 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _ => null
     };
 
+    private sealed record SidecarCheck(GalleryEntry Entry, int MediaRequest, bool Import);
+
+    private bool IsCurrentSidecarEntry(SidecarCheck check) => check.MediaRequest == _request && ReferenceEquals(check.Entry, _entry);
+
+    private void RefreshSidecarButton() => _importSidecar.IsEnabled = IsOverflowOpen && _sidecarAvailable
+        && _sidecarCheck is { } check && IsCurrentSidecarEntry(check) && CanRequestFavorite && ImportSidecarRequested != null;
+
+    private void ResetSidecarCheck()
+    {
+        _sidecarCheck = null;
+        _sidecarAvailable = false;
+        _importSidecar.IsEnabled = false;
+        _sidecarChecks?.Cancel();
+    }
+
+    private void StartSidecarCheck(bool import = false)
+    {
+        ResetSidecarCheck();
+        if (!IsOverflowOpen || !CanRequestFavorite || ImportSidecarRequested == null
+            || _entry is not { Asset.Variant: "original", Post: not null, Attachment: not null } entry
+            || MeowChan.Tags.MediaTagSubjects.Of(entry) is not MeowChan.Tags.MediaTagSubject.Bound) return;
+
+        SidecarCheck check = new(entry, _request, import);
+        _sidecarCheck = check;
+        var checks = _sidecarChecks ??= new(CheckSidecarAsync);
+        OpenActions.Start(() => checks.Request(check), "gallery.sidecarAvailability");
+    }
+
+    private async Task CheckSidecarAsync(SidecarCheck check, CancellationToken token)
+    {
+        bool available = await Task.Run(() => CanReadSidecarOriginal(check.Entry), token);
+        if (token.IsCancellationRequested || !ReferenceEquals(_sidecarCheck, check)
+            || !IsCurrentSidecarEntry(check) || !IsOverflowOpen) return;
+
+        if (!check.Import)
+        {
+            _sidecarAvailable = available;
+            RefreshSidecarButton();
+            return;
+        }
+
+        _overflowFlyout.Hide();
+        if (!available || !IsCurrentSidecarEntry(check) || !CanRequestFavorite) return;
+        PauseSlideshow();
+        ImportSidecarRequested?.Invoke(check.Entry);
+    }
+
+    private static bool CanReadSidecarOriginal(GalleryEntry entry)
+    {
+        // Decoding a preview is independent of accessing the original. The host still verifies
+        // the complete binding and bytes before importing; here only test immediate availability.
+        try
+        {
+            using FileStream original = RegularProfileFile.OpenRead(entry.Asset.Path);
+            return original.Length == entry.Asset.Length;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return false;
+        }
+    }
+
     private static bool IsIconOnly(string name) => name is "GalleryPrevious" or "GalleryNext" or "GalleryFit" or
         "GalleryMinus" or "GalleryPlus" or "GalleryHelp" or
         "GalleryToggleContext" or "GalleryFavorite" or "GalleryToolsToggle";
@@ -703,6 +911,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         "GalleryToggleContext" => Texts.T("gallery.toolbar.label.info"),
         "GalleryFavorite" => Texts.T("command.gallery.favorite.compact"),
         "GalleryTags" => Texts.T("gallery.toolbar.label.edit"),
+        "GalleryReadPosts" => CommandCatalog.Label("thread.read"),
         "GalleryHelp" => Texts.T("gallery.toolbar.label.help"),
         "GalleryExportOriginal" => Texts.T("command.gallery.export-original.compact"),
         // Reuse the already shared fullscreen compact label; the full command title remains unchanged.
@@ -830,6 +1039,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (_close == null) return;
         bool autoHidden = OverlayControlsEffective && _overlayHidden;
+        _close.IsVisible = !IsPictureOnlySlideshow;
         bool pointer = HasCurrentGalleryPointer && (_close.IsPointerOver || _favoriteIndicator.IsPointerOver || _nativeFavoriteIndicator.IsPointerOver
             || RatingBadgePointerOver);
         bool focus = _close.IsKeyboardFocusWithin || _favoriteIndicator.IsKeyboardFocusWithin || _nativeFavoriteIndicator.IsKeyboardFocusWithin;
@@ -886,8 +1096,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private bool PresentToolbarAction(Button button, string name, string id)
     {
+        if (name is "GalleryPrevious" or "GalleryNext")
+        {
+            button.Content ??= WorkspaceIcons.CreateChevron(name == "GalleryPrevious" ? WorkspaceIcons.ChevronLeft : WorkspaceIcons.ChevronRight);
+            button.Classes.Set("command-icon", true);
+            button.Classes.Set("icon-only", true);
+            CommandBindings.BindExisting(button, id);
+            AutomationProperties.SetName(button, CommandCatalog.Label(id));
+            ToolTip.SetTip(button, CommandBindings.Tooltip(id));
+            return true;
+        }
         if (button.Tag is OverflowItem || name is not ("GalleryFit" or "GalleryActual" or "GalleryToggleContext"
-            or "GalleryFavorite" or "GalleryTags" or "GalleryHelp")) return false;
+            or "GalleryFavorite" or "GalleryTags" or "GalleryHelp" or "GalleryReadPosts")) return false;
 
         string label = CompactLabelFor(name)!;
         bool favorite = id == "favorites.toggle";
@@ -899,7 +1119,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         }
         else
         {
-            Border icon = favorite ? FavoriteStar.Create(_favoriteSelected, tinted: false) : (Border)CommandBindings.Icon(id, 16);
+            Border icon = name switch
+            {
+                "GalleryFavorite" => FavoriteStar.Create(_favoriteSelected, tinted: false),
+                "GalleryToggleContext" => (Border)CommandBindings.NamedIcon("panel-right"),
+                _ => (Border)CommandBindings.Icon(id, 16)
+            };
             if (!favorite) icon.Bind(Border.BackgroundProperty, icon.GetObservable(TextElement.ForegroundProperty));
             button.Content = new GalleryToolbarActionContent(icon, label);
             button.Classes.Set("icon-only", false);
@@ -922,7 +1147,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             : new Button { Name = name };
         if (id == null) { button.Content = label; AutomationProperties.SetName(button, label); }
         else if (overflow || !PresentToolbarAction(button, name, id))
-            CommandBindings.Apply(button, id, iconOnly: IsIconOnly(name) && !overflow);
+            CommandBindings.Apply(button, id, iconOnly: IsIconOnly(name) && !overflow, iconWithLabel: IsIconWithLabel(name) && !overflow);
         button.Click += (_, _) => action();
         if (overflow)
         {
@@ -938,12 +1163,16 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         _sidebarPosition = sidebarPosition;
         _mediaAhead = mediaAhead;
-        _position.Text = _compactPosition.Text = label; _previous.IsEnabled = previous; _next.IsEnabled = next;
+        _position.Text = _compactPosition.Text = label;
+        _galleryPreviousAvailable = previous;
+        _galleryNextAvailable = next;
+        UpdateSpreadNavigation();
         RefreshTaggingBack();
         ToolTip.SetTip(_compactPosition, ThreadPositions is { Unavailable: > 0 } media
             ? Texts.T("thread.media.unavailable", media.Unavailable) : null);
         RefreshPanelCounter();
-        UpdateSlideshowAvailability(next);
+        UpdateSlideshowAvailability();
+        if (IsPictureOnlySlideshow) AnnouncePictureOnlySlideshow();
     }
     internal void SetScope(string message) => _scope.Text = message;
     internal void SetWarnings(string message)
@@ -955,7 +1184,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (_viewerInteractionStopped || _sessionCancellation.IsCancellationRequested) return Task.CompletedTask;
         Task cleanup = SetMediaUnavailable(message);
+        ResetSidecarCheck();
         _readPosts.IsVisible = canReadPosts; _exportOriginal.IsEnabled = false;
+        UpdateFindSimilarButton();
         SetPosition(string.Empty, false, false);
         return cleanup;
     }
@@ -966,24 +1197,48 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     internal int MediaRequestGeneration => _request;
 
+    // Hide the pixels during revalidation so an allowed still can keep its decode and tag panel.
+    internal bool WithholdImageForContentRefresh()
+    {
+        if (_entry?.Kind != SavedMediaKind.Image || _image.Source is null || _gif is not null) return false;
+        _viewport.Opacity = 0;
+        return true;
+    }
+
+    internal void RevealImageAfterContentRefresh() => _viewport.Opacity = 1;
+
     // Capture expectedRequestGeneration before asynchronous shell resolution. Admission
     // and native retirement happen synchronously; only the guarded UI teardown awaits.
-    internal Task SetMediaUnavailable(string diagnosis, int? expectedRequestGeneration = null)
+    internal Task SetMediaUnavailable(string diagnosis, int? expectedRequestGeneration = null, bool showDiagnosis = false, string? displayReason = null)
     {
         if (_viewerInteractionStopped || _sessionCancellation.IsCancellationRequested
             || expectedRequestGeneration is int expected && expected != _request) return Task.CompletedTask;
-        CancelFilmstripContextRequest();
         int failureRequest = ++_request;
         CancelLoads(); UnbindVideoPlaybackSignals();
+        ResetSavedRotation();
         _mediaFailed = true; _navigationPending = false; _browseQueue.Clear();
         UpdatePictureBackground();
         _imageReadyRequest = _videoReadyRequest = -1;
-        SetImageCommands(false); _exportOriginal.IsEnabled = false; _saveFrame.IsEnabled = false;
+        SetImageCommands(false); _exportOriginal.IsEnabled = _saveFrame.IsEnabled = false;
+        StartSidecarCheck();
+        UpdateFindSimilarButton();
         _info = null; ClearBitmaps();
+        UpdateBlurredBackdropForCurrentImage();
+        NotifyAccentCleared();
         StopSlideshow();
         HideFileOnlyPlate();
-        _status.Text = Texts.T("gallery.mediaUnavailable");
-        _status.IsVisible = true;
+        if (_entry != null && _fileOnlyPlate != null)
+        {
+            string reason = displayReason ?? (showDiagnosis && !string.IsNullOrWhiteSpace(diagnosis)
+                ? diagnosis : SafeMediaUnavailableReason(diagnosis));
+            ShowErrorPlate(_entry, reason);
+        }
+        else if (_status != null)
+        {
+            _status.Text = showDiagnosis && !string.IsNullOrWhiteSpace(diagnosis)
+                ? diagnosis : Texts.T("gallery.mediaUnavailable");
+            _status.IsVisible = true;
+        }
         GalleryVideoPlayer? retiring = _video;
         Task cleanup = Task.WhenAll(RetireGifAsync(), retiring?.StopUnavailableAsync() ?? Task.CompletedTask);
         ReportDiagnostic("media-unavailable", diagnosis, mediaUnavailable: true);
@@ -1000,7 +1255,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _image.IsVisible = true;
         UseNativeVideoOverlay(false);
         SetVideoFallbackLayout(false);
-        _status.IsVisible = true;
     }
 
     private void ReportDiagnostic(string operation, string? message, bool mediaUnavailable = false)
@@ -1013,6 +1267,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         _fit.IsEnabled = _actual.IsEnabled = _actualRow.IsEnabled = _zoomIn.IsEnabled = _zoomOut.IsEnabled = _rotate.IsEnabled = enabled;
         _flipHorizontal.IsEnabled = enabled && CanFlipView;
+        RefreshSavedRotationMenu();
+        RefreshFitModeRows();
     }
 
     private void SetMediaFocus(bool enabled, bool notify = true)
@@ -1034,7 +1290,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // GL5d (S1): icon only at every width; the icon is the action (hidden tools: show = eye, shown tools: hide = eye-off), the state's
         // label is its name and tooltip.
         string label = Texts.T(_mediaFocus ? "viewer.tools.show" : "viewer.tools.hide");
-        CommandBindings.Apply(_toolsToggle, "gallery.tools-toggle", iconOnly: true);
         _toolsToggle.Classes.Set("icon-only", true);
         _toolsToggle.Content = CommandBindings.NamedIcon(_mediaFocus ? "eye" : "eye-off", 16);
         string toolsTip = CommandBindings.Tooltip("gallery.tools-toggle", null, label);
@@ -1050,15 +1305,21 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         bool hadFocus = _contextPanel.IsKeyboardFocusWithin;
         _hoverContextOpen = hover && open;
         if (!hover && !open && notify) _suppressPostHoverUntilExit = true;
-        if (_contextOpen == open) return;
+        if (_contextOpen == open)
+        {
+            if (open) OnFooterWorkChanged();
+            return;
+        }
+        if (!open && hadFocus) FocusGallerySurface();
         _contextOpen = open;
         bool tagOnly = !open && ReleaseTagPanel(); // the slot closed under the tag panel: it goes, the post panel's preference stays
         // Deliberate reading stops automatic progression until explicit restart;
         // opening a panel is never permission to pause the native video itself.
         // In the tagging mode the tag panel is part of the work, not reading: the slideshow may go on (it waits while the panel is worked in).
         if (open && SlideshowBlockedByPanel) PauseSlideshow(pauseVideo: false);
-        if (!hover) RevealOverlayControls();
+        OnFooterWorkChanged();
         EnsureContextCurrent();
+        RefreshGalleryPostReplies();
         LayoutContext();
         UpdateContextButton();
         ApplyChrome(); // the info line's rating yields to the panel's rows while the panel is open (QW5)
@@ -1070,7 +1331,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void ToggleFavorite()
     {
         _favorite.IsChecked = _favoriteSelected;
-        if (!CanRequestFavorite || _entry == null) return;
+        if (_detailsPending || !CanRequestFavorite || _entry == null) return;
         FlashFavoriteBadge();
         FavoriteToggleRequested?.Invoke(_entry);
     }
@@ -1090,14 +1351,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private void UpdateContextButton()
     {
-        bool postOpen = PostContextVisible; // the tag panel in the slot does not make the post panel's toggle "open"
-        string label = Texts.T(postOpen ? "viewer.context.hide" : "viewer.context.show")
-            + (CommandCatalog.ShortcutDisplay("gallery.context-toggle") is string gesture ? " · " + gesture : "");
-        _contextToggle.IsChecked = postOpen;
-        AutomationProperties.SetName(_contextToggle, label);
-        ToolTip.SetTip(_contextToggle, label);
+        string label = _contextOpen ? Texts.T("gallery.toolbar.panelClose") : Texts.T("viewer.context.show");
+        string tip = _contextOpen && _tagPanelOpen ? label : CommandBindings.Tooltip("gallery.context-toggle", visibleLabel: label);
+        _contextToggle.IsChecked = _contextOpen;
+        _tagInputButton.IsChecked = _tagPanelOpen;
+        _panelSlot.Describe(_contextToggle, label, tip);
         SyncSidePanel();
     }
+
+    private void OpenOrClosePanelFromToolbar() => SetContextOpen(!_contextOpen);
 
     private void SetHelp(bool open, bool expanded = false)
     {
@@ -1121,18 +1383,20 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     /// </summary>
     internal Views.Shortcuts.ShortcutHelpContext ShortcutHelp()
     {
-        string[] ids = { "gallery.previous", "gallery.next", "gallery.tools-toggle", "gallery.fit", "gallery.actual-size", "gallery.zoom-in",
+        string[] ids = { "gallery.previous", "gallery.next", "gallery.first", "gallery.last", "gallery.tools-toggle", "gallery.fit", "gallery.actual-size", "gallery.zoom-in",
             "gallery.zoom-out", "favorites.add", "favorites.remove", "favorites.toggle", "gallery.context-toggle", "video.play-pause",
             "gallery.slideshow-toggle", "gallery.overlay-toggle", "gallery.post-overlay-toggle", "window.fullscreen", "gallery.close" };
         string[] preferred = ids.Concat(CommandCatalog.All.Where(command => command.IsImplemented
-                && command.ExecutionContexts.Contains("gallery") && command.ShortcutDisplay != null).Select(command => command.Id))
+                && (command.ExecutionContexts.Contains("gallery") || command.Id == QuickTagCommands.FocusField
+                    || _tagging != null && command.ExecutionContexts.Contains(TagKeyScope.WalkContext))
+                && command.ShortcutDisplay != null).Select(command => command.Id))
             .Distinct(StringComparer.Ordinal).Where(id => CommandCatalog.TryGet(id, out _)).ToArray();
         WorkView view = _workView;
         WorkViewPage[] pages = { WorkViewPage.Shell, WorkViewPage.Gallery };
         return new Views.Shortcuts.ShortcutHelpContext(ShortcutGroups.Gallery, preferred,
-            id => WorkViewHelp.UnderMore(id == "media.sidebar.autohide" ? "gallery.post-overlay-toggle" : id, view, pages),
+            id => WorkViewHelp.UnderMore(id, view, pages),
             CommandScope.None, new[] { "viewer.help.scheme", EscapeHelpKey },
-            ExpandedAreas: new[] { ShortcutGroups.TagPanel });
+            ExpandedAreas: new[] { ShortcutGroups.TagPanel }, TaggingWalk: _tagging != null);
     }
 
     private void UpdateHelp()
@@ -1140,24 +1404,25 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _helpPanel.IsVisible = _helpOpen;
         _helpContent.Children.Clear();
         _helpTitle.Text = Texts.T("viewer.help.title");
-        RefreshCloseLayerButton(_helpClose, Texts.T("viewer.help.close"));
+        _helpClose?.Localize(Texts.T("viewer.help.close"));
         if (!_helpOpen) return;
         string[] ids = _helpExpanded
-            ? new[] { "gallery.previous", "gallery.next", "gallery.tools-toggle", "gallery.fit", "gallery.actual-size", "gallery.zoom-in", "gallery.zoom-out", "favorites.add", "favorites.remove", "favorites.toggle", "gallery.context-toggle", "video.play-pause", "gallery.slideshow-toggle", "gallery.overlay-toggle", "gallery.post-overlay-toggle", "window.fullscreen", "gallery.close" }
-            : new[] { "gallery.previous", "gallery.next", "gallery.fit", "favorites.add", "favorites.remove", "gallery.context-toggle", "gallery.slideshow-toggle" };
+            ? new[] { "gallery.previous", "gallery.next", "gallery.first", "gallery.last", "gallery.tools-toggle", "gallery.fit", "gallery.actual-size", "gallery.zoom-in", "gallery.zoom-out", "favorites.add", "favorites.remove", "favorites.toggle", "gallery.context-toggle", "video.play-pause", "gallery.slideshow-toggle", "gallery.overlay-toggle", "gallery.post-overlay-toggle", "window.fullscreen", "gallery.close" }
+            : new[] { "gallery.previous", "gallery.next", "gallery.first", "gallery.last", "gallery.fit", "favorites.add", "favorites.remove", "gallery.context-toggle", "gallery.slideshow-toggle" };
         foreach (string id in ids.Concat(CommandCatalog.All.Where(command => command.IsImplemented
             && command.ExecutionContexts.Contains("gallery") && command.ShortcutDisplay != null).Select(command => command.Id))
-            .Select(id => id == "media.sidebar.autohide" ? "gallery.post-overlay-toggle" : id).Distinct())
+            .Distinct())
             _helpContent.Children.Add(new TextBlock { Text = id switch
             {
                 "gallery.close" => CommandBindings.Tooltip(id, visibleLabel: CloseLabel),
                 "gallery.post-overlay-toggle" => PostPanelPlacementHelp(),
-                _ => CommandBindings.Tooltip(id)
+                CommandCatalog.MoveMediaToTrash => CommandBindings.Tooltip(id, keyContext: TrashKeyContext),
+                _ => CommandBindings.Tooltip(id, visibleLabel: Commands.ShortcutHelp.ActionLabel(id, _shortcutContext, VideoSteps))
             }, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap });
         AddTaggingHelp();
         _helpContent.Children.Add(new TextBlock { Text = Texts.T(EscapeHelpKey), Classes = { "workspace-help" } });
         WrapPanel actions = new() { Classes = { "workspace-toolbar" } };
-        if (!_helpExpanded) Command(actions, "GalleryHelpMore", Texts.T("viewer.help.more"), () => SetHelp(true, true));
+        if (!_helpExpanded) IconButtons.WithText(Command(actions, "GalleryHelpMore", Texts.T("viewer.help.more"), () => SetHelp(true, true)), CommandCatalog.Get("viewer.shortcut-help").Icon);
         if (actions.Children.Count > 0) _helpContent.Children.Add(actions);
     }
 
@@ -1168,7 +1433,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void UseNativeVideoOverlay(bool active)
     {
         if (_terminalRetirement) return;
-        active &= OperatingSystem.IsWindows() && !_nativeOverlayUnsupported;
+        active &= !_booruPlayback && OperatingSystem.IsWindows() && !_nativeOverlayUnsupported;
         if (!active) UnbindNativeShortcutWindow();
         if (_nativeOverlayActive == active) return;
         Grid next = active ? _nativeVideoOverlay : _visualRoot;
@@ -1195,18 +1460,17 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (_nativeOverlayFallback == fallback) return;
         _nativeOverlayFallback = fallback;
+        // The confirmation and top controls stay in row 0, above the native picture in fallback mode.
         _visualRoot.RowDefinitions = new RowDefinitions(fallback ? "Auto,*,Auto,Auto" : "*,Auto,Auto");
         Grid.SetRow(_helpPanel, 0);
-        Grid.SetRow(_favoriteConfirmPanel, fallback ? 1 : 0);
         Grid.SetRow(_body, fallback ? 1 : 0);
         Grid.SetRow(_dockStack, fallback ? 2 : 1);
-        // In the fallback row 0 lies above the picture and the way back is in the picture row, so the help needs no clearance there.
-        _helpPanel.Margin = fallback ? new Thickness(12) : new Thickness(12, TopRowClearance, 12, 12);
         ApplyOverlayPlacement();
     }
 
     internal GalleryViewerState CaptureState() => new(_entry?.Key, _entry?.Post?.PostId, _entry?.Attachment?.Position,
-        _manualZoom, _zoom, _panX, _panY, _contextOpen, _actualZoom, _rotation) { Flipped = _flipped };
+        _manualZoom, _zoom, _panX, _panY, _contextOpen, _actualZoom, _rotation)
+        { Flipped = _flipped, AssetSha256 = _entry?.Asset.Sha256 };
     internal void RestoreState(GalleryViewerState state)
     {
         _restore = state;
@@ -1216,32 +1480,105 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (_restore is not { } state || _entry == null || state.Key != _entry.Key || state.PostId != _entry.Post?.PostId
             || state.AttachmentPosition != _entry.Attachment?.Position) return;
-        _restore = null; _contextOpen = state.ContextOpen;
+        if (state.AssetSha256 != _entry.Asset.Sha256) { _restore = null; return; }
+        _restore = null;
+        if (_contextOpen != state.ContextOpen)
+        {
+            _contextOpen = state.ContextOpen;
+            OnFooterWorkChanged();
+        }
         if (_contextOpen) HoldSlideshowAdvance();
         EnsureContextCurrent(); LayoutContext(); UpdateContextButton();
         UpdateLayout(); // Restored zoom uses the viewport after the context panel has been measured.
         _manualZoom = state.ManualZoom; _actualZoom = state.ActualZoom;
         _rotation = GalleryRotation.Normalize(state.Rotation);
         SetFlipped(state.Flipped);
+        RefreshSavedRotationMenu();
         double fit = CurrentFit, maxZoom = CurrentGeometry?.MaxZoom ?? Math.Max(16, fit);
         _zoom = _actualZoom && state.PhysicalZoom < fit
             ? Math.Clamp(state.PhysicalZoom, 1, maxZoom)
             : Math.Clamp(double.IsFinite(state.PhysicalZoom) ? state.PhysicalZoom : fit, fit, maxZoom);
         _panX = state.PanX; _panY = state.PanY;
+        if (!_manualZoom && CurrentGeometry is { } geometry)
+            _fitScrollPosition = geometry.FitScrollPosition(Placement with { Zoom = state.PhysicalZoom }) ?? 0;
         FitIfAutomatic(); if (_manualZoom) _ = EnsureDetailAsync();
     }
 
     internal Task ShowAsync(GalleryEntry entry, CancellationToken cancellationToken)
         => ShowMediaAsync(entry, cancellationToken);
 
+    internal bool IsBooruPlaybackReady => !_mediaFailed && (_video?.InspectPlaybackLifecycle().PlaybackGeneration != null
+        || _gif?.Evidence.FrameCount > 1);
+
+    internal bool TryToggleBooruPlayback()
+    {
+        if (!_booruPlayback || !IsBooruPlaybackReady) return false;
+        if (_gif is not null) OpenActions.Start(ToggleGifPlaybackAsync, "booru.viewer.gif");
+        else if (_video is { } video) OpenActions.Start(video.TogglePlaybackAsync, "booru.viewer.video");
+        return true;
+    }
+
+    private void OnExternalPlaybackFailed() => ExternalPlaybackFailed?.Invoke();
+
+    internal void ConcealBooruPlayback()
+    {
+        _gif?.SetActive(false);
+        _gifPlayPause.IsVisible = _image.IsVisible = false;
+        if (_video is { } video)
+        {
+            video.IsVisible = false;
+            OpenActions.Start(video.StopAsync, "booru.viewer.stop");
+        }
+    }
+
+    internal async Task ReleaseBooruPlaybackAsync()
+    {
+        ++_request;
+        CancelLoads();
+        UnbindVideoPlaybackSignals();
+        _entry = _videoDiagnosticEntry = null;
+        _sessionCancellation = default;
+        _videoSuspended = false;
+        await RetireGifAsync();
+        if (_video is { } player)
+        {
+            player.ReleaseInlineHost = null;
+            player.PlaybackFailed -= OnExternalPlaybackFailed;
+            await player.DisposeAsync();
+            _viewport.Children.Remove(player);
+            _video = null;
+        }
+        ClearBitmaps();
+    }
+
     internal static bool CanPanDecodedImage(SavedMediaKind? kind, GalleryImageInfo? info) =>
         info != null && kind is SavedMediaKind.Image or SavedMediaKind.Unknown;
 
     private void OnViewportPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        // VideoView forwards unhandled overlay presses to its owner. In particular,
-        // ComboBox opens on release: image panning must not capture that press or
-        // steal focus from a native video control before it receives the release.
+        _tagInputFocusEntry = null;
+        if (IsPictureOnlySlideshow)
+        {
+            if (sender is Control surface)
+            {
+                if (e.GetCurrentPoint(surface).Properties.IsLeftButtonPressed)
+                    e.Handled = TryExitPictureOnlySlideshow();
+                else if (IsMouseXButton(e, surface, out bool forward) && !forward)
+                    e.Handled = TryExitPictureOnlySlideshow();
+            }
+            return;
+        }
+        // Side mouse buttons browse before the failed-media gate: XButton1 goes back, XButton2 forward.
+        if (sender is Control xRoot && IsMouseXButton(e, xRoot, out bool xForward)
+            && !_viewerInteractionStopped && _interactionAvailable && !_sessionCancellation.IsCancellationRequested
+            && IsEffectivelyVisible && !ItemActivation.IsOwnedByInteractivePart(e.Source, xRoot))
+        {
+            Move(xForward ? 1 : -1);
+            e.Handled = true;
+            return;
+        }
+        // VideoView forwards unhandled overlay presses to its owner. Leave
+        // presses on controls with their own interaction to those controls.
         if (_viewerInteractionStopped || !_interactionAvailable || _videoSuspended || _mediaFailed
             || _sessionCancellation.IsCancellationRequested || sender is not Control root || !IsEffectivelyVisible) return;
         if (!ItemActivation.IsOwnedByInteractivePart(e.Source, root)) ContextClick.RequestOnMacControlPress(e, root);
@@ -1261,8 +1598,21 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             return;
         }
         if (!e.GetCurrentPoint(root).Properties.IsLeftButtonPressed) return;
-        Focus();
-        _dragging = true; _dragPoint = e.GetPosition(root); e.Pointer.Capture(root); e.Handled = true;
+        if (!TagScopeActive) Focus();
+        _dragging = true; _dragMoved = false; _dragStart = _dragPoint = e.GetPosition(root);
+        e.Pointer.Capture(root); e.Handled = true;
+    }
+
+    private static bool IsMouseXButton(PointerPressedEventArgs e, Control root, out bool forward)
+    {
+        forward = false;
+        if (e.Pointer.Type != PointerType.Mouse || e.KeyModifiers != KeyModifiers.None) return false;
+        switch (e.GetCurrentPoint(root).Properties.PointerUpdateKind)
+        {
+            case PointerUpdateKind.XButton1Pressed: forward = false; return true;
+            case PointerUpdateKind.XButton2Pressed: forward = true; return true;
+            default: return false;
+        }
     }
 
     // A plain click on the picture (not on a control of the transport) gives the keys a target again: with no focused element the
@@ -1270,15 +1620,20 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void FocusSurfaceAfterPlainClick(Control root, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(root).Properties.IsLeftButtonPressed) return;
-        if (e.Source is Visual source && source.GetSelfAndVisualAncestors().Any(visual => visual is Button or Slider or TextBox or ComboBox)) return;
+        if (e.Source is Visual source && source.GetSelfAndVisualAncestors().Any(visual => visual is Button or MenuItem or Slider or TextBox or ComboBox)) return;
         (ReferenceEquals(root, _nativeVideoOverlay) ? (Control)_nativeVideoOverlay : this).Focus(NavigationMethod.Pointer);
     }
 
     private async Task ShowMediaAsync(GalleryEntry entry, CancellationToken cancellationToken, bool? resumeAutoplay = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_filmstripContextTarget is { } contextTarget && contextTarget.Key != entry.Key) CancelFilmstripContextRequest();
-        int filmstripContextRequest = _filmstripContextRequest;
+        if (AllowsMedia?.Invoke(entry) == false) return;
+        _metadataSuspended = false;
+        _tagInputFocusEntry = ReadMediaDetails != null && _tagging != null && TagScopeActive
+            && _tagSurface?.Input.IsKeyboardFocusWithin == true && _entry?.EntryKey != entry.EntryKey ? entry : null;
+        if (_entry?.EntryKey != entry.EntryKey && QuickTagPopover.Current is { } popover
+            && ReferenceEquals(popover.Anchor, _filmstrip))
+            popover.Close(QuickTagPopoverCloseReason.Stale);
         _favoriteGestureKey = null; // a new medium starts with no held favourite key
         // A retiring/disabled transport otherwise leaves FocusManager with no target;
         // subsequent keys then originate on Window and never tunnel through the viewer.
@@ -1286,31 +1641,57 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             || _gifPlayPause.IsKeyboardFocusWithin)
             FocusGallerySurface();
         CancelLoads(); int request = ++_request;
+        if (_entry?.EntryKey != entry.EntryKey) _watcherGalleryRevealed = null;
+        _watcherGalleryTreatment = WatcherGalleryTreatment(entry);
+        if (_watcherGalleryTreatment != BooruPreviewTreatment.Show && _video is not null)
+        {
+            _video.IsVisible = false;
+            UseNativeVideoOverlay(false);
+        }
         CloseFavoriteConfirm(); // A question never survives a medium or generation change.
         Task gifRetired = RetireGifAsync();
         BeginSlideshowMedia(entry);
         _navigationId = PerformanceDiagnostics.NextId();
         PerformanceDiagnostics.Record("gallery.navigation", "accepted", _navigationId, asset: entry.Asset.AssetId, epoch: _diagnosticEpoch, revision: AssociationRevision);
         // Invalidate old image input before an asynchronous video stop can yield.
+        bool keepCurrentRotation = _rotationImageVerified && IsSameViewMedium(entry);
+        ResetSavedRotation();
         _info = null; SetImageCommands(false); ClearBitmaps();
         _sessionCancellation = cancellationToken; _videoSuspended = false;
+        _suspendedVideoAutoplay = resumeAutoplay;
+        bool switchingMedium = _entry != null && _entry.Key != entry.Key;
+        _imageSwitchTransitionRequest = switchingMedium && entry.Kind != SavedMediaKind.Video && entry.Kind != SavedMediaKind.Other
+            ? request : -1;
         if (_entry?.Key != entry.Key) SetFavoriteError(null);
         InvalidateMediaMenu(); // The menu belongs to the medium it was opened on.
         HideFileOnlyPlate();
         ResetViewForMedium(entry);
         ReleaseTransientOverlays();
+        TrackFocusTagTransfer(entry, _entry);
         _entry = entry; _manualZoom = _actualZoom = false; _panX = _panY = 0;
+        if (ReadMediaDetails != null) BeginMediaDetailsSwitch();
+        ApplyChrome();
+        UpdateAlbumDragControls();
+        RefreshSpread();
+        RefreshFitModeRows();
         UpdatePictureBackground();
         RefreshPanelCounter();
         _exportOriginal.IsEnabled = true;
+        StartSidecarCheck();
+        UpdateFindSimilarButton();
         _saveFrame.IsEnabled = false; // a frame can be saved once the video is ready (RefreshFrameCommands)
         RefreshTaggingStrip(); // the decisions follow the shown medium (PT3)
-        ResetMediaTags(); // A new medium's tags are unknown until the owner reports them.
-        _favoriteKnown = _favoritePending = _favoriteSelected = false;
-        UpdateFavorite();
-        _ratingValue = null; _ratingError = null; _ratingAvailable = false; _ratingPending = false; _labelColor = null;
-        _ratingStatus.Text = string.Empty; ClearRatingSaved();
+        if (ReadMediaDetails == null)
+        {
+            ResetMediaTags();
+            _favoriteKnown = _favoritePending = _favoriteSelected = false;
+            UpdateFavorite();
+            _ratingValue = null; _ratingError = null; _ratingAvailable = false; _ratingPending = false; _labelColor = null;
+            _ratingStatus.Text = string.Empty;
+        }
+        ClearRatingSaved();
         _status.Text = Texts.T("gallery.loading"); _quality.Text = string.Empty; UpdateContext();
+        StartMediaDetails(entry, replaced: true);
         await gifRetired;
         if (request != _request || cancellationToken.IsCancellationRequested) return;
         if (_video != null)
@@ -1318,6 +1699,14 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             await _video.StopAsync();
             if (request != _request || cancellationToken.IsCancellationRequested) return;
             _video.IsVisible = false;
+        }
+        if (AllowsMedia?.Invoke(entry) == false) return;
+        if (_watcherGalleryTreatment != BooruPreviewTreatment.Show && _watcherGalleryRevealed != entry.EntryKey)
+        {
+            UseNativeVideoOverlay(false);
+            SetVideoFallbackLayout(false);
+            await ShowWatcherGalleryPreviewAsync(entry, request, cancellationToken);
+            return;
         }
         if (entry.Kind != SavedMediaKind.Video)
         {
@@ -1328,11 +1717,36 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _readPosts.IsVisible = false;
         if (entry.Kind == SavedMediaKind.Video)
         {
+            if (!this.IsAttachedToVisualTree())
+            {
+                // A newly opened ContentControl can attach its viewer on the next layout turn.
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                if (request != _request || cancellationToken.IsCancellationRequested || AllowsMedia?.Invoke(entry) == false) return;
+            }
+            if (!VideoPlaybackHost.CanPlay(this) || _videoSuspended)
+            {
+                _videoSuspended = true;
+                return;
+            }
             if (_video == null)
             {
-                _video = new GalleryVideoPlayer();
+                _video = new GalleryVideoPlayer(0, forceSoftwareVideo: _booruPlayback, pictureInset: PictureInset)
+                    { VideoDecoding = VideoDecoding ?? new() };
+                if (_booruPlayback)
+                {
+                    _video.FitBooruPicture();
+                    _video.ReleaseInlineHost = RetireExternalPlayback;
+                    _video.PlaybackFailed += OnExternalPlaybackFailed;
+                }
+                _video.AttachedToVisualTree += (_, _) =>
+                {
+                    if (_videoSuspended) OnPlaybackHostVisibilityChanged(true);
+                };
+                _video.ConfigureVideoMarks(FileMetadata);
                 _video.ConfigureScrubPreview(_scrubPreviewCache);
                 _video.ConfigureSeekStep(_videoSeekStepSeconds);
+                _video.ConfigureSeekJumps(VideoSteps);
+                _video.ConfigureVolumeWheelStep(_videoVolumeWheelStep);
                 _video.CleanupDiagnostic += message =>
                 {
                     if (!_viewerInteractionStopped && !_sessionCancellation.IsCancellationRequested && _videoDiagnosticEntry != null)
@@ -1362,21 +1776,29 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             ApplyEffectiveVideoLoop();
             _video.Configure(resumeAutoplay ?? EffectiveVideoAutoplay, _videoStartMuted, _videoVolume);
             _image.IsVisible = _status.IsVisible = false; _video.IsVisible = true;
+            _imageSwitchTransitionRequest = -1;
+            Motion.CompositionMotion.ClearImageSwitch(_image);
             ApplyOverlayPlacement();
             if (_nativeOverlayUnsupported)
                 Dispatcher.UIThread.Post(() => _nativeOverlayWindow?.Hide(), DispatcherPriority.Loaded);
             if (_nativeOverlayActive)
                 Dispatcher.UIThread.Post(CheckNativeOverlayTransparency, DispatcherPriority.Loaded);
             _video.PrepareRotation(_rotation, _flipped);
+            UpdateBlurredBackdropForCurrentVideo();
+            NotifyAccentVideoShown(entry);
+            if (!VideoPlaybackHost.CanPlay(_video))
+            {
+                _videoSuspended = true;
+                return;
+            }
             await _video.ShowAsync(entry, cancellationToken);
-            if (request != _request || cancellationToken.IsCancellationRequested) return;
+            if (request != _request || _videoSuspended || cancellationToken.IsCancellationRequested || AllowsMedia?.Invoke(entry) == false) return;
             _videoReadyRequest = request;
             _slideshow.VideoReady(_slideshowGeneration);
             // Initial selection already honored autoplay. Only a slideshow explicitly started
             // during loading may still need Play; never Pause because progression is stopped.
             if (_slideshow.IsRunning) await _video.PlayForSlideshowAsync();
             RefreshPlaybackControls();
-            CompleteFilmstripContextRequest(entry, filmstripContextRequest);
             return;
         }
         ApplyOverlayPlacement();
@@ -1384,24 +1806,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         {
             StopSlideshow();
             ShowFileOnlyPlate(entry);
-            CompleteFilmstripContextRequest(entry, filmstripContextRequest);
+            UpdateBlurredBackdropForCurrentImage();
             return;
         }
-        await RequestDecodeAsync(CurrentFitRequest(), debounce: false);
-        CompleteFilmstripContextRequest(entry, filmstripContextRequest);
-    }
-
-    /// <summary>The display-size target the viewer decodes for now; the preloader decodes the neighbors at the same size.</summary>
-    internal GalleryDecodeRequest.Fit PreloadFitRequest => CurrentFitRequest(oriented: false);
-
-    private GalleryDecodeRequest.Fit CurrentFitRequest(bool oriented = true)
-    {
-        Size available = _viewport.Bounds.Size;
-        if (available.Width <= 0 || available.Height <= 0)
-            available = TopLevel.GetTopLevel(this)?.ClientSize ?? new Size(1280, 720);
-        // A picture turned a quarter fits its swapped box: decode for the orientation it is shown in.
-        if (oriented && GalleryRotation.IsQuarterTurn(_rotation)) available = new Size(available.Height, available.Width);
-        return new(available.Width * DisplayScale, available.Height * DisplayScale);
+        await LoadSavedRotationAsync(entry, request, keepCurrentRotation, cancellationToken);
+        if (!IsSavedRotationCurrent(request, entry, cancellationToken)) return;
+        await RequestDecodeAsync(CurrentFitRequest(_rotationToRestore), debounce: false);
     }
 
     private Task EnsureDetailAsync()
@@ -1458,12 +1868,36 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, sessionToken);
             try
             {
+                if (AllowsMedia?.Invoke(entry) == false) return;
                 if (IsGifCandidate(entry) && await TryAdoptGifAsync(entry, session, generation, linked.Token)) return;
+                if (AllowsMedia?.Invoke(entry) == false) return;
                 Bitmap bitmap;
                 GalleryImageInfo info;
                 using (PerformanceDiagnostics.Measure("gallery.image.load", decodeId, asset: entry.Asset.AssetId, epoch: _diagnosticEpoch, revision: mappingRevision))
                     (bitmap, info) = await DecodeImageAsync(entry, decode, linked.Token);
-                if (session != _request || generation != _decodeGeneration || linked.IsCancellationRequested)
+                if (session == _request && generation == _decodeGeneration && !linked.IsCancellationRequested &&
+                    AllowsMedia?.Invoke(entry) != false && info is { Format: "APNG", StillFrame: true } &&
+                    _info is not { Format: "APNG", StillFrame: true })
+                {
+                    bool keepFallback = false;
+                    try
+                    {
+                        if (await TryAdoptGifAsync(entry, session, generation, linked.Token, apng: true)) return;
+                        keepFallback = true;
+                    }
+                    catch (InvalidDataException error) when (GalleryImageDecoder.IsLimitError(error))
+                    {
+                        // The verified default image already passed the image budget. An animation-only
+                        // file limit must not discard that successfully decoded still frame.
+                        keepFallback = true;
+                    }
+                    finally
+                    {
+                        if (!keepFallback) DisposeBitmap(bitmap, entry.Key, decodeId, mappingRevision);
+                    }
+                }
+                if (session != _request || generation != _decodeGeneration || linked.IsCancellationRequested
+                    || AllowsMedia?.Invoke(entry) == false)
                 {
                     PerformanceDiagnostics.Record("gallery.image.request", "discarded", decodeId, asset: entry.Asset.AssetId,
                         epoch: _diagnosticEpoch, revision: mappingRevision);
@@ -1471,18 +1905,31 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                     return;
                 }
                 using var adoption = PerformanceDiagnostics.Measure("gallery.bitmap.adopt", decodeId, asset: entry.Asset.AssetId, epoch: _diagnosticEpoch, revision: mappingRevision);
+                PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.GalleryMain, primary: true, direct: !GalleryImageCache.Shared.Owns(bitmap));
                 Bitmap? previous = decode is GalleryDecodeRequest.Original ? _highBitmap : _fitBitmap;
                 if (decode is GalleryDecodeRequest.Original) _highBitmap = bitmap;
                 else _fitBitmap = bitmap;
+                bool dimensionsChanged = _info?.Width != info.Width || _info?.Height != info.Height;
                 _info = info;
                 _image.Source = _highBitmap ?? bitmap;
-                DisposeBitmap(previous, entry.Key, decodeId, mappingRevision); // Switch Source before releasing its old backing pixels.
+                UpdateSpreadStage();
+                if (_imageSwitchTransitionRequest == session)
+                {
+                    _imageSwitchTransitionRequest = -1;
+                    Motion.CompositionMotion.AnimateImageSwitch(_image, isVideo: false, isSpreadVisible: _spreadStage.IsVisible, hasSource: _image.Source != null);
+                }
+                DisposeBitmap(previous, entry.Key, decodeId, mappingRevision, published: true); // Switch Source before releasing its old backing pixels.
                 _status.Text = string.Empty;
                 _mediaFailed = false;
+                AdoptVerifiedImageRotation();
                 SetImageCommands(true);
                 FitIfAutomatic();
                 ApplyRestoredState();
+                UpdateBlurredBackdropForCurrentImage();
+                if (decode is GalleryDecodeRequest.Fit) ReleaseDetailAtFit(); // P-065: a fresh fit buffer replaces the detail at fit
                 MarkVisibleImageReady();
+                if (dimensionsChanged && PostContextVisible) UpdateContext();
+                if (_image.Source is Bitmap shownBitmap) NotifyAccentImageReady(entry, shownBitmap);
                 if (_manualZoom && !HasOriginal) _ = EnsureDetailAsync();
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
@@ -1492,7 +1939,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 {
                     // Preserve the existing failed-decode progression guard, including
                     // an original/detail decode failure with older safe fit pixels present.
-                    await SetMediaUnavailable(error.Message, session);
+                    await SetMediaUnavailable(error.Message, session, displayReason: SafeMediaFailureReason(error));
                 }
             }
             finally
@@ -1508,30 +1955,37 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     // panel is open. A closed panel records that its content is stale; opening it, restoring an open state or a
     // language change while open materializes the newest entry/association state exactly once.
     private bool _contextDirty;
+    private GalleryEntry? _contextEntry;
     private int _contextGeneration;
     private long _contextBuilds;
     /// <summary>Number of times the context panel's controls were actually built (diagnostics and tests).</summary>
     internal long ContextBuildCount => Interlocked.Read(ref _contextBuilds);
 
-    private void UpdateContext()
+    private void UpdateContext(bool refreshMediaDetails = false)
     {
+        _galleryPostReplies?.Clear();
         ++_contextGeneration; // Invalidate callbacks retained by controls from an older entry/revision/language.
-        _provenance.Text = MediaProvenanceText.Summary(_entry?.AttachmentResolution?.Binding);
+        // The localized metadata publication updates the context, even if the read finishes inline.
+        if (refreshMediaDetails && RefreshMediaDetails()) return;
+        if (_detailsPending) { ClearGalleryInfoSections(); _contextDirty = true; return; }
+        _provenance.Text = MediaProvenanceText.Summary(_entry?.AttachmentResolution?.Binding, _entry?.Asset);
         _provenance.IsVisible = !_mediaFocus && !string.IsNullOrEmpty(_provenance.Text);
+        _savedIntegrity.Describe(_entry?.IsDifferentSavedVersion == true);
+        UpdateInfoLine();
         if (_entry == null) { ClearPostSections(); _contextDirty = false; return; }
-        if (!PostContextVisible) { _contextDirty = true; RefreshTagPanelInfo(_entry); return; }
+        if (!PostContextVisible) { ClearGalleryInfoSections(); _contextDirty = true; RefreshTagPanelInfo(_entry); return; }
         BuildContext();
     }
 
     private void EnsureContextCurrent()
     {
-        if (_contextDirty && PostContextVisible) BuildContext();
+        if (_contextDirty && PostContextVisible && !_detailsPending) BuildContext();
     }
 
     private void BuildContext()
     {
         using var measurement = PerformanceDiagnostics.Measure("gallery.context.build", _navigationId, asset: _entry?.Asset.AssetId, epoch: _diagnosticEpoch, revision: AssociationRevision);
-        Control? focused = _context.IsKeyboardFocusWithin
+        Control? focused = ReferenceEquals(_contextEntry, _entry) && _context.IsKeyboardFocusWithin
             ? TopLevel.GetTopLevel(_context)?.FocusManager?.GetFocusedElement() as Control : null;
         Control[] prior = _context.GetVisualDescendants().OfType<Control>().ToArray();
         int focusPosition = focused == null ? -1 : Array.IndexOf(prior.Where(value =>
@@ -1539,26 +1993,47 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _contextDirty = false;
         int generation = _contextGeneration;
         Interlocked.Increment(ref _contextBuilds);
-        ClearPostSections();
-        if (_entry == null) return;
-        GalleryEntry entry = _entry;
+        if (_entry == null || !CanExposeGallerySections)
+        {
+            ClearPostSections();
+            _contextDirty = _entry != null;
+            return;
+        }
+        GalleryEntry entry = _contextEntry = _entry;
         Button ContextCommand(Panel panel, string name, string label, Action action) => Command(panel, name, label, () =>
         {
             if (generation == _contextGeneration && PostContextVisible) action();
         });
         try
         {
-            GalleryPostParts parts = BuildPostParts(entry, ContextCommand);
+            ClearGalleryInfoSections();
+            ClearGalleryPostBody();
+            PanelActionStack actions = BuildPostActions(entry, ContextCommand);
             _context.Rating = PostDecisionSection();
-            _context.Tags = BuildPostTagsSection();
-            _context.Info = _postFactsVisible ? parts.Info : null;
+            StackPanel fileAndPost = new() { Spacing = WorkspaceMetrics.Space8 };
+            StackPanel file = new() { Name = "GalleryPostFileFacts" };
+            string? dimensions = _info is { Width: > 0, Height: > 0 } picture
+                ? MediaFactGrid.FormatDimensions(picture.Width, picture.Height)
+                : entry.Kind == SavedMediaKind.Video && VideoPosterCache.TryGetInfo(entry.Asset, out var video)
+                    && video.Width is > 0 and <= int.MaxValue && video.Height is > 0 and <= int.MaxValue
+                    ? MediaFactGrid.FormatDimensions((int)video.Width, (int)video.Height) : null;
+            AddFileFacts(file, entry, dimensions, showPath: true);
+
+            _galleryPostSection = CreateGalleryPostDisclosure();
+            if (_postFactsVisible || entry.Post != null)
+                _galleryPostSection.Present(() => _postFactsVisible ? BuildPostInfo(entry, ContextCommand, includeFile: false)
+                    : (Control?)BuildGalleryPostReplies(entry) ?? new StackPanel(), entry.Post is { } post ? "#" + post.PostId : null);
+            fileAndPost.Children.Add(_galleryPostSection);
+            fileAndPost.Children.Add(GalleryPostFooter(MediaInfoSectionKind.File, "media.fact.file", () => file));
+            _context.Info = fileAndPost;
+            _context.Tags = _galleryTagsSection = GalleryPostFooter(MediaInfoSectionKind.Tags, "media.sections.tags", BuildPostTagsSection);
             if (_tagNames != null)
             {
-                Button edit = ContextCommand(parts.Actions, "GalleryPostTagsEdit", Texts.T("gallery.post.tags.edit"),
+                Button edit = ContextCommand(actions, "GalleryPostTagsEdit", Texts.T("gallery.post.tags.tagMedia"),
                     () => OnSidePanelSegmentRequested(GallerySidePanelSegment.Tags, focusContent: true));
-                PanelActionStack.Present(edit, CommandCatalog.Get("media.tags.edit").Icon, compactLabel: true, compactSpacing: true);
+                PanelActionStack.Present(edit, CommandCatalog.Get("media.tags.edit").Icon, compactLabel: true, compactSpacing: true, fill: true);
             }
-            _context.Actions = parts.Actions.Children.Count > 0 ? parts.Actions : null;
+            _context.Actions = actions.Children.Count > 0 ? actions : null;
         }
         finally
         {
@@ -1570,45 +2045,108 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 Control? replacement = _context.GetVisualDescendants().OfType<Control>().Where(value =>
                     value.GetType() == focused.GetType() && value.Name == focused.Name && Equals(value.Tag, focused.Tag))
                     .Skip(Math.Max(0, focusPosition)).FirstOrDefault();
-                (replacement ?? _context.GetVisualDescendants().OfType<Button>().FirstOrDefault())?.Focus(NavigationMethod.Tab);
+                (replacement ?? _context.GetVisualDescendants().OfType<Button>().FirstOrDefault())?.Focus();
             }
         }
     }
 
+    private PostMediaView? _contextPostMedia;
+    private ThumbnailDecodeGate? _postMediaDecodeGate;
+    private InspectorVideoPosters? _postMediaVideoPosters;
+
     private void ClearPostSections()
     {
+        ClearGalleryInfoSections();
+        _contextEntry = null;
+        ClearGalleryPostBody();
         _context.Rating = null;
         _context.Tags = null;
         _context.Info = null;
         _context.Actions = null;
     }
 
-    private readonly record struct GalleryPostParts(StackPanel Info, PanelActionStack Actions);
+    private void ClearGalleryPostBody()
+    {
+        _galleryPostReplies?.Clear();
+        _galleryPostReplies = null;
+        _contextPostMedia?.Release();
+        _contextPostMedia = null;
+    }
 
-    private GalleryPostParts BuildPostParts(GalleryEntry entry, Func<Panel, string, string, Action, Button> command)
+    private IReadOnlyList<(GalleryEntry Entry, int GalleryIndex)> SiblingPostMedia(GalleryEntry entry)
+    {
+        if (entry.Post is not { } post || _filmstrip.Count < 2) return Array.Empty<(GalleryEntry, int)>();
+        Dictionary<int, (GalleryEntry Entry, int GalleryIndex)> byPosition = new();
+        for (int i = 0; i < _filmstrip.Count; i++)
+        {
+            if (_filmstrip.EntryAt(i) is not { } candidate || candidate.Key.Thread != entry.Key.Thread
+                || candidate.Post?.PostId != post.PostId) continue;
+            int position = candidate.Attachment?.Position ?? i;
+            if (!byPosition.ContainsKey(position) || candidate.EntryKey == entry.EntryKey)
+                byPosition[position] = (candidate, i);
+        }
+        return byPosition.Count < 2
+            ? Array.Empty<(GalleryEntry, int)>()
+            : byPosition.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray();
+    }
+
+    private PanelActionStack BuildPostActions(GalleryEntry entry, Func<Panel, string, string, Action, Button> command)
+    {
+        PanelActionStack actions = new("GalleryPostActions") { FillRow = true, StackBelowWidth = WorkspaceMetrics.MediaFactStackWidth };
+        if (entry.Post != null)
+        {
+            Button show = command(actions, "GalleryReadPost", Texts.T("gallery.viewer10"),
+                () => { PauseSlideshow(); ReadPostRequested?.Invoke(entry); });
+            PanelActionStack.Present(show, CommandCatalog.Get("gallery.show-in-thread").Icon,
+                compactLabel: true, compactSpacing: true, fill: true);
+        }
+        return actions;
+    }
+
+    private StackPanel BuildPostInfo(GalleryEntry entry, Func<Panel, string, string, Action, Button> command,
+        bool includeFile = true)
     {
         StackPanel info = new() { Name = "GalleryPostInfo", Spacing = 8 };
-        PanelActionStack actions = new("GalleryPostActions") { KeepPairOnOneLine = true };
+        int selectionGeneration = _contextGeneration;
+        if (SavedMediaVersionSelector.Create(entry, selected =>
+        {
+            if (selectionGeneration == _contextGeneration && PostContextVisible && _entry?.Key != selected.Key
+                && AllowsMedia?.Invoke(selected) != false) SavedVersionRequested?.Invoke(entry, selected);
+        }) is { } versions) info.Children.Add(versions);
         IReadOnlyList<GalleryEntry> associations = _associationIndex?.For(entry.Key) ?? Array.Empty<GalleryEntry>();
         if (associations.Count > 1)
         {
             ComboBox selector = new() { Name = "GalleryPostAssociation", HorizontalAlignment = HorizontalAlignment.Stretch,
-                ItemsSource = associations.Select(value => "#" + value.Post!.PostId + " · " + (value.Attachment?.Position + 1)).ToArray(),
+                ItemsSource = associations.Select(FormatPostAssociation).ToArray(),
                 SelectedIndex = associations.ToList().FindIndex(value => value.Post?.PostId == entry.Post?.PostId && value.Attachment?.Position == entry.Attachment?.Position) };
             AutomationProperties.SetName(selector, Texts.T("gallery.viewer9"));
             int generation = _contextGeneration;
             selector.SelectionChanged += (_, _) =>
             {
                 if (generation != _contextGeneration || !_contextOpen || selector.SelectedIndex < 0 || selector.SelectedIndex >= associations.Count) return;
-                InvalidateMediaMenu(); _entry = associations[selector.SelectedIndex]; UpdateContext(); AssociationRequested?.Invoke(_entry);
+                InvalidateMediaMenu(); _entry = associations[selector.SelectedIndex];
+                StartSidecarCheck();
+                if (ReadMediaDetails != null)
+                {
+                    BeginMediaDetailsSwitch();
+                    StartMediaDetails(_entry, replaced: true);
+                }
+                ApplyChrome();
+                UpdateAlbumDragControls(); UpdateContext(); AssociationRequested?.Invoke(_entry);
             };
             info.Children.Add(selector);
         }
         if (entry.Post is { } post)
         {
+            if (!includeFile)
+            {
+                MediaFactGrid origin = new("GalleryPostOriginFacts");
+                AddPostOriginFacts(origin, entry);
+                info.Children.Add(origin);
+            }
             string subject = ArchivePresentation.PlainText(post.Subject);
             if (!string.IsNullOrWhiteSpace(subject)) AddContext(info, subject, "workspace-panel-title", "GalleryPostSubject");
-            string text = ArchivePresentation.PlainText(post.Html);
+            string text = InspectorPostProjection.VisibleText(post.Html, ReadPostSectionSpoilers?.Invoke() ?? ReaderSpoilerMode.Hide);
             if (!string.IsNullOrWhiteSpace(text)) AddContext(info, text, "workspace-post-body", "GalleryPostText");
             if (Uri.TryCreate(entry.ThreadUrl, UriKind.Absolute, out Uri? threadUrl) && threadUrl.Scheme is "http" or "https")
             {
@@ -1623,61 +2161,137 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 }
                 if (quotes.Children.Count > 0) info.Children.Add(quotes);
             }
-            Button show = command(actions, "GalleryReadPost", Texts.T("gallery.viewer10"),
-                () => { PauseSlideshow(); ReadPostRequested?.Invoke(entry); });
-            PanelActionStack.Present(show, CommandCatalog.Get("gallery.show-in-thread").Icon,
-                compactLabel: true, compactSpacing: true, allowIconOnly: true);
+            _galleryPostReplies = null;
+            if (_postFactsVisible && BuildGalleryPostReplies(entry) is { } replies) info.Children.Add(replies);
+            IReadOnlyList<(GalleryEntry Entry, int GalleryIndex)> siblings = SiblingPostMedia(entry);
+            if (siblings.Count >= 2)
+            {
+                _contextPostMedia?.Release();
+                _postMediaDecodeGate ??= new ThumbnailDecodeGate(ThumbnailDecodeGate.ArchiveSlots);
+                _postMediaVideoPosters ??= new InspectorVideoPosters(_postMediaDecodeGate);
+                int currentSibling = 0;
+                for (int i = 0; i < siblings.Count; i++)
+                    if (siblings[i].Entry.EntryKey == entry.EntryKey) { currentSibling = i; break; }
+                GalleryEntry[] siblingEntries = siblings.Select(item => item.Entry).ToArray();
+                AddContext(info, Texts.T("gallery.post.media", siblings.Count), "workspace-meta", "GalleryPostMediaHeading");
+                PostMediaView postMedia = new()
+                {
+                    Name = "GalleryPostMedia",
+                    ShowLargeField = false,
+                    AutoplayOnSwap = false,
+                    PixelOwner = PreviewOwner.GalleryStrip,
+                    PosterCacheDirectory = PosterCacheDirectory ?? _filmstrip.PosterCacheDirectory,
+                    PreviewAllowed = AllowsMedia,
+                    VideoPosters = _postMediaVideoPosters,
+                    ShortcutContext = "gallery"
+                };
+                postMedia.Configure(_postMediaDecodeGate, null, null);
+                postMedia.Items = siblingEntries;
+                postMedia.SelectedIndex = currentSibling;
+                postMedia.SetDecodePaused(false);
+                int postMediaGeneration = _contextGeneration;
+                void NavigateSibling(int index)
+                {
+                    if (postMediaGeneration != _contextGeneration || index < 0 || index >= siblings.Count) return;
+                    PauseSlideshow();
+                    OnFilmstripTileActivated(siblings[index].GalleryIndex);
+                }
+                postMedia.SelectedIndexChanged += NavigateSibling;
+                postMedia.OpenGalleryRequested += target =>
+                {
+                    for (int i = 0; i < siblings.Count; i++)
+                        if (ReferenceEquals(siblings[i].Entry, target) || siblings[i].Entry.EntryKey == target.EntryKey)
+                        {
+                            NavigateSibling(i);
+                            break;
+                        }
+                };
+                postMedia.OpenReaderRequested += target =>
+                {
+                    if (postMediaGeneration != _contextGeneration) return;
+                    PauseSlideshow();
+                    ReadPostRequested?.Invoke(target);
+                };
+                _contextPostMedia = postMedia;
+                info.Children.Add(postMedia);
+            }
+
+        }
+        else if (ReadMediaDetails != null)
+        {
+            foreach (string line in _mediaDetails?.Provider ?? [Texts.T(_mediaDetails?.ProviderKnown != true && BooruMediaIdentity.IsBooruThread(entry.Key.Thread)
+                ? "media.menu.reason.unavailable" : "gallery.noPost")])
+                AddContext(info, line, "workspace-post-body");
+        }
+        else if (_tagPanelOpen && _tagSurface is { } surface && ProviderContext is { } read
+            && BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
+        {
+            StackPanel lines = new() { Spacing = info.Spacing, IsVisible = false };
+            info.Children.Add(lines);
+            int generation = _contextGeneration;
+            OpenActions.Start(async () =>
+            {
+                // The provider reads the profile catalog. File facts and the tag editor are usable in the meantime.
+                IReadOnlyList<string>? provider = await Task.Run(() => read(entry));
+                if (_terminalRetirement || generation != _contextGeneration || !ReferenceEquals(surface, _tagSurface)
+                    || _entry?.EntryKey != entry.EntryKey || AllowsMedia?.Invoke(entry) == false) return;
+                foreach (string line in provider ?? [Texts.T("gallery.noPost")]) AddContext(lines, line, "workspace-post-body");
+                lines.IsVisible = lines.Children.Count > 0;
+            }, "gallery.tags.provider-context");
         }
         else
         {
             IReadOnlyList<string> provider = ProviderContext?.Invoke(entry) ?? [Texts.T("gallery.noPost")];
             foreach (string line in provider) AddContext(info, line, "workspace-post-body");
         }
-        AddFileFacts(info, entry);
-        return new(info, actions);
+        if (includeFile) AddFileFacts(info, entry);
+        return info;
     }
 
-    private static void AddFileFacts(Panel panel, GalleryEntry entry)
+    internal static string FormatPostAssociation(GalleryEntry entry)
+    {
+        return FormatPostAssociation(entry.Post!.PostId, entry.Attachment?.Position);
+    }
+
+    internal static string FormatPostAssociation(string postId, int? position) => position is int index
+        ? Texts.T("gallery.post.association", postId, index + 1)
+        : Texts.T("gallery.post.associationPost", postId);
+
+    internal static string FormatLocation(GalleryEntry entry)
+    {
+        ResourceId thread = entry.Key.Thread;
+        string threadId = thread.Thread ?? string.Empty;
+        return entry.Post is { } post
+            ? Texts.T("media.fact.locationPostValue", thread.Source, thread.Board, threadId, post.PostId)
+            : Texts.T("media.fact.locationValue", thread.Source, thread.Board, threadId);
+    }
+
+    internal static void AddFileFacts(Panel panel, GalleryEntry entry, string? dimensions = null, bool showPath = false)
     {
         MediaFactGrid facts = new("GalleryPostFacts");
-        var post = entry.Post;
-        string location = entry.Key.Thread.Source + " /" + entry.Key.Thread.Board + "/ · " + entry.Key.Thread.Thread
-            + (post != null ? " · #" + post.PostId : string.Empty);
-        facts.Add(Texts.T("media.fact.location"), location, "GalleryPostWhere");
-        facts.Add(Texts.T("media.fact.author"), ArchivePresentation.PlainText(post?.Author));
-        facts.Add(Texts.T("media.fact.posted"), post?.PostedAt?.ToString("g", Texts.Culture));
+        if (!showPath) AddPostOriginFacts(facts, entry);
         facts.Add(Texts.T("media.fact.file"), entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName, "GalleryPostFile", fileName: true);
-        facts.Add(Texts.T("media.fact.saved"), MediaProvenanceText.FactSize(entry.Asset.Length), "GalleryPostFileSize");
+        facts.Add(Texts.T("media.fact.saved"), SizeText.Format(entry.Asset.Length), "GalleryPostFileSize");
+        facts.Add(Texts.T("media.fact.dimensions"), dimensions, "GalleryPostDimensions");
+        if (showPath) facts.Add(Texts.T("archive.details.path"), entry.Asset.Path, "GalleryPostFilePath");
         var binding = entry.AttachmentResolution?.Binding;
         if (binding?.Provider.ExpectedSize is long size)
-            facts.Add(Texts.T("media.fact.source"), MediaProvenanceText.FactSize(size), "GalleryPostSourceSize");
+            facts.Add(Texts.T("media.fact.source"), SizeText.Format(size), "GalleryPostSourceSize");
         if (binding?.Provider.ProviderSizeHint is { } hint)
             facts.Add(Texts.T("media.fact.sourceHint"), Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));
-        facts.Add("SHA-256", entry.Asset.Sha256, "GalleryPostHash");
+        if (!string.IsNullOrEmpty(entry.Asset.Sha256))
+            facts.AddControl(Texts.T("media.fact.sha256"), ReaderMediaSidebar.BuildHashValue(entry.Asset.Sha256));
         panel.Children.Add(facts);
-        string provenance = MediaProvenanceText.Summary(binding);
+        string provenance = MediaProvenanceText.Summary(binding, entry.Asset);
         if (provenance.Length > 0) AddContext(panel, provenance, "workspace-meta");
         if (entry.Historical) AddContext(panel, Texts.T("gallery.viewer8"), "workspace-meta");
     }
 
-    /// <summary>A "×" that closes the layer it sits in (help, post panel): 32×32, top right, tooltip "{what it does} · Esc".</summary>
-    private static Button CloseLayerButton(string name, Action close)
+    private static void AddPostOriginFacts(MediaFactGrid facts, GalleryEntry entry)
     {
-        Button button = new() { Name = name, Classes = { "command-icon" }, Width = 32, Height = 32, MinWidth = 32,
-            Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-        button.Content = CommandBindings.ButtonIcon("gallery.close", 16);
-        button.Click += (_, _) => close();
-        return button;
-    }
-
-    private static void RefreshCloseLayerButton(Button? button, string label)
-    {
-        if (button == null) return;
-        string tip = Texts.T("viewer.closeLayer", label);
-        AutomationProperties.SetName(button, label);
-        AutomationProperties.SetHelpText(button, tip);
-        ToolTip.SetTip(button, tip);
+        facts.Add(Texts.T("media.fact.location"), FormatLocation(entry), "GalleryPostWhere");
+        facts.Add(Texts.T("media.fact.author"), ArchivePresentation.PlainText(entry.Post?.Author));
+        facts.Add(Texts.T("media.fact.posted"), TimestampText.Detail(entry.Post?.PostedAt));
     }
 
     private static SelectableTextBlock AddContext(Panel panel, string text, string style, string? name = null)
@@ -1694,20 +2308,71 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         LayoutContextPlacement();
         FitIfAutomatic();
     }
-    private void Move(int delta)
+    private void Move(int delta) => RequestGalleryMove(SpreadTurnDelta(delta));
+
+    private void RequestGalleryMove(int delta)
     {
-        CancelFilmstripContextRequest();
-        if (!(delta < 0 ? _previous.IsEnabled : _next.IsEnabled)) return;
+        if (delta == 0) return;
+        if (!(delta < 0 ? _galleryPreviousAvailable : _galleryNextAvailable)) return;
         _browseQueue.Clear(); // an explicit move supersedes wheel turns still waiting
         _navigationPending = true; // No old-media timer while the shell resolves the next entry.
         MoveRequested?.Invoke(delta);
     }
+
+    private bool TryRouteGalleryNavigation(KeyEventArgs e)
+    {
+        if (CommandBindings.Matches(e, "gallery.first")) RouteBoundary(e, "gallery.first", last: false);
+        else if (CommandBindings.Matches(e, "gallery.last")) RouteBoundary(e, "gallery.last", last: true);
+        else if (CommandBindings.Matches(e, "gallery.previous")) MoveOrScrollFit(e, "gallery.previous", -1);
+        else if (CommandBindings.Matches(e, "gallery.next")) MoveOrScrollFit(e, "gallery.next", 1);
+        else if (_filmstrip.IsKeyboardFocusWithin && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Up or Key.Down)
+            Move(e.Key == Key.Up ? -1 : 1);
+        else return false;
+        e.Handled = true;
+        return true;
+    }
+
+    private void RouteBoundary(KeyEventArgs e, string commandId, bool last)
+    {
+        bool assigned = ShortcutService.CurrentSection is { IsEditable: true } bindings && bindings.HasOverride(commandId);
+        GalleryViewGeometry? geometry = CurrentGeometry;
+        if (!assigned && !_spreadStage.IsVisible && !_manualZoom && CanSelectImageFitMode
+            && geometry is { } fit && fit.FitScrollLimit(_zoom) > 0)
+        {
+            // While a fitted axis overflows, Home/End scroll to its start/end instead of leaving the picture.
+            ScrollFitImage(fit, last ? 10000 : -10000);
+            return;
+        }
+        RequestGalleryBoundary(last);
+    }
+
+    private void RequestGalleryBoundary(bool last)
+    {
+        if (!(last ? _galleryNextAvailable : _galleryPreviousAvailable)) return;
+        _browseQueue.Clear();
+        _navigationPending = true;
+        BoundaryMoveRequested?.Invoke(last);
+    }
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        _tagInputFocusEntry = null;
         // Every key here is handled in the gallery's context: a default that a saved binding of another page took away (a saved archive command on F, say)
         // stays active in the gallery, where nothing else has it (EffectiveShortcutBindings.YieldedContexts).
-        using var keyContext = EffectiveShortcutBindings.EnterKeyContext("gallery");
-        ForgetContextKeyUp(e);
+        using var keyContext = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);
+        if (!e.Handled || _contextKeyUpPending != e.Key) ForgetContextKeyUp(e);
+        if (_focusWalk && _tagPanelOpen && !_terminalRetirement && !_helpOpen && !IsFavoriteConfirmOpen
+            && !ShortcutService.IsCapturing && !e.Handled && e is { Key: Key.Tab, KeyModifiers: KeyModifiers.Shift }
+            && _decisionRow?.FavoriteButton is { IsFocused: true } favorite && ReferenceEquals(e.Source, favorite)
+            && !HasAnchoredGalleryPopup(includeToolTips: false) && !HasGalleryDialog)
+        {
+            // This focus transfer belongs to the walk even while the covered queue is replacing controls.
+            _keyboardInteraction = true;
+            RevealOverlayControls();
+            if (!_close.Focus(NavigationMethod.Tab, e.KeyModifiers)) FocusGallerySurface();
+            e.Handled = true;
+            return;
+        }
+        if (ReferenceEquals(sender, _nativeVideoOverlay)) _tagSurface?.ObserveChordKey(e);
         RouteKeyDown(sender, e);
     }
     private void RouteKeyDown(object? sender, KeyEventArgs e)
@@ -1724,28 +2389,59 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     /// </summary>
     internal void RouteKeyForTests(KeyEventArgs e)
     {
-        using var keyContext = EffectiveShortcutBindings.EnterKeyContext("gallery");
+        using var keyContext = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);
         ForgetContextKeyUp(e);
         if (!e.Handled && !ShortcutService.IsCapturing) RouteAdmittedKey(this, e);
     }
 
     private void RouteAdmittedKey(Control routingOwner, KeyEventArgs e)
     {
+        // On the native overlay the gallery sees Escape before the shell does.
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && _video?.TryCancelSeekGesture() == true)
+        { e.Handled = true; return; }
+        if (IsPictureOnlySlideshow)
+        {
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None || CommandBindings.Matches(e, "gallery.slideshow-toggle"))
+                e.Handled = TryExitPictureOnlySlideshow();
+            else if (e.Key == Key.Tab)
+                e.Handled = true;
+            else if (IsGalleryShortcutInput(e))
+                TryRouteGalleryNavigation(e);
+            return;
+        }
+        // The panel handle owns its arrow keys: the gallery must not page while the splitter resizes the panel.
+        if ((_panelSplitter.IsFocused || _overlayGrip.IsFocused) && e.KeyModifiers == KeyModifiers.None && (e.Key == Key.Left || e.Key == Key.Right)) return;
         if (QuickTagFieldOwnsKey(e)) return;
-        if (RevealForKeyboard(e)) return;
-        if (CommandBindings.Matches(e, "window.fullscreen")) { FullscreenRequested?.Invoke(); e.Handled = true; return; }
-        if (CommandBindings.Matches(e, "viewer.shortcut-help"))
+        TagKeyLayer tagLayer = TagLayer;
+        IdentitySuggestionBox? tagInput = FocusedTagInput;
+        TagKeyDecision tagKey = TagKeyScope.Classify(TagScopeActive, tagLayer, TagFieldIsEmpty(tagInput, e.Source),
+            tagInput?.IsComposing == true, tagInput?.HasSuggestionList == true, e, ShortcutService.Current,
+            _shortcutContext, walkActive: _tagging != null, video: _entry?.Kind == SavedMediaKind.Video);
+        if ((!TagScopeActive || tagLayer == TagKeyLayer.Picture) && RevealForKeyboard(e)) return;
+        bool allowShellChord = !TagScopeActive || tagLayer == TagKeyLayer.Picture
+            || TagKeyScope.AllowsShellChord(e, ShortcutService.Current.Platform, composing: false);
+        if (allowShellChord && CommandBindings.Matches(e, "window.fullscreen")) { FullscreenRequested?.Invoke(); e.Handled = true; return; }
+        if (allowShellChord && CommandBindings.Matches(e, "viewer.shortcut-help"))
         { RequestShortcutHelp(); e.Handled = true; return; }
         if (_helpOpen) return;
         if (IsFavoriteConfirmOpen) { RouteFavoriteConfirmKey(e); return; }
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && IsGalleryShortcutInput(e) && TryDismissTagScope())
+        { e.Handled = true; return; }
         // The Menu key and Shift+F10 open the same media menu as a right-click, for the medium shown now.
         // A focused control with a menu of its own (a tag chip, the slideshow toggle, the speed button) opens that one, as its right-click does
         // (sweep S2 F4). With the focus on another control of the dock (a tool, the info line; not the filmstrip or the video bar) they open the
         // layout menu, as a right-click on free dock area does (GL3). The handled key's key-up is consumed (ConsumeContextKey): no second menu.
-        if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && ContextKeyOwner(e.Source) is { } menuOwner && OpenOwnContextMenu(menuOwner))
+        if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && ContextKeyOwner(e.Source) is { } menuOwner
+            && !(ReferenceEquals(menuOwner, _toolbar) && IsLayoutMenuKeySource(e.Source)) && OpenOwnContextMenu(menuOwner))
         { ConsumeContextKey(e, menuOwner.ContextMenu); return; }
-        if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && IsLayoutMenuKeySource(e.Source) && ShowLayoutContextMenu())
-        { ConsumeContextKey(e, LayoutContextMenu); return; }
+        if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && IsLayoutMenuKeySource(e.Source)
+            && SetLayoutMenuOpen(true, e.Source as Control))
+        { ConsumeContextKey(e, null); return; }
+        if (ContextClick.IsKey(e) && _filmstrip.TryRequestTileContext(e.Source))
+        {
+            ConsumeContextKey(e, _mediaMenuPresenter.Menu);
+            return;
+        }
         if (_entry != null && ContextClick.IsKey(e))
         {
             Control? panel = e.Source is Visual source && _contextPanel.IsVisualAncestorOf(source) ? _contextPanel : null;
@@ -1754,20 +2450,42 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             ConsumeContextKey(e, _mediaMenuPresenter.Menu);
             return;
         }
+        if (TagScopeActive && tagLayer != TagKeyLayer.Picture)
+        {
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None) e.Handled = TryDismissTagScope();
+            else if (!TagKeyScope.ChipOwnsCharacter(e, ShortcutService.Current.Platform)
+                && ShortcutService.Current.Matches(e, "media.tags.edit", _shortcutContext))
+            { _tagSurface!.FocusFieldWithoutScrolling(); e.Handled = true; }
+            else RouteTagScopeKey(e, tagKey);
+            return;
+        }
+        if (TagScopeActive && tagKey.Action == TagKeyAction.FocusField && _filmstrip.IsKeyboardFocusWithin && HandleFilmstripKey(e)) return;
+        if (TagScopeActive && tagKey.Action == TagKeyAction.TypeIntoField && IsGalleryShortcutInput(e)
+            && RouteTagScopeKey(e, tagKey)) return;
+        if (TagScopeActive && tagKey.Action is TagKeyAction.FocusField or TagKeyAction.Blocked
+            && (tagKey.CommandId != null || ReferenceEquals(e.Source, routingOwner))
+            && IsGalleryShortcutInput(e) && RouteTagScopeKey(e, tagKey)) return;
+        if (e.Source is Visual postSource && _galleryPostReplies?.IsVisualAncestorOf(postSource) == true
+            && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Enter or Key.Space or Key.Left or Key.Right
+                or Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End) return;
         if (RouteDecisionRowKey(e)) return; // the stars of the panel rove with the arrows and Esc returns to the picture
         // The tagging mode's card keys are the bare digits 1 to 5 while the cards are shown: they come before the rating's 1 to 5 (Lightroom keys).
-        if (_tagging != null && _cardsOn && _tagSurface?.IsKeyboardFocusWithin != true && RouteCardKey(e)) return;
-        if (_tagSurface?.Input.IsKeyboardFocusWithin != true
-            && (ReferenceEquals(routingOwner, _nativeVideoOverlay) ? _nativeRatingRouter : _ratingRouter)?.Route(e) == true) return;
+        if (_tagging != null && _cardsOn && RouteCardKey(e)) return;
+        if (TagScopeActive && tagKey.Action == TagKeyAction.Rating && IsGalleryShortcutInput(e) && RouteTagScopeKey(e, tagKey)) return;
+        if ((ReferenceEquals(routingOwner, _nativeVideoOverlay) ? _nativeRatingRouter : _ratingRouter)?.Route(e) == true) return;
         if (_contextOpen && _sidePanel.RouteSegmentKey(e)) return;
+        if (TagScopeActive && tagKey.Action is TagKeyAction.Walk or TagKeyAction.Playback
+            && (IsGalleryShortcutInput(e) || tagKey.Action == TagKeyAction.Walk && e.KeyModifiers != KeyModifiers.None)
+            && RouteTagScopeKey(e, tagKey)) return;
         if (_tagging != null && RouteTaggingKey(e)) return; // the tagging mode's keys come first (PT3)
         if (_tagPanelOpen && RouteTagPanelKey(e)) return;
+        if (TryMoveToTrashKey(e)) return;
         // This is part of the existing gallery handler, not a second router. Only
         // actual owned transport sliders may opt into these four effective commands.
         if (_entry?.Kind == SavedMediaKind.Video && _video?.IsTransportInput(e.Source) == true)
         {
-            foreach (var (id, seconds) in SeekCommands)
-                if (_video.MatchesTransportShortcut(e, id)) { SeekVideo(seconds); e.Handled = true; return; }
+            foreach (string id in SeekCommandIds)
+                if (_video.MatchesTransportShortcut(e, id)) { SeekVideo(SeekSecondsForCommand(id)); e.Handled = true; return; }
             if (_video.MatchesTransportShortcut(e, "gallery.previous")) { Move(-1); e.Handled = true; return; }
             if (_video.MatchesTransportShortcut(e, "gallery.next")) { Move(1); e.Handled = true; return; }
             if (_video.MatchesTransportShortcut(e, "video.volume-up")) { AdjustVideoVolume(1); e.Handled = true; return; }
@@ -1775,12 +2493,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         }
         if (!IsGalleryShortcutInput(e)) return;
         if (CommandBindings.Matches(e, "media.sidebar.info")) { TogglePostFacts(); e.Handled = true; return; }
-        if (CommandBindings.Matches(e, "media.sidebar.autohide"))
-        {
-            e.Handled = true;
-            OpenActions.Start(() => ExecutePlaybackActionAsync("gallery.post-overlay-toggle"), "gallery.post-overlay-toggle");
-            return;
-        }
         if (HandleFilmstripKey(e) || HandleLayoutKey(e)) return;
         if (CommandBindings.Matches(e, "gallery.mode-toggle")) { RequestGalleryMode(!IsTagMode); e.Handled = true; return; }
         foreach (var (_, id) in PlaybackActions())
@@ -1791,7 +2503,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (CommandBindings.Matches(e, "gallery.tools-toggle")) { SetMediaFocus(!_mediaFocus); e.Handled = true; return; }
         if (CommandBindings.Matches(e, "gallery.context-toggle")) { ToggleContext(); e.Handled = true; return; }
         if (CommandBindings.Matches(e, "gallery.context-close")) { CloseContextByCommand(); e.Handled = true; return; }
-        if (CommandBindings.Matches(e, "gallery.fit")) { Fit(); e.Handled = true; return; }
+        if (RouteFitModeKey(e)) return;
         if (CommandBindings.Matches(e, "gallery.actual-size")) { ActualPixels(); e.Handled = true; return; }
         // Matches already protects Button Space/Enter. A custom non-activation
         // gesture must still work when a transport/toolbar button has focus.
@@ -1804,8 +2516,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (CommandBindings.Matches(e, "video.volume-up")) { AdjustVideoVolume(1); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.volume-down")) { AdjustVideoVolume(-1); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.mute")) { _ = _video.ToggleMuteAsync(); e.Handled = true; return; }
-            foreach (var (id, seconds) in SeekCommands)
-                if (CommandBindings.Matches(e, id)) { SeekVideo(seconds); e.Handled = true; return; }
+            foreach (string id in SeekCommandIds)
+                if (CommandBindings.Matches(e, id)) { SeekVideo(SeekSecondsForCommand(id)); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.step-back")) { SeekVideoByStep(forward: false); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.step-forward")) { SeekVideoByStep(forward: true); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.speed-down")) { _video.StepRate(-1); e.Handled = true; return; }
@@ -1821,19 +2533,21 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (CommandBindings.Matches(e, "video.pause")) { _ = _video.PauseAsync(); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.stop")) { _ = _video.StopPlaybackAsync(); e.Handled = true; return; }
         }
-        if (CommandBindings.Matches(e, "gallery.previous")) Move(-1);
-        else if (CommandBindings.Matches(e, "gallery.next")) Move(1);
-        else if (CommandBindings.Matches(e, "gallery.zoom-in")) Zoom(1.1);
+        if (TryRouteGalleryNavigation(e)) return;
+        if (CommandBindings.Matches(e, "gallery.zoom-in")) Zoom(1.1);
         else if (CommandBindings.Matches(e, "gallery.zoom-out")) Zoom(1 / 1.1);
         else if (CommandBindings.Matches(e, "gallery.rotate")) RotateView();
         else if (CanFlipView && CommandBindings.Matches(e, FlipCommandId)) FlipView();
         else if (CanChooseBackground && CommandBindings.Matches(e, BackgroundCommandId)) CycleBackground();
         else if (CommandBindings.Matches(e, "gallery.close")) CloseRequested?.Invoke();
         else if (CommandBindings.Matches(e, "media.tags.edit")) RequestTagsByKey();
+        else if (CommandBindings.Matches(e, QuickTagCommands.ThreadSection)) RequestTagsByKey(expandThreadDock: true);
         else if (CommandBindings.Matches(e, "media.queue.add")) { if (_entry != null && QueueRequested != null) QueueRequested.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.export-original")) { if (_entry != null) ExportOriginalRequested?.Invoke(_entry); }
+        else if (CommandBindings.Matches(e, PhotoSimilarityMenu.CommandId)) RequestFindSimilar(explain: true);
         else if (CommandBindings.Matches(e, "media.show-in-folder")) { if (_entry != null) ShowInFolderRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.copy-path")) { if (_entry != null) CopyPathRequested?.Invoke(_entry); }
+        else if (CommandBindings.Matches(e, "media.copy-file")) { if (_entry != null) CopyFileRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.open-external")) { if (_entry != null) OpenExternalRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.details")) { if (_entry != null) DetailsRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "gallery.show-in-thread"))
@@ -1846,15 +2560,22 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         {
             // A command that exists only as a button of the hidden footer: the controls come first, then the existing executor runs.
             if (OverlayControlsEffective && _overlayHidden && CommandBindings.HasActionBehind(this, _overlayFooter, e)) RevealControlsForCommand();
-            CommandBindings.RouteVisibleActions(this, e);
+            if (!CommandBindings.RouteVisibleActions(this, e)) RouteFitScrollKey(e);
             return;
         }
         e.Handled = true;
     }
 
-    private static readonly (string Id, int Seconds)[] SeekCommands =
+    private static readonly string[] SeekCommandIds = ["video.seek-back", "video.seek-forward", "video.seek-back-far", "video.seek-forward-far"];
+
+    /// <summary>The signed seconds one of the four seek commands jumps (the short and long jump settings); 0 for any other id.</summary>
+    internal int SeekSecondsForCommand(string id) => id switch
     {
-        ("video.seek-back", -5), ("video.seek-forward", 5), ("video.seek-back-far", -30), ("video.seek-forward-far", 30)
+        "video.seek-back" => -_videoSeekShortSeconds,
+        "video.seek-forward" => _videoSeekShortSeconds,
+        "video.seek-back-far" => -_videoSeekFarSeconds,
+        "video.seek-forward-far" => _videoSeekFarSeconds,
+        _ => 0
     };
 
     private bool CanUseVideoTransport => _interactionAvailable && !_viewerInteractionStopped && !_videoSuspended && !_mediaFailed
@@ -1882,17 +2603,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     /// Saves the shown frame into <paramref name="directory"/> as "{file name}-{m-ss-mmm}.png" (a free name) if the
     /// video selection from the save request is still current. Returns the path, or null when no frame could be saved.
     /// </summary>
-    internal async Task<string?> SaveVideoFrameAsync(GalleryEntry entry, int request, string directory)
+    internal async Task<string?> SaveVideoFrameAsync(GalleryEntry entry, int request, string directory,
+        Func<bool>? allowed = null)
     {
-        if (_video is not { } video || !CanRequestSaveFrame || !IsRequestedVideoCurrent()) return null;
+        if (_video is not { } video || !CanRequestSaveFrame || !IsRequestedVideoCurrent() || allowed?.Invoke() == false) return null;
         if (!await Task.Run(() => System.IO.Directory.Exists(directory)).ConfigureAwait(true)) return null;
-        if (!CanRequestSaveFrame || !IsRequestedVideoCurrent()) return null;
+        if (!CanRequestSaveFrame || !IsRequestedVideoCurrent() || allowed?.Invoke() == false) return null;
         string fileName = entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName ?? string.Empty;
         long position = video.PositionMs;
         // Written under a temporary name and moved into place without replacing a file (a frame is never overwritten).
         string temporary = GalleryFrameFile.TemporaryPath(directory);
         bool saved = await (CaptureVideoFrameForTests?.Invoke(entry, temporary) ?? video.SaveFrameAsync(temporary))
-            .ConfigureAwait(true) && IsRequestedVideoCurrent();
+            .ConfigureAwait(true) && IsRequestedVideoCurrent() && allowed?.Invoke() != false;
         string? path = saved ? await Task.Run(() => GalleryFrameFile.Commit(temporary, directory, fileName, position)).ConfigureAwait(true) : null;
         if (!saved) await Task.Run(() => GalleryFrameFile.Discard(temporary)).ConfigureAwait(true);
         return path;
@@ -1916,7 +2638,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private bool CanRouteGalleryShortcut(Control owner, KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || !CommandRouter.IsRoutingContextActive(owner, e.Source)) return false;
+        if (e.Handled || ShortcutService.IsCapturing || PostBookmarkPopover.OwnsKeySource(e.Source)
+            || !CommandRouter.IsRoutingContextActive(owner, e.Source)) return false;
         // The native video overlay is an authorized gallery surface, not a dialog.
         // Other owned windows must not leave this viewer's tunnel handler active.
         return TopLevel.GetTopLevel(this) is not Window host
@@ -1944,13 +2667,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         window.AddHandler(KeyDownEvent, OnUnfocusedNativeWindowKeyDown, RoutingStrategies.Bubble);
         window.AddHandler(KeyUpEvent, OnFavoriteKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         window.Deactivated += OnHostWindowDeactivated;
+        window.Activated += OnHostWindowActivated;
     }
 
     private void UnbindNativeShortcutWindow()
     {
         _nativeShortcutWindow?.RemoveHandler(KeyDownEvent, OnUnfocusedNativeWindowKeyDown);
         _nativeShortcutWindow?.RemoveHandler(KeyUpEvent, OnFavoriteKeyUp);
-        if (_nativeShortcutWindow != null) _nativeShortcutWindow.Deactivated -= OnHostWindowDeactivated;
+        if (_nativeShortcutWindow != null)
+        {
+            _nativeShortcutWindow.Deactivated -= OnHostWindowDeactivated;
+            _nativeShortcutWindow.Activated -= OnHostWindowActivated;
+        }
         _nativeShortcutWindow = null;
     }
 
@@ -1986,29 +2714,59 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ShellKeyRequested?.Invoke(this, e);
     }
     private double DisplayScale => TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-    private void CancelLoads() { ++_decodeGeneration; _decodeQueue.Cancel(); _desiredDecode = null; _pendingOriginalGeneration = null; }
-    private void DisposeBitmap(Bitmap? bitmap, GalleryAssetKey? key, long request, long revision)
+    private void CancelLoads()
+    {
+        ++_decodeGeneration;
+        _decodeQueue.Cancel();
+        _desiredDecode = null;
+        _pendingOriginalGeneration = null;
+        ResetSidecarCheck();
+    }
+    private void DisposeBitmap(Bitmap? bitmap, GalleryAssetKey? key, long request, long revision, bool published = false)
     {
         if (bitmap == null) return;
+        if (published) PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.GalleryMain, primary: true);
         using var measurement = PerformanceDiagnostics.Measure("gallery.bitmap.dispose", request, asset: key?.AssetId, epoch: _diagnosticEpoch, revision: revision);
         GalleryImageCache.Shared.Release(bitmap); // Kept display-size images stay in the cache; any other bitmap is disposed.
     }
     private void ClearBitmaps()
     {
+        ClearWatcherGalleryPreview();
+        ClearSpread();
+        ClearBlurredBackdrop();
+        Motion.CompositionMotion.ClearImageSwitch(_image, preserveOpacity: _spreadStage.IsVisible);
         _image.Source = null;
-        DisposeBitmap(_highBitmap, _entry?.Key, _navigationId, AssociationRevision); _highBitmap = null;
-        DisposeBitmap(_fitBitmap, _entry?.Key, _navigationId, AssociationRevision); _fitBitmap = null;
+        DisposeBitmap(_highBitmap, _entry?.Key, _navigationId, AssociationRevision, published: true); _highBitmap = null;
+        DisposeBitmap(_fitBitmap, _entry?.Key, _navigationId, AssociationRevision, published: true); _fitBitmap = null;
     }
-    private VideoPlaybackMode? _suspendedPlaybackMode;
+    private void OnPlaybackHostVisibilityChanged(bool visible)
+    {
+        if (_terminalRetirement) return;
+        if (!visible)
+        {
+            OpenActions.Start(SuspendMediaAsync, "gallery.host-hidden");
+            return;
+        }
+        // The shell can restore its reader return state during the same visibility change.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_terminalRetirement && VideoPlaybackHost.CanPlay(this))
+                OpenActions.Start(ResumeMediaAsync, "gallery.host-visible");
+        }, DispatcherPriority.Loaded);
+    }
+
     internal async Task SuspendMediaAsync()
     {
-        // Reader suspension retires the drawable/input, not the user's play/pause choice.
-        // Returning must not turn a paused video into autoplay because config still says On.
-        if (!_videoSuspended) _suspendedPlaybackMode = _video?.PlaybackMode;
+        SuspendMediaDetails();
+        ResetSidecarCheck();
         PauseSlideshow();
         CloseFavoriteConfirm();
+        NotifyAccentCleared();
         _gif?.SetActive(false);
         _videoSuspended = _entry?.Kind == SavedMediaKind.Video;
+        // A selection that has never been admitted still owns its initial autoplay policy.
+        // Returning to a selection that already started keeps the existing paused behavior.
+        if (_videoReadyRequest == _request) _suspendedVideoAutoplay = false;
         if (_videoSuspended && _video is { } video)
         {
             int request = _request;
@@ -2023,37 +2781,51 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal Task ResumeMediaAsync()
     {
         UpdateGifPresentation();
-        if (!_videoSuspended || _entry == null || _video == null) return Task.CompletedTask;
+        if (!_videoSuspended || _entry == null || _sessionCancellation.IsCancellationRequested
+            || !VideoPlaybackHost.CanPlay(this))
+        {
+            ResumeMediaDetails();
+            return Task.CompletedTask;
+        }
         _videoSuspended = false;
-        return ShowMediaAsync(_entry, _sessionCancellation, _suspendedPlaybackMode == VideoPlaybackMode.Playing);
+        _metadataSuspended = false;
+        return ShowMediaAsync(_entry, _sessionCancellation, resumeAutoplay: _suspendedVideoAutoplay);
     }
     public ValueTask DisposeAsync() => new(StopAsync());
 
     internal async Task StopAsync()
     {
-        _terminalRetirement = true;
+        Volatile.Write(ref _terminalRetirement, true);
+        CancelMediaDetails();
+        _neighbourDetails.Clear();
+        ReleaseGalleryStampBar();
+        _galleryStampRun?.Dispose();
         foreach (var reclaim in _pointerFocusReclaims) reclaim.Dispose();
         _pointerFocusReclaims.Clear();
         _favoriteConfirmKey = null; _favoriteGestureKey = null; _favoriteConfirmPanel.IsVisible = false;
         UpdateFavoriteIndicators();
         // Permanently close both owners' placement admission before the FIRST await.
         // In particular, player disposal happens only after GIF retirement below.
-        foreach (Control control in new Control[] { _overlayFooter, _chrome, _infoOverlay,
+        foreach (Control control in new Control[] { _overlayFooterSlot, _chrome, _infoOverlay,
             _contextPanel, _helpPanel, _favoriteConfirmPanel, _controlsEdgeIndicator, _postEdgeIndicator, _close })
             GalleryControlTransfer.Cancel(control);
         RetireFilmstrip();
         CloseLayoutMenu();
-        _layoutContextHost?.Dispose();
         _video?.RetireTransportPlacement();
+        ReleasePictureOnlyCursor();
         StopViewerInteraction();
         UnbindVideoPlaybackSignals();
         ++_request; CancelLoads();
         _decodeQueue.Dispose();
         await RetireGifAsync();
         InvalidateMediaMenu();
-        ClearBitmaps(); _entry = null; _info = null; _restore = null;
+        DisposeBlurredBackdrop();
+        ClearBitmaps(); NotifyAccentCleared(); _entry = null; _info = null; _restore = null;
+        UpdateAlbumDragControls();
         _provenance.Text = string.Empty; _provenance.IsVisible = false;
-        _exportOriginal.IsEnabled = false; _saveFrame.IsEnabled = false;
+        _savedIntegrity.Describe(false);
+        _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false; _saveFrame.IsEnabled = false;
+        UpdateFindSimilarButton();
         _associationIndex = null; ClearPostSections(); _contextDirty = false; ++_contextGeneration;
         ReleaseTagPanel(); _contextOpen = false; _videoSuspended = false; SetHelp(false); LayoutContext(); UpdateContextButton();
         if (_video != null) await _video.DisposeAsync();

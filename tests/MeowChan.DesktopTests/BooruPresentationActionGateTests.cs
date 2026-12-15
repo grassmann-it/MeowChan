@@ -58,10 +58,14 @@ public sealed class BooruPresentationActionGateTests
         string gallery = Read("Desktop/Shell/MainWindow.GalleryActions.cs");
         string dialog = Read("Desktop/Views/Media/BooruMediaDetailsDialog.cs");
 
-        Assert.Contains("BooruWorkbenchServices? openedServices = CanOpenBooru ? _session.BooruServices : null;", gallery, StringComparison.Ordinal);
-        Assert.Contains("openedServices is null ? null : () => IsBooruSearchAvailable(openedServices)", gallery, StringComparison.Ordinal);
-        Assert.Contains("ReferenceEquals(_session.BooruServices, openedServices)", gallery, StringComparison.Ordinal);
-        Assert.Contains("ReferenceEquals(page.Services, openedServices)", gallery, StringComparison.Ordinal);
+        Assert.Contains("BooruWorkbenchServices? openedServices = CanOpenBooru ? _session.ActiveBooruServices.FirstOrDefault", gallery, StringComparison.Ordinal);
+        Assert.Contains("services.Search.ProviderId == identity.SourceId && services.Search.InstanceId == identity.InstanceId", gallery, StringComparison.Ordinal);
+        Assert.Matches(@"openedServices is not null \? query => UseAsBooruSearchForDialog\(query, openedServices\)\s*"
+            + @": disabledServices is not null \? query => UseAsDisabledBooruSearchForDialog\(query, identity, disabledServices\)\s*: null,", gallery);
+        Assert.Matches(@"openedServices is not null \? \(\) => IsBooruSearchAvailable\(openedServices\)\s*"
+            + @": disabledServices is not null \? \(\) => disabledServices\.Matches\(FindDisabledBooruSource\(identity\)\)\s*: null,", gallery);
+        Assert.Contains("_session.ActiveBooruServices.Contains(openedServices)", gallery, StringComparison.Ordinal);
+        Assert.Contains("page.Model.Sources.Contains(openedServices)", gallery, StringComparison.Ordinal);
         Assert.DoesNotContain("            UseAsBooruSearch);", gallery, StringComparison.Ordinal);
         Assert.Contains("if (IsSearchActionAvailable())", dialog, StringComparison.Ordinal);
         Assert.Contains("if (!IsSearchActionAvailable())", dialog, StringComparison.Ordinal);
@@ -74,8 +78,8 @@ public sealed class BooruPresentationActionGateTests
         string dialog = Read("Desktop/Views/Media/BooruMediaDetailsDialog.cs");
 
         Assert.Contains("foreach (string line in fileLines)", dialog, StringComparison.Ordinal);
-        Assert.Contains("body.Children.Add(OwnTags());", dialog, StringComparison.Ordinal);
-        Assert.Contains("SourceTags(details)", dialog, StringComparison.Ordinal);
+        Assert.Contains("Child = OwnTags(", dialog, StringComparison.Ordinal);
+        Assert.Contains("Child = SourceTags(details, promote)", dialog, StringComparison.Ordinal);
         Assert.DoesNotContain("ReadPostAsync", dialog, StringComparison.Ordinal);
         Assert.DoesNotContain("SearchAsync", dialog, StringComparison.Ordinal);
     }

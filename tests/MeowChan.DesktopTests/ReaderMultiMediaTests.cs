@@ -154,13 +154,13 @@ public sealed class ReaderMultiMediaTests : IDisposable
     {
         Size[] portraits = [new Size(140, 280), new Size(140, 200), new Size(140, 280)];
         Rect[] stacked = ReaderMediaMultiRules.Place(portraits, 376, grid: false);
-        Assert.Equal([new Rect(0, 0, 140, 280), new Rect(0, 280, 140, 200), new Rect(0, 480, 140, 280)], stacked);
+        Assert.Equal([new Rect(0, 0, 140, 280), new Rect(0, 288, 140, 200), new Rect(0, 496, 140, 280)], stacked);
         // The same tiles of a grid post, 176 wide in a 360 column: two to a line, the line as high as its highest tile, the third wraps.
         Size[] tiles = [new Size(176, 100), new Size(176, 140), new Size(176, 90)];
         Rect[] wrapped = ReaderMediaMultiRules.Place(tiles, 360, grid: true);
-        Assert.Equal([new Rect(0, 0, 176, 140), new Rect(184, 0, 176, 140), new Rect(0, 140, 176, 90)], wrapped);
+        Assert.Equal([new Rect(0, 0, 176, 140), new Rect(184, 0, 176, 140), new Rect(0, 148, 176, 90)], wrapped);
         // A tile wider than the line still gets a line of its own and is never dropped.
-        Assert.Equal([new Rect(0, 0, 500, 10), new Rect(0, 10, 176, 10)], ReaderMediaMultiRules.Place([new Size(500, 10), new Size(176, 10)], 360, grid: true));
+        Assert.Equal([new Rect(0, 0, 500, 10), new Rect(0, 18, 176, 10)], ReaderMediaMultiRules.Place([new Size(500, 10), new Size(176, 10)], 360, grid: true));
         Assert.Empty(ReaderMediaMultiRules.Place([], 360, grid: true));
     }
 
@@ -255,6 +255,8 @@ public sealed class ReaderMultiMediaTests : IDisposable
         Assert.Null(ReaderMediaMultiRules.DiscoveryHint(off, largeReader: false, 1600, "Ctrl+Shift+M"));
         Assert.Null(ReaderMediaMultiRules.DiscoveryHint(off, true, 872, "Ctrl+Shift+M"));
         Assert.NotNull(ReaderMediaMultiRules.DiscoveryHint(off, true, 873, "Ctrl+Shift+M"));
+        Assert.Contains("⇧⌘M", ReaderMediaMultiRules.DiscoveryHint(off, true, 872, "⇧⌘M", currentlyCollapsed: false));
+        Assert.Null(ReaderMediaMultiRules.DiscoveryHint(off, true, 873, "⇧⌘M", currentlyCollapsed: true));
         // The sidebar is on by default (15.11.2026), so the hint only matters to someone who switched it off; it never changes a preference.
         Assert.True(new Config().ReaderMediaSidebar);
         Assert.False(ReaderMediaSidebarRules.IsShown(off, true, 1920));

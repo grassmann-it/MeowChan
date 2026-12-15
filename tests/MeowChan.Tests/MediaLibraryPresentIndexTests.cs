@@ -161,6 +161,24 @@ public sealed class MediaLibraryPresentIndexTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void NaturalNamesOrderBothPathsAndKeepUnnamedEntriesLast()
+    {
+        string?[] names = ["Page 10 part 1", "Page 2 part 10", "Page 2 part 2", "Page 02 part 2",
+            "Page 9900000000000000000000000", null];
+        MediaLibraryEntry[] entries = Library(names.Length, names.Length).Take(names.Length)
+            .Select((entry, index) => entry with { Name = names[index], Sha256 = null }).ToArray();
+        MediaLibraryPresentIndex index = new(entries);
+        int[] expected = [3, 2, 1, 0, 4, 5];
+        foreach (MediaLibrarySortDirection direction in Enum.GetValues<MediaLibrarySortDirection>())
+        {
+            string?[] ordered = expected.Select(position => names[position]).ToArray();
+            Assert.Equal(ordered, MediaLibraryView.Select(entries, MediaLibrarySort.NaturalName, true, direction: direction).Select(entry => entry.Name));
+            Assert.Equal(ordered, index.Build(null, MediaLibrarySort.NaturalName, true, direction: direction).Select(tile => tile.Entry.Name));
+            Array.Reverse(expected, 0, expected.Length - 1);
+        }
+    }
+
+    [Fact]
     public void TheNewKeysAreSortedAsTheDocumentedDefaultDirections()
     {
         MediaLibraryEntry[] all = Library(40, 12, seed: 2);

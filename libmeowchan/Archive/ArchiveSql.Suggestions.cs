@@ -77,10 +77,19 @@ internal static partial class ArchiveSql
         using var cancel = token.Register(command.Cancel);
         using var reader = command.ExecuteReader();
         var rows = new List<BoardTitleHistory>();
+        string? previousFirstSeen = null;
+        DateTimeOffset firstSeen = default;
         while (reader.Read())
         {
             token.ThrowIfCancellationRequested();
-            rows.Add(new(reader.GetString(0), reader.GetString(1), ParseDate(reader.GetString(2)),
+            // Rows with the same first-seen timestamp are adjacent in the index order.
+            string firstSeenText = reader.GetString(2);
+            if (!string.Equals(firstSeenText, previousFirstSeen, StringComparison.Ordinal))
+            {
+                firstSeen = ParseDate(firstSeenText);
+                previousFirstSeen = firstSeenText;
+            }
+            rows.Add(new(reader.GetString(0), reader.GetString(1), firstSeen,
                 reader.IsDBNull(3) ? null : ParseDate(reader.GetString(3))));
         }
         token.ThrowIfCancellationRequested();

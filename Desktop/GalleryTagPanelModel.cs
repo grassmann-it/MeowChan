@@ -31,7 +31,8 @@ internal interface IGalleryTagPanelOwner
     /// A target over exactly these subjects (the marked media): one session whose chips are tri-state and whose writes cover all of
     /// them at once. Null with the reason when the tag index is unavailable.
     /// </summary>
-    IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason);
+    IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+        Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null);
     /// <summary>The list the gallery walks (read on the UI thread only; the panel copies what it needs).</summary>
     IReadOnlyList<GalleryEntry> Entries { get; }
     GalleryTagPanelPosition? Position { get; }
@@ -43,9 +44,11 @@ internal interface IGalleryTagPanelOwner
     TagContextOptions ContextOptions { get; }
     /// <summary>The profile's one stamp set (PT5), shared with the tag popover; null gives the panel an empty stamp of its own.</summary>
     QuickTagStamp? Stamp => null;
+    PrivateTagStoreSnapshot? ReadOwnTags() => null;
     BooruCatalogSnapshot? ReadSourceTags();
     /// <summary>Thread tags of <paramref name="thread"/> (the section Ctrl+T opens).</summary>
-    GalleryThreadTagModel OpenThreadTags(ResourceId thread);
+    GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken);
+    int ThreadTagCount(ResourceId thread) => 0;
     /// <summary>Opens the full tag dialog for the entry ("Advanced…"); the panel reloads afterwards.</summary>
     void OpenAdvanced(GalleryEntry entry);
 }
@@ -63,11 +66,12 @@ internal sealed record GalleryTagPanelFrame(IQuickTagTarget Target, string Label
 /// <summary>The commands the gallery tag panel handles and how a command maps onto a key action of the surface.</summary>
 internal static class GalleryTagPanelCommands
 {
-    /// <summary>Handled here, and so the ids <see cref="QuickTagCommands"/> counts as wired: paging, commit and next, marking
-    /// (Shift+Page Down/Up, TP4), the thread section, undo, the stamp (PT5) and the nine suggestion toggles.</summary>
+    /// <summary>Handled here, and so the ids <see cref="QuickTagCommands"/> counts as wired: paging, commit and next, copy from previous
+    /// (K1), marking (Shift+Page Down/Up, TP4), the thread section, undo, the stamp (PT5) and the nine suggestion toggles.</summary>
     internal static IReadOnlyList<string> Handled { get; } = Array.AsReadOnly(
-        new[] { QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious,
-            QuickTagCommands.ThreadSection, QuickTagCommands.Undo, QuickTagCommands.StampApply }
+        new[] { QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.CopyPrevious,
+            QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection, QuickTagCommands.Undo,
+            QuickTagCommands.StampApply, QuickTagCommands.FocusField }
             .Concat(Enumerable.Range(1, QuickTagCommands.SuggestionCount).Select(QuickTagCommands.Suggestion)).ToArray());
 
     /// <summary>The surface action of a handled command; null for any other id.</summary>
@@ -78,8 +82,10 @@ internal static class GalleryTagPanelCommands
             case QuickTagCommands.Next: return new(QuickTagKeyAction.Next);
             case QuickTagCommands.Previous: return new(QuickTagKeyAction.Previous);
             case QuickTagCommands.CommitNext: return new(QuickTagKeyAction.CommitAndNext);
+            case QuickTagCommands.CopyPrevious: return new(QuickTagKeyAction.CopyPrevious);
             case QuickTagCommands.MarkNext: return new(QuickTagKeyAction.MarkNext);
             case QuickTagCommands.MarkPrevious: return new(QuickTagKeyAction.UnmarkPrevious);
+            case QuickTagCommands.FocusField: return new(QuickTagKeyAction.FocusField);
             case QuickTagCommands.ThreadSection: return new(QuickTagKeyAction.ThreadSection);
             case QuickTagCommands.Undo: return new(QuickTagKeyAction.Undo);
             case QuickTagCommands.StampApply: return new(QuickTagKeyAction.ApplyStamp);
@@ -160,11 +166,12 @@ internal sealed class GalleryTagPanelController : IDisposable
     private int _selectionRevision = -1;
     private GalleryTagNeighbourSubjects? _neighbours;
     private CancellationTokenSource? _fill;
+    private CancellationTokenSource _writes = new();
     private bool _disposed;
     // When each tag step was made, on the order shared with the decision steps (one undo key serves both stacks, newest first).
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TagDialogChange, System.Runtime.CompilerServices.StrongBox<long>> _tagStamps = new();
 
-    private GalleryTagPanelController(IGalleryTagPanelOwner owner, GalleryEntry entry, GalleryMarks marks)
+    private GalleryTagPanelController(IGalleryTagPanelOwner owner, GalleryEntry entry, GalleryMarks marks, Func<GalleryEntry, bool>? allowsDecisionTarget)
     {
         _owner = owner;
         Entry = entry;
@@ -179,7 +186,7 @@ internal sealed class GalleryTagPanelController : IDisposable
         // Favorite and rating (PT6): only when the owner can read and write them; the panel then shows its row.
         if (owner is IGalleryDecisionOwner decisions)
         {
-            Decisions = new GalleryDecisionSession(decisions, owner.Options.UndoDepth);
+            Decisions = new GalleryDecisionSession(decisions, owner.Options.UndoDepth, allowsDecisionTarget);
             ExtraUndo = new DecisionUndo(this);
         }
     }
@@ -188,17 +195,19 @@ internal sealed class GalleryTagPanelController : IDisposable
     /// Creates the controller for the entry the panel opens on and starts warming the suggestion index for the current snapshot.
     /// <paramref name="marks"/> is the gallery's mark set (kept across panel openings); null starts an empty one.
     /// </summary>
-    internal static GalleryTagPanelController Create(IGalleryTagPanelOwner owner, GalleryEntry entry, GalleryMarks? marks = null)
+    internal static GalleryTagPanelController Create(IGalleryTagPanelOwner owner, GalleryEntry entry, GalleryMarks? marks = null,
+        Func<GalleryEntry, bool>? allowsDecisionTarget = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(entry);
-        GalleryTagPanelController controller = new(owner, entry, marks ?? new GalleryMarks(owner.Options.MarkedMediaLimit));
+        GalleryTagPanelController controller = new(owner, entry, marks ?? new GalleryMarks(owner.Options.MarkedMediaLimit), allowsDecisionTarget);
         // Off the UI thread, before the first strip is asked for: the surface then finds the index warm or answers from the cold path.
         if (controller.Session.Snapshot is { } snapshot) controller.Suggestions.Warm(snapshot);
         return controller;
     }
 
     internal QuickTagSession Session { get; }
+    internal CancellationToken WriteToken => _writes.Token;
     /// <summary>Favorite and rating of the panel's targets with their own undo stack; null when the owner offers neither.</summary>
     internal GalleryDecisionSession? Decisions { get; }
     /// <summary>The stamp of the newest tag step (the order shared with favorite, rating and queue steps); 0 without one.</summary>
@@ -221,6 +230,39 @@ internal sealed class GalleryTagPanelController : IDisposable
     internal string? UnavailableReason { get; private set; }
     /// <summary>The media marked for one tag change. While it has any, the session writes to them all, whichever medium is shown.</summary>
     internal GalleryMarks Marks { get; }
+
+    internal void RestrictToEntries(IReadOnlyList<GalleryEntry> entries)
+    {
+        // Stop commands bound to the previous selection, including queued decision writes.
+        RenewWriteContext();
+        _selection = null;
+
+        // Keep complete undo steps in their original order. A grouped change is one undo step.
+        Decisions?.RetainUndoEntries(entries.Select(entry => entry.EntryKey).ToHashSet());
+        HashSet<MediaTagSubject> subjects = TagSubjectsOfEntries(_owner, entries);
+        // A local registration may have been created by the change itself. Match its observation here and
+        // leave the recorded registration on the undo step for the tag store to verify.
+        Session.RetainUndoSubjects(subject => subjects.Contains(MediaTagSubjects.WithoutRegistration(subject)));
+    }
+
+    internal void RenewWriteContext()
+    {
+        using CancellationTokenSource previousWrites = _writes;
+        _writes = new CancellationTokenSource();
+        previousWrites.Cancel();
+    }
+
+    internal void RetirePanelWork()
+    {
+        RenewWriteContext();
+        _fill?.Cancel();
+        _fill?.Dispose();
+        _fill = null;
+    }
+
+    internal static HashSet<MediaTagSubject> TagSubjectsOfEntries(IGalleryTagPanelOwner owner, IReadOnlyList<GalleryEntry> entries) =>
+        entries.Select(entry => owner.SubjectOf(entry, out _)).OfType<MediaTagSubject>()
+            .Select(MediaTagSubjects.WithoutRegistration).ToHashSet();
 
     private IQuickTagTarget Resolve(GalleryEntry entry, out string? reason)
     {
@@ -326,10 +368,13 @@ internal sealed class GalleryTagPanelController : IDisposable
     {
         IReadOnlyList<GalleryEntry> entries = _owner.Entries;
         if (_neighbours != null && _neighbours.Count == entries.Count) return _neighbours;
-        _fill?.Cancel();
-        GalleryTagNeighbourSubjects neighbours = _neighbours = new GalleryTagNeighbourSubjects(entries);
-        CancellationTokenSource fill = _fill = new CancellationTokenSource();
-        CancellationToken token = fill.Token;
+        GalleryTagNeighbourSubjects neighbours = new(entries);
+        if (_disposed) return neighbours;
+        using CancellationTokenSource? previousFill = _fill;
+        _fill = new CancellationTokenSource();
+        CancellationToken token = _fill.Token;
+        previousFill?.Cancel();
+        _neighbours = neighbours;
         _ = Task.Run(() => { if (neighbours.Fill(token) && !token.IsCancellationRequested) Suggestions.NotifyReady(); });
         return neighbours;
     }
@@ -356,13 +401,18 @@ internal sealed class GalleryTagPanelController : IDisposable
 
     internal void OpenAdvanced() => _owner.OpenAdvanced(Entry);
 
-    internal GalleryThreadTagModel OpenThreadTags() => _owner.OpenThreadTags(Entry.Key.Thread);
+    internal GalleryThreadTagModel OpenThreadTags(GalleryEntry entry, Func<GalleryEntry, bool> allowsMedia,
+        CancellationToken writeToken) => _owner.OpenThreadTags(entry.Key.Thread, () => allowsMedia(entry), writeToken);
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        try { _fill?.Cancel(); } catch (ObjectDisposedException) { }
+        _writes.Cancel();
+        _writes.Dispose();
+        _fill?.Cancel();
+        _fill?.Dispose();
+        _fill = null;
         Suggestions.Dispose();
         Session.Applied -= OnApplied;
         Session.Dispose();
@@ -373,20 +423,10 @@ internal sealed class GalleryTagPanelController : IDisposable
     {
         public int Steps => owner.Decisions!.UndoSteps.Count;
         public bool CanUndo => owner.Decisions!.CanUndo;
-        public bool IsNewest
-        {
-            get
-            {
-                GalleryDecisionSession decisions = owner.Decisions!;
-                if (decisions.UndoSteps.Count == 0) return false;
-                IReadOnlyList<TagDialogChange> tags = owner.Session.UndoSteps;
-                if (tags.Count == 0) return true;
-                return decisions.NewestStamp > owner.StampOf(tags[^1]);
-            }
-        }
+        public bool IsNewest => owner.Decisions!.NewestStamp > owner.NewestTagStamp;
         public async Task<string?> UndoAsync()
         {
-            GalleryDecisionStatus status = await owner.Decisions!.UndoAsync();
+            GalleryDecisionStatus status = await owner.Decisions!.UndoAsync(owner.WriteToken);
             return status.Kind == GalleryDecisionStatusKind.None ? null : status.Text();
         }
         public event Action? Changed { add => owner.Decisions!.Updated += value; remove => owner.Decisions!.Updated -= value; }
@@ -394,23 +434,25 @@ internal sealed class GalleryTagPanelController : IDisposable
 }
 
 /// <summary>
-/// The thread tags of the shown medium's thread (the panel's Ctrl+T section): list, add by name (create-or-get, then give to the thread),
-/// remove. Same store functions and error texts as the archive page's tag bar; no UI and no storage.
+/// The thread tags of the shown medium's thread (the panel's Ctrl+T section): list, add by name (create-or-get and assign),
+/// remove. Uses the same store and error texts as the archive page's tag bar.
 /// </summary>
 internal sealed class GalleryThreadTagModel
 {
     private readonly Func<PrivateTagLoadSnapshot> _load;
-    private readonly Func<string, CancellationToken, Task<PrivateTagCommit>> _define;
-    private readonly Func<TagId, ResourceId, bool, CancellationToken, Task<PrivateTagCommit>> _set;
+    private readonly Func<string, CancellationToken, Task<PrivateTagCommit>> _add;
+    private readonly Func<TagId, CancellationToken, Task<PrivateTagCommit>> _remove;
+    private readonly CancellationToken _writeToken;
 
     internal GalleryThreadTagModel(ResourceId thread, Func<PrivateTagLoadSnapshot> load,
-        Func<string, CancellationToken, Task<PrivateTagCommit>> define,
-        Func<TagId, ResourceId, bool, CancellationToken, Task<PrivateTagCommit>> set)
+        Func<string, CancellationToken, Task<PrivateTagCommit>> add,
+        Func<TagId, CancellationToken, Task<PrivateTagCommit>> remove, CancellationToken writeToken)
     {
         Thread = thread ?? throw new ArgumentNullException(nameof(thread));
         _load = load ?? throw new ArgumentNullException(nameof(load));
-        _define = define ?? throw new ArgumentNullException(nameof(define));
-        _set = set ?? throw new ArgumentNullException(nameof(set));
+        _add = add ?? throw new ArgumentNullException(nameof(add));
+        _remove = remove ?? throw new ArgumentNullException(nameof(remove));
+        _writeToken = writeToken;
         Reload();
     }
 
@@ -438,25 +480,24 @@ internal sealed class GalleryThreadTagModel
     internal IReadOnlySet<TagId> AssignedIds() => Assigned.Select(tag => tag.Id).ToHashSet();
 
     /// <summary>Create-or-get and assign; one entry may name several tags (TagEntryParser), each through the alias table, in one run.</summary>
-    internal Task AddAsync(string? name, CancellationToken token = default) => string.IsNullOrWhiteSpace(name) ? Task.CompletedTask : RunAsync(async () =>
+    internal Task AddAsync(string? name) => string.IsNullOrWhiteSpace(name) ? Task.CompletedTask : RunAsync(async () =>
     {
         TagEntry entry = TagEntryParser.Parse(name, Snapshot);
         IEnumerable<string> names = TagEntryParser.IsPlain(entry, name) || entry.Invalid.Count > 0
             ? new[] { entry.Invalid.Count > 0 ? entry.Invalid[0] : name } : entry.Items.Select(item => item.Name.Display);
         foreach (string each in names)
         {
-            PrivateTagCommit defined = await _define(each, token);
-            Adopt(defined.Snapshot);
-            Adopt((await _set(defined.Tag, Thread, true, token)).Snapshot);
+            _writeToken.ThrowIfCancellationRequested();
+            Adopt((await _add(each, _writeToken)).Snapshot);
         }
     });
 
-    internal Task RemoveAsync(TagId tag, CancellationToken token = default) => RunAsync(async () =>
-        Adopt((await _set(tag, Thread, false, token)).Snapshot));
+    internal Task RemoveAsync(TagId tag) => RunAsync(async () =>
+        Adopt((await _remove(tag, _writeToken)).Snapshot));
 
     private async Task RunAsync(Func<Task> operation)
     {
-        if (Busy || Snapshot == null) return;
+        if (Busy || Snapshot == null || _writeToken.IsCancellationRequested) return;
         Busy = true;
         MessageKey = null;
         Updated?.Invoke();

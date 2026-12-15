@@ -9,6 +9,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
@@ -39,8 +40,10 @@ public partial class SettingsEditor
     }
 
     private List<GroupSlot>? _groupSlots;
+    private List<GroupSlot>? _technicalSlots;
     private WorkView _currentWorkView = WorkView.Barebones;
     private bool _groupSweepQueued;
+    private bool _workViewApplied;
 
     /// <summary>The view this editor last applied (the saved setting of its profile until the window tells otherwise).</summary>
     internal WorkView CurrentWorkView => _currentWorkView;
@@ -48,8 +51,25 @@ public partial class SettingsEditor
     /// <summary>One group's live state, for the work-views smoke and the tests of the page.</summary>
     internal sealed record GroupState(string Id, bool Expanded, bool Flat, int Count, int Changed, bool HasError, string? Header);
 
-    /// <summary>True while any group input differs from the loaded or saved value, or the shortcut draft was edited.</summary>
-    internal bool HasUnsavedChanges => _groupSlots?.Any(slot => ChangedCount(slot) > 0) == true;
+    /// <summary>Tracks drafts in the download fields, theme selection, and settings groups, including shortcuts.</summary>
+    internal bool HasUnsavedChanges => !_isClosed && (
+        ToastDraftChanged || _downloadRootReselected || !string.Equals(DownloadPath, _config.DownloadPath, StringComparison.Ordinal)
+        || (SelectedTheme is { } theme && theme.Value != _config.Theme)
+        || (SelectedWindowBorderColor is { } border && border.Value != _config.WindowBorderColor)
+        || WindowMaterialDraft != Desktop.WindowMaterialPreferences.FromConfig(_config)
+        || UseSystemAccent != _config.UseSystemAccent || UseSystemFont != _config.UseSystemFont
+        || NumberDraftChanged(BandwidthInput, BandwidthLimiterMB, _config.BandwidthLimiter / (1024m * 1024m))
+        || NumberDraftChanged(ParallelDownloadsInput, MaxParallelDownloads, _config.MaxParallelDownloads)
+        || NumberDraftChanged(ShapePercentInput, ShapePercent, _config.PersonalAppearance.ShapePercent ?? PersonalAppearance.ShapePercentDefault)
+        || NumberDraftChanged(DensityPercentInput, DensityPercent, _config.PersonalAppearance.DensityPercent ?? PersonalAppearance.DensityPercentDefault)
+        || !WithFontPickerDraft(PersonalAppearanceDraft).Equals(_config.PersonalAppearance)
+        || (PendingImportedReadingFontSize is { } importedSize && importedSize != _config.ReadingFontSize)
+        || _importedSettings != null
+        || _groupSlots?.Any(slot => ChangedCount(slot) > 0) == true);
+
+    private static bool NumberDraftChanged(NumericUpDown input, decimal? value, decimal confirmed) =>
+        value != confirmed || !decimal.TryParse(input.Text, input.ParsingNumberStyle, input.NumberFormat, out decimal draft)
+        || draft != confirmed;
 
     internal IReadOnlyList<GroupState> GroupStates() => (_groupSlots ?? [])
         .Select(slot => new GroupState(slot.Id, slot.Expander.IsExpanded, slot.Flat, slot.Count, ChangedCount(slot), HasGroupError(slot),
@@ -58,29 +78,44 @@ public partial class SettingsEditor
     // Called once at the end of the constructor, when every input shows the loaded values.
     private void InitializeWorkViews()
     {
-        _groupSlots = this.GetLogicalDescendants().OfType<Expander>()
+        _groupSlots = SettingsFormControls().OfType<Expander>()
             .Where(expander => WorkViewElement.GetId(expander) is { } id && id.StartsWith(WorkViewPolicy.SettingsGroupPrefix, StringComparison.Ordinal))
-            .Select(CreateSlot).OfType<GroupSlot>().ToList();
+            .Select(expander => CreateSlot(expander)).OfType<GroupSlot>().ToList();
+        _technicalSlots = new[] { SettingsDownloadsPerformanceGroup, SettingsBackgroundPolicyGroup }
+            .Select(expander => CreateSlot(expander, expander.Name)).OfType<GroupSlot>().ToList();
         ResetGroupBaselines();
         PropertyChanged += (_, _) => QueueGroupSweep();
         ShortcutsEditor.DraftEdited += (_, _) => QueueGroupSweep();
         ApplyWorkView(WorkViewSetting.Parse(_config.WorkspaceMode), viewChanged: true);
     }
 
-    private static GroupSlot? CreateSlot(Expander expander)
+    private static GroupSlot? CreateSlot(Expander expander, string? fallbackId = null)
     {
-        if (expander.Content is not Control body || expander.GetLogicalParent() is not Panel parent) return null;
+        string? id = WorkViewElement.GetId(expander) ?? fallbackId;
+        if (id == null || expander.Content is not Control body || expander.GetLogicalParent() is not Panel parent) return null;
         ShortcutEditor? shortcuts = expander.FindLogicalAncestorOfType<ShortcutEditor>();
         // Template parts are not settings; the hidden compatibility switch of the gallery overlay is not one either.
-        Control[] inputs = shortcuts != null ? [] : body.GetSelfAndLogicalDescendants().OfType<Control>()
-            .Where(control => IsSettingInput(control) && control.TemplatedParent == null && (control.IsVisible || control.IsTabStop)).ToArray();
-        TextBlock[] errors = body.GetSelfAndLogicalDescendants().OfType<TextBlock>()
-            .Where(block => block.Classes.Contains("workspace-error") || block.Classes.Contains("error")).ToArray();
+        List<Control> inputs = [];
+        List<TextBlock> errors = [];
+        CollectSlotControls(body, shortcuts != null, inputs, errors);
         return new GroupSlot
         {
-            Id = WorkViewElement.GetId(expander)!, Expander = expander, Body = body, Parent = parent, Shortcuts = shortcuts,
-            Inputs = inputs, Errors = errors, Count = shortcuts != null ? CommandCatalog.All.Count() : inputs.Length
+            Id = id, Expander = expander, Body = body, Parent = parent, Shortcuts = shortcuts,
+            Inputs = inputs.ToArray(), Errors = errors.ToArray(), Count = shortcuts != null ? CommandCatalog.All.Count() : inputs.Count
         };
+    }
+
+    private static void CollectSlotControls(ILogical node, bool isShortcuts, List<Control> inputs, List<TextBlock> errors)
+    {
+        if (node is Control control)
+        {
+            if (!isShortcuts && IsSettingInput(control) && control.TemplatedParent == null && (control.IsVisible || control.IsTabStop))
+                inputs.Add(control);
+            if (control is TextBlock block && (block.Classes.Contains("workspace-error") || block.Classes.Contains("error")))
+                errors.Add(block);
+        }
+        foreach (ILogical child in SettingsChildren(node))
+            CollectSlotControls(child, isShortcuts, inputs, errors);
     }
 
     /// <summary>
@@ -90,6 +125,8 @@ public partial class SettingsEditor
     internal void ApplyWorkView(WorkView view, bool viewChanged = true)
     {
         if (_isClosed) return;
+        viewChanged &= !_workViewApplied || view != _currentWorkView;
+        _workViewApplied = true;
         _currentWorkView = view;
         _workViewOverview?.SetActiveView(view);
         if (_groupSlots == null) return;
@@ -98,13 +135,23 @@ public partial class SettingsEditor
         {
             structure |= SetFlat(slot, SettingsGroupRules.IsFlat(slot.Id, view));
             bool nonDefault = SettingsGroupRules.IsNonDefault(ChangedCount(slot), HasGroupError(slot));
-            WorkViewPresenter.ApplyExpander(slot.Expander, view, viewChanged, nonDefault);
+            if (viewChanged || nonDefault)
+                _searchGroups.SetBase(slot.Expander, WorkViewPolicy.Resolve(slot.Id, view, nonDefault) != Presence.Collapsed);
+            slot.LastChanged = ChangedCount(slot);
+            slot.HadError = HasGroupError(slot);
+        }
+        foreach (GroupSlot slot in _technicalSlots ?? [])
+        {
+            bool nonDefault = SettingsGroupRules.IsNonDefault(ChangedCount(slot), HasGroupError(slot));
+            if (viewChanged) _searchGroups.SetBase(slot.Expander, SettingsGroupRules.IsTechnicalGroupOpen(view) || nonDefault);
+            else if (nonDefault) _searchGroups.SetBase(slot.Expander, true);
             slot.LastChanged = ChangedCount(slot);
             slot.HadError = HasGroupError(slot);
         }
         // The search reads the page as it is laid out: a group that moved in or out of its expander changes what a hit opens.
         if (structure) InvalidateSearchIndex();
         RefreshGroupHeaders();
+        RefreshModifiedFilter();
     }
 
     // Direct groups put their content straight into the page; collapsed ones wrap it in the expander again.
@@ -147,23 +194,27 @@ public partial class SettingsEditor
     private void ResetGroupBaselines()
     {
         if (_groupSlots == null) return;
-        foreach (GroupSlot slot in _groupSlots)
+        foreach (GroupSlot slot in _groupSlots.Concat(_technicalSlots ?? []))
         {
             slot.Baseline = slot.Inputs.Select(ValueOf).ToArray();
             slot.LastChanged = 0;
             slot.HadError = HasGroupError(slot);
         }
+        ResetTopicBaselines();
         RefreshGroupHeaders();
     }
 
-    private void RefreshToggleGroupBaseline(ToggleButton input, bool confirmed)
+    private void RefreshToggleGroupBaseline(ToggleButton input, bool confirmed) =>
+        RefreshGroupBaseline(input, ToggleValue(confirmed));
+
+    private void RefreshGroupBaseline(Control input, string value)
     {
         if (_groupSlots == null) return;
         foreach (GroupSlot slot in _groupSlots)
         {
             int index = Array.IndexOf(slot.Inputs, input);
             if (index < 0) continue;
-            slot.Baseline[index] = ToggleValue(confirmed);
+            slot.Baseline[index] = value;
             return;
         }
     }
@@ -185,6 +236,8 @@ public partial class SettingsEditor
     {
         NumericUpDown number => number.Value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
         TextBox text => text.Text ?? string.Empty,
+        ComboBox { SelectedItem: SettingsChoice choice } => "value:" + choice.Value,
+        ComboBox { SelectedItem: LanguageInfo language } => "language:" + language.Code,
         ComboBox box => box.SelectedIndex.ToString(CultureInfo.InvariantCulture),
         ToggleButton toggle => ToggleValue(toggle.IsChecked),
         Slider slider => slider.Value.ToString(CultureInfo.InvariantCulture),
@@ -205,14 +258,16 @@ public partial class SettingsEditor
     private void SweepGroups()
     {
         if (_groupSlots == null || _isClosed) return;
-        foreach (GroupSlot slot in _groupSlots)
+        foreach (GroupSlot slot in _groupSlots.Concat(_technicalSlots ?? []))
         {
             int changed = ChangedCount(slot);
             bool error = HasGroupError(slot);
-            if (SettingsGroupRules.ShouldOpen(slot.LastChanged, changed, slot.HadError, error)) slot.Expander.IsExpanded = true;
+            if (SettingsGroupRules.ShouldOpen(slot.LastChanged, changed, slot.HadError, error))
+                OpenSettingsPath(slot.Expander);
             slot.LastChanged = changed;
             slot.HadError = error;
         }
+        SweepTopicDrafts();
         RefreshGroupHeaders();
     }
 }

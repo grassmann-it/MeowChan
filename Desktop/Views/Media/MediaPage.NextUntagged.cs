@@ -9,13 +9,13 @@ namespace MeowChan;
 public sealed partial class MediaPage
 {
     /// <summary>
-    /// "Next untagged medium" (media.next-untagged, no default key): selects the next shown tile after the current one that
+    /// "Next untagged medium" (media.next-untagged, default Primary+N): selects the next shown tile after the current one that
     /// lacks media tags (<see cref="MediaLibraryUserData.LacksMediaTags"/>, the rule of the "untagged" filter), wrapping to the start.
     /// It only moves the selection; nothing is changed, filtered or tagged. Unknown tags are never read as "untagged".
     /// </summary>
     internal void SelectNextUntagged()
     {
-        if (_lifetime.IsCancellationRequested || _building != null || _selectionBusy) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
+        if (_lifetime.IsCancellationRequested || IndexActionsBlocked || _selectionBusy) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return; }
         if (_userData.TagSnapshot == null) { ShowSelectionNote(Texts.T("media.nextUntagged.unknown")); return; }
         int count = _grid.ItemCount;
         int start = _grid.Selection.AnchorIndex is var at && at >= 0 && at < count ? at : _grid.SelectedIndex;

@@ -9,13 +9,20 @@ public static partial class WorkViewPolicy
 {
     private const string ArchiveThreads = "ArchiveThreadTable", ArchiveMedia = "ArchiveMediaGrid";
 
+    internal static ToolbarLabelPlan ArchiveResultLabels { get; } = new("ArchiveResultActions",
+        Core: ["archive.results.gallery", "archive.results.open-in-media"], Secondary: [], Never: []);
+
     private static IEnumerable<WorkViewEntry> ArchiveEntries() =>
     [
-        // Page header: Refresh (F5) is a Simple-and-up tool; cleanup and the transfer import/export are maintenance. Under More in the same bar.
-        new("archive.header.transfer-preview", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.transfer-preview", OverflowOrder: 10),
-        new("archive.header.transfer-export", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.transfer-export", OverflowOrder: 15),
-        new("archive.header.cleanup", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.cleanup", OverflowOrder: 20),
-        new("archive.header.refresh", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Direct, Direct, "archive.refresh", OverflowOrder: 30),
+        // The two everyday actions lead the toolbar. All maintenance defaults to the same page menu in every view.
+        new("archive.header.post-link", WorkViewPage.Archive, WorkViewKind.Action, Direct, Direct, Direct, "archive.post-link", OverflowOrder: 5),
+        new("archive.header.transfer-preview", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Overflow, "archive.transfer-preview", OverflowOrder: 10),
+        new("archive.header.transfer-export", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Overflow, "archive.transfer-export", OverflowOrder: 15),
+        new("archive.header.cleanup", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Overflow, "archive.cleanup", OverflowOrder: 20),
+        new("archive.header.refresh", WorkViewPage.Archive, WorkViewKind.Action, Direct, Direct, Direct, "archive.refresh", OverflowOrder: 30),
+        Same("archive.header.menu", WorkViewPage.Archive, WorkViewKind.Action, Required),
+        // The archive menu follows the reader's overflow while the thread list is hidden.
+        Same("archive.header.reader-menu", WorkViewPage.Archive, WorkViewKind.Element, Overflow),
         // The search field is the core task; the scope chip is only needed once the scope is not Text (R6 shows it then).
         // Without the chip the field still opens the scope menu with Alt+Down / F4.
         Same("archive.search.field", WorkViewPage.Archive, WorkViewKind.Element, Required),
@@ -38,18 +45,15 @@ public static partial class WorkViewPolicy
         new("archive.filters.zone", WorkViewPage.Archive, WorkViewKind.Element, Overflow, Overflow, Direct),
         // The "More filters" section itself: closed whenever a view is entered; shown only while a field sits in it.
         Same("archive.filters.more", WorkViewPage.Archive, WorkViewKind.Section, Collapsed),
-        // Results bar: "media of the matching threads" stays direct in every view; the pager and range line are data (P).
+        // The results footer contains the pager and selection summary.
         Same("archive.results.bar", WorkViewPage.Archive, WorkViewKind.Element, Required),
         Same("archive.results.gallery", WorkViewPage.Archive, WorkViewKind.Action, Direct, "gallery.open-results"),
-        new("archive.results.layout-list", WorkViewPage.Archive, WorkViewKind.Action, Required, Required, Required, OverflowOrder: 10),
-        new("archive.results.layout-table", WorkViewPage.Archive, WorkViewKind.Action, Required, Required, Required, OverflowOrder: 20),
         new("archive.results.open-in-media", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Direct, Direct, "archive.open-results-in-media", OverflowOrder: 25),
         new("archive.results.favorites", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Direct, Direct, "favorites.open", OverflowOrder: 30),
         new("archive.results.columns", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "table.choose-columns", OverflowOrder: 40),
         new("archive.results.export", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "export.open-all-results-html-dialog", OverflowOrder: 50),
         new("archive.results.reader-groups", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "reader-groups.open-manager", OverflowOrder: 60),
         new("archive.results.saved-searches", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.saved-searches.open-manager", OverflowOrder: 70),
-        new("archive.results.bookmarks", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "post-bookmarks.open-manager", OverflowOrder: 80),
         // Every other results action, including ones added later, until it gets a row of its own.
         new("archive.results.other", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 100),
         // Thread table columns (ArchivePage.ThreadColumnKeys).
@@ -65,6 +69,7 @@ public static partial class WorkViewPolicy
         new(ArchiveColumnId(ArchiveThreads, "work"), WorkViewPage.Archive, WorkViewKind.Column, Overflow, Overflow, Direct),
         new(ArchiveColumnId(ArchiveThreads, "lastCapture"), WorkViewPage.Archive, WorkViewKind.Column, Overflow, Overflow, Direct),
         new(ArchiveColumnId(ArchiveThreads, "tags"), WorkViewPage.Archive, WorkViewKind.Column, Overflow, Overflow, Direct),
+        Same(ArchiveColumnId(ArchiveThreads, "readingPlace"), WorkViewPage.Archive, WorkViewKind.Column, Overflow),
         new(ArchiveColumnId(ArchiveThreads, "*"), WorkViewPage.Archive, WorkViewKind.Column, Overflow, Direct, Direct),
         // Saved-media table columns (ArchivePage.MediaColumnKeys); the name always shows.
         Same(ArchiveColumnId(ArchiveMedia, "name"), WorkViewPage.Archive, WorkViewKind.Column, Required),

@@ -117,14 +117,18 @@ internal static class UrlTextExportPageBoundaryChecks
         // alone must not authorize a dialog for a different selected thread.
         foreach (ArchiveThreadSummary? summary in new ArchiveThreadSummary?[]
         {
-            null, Summary(Second), Summary(First) with { Url = SecondUrl }
+            null, Summary(Second), Summary(First) with { Url = SecondUrl },
+            Summary(First) with { Url = FirstUrl + "\n" + SecondUrl }
         })
         {
             await using Fixture f = await Fixture.CreateAsync(owner);
             f.Read = (_, _) => Task.FromResult(summary);
+            int notifications = 0;
+            f.Page.BackgroundNotification = _ => notifications++;
             await f.Page.OpenUrlTextExportForThreadAsync(First, null).WaitAsync(Deadline);
             Require(f.Reads == 1 && f.Shows == 0 && f.Picks == 0 && f.Writes == 0,
                 "Missing/mismatched summary passed the actual page boundary.");
+            Require(notifications == 0, "A rejected export emitted a notification.");
             Require(f.Control<TextBlock>("ArchiveErrorText").Text == Texts.T(summary == null
                 ? "urltext.export.error.summary" : "urltext.export.error.invalidUrl"),
                 "Rejected summary did not render the fixed page diagnostic.");

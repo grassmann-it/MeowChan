@@ -1,5 +1,8 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia.Controls;
+using Avalonia.LogicalTree;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -16,9 +19,26 @@ public sealed class SettingsResetContractTests
         ("ResetReadingMediaButton", "settings.reading-media"),
         ("ResetDownloadsButton", "settings.downloads"),
         ("ResetWorkerBudgetsButton", "settings.worker-budgets"),
+        ("ResetBooruAccountsButton", "settings.booru-accounts"),
         ("ResetUpdatesButton", "settings.updates"),
         ("ResetNotificationsButton", "settings.notifications"),
         ("ResetBehaviorButton", "settings.behavior")
+    ];
+
+    private static readonly (string Name, string Scope)[] GroupResets =
+    [
+        ("DownloadsPerformanceGroupResetButton", "settings.group-reset.downloads-performance"),
+        ("LimitsCatalogsGroupResetButton", "settings.group-reset.limits-catalogs"),
+        ("LimitsListsGroupResetButton", "settings.group-reset.limits-lists"),
+        ("LimitsPreviewsGroupResetButton", "settings.group-reset.limits-previews"),
+        ("LimitsImportGroupResetButton", "settings.group-reset.limits-import"),
+        ("LimitsFolderSourcesGroupResetButton", "settings.group-reset.limits-folder-sources"),
+        ("LimitsArchiveIndexGroupResetButton", "settings.group-reset.limits-archive-index"),
+        ("LimitsLocalTaggerGroupResetButton", "settings.group-reset.limits-local-tagger"),
+        ("LimitsQuickTagGroupResetButton", "settings.group-reset.limits-quick-tag"),
+        ("LimitsBackgroundPolicyGroupResetButton", "settings.group-reset.limits-background-policy"),
+        ("LimitsWorkerBudgetsGroupResetButton", "settings.group-reset.limits-worker-budgets"),
+        ("LimitsMascotGroupResetButton", "settings.group-reset.limits-mascot"),
     ];
 
     [Fact]
@@ -43,6 +63,18 @@ public sealed class SettingsResetContractTests
             Assert.Equal("{Binding IsEditable}", (string?)button.Attribute("IsEnabled"));
         }
 
+        Assert.Equal(SettingsEditor.GroupResetButtonNames, GroupResets.Select(entry => entry.Name));
+        foreach ((string name, string scope) in GroupResets)
+        {
+            XElement button = SingleNamed(markup, x, name);
+            Assert.Equal(scope, (string?)button.Attribute("Tag"));
+            Assert.Equal("OnResetCategoryClick", (string?)button.Attribute("Click"));
+            Assert.Equal("{Binding ResetGroupLabel}", (string?)button.Attribute("Content"));
+            Assert.Equal("{Binding IsEditable}", (string?)button.Attribute("IsEnabled"));
+            Assert.False(string.IsNullOrWhiteSpace((string?)button.Attribute("AutomationProperties.Name")));
+            Assert.False(string.IsNullOrWhiteSpace((string?)button.Attribute("ToolTip.Tip")));
+        }
+
         Assert.DoesNotContain(markup.Descendants(), element =>
             element.Name.LocalName == "Button" && (string?)element.Attribute("Tag") == "settings.shortcuts");
         Assert.DoesNotContain(markup.Descendants().Where(element => element.Name.LocalName == "Button"), element =>
@@ -51,15 +83,41 @@ public sealed class SettingsResetContractTests
     }
 
     [Fact]
+    public void OnlySectionResetButtonsThatOpenMenusShowAChevron() => ReaderSettingsEditorTests.RunWithSettingsResources(() =>
+    {
+        using SettingsEditor editor = new();
+        foreach (var (name, _) in SectionResets)
+        {
+            Button direct = editor.FindControl<Button>(name)!;
+            Assert.False(HasMenuChevron(direct));
+        }
+        foreach (string name in new[] { "DownloadsSectionMenuButton", "WorkerBudgetsSectionMenuButton" })
+        {
+            Button menu = Assert.Single(editor.GetLogicalDescendants().OfType<Button>(), button => button.Name == name);
+            Assert.True(HasMenuChevron(menu));
+        }
+
+        static bool HasMenuChevron(Button button)
+        {
+            IconLabel label = Assert.IsType<IconLabel>(button.ContentTemplate!.Build(button.Content));
+            return label.Children.OfType<IconGlyph>().Any(icon => WorkspaceIcons.IsChevron(icon.Role));
+        }
+    });
+
+    [Fact]
     public void ResetStatusIsPoliteAndResetCopyExistsInBothBuiltIns()
     {
         XDocument markup = Markup();
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
-        XElement status = SingleNamed(markup, x, "SettingsResetStatus");
+        XElement status = SingleNamed(markup, x, "SettingsFooterStatusText");
         Assert.Equal("Polite", (string?)status.Attribute("AutomationProperties.LiveSetting"));
+        Assert.Contains(SingleNamed(markup, x, "SettingsFooter"), status.Ancestors());
+        Assert.DoesNotContain(markup.Descendants(), element => (string?)element.Attribute(x + "Name") == "SettingsResetStatus");
 
         string[] keys = SettingsResetCatalog.Entries.Select(entry => entry.Key).ToArray();
-        Assert.Equal(8, keys.Length);
+        Assert.Equal(17, keys.Length);
+        Assert.All(new[] { "settings.reset.group", "settings.modified.emptyValue", "settings.modified.on", "settings.modified.off" },
+            key => Assert.Contains(key, keys));
         Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
         Assert.All(keys, key =>
         {

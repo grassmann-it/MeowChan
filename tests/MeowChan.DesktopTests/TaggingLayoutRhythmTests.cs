@@ -1,9 +1,11 @@
-using System.Reflection;
+using System.Runtime.CompilerServices;
 using Ursa.Controls;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Automation;
 using Avalonia.Interactivity;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Layout;
 using MeowChan.Desktop.Controls;
 using Avalonia.LogicalTree;
@@ -60,36 +62,65 @@ public sealed class TaggingLayoutRhythmTests
         Assert.Equal(Token(sections, "Workspace.Space.12"), sections.Margin.Left);
         Assert.Equal(Token(sections, "Workspace.Space.12"), sections.Margin.Right);
         Assert.Equal(Token(queue, "Workspace.Space.8"), queue.Spacing);
-        Assert.Equal(new[] { "TaggingHeader", "TaggingStatus", "TaggingClearConfirm" }, queue.Children.Select(c => c.Name));
+        Assert.Equal(new[] { "TaggingHeader", "TaggingFeedback", "TaggingClearConfirm" }, queue.Children.Select(c => c.Name));
+        WrapPanel feedback = Find<WrapPanel>(page, "TaggingFeedback");
+        Assert.Equal(Token(feedback, "Workspace.Space.8"), feedback.ItemSpacing);
+        Assert.Equal(Token(feedback, "Workspace.Space.4"), feedback.LineSpacing);
+        Assert.False(feedback.IsVisible);
         TaggingHeader heading = page.Header;
         Assert.Equal(Token(heading, "Workspace.Space.16"), TaggingHeader.GroupSpacing);
         Assert.Equal(Token(heading, "Workspace.Space.8"), TaggingHeader.LineSpacing);
-        Grid walk = Find<Grid>(page, "TaggingWalk");
-        Assert.Equal(Token(walk, "Workspace.Space.8"), walk.ColumnSpacing);
-        Grid progress = Find<Grid>(page, "TaggingProgress");
-        Assert.Equal(Token(progress, "Workspace.Space.4"), progress.ColumnSpacing);
+        TaggingHeaderPair walk = Find<TaggingHeaderPair>(page, "TaggingWalk");
+        Assert.Equal(Token(walk, "Workspace.Space.8"), walk.Gap);
+        DockPanel progress = Find<DockPanel>(page, "TaggingProgress");
+        Assert.Equal(Token(progress, "Workspace.Space.4"), progress.HorizontalSpacing);
         StackPanel error = Assert.IsType<StackPanel>(page.ErrorPanel.Child);
         Assert.Equal(Token(error, "Workspace.Space.8"), error.Spacing);
         Assert.Contains(page.StampButton, heading.Children);
         // Hidden feedback/secondary rows must not add phantom spacing.
         Assert.False(page.ErrorPanel.IsVisible);
     });
-    private static readonly BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
-
     internal static void RenderSnapshot(TaggingPage page, TagQueueSnapshot snapshot, TaggingQueueFilter filter = TaggingQueueFilter.All,
         string? group = null, bool ungrouped = false, bool loading = false, Exception? error = null)
     {
         // Feed immutable queue states into the actual presenter, not a parallel role model.
-        object work = typeof(TaggingPage).GetField("_queueWork", Private)!.GetValue(page)!;
-        foreach ((string name, object? value) in new (string, object?)[]
-        {
-            ("Queue", snapshot), ("Loaded", !loading), ("Loading", loading), ("LoadError", error)
-        }) typeof(TaggingQueueController).GetProperty(name, Private)!.SetValue(work, value);
-        typeof(TaggingPage).GetField("_selectedGroupId", Private)!.SetValue(page, group);
-        typeof(TaggingPage).GetField("_ungroupedSelected", Private)!.SetValue(page, ungrouped);
+        TaggingQueueController work = QueueWork(page);
+        SetQueue(work, snapshot);
+        SetLoaded(work, !loading);
+        SetLoading(work, loading);
+        SetLoadError(work, error);
+        SelectedGroup(page) = group;
+        UngroupedSelected(page) = ungrouped;
         page.Filter = filter;
-        typeof(TaggingPage).GetMethod("Show", Private)!.Invoke(page, null);
+        PresentQueue(page, keepScroll: false);
     }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "Show")]
+    private static extern void PresentQueue(TaggingPage page, bool keepScroll);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_queueWork")]
+    private static extern ref TaggingQueueController QueueWork(TaggingPage page);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_host")]
+    private static extern ref DesktopSessionHost SessionHost(TaggingPage page);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_selectedGroupId")]
+    private static extern ref string? SelectedGroup(TaggingPage page);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_ungroupedSelected")]
+    private static extern ref bool UngroupedSelected(TaggingPage page);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_" + nameof(TaggingQueueController.Queue))]
+    private static extern void SetQueue(TaggingQueueController controller, TagQueueSnapshot queue);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_" + nameof(TaggingQueueController.Loaded))]
+    private static extern void SetLoaded(TaggingQueueController controller, bool loaded);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_" + nameof(TaggingQueueController.Loading))]
+    private static extern void SetLoading(TaggingQueueController controller, bool loading);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_" + nameof(TaggingQueueController.LoadError))]
+    private static extern void SetLoadError(TaggingQueueController controller, Exception? error);
 
     internal static TagQueueItem Item(TagQueueState state = TagQueueState.Open) =>
         new(new ResourceId("4chan", "g", "123"), "/media/123", "asset-1", new string('a', 64), 101, "media-1", "original",
@@ -115,9 +146,13 @@ public sealed class TaggingLayoutRhythmTests
             Button showAll = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetAutomationId(button) == "TaggingEmptyShowAll");
             Assert.True(showAll.IsEffectivelyVisible);
-            BooruResultActionsTests.Click(showAll);
-            window.UpdateLayout();
-            Dispatcher.UIThread.RunJobs();
+            ContextGestures.Settle(window);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            ContextGestures.Settle(window);
+            Point centre = Assert.IsType<Point>(showAll.TranslatePoint(new Rect(showAll.Bounds.Size).Center, window));
+            Visual hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(centre));
+            Assert.Contains(showAll, hit.GetSelfAndVisualAncestors());
+            ContextGestures.Click(showAll);
 
             Assert.Null(page.SelectedGroupId);
             Assert.Equal(TaggingQueueFilter.All, page.Filter);
@@ -130,11 +165,50 @@ public sealed class TaggingLayoutRhythmTests
     });
 
     [Theory]
+    [InlineData(420d)]
+    [InlineData(700d)]
+    public void EmptyQueueFitsTheReadingColumnAndCentersTheFullWidthPrimaryAction(double width) => WithPage(page =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruComponentDispatcher.Wait(SessionHost(page).StartAsync());
+        page.AddRequested = () => { };
+        RenderSnapshot(page, TagQueueSnapshot.Empty);
+        Window window = new() { Width = width, Height = 750, Content = page };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            WorkspaceEmptyState state = Assert.IsType<WorkspaceEmptyState>(page.EmptyText.Parent);
+            Assert.Equal(420, state.MaxWidth);
+            if (width > 420) Assert.Equal(420, state.Bounds.Width);
+            Assert.InRange(state.Bounds.Width, 0, 420);
+            var lines = page.EmptyText.TextLayout.TextLines;
+            string text = page.EmptyText.Text!;
+            string lastLine = text[lines.Take(lines.Count - 1).Sum(line => line.Length)..];
+            Assert.Contains('\u00a0', lastLine);
+
+            Button action = page.EmptyMediaButton;
+            Assert.True(action.IsEffectivelyVisible);
+            Assert.Contains("primary", action.Classes);
+            Assert.Equal(state.Bounds.Width, action.Bounds.Width);
+            Assert.Equal(32, action.Bounds.Height);
+            IconLabel group = Assert.Single(action.GetVisualDescendants().OfType<IconLabel>());
+            Assert.Equal(Texts.T("tagging.page.empty.media"), group.Label.Text);
+            Assert.True(group.IconSlot.IsEffectivelyVisible);
+            Point groupCentre = group.TranslatePoint(new Rect(group.Bounds.Size).Center, action)!.Value;
+            Assert.InRange(Math.Abs(groupCentre.X - action.Bounds.Width / 2), 0, 1);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData("en")]
     [InlineData("de")]
     public void EveryEmptyStateOwnsAtMostOneEnabledPrimaryAndStartRegainsItOnReturn(string language) => WithPage(page =>
     {
         Texts.SetLanguage(language);
+        BooruComponentDispatcher.Wait(SessionHost(page).StartAsync());
+        page.StartTagging = _ => Task.CompletedTask;
         page.AddRequested = () => { };
         TagQueueGroup group = new("empty", "Empty", 0, Array.Empty<string>());
         TagQueueSnapshot open = new(1, 0, Array.Empty<string>(), new[] { Item() }, TagQueueLoadState.Ready, new[] { group });
@@ -152,6 +226,7 @@ public sealed class TaggingLayoutRhythmTests
             Check(new TagQueueSnapshot(1, 0, Array.Empty<string>(), new[] { Item() with { GroupId = group.Id } }, TagQueueLoadState.Ready, new[] { group }), TaggingQueueFilter.All, null, true,
                 TaggingEmptyKind.GroupEmpty, page.EmptyShowAllButton);
             RenderSnapshot(page, open);
+            Assert.True(page.StartButton.IsEnabled);
             Assert.True(page.StartButton.Classes.Contains("primary"));
             Assert.False(page.EmptyMediaButton.Classes.Contains("primary"));
             Assert.False(page.EmptyShowAllButton.Classes.Contains("primary"));
@@ -167,6 +242,11 @@ public sealed class TaggingLayoutRhythmTests
         {
             RenderSnapshot(page, snapshot, filter, groupId, ungrouped);
             Assert.Equal(kind, page.EmptyKind);
+            WorkspaceEmptyState empty = Assert.IsType<WorkspaceEmptyState>(page.EmptyText.Parent);
+            Assert.True(empty.IsVisible);
+            Assert.NotNull(empty.Mascot);
+            Assert.False(string.IsNullOrWhiteSpace(empty.Title));
+            Assert.False(string.IsNullOrWhiteSpace(empty.Sentence!.Text));
             Button[] recommendations = { page.StartButton, page.EmptyMediaButton, page.EmptyShowAllButton, page.EmptyReviewSkippedButton };
             Assert.Same(primary, Assert.Single(recommendations.Where(b => b.Classes.Contains("primary"))));
             Assert.True(primary.IsEnabled);
@@ -178,14 +258,14 @@ public sealed class TaggingLayoutRhythmTests
     [Fact]
     public void HelpBelongsToTheEmptyQueueAndGroupDeletionRemainsInTheGroupMenu() => WithPage(page =>
     {
-        DesktopSessionHost host = (DesktopSessionHost)typeof(TaggingPage).GetField("_host", Private)!.GetValue(page)!;
+        DesktopSessionHost host = SessionHost(page);
         BooruComponentDispatcher.Wait(host.StartAsync());
         TagQueueGroup group = new("empty", "Empty", 0, Array.Empty<string>());
         TagQueueSnapshot queue = new(1, 0, Array.Empty<string>(), new[] { Item() }, TagQueueLoadState.Ready, new[] { group });
         foreach (string language in new[] { "en", "de" })
         {
             Texts.SetLanguage(language);
-            typeof(TaggingPage).GetMethod("Localize", Private)!.Invoke(page, null);
+            Dispatcher.UIThread.RunJobs();
             RenderSnapshot(page, queue, group: group.Id);
             Assert.Equal(TaggingEmptyKind.GroupEmpty, page.EmptyKind);
             Assert.False(page.EmptyHowButton.IsVisible);
@@ -218,9 +298,11 @@ public sealed class TaggingLayoutRhythmTests
         TagQueueSnapshot queue = new(1, 0, [], items, TagQueueLoadState.Ready, [review, finished]);
         RenderSnapshot(page, queue, TaggingQueueFilter.Open, group: review.Id);
         Assert.Equal(Texts.T("tagging.page.empty.reviewSkipped", "3"), page.EmptyReviewSkippedButton.Content);
-        Assert.False(page.EmptyMediaButton.IsVisible);
+        Assert.True(page.EmptyMediaButton.IsVisible);
+        Assert.DoesNotContain("primary", page.EmptyMediaButton.Classes);
+        Assert.Contains("primary", page.EmptyReviewSkippedButton.Classes);
         Assert.True(page.EmptyMoreButton.IsVisible);
-        Assert.Equal(new[] { "tagging.empty.add", "tagging.empty.reopen", "tagging.clear-done" },
+        Assert.Equal(new[] { "tagging.empty.reopen", "tagging.clear-done" },
             page.EmptyMoreMenuModel()!.Entries.Select(entry => entry.Id));
         page.EmptyReviewSkippedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(review.Id, page.SelectedGroupId);
@@ -249,12 +331,9 @@ public sealed class TaggingLayoutRhythmTests
         foreach (WorkView view in WorkViewSetting.All.Concat(WorkViewSetting.All.Reverse()))
         {
             page.ApplyWorkView(view);
-            // U06: "Remove finished" is always a labelled action (never the square icon-only geometry).
-            Assert.DoesNotContain(WorkspaceIcons.SquareClass, page.ClearDoneButton.Classes);
             foreach (Button button in new[] { page.ClearButton, page.ClearDoneButton })
             {
-                bool iconOnly = button == page.ClearButton && ToolBar.GetOverflowMode(button) != OverflowMode.Always;
-                Assert.Equal(iconOnly, button.Classes.Contains(WorkspaceIcons.SquareClass));
+                Assert.DoesNotContain(WorkspaceIcons.SquareClass, button.Classes);
                 Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
                 Assert.NotNull(ToolTip.GetTip(button));
             }
@@ -270,28 +349,31 @@ public sealed class TaggingLayoutRhythmTests
         var square = System.Xml.Linq.XDocument.Load(Path.Combine(root, "Desktop/WorkspaceStyles.axaml"))
             .Descendants(x + "Style").Single(e => (string?)e.Attribute("Selector") == "Button.icon-square");
         var setters = square.Elements(x + "Setter").ToDictionary(e => (string)e.Attribute("Property")!, e => (string)e.Attribute("Value")!);
-        Assert.Equal("{StaticResource Workspace.Size.Input}", setters["Width"]);
+        Assert.Equal("{DynamicResource Workspace.Size.Input}", setters["Width"]);
         Assert.Equal(setters["Width"], setters["Height"]);
     });
 
     [Fact]
-    public void ThePreviewColumnIsADirectToggleThatFollowsTheColumnStateAndRemoveFinishedIsLabelled() => WithPage(page =>
+    public void TheColumnsMenuFollowsThePreviewStateAndRemoveFinishedIsLabelled() => WithPage(page =>
     {
-        // U05: "Thumbnails" is a toggle in the list controls, named by its catalog command; U06: "Remove finished" shows its words.
-        Assert.Equal("Thumbnails", Avalonia.Automation.AutomationProperties.GetName(page.ColumnsButton));
+        Assert.Equal("View", AutomationProperties.GetName(page.ColumnsButton));
         Assert.NotNull(ToolTip.GetTip(page.ColumnsButton));
-        Assert.True(page.ColumnsButton.IsChecked);
+        IconLabel columnsFace = Assert.IsAssignableFrom<IconLabel>(page.ColumnsButton.Content);
+        Assert.Equal(ViewFlyout.Icon, MenuIcons.KeyOf(columnsFace.Icon));
+        IconGlyph chevron = Assert.IsType<IconGlyph>(columnsFace.Children[2]);
+        Assert.Equal(WorkspaceIcons.ChevronDown, chevron.Role);
+        Assert.Equal(["view.show", "view.arrange", "view.rows"], page.TaggingView.Model.Groups.Select(group => group.TitleKey));
+        Assert.True(page.TaggingView.Model.Find("tagging.preview-column")!.Checked);
         page.RestorePreviewColumn(false);
         Assert.False(page.ShowPreviewColumn);
-        Assert.False(page.ColumnsButton.IsChecked);
-        page.ColumnsButton.IsChecked = true;
-        page.ColumnsButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.False(page.TaggingView.Model.Find("tagging.preview-column")!.Checked);
+        page.TogglePreviewColumn();
         Assert.True(page.ShowPreviewColumn);
-        Assert.Equal("Remove finished", Avalonia.Automation.AutomationProperties.GetName(page.ClearDoneButton));
+        Assert.Equal("Remove finished", AutomationProperties.GetName(page.ClearDoneButton));
         Assert.Equal(OverflowMode.Always, ToolBar.GetOverflowMode(page.ClearDoneButton));
         Texts.SetLanguage("de");
-        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-        Assert.Equal("Vorschaubilder", Avalonia.Automation.AutomationProperties.GetName(page.ColumnsButton));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Ansicht", AutomationProperties.GetName(page.ColumnsButton));
         Assert.Equal("Erledigte entfernen", Avalonia.Automation.AutomationProperties.GetName(page.ClearDoneButton));
     });
 
@@ -302,7 +384,7 @@ public sealed class TaggingLayoutRhythmTests
     public void ClosedStampShowsCountOrUpToTwoChipsAndKeepsTheEditorInTheFlyout(string language) => WithPage(page =>
     {
         Texts.SetLanguage(language);
-        typeof(TaggingPage).GetMethod("Localize", Private)!.Invoke(page, null);
+        Dispatcher.UIThread.RunJobs();
         RenderSnapshot(page, TagQueueSnapshot.Empty);
         Assert.IsType<Flyout>(page.StampButton.Flyout);
         Assert.DoesNotContain(page.StampInput, ((ILogical)page).GetLogicalDescendants());
@@ -310,7 +392,7 @@ public sealed class TaggingLayoutRhythmTests
         TextBlock summary = Find<TextBlock>(page, "TaggingStampSummary");
         StackPanel preview = Find<StackPanel>(page, "TaggingStampPreview");
         Assert.Equal(Texts.T("tagging.page.stamp.summary", 0), summary.Text);
-        Assert.False(preview.IsVisible);
+        Assert.Empty(preview.Children);
         foreach (WorkView view in WorkViewSetting.All)
         {
             page.ApplyWorkView(view);
@@ -320,7 +402,6 @@ public sealed class TaggingLayoutRhythmTests
         RenderSnapshot(page, new TagQueueSnapshot(1, 0, new[] { "review" }, Array.Empty<TagQueueItem>(), TagQueueLoadState.Ready));
         Assert.Single(preview.Children);
         RenderSnapshot(page, new TagQueueSnapshot(1, 0, new[] { "review", "later", "third" }, Array.Empty<TagQueueItem>(), TagQueueLoadState.Ready));
-        Assert.True(preview.IsVisible);
         Assert.Equal(2, preview.Children.OfType<Border>().Count());
         Assert.Equal("+1", Assert.Single(preview.Children.OfType<TextBlock>()).Text);
         Assert.Contains("review", Assert.IsType<string>(ToolTip.GetTip(page.StampButton)), StringComparison.Ordinal);
@@ -345,39 +426,50 @@ public sealed class TaggingLayoutRhythmTests
     [Fact]
     public void StateColumnUsesTheSameSingleGapAsEveryOtherColumnInRowsAndHeader() => WithPage(page =>
     {
+        TagQueueGroup group = new("review", "Review", 0, []);
+        RenderSnapshot(page, new TagQueueSnapshot(1, 0, [],
+            [Item(), Item() with { AssetId = "asset-2", GroupId = group.Id }], TagQueueLoadState.Ready, [group]));
         foreach (bool preview in new[] { true, false })
         foreach (bool compact in new[] { true, false })
         {
+            double width = compact ? 680 : 1440;
+            UpdateTableLayout(page, width);
+            page.RestorePreviewColumn(preview);
             TaggingQueueRowView row = new(showPreview: preview, compactTable: compact);
             Assert.Equal(Token(page, "Workspace.Space.12"), row.ColumnSpacing);
-            // Isolate column geometry from native text shaping: keep the real State container and use cell-sized probes for text cells.
-            foreach (TextBlock text in ((ILogical)row).GetLogicalDescendants().OfType<TextBlock>()) text.IsVisible = false;
-            foreach (int column in new[] { 5, 6 })
+            // Measure the cells with the original margins and visibility, independent of text shaping.
+            foreach (int column in new[] { 4, 5, 6 })
             {
                 Control text = row.Children.Single(c => Grid.GetColumn(c) == column);
-                Border probe = new() { Margin = text.Margin, HorizontalAlignment = text.HorizontalAlignment };
+                Border probe = new() { Margin = text.Margin, HorizontalAlignment = text.HorizontalAlignment, IsVisible = text.IsVisible };
                 Grid.SetColumn(probe, column);
                 row.Children.Remove(text);
                 row.Children.Add(probe);
             }
-            row.Measure(new Size(1440, double.PositiveInfinity));
-            row.Arrange(new Rect(0, 0, 1440, 44));
-            Control tags = row.Children.Single(c => Grid.GetColumn(c) == 6);
-            Control state = row.Children.Single(c => Grid.GetColumn(c) == 7);
-            Control group = row.Children.Single(c => Grid.GetColumn(c) == 5);
-            Assert.Equal(default(Thickness), state.Margin);
-            Assert.Equal(row.ColumnSpacing, state.Bounds.Left - tags.Bounds.Right, 6);
-            Assert.Equal(tags.Bounds.Left - group.Bounds.Right, state.Bounds.Left - tags.Bounds.Right, 6);
-            page.RestorePreviewColumn(preview);
             Assert.Equal(row.ColumnSpacing, page.ColumnHeader.ColumnSpacing);
-            Assert.Equal(default(Thickness), page.ColumnHeader.Children.Single(c => Grid.GetColumn(c) == 7).Margin);
+
+            foreach (Grid grid in new Grid[] { row, page.ColumnHeader })
+            {
+                grid.Measure(new Size(width, double.PositiveInfinity));
+                grid.Arrange(new Rect(0, 0, width, 44));
+                Control GroupCell(int column) => grid.Children.Single(c => Grid.GetColumn(c) == column);
+                Control tags = GroupCell(6), state = GroupCell(7);
+                Assert.Equal(!compact, GroupCell(5).IsVisible);
+                Control preceding = GroupCell(compact ? 4 : 5);
+                Assert.True(preceding.IsVisible && tags.IsVisible && state.IsVisible);
+                Assert.Equal(default(Thickness), state.Margin);
+                Assert.Equal(row.ColumnSpacing, tags.Bounds.Left - preceding.Bounds.Right, 6);
+                Assert.Equal(row.ColumnSpacing, state.Bounds.Left - tags.Bounds.Right, 6);
+            }
         }
     });
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void UpdateTableLayout(TaggingPage page, double listWidth);
     [Fact]
-    public void EnabledStartYieldsToTheEmptyRecommendationAndReclaimsPrimaryWithRows() => WithPage(page =>
+    public void StartRequiresVisibleOpenRowsAndReclaimsPrimaryWhenTheyReturn() => WithPage(page =>
     {
-        DesktopSessionHost host = (DesktopSessionHost)typeof(TaggingPage).GetField("_host", Private)!.GetValue(page)!;
-        Task.Run(() => host.StartAsync()).GetAwaiter().GetResult();
+        BooruComponentDispatcher.Wait(SessionHost(page).StartAsync());
         page.StartTagging = _ => Task.CompletedTask;
         page.AddRequested = () => { };
         TagQueueSnapshot open = new(1, 0, Array.Empty<string>(), new[] { Item() }, TagQueueLoadState.Ready);
@@ -386,7 +478,7 @@ public sealed class TaggingLayoutRhythmTests
             page.ApplyWorkView(view);
             RenderSnapshot(page, open, TaggingQueueFilter.Done);
             Assert.Equal(TaggingEmptyKind.FilterNoHits, page.EmptyKind);
-            Assert.True(page.StartButton.IsEnabled); // A state filter does not prevent continuing the queue.
+            Assert.False(page.StartButton.IsEnabled); // The filter hides the only open row.
             Assert.DoesNotContain("primary", page.StartButton.Classes);
             Assert.Same(page.EmptyShowAllButton, Assert.Single(EnabledPrimaries()));
             RenderSnapshot(page, open);

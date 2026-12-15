@@ -17,16 +17,17 @@ public sealed class ReaderMediaSidebarTests : IDisposable
         ReaderMediaPreferences.Default with { Sidebar = true, SidebarMinimumReaderWidth = minimum, SidebarWidth = width, SidebarRight = right };
 
     [Fact]
-    public void TheSidebarIsOnByDefaultOnTheLeftWithItsDefaultWidths()
+    public void TheSidebarIsOnByDefaultOnTheRightWithItsDefaultWidths()
     {
+        // BD-05: a new profile has the media sidebar on the right (an inspector beside the posts); a saved "Left" stays (see the stored-value test).
         Config config = new();
         Assert.True(config.ReaderMediaSidebar);
-        Assert.Equal("Left", config.ReaderMediaSidebarSide);
+        Assert.Equal("Right", config.ReaderMediaSidebarSide);
         Assert.Equal(480, config.ReaderMediaSidebarWidth);
         Assert.Equal(1280, config.ReaderMediaSidebarMinimumWidth);
         ReaderMediaPreferences media = ReaderMediaPreferences.From(config);
         Assert.True(media.Sidebar);
-        Assert.False(media.SidebarRight);
+        Assert.True(media.SidebarRight);
         Assert.Equal(ReaderMediaPreferences.Default.Video, media.Video);
         Assert.Equal(ReaderMediaPreferences.Default, media);
         Assert.True(ReaderMediaSidebarRules.IsShown(media, largeReader: true, 1920));
@@ -172,6 +173,41 @@ public sealed class ReaderMediaSidebarTests : IDisposable
         Assert.Equal(shown, ReaderMediaSidebarRules.IsShown(media, large, width));
         Assert.Equal(width is > 0 and < 480 / 0.55, ReaderMediaSidebarRules.IsCollapsedByWidth(media, width));
         Assert.Equal(480 / 0.55, ReaderMediaSidebarRules.MinimumReaderWidth(media));
+    }
+
+    [Theory]
+    [InlineData(867, false, true)]
+    [InlineData(868, false, false)]
+    [InlineData(899, false, false)]
+    [InlineData(900, true, true)]
+    [InlineData(931, true, true)]
+    [InlineData(932, true, false)]
+    [InlineData(0, true, true)]
+    [InlineData(double.PositiveInfinity, true, true)]
+    [InlineData(double.NaN, false, false)]
+    public void TheSidebarUsesBothEdgesOfTheWidthBandAndKeepsItsDecision(double width, bool current, bool expected)
+    {
+        ReaderMediaPreferences media = On(minimum: 900, width: 550);
+        bool collapsed = ReaderMediaSidebarRules.IsCollapsedByWidth(media, width, current);
+        Assert.Equal(expected, collapsed);
+        Assert.Equal(collapsed, ReaderMediaSidebarRules.IsCollapsedByWidth(media, width, collapsed));
+    }
+
+    [Theory]
+    [InlineData(true, 738)]
+    [InlineData(false, 738)]
+    public void TheSidebarOnlyFitsWhenItsMinimumAndThePostsFitTogether(bool largeReader, double minimum)
+    {
+        ReaderMediaPreferences media = On(width: ReaderDisplayPreferences.MediaSidebarWidthMinimum) with { SidebarAlways = true };
+        double gaps = ReaderMediaSidebarRules.Gaps(largeReader);
+        Assert.False(ReaderMediaSidebarRules.IsShown(media, largeReader, minimum - 1));
+        Assert.True(ReaderMediaSidebarRules.IsShown(media, largeReader, minimum));
+        Assert.True(ReaderMediaSidebarRules.IsCollapsedByWidth(media, minimum - 1, currentlyCollapsed: false, gaps: gaps));
+        Assert.False(ReaderMediaSidebarRules.IsCollapsedByWidth(media, minimum, currentlyCollapsed: false, gaps: gaps));
+        double reopen = ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: true, gaps: gaps);
+        Assert.True(reopen > minimum);
+        Assert.True(ReaderMediaSidebarRules.IsCollapsedByWidth(media, reopen - 1, currentlyCollapsed: true, gaps: gaps));
+        Assert.False(ReaderMediaSidebarRules.IsCollapsedByWidth(media, reopen, currentlyCollapsed: true, gaps: gaps));
     }
 
     [Fact]

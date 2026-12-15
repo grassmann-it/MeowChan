@@ -44,6 +44,8 @@ internal enum HtmlExportText
     OmissionDifferentVersion,
     OmissionVerificationFailed,
     OmissionNoMediaIdentity,
+    AttachmentOmissions,
+    WarningMediaOwnership,
     WarningManifestUnavailable,
     WarningDirectoryUnreadable,
     WarningManifestInvalid,
@@ -115,6 +117,8 @@ internal sealed partial class HtmlExportLocalization
         [HtmlExportText.OmissionDifferentVersion] = "No saved version matches the captured attachment",
         [HtmlExportText.OmissionVerificationFailed] = "Saved media failed verification or could not be read",
         [HtmlExportText.OmissionNoMediaIdentity] = "No retained media identity",
+        [HtmlExportText.AttachmentOmissions] = "Attachment omissions",
+        [HtmlExportText.WarningMediaOwnership] = "Media with no verifiable link to this thread were left out.",
         [HtmlExportText.WarningManifestUnavailable] = "A saved media manifest is unavailable.",
         [HtmlExportText.WarningDirectoryUnreadable] = "A saved media directory could not be read.",
         [HtmlExportText.WarningManifestInvalid] = "The media manifest is invalid; no assets were inferred or repaired.",
@@ -186,6 +190,8 @@ internal sealed partial class HtmlExportLocalization
                 [HtmlExportText.OmissionDifferentVersion] = "Keine gespeicherte Version passt zum erfassten Anhang",
                 [HtmlExportText.OmissionVerificationFailed] = "Gespeicherte Medien konnten nicht verifiziert oder gelesen werden",
                 [HtmlExportText.OmissionNoMediaIdentity] = "Keine gespeicherte Medienidentität",
+                [HtmlExportText.AttachmentOmissions] = "Ausgelassene Anhänge",
+                [HtmlExportText.WarningMediaOwnership] = "Medien ohne nachweisbare Zuordnung zu diesem Thread wurden ausgelassen.",
                 [HtmlExportText.WarningManifestUnavailable] = "Ein gespeichertes Medienmanifest ist nicht verfügbar.",
                 [HtmlExportText.WarningDirectoryUnreadable] = "Ein gespeichertes Medienverzeichnis konnte nicht gelesen werden.",
                 [HtmlExportText.WarningManifestInvalid] = "Das Medienmanifest ist ungültig; es wurden keine Medien abgeleitet oder repariert.",
@@ -253,6 +259,8 @@ internal sealed partial class HtmlExportLocalization
                 [HtmlExportText.OmissionDifferentVersion] = "Ninguna versión guardada coincide con el archivo adjunto capturado",
                 [HtmlExportText.OmissionVerificationFailed] = "Los medios guardados no superaron la verificación o no se pudieron leer",
                 [HtmlExportText.OmissionNoMediaIdentity] = "No hay identidad de medios conservada",
+                [HtmlExportText.AttachmentOmissions] = "Adjuntos omitidos",
+                [HtmlExportText.WarningMediaOwnership] = "Se omitieron los archivos cuya relación con este hilo no pudo verificarse.",
                 [HtmlExportText.WarningManifestUnavailable] = "El manifiesto de medios guardado no está disponible.",
                 [HtmlExportText.WarningDirectoryUnreadable] = "No se pudo leer un directorio de medios guardado.",
                 [HtmlExportText.WarningManifestInvalid] = "El manifiesto de medios no es válido; no se dedujeron ni repararon archivos multimedia.",
@@ -320,6 +328,8 @@ internal sealed partial class HtmlExportLocalization
                 [HtmlExportText.OmissionDifferentVersion] = "Aucune version enregistrée ne correspond à la pièce jointe capturée",
                 [HtmlExportText.OmissionVerificationFailed] = "Les médias enregistrés n’ont pas pu être vérifiés ou lus",
                 [HtmlExportText.OmissionNoMediaIdentity] = "Aucune identité de média conservée",
+                [HtmlExportText.AttachmentOmissions] = "Pièces jointes omises",
+                [HtmlExportText.WarningMediaOwnership] = "Les médias dont le lien avec ce fil ne peut pas être vérifié ont été omis.",
                 [HtmlExportText.WarningManifestUnavailable] = "Un manifeste de médias enregistré est indisponible.",
                 [HtmlExportText.WarningDirectoryUnreadable] = "Un répertoire de médias enregistré n’a pas pu être lu.",
                 [HtmlExportText.WarningManifestInvalid] = "Le manifeste des médias est invalide ; aucun média n’a été déduit ni réparé.",
@@ -387,6 +397,8 @@ internal sealed partial class HtmlExportLocalization
                 [HtmlExportText.OmissionDifferentVersion] = "Нет сохранённой версии, соответствующей захваченному вложению",
                 [HtmlExportText.OmissionVerificationFailed] = "Сохранённые медиафайлы не прошли проверку или не могут быть прочитаны",
                 [HtmlExportText.OmissionNoMediaIdentity] = "Идентификатор сохранённого медиафайла отсутствует",
+                [HtmlExportText.AttachmentOmissions] = "Пропущенные вложения",
+                [HtmlExportText.WarningMediaOwnership] = "Медиафайлы без подтверждённой связи с этим тредом пропущены.",
                 [HtmlExportText.WarningManifestUnavailable] = "Сохранённый манифест медиафайлов недоступен.",
                 [HtmlExportText.WarningDirectoryUnreadable] = "Не удалось прочитать сохранённый каталог медиафайлов.",
                 [HtmlExportText.WarningManifestInvalid] = "Манифест медиафайлов недействителен; файлы не восстанавливались и не определялись по косвенным признакам.",
@@ -421,7 +433,8 @@ internal sealed partial class HtmlExportLocalization
     {
         [English[HtmlExportText.WarningManifestUnavailable]] = HtmlExportText.WarningManifestUnavailable,
         [English[HtmlExportText.WarningDirectoryUnreadable]] = HtmlExportText.WarningDirectoryUnreadable,
-        [English[HtmlExportText.WarningManifestInvalid]] = HtmlExportText.WarningManifestInvalid
+        [English[HtmlExportText.WarningManifestInvalid]] = HtmlExportText.WarningManifestInvalid,
+        [English[HtmlExportText.WarningMediaOwnership]] = HtmlExportText.WarningMediaOwnership
     };
 
     private readonly IReadOnlyDictionary<HtmlExportText, string> _strings;

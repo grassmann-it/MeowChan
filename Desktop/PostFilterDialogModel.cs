@@ -270,7 +270,7 @@ internal sealed class PostFilterDialogModel
     internal static string PostLabel(HiddenPost post)
     {
         string thread = post.Thread.Source + " /" + post.Thread.Board + "/ " + post.Thread.Thread;
-        string label = Texts.T("postFilter.postRow", post.Post, thread) + " · " + post.Added.ToLocalTime().ToString("g", Texts.Culture);
+        string label = Texts.T("postFilter.postRow", post.Post, thread) + " · " + TimestampText.List(post.Added);
         return post.Replies ? label + " · " + Texts.T("postFilter.withReplies") : label;
     }
 

@@ -143,6 +143,10 @@ internal sealed class SyntheticShellRows : ISyntheticShellRows
         SetProperty(view, "Threads", Array.AsReadOnly(threads));
         SetProperty(view, "Boards", Array.AsReadOnly(boards));
         SetProperty(projection, "View", view);
+        DesktopWatchActivity activity = default;
+        foreach (DesktopThreadEntry entry in threads) activity = activity.Add(entry.Snapshot);
+        foreach (DesktopBoardEntry entry in boards) activity = activity.Add(entry.Snapshot);
+        SetProperty(projection, "WatchActivity", activity);
         SetProperty(projection, "CapturedAtTimestamp", Stopwatch.GetTimestamp());
         // Keep the host's own version allocator monotonic across fixture frames AND the first restored capture.
         lock (Get(_host, "_lifecycle")!)

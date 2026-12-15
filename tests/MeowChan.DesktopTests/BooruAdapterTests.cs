@@ -59,7 +59,8 @@ public sealed class BooruAdapterTests
         {
             ("http-network", null, BooruCallStatus.Offline), ("http-timeout", null, BooruCallStatus.Offline),
             ("access-denied", 403, BooruCallStatus.Denied), ("x", 401, BooruCallStatus.Denied),
-            ("not-found", 404, BooruCallStatus.NotFound), ("capability", null, BooruCallStatus.Unavailable),
+            ("not-found", 404, BooruCallStatus.NotFound), ("legacy-missing", 404, BooruCallStatus.NotFound),
+            ("http-404", 404, BooruCallStatus.Failed), ("capability", null, BooruCallStatus.Unavailable),
             (BooruSearchService_InvalidQuery, null, BooruCallStatus.InvalidInput), ("something", 500, BooruCallStatus.Failed)
         })
         {
@@ -80,6 +81,23 @@ public sealed class BooruAdapterTests
         Assert.Equal(BooruCallStatus.RateLimited, BooruSdkMapper.Map(new BooruPostDeferred(new BooruPostId("danbooru", "5"), Now, "x", 429)).Status);
         Assert.Equal(BooruCallStatus.Offline, BooruSdkMapper.Map(new BooruPostFailure(new BooruPostId("danbooru", "5"),
             new FailureDetail("http-network", "m"))).Status);
+    }
+
+    [Theory]
+    [InlineData("http-status", 404, "http-404")]
+    [InlineData("http-404", 404, "http-404")]
+    [InlineData("http-status", 523, "http-523")]
+    [InlineData("http-523", 523, "http-523")]
+    public void SzurubooruHttpFailuresKeepTheirStatusAndDoNotDeclareThePostMissing(string code, int http, string expectedCode)
+    {
+        BooruPostId id = new("szurubooru.booru.example", "43");
+        var result = BooruSdkMapper.Map(new BooruPostFailure(id, new FailureDetail(code, "gateway error", http)));
+        Assert.Equal(BooruCallStatus.Failed, result.Status);
+        Assert.Equal(expectedCode, result.Code);
+        Assert.Equal(http, result.HttpStatus);
+
+        var missing = BooruSdkMapper.Map(new BooruPostNotFound(id, 404));
+        Assert.Equal(BooruCallStatus.NotFound, missing.Status);
     }
 
     // ---- catalog reads ----------------------------------------------------------------------------------------------
@@ -106,7 +124,9 @@ public sealed class BooruAdapterTests
         BooruFinding Finding(string id, string watcher) => new(id, BooruFindingKind.Watcher, watcher, "cat", Now);
         BooruCatalogSnapshot snapshot = new(1, new[]
         {
-            Record("1", "a", Finding("f1", "w1")), Record("2", null, Finding("f2", "w1")), Record("3", null, Finding("f3", "w2"))
+            Record("1", "a", Finding("f1", "w1")),
+            Record("2", null, Finding("f2", "w1")) with { OriginalIntent = BooruOriginalIntent.Requested },
+            Record("3", null, Finding("f3", "w2"))
         }, new[]
         {
             new BooruWatcherRecord("w1", "danbooru", "cat", "Active", Now, Now, null, null, "3", 0, true),
@@ -117,10 +137,49 @@ public sealed class BooruAdapterTests
         });
         var views = BooruCatalogReadMapper.Watchers(snapshot, "danbooru");
         Assert.Equal(new[] { "w1", "w2", "w4" }, views.Select(view => view.WatcherId).ToArray());
-        Assert.Equal((2, 1), (views[0].HitCount, views[0].QueuedCount));
+        Assert.Equal((2, 1), (views[0].HitCount, views[0].LocalLinkCount));
         Assert.True(views[0].BaselineEstablished);
         Assert.Equal(BooruWatcherStatus.Paused, views[1].Status);
         Assert.Equal(BooruWatcherStatus.Error, views[2].Status); // an unreadable state is shown, never guessed
+    }
+
+    [Fact]
+    public void WatcherCardUsesOnlyItsAllowedScopedFindingsAndKeepsTheSchedulerHighWaterMark()
+    {
+        BooruWatcherRecord watcher = new("w", "e926", "cat", "Active", Now, HighWaterMark: "420104", BaselineEstablished: true);
+        BooruPostRecord Found(string id, BooruPostClaimRating rating, string? asset, string source = "e926",
+            string? instance = null, string watcherId = "w")
+        {
+            string rawRating = rating == BooruPostClaimRating.General ? "s" : "e";
+            BooruPostClaim claim = new(source, id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: rawRating, InstanceId: instance);
+            return new(source, id, claim, Now, Now, asset,
+                Findings: [new(id, BooruFindingKind.Watcher, watcherId, "cat", Now)], InstanceId: instance);
+        }
+        BooruCatalogSnapshot catalog = new(2,
+        [
+            Found("999", BooruPostClaimRating.General, "older"),
+            Found("1000", BooruPostClaimRating.General, "latest"),
+            Found("420104", BooruPostClaimRating.Explicit, "hidden"),
+            Found("420103", BooruPostClaimRating.Explicit, null),
+            Found("420102", BooruPostClaimRating.General, "foreign-source", source: "e621"),
+            Found("420101", BooruPostClaimRating.General, "foreign-instance", instance: "other"),
+            Found("420100", BooruPostClaimRating.General, "foreign-watcher", watcherId: "other")
+        ], [watcher]);
+        BooruContentFilter broad = new(1, new(BooruPostClaimRating.Explicit, "", []));
+        BooruContentFilter general = new(2, new(BooruPostClaimRating.General, "", []));
+
+        BooruWatcherView previous = Assert.Single(BooruCatalogReadMapper.Watchers(catalog, "e926", broad));
+        Assert.Equal((4, 3, "420104"), (previous.HitCount, previous.LocalLinkCount, previous.LatestPostId));
+        BooruWatcherView shown = Assert.Single(BooruCatalogReadMapper.Watchers(catalog, "e926", general));
+        Assert.Equal((2, 2, "1000"), (shown.HitCount, shown.LocalLinkCount, shown.LatestPostId));
+        Assert.True(shown.LatestPostSaved);
+        Assert.Equal("420104", watcher.HighWaterMark);
+
+        BooruContentFilter blocked = new(3, new(null, "", []));
+        BooruWatcherView hidden = Assert.Single(BooruCatalogReadMapper.Watchers(catalog, "e926", blocked));
+        Assert.Equal(0, hidden.HitCount);
+        Assert.Equal(0, hidden.LocalLinkCount);
+        Assert.Null(hidden.LatestPostId);
     }
 
     [Fact]

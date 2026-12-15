@@ -17,6 +17,18 @@ internal enum ThemeTokenVariation
     PressedAccent,
     PrimaryPressedAccent,
     SegmentPressed,
+    ChipFill,
+    ChipHoverFill,
+    TagChipArtistBackground,
+    TagChipCopyrightBackground,
+    TagChipCharacterBackground,
+    TagChipMetaBackground,
+    LoadingShimmerHighlight,
+    MediaOverlayScrim,
+    MediaOverlayScrimHover,
+    MediaOverlayScrimPressed,
+    OnMediaOverlayScrim,
+    MediaOverlayBorder,
     // Dark reuses AccentHover; Light uses the separate pressed tone, not AccentHover.
     PressedAccentBorder,
     // Breadcrumb/hyperlink text, not an outline: Dark uses AccentHover (breadcrumb only);
@@ -25,15 +37,21 @@ internal enum ThemeTokenVariation
     // Both themes use the accent RGB with 40% alpha, not an opaque seed mirror.
     AccentPreview,
     ToolbarToggleSurface,
+    ToolbarToggleForeground,
+    CaptionCloseBackground,
+    OnCaptionClose,
+    MediaBarScrim,
     // Light-only thumb hover happens to equal Muted text; it is not a text role.
-    ScrollBarHover
+    ScrollBarHover,
+    QuietChipFill,
+    QuietChipHoverFill
 }
 
 /// <summary>
 /// T1 inventory of WorkspaceStyles.axaml, not a theme loader or a palette replacement.
 /// Only exact, semantically justified aliases are mirrors. Workspace colour roles remain
-/// independent seeds even when their current values coincide (e.g. Overlay/Panel,
-/// ChipSurface/Raised, Progress/Accent in Dark). State variations are explicit findings;
+/// independent seeds even when their current values coincide (e.g. Overlay/Panel in Light,
+/// ChipSurface/Raised and Progress/Accent in Dark). State variations are explicit findings;
 /// <see cref="ThemePalette"/> gives each one an explicit derivation rule (TH1).
 /// No resource dictionaries, brushes or application state are read or changed here.
 /// </summary>
@@ -102,6 +120,21 @@ internal static class ThemeTokens
             ["NotificationCardBoxShadows"] = ShadowSeed,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
+    /// <summary>FX-11 elevation shadow tokens (Dock, Popup, Dialog; Popup shares the Overlay elevation).</summary>
+    internal static FrozenSet<string> ElevationShadowKeys { get; } = new[]
+    {
+        "Workspace.Shadow.Dock",
+        "Workspace.Shadow.Popup",
+        "Workspace.Shadow.Dialog",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>FX-11 focus/hover glow shadow tokens whose colour tracks <c>Workspace.Accent</c>.</summary>
+    internal static FrozenSet<string> AccentGlowShadowKeys { get; } = new[]
+    {
+        "Workspace.Shadow.FocusGlow",
+        "Workspace.Shadow.HoverGlow",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
     private static readonly ThemeTokenMap Dark = CreateMap(light: false);
     private static readonly ThemeTokenMap Light = CreateMap(light: true);
 
@@ -115,10 +148,80 @@ internal static class ThemeTokens
     private static ThemeTokenMap CreateMap(bool light)
     {
         // Common keys exist in BOTH dictionaries. Mapping is by role, not a hex lookup:
-        // popups -> Overlay, chip surface/border -> chip seeds, selected rows -> AccentSurface.
+        // popups -> Overlay, chip border -> ChipBorder, selected rows -> AccentSurface.
         // Semi progress fills intentionally follow Accent, NOT Workspace.Progress (Light differs).
         var mirrors = new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["Workspace.Elevated"] = "Workspace.Raised",
+            // Semantic Light/Dark aliases for shared and area-package consumers (r36-lightmode-core).
+            ["Workspace.ChipSelectedFill"] = "Workspace.ChipSelectedSurface",
+            ["Workspace.ChipForeground"] = "Workspace.Text",
+            ["Workspace.ChipMutedForeground"] = "Workspace.Muted",
+            ["Workspace.TagCategory.Artist.ChipForeground"] = "Workspace.TagCategory.Artist",
+            ["Workspace.TagCategory.Artist.ChipBorder"] = "Workspace.TagCategory.Artist",
+            ["Workspace.TagCategory.Copyright.ChipForeground"] = "Workspace.TagCategory.Copyright",
+            ["Workspace.TagCategory.Copyright.ChipBorder"] = "Workspace.TagCategory.Copyright",
+            ["Workspace.TagCategory.Character.ChipForeground"] = "Workspace.TagCategory.Character",
+            ["Workspace.TagCategory.Character.ChipBorder"] = "Workspace.TagCategory.Character",
+            ["Workspace.TagCategory.Meta.ChipForeground"] = "Workspace.TagCategory.Meta",
+            ["Workspace.TagCategory.Meta.ChipBorder"] = "Workspace.TagCategory.Meta",
+            ["Workspace.TagCategory.General.ChipForeground"] = "Workspace.Text",
+            ["Workspace.TagCategory.General.ChipBorder"] = "Workspace.ChipBorder",
+            ["Workspace.OverlayScrim"] = "Workspace.Scrim",
+            ["Workspace.AccentButtonBackground"] = "Workspace.Accent",
+            ["Workspace.AccentButtonHoverBackground"] = "Workspace.AccentHover",
+            ["Workspace.AccentButtonForeground"] = "Workspace.OnAccent",
+            ["Workspace.AccentButtonBorder"] = "Workspace.Accent",
+            ["Workspace.Divider"] = "Workspace.Border",
+            ["Workspace.DividerStrong"] = "Workspace.ControlBorder",
+            ["Workspace.SubtleText"] = "Workspace.Muted",
+            ["Workspace.FocusRing"] = "Workspace.Accent",
+            ["Workspace.SelectionSurface"] = "Workspace.AccentSurface",
+            ["Workspace.SelectionBorder"] = "Workspace.Accent",
+            ["Workspace.SelectionForeground"] = "Workspace.Text",
+            ["Workspace.TextSelectionBackground"] = "Workspace.Accent",
+            ["Workspace.TextSelectionForeground"] = "Workspace.OnAccent",
+            ["Workspace.Status.Watching.Background"] = "Workspace.AccentSurface",
+            ["Workspace.Status.Watching.Foreground"] = "Workspace.Accent",
+            ["Workspace.Status.Watching.Border"] = "Workspace.Accent",
+            ["Workspace.Status.Paused.Background"] = "Workspace.WarningSurface",
+            ["Workspace.Status.Paused.Foreground"] = "Workspace.Warning",
+            ["Workspace.Status.Paused.Border"] = "Workspace.Warning",
+            ["Workspace.Status.Error.Background"] = "Workspace.ErrorSurface",
+            ["Workspace.Status.Error.Foreground"] = "Workspace.Error",
+            ["Workspace.Status.Error.Border"] = "Workspace.Error",
+            ["Workspace.Status.Success.Background"] = "Workspace.SuccessSurface",
+            ["Workspace.Status.Success.Foreground"] = "Workspace.Success",
+            ["Workspace.Status.Success.Border"] = "Workspace.Success",
+            ["Workspace.Status.Neutral.Foreground"] = "Workspace.Text",
+            ["Workspace.Status.Neutral.Border"] = "Workspace.ChipBorder",
+            ["Workspace.Stats.Network"] = "Workspace.Accent",
+            ["Workspace.Stats.NetworkSurface"] = "Workspace.AccentSurface",
+            ["Workspace.Stats.Warning"] = "Workspace.Warning",
+            ["Workspace.Stats.Error"] = "Workspace.Error",
+            ["Workspace.Stats.Success"] = "Workspace.Success",
+            ["Workspace.Stats.Guide"] = "Workspace.Border",
+            ["Workspace.Stats.Baseline"] = "Workspace.ControlBorder",
+            ["Workspace.EmptyStateIcon"] = "Workspace.Muted",
+            ["Workspace.EmptyStateText"] = "Workspace.Muted",
+            ["Reader.Canvas"] = "Workspace.Background",
+            ["Reader.Card"] = "Workspace.Card",
+            ["Reader.Selected"] = "Workspace.AccentSurface",
+            ["Reader.Hover"] = "Workspace.Hover",
+            ["Reader.HoverCard"] = "Workspace.Card",
+            ["Reader.Edge"] = "Workspace.CardEdge",
+            ["Reader.Text"] = "Workspace.Text",
+            ["Reader.Muted"] = "Workspace.Muted",
+            ["Reader.Author"] = "Workspace.Muted",
+            ["Reader.Link"] = "Workspace.Accent",
+            ["Reader.Greentext"] = "Workspace.ReaderGreentext",
+            ["Reader.Code"] = "Workspace.ReaderCodeSurface",
+            ["Reader.Spoiler"] = "Workspace.ReaderSpoiler",
+            ["Reader.Border"] = "Workspace.ControlBorder",
+            ["Reader.OnLink"] = "Workspace.OnAccent",
+            ["Reader.Warning"] = "Workspace.Warning",
+            ["Reader.Error"] = "Workspace.Error",
+            ["Reader.Favorite"] = "Workspace.Favorite",
             ["ButtonDefaultPrimaryForeground"] = "Workspace.Text",
             ["ButtonDefaultPointeroverBackground"] = "Workspace.Hover",
             ["ButtonDefaultPressedBackground"] = "Workspace.AccentSurface",
@@ -143,9 +246,8 @@ internal static class ThemeTokens
             ["ComboBoxSelectorBorderBrush"] = "Workspace.ControlBorder",
             ["ComboBoxSelectorPointeroverBorderBrush"] = "Workspace.ControlBorder",
             ["ClosableTagForeground"] = "Workspace.Text",
-            ["ClosableTagBackground"] = "Workspace.ChipSurface",
             ["ClosableTagBorder"] = "Workspace.ChipBorder",
-            ["ClosableTagCloseButtonForeground"] = "Workspace.Muted",
+            ["ClosableTagCloseButtonForeground"] = "Workspace.Text",
             ["ClosableTagCloseButtonPointeroverForeground"] = "Workspace.Text",
             ["ClosableTagCloseButtonPressedForeground"] = "Workspace.Accent",
             ["MenuFlyoutBackground"] = "Workspace.Overlay",
@@ -195,6 +297,7 @@ internal static class ThemeTokens
             ["MenuItemDisabledInputGestureTextForeground"] = "Workspace.Muted",
             ["ListBoxItemDisabledForeground"] = "Workspace.Muted",
             ["TabItemHeaderDisabledForeground"] = "Workspace.Muted",
+            ["TextBlockDisabledForeground"] = "Workspace.Muted",
             ["TabItemLineHeaderForeground"] = "Workspace.Muted",
             ["TabItemLineHeaderPointeroverForeground"] = "Workspace.Text",
             ["TabItemLineHeaderSelectedForeground"] = "Workspace.Text",
@@ -282,7 +385,26 @@ internal static class ThemeTokens
             ["ToggleSwitchContainerCheckedDisabledBackground"] = ThemeTokenVariation.DisabledOutline,
             ["ButtonSolidPrimaryPressedBackground"] = ThemeTokenVariation.PrimaryPressedAccent,
             ["ButtonSolidPrimaryPressedBorderBrush"] = ThemeTokenVariation.PrimaryPressedAccent,
+            ["Workspace.AccentButtonPressedBackground"] = ThemeTokenVariation.PrimaryPressedAccent,
             ["Workspace.SegmentPressed"] = ThemeTokenVariation.SegmentPressed,
+            ["Workspace.ChipFill"] = ThemeTokenVariation.ChipFill,
+            ["ClosableTagBackground"] = ThemeTokenVariation.ChipFill,
+            ["Workspace.TagCategory.General.ChipBackground"] = ThemeTokenVariation.ChipFill,
+            ["Workspace.Status.Neutral.Background"] = ThemeTokenVariation.ChipFill,
+            ["Workspace.LoadingPlaceholder"] = ThemeTokenVariation.ChipFill,
+            ["Workspace.ChipHoverFill"] = ThemeTokenVariation.ChipHoverFill,
+            ["Workspace.QuietChipFill"] = ThemeTokenVariation.QuietChipFill,
+            ["Workspace.QuietChipHoverFill"] = ThemeTokenVariation.QuietChipHoverFill,
+            ["Workspace.TagCategory.Artist.ChipBackground"] = ThemeTokenVariation.TagChipArtistBackground,
+            ["Workspace.TagCategory.Copyright.ChipBackground"] = ThemeTokenVariation.TagChipCopyrightBackground,
+            ["Workspace.TagCategory.Character.ChipBackground"] = ThemeTokenVariation.TagChipCharacterBackground,
+            ["Workspace.TagCategory.Meta.ChipBackground"] = ThemeTokenVariation.TagChipMetaBackground,
+            ["Workspace.LoadingShimmerHighlight"] = ThemeTokenVariation.LoadingShimmerHighlight,
+            ["Workspace.MediaOverlayScrim"] = ThemeTokenVariation.MediaOverlayScrim,
+            ["Workspace.MediaOverlayScrimHover"] = ThemeTokenVariation.MediaOverlayScrimHover,
+            ["Workspace.MediaOverlayScrimPressed"] = ThemeTokenVariation.MediaOverlayScrimPressed,
+            ["Workspace.OnMediaOverlayScrim"] = ThemeTokenVariation.OnMediaOverlayScrim,
+            ["Workspace.MediaOverlayBorder"] = ThemeTokenVariation.MediaOverlayBorder,
             ["CheckBoxCheckedPressedBackground"] = ThemeTokenVariation.PressedAccent,
             ["CheckBoxCheckedPressedBorderBrush"] = ThemeTokenVariation.PressedAccent,
             ["RadioButtonCheckIconPressedBackground"] = ThemeTokenVariation.PressedAccent,
@@ -296,14 +418,20 @@ internal static class ThemeTokens
             ["BreadcrumbItemPressedForeground"] = ThemeTokenVariation.PressedAccentText,
             ["GridSplitterPreviewBackground"] = ThemeTokenVariation.AccentPreview,
             ["Workspace.ToolbarToggleSurface"] = ThemeTokenVariation.ToolbarToggleSurface,
+            ["Workspace.ToolbarToggleForeground"] = ThemeTokenVariation.ToolbarToggleForeground,
+            ["Workspace.CaptionCloseBackground"] = ThemeTokenVariation.CaptionCloseBackground,
+            ["Workspace.OnCaptionClose"] = ThemeTokenVariation.OnCaptionClose,
+            ["Workspace.MediaBarScrim"] = ThemeTokenVariation.MediaBarScrim,
             ["DataGridDropLocationIndicatorBackground"] = ThemeTokenVariation.AccentPreview,
         };
 
+        mirrors.Add("ScrollBarThumbForeground", "Workspace.ControlBorder");
+        if (!light)
+            mirrors.Add("ScrollBarThumbPointeroverForeground", "Workspace.Muted");
         if (light)
         {
             // These overrides exist only in Light. Dark inherits Semi/Ursa defaults;
             // absence is NOT permission to invent the corresponding Dark overrides.
-            mirrors.Add("ScrollBarThumbForeground", "Workspace.ControlBorder");
             mirrors.Add("TextBoxPlaceholderForeground", "Workspace.Muted");
             mirrors.Add("ComboBoxSelectorPlaceHolderForeground", "Workspace.Muted");
             mirrors.Add("CheckBoxDisabledForeground", "Workspace.Muted");
@@ -340,7 +468,8 @@ internal sealed record ThemeTokenMap(
         if (ThemeTokens.Seeds.Contains(key)) return ThemeTokenClassification.Seed;
         if (Mirrors.ContainsKey(key)) return ThemeTokenClassification.Mirror;
         if (Variations.ContainsKey(key)) return ThemeTokenClassification.Variation;
-        if (key == ThemeTokens.ShadowSeed || ThemeTokens.ShadowMirrors.ContainsKey(key))
+        if (key == ThemeTokens.ShadowSeed || ThemeTokens.ShadowMirrors.ContainsKey(key)
+            || ThemeTokens.ElevationShadowKeys.Contains(key) || ThemeTokens.AccentGlowShadowKeys.Contains(key))
             return ThemeTokenClassification.Shadow;
         return ThemeTokenClassification.Unknown;
     }

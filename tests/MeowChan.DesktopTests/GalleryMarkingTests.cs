@@ -233,15 +233,20 @@ public sealed class GalleryMarkingTests : IDisposable
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         PrivateTagStore store = new(temp.Path, lease);
         MediaTagSubject a = Subject("a", 'a'), b = Subject("b", 'b'), shown = Subject("s", 's');
-        using QuickTagSession session = new(QuickTagTarget.For(Selection(store, [a, b])));
+        MediaSelectionTagSession marked = Selection(store, [a, b]);
+        using QuickTagSession session = new(QuickTagTarget.For(marked));
         await session.AddAsync("cat");
-        session.Retarget(QuickTagTarget.For(Single(store, shown)));
+        MediaTagSession current = Single(store, shown);
+        IQuickTagTarget currentTarget = QuickTagTarget.For(current);
+        session.Retarget(currentTarget);
         await session.AddAsync("dog"); // a later step on the single medium
 
         await session.UndoAsync();     // reverts dog on the shown medium
         Assert.Empty(NamesOn(store, shown));
         Assert.Equal(new[] { "cat" }, NamesOn(store, a));
         await session.UndoAsync();     // reverts the selection step on exactly a and b
+        Assert.True(marked.Undone);
+        Assert.Same(currentTarget, session.Target);
         Assert.Empty(NamesOn(store, a));
         Assert.Empty(NamesOn(store, b));
         Assert.Empty(NamesOn(store, shown));
@@ -318,7 +323,8 @@ public sealed class GalleryMarkingTests : IDisposable
         }
         public IQuickTagTarget? OpenTarget(GalleryEntry entry, out string? unavailableReason) =>
             SubjectOf(entry, out unavailableReason) is { } subject ? QuickTagTarget.For(Single(store, subject)) : null;
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason)
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null)
         {
             SelectionOpens++;
             unavailableReason = null;
@@ -330,7 +336,7 @@ public sealed class GalleryMarkingTests : IDisposable
         public QuickTagOptions Options => Limits;
         public TagContextOptions ContextOptions => TagContextOptions.Default;
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) => throw new NotSupportedException();
         public void OpenAdvanced(GalleryEntry entry) { }
     }
 
@@ -515,8 +521,30 @@ public sealed class GalleryMarkingTests : IDisposable
 
         surface.MarkedCount = 0;
         Assert.False(surface.MarkBar.IsVisible);
-        surface.Announce(null);
+        surface.Announce((string?)null);
         Assert.StartsWith("Added “cat”", surface.Status.Text);
+    }
+
+    [Fact]
+    public void ABuiltAnnouncementIsBuiltAgainWhenTheLanguageChanges()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        using QuickTagSession session = new(QuickTagTarget.For(Selection(store, [Subject("a", 'a')])));
+        using QuickTagSurface surface = new(session, platform: ShortcutPlatform.Linux) { TargetLabel = "1 media file" };
+        string previous = Texts.Language;
+        try
+        {
+            Texts.SetLanguage("en");
+            GalleryMarkResult result = new(GalleryMarkOutcome.Marked, "a.png", 3, 10);
+            surface.Announce(() => GalleryTagPanelCommands.MarkAnnouncement(result));
+            Assert.Equal(GalleryTagPanelCommands.MarkAnnouncement(result), surface.Status.Text);
+            Texts.SetLanguage("de");
+            surface.Refresh(); // the attached surface does this on Texts.Changed (RelocalizeAll)
+            Assert.Equal("„a.png“ markiert. Insgesamt markiert: 3.", surface.Status.Text);
+        }
+        finally { Texts.SetLanguage(previous); }
     }
 
     // ---- texts and source contracts -----------------------------------------------------------------------------
@@ -567,8 +595,22 @@ public sealed class GalleryMarkingTests : IDisposable
         Assert.DoesNotContain("Marks", ReadSource("Desktop/GalleryViewer.Overlay.cs"));
         // The seek bar's own loop-range canvas (_seekMarks, V1 transport) is not tag marking; only that identifier is allowed.
         Assert.DoesNotContain("Marks", Regex.Replace(ReadSource("Desktop/GalleryVideoPlayer.cs"), @"\b_seekMarks\b", ""));
-        // The commands are wired only here: the ids are in the wired list and the handlers exist.
-        Assert.Contains("MarkNext, MarkPrevious, ThreadSection, Undo, StampApply }", ReadSource("Desktop/Commands/QuickTagCommands.cs"));
+        (string Id, QuickTagKeyAction Action)[] panelCommands =
+        [
+            (QuickTagCommands.MarkNext, QuickTagKeyAction.MarkNext),
+            (QuickTagCommands.MarkPrevious, QuickTagKeyAction.UnmarkPrevious),
+            (QuickTagCommands.ThreadSection, QuickTagKeyAction.ThreadSection),
+            (QuickTagCommands.Undo, QuickTagKeyAction.Undo),
+            (QuickTagCommands.StampApply, QuickTagKeyAction.ApplyStamp),
+            (QuickTagCommands.FocusField, QuickTagKeyAction.FocusField)
+        ];
+        foreach (var (id, action) in panelCommands)
+        {
+            Assert.True(CommandCatalog.TryGet(id, out _), id);
+            Assert.Contains(id, QuickTagCommands.WiredIds);
+            Assert.Contains(id, GalleryTagPanelCommands.Handled);
+            Assert.Equal(new QuickTagKeyRoute(action), GalleryTagPanelCommands.RouteOf(id));
+        }
     }
 
     private static string ReadSource(string relative)

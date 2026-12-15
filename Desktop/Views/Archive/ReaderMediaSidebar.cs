@@ -15,6 +15,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -37,15 +38,16 @@ internal static partial class ReaderMediaSidebarRules
     /// <summary>A medium that is not ready after this long shows its placeholder (a warm cache answers well before).</summary>
     internal const int PlaceholderDelayMs = 100;
     /// <summary>The posts keep at least this width beside the sidebar.</summary>
-    internal const double PostsMinimumWidth = 480;
-    internal const double SplitterWidth = 6;
+    internal const double PostsMinimumWidth = ReaderDisplayPreferences.ContentWidthMinimum;
+    internal const double SplitterWidth = PanelResizeGrip.DockGap;
     internal const double MaximumReaderWidthFraction = 0.55;
+    private const double WidthHysteresis = 32;
 
     /// <summary>
-    /// The archive view keeps a gap of this width on each side of the splitter beside the posts card (as the archive split does between
-    /// the thread list and the reader); the large reader's frame has none. Layout constant.
+    /// D33: <see cref="SplitterWidth"/> already carries <see cref="PanelResizeGrip.DockGap"/> (8 DIP gutter on each side of the
+    /// centered 2 DIP handle), so neither view adds extra track margins around the splitter.
     /// </summary>
-    internal const double ArchiveViewGap = 6;
+    internal const double ArchiveViewGap = 0;
 
     /// <summary>
     /// Switched on for this view: the large reader shows the sidebar when it is on (Large reader only or Always), the archive view only
@@ -65,11 +67,15 @@ internal static partial class ReaderMediaSidebarRules
         options.Mode == ReaderMediaClickMode.Gallery;
 
     /// <summary>
-    /// Shown when switched on for this view (<see cref="IsOn"/>) and only while the reader is at least the configured width. An unknown
-    /// width (not laid out yet) counts as wide enough, so opening the reader does not lay the posts out twice.
+    /// Shown when switched on for this view (<see cref="IsOn"/>) and the host's width allows the sidebar.
     /// </summary>
+    internal static bool IsShown(ReaderMediaPreferences media, bool largeReader, bool collapsedByWidth) =>
+        IsOn(media, largeReader) && !collapsedByWidth;
+
     internal static bool IsShown(ReaderMediaPreferences media, bool largeReader, double readerWidth) =>
-        IsOn(media, largeReader) && !IsCollapsedByWidth(media, readerWidth);
+        IsShown(media, largeReader, IsCollapsedByWidth(media, readerWidth, gaps: Gaps(largeReader)));
+
+    internal static double Gaps(bool largeReader) => largeReader ? 0 : 2 * ArchiveViewGap;
 
     /// <summary>
     /// The sidebar switch (View option, Primary+Shift+M and × in the sidebar) acts on the view it is used in: in the large reader it
@@ -82,13 +88,51 @@ internal static partial class ReaderMediaSidebarRules
         return IsOn(media, largeReader: false) ? media with { SidebarAlways = false } : media with { Sidebar = true, SidebarAlways = true };
     }
 
-    /// <summary>The earlier of the saved threshold and the width at which the configured sidebar occupies its allowed share.</summary>
-    internal static double MinimumReaderWidth(ReaderMediaPreferences media) =>
-        Math.Min(media.Clamped().SidebarMinimumReaderWidth, ClampWidth(media.SidebarWidth) / MaximumReaderWidthFraction);
+    /// <summary>The threshold with hysteresis, bounded by the combined minimum width of posts, sidebar and splitter.</summary>
+    internal static double MinimumReaderWidth(ReaderMediaPreferences media, bool? currentlyCollapsed = null, double gaps = 0)
+    {
+        double minimum = HardMinimumReaderWidth(media, gaps);
+        int configuredMinimum = Math.Clamp(media.SidebarMinimumReaderWidth, ReaderDisplayPreferences.MediaSidebarReaderWidthMinimum,
+            ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum);
+        double nominal = Math.Max(minimum, Math.Min(configuredMinimum, ClampWidth(media.SidebarWidth) / MaximumReaderWidthFraction));
+        bool? currentlyOnSide = currentlyCollapsed.HasValue ? !currentlyCollapsed.Value : null;
+        return AdaptiveMediaDockRules.SideWidthThreshold(nominal, minimum, currentlyOnSide);
+    }
 
-    /// <summary>Whether the configured sidebar would need more than its allowed share of the reader.</summary>
-    internal static bool IsCollapsedByWidth(ReaderMediaPreferences media, double readerWidth) =>
-        double.IsFinite(readerWidth) && readerWidth > 0 && readerWidth < MinimumReaderWidth(media);
+    internal static double HardMinimumReaderWidth(ReaderMediaPreferences media, double gaps = 0) =>
+        media.ContentMinimumWidth + SplitterWidth + gaps + ReaderDisplayPreferences.MediaSidebarWidthMinimum;
+
+    internal static AdaptiveMediaDockPlan ResolveDock(
+        ReaderMediaPreferences media,
+        bool largeReader,
+        double readerWidth,
+        double availableHeight,
+        double? dragBottomHeight = null,
+        bool? currentlyCollapsedByWidth = null,
+        bool? currentlyAtBottom = null)
+    {
+        double gaps = Gaps(largeReader);
+        double hardMinWidth = HardMinimumReaderWidth(media, gaps);
+        double nominalWidth = MinimumReaderWidth(media, currentlyCollapsed: null, gaps);
+        bool? currentlyOnSide = currentlyCollapsedByWidth.HasValue ? !currentlyCollapsedByWidth.Value : null;
+        return AdaptiveMediaDockRules.Resolve(
+            panelEnabled: IsOn(media, largeReader),
+            placement: media.SidebarPlacement,
+            hostWidth: readerWidth,
+            nominalSideWidth: nominalWidth,
+            hardMinimumSideWidth: hardMinWidth,
+            availableHeight: availableHeight,
+            desiredBottomHeight: dragBottomHeight ?? media.SidebarDockHeight,
+            currentlyOnSide: currentlyOnSide,
+            currentlyAtBottom: currentlyAtBottom);
+    }
+
+    /// <summary>Resolves automatic collapse from the full host width, retaining the current decision inside the band.</summary>
+    internal static bool IsCollapsedByWidth(ReaderMediaPreferences media, double readerWidth, bool? currentlyCollapsed = null, double gaps = 0)
+    {
+        if (!double.IsFinite(readerWidth) || readerWidth <= 0) return currentlyCollapsed ?? false;
+        return readerWidth < MinimumReaderWidth(media, currentlyCollapsed, gaps);
+    }
 
     /// <summary>A dragged width as the setting stores it: whole pixels within the setting's bounds.</summary>
     internal static int ClampWidth(double width) => double.IsFinite(width)
@@ -97,12 +141,14 @@ internal static partial class ReaderMediaSidebarRules
 
     /// <summary>The width the sidebar gets in a reader this wide: the setting, but never so wide that the posts drop below their minimum
     /// (<paramref name="gaps"/>: the room the archive view keeps beside the splitter).</summary>
-    internal static double EffectiveWidth(int configured, double readerWidth, double gaps = 0)
+    internal static double EffectiveWidth(int configured, double readerWidth, double gaps = 0, double postsMinimumWidth = PostsMinimumWidth) =>
+        Math.Min(ClampWidth(configured), MaximumWidth(readerWidth, gaps, postsMinimumWidth));
+
+    internal static double MaximumWidth(double readerWidth, double gaps, double postsMinimumWidth)
     {
-        double width = ClampWidth(configured);
-        if (!double.IsFinite(readerWidth) || readerWidth <= 0) return width;
-        double room = readerWidth - SplitterWidth - Math.Max(0, gaps) - PostsMinimumWidth;
-        return Math.Max(ReaderDisplayPreferences.MediaSidebarWidthMinimum, Math.Min(width, room));
+        if (!double.IsFinite(readerWidth) || readerWidth <= 0) return ReaderDisplayPreferences.MediaSidebarWidthMaximum;
+        double room = readerWidth - SplitterWidth - Math.Max(0, gaps) - postsMinimumWidth;
+        return Math.Clamp(room, ReaderDisplayPreferences.MediaSidebarWidthMinimum, ReaderDisplayPreferences.MediaSidebarWidthMaximum);
     }
 
     /// <summary>
@@ -250,7 +296,10 @@ internal sealed partial class ReaderMediaSidebar : Border
     private readonly MediaPositionPill _positionPill = new("ReaderMediaSidebarThreadPosition", announce: false);
     private readonly MediaInfoBar _infoBar;
     private readonly StackPanel _info = new() { Name = "ReaderMediaSidebarInfo", Spacing = 8 };
-    private readonly MediaSidebarFacts _facts = new();
+    private GalleryEntry? _savedVersionInfo;
+    private Action<GalleryEntry>? _selectSavedVersion;
+    private ComboBox? _savedVersionSelector;
+    private bool _savedVersionMismatch;
     private GalleryVideoPlayer? _factPlayer;
     private int _videoFactRevision;
     private GalleryVideoPlayer? _readingTrackDimensions;
@@ -260,20 +309,39 @@ internal sealed partial class ReaderMediaSidebar : Border
     private long? _savedBytes, _sourceBytes;
     private MediaProviderSizeHint? _sourceHint;
     private bool _historical;
+    private bool _previewOnly;
     private readonly TextBlock _provenanceNote = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
     private GalleryTagPanelPosition? _threadPosition;
     private Action? _cancelTagEditor;
     private Control? _tagEditorAnchor;
     private string _postLine = string.Empty, _fileName = string.Empty, _detail = string.Empty;
-    private readonly Grid _frame = new() { ClipToBounds = true, Background = Brushes.Transparent };
+    // The media canvas (E0): the letterbox around a picture is the canvas, not the page behind it.
+    private readonly Grid _frame = new() { ClipToBounds = true };
+    private readonly VideoFrame? _videoFrame;
+    private readonly bool _frameOnly, _stageSurfaceOnly;
     private readonly Image _image = new() { Stretch = Stretch.Uniform, IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly SidebarGifPlayback _gif;
     private readonly Border _placeholder = new() { IsHitTestVisible = false };
     private readonly TextBlock _status = new TextBlock
     {
         TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
-        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16)
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     }.MetaText();
+    private readonly Border _statusPill = new()
+    {
+        Name = "ReaderMediaSidebarStatusPill",
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(WorkspaceMetrics.SectionInset),
+        IsHitTestVisible = false, IsVisible = false
+    };
+    private readonly WorkspaceEmptyState _emptyState = new()
+    {
+        Name = "ReaderMediaSidebarEmptyState", IconRole = "image", IsVisible = false
+    };
+    private readonly Button _emptyAction = new() { Name = "ReaderMediaSidebarEmptyAction", HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
+    private string? _shownEmptyKey, _shownEmptyTitleKey;
+    private bool _showingEmptySelection;
+    private bool HasStatus => _status.IsVisible || _emptyState.IsVisible && !_showingEmptySelection;
     // Centred on the frame, which is centred on the picture; its size follows the picture that is shown (VideoPlayMark).
     private readonly VideoPlayMarkView _play = new() { Name = "ReaderMediaSidebarPlay", IsVisible = false };
     // The shared media badges over exactly the shown picture. The sidebar keeps its own play button (MediaPlayMarkMode.External) and draws no
@@ -290,13 +358,14 @@ internal sealed partial class ReaderMediaSidebar : Border
     private readonly MediaCompactHeader _header;
     // Polite live region: the page sets its text once the selection rested (AnnounceDelayMs).
     private readonly TextBlock _live = new() { Name = "ReaderMediaSidebarLive", Classes = { "workspace-meta" }, Opacity = 0, IsHitTestVisible = false, Height = 0 };
-    private readonly GalleryDecisionRow _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true);
+    private readonly GalleryDecisionRow _decision;
     private readonly TextBlock _decisionError = new()
     {
         Name = "ReaderMediaSidebarDecisionError", Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false,
         [!MarginProperty] = new DynamicResourceExtension("Workspace.Inset.MediaDecisionError")
     };
     private readonly Button _editTags = new() { Name = "ReaderMediaSidebarEditTags" };
+    private readonly Button? _rateAndTag;
     private Func<bool>? _favoriteAvailable;
     private Func<bool>? _isFavorite;
     private Func<string?>? _favoriteError;
@@ -313,45 +382,40 @@ internal sealed partial class ReaderMediaSidebar : Border
     private string? _mediumKey;
     private int _mediumRevision;
     private bool? _imageVerified = true;
+    private bool _verifiedWithoutPicture;
     private GalleryEntry? _verifiedImage;
     private readonly Dictionary<IPointer, int> _decisionPresses = new();
-    // R11: the thumbnail strip of a post with several files: a single tab stop, ← → move, the counter beside it.
-    private readonly ListBox _strip = new()
-    {
-        Name = "ReaderMediaSidebarStrip", SelectionMode = SelectionMode.Single, Background = Brushes.Transparent,
-        Padding = new Thickness(0), BorderThickness = new Thickness(0),
-        ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() => new StackPanel
-        { Orientation = Orientation.Horizontal, Spacing = ReaderMediaMultiRules.ThumbnailSpacing })
-    };
+    // R11: shared horizontal filmstrip of all files of the post (single tab stop, ← → move, virtualized thumbnail decode, video play badge).
+    private PostMediaFilmstrip? _strip;
     private readonly TextBlock _stripCounter = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap }.MetaText();
     private readonly Grid _stripRow = new() { Name = "ReaderMediaSidebarStripRow", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, IsVisible = false };
-    private readonly List<StripThumbnail> _thumbnails = new();
-    private readonly Dictionary<int, (Bitmap Bitmap, Action<Bitmap> Release)> _stripBitmaps = new();
-    private int _stripStart = -1, _stripCount, _stripCurrent;
-    private bool _stripSyncing;
+    private PreviewOwner _pixelOwner = PreviewOwner.ReaderSidebar;
     private Bitmap? _bitmap;
     private Action<Bitmap>? _release;
 
     // The texts and the toggle command of the host: the reader's sidebar says "post", the Media page's panel says "medium" (same view, other words).
     /// <summary>The key of the accessible region name and the Media page panel's empty header.</summary>
     internal string TitleKey { get; set; } = "reader.sidebar.title";
-    internal bool ShowEmptyTitle { get; init; }
+    internal bool ShowPanelHeading { get; init; }
+    internal string EmptyTitleKey { get; init; } = "emptyState.readerSidebar.title";
     /// <summary>The key of the text shown while nothing is selected.</summary>
     internal string EmptyKey { get; set; } = "reader.sidebar.empty";
+    /// <summary>The optional UIX-15 action key of the themed empty state; null keeps the state without an action.</summary>
+    internal string? EmptyActionKey { get; set; }
+    /// <summary>Whether the host can currently perform the empty state's action.</summary>
+    internal bool EmptyActionEnabled { get; set; } = true;
+
+    internal void UseQuietEmptyState()
+    {
+        _emptyState.Classes.AddRange(["workspace-empty-icon-state", "workspace-empty-quiet"]);
+    }
+
+    /// <summary>Raised by the themed empty state's single action.</summary>
+    internal event EventHandler? EmptyActionRequested;
     /// <summary>The key of the cross's name and tip.</summary>
     internal string CloseKey { get; set; } = "reader.sidebar.close";
     /// <summary>The command whose shortcut the cross's tip names; null for a host whose cross has no command.</summary>
     internal string? ToggleCommandId { get; set; } = "reader.sidebar.toggle";
-
-    /// <summary>One thumbnail of the strip: the list item, its frame (the current one has the accent edge) and its picture.</summary>
-    private sealed class StripThumbnail
-    {
-        internal required int Index;
-        internal required ListBoxItem Item;
-        internal required Border Frame;
-        internal required Image Picture;
-        internal required Border Placeholder;
-    }
 
     internal sealed record StripTarget(ResourceId Thread, string PostId, int Index, string AttachmentKey);
 
@@ -368,20 +432,31 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// <summary>The card: the medium, the strip and the video's controls inside one edge (smoke seam for flush layouts).</summary>
     internal Control Card => _card;
     /// <summary>The header line above the card (post, file, size and its buttons).</summary>
-    internal Control HeaderRow => _header;
+    internal MediaCompactHeader HeaderRow => _header;
+    internal void InsertLayoutLock(Control indicator) => _header.InsertLayoutLock(indicator);
+
     internal MediaPositionPill PositionPill => _positionPill;
     internal TextBlock Title => _heading;
     internal Func<Control, CancellationToken, Task>? OpenTagsAsync { get; set; }
-    internal string DecisionKeyContext { set { _decision.KeyContext = _headerFavorite.KeyContext = value; } }
+    internal string DecisionKeyContext
+    {
+        set
+        {
+            _decision.KeyContext = _headerFavorite.KeyContext = value;
+            SyncPlacementMenuContext();
+        }
+    }
     internal GalleryDecisionRow DecisionRow => _decision;
     /// <summary>Space above the header line, included in the vertical budget of the header and card.</summary>
     internal const double HeaderTopInset = WorkspaceMetrics.MediaFirstInset;
     /// <summary>The height of the primary header row, shared with workspace controls.</summary>
     internal const double HeaderLineHeight = 48;
     internal Image Picture => _image;
+    internal void RemovePosterPlayMark() => _frame.Children.Remove(_play);
 
     internal bool IsMediaSurfaceSource(object? source, ReaderInlineVideoSlot? video) => source is Visual visual
-        && (InBar(_image, visual) || InBar(_play, visual)
+        && (InBar(_image, visual) || _localPicture is not null && ReferenceEquals(visual, _frame)
+            || InBar(_play, visual)
             || video is not null && InBar(video.Activator, visual)
             || _factPlayer is not null && InBar(_factPlayer, visual));
 
@@ -402,7 +477,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     private void OnFramePointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.GetCurrentPoint(_frame).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
-        if (e.Handled || IsOverlaySource(e.Source))
+        if (e.Handled || IsOverlaySource(e.Source) || InStageChrome(e.Source)
+            || _dockStage && !PictureContains(e.GetPosition(this)) && _factPlayer == null)
         {
             // A consumed left press (including a Mac context click) cannot turn its release into playback.
             // It also starts no sequence of ordinary picture taps.
@@ -423,18 +499,25 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal bool CanPlayFromFrame(IPointer pointer, string? key) =>
         key != null && key == _mediumKey && !IsShowingStalePicture && IsCurrentFramePress(pointer);
 
+    internal string? DescribedMediumKey => _mediumKey;
+
     private bool PictureContains(Point position) => _bitmap != null && _image.IsEffectivelyVisible
         && this.TranslatePoint(position, _image) is { } point && new Rect(_image.Bounds.Size).Contains(point);
 
     internal Func<string, CancellationToken, Task>? BeforePreviewDecodeForTests { get; set; }
     internal Bitmap? Shown => _bitmap;
+    internal PreviewOwner PixelOwner
+    {
+        get => _pixelOwner;
+        init { _pixelOwner = value; if (_strip is { } strip) strip.PixelOwner = value; }
+    }
     /// <summary>
     /// The load state of the picture (which load is the latest, which medium is shown and how large): the host asks it before it decodes, the view
     /// tells it what it shows, so the picture never flashes back to "Loading…" (<see cref="ReaderMediaSidebarLoadState"/>).
     /// </summary>
     internal ReaderMediaSidebarLoadState Load { get; } = new();
     internal string LiveText => _live.Text ?? string.Empty;
-    internal string StatusText => _status.IsVisible ? _status.Text ?? string.Empty : string.Empty;
+    internal string StatusText => (_emptyState.IsVisible ? _emptyState.Sentence?.Text : _status.IsVisible ? _status.Text : null) ?? string.Empty;
     internal bool IsDimmed => _image.Opacity < 1;
 
     /// <summary>Raised by a single click on the picture (the host toggles video playback or honours an explicit gallery setting).</summary>
@@ -444,40 +527,70 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     /// <summary>The strip is on screen (a post with several shown files).</summary>
     internal bool StripVisible => _stripRow.IsVisible;
-    internal ListBox Strip => _strip;
+    internal ListBox Strip => Filmstrip;
+    internal PostMediaFilmstrip Filmstrip => _strip ??= CreateFilmstrip();
     /// <summary>The counter beside the strip ("2 of 4"); empty while the strip is hidden.</summary>
     internal string StripCounterText => _stripRow.IsVisible ? _stripCounter.Text ?? string.Empty : string.Empty;
-    /// <summary>The files (0-based, within the post) the strip shows now, in order.</summary>
-    internal IReadOnlyList<int> StripIndexes => _thumbnails.ConvertAll(thumbnail => thumbnail.Index);
+    /// <summary>All files (0-based, within the post) in the horizontal filmstrip, in order.</summary>
+    internal IReadOnlyList<int> StripIndexes => _strip?.AllIndexes ?? [];
+    /// <summary>Indices currently inside the visible horizontal viewport plus preload (for virtualized thumbnail decode).</summary>
+    internal IReadOnlyList<int> VisibleStripIndexes => _strip?.VisibleIndexes ?? [];
     /// <summary>The current file as the strip marks it (-1 without a strip).</summary>
-    internal int StripCurrent => _stripRow.IsVisible ? _stripCurrent : -1;
+    internal int StripCurrent => _stripRow.IsVisible ? _strip?.CurrentIndex ?? -1 : -1;
     /// <summary>Whether the thumbnail of this file already holds a picture.</summary>
-    internal bool HasStripPicture(int index) => _stripBitmaps.ContainsKey(index);
+    internal bool HasStripPicture(int index) => _strip?.HasPicture(index) == true;
 
     /// <summary>A thumbnail was chosen (click, Enter, Space or an arrow key): the file's index within the post.</summary>
     internal event EventHandler<int>? StripSelected;
     /// <summary>A thumbnail was opened by a double click (interaction audit 1.1.0): the page shows it and opens it in the gallery.</summary>
     internal event EventHandler<int>? StripActivated;
+    /// <summary>The visible horizontal thumbnail window changed (scroll or resize).</summary>
+    internal event EventHandler? StripViewportChanged;
     internal Func<StripTarget, bool>? StripTargetIsCurrent { get; set; }
 
     // The video row shows while one of its parts does. The strip's top margin supplies the 8 dip gap when both rows are visible.
     private void UpdateCardRows()
     {
-        _videoRow.IsVisible = _videoRow.Children.Any(child => child.IsVisible);
-        const double inset = WorkspaceMetrics.MediaFirstInset;
-        _stripRow.Margin = new Thickness(inset);
-        _videoRow.Margin = new Thickness(inset, inset, inset, _stripRow.IsVisible ? 0 : inset);
+        _videoRow.IsVisible = _videoRow.MinHeight > 0 || _videoRow.Children.Any(child => child.IsVisible);
+        UpdateCardInsets();
         UpdateInfoLayout();
     }
 
-    internal ReaderMediaSidebar()
+    private void UpdateCardInsets()
     {
-        _gif = new(_image, () => !PictureIsStale);
+        if (_dockStage) return;
+        _stripRow.Margin = Padding;
+        _videoRow.Margin = new Thickness(Padding.Left, Padding.Top, Padding.Right, _stripRow.IsVisible ? 0 : Padding.Bottom);
+    }
+
+    internal MediaColorLabelEditor? ColorLabelEditor { get; }
+
+    internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false, bool frameOnly = false,
+        bool stageFacts = false, bool bottomColorLabel = false, Button? rateAndTag = null, bool keepInlineEditor = false, bool stageSurfaceOnly = false)
+    {
+        _frameOnly = frameOnly;
+        _stageSurfaceOnly = stageSurfaceOnly;
+        _rateAndTag = rateAndTag;
+        _stageFacts = stageFacts;
+        _keepInlineEditor = keepInlineEditor;
+        if (keepInlineEditor) _bottomRating.Spacing = WorkspaceMetrics.Space4;
+        _bottomColorLabelOnly = bottomColorLabel && !colorLabelActions;
+        _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
+        _gif = new(_image, () => !PictureIsStale && IsPictureVisiblyExposed);
         Name = "ReaderMediaSidebar";
-        Padding = new Thickness(WorkspaceMetrics.MediaFirstInset);
+        this[!PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaCard");
+        PropertyChanged += (_, change) =>
+        {
+            if (change.Property == PaddingProperty) UpdateCardInsets();
+            if (change.Property == PaddingProperty || change.Property == BorderThicknessProperty) UpdateEmptyStateInset();
+        };
+        UpdateEmptyStateInset();
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
-        _placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
-        _placeholder[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
+        // E0: the media stands on the canvas behind it, not on the reader's surface (design language §3).
+        _frame[!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
+        _placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.LoadingPlaceholder");
+        _placeholder[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+        _statusPill.Child = _status;
         _play.VerticalAlignment = VerticalAlignment.Center;
         _image.SizeChanged += (_, e) =>
         {
@@ -491,31 +604,35 @@ internal sealed partial class ReaderMediaSidebar : Border
         _frame.Children.Add(_image);
         _frame.Children.Add(_play);
         _frame.Children.Add(_badges);
-        _frame.Children.Add(_status);
+        _frame.Children.Add(_statusPill);
+        _emptyState.Children.Add(new TextBlock { Name = "ReaderMediaSidebarEmptyText", Classes = { WorkspaceEmptyState.TextClass } });
+        _emptyAction.Click += (_, _) => EmptyActionRequested?.Invoke(this, EventArgs.Empty);
         _frame.AddHandler(PointerPressedEvent, OnFramePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         _frame.PointerReleased += (_, e) =>
         {
-            if (e.InitialPressMouseButton != MouseButton.Left || IsOverlaySource(e.Source)
-                || !IsCurrentFramePress(e.Pointer) || (_bitmap != null ? PictureIsStale : !_status.IsVisible)) return;
+            if (e.InitialPressMouseButton != MouseButton.Left || IsOverlaySource(e.Source) || InStageChrome(e.Source)
+                || (_emptyState.IsVisible && _showingEmptySelection) || !IsCurrentFramePress(e.Pointer)
+                || (_bitmap != null ? PictureIsStale : !HasStatus && !_frameOnly)) return;
             e.Handled = true;
             PictureActivated?.Invoke(this, EventArgs.Empty);
         };
 
         _frame.DoubleTapped += (_, e) =>
         {
-            if (IsOverlaySource(e.Source) || !IsCurrentFramePress(e.Pointer) || (_bitmap != null ? PictureIsStale : !_status.IsVisible)) return;
+            if (_dockStage || IsOverlaySource(e.Source) || !IsCurrentFramePress(e.Pointer) || (_bitmap != null ? PictureIsStale : !HasStatus)) return;
             e.Handled = true;
             GalleryRequested?.Invoke(this, EventArgs.Empty);
         };
 
         _frame.Children.CollectionChanged += (_, change) =>
         {
+            if (_frameOnly && !_stageFacts) return;
             if (_factPlayer != null && change.OldItems?.Contains(_factPlayer) == true)
             {
                 _factPlayer.ViewSurfaceChanged -= RefreshVideoSize;
                 _factPlayer.DurationChanged -= RefreshVideoDuration;
                 _factPlayer = null;
-                if (OperatingSystem.IsWindows()) ConfigureInfo(_infoPreferences);
+                if (OperatingSystem.IsWindows()) { PositionBars(); RevealBars(); }
             }
             if (change.NewItems?.OfType<GalleryVideoPlayer>().FirstOrDefault() is { } player)
             {
@@ -523,12 +640,19 @@ internal sealed partial class ReaderMediaSidebar : Border
                 _videoFactRevision = _mediumRevision;
                 player.ViewSurfaceChanged += RefreshVideoSize;
                 player.DurationChanged += RefreshVideoDuration;
-                if (OperatingSystem.IsWindows()) ConfigureInfo(_infoPreferences);
+                if (OperatingSystem.IsWindows()) { PositionBars(); RevealBars(); }
             }
+            RefreshStageSections();
         };
-        _info.Children.Add(_facts);
         _extraFacts.Children.Add(_provenanceNote);
-        _infoBar = new MediaInfoBar(_decision, _editTags, OpenTagEditor, ShowAllTags) { TagChipCreated = InstallTagMenu };
+        if (colorLabelActions || bottomColorLabel)
+        {
+            ColorLabelEditor = new MediaColorLabelEditor();
+            TrackDecisionPress(ColorLabelEditor);
+        }
+        _decision.CanChange = () => !_readingMetadata && CanUseMediaActions;
+        _headerFavorite.CanChange = () => !_readingMetadata;
+        _infoBar = new MediaInfoBar(_decision, _editTags, OpenTagEditor, ShowAllTags, keyboardActions, ColorLabelEditor) { TagChipCreated = InstallTagMenu };
         AutomationProperties.SetLiveSetting(_decisionError, AutomationLiveSetting.Assertive);
         _headerFavorite.TargetSaving = () => _pendingWrites.Contains(DecisionTarget);
         _decision.RatingRequested += value =>
@@ -553,39 +677,33 @@ internal sealed partial class ReaderMediaSidebar : Border
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         DetachedFromVisualTree += (_, _) => { _decisionPresses.Clear(); InvalidateDecisionTarget(); };
         Open.PropertyChanged += (_, e) => { if (e.Property == IsEnabledProperty) UpdateFrameCursor(); };
-        _header = new MediaCompactHeader(_heading, _positionPill, _headerFavorite, InfoToggle, Open, SettingsButton, Close) { Name = "ReaderMediaSidebarHeaderRow" };
+        if (rateAndTag != null) TrackDecisionPress(rateAndTag);
+        _header = new MediaCompactHeader(_heading, _positionPill, rateAndTag ?? (Control)_headerFavorite, InfoToggle,
+            frameOnly ? null : Open, SettingsButton, Close, keyboardActions)
+            { Name = "ReaderMediaSidebarHeaderRow", ShowsFileFacts = false };
         _header.ReserveCloseSpace(Close);
+        if (stageFacts) _header.RemoveInfoAction(InfoToggle);
+        if (!frameOnly && rateAndTag == null && !keepInlineEditor)
+        {
+            _header.InsertDecisionAction(_rateAndTagButton);
+            AutomationProperties.SetAutomationId(_rateAndTagButton, _rateAndTagButton.Name);
+            TrackDecisionPress(_rateAndTagButton);
+            _rateAndTagButton.Click += (_, _) => OpenTagEditor(_rateAndTagButton);
+        }
         foreach (Control control in new Control[] { _header, _heading, _header.Meta, _headerFavorite, InfoToggle, Open, SettingsButton,
-            Close, _details, _decision, _decisionError, _facts, _infoBar, _card, _videoRow, _stripRow, _play, _badges })
+            Close, _details, _decision, _decisionError, _infoBar, _card, _videoRow, _stripRow, _play, _badges })
             AutomationProperties.SetAutomationId(control, control.Name);
         AutomationProperties.SetAutomationId(_frame, "ReaderMediaSidebarFrame");
         AutomationProperties.SetAutomationId(_image, "ReaderMediaSidebarPicture");
         AutomationProperties.SetAutomationId(_status, "ReaderMediaSidebarStatus");
 
-        ScrollViewer.SetHorizontalScrollBarVisibility(_strip, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
-        ScrollViewer.SetVerticalScrollBarVisibility(_strip, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        KeyboardNavigation.SetTabNavigation(_strip, KeyboardNavigationMode.Once);
-        _strip.SelectionChanged += OnStripSelectionChanged;
-        _strip.AddHandler(KeyDownEvent, OnStripKeyDown, RoutingStrategies.Tunnel);
-        // Audit V6: the vertical wheel over the strip scrolls it sideways, like the gallery filmstrip (nothing happens while all thumbnails fit).
-        MeowChan.Desktop.Controls.StripWheel.Attach(_strip, ReaderMediaMultiRules.ThumbnailWidth + ReaderMediaMultiRules.ThumbnailSpacing);
-        _strip.DoubleTapped += (_, e) =>
+        if (fitVideoFrame)
         {
-            if (!_stripRow.IsVisible || !MeowChan.Desktop.Controls.ItemActivation.IsItemDoubleClick(e, _strip)
-                || ItemActivation.ContainerAt(e.Source, _strip) is not ListBoxItem { Tag: StripTarget target }) return;
-            e.Handled = true;
-            if (StripTargetIsCurrent?.Invoke(target) != true) return;
-            int index = target.Index;
-            StripActivated?.Invoke(this, index);
-        };
-        _stripRow.Children.Add(_strip);
-        Grid.SetColumn(_stripCounter, 1);
-        // The strip's position text ("2 of 4") stays for readers (name and tooltip) without a visible counter.
-        _stripCounter.IsVisible = false;
-        _stripRow.Children.Add(_stripCounter);
-
-        _card.Children.Add(_frame);
-        Grid.SetRow(_stripRow, 2); _card.Children.Add(_stripRow);
+            _videoFrame = new VideoFrame { Child = _frame, Margin = _frame.Margin };
+            _frame.Margin = default;
+        }
+        _card.Children.Add((Control?)_videoFrame ?? _frame);
+        Grid.SetRow(_stripRow, 2);
         Grid.SetRow(_videoRow, 1); _card.Children.Add(_videoRow);
         Grid.SetRowSpan(_edge, 3); _edge.ZIndex = 1; _card.Children.Add(_edge);
         _stripRow.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateCardRows(); };
@@ -600,8 +718,13 @@ internal sealed partial class ReaderMediaSidebar : Border
         Grid.SetRow(_live, 1);
         _layout.Children.Add(_card);
         _layout.Children.Add(_live);
+        // Centre in the content beneath the dock header, including the space reserved for media controls.
+        Grid.SetRow(_emptyState, 1);
+        Grid.SetRowSpan(_emptyState, _layout.RowDefinitions.Count - 1);
+        _layout.Children.Add(_emptyState);
         Child = _layout;
-        InitializeInfo();
+        if (_stageSurfaceOnly) InitializeFactsFlyout();
+        else if (!_frameOnly || _stageFacts) InitializeInfo();
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Continue);
         AutomationProperties.SetLiveSetting(_live, AutomationLiveSetting.Polite);
         AttachedToVisualTree += (_, _) => { Texts.Changed += OnLanguageChanged; Localize(); };
@@ -612,7 +735,56 @@ internal sealed partial class ReaderMediaSidebar : Border
             InvalidateTagEditor();
         };
         Localize();
-        ShowEmpty();
+        if (!_stageSurfaceOnly) ShowEmpty();
+    }
+
+    private void UpdateEmptyStateInset()
+    {
+        _emptyState.HostHorizontalInset = Padding.Left + Padding.Right + BorderThickness.Left + BorderThickness.Right;
+        _emptyState.InvalidateMeasure();
+    }
+
+    internal void SetDockPictureHeight(double availableHeight, int heightPercent) =>
+        ((Control?)_videoFrame ?? _frame).MaxHeight = availableHeight > 0
+            ? availableHeight * heightPercent / 100
+            : double.PositiveInfinity;
+
+    internal void SetVideoFrameAspect(double? aspect, double reservedTransportHeight = 0)
+    {
+        if (_videoFrame == null) return;
+        double transportHeight = !_dockStage && aspect.HasValue ? reservedTransportHeight : 0;
+        if (_videoRow.MinHeight != transportHeight)
+        {
+            _videoRow.MinHeight = transportHeight;
+            UpdateCardRows();
+        }
+        if (_videoFrame.Aspect == aspect) return;
+        _videoFrame.Aspect = aspect;
+        _image.HorizontalAlignment = aspect.HasValue ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+        _image.VerticalAlignment = aspect.HasValue ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+        _videoFrame.InvalidateMeasure();
+    }
+
+    internal sealed class VideoFrame : Decorator
+    {
+        internal double? Aspect { get; set; }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            if (Aspect is not { } ratio || Child == null || !double.IsFinite(availableSize.Width))
+                return base.MeasureOverride(availableSize);
+            Size field = InspectorPostMediaLayout.FitVideo(new Rect(availableSize), ratio).Size;
+            Child.Measure(field);
+            return field;
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            if (Aspect is not { } ratio || Child == null) return base.ArrangeOverride(finalSize);
+            Rect field = InspectorPostMediaLayout.FitVideo(new Rect(finalSize), ratio);
+            Child.Arrange(new Rect(field.X, (finalSize.Height - field.Height) / 2, field.Width, field.Height));
+            return finalSize;
+        }
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -625,18 +797,39 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         string title = Texts.T(TitleKey);
         AutomationProperties.SetName(this, title);
+        AutomationProperties.SetName(_frame, title);
+        if (_frameOnly && !_stageFacts)
+        {
+            LocalizeEmptyState();
+            return;
+        }
         RefreshFacts();
+        RefreshSavedVersion();
         LocalizeInfo();
         _infoBar.Localize();
         RefreshTags();
         RefreshDecisions();
         SetThreadPosition(_threadPosition);
-        string stripName = Texts.T("reader.sidebar.strip");
-        AutomationProperties.SetName(_strip, stripName);
-        ToolTip.SetTip(_strip, stripName);
+        if (_strip is { } strip) LocalizeFilmstrip(strip);
         string close = Texts.T(CloseKey);
         Close.Localize(close, ToggleCommandId == null ? close : CommandBindings.Tooltip(ToggleCommandId, null, close));
+        LocalizeEmptyState();
     }
+
+    private void LocalizeEmptyState()
+    {
+        if (!_emptyState.IsVisible || !_showingEmptySelection) return;
+        string? action = EmptyActionKey == null || _emptyState.Classes.Contains("workspace-empty-quiet")
+            ? null : Texts.T(EmptyActionKey);
+        _emptyState.Show(Texts.T(_shownEmptyKey ?? EmptyKey), action == null ? null : _emptyAction,
+            Texts.T(_shownEmptyTitleKey ?? EmptyTitleKey));
+        _emptyAction.Content = action;
+        _emptyAction.IsVisible = action != null;
+        _emptyAction.IsEnabled = EmptyActionEnabled;
+        AutomationProperties.SetName(_emptyAction, action ?? string.Empty);
+    }
+
+    internal void RefreshEmptyState() => LocalizeEmptyState();
 
     // Reader hosts retain their single-click/video affordance. The Media preview may opt into a hand for its double-click gallery
     // target; neither cursor option changes activation, and empty/text-only states never get a hand.
@@ -667,10 +860,11 @@ internal sealed partial class ReaderMediaSidebar : Border
     }
 
     /// <summary>Whether the frame advertises an available activation (tests read it); only Media opts into the double-click affordance.</summary>
-    internal bool FrameClickable => (SingleClickActs || UseGalleryCursor) && Open.IsEnabled && (_bitmap != null || _status.IsVisible);
+    internal bool FrameClickable => (SingleClickActs || UseGalleryCursor) && Open.IsEnabled
+        && (_bitmap != null || HasStatus || _frameOnly);
 
     /// <summary>
-    /// The header line and the controls of the medium in its post; shown at once, before the picture is ready.
+    /// Updates the media header, staging it with the other facts when a metadata read is pending.
     /// </summary>
     internal void Describe(string postLine, string fileLine, string detailLine, bool canOpen,
         GalleryTagPanelPosition? threadPosition = null, long? savedBytes = null, string? mediumKey = null)
@@ -680,11 +874,18 @@ internal sealed partial class ReaderMediaSidebar : Border
         {
             InvalidateDecisionTarget();
             _mediumKey = mediumKey;
+            _verifiedWithoutPicture = false;
+            InvalidateSectionTagTarget();
+            _dockPosterAspect = null;
+            _localPicturePublished = false;
+            _localPicture?.Reset();
             _gif.Refresh();
             _videoSize = null;
             _videoDuration = null;
+            SetSavedVersion(null);
         }
-        if (newMedium || _postLine != postLine || _fileName != fileLine)
+        bool sameIdentity = !newMedium && _postLine == postLine && _fileName == fileLine;
+        if (!sameIdentity)
         {
             _decisionFailure = null;
             _tags = null;
@@ -692,23 +893,35 @@ internal sealed partial class ReaderMediaSidebar : Border
         }
         _postLine = postLine; _fileName = fileLine; _detail = detailLine;
         _savedBytes = savedBytes;
-        _location = _author = _posted = _provenance = _hash = null;
-        _sourceBytes = null;
-        _sourceHint = null;
-        _historical = false;
+        if (!sameIdentity || _readingMetadata)
+        {
+            _location = _author = _posted = _provenance = _hash = null;
+            _sourceBytes = null;
+            _sourceHint = null;
+            _historical = false;
+            _previewOnly = false;
+        }
         SetThreadPosition(threadPosition);
         RefreshFacts();
         Open.IsEnabled = canOpen;
-        if (fileLine.Length == 0) ConfigureRating(null, null, null);
+        if (fileLine.Length == 0)
+        {
+            ClearMetadataLoad();
+            RefreshFacts();
+            ConfigureRating(null, null, null);
+            ConfigureColorLabel(null, false, null, null);
+        }
         RefreshTags();
         UpdateInfoLayout();
         AutomationProperties.SetName(_image, fileLine);
+        _localPicture?.UpdateMediaName(fileLine);
         UpdateFrameCursor();
     }
 
     internal void SetThreadPosition(GalleryTagPanelPosition? position)
     {
         _threadPosition = position;
+        if (_readingMetadata) return;
         _positionPill.Show(position);
         _positionPill.IsVisible = false;
         _header.InvalidateMeasure();
@@ -726,16 +939,46 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void OpenTagEditor(Control anchor) => OpenActions.Start(() => EditTagsAsync(anchor), "media.tags.edit");
 
-    internal Task EditTagsAsync() => EditTagsAsync(_details.IsVisible ? _infoBar.EditorAnchor : InfoToggle);
+    internal Task EditTagsAsync() => SideTagDockActive ? EditTagsAsync(null) : UsesTagFlyout ? EditTagsAsync(null)
+        : _horizontalContentApplied || _bottomTagSlot.Content is QuickTagSurface ? EditTagsFromShortcutAsync()
+        : EditTagsAsync(_details.IsVisible ? _infoBar.EditorAnchor : InfoToggle);
 
-    internal Task EditTagsFromShortcutAsync() => EditTagsAsync(null);
-
-    private async Task EditTagsAsync(Control? origin)
+    internal Task EditTagsFromShortcutAsync()
     {
-        if (!IsEffectivelyVisible || !CanUseMediaActions || _fileName.Length == 0 || OpenTagsAsync is not { } openTags || _cancelTagEditor != null) return;
+        if (SideTagDockActive) return EditTagsAsync(_tagDock!.Header.IsEffectivelyVisible ? _tagDock.Header : null);
+        if (_tagDock != null && !_keepInlineEditor && _isBottomDock) return EditTagsAsync(null);
+        if (_bottomTagSlot.Content is QuickTagSurface { IsEffectivelyVisible: true } editor)
+            editor.FocusField();
+        else if (UsesTagFlyout || !_horizontalContentApplied)
+            return EditTagsAsync(!UsesTagFlyout && (_mediaPostDock != null || _sectionLayout != null) ? _rateAndTagButton : null);
+        else
+        {
+            _inlineFocusRequested = true;
+            UpdateBottomTags();
+        }
+        return Task.CompletedTask;
+    }
+
+    private async Task EditTagsAsync(Control? origin, bool focusInline = true)
+    {
+        if (!IsEffectivelyVisible || !CanUseMediaActions || IsShowingStalePicture
+            || StageBar != null && !IsPictureVisiblyExposed || _fileName.Length == 0
+            || _tagDock != null && !CanExposeStageSections || _cancelTagEditor != null) return;
+        if (StageBar?.FocusLabel != true && TryOpenHorizontalMediaTagDock(origin)) return;
+        if (SideTagDockActive)
+        {
+            if (StageBar?.FocusLabel != true && TryOpenSideTagDock(origin, focusInline)) return;
+            _tagDock!.SetExpanded(false);
+            if (!UsesTagFlyout && origin?.IsEffectivelyVisible != true) origin = DockDragHeader ?? _header;
+        }
+        if (OpenTagsAsync is not { } openTags) return;
         using CancellationTokenSource request = new();
         Action cancel = request.Cancel;
         _cancelTagEditor = cancel;
+        int revision = _mediumRevision;
+        bool Current() => revision == _mediumRevision && !request.IsCancellationRequested && IsEffectivelyVisible && CanUseMediaActions
+            && !IsShowingStalePicture && (StageBar == null || IsPictureVisiblyExposed)
+            && (_tagDock == null || CanExposeStageSections);
         Control anchor = origin ?? _infoBar.EditorAnchor;
         Visual[] anchorPath = [];
         void OnAnchorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
@@ -749,7 +992,13 @@ internal sealed partial class ReaderMediaSidebar : Border
         }
         try
         {
-            if (!await VerifyImageActionAsync(request.Token)) return;
+            if (!await VerifyImageActionAsync(request.Token) || !Current()) return;
+            while (_readingMetadata)
+            {
+                Task pending = MetadataTask;
+                await pending.WaitAsync(request.Token);
+                if (!Current() || _readingMetadata && ReferenceEquals(pending, MetadataTask)) return;
+            }
             if (origin == null && !_details.IsVisible)
             {
                 RevealBars();
@@ -757,11 +1006,18 @@ internal sealed partial class ReaderMediaSidebar : Border
             }
             if (origin == null)
             {
+                if (UsesTagFlyout) anchor = _rateAndTag is { IsEffectivelyVisible: true } custom ? custom
+                    : _rateAndTagButton.IsEffectivelyVisible ? _rateAndTagButton : InfoToggle;
                 anchor.BringIntoView();
                 TopLevel.GetTopLevel(this)?.UpdateLayout();
             }
-            if (request.IsCancellationRequested || !anchor.IsEffectivelyVisible) return;
+            if (ReferenceEquals(anchor, _rateAndTagButton))
+                anchor = StageBar?.ActionAnchor(MediaStageSlot.Rate, anchor) ?? anchor;
+            if (!Current() || !anchor.IsEffectivelyVisible) return;
+            // Tagging's side edit button is hidden when the bottom dock takes over.
+            if (!UsesTagFlyout && DockDragHeader is { IsEffectivelyVisible: true } header) anchor = header;
             _tagEditorAnchor = anchor;
+            anchor.Classes.Set("dock-stage-active", _mediaPostDock != null || _sectionLayout != null);
             anchorPath = anchor.GetSelfAndVisualAncestors().ToArray();
             foreach (Visual visual in anchorPath) visual.PropertyChanged += OnAnchorVisibilityChanged;
             anchor.DetachedFromVisualTree += OnAnchorDetached;
@@ -770,9 +1026,11 @@ internal sealed partial class ReaderMediaSidebar : Border
             if (ReferenceEquals(_cancelTagEditor, cancel) && QuickTagPopover.Current is { } popover && ReferenceEquals(popover.Anchor, anchor))
                 await popover.Result;
         }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         finally
         {
             anchor.DetachedFromVisualTree -= OnAnchorDetached;
+            anchor.Classes.Remove("dock-stage-active");
             foreach (Visual visual in anchorPath) visual.PropertyChanged -= OnAnchorVisibilityChanged;
             // A light-dismiss can close the popover before the same interaction opens the gallery.
             // A write that is still waiting must also lose its permission when the editor closes.
@@ -781,15 +1039,33 @@ internal sealed partial class ReaderMediaSidebar : Border
             {
                 _cancelTagEditor = null;
                 _tagEditorAnchor = null;
+                if (_adaptiveDock != null && this.IsAttachedToVisualTree()) PositionBars();
                 UpdateInfoLayout();
             }
         }
     }
 
+    internal int DecisionTargetRevision => _mediumRevision;
+
     // A post or attachment revision can change even when its decoded picture is reusable.
     internal void InvalidateDecisionTarget()
     {
+        FactsFlyout.Hide();
         _mediumRevision++;
+        InvalidateSectionTagTarget();
+        StageBar?.PresentRating(null, null);
+        _header.SetStageCommands(null, null);
+        ClearBottomTagEditor();
+        _bottomTagSubject = null;
+        _bottomTagServices = null;
+        _tagDockPlanWritable = false;
+        _bottomHandlers = new();
+        _bottomPostNumber = null;
+        CancelBottomVideoRead();
+        _bottomVideoEntry = null;
+        CancelMetadataLoad();
+        if (_bottomColorLabelOnly) ConfigureColorLabel(null, false, null, null);
+        ColorLabelEditor?.InvalidateTarget(preserveAppearance: _readingMetadata);
         DecisionTargetChanged?.Invoke();
         _decisionFailure = null;
         InvalidateTagEditor();
@@ -804,7 +1080,11 @@ internal sealed partial class ReaderMediaSidebar : Border
         cancel();
         if (QuickTagPopover.Current is { } popover && ReferenceEquals(popover.Anchor, anchor))
             popover.Close(QuickTagPopoverCloseReason.Stale);
-        if (_cancelTagEditor == null) UpdateInfoLayout();
+        if (_cancelTagEditor == null)
+        {
+            if (_adaptiveDock != null && this.IsAttachedToVisualTree()) PositionBars();
+            UpdateInfoLayout();
+        }
         return true;
     }
 
@@ -813,44 +1093,60 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         get
         {
-            string text = ReaderMediaSidebarRules.HeaderText(_postLine, _fileName, _savedBytes is long bytes ? MediaProvenanceText.FactSize(bytes) + " " + _detail : _detail);
+            string text = ReaderMediaSidebarRules.HeaderText(_postLine, _fileName, _savedBytes is long bytes ? SizeText.Format(bytes) + " " + _detail : _detail);
             return text.Length > 0 ? text : Texts.T(TitleKey);
         }
     }
 
     private void RefreshFacts()
     {
-        _heading.Text = _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowEmptyTitle ? Texts.T(TitleKey) : string.Empty;
-        ToolTip.SetTip(_heading, _heading.Text);
-        string size = (_savedBytes ?? _sourceBytes) is long length ? SizeText.Format(length) : "";
-        _header.Describe(_fileName, size, hasPostTitle: _postLine.Length > 0);
-        string? compactSize = size;
-        string? sizeDescription = null;
-        if (_savedBytes is long savedSize && _sourceBytes is long sourceSize && savedSize != sourceSize)
-        {
-            compactSize = size + " / " + SizeText.Format(sourceSize);
-            sizeDescription = Texts.T("media.fact.saved") + " · " + MediaProvenanceText.FactSize(savedSize) +
-                Environment.NewLine + Texts.T("media.fact.source") + " · " + MediaProvenanceText.FactSize(sourceSize);
-        }
-        string dimensions = _videoSize is { } video ? MediaFactGrid.FormatDimensions(video.Width, video.Height) : _detail;
-        if (_videoDuration is { } duration)
-            dimensions = ReaderMediaSidebarRules.HeaderText("", dimensions, GalleryVideoPlayer.FormatVideoTime((long)duration.TotalMilliseconds));
-        _facts.Show(_location ?? "", _author, _posted, _fileName, compactSize, dimensions, sizeDescription);
-        UpdateExpansion(refreshFacts: true);
+        RefreshStageSections();
+        if (_readingMetadata || _presentingMetadata) return;
+        _heading.Text = !_dockStageHeader && _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowPanelHeading ? Texts.T(TitleKey) : string.Empty;
+        _heading.IsVisible = true;
+        ToolTip.SetTip(_heading, _horizontalContentApplied ? null : _heading.Text);
+        _header.Describe(_fileName, string.Empty, hasPostTitle: _postLine.Length > 0);
+        RefreshStageHeaderExposure();
+        RefreshAdditionalFacts();
     }
 
-    private void RefreshAdditionalFacts()
+    private void RefreshStageHeaderExposure()
     {
-        _extraGrid.Children.Clear();
-        _facts.AddHiddenFields(_extraGrid, FactsVisible, SizesDiffer);
+        bool exposed = IsPictureVisiblyExposed && !IsShowingStalePicture && IsEffectivelyVisible;
+        _header.SetStageContentExposed(exposed);
+        PresentStageFactSummary(exposed);
+        _mediaPostDock?.SetContentExposed(exposed);
+        StageBar?.SetPositionExposed(exposed);
+    }
+
+    private string CurrentDimensions => _videoSize is { } video ? MediaFactGrid.FormatDimensions(video.Width, video.Height) : _detail;
+
+    private void RefreshAdditionalFacts(bool openingFlyout = false)
+    {
+        PresentStageFactSummary(IsPictureVisiblyExposed && !IsShowingStalePicture && IsEffectivelyVisible);
+        if (_stageSurfaceOnly && !openingFlyout && !FactsFlyout.IsOpen) return;
+        _extraGrid.ClearFacts();
+        string locationLabel = Texts.T("media.fact.location");
+        if (!string.IsNullOrEmpty(_location) && _bottomHandlers.Location is { } location)
+            _extraGrid.AddControl(locationLabel, BottomFactLink("ReaderMediaSidebarLocationLink", _location, location));
+        else _extraGrid.Add(locationLabel, _location, "ReaderMediaSidebarFactLocation");
+        AddBottomPostFact();
+        _extraGrid.Add(Texts.T("media.fact.author"), _author, "ReaderMediaSidebarFactAuthor");
+        _extraGrid.Add(Texts.T("media.fact.posted"), _posted, "ReaderMediaSidebarFactPosted");
+        _extraGrid.Add(Texts.T("media.fact.file"), _fileName, "ReaderMediaSidebarFactFile", fileName: true);
+        _extraGrid.Add(Texts.T("media.fact.dimensions"), CurrentDimensions, "ReaderMediaSidebarFactDimensions");
+        if (_videoDuration is { } duration)
+            _extraGrid.Add(Texts.T("media.fact.duration"), GalleryVideoPlayer.FormatVideoTime((long)duration.TotalMilliseconds));
         if (_savedBytes is long saved && _sourceBytes is long source && saved != source)
         {
-            _extraGrid.Add(Texts.T("media.fact.saved"), MediaProvenanceText.FactSize(saved));
-            _extraGrid.Add(Texts.T("media.fact.source"), MediaProvenanceText.FactSize(source));
+            _extraGrid.Add(Texts.T("media.fact.saved"), SizeText.Format(saved));
+            _extraGrid.Add(Texts.T("media.fact.source"), SizeText.Format(source));
         }
-        if (_sourceHint is { } hint) _extraGrid.Add(Texts.T("media.fact.sourceHint"),
-            Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));
-        _extraGrid.Add("SHA-256", _hash, "ReaderMediaSidebarHash");
+        else if ((_savedBytes ?? _sourceBytes) is long bytes)
+            _extraGrid.Add(Texts.T("archive.size"), SizeText.Format(bytes), "ReaderMediaSidebarFactSize");
+        if (_sourceHint is { } hint)
+            _extraGrid.Add(Texts.T("media.fact.sourceHint"), Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));
+        if (_hash is { Length: > 0 } hash) AddBottomHash(hash);
         _provenanceNote.Text = string.Join(Environment.NewLine, new[] { _provenance, _historical ? Texts.T("gallery.viewer8") : null }
             .Where(text => !string.IsNullOrEmpty(text)));
         _provenanceNote.IsVisible = _provenanceNote.Text.Length > 0;
@@ -872,6 +1168,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             if (await player.ReadTrackDimensionsAsync() is not { } size ||
                 revision != _mediumRevision || !ReferenceEquals(_factPlayer, player)) return;
             _videoSize = size;
+            _sectionLayout?.InvalidateMeasure();
             RefreshFacts();
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -892,8 +1189,15 @@ internal sealed partial class ReaderMediaSidebar : Border
         RefreshFacts();
     }
 
+    internal void SetSourceLocation(string location)
+    {
+        if (_location == location) return;
+        _location = location;
+        RefreshFacts();
+    }
+
     internal void SetSourceFacts(string location, string? author, string? posted, long? savedBytes, long? sourceBytes,
-        MediaProviderSizeHint? sourceHint, string? provenance = null, bool historical = false, string? hash = null)
+        MediaProviderSizeHint? sourceHint, string? provenance = null, bool historical = false, string? hash = null, bool previewOnly = false)
     {
         _location = location;
         _author = author;
@@ -903,8 +1207,27 @@ internal sealed partial class ReaderMediaSidebar : Border
         _sourceHint = sourceHint;
         _provenance = provenance;
         _historical = historical;
+        _previewOnly = previewOnly;
         _hash = hash;
         RefreshFacts();
+        UpdateBadges();
+    }
+
+    internal void SetSavedVersion(GalleryEntry? entry, Action<GalleryEntry>? select = null, bool differentVersion = false)
+    {
+        _savedVersionInfo = entry;
+        _selectSavedVersion = select;
+        _savedVersionMismatch = entry?.IsDifferentSavedVersion ?? differentVersion;
+        RefreshSavedVersion();
+    }
+
+    private void RefreshSavedVersion()
+    {
+        _header.Integrity.Describe(_savedVersionMismatch);
+        if (_savedVersionSelector != null) _info.Children.Remove(_savedVersionSelector);
+        _savedVersionSelector = _selectSavedVersion == null ? null
+            : SavedMediaVersionSelector.Create(_savedVersionInfo, _selectSavedVersion);
+        if (_savedVersionSelector != null) _info.Children.Insert(0, _savedVersionSelector);
     }
 
     internal void ConfigureFavorite(ArchiveAttachmentRow? row)
@@ -919,18 +1242,39 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void ConfigureFavorite(Func<bool>? available, Func<bool>? marked, Func<Task>? toggle,
         Func<string?>? error = null, Func<FavoriteStarHold>? hold = null)
     {
-        _favoriteAvailable = available == null ? null : () => CanUseMediaActions && available();
-        _isFavorite = marked;
+        bool Exposed() => StageBar == null || IsPictureVisiblyExposed && !IsShowingStalePicture && IsEffectivelyVisible;
+        _favoriteAvailable = available == null ? null : () => CanUseMediaActions && Exposed() && available();
+        _isFavorite = marked == null ? null : () => Exposed() && marked();
         _favoriteError = error;
         _favoriteHold = hold;
         var canWrite = _favoriteAvailable;
-        _headerFavorite.Configure(canWrite, marked, () => WriteDecisionAsync(toggle, canWrite), error, hold);
+        int revision = _mediumRevision;
+        _headerFavorite.Configure(canWrite, _isFavorite, () => WriteDecisionAsync(toggle,
+            () => revision == _mediumRevision && (StageBar == null || IsPictureVisiblyExposed && !IsShowingStalePicture)
+                && canWrite?.Invoke() == true), error, hold);
         RefreshFavorite();
     }
 
-    internal void ConfigureRating(Func<bool>? available, Func<int?>? read, Func<int?, Task>? write)
+    internal void ConfigureColorLabel(Func<bool>? available, bool known, string? color, Func<string?, Task>? write)
     {
-        _ratingAvailable = available == null ? null : () => CanUseMediaActions && available();
+        if (_bottomColorLabelOnly) _configureBottomColorLabel = available == null ? null : Present;
+        Present();
+
+        void Present()
+        {
+            Func<bool>? allowed = (!_bottomColorLabelOnly || _horizontalContentApplied || SideTagDockActive) && available != null
+                ? () => !_readingMetadata && CanUseMediaActions && available() : null;
+            ColorLabelEditor?.Configure(allowed, known, color, write, () => VerifyImageActionAsync());
+        }
+    }
+
+    private int _stageRatingRevision = -1;
+
+    internal void ConfigureRating(Func<bool>? available, Func<int?>? read, Func<int?, Task>? write, bool readFailed = false)
+    {
+        _stageRatingRevision = _mediumRevision;
+        _ratingReadFailed = readFailed;
+        _ratingAvailable = available == null ? null : () => !_readingMetadata && CanUseMediaActions && available();
         _readRating = read;
         _writeRating = write;
         RefreshDecisions();
@@ -944,10 +1288,21 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     internal void SetTags(IReadOnlyList<string>? names, string? blocked)
     {
+        _sectionTagPresentationRevision = _mediumRevision;
         if (string.Equals(_tagsBlocked, blocked, StringComparison.Ordinal)
-            && (ReferenceEquals(_tags, names) || _tags != null && names != null && _tags.SequenceEqual(names))) return;
-        if (_tags != null && names != null && !_tags.SequenceEqual(names))
-            _live.Text = ReaderMediaSidebarRules.HeaderText(_postLine, Texts.T("tags.media.buttonCount", names.Count), string.Join(", ", names));
+            && (ReferenceEquals(_tags, names) || _tags != null && names != null && _tags.SequenceEqual(names)))
+        {
+            RefreshStageSections();
+            return;
+        }
+        if (_tags != null && names != null && !_tags.SequenceEqual(names)
+            && (_sections == null || CanExposeStageSections))
+        {
+            string announcement = ReaderMediaSidebarRules.HeaderText(_postLine, Texts.T("tags.media.buttonCount", names.Count),
+                string.Join(", ", names));
+            if (_sections != null) _sectionTagAnnouncement = announcement;
+            _live.Text = announcement;
+        }
         _tags = names;
         _tagsBlocked = blocked;
         RefreshTags();
@@ -955,15 +1310,29 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshTags()
     {
-        string? blocked = _imageVerified switch
-        {
-            null => Texts.T("reader.sidebar.loading"),
-            false => Texts.T("reader.sidebar.unavailable"),
-            true => _tagsBlocked
-        };
-        _infoBar.SetTags(_tags, blocked, CanUseMediaActions && OpenTagsAsync != null);
-        if (_expandedRows.IsVisible) PopulateExpandedTags();
+        RefreshStageSections();
+        if (_readingMetadata || _presentingMetadata) return;
+        PresentTagLine();
         UpdateExpansion();
+        UpdateBottomTags();
+    }
+
+    private bool _tagLineProtected;
+
+    private void PresentTagLine()
+    {
+        bool protectedTags = _tagLineProtected = _tagDock != null ? IsStageSectionProtected : _keepInlineEditor && !IsPictureVisiblyExposed;
+        string? blocked = _imageVerified == false ? Texts.T("reader.sidebar.unavailable") : _tagsBlocked;
+        bool canEdit = !protectedTags && CanUseMediaActions && OpenTagsAsync != null;
+        if (protectedTags)
+        {
+            if (_live.Text == _sectionTagAnnouncement) _live.Text = null;
+            if (_allTags.IsKeyboardFocusWithin || _infoBar.IsKeyboardFocusWithin) SettingsButton.Focus();
+            _allTags.Children.Clear();
+        }
+        _infoBar.SetTags(protectedTags ? null : _tags, protectedTags ? null : blocked, canEdit);
+        _rateAndTagButton.IsEnabled = canEdit;
+        if (!UsesTagFlyout && (_expandedRows.IsVisible || _horizontalContentApplied)) PopulateExpandedTags();
     }
 
     internal void RefreshFavorite() { RefreshDecisions(); UpdateBadges(); }
@@ -973,9 +1342,17 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void SetImageVerification(bool? verified, GalleryEntry? image = null)
     {
         _verifiedImage = image;
+        if (verified == true && image?.Kind == SavedMediaKind.Video && _mediumKey is { } key)
+            SetBottomVideoEntry(key, image);
         if (_imageVerified == verified) return;
         _imageVerified = verified;
-        if (!CanUseMediaActions) InvalidateTagEditor();
+        if (!CanUseMediaActions)
+        {
+            _verifiedWithoutPicture = false;
+            _editTags.IsEnabled = false;
+            _localPicture?.Reset();
+            InvalidateTagEditor();
+        }
         RefreshTags();
         RefreshDecisions();
     }
@@ -1012,7 +1389,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             if (displayed && Current())
             {
                 SetImageVerification(false);
-                ShowPlaceholder(Texts.T("reader.sidebar.unavailable"));
+                ShowUnavailable(Texts.T("reader.sidebar.unavailable"));
             }
             return false;
         }
@@ -1021,13 +1398,18 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshDecisions()
     {
+        RefreshStageHeaderExposure();
+        if (_readingMetadata || _presentingMetadata) return;
+        ColorLabelEditor?.Refresh();
         var favorite = ArchiveFavoriteButton.ReadState(_favoriteAvailable, _isFavorite, _favoriteError);
         bool canRate = !_pendingWrites.Contains(DecisionTarget) && _ratingAvailable?.Invoke() == true;
         GalleryDecisionView updated = new(1, favorite.Marked ? GalleryDecisionCoverage.All : GalleryDecisionCoverage.None,
-            _readRating?.Invoke(), false, canRate);
+            _readRating?.Invoke(), false, canRate || _imageVerified == null && _readRating != null && !_ratingReadFailed)
+            { ShowUnavailableNotice = _ratingReadFailed };
         if (_decision.View.Available && updated.Available && _decision.View != updated)
             Announce(GalleryDecisionText.Summary(updated));
         _decision.Show(updated, favorite.Available);
+        PresentStageRating(updated.Rating, canRate);
         _headerFavorite.Refresh();
         UpdateBadges();
         if (!favorite.Available && _favoriteHold != null)
@@ -1041,17 +1423,30 @@ internal sealed partial class ReaderMediaSidebar : Border
         if (_decisionError.IsVisible) RevealBars();
     }
 
+    private void PresentStageRating(int? rating, bool canRate)
+    {
+        if (StageBar is not { } bar || bar[MediaStageSlot.Rating] == null) return;
+        int revision = _mediumRevision;
+        bool Current() => revision == _mediumRevision && revision == _stageRatingRevision && IsEffectivelyVisible
+            && IsPictureVisiblyExposed && !IsShowingStalePicture && !_readingMetadata && CanUseMediaActions;
+        Func<int?, Task>? write = _writeRating;
+        Func<bool>? available = _ratingAvailable;
+        bar.PresentRating(Current() ? rating : null, canRate && Current() && write != null && available != null
+            ? value => WriteDecisionAsync(() => write(value), () => Current() && available(), announceRating: true)
+            : null, revision);
+    }
+
     private async Task WriteDecisionAsync(Func<Task>? write, Func<bool>? available, bool announceRating = false)
     {
         var target = DecisionTarget;
-        if (write == null || available?.Invoke() != true || !_pendingWrites.Add(target)) return;
+        if (_readingMetadata || write == null || available?.Invoke() != true || !_pendingWrites.Add(target)) return;
         int revision = _mediumRevision;
         int? previousRating = _decision.View.Rating;
         _decisionFailure = null;
         try
         {
             RefreshDecisions();
-            if (!await VerifyImageActionAsync() || revision != _mediumRevision || !available()) return;
+            if (!await VerifyImageActionAsync() || _readingMetadata || revision != _mediumRevision || !available()) return;
             await write();
         }
         catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -1073,9 +1468,9 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void UpdateBadges()
     {
-        if (!_badgesOn || !_image.IsVisible || _headBar.IsVisible) { _badges.Clear(); return; }
+        if (_dockStage || !_badgesOn || !_image.IsVisible || _headBar.IsVisible) { _badges.Clear(); return; }
         // No Favorite here: the header's star toggle shows and changes the favourite, a second filled star on the picture only duplicated it.
-        _badges.Apply(new MediaBadgeState(Rating: _decision.View.Rating, Kind: _pictureKind), _image.Bounds.Size);
+        _badges.Apply(new MediaBadgeState(Rating: _decision.View.Rating, Kind: _previewOnly ? MediaBadgeKind.Image : _pictureKind, PreviewOnly: _previewOnly), _image.Bounds.Size);
     }
 
     internal void SetDetail(string detailLine)
@@ -1092,23 +1487,40 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void ShowPicture(Bitmap bitmap, Action<Bitmap> release, bool playable, double maximumWidth, double maximumHeight,
         string? mediumKey = null, PixelSize? source = null, GalleryEntry? gif = null)
     {
-        ReleasePicture();
+        _verifiedWithoutPicture = false;
+        ClearPicture(answered: true, refreshSections: false);
+        PreviewPixelBudget.Shared.TryShow(bitmap, PixelOwner, primary: true, direct: PreviewPixelBudget.IsDirect(bitmap));
         _bitmap = bitmap;
         _release = release;
+        _localPicturePublished = true;
         _image.Source = bitmap;
-        _image.MaxWidth = maximumWidth;
-        _image.MaxHeight = maximumHeight;
+        _image.MaxWidth = _dockStage ? double.PositiveInfinity : maximumWidth;
+        _image.MaxHeight = _dockStage ? double.PositiveInfinity : maximumHeight;
         _image.Opacity = 1;
         _image.IsVisible = true;
-        _edge.IsVisible = true;
+        _edge.IsVisible = !_dockStage;
         _play.IsVisible = playable;
         _placeholder.IsVisible = false;
         _status.IsVisible = false;
+        _statusPill.IsVisible = false;
+        _emptyState.IsVisible = false;
         _badgesOn = true;
         _pictureKind = gif != null ? MediaBadgeKind.Gif : playable ? MediaBadgeKind.Video : MediaBadgeKind.Image;
         UpdateBadges();
         UpdateFrameCursor();
         Load.Showed(mediumKey, bitmap.PixelSize, source);
+        RefreshStageSections();
+        RefreshDecisions();
+        if (_dockStage && _videoFrame?.Aspect != null && DockPosterAspect == null && bitmap.PixelSize.Height > 0)
+        {
+            double aspect = (double)bitmap.PixelSize.Width / bitmap.PixelSize.Height;
+            _dockPosterAspect = (mediumKey, aspect);
+            SetVideoFrameAspect(aspect);
+        }
+        _sectionLayout?.InvalidateMeasure();
+        _stageInfo?.InvalidateArrange();
+        RefreshStageFocus();
+        if (_horizontalContentApplied) _bottomColumns.InvalidateMeasure();
         if (gif != null)
         {
             PixelSize viewport = bitmap.PixelSize;
@@ -1121,8 +1533,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void LimitPicture(double maximumWidth, double maximumHeight)
     {
         if (_bitmap == null) return;
-        _image.MaxWidth = maximumWidth;
-        _image.MaxHeight = maximumHeight;
+        _image.MaxWidth = _dockStage ? double.PositiveInfinity : maximumWidth;
+        _image.MaxHeight = _dockStage ? double.PositiveInfinity : maximumHeight;
         UpdateInfoLayout();
     }
 
@@ -1133,25 +1545,63 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void ShowLoading(ReaderMediaLoadingLook look, string text)
     {
         if (look == ReaderMediaLoadingLook.DimPrevious && _bitmap != null) Dim(text);
-        else if (look != ReaderMediaLoadingLook.Keep) SetPlaceholder(text, answered: false);
+        else if (look != ReaderMediaLoadingLook.Keep) SetPlaceholder(text, answered: false, "clock");
     }
 
     /// <summary>The placeholder with a short text (loading, cannot be shown); the previous picture is given back.</summary>
-    internal void ShowPlaceholder(string text) => SetPlaceholder(text, answered: true);
+    internal void ShowPlaceholder(string text) => SetPlaceholder(text, answered: true, "clock");
 
-    private void SetPlaceholder(string text, bool answered)
+    internal void ShowUnavailable(string text) => SetPlaceholder(text, answered: true, "image", error: true, verifiedUnavailable: CanUseMediaActions);
+
+    private void SetPlaceholder(string text, bool answered, string iconRole, bool error = false, bool verifiedUnavailable = false)
     {
+        _verifiedWithoutPicture = verifiedUnavailable;
         ClearPicture(answered);
         _image.IsVisible = false;
         _image.Opacity = 1; // a dimmed trace of an earlier medium never comes back
         _edge.IsVisible = false;
         _play.IsVisible = false;
         _placeholder.IsVisible = true;
-        _status.Text = text;
-        _status.IsVisible = text.Length > 0;
+        _showingEmptySelection = false;
+        _emptyState.IsHitTestVisible = false;
+        _emptyState.IsVisible = text.Length > 0;
+        if (_emptyState.IsVisible)
+        {
+            _emptyState.Title = null;
+            _emptyState.IconRole = iconRole;
+            _emptyState.IsError = error;
+            _emptyState.Show(text);
+        }
+        SetStatusOverlay(string.Empty, overImage: false);
         _badgesOn = false;
         UpdateInfoLayout();
         UpdateFrameCursor();
+    }
+
+    private void SetStatusOverlay(string text, bool overImage)
+    {
+        bool visible = text.Length > 0;
+        _status.Text = text;
+        _status.IsVisible = visible;
+        _statusPill.IsVisible = visible;
+        if (overImage && visible)
+        {
+            // Keep dimmed loading captions legible (>= 4.5:1) over both light and dark pictures in every theme.
+            _statusPill[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim");
+            _statusPill[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder");
+            _statusPill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+            _statusPill.BorderThickness = new Thickness(1);
+            _statusPill.Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space4);
+            _status[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnMediaOverlayScrim");
+        }
+        else
+        {
+            _statusPill.Background = Brushes.Transparent;
+            _statusPill.BorderBrush = null;
+            _statusPill.BorderThickness = new Thickness(0);
+            _statusPill.Padding = new Thickness(0);
+            _status.ClearValue(TextBlock.ForegroundProperty);
+        }
     }
 
     /// <summary>
@@ -1159,7 +1609,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// post's picture dimmed under "No. … has no media" read as that post's medium). The previous picture is given back; only a medium that is
     /// still loading keeps it dimmed (<see cref="ShowLoading"/>).
     /// </summary>
-    internal void ShowNoMedia(string text) => ShowPlaceholder(text);
+    internal void ShowNoMedia(string text) => SetPlaceholder(text, answered: true, "image");
 
     /// <summary>
     /// A medium that is still loading: the last picture stays, half transparent, under the text, so stepping to another medium does not make the
@@ -1167,6 +1617,9 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// </summary>
     internal void Dim(string text)
     {
+        _verifiedWithoutPicture = false;
+        _localPicture?.Reset();
+        _emptyState.IsVisible = false;
         _play.IsVisible = false;
         _edge.IsVisible = false;
         _badgesOn = false;
@@ -1176,23 +1629,41 @@ internal sealed partial class ReaderMediaSidebar : Border
             _image.Opacity = 0.5;
             _placeholder.IsVisible = false;
         }
-        else _placeholder.IsVisible = true;
-        _status.Text = text;
-        _status.IsVisible = text.Length > 0;
+        else
+        {
+            SetPlaceholder(text, answered: false, "clock");
+            return;
+        }
+        SetStatusOverlay(text, overImage: true);
         UpdateFrameCursor();
         UpdateInfoLayout();
         Load.Dimmed();
+        RefreshStageSections();
+        RefreshStageHeaderExposure();
+        StageBar?.PresentRating(null, null);
+        RefreshStageFocus();
         _gif.Refresh();
     }
 
-    /// <summary>No post is selected (or the reader closed): nothing kept.</summary>
-    internal void ShowEmpty() => ShowEmpty(Texts.T(EmptyKey));
-
-    /// <summary>The empty frame with a final text of the host's choosing (a thread without posts to show, RD-03): nothing kept.</summary>
-    internal void ShowEmpty(string text)
+    /// <summary>Clears the media and shows the host's localized empty state.</summary>
+    internal void ShowEmpty(string? sentenceKey = null, string? titleKey = null)
     {
-        ShowPlaceholder(text);
+        ClearMediaSelection();
+        _shownEmptyKey = sentenceKey;
+        _shownEmptyTitleKey = titleKey;
+        _showingEmptySelection = true;
+        _emptyState.IsHitTestVisible = true;
+        _emptyState.IconRole = "image";
+        _emptyState.IsError = false;
+        _emptyState.IsVisible = true;
+        LocalizeEmptyState();
+    }
+
+    internal void ClearMediaSelection()
+    {
+        ShowPlaceholder(string.Empty);
         ClearStrip();
+        DescribeMediaHeader(null);
         Describe(string.Empty, string.Empty, string.Empty, false);
         ConfigureFavorite(null);
     }
@@ -1208,170 +1679,99 @@ internal sealed partial class ReaderMediaSidebar : Border
         ConfigureFavorite(null);
         if (_bitmap != null) Dim(text);
         else ShowPlaceholder(text);
+        _heading.IsVisible = false;
     }
 
-    // ---- the thumbnail strip (R11) ---------------------------------------------------------------------------------------------
+    // ---- the thumbnail strip (shared PostMediaFilmstrip) -----------------------------------------------------------------------
+
+    private PostMediaFilmstrip CreateFilmstrip()
+    {
+        PostMediaFilmstrip strip = new()
+        {
+            Name = "ReaderMediaSidebarStrip", TileNamePrefix = "ReaderMediaSidebarThumbnail", PixelOwner = _pixelOwner
+        };
+        strip.TargetIsCurrent = tag => tag is not StripTarget target || StripTargetIsCurrent?.Invoke(target) != false;
+        strip.ItemSelected += (_, index) => StripSelected?.Invoke(this, index);
+        strip.CurrentActivated += (_, index) => StripActivated?.Invoke(this, index);
+        strip.ItemDoubleClicked += (_, index) => StripActivated?.Invoke(this, index);
+        strip.ViewportWindowChanged += (_, _) => StripViewportChanged?.Invoke(this, EventArgs.Empty);
+        LocalizeFilmstrip(strip);
+        _stripRow.Children.Add(strip);
+        Grid.SetColumn(_stripCounter, 1);
+        // Keep the position for the strip's accessible name and tooltip.
+        _stripCounter.IsVisible = false;
+        _stripRow.Children.Add(_stripCounter);
+        _card.Children.Add(_stripRow);
+        return strip;
+    }
+
+    private static void LocalizeFilmstrip(PostMediaFilmstrip strip)
+    {
+        string name = Texts.T("reader.sidebar.strip");
+        AutomationProperties.SetName(strip, name);
+        ToolTip.SetTip(strip, name);
+    }
 
     /// <summary>
-    /// Shows the strip for a post with <paramref name="count"/> files, marking <paramref name="current"/>. Returns true when the thumbnails
-    /// were laid out anew (another post, another window): the caller then loads the pictures of <see cref="StripIndexes"/> that
-    /// <see cref="HasStripPicture"/> does not have. Stepping within the window only moves the mark. One file or none hides the strip.
+    /// Shows the horizontal filmstrip for a post with <paramref name="count"/> files (including the first), marking <paramref name="current"/>.
+    /// Returns true when the thumbnails were laid out anew (another post) so the caller can decode the visible thumbnails in
+    /// <see cref="VisibleStripIndexes"/>. One file or none hides the strip.
     /// </summary>
-    internal bool ShowStrip(int count, int current, int limit, Func<int, string> nameOf, bool samePost, Func<int, StripTarget>? targetOf = null)
+    internal bool ShowStrip(int count, int current, int limit, Func<int, string> nameOf, bool samePost,
+        Func<int, StripTarget>? targetOf = null, Func<int, bool>? isVideoOf = null)
     {
-        if (!ReaderMediaMultiRules.ShowsStrip(count)) { ClearStrip(); return false; }
-        if (!samePost) ReleaseStripPictures();
-        samePost = samePost && _thumbnails.All(thumbnail =>
-            thumbnail.Index < count && Equals(thumbnail.Item.Tag, targetOf?.Invoke(thumbnail.Index)));
+        _ = limit;
+        // r93: a stage with the shared bar has no filmstrip (‹ › step through the files instead).
+        if (_stageBar != null || !ReaderMediaMultiRules.ShowsStrip(count)) { ClearStrip(); return false; }
         current = ReaderMediaSidebarRules.ClampIndex(current, count);
-        (int start, int length) = ReaderMediaMultiRules.Window(current, count, limit, samePost && _stripCount == count ? _stripStart : -1);
-        bool rebuilt = !_stripRow.IsVisible || !samePost || count != _stripCount || start != _stripStart || length != _thumbnails.Count;
-        bool hadFocus = _strip.IsKeyboardFocusWithin;
-        _stripSyncing = true;
-        try
-        {
-            if (rebuilt) RebuildStrip(start, length, count, nameOf, targetOf);
-            _stripCount = count;
-            _stripCurrent = current;
-            _stripCounter.Text = ReaderMediaMultiRules.CounterText(current, count);
-            _stripRow.IsVisible = true;
-            MarkStripCurrent();
-        }
-        finally { _stripSyncing = false; }
-        if (hadFocus && _strip.SelectedItem is Control selected) selected.Focus();
-        return rebuilt;
+        bool wasVisible = _stripRow.IsVisible;
+        bool rebuilt = Filmstrip.Show(count, current, nameOf, samePost,
+            tagOf: targetOf == null ? null : index => targetOf(index),
+            isVideoOf: isVideoOf,
+            labelOf: index => ReaderMediaMultiRules.ItemName(index, count, nameOf(index)));
+        _stripCounter.Text = ReaderMediaMultiRules.CounterText(current, count);
+        _stripRow.IsVisible = true;
+        return rebuilt || !wasVisible;
     }
 
-    private void RebuildStrip(int start, int length, int count, Func<int, string> nameOf, Func<int, StripTarget>? targetOf)
+    /// <summary>The picture of one thumbnail; given back at once when that file is outside the visible window or the strip is hidden.</summary>
+    internal void SetStripPicture(int index, Bitmap bitmap, Action<Bitmap> release, LocalPreviewIdentity? identity = null)
     {
-        // A thumbnail lease carries over only while its attachment revision stays in the window.
-        foreach (StripThumbnail thumbnail in _thumbnails)
+        if (!_stripRow.IsVisible || _strip is not { } strip)
         {
-            int index = thumbnail.Index;
-            if (index >= start && index < start + length && Equals(thumbnail.Item.Tag, targetOf?.Invoke(index))) continue;
-            if (!_stripBitmaps.Remove(index, out var lease)) continue;
-            thumbnail.Picture.Source = null;
-            lease.Release(lease.Bitmap);
+            release(bitmap);
+            return;
         }
-        _strip.Items.Clear();
-        _thumbnails.Clear();
-        for (int index = start; index < start + length; index++)
-        {
-            Border placeholder = new() { IsHitTestVisible = false };
-            placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
-            Image picture = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false, IsVisible = false };
-            Grid content = new() { ClipToBounds = true };
-            content.Children.Add(placeholder);
-            content.Children.Add(picture);
-            Border frame = new()
-            {
-                Name = "ReaderMediaSidebarThumbnail" + (index + 1), Width = ReaderMediaMultiRules.ThumbnailWidth,
-                Height = ReaderMediaMultiRules.ThumbnailHeight, Child = content, ClipToBounds = true
-            };
-            frame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
-            string name = ReaderMediaMultiRules.ItemName(index, count, nameOf(index));
-            ListBoxItem item = new() { Content = frame, Padding = new Thickness(2), MinWidth = 0, MinHeight = 0, Tag = targetOf?.Invoke(index) };
-            AutomationProperties.SetName(item, name);
-            ToolTip.SetTip(item, name);
-            if (_stripBitmaps.TryGetValue(index, out (Bitmap Bitmap, Action<Bitmap> Release) held))
-            {
-                picture.Source = held.Bitmap;
-                picture.IsVisible = true;
-                placeholder.IsVisible = false;
-            }
-            _thumbnails.Add(new StripThumbnail { Index = index, Item = item, Frame = frame, Picture = picture, Placeholder = placeholder });
-            _strip.Items.Add(item);
-        }
-        _stripStart = start;
-    }
-
-    // The current thumbnail has the accent edge and is the list's selection; the others have the quiet card edge.
-    private void MarkStripCurrent()
-    {
-        foreach (StripThumbnail thumbnail in _thumbnails)
-        {
-            bool current = thumbnail.Index == _stripCurrent;
-            thumbnail.Frame.BorderThickness = new Thickness(current ? 2 : 1);
-            thumbnail.Frame[!Border.BorderBrushProperty] = new DynamicResourceExtension(current ? "Workspace.Accent" : "Workspace.CardEdge");
-            thumbnail.Item.Opacity = current ? 1 : 0.8;
-        }
-        int at = _thumbnails.FindIndex(thumbnail => thumbnail.Index == _stripCurrent);
-        _strip.SelectedIndex = at;
-        if (at >= 0) _thumbnails[at].Item.BringIntoView();
-    }
-
-    /// <summary>The picture of one thumbnail; given back at once when that file is no longer in the strip.</summary>
-    internal void SetStripPicture(int index, Bitmap bitmap, Action<Bitmap> release)
-    {
-        StripThumbnail? thumbnail = _thumbnails.Find(candidate => candidate.Index == index);
-        if (thumbnail == null || !_stripRow.IsVisible || _stripBitmaps.ContainsKey(index)) { release(bitmap); return; }
-        _stripBitmaps[index] = (bitmap, release);
-        thumbnail.Picture.Source = bitmap;
-        thumbnail.Picture.IsVisible = true;
-        thumbnail.Placeholder.IsVisible = false;
+        strip.SetPicture(index, bitmap, release, identity);
     }
 
     /// <summary>Hides the strip and gives every thumbnail back.</summary>
     internal void ClearStrip()
     {
-        ReleaseStripPictures();
-        _thumbnails.Clear();
-        _stripSyncing = true;
-        try { _strip.Items.Clear(); }
-        finally { _stripSyncing = false; }
+        _strip?.Clear();
         _stripRow.IsVisible = false;
-        _stripStart = -1;
-        _stripCount = 0;
-        _stripCurrent = 0;
         _stripCounter.Text = string.Empty;
     }
 
-    // Every thumbnail's picture is given back (the thumbnails themselves stay until they are laid out anew).
-    private void ReleaseStripPictures()
-    {
-        foreach (StripThumbnail thumbnail in _thumbnails) thumbnail.Picture.Source = null;
-        foreach ((Bitmap bitmap, Action<Bitmap> release) in _stripBitmaps.Values) release(bitmap);
-        _stripBitmaps.Clear();
-    }
-
-    private void OnStripSelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (_stripSyncing || _strip.SelectedItem is not ListBoxItem { Tag: StripTarget target } || target.Index == _stripCurrent
-            || StripTargetIsCurrent?.Invoke(target) != true) return;
-        StripSelected?.Invoke(this, target.Index);
-    }
-
-    // ← → move to the neighbouring file of the whole post (also beyond the window), Home and End to its ends; Enter and Space choose
-    // the focused thumbnail. A single selection model, so the list's own arrow handling steps aside.
-    private void OnStripKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.KeyModifiers != KeyModifiers.None || !_stripRow.IsVisible) return;
-        if (e.Key is Key.Left or Key.Right or Key.Home or Key.End)
-        {
-            e.Handled = true;
-            int target = ReaderMediaMultiRules.KeyTarget(_stripCurrent, _stripCount, e.Key);
-            if (target != _stripCurrent && _strip.SelectedItem is ListBoxItem { Tag: StripTarget selected } && StripTargetIsCurrent?.Invoke(selected) == true)
-                StripSelected?.Invoke(this, target);
-        }
-        else if (e.Key is Key.Enter or Key.Space && e.Source is ListBoxItem { Tag: StripTarget origin })
-        {
-            e.Handled = true;
-            if (origin.Index != _stripCurrent && StripTargetIsCurrent?.Invoke(origin) == true) StripSelected?.Invoke(this, origin.Index);
-        }
-    }
-
     /// <summary>The polite announcement of the shown medium (and the region's name).</summary>
-    internal void Announce(string text)
+    internal void Announce(string text, bool includeTitleInName = false)
     {
         _live.Text = text;
-        AutomationProperties.SetName(this, text.Length > 0 ? text : Texts.T(TitleKey));
+        string name = includeTitleInName && text.Length > 0 ? Texts.T(TitleKey) + " · " + text : text;
+        AutomationProperties.SetName(this, name.Length > 0 ? name : Texts.T(TitleKey));
     }
 
     /// <summary>Gives the shown bitmap back (decoded images to the gallery cache, posters to the thumbnail cache).</summary>
-    internal void ReleasePicture() => ClearPicture(answered: true);
-
-    private void ClearPicture(bool answered)
+    internal void ReleasePicture()
     {
+        _verifiedWithoutPicture = false;
+        ClearPicture(answered: true);
+    }
+
+    private void ClearPicture(bool answered, bool refreshSections = true)
+    {
+        _localPicturePublished = false;
+        _localPicture?.Reset();
         _gif.Clear();
         Bitmap? bitmap = _bitmap;
         Action<Bitmap>? release = _release;
@@ -1379,6 +1779,12 @@ internal sealed partial class ReaderMediaSidebar : Border
         _release = null;
         _image.Source = null;
         Load.Cleared(answered);
-        if (bitmap != null) release?.Invoke(bitmap);
+        if (refreshSections) RefreshStageSections();
+        RefreshStageFocus();
+        if (bitmap != null)
+        {
+            PreviewPixelBudget.Shared.Withdraw(bitmap, PixelOwner, primary: true);
+            release?.Invoke(bitmap);
+        }
     }
 }

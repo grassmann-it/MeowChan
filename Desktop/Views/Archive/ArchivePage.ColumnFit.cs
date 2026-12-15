@@ -36,12 +36,19 @@ public partial class ArchivePage
         PopupToggle.Prepare(ArchiveMediaColumnsButton);
         InitializeToolbarPopupAnchor(ArchiveResultActions);
         InitializeToolbarPopupAnchor(ReaderMediaTools);
+        ArchiveResultActions.UseOverflowSubmenu(ArchiveThreadColumnsButton, () => CommandCatalog.Label("table.choose-columns"),
+            () => BuildArchiveColumnItems(ArchiveThreadTable, null), "columns");
+        ReaderMediaTools.UseOverflowSubmenu(ArchiveMediaColumnsButton, () => CommandCatalog.Label("table.choose-columns"),
+            () => BuildArchiveColumnItems(ArchiveMediaGrid, null), "columns");
         // Tunnel: the table's own selection menu would otherwise take the request first. Column headers are not focusable, so the
         // keyboard reaches the same commands through the "Columns…" button.
         foreach (DataGrid grid in new[] { ArchiveThreadTable, ArchiveMediaGrid })
             grid.AddHandler(ContextRequestedEvent, OnArchiveHeaderContextRequested, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // The fonts the fit is measured with are the inherited ones, which are only known once the table is in the window.
         ArchiveThreadTable.AttachedToVisualTree += (_, _) => ApplyArchiveColumns();
+        // Chronological sort for "Last capture": compare by <see cref="ArchiveThreadSummary.LastCapturedAt"/>; threads without
+        // a known timestamp rank after every dated thread (same null-last semantics as the tags column).
+        ArchiveThreadTable.Columns[Array.IndexOf(ThreadColumnKeys, "lastCapture")].CustomSortComparer = ArchiveThreadRow.LastCaptureComparer.Instance;
     }
 
     internal bool TryToggleArchiveColumnsByKey(KeyEventArgs e)
@@ -89,7 +96,7 @@ public partial class ArchivePage
             case PinnedColumnKey:
                 if (column.Header is not Border border)
                 {
-                    Avalonia.Controls.Shapes.Path star = WorkspaceIcons.Create(WorkspaceIcons.Heart);
+                    Avalonia.Controls.Shapes.Path star = WorkspaceIcons.CreatePath(WorkspaceIcons.Heart);
                     star.Stretch = Stretch.Uniform; star.Width = 14; star.Height = 14;
                     border = new Border
                     {
@@ -184,6 +191,7 @@ public partial class ArchivePage
             {
                 "identity" => ArchiveVisibleRows.Select(row => row.Identity),
                 "tags" => ArchiveVisibleRows.Select(row => row.TagColumnText),
+                "readingPlace" => ArchiveVisibleRows.Select(row => row.ReadingPlaceText),
                 _ => []
             }
             : key switch

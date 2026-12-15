@@ -4,6 +4,8 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Gallery;
+using MeowChan.Storage;
+using SkiaSharp;
 
 namespace MeowChan.Desktop;
 
@@ -47,27 +49,33 @@ internal sealed class GalleryPreloadWindow
 /// <summary>
 /// After the gallery shows an image, decodes the images around it (a number after it and a number before it, nearest first) into
 /// the shared <see cref="GalleryImageCache"/> in the background, so stepping either way shows them at once. It works one image at a
-/// time behind the decode of the shown image, never decodes videos, animations (GIF) or other files, stays inside the memory budget
+/// time behind the decode of the shown image, skips videos, animations and other files, stays inside the memory budget
 /// of the cache (it stops before the images around the shown one would not fit, so it never pushes out its own work) and is
 /// cancelled as soon as the user moves on. Failures are ignored: the image is decoded normally when it is shown.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "The gate never allocates a native wait handle and remains usable while a canceled run drains.")]
 internal sealed class GalleryPreloader<T> where T : class, IDisposable
 {
-    internal delegate Task<(T Bitmap, GalleryImageInfo Info)> Decoder(GalleryEntry entry, GalleryDecodeRequest request, CancellationToken token);
+    internal delegate Task<(T Bitmap, GalleryImageInfo Info)> Decoder(GalleryEntry entry, Stream verifiedSource,
+        GalleryDecodeRequest request, CancellationToken token);
 
     private readonly GalleryImageCache<T> _cache;
     private readonly Decoder _decode;
     private readonly TimeSpan _delay;
+    private readonly PixelDecodeAdmission _originals;
     private CancellationTokenSource? _active;
+    private readonly SemaphoreSlim _runs = new(1, 1);
 
     /// <param name="cache">Where the images go (the shared cache of the gallery in the application).</param>
     /// <param name="decode">The background decoder (<see cref="GalleryImageDecoder.DecodeBackgroundAsync"/> in the application).</param>
     /// <param name="delay">Quiet time after the shown image before the first decode starts (default 150 ms), so holding the arrow key preloads nothing.</param>
-    internal GalleryPreloader(GalleryImageCache<T> cache, Decoder decode, TimeSpan? delay = null)
+    /// <param name="originals">Admission shared with the reader by default.</param>
+    internal GalleryPreloader(GalleryImageCache<T> cache, Decoder decode, TimeSpan? delay = null, PixelDecodeAdmission? originals = null)
     {
         _cache = cache;
         _decode = decode;
         _delay = delay ?? TimeSpan.FromMilliseconds(150);
+        _originals = originals ?? GalleryImageDecoder.BackgroundOriginals;
     }
 
     /// <summary>Decodes finished (stored in the cache) since the preloader was made; tests and diagnostics.</summary>
@@ -75,29 +83,33 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
     private int _decoded;
 
     /// <summary>Cancels what is running. Call it when the viewer moves on or closes.</summary>
-    internal void Cancel()
+    internal void Cancel() => CancelRun(Interlocked.Exchange(ref _active, null));
+
+    private static void CancelRun(CancellationTokenSource? source)
     {
-        CancellationTokenSource? active = Interlocked.Exchange(ref _active, null);
-        if (active == null) return;
-        try { active.Cancel(); } catch (ObjectDisposedException) { }
+        try { source?.Cancel(); } catch (ObjectDisposedException) { }
     }
 
     /// <summary>
     /// Replaces the running preload with the immutable bounded window. The returned task ends when the work is done or cancelled
     /// and never throws.
     /// </summary>
-    internal Task Schedule(GalleryPreloadWindow window, GalleryDecodeRequest.Fit fit)
+    internal Task Schedule(GalleryPreloadWindow window, GalleryDecodeRequest.Fit fit, Func<GalleryEntry, bool>? allowsMedia = null,
+        Func<IntegrityReadMeter.Scope>? measureBackgroundReads = null)
     {
         ArgumentNullException.ThrowIfNull(window);
-        Cancel();
         if ((window.Ahead <= 0 && window.Behind <= 0) || _cache.BudgetBytes <= 0
-            || window.Index < 0 || window.Index >= window.Entries.Count) return Task.CompletedTask;
+            || window.Index < 0 || window.Index >= window.Entries.Count)
+        {
+            Cancel();
+            return Task.CompletedTask;
+        }
         CancellationTokenSource source = new();
-        _active = source;
+        CancelRun(Interlocked.Exchange(ref _active, source));
         // RunAsync may reach identity/stat/hash work before its first await when the delay is zero or an await completes inline.
         // Queue the whole runner explicitly: Task.Yield would resume on the caller's context, while this keeps every filesystem
         // operation below on the pool even for a completed delay/verification task.
-        return Task.Run(() => RunAsync(window, fit, source), CancellationToken.None);
+        return Task.Run(() => RunAsync(window, fit, source, allowsMedia, measureBackgroundReads), CancellationToken.None);
     }
 
     /// <summary>
@@ -122,12 +134,18 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
         return _cache.Touch(key, fit, validity!);
     }
 
-    private async Task RunAsync(GalleryPreloadWindow preloadWindow, GalleryDecodeRequest.Fit fit, CancellationTokenSource source)
+    private async Task RunAsync(GalleryPreloadWindow preloadWindow, GalleryDecodeRequest.Fit fit, CancellationTokenSource source,
+        Func<GalleryEntry, bool>? allowsMedia, Func<IntegrityReadMeter.Scope>? measureBackgroundReads)
     {
         CancellationToken token = source.Token;
+        bool entered = false;
         try
         {
+            await _runs.WaitAsync(token).ConfigureAwait(false);
+            entered = true;
+            token.ThrowIfCancellationRequested();
             if (_delay > TimeSpan.Zero) await Task.Delay(_delay, token).ConfigureAwait(false);
+            using IntegrityReadMeter.Scope? reads = measureBackgroundReads?.Invoke();
             long budget = _cache.BudgetBytes;
             // The memory of the window: the shown image plus what was kept or decoded for its neighbors. Upper bound of an image
             // not decoded yet: the whole viewport.
@@ -139,15 +157,60 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
                 token.ThrowIfCancellationRequested();
                 GalleryEntry entry = preloadWindow.Entries[position];
                 if (!GalleryPreload.Eligible(entry) || GalleryImageCache.KeyOf(entry) is not { } key) continue;
-                long kept = await TouchVerifiedAsync(entry, fit, token).ConfigureAwait(false);
-                if (kept >= 0) { window += kept; continue; }
-                // Farther images would not fit either: stop instead of pushing out the nearer ones.
-                if (window + viewportBytes > budget) break;
+                if (allowsMedia?.Invoke(entry) == false) continue;
+                if (window + viewportBytes > budget)
+                {
+                    // A kept bitmap can be smaller than the viewport estimate. If it cannot be
+                    // reused, stop instead of pushing out the nearer ones. No new decode here.
+                    long kept = await TouchVerifiedAsync(entry, fit, token).ConfigureAwait(false);
+                    if (kept < 0) break;
+                    window += kept;
+                    continue;
+                }
+                bool hasCandidate = _cache.HasCandidate(key, fit);
                 GalleryImageCache.FileValidity? validity = GalleryImageCache.Capture(entry, _cache.IdentityOf); // before the decode reads the file
-                if (validity == null) continue;
+                if (validity == null) { _cache.InvalidateSource(key, entry.Asset.Path); continue; }
                 (T bitmap, GalleryImageInfo info) decoded;
-                try { decoded = await _decode(entry, fit, token).ConfigureAwait(false); }
-                catch (Exception exception) when (exception is not OperationCanceledException) { continue; }
+                try
+                {
+                    // Charge every rented segment until the verified stream returns it.
+                    using IDisposable? input = await _originals.AcquireWithinBudgetAsync(PooledMediaSource.BufferBytes(entry.Asset.Length), token)
+                        .ConfigureAwait(false);
+                    if (input == null)
+                    {
+                        if (hasCandidate)
+                        {
+                            long kept = await TouchVerifiedAsync(entry, fit, token).ConfigureAwait(false);
+                            if (kept >= 0) window += kept;
+                        }
+                        continue;
+                    }
+                    // A kept bitmap needs only the stable handle proof. A cold decode still receives one buffered,
+                    // verified snapshot; a remembered handle is loaded without a second hash in that case.
+                    MediaAssetSnapshot.PreloadVerifiedRead read = await entry.Manifest.OpenPreloadVerifiedReadAsync(
+                        entry.Asset.AssetId, Config.MediaDecoderOptions.Current.ImageBytes, _cache.VerifiedFiles, requireBuffered: !hasCandidate,
+                        token).ConfigureAwait(false);
+                    using Stream verified = read.Source;
+                    // The candidate can become invalid or be evicted while verifying. A fallback decode
+                    // uses the same verified bytes, not a second pass over the original.
+                    if (!validity.IsCurrent()) continue;
+                    if (hasCandidate)
+                    {
+                        long kept = _cache.Touch(key, fit, validity);
+                        if (kept >= 0) { window += kept; continue; }
+                    }
+                    // A remembered handle carried no bytes. If its candidate disappeared meanwhile, leave the
+                    // decode to the next preload instead of reading the original a second time.
+                    if (!read.IsBuffered) continue;
+                    // No I/O or budget waits on the codec gate. The RIFF probe and Skia only seek in memory.
+                    if (GifFrameDecoder.IsAnimatedWebp(verified, token)) continue;
+                    decoded = await _decode(entry, verified, fit, token).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    if (hasCandidate) _cache.InvalidateSource(key, entry.Asset.Path);
+                    continue;
+                }
                 try { token.ThrowIfCancellationRequested(); }
                 catch
                 {
@@ -155,8 +218,9 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
                     throw;
                 }
                 // A replacement during decode is not a cacheable proof. The decoder's result is not shown by the preloader.
-                if (!validity.IsCurrent()) { decoded.bitmap.Dispose(); continue; }
-                GalleryImageCache.RememberVerified(_cache, validity);
+                if (decoded.info.StillFrame || !validity.IsCurrent()) { decoded.bitmap.Dispose(); continue; }
+                // The manifest reader already remembered the exact verified handle. Do not replace that stable
+                // proof with the weaker path identity captured before the open.
                 // Keep it (the lease of Add is not needed: nobody shows it yet) and let go of it.
                 T stored = _cache.Add(key, decoded.bitmap, decoded.info, validity);
                 window += _cache.BytesOf(stored);
@@ -170,6 +234,7 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
         {
             Interlocked.CompareExchange(ref _active, null, source);
             source.Dispose();
+            if (entered) _runs.Release();
         }
     }
 }
@@ -178,13 +243,12 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
 internal static class GalleryPreload
 {
     /// <summary>
-    /// Whether an entry is preloaded: a saved image that is not a GIF. Videos, other files and animations stay out; the viewer
-    /// opens them in their own way.
+    /// Whether an entry can be considered for preloading. WebP is checked for animation before decoding.
     /// </summary>
     internal static bool Eligible(GalleryEntry entry) =>
         entry.Kind is SavedMediaKind.Image or SavedMediaKind.Unknown
-        && !string.Equals(Path.GetExtension(entry.Asset.OriginalFileName ?? entry.Asset.Path), ".gif", StringComparison.OrdinalIgnoreCase)
-        && entry.Asset.Length <= GalleryImageDecoder.MaximumBytes;
+        && GifFrameDecoder.AnimationFormat(entry) != SKEncodedImageFormat.Gif
+        && entry.Asset.Length <= Config.MediaDecoderOptions.Current.ImageBytes;
 
     /// <summary>
     /// Positions to preload, nearest first, alternating the directions while both have images left: index+1, index-1, index+2, ...

@@ -7,13 +7,34 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Tags;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
 public sealed class TaggingQueueRowLayoutTests
 {
+    [Fact]
+    public void CompactRowsKeepKnownTagCountsAndTheFilenameExtension() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TaggingQueueRowView row = new(tagCount: _ => 1073, showPreview: false, compactTable: true);
+        TagQueueItem item = TaggingLayoutRhythmTests.Item() with { Name = new string('w', 64) + ".webm" };
+        row.Show(new TaggingQueueRow(item, 0, false, "Fixture"));
+        row.Measure(new Size(450, 64));
+        row.Arrange(new Rect(0, 0, 450, 64));
+        Assert.False(row.Children.Single(child => Grid.GetColumn(child) == 5).IsVisible);
+        TextBlock count = Assert.IsType<TrimTipTextBlock>(row.Children.Single(child => Grid.GetColumn(child) == 6));
+        Assert.Equal(Texts.Number(1073), count.Text);
+        Avalonia.Media.TextFormatting.TextLine line = Assert.Single(row.FileName.TextLayout.TextLines);
+        Assert.True(line.HasCollapsed);
+        string text = string.Concat(line.TextRuns.Select(run => run.Text.ToString()));
+        Assert.EndsWith(".webm", text);
+        Assert.Equal(item.Name, ToolTip.GetTip(row.FileName));
+    });
+
     [Fact]
     public void PreviewAndFocusFitInsideRealRowsAfterTogglingAndScrolling() => BooruComponentDispatcher.Run(() =>
     {
@@ -35,20 +56,27 @@ public sealed class TaggingQueueRowLayoutTests
                 Name = "A filename long enough to wrap into a second line in the normal preview of the tagging queue.png"
             }).ToArray();
             TagQueueSnapshot queue = new(1, 0, [], items, TagQueueLoadState.Ready, [group]);
-            page.CompactDensity = () => false;
             TaggingLayoutRhythmTests.RenderSnapshot(page, queue);
             page.RestorePreviewColumn(true);
 
             object? chevron = null;
+            ResourceDictionary? published = null;
             foreach (bool compact in new[] { false, true })
             {
-                page.CompactDensity = () => compact;
-                TaggingLayoutRhythmTests.RenderSnapshot(page, queue);
+                var config = new Config { CompactDensity = compact };
+                var resources = new ResourceDictionary();
+                DesignTokenRuntime.WriteResources(resources,
+                    ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!);
+                ListBoxItem realized = ScrollTo(page.List, 0);
+                var dictionaries = window.Resources.MergedDictionaries;
+                if (published == null) dictionaries.Add(resources);
+                else dictionaries[dictionaries.IndexOf(published)] = resources;
+                published = resources;
+                Assert.Same(realized, ScrollTo(page.List, 0));
                 foreach (bool preview in new[] { true, false, true })
                 {
                     page.RestorePreviewColumn(preview);
-                    double height = compact ? WorkspaceMetrics.CompactRowHeight
-                        : preview ? WorkspaceMetrics.TwoLineRowHeight : WorkspaceMetrics.NormalRowHeight;
+                    double height = compact ? 28 : preview ? 56 : 32;
                     chevron = CheckRow(0, height, preview, compact);
                     CheckRow(65, height, preview, compact);
                 }
@@ -62,15 +90,15 @@ public sealed class TaggingQueueRowLayoutTests
             TaggingQueueTileView tile = ById<TaggingQueueTileView>(tileItem, "TaggingQueueTile");
             Assert.Equal("#1", tile.NumberText.Text);
             TaggingQueueNextMarker tileMarker = Assert.Single(tile.GetVisualDescendants().OfType<TaggingQueueNextMarker>());
-            Assert.Same(chevron, MarkerMask(tileMarker));
+            Assert.Same(chevron, MarkerGeometry(tileMarker));
             Assert.Equal(Texts.T("tagging.page.next"), ToolTip.GetTip(tileMarker));
             Assert.StartsWith(tile.Row!.AccessibleName, AutomationProperties.GetName(tile));
             TextBlock groupLine = ById<TextBlock>(tile, "TaggingTileGroup");
             Assert.Equal(group.Name, groupLine.Text);
             Assert.True(new Rect(tile.Bounds.Size).Contains(BoundsIn(groupLine, tile)));
 
-            // Padding audit (Opus, items 2–4): both caption gaps are 4 DIP, with 8 DIP around the content and below the list.
-            Assert.Equal(8, page.Bounds.Height - BoundsIn(ById<Border>(page, "TaggingListSurface"), page).Bottom, 1);
+            // Both caption gaps are 4 DIP. The list ends at the shared page inset.
+            Assert.Equal(12, page.Bounds.Height - BoundsIn(ById<Border>(page, "TaggingListSurface"), page).Bottom, 1);
             Assert.True(page.MediaTileSizeInput!.StepBy(-1));
             foreach (MediaTileSize size in Enum.GetValues<MediaTileSize>())
             {
@@ -130,7 +158,7 @@ public sealed class TaggingQueueRowLayoutTests
             Assert.Equal(row.Row!.AccessibleName, AutomationProperties.GetName(item));
             Assert.Equal(index == 0, marker.IsEffectivelyVisible);
             Assert.Equal(index == 0 ? Texts.T("tagging.page.next") : null, ToolTip.GetTip(marker));
-            return index == 0 ? MarkerMask(marker) : null;
+            return index == 0 ? MarkerGeometry(marker) : null;
         }
     });
 
@@ -140,6 +168,10 @@ public sealed class TaggingQueueRowLayoutTests
     private static T ById<T>(Visual root, string id) where T : Control =>
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
 
-    private static object? MarkerMask(TaggingQueueNextMarker marker) =>
-        Assert.IsType<ImageBrush>(Assert.IsType<Border>(marker.Child).OpacityMask).Source;
+    private static Geometry MarkerGeometry(TaggingQueueNextMarker marker)
+    {
+        IconGlyph glyph = Assert.IsType<IconGlyph>(marker.Child);
+        Assert.Equal(WorkspaceIcons.ChevronRight, glyph.Role);
+        return Assert.IsAssignableFrom<Geometry>(Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Child).Data);
+    }
 }

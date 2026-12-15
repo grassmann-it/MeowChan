@@ -10,6 +10,16 @@ internal sealed class AsyncAdmission
     private readonly LinkedList<Waiter> _waiting = new();
     public bool HasWaiters { get { lock (_sync) return _waiting.Count > 0; } }
     public AsyncAdmission(int maximum, int queueLimit) { _maximum = maximum; _queueLimit = queueLimit; }
+    public IDisposable? TryEnter()
+    {
+        lock (_sync)
+        {
+            if (_active >= _maximum) return null;
+            _active++;
+            return new Lease(this);
+        }
+    }
+
     public Task<IDisposable> EnterAsync(CancellationToken token)
     {
         lock (_sync)
@@ -40,7 +50,15 @@ internal sealed class AsyncAdmission
             if (_waiting.First is { } node) { _waiting.RemoveFirst(); next = node.Value; }
             else _active--;
         }
-        if (next != null) { next.Registration.Dispose(); next.Completion.TrySetResult(new Lease(this)); }
+        if (next == null) return;
+        next.Registration.Dispose();
+        Lease? lease = null;
+        try
+        {
+            lease = new Lease(this);
+            if (next.Completion.TrySetResult(lease)) lease = null;
+        }
+        finally { lease?.Dispose(); }
     }
     private sealed class Waiter
     {

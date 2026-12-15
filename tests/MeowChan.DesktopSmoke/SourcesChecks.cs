@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using NotificationCard = Avalonia.Controls.Notifications.NotificationCard;
 using Avalonia.LogicalTree;
@@ -9,7 +10,10 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Http;
 using Ursa.Controls;
 using SourceMaturity = MeowChan.PluginSdk.SourceMaturity;
@@ -32,6 +36,8 @@ internal static class SourcesChecks
         Config initial = Config.LoadConfig();
         double width = window.Width;
         double height = window.Height;
+        await SmokeNavigation.GoToAsync(window, MainWindow.WorkspacePage.Sources);
+        using MediaNativeInput native = new(window);
         ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")!;
         object? previous = host.Content;
         if (previous is SourcesPage livePage)
@@ -42,58 +48,75 @@ internal static class SourcesChecks
             SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Sources);
             // Navigation may defer the page refresh until the current row frame is complete.
             await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Sources
-                && !window.SessionRowsApplying
-                && !string.IsNullOrEmpty(livePage.FindControl<TextBlock>("SourceIdentity")!.Text));
-            string? selectedIdentity = livePage.FindControl<TextBlock>("SourceIdentity")!.Text;
-            ProviderDescriptor selectedSource = window.SessionHost.GetProviderDescriptors().SingleOrDefault(provider =>
-                selectedIdentity == Texts.T("sources.identity", provider.SourceId, provider.BaseUri.AbsoluteUri))
-                ?? throw new InvalidOperationException("The productive Sources selection did not identify a registered canonical source: " + selectedIdentity);
-            SelectionListItem selectedCard = livePage.FindControl<SelectionList>("SourceCards")!.Items.OfType<SelectionListItem>()
-                .Single(card => card.Classes.Contains("selected"));
-            // Navigation refreshes the card's Content synchronously, before its
-            // row template necessarily materializes a visual ContentPresenter.
-            StackPanel selectedLabels = selectedCard.Content as StackPanel
-                ?? throw new InvalidOperationException("The selected source card lost its label content.");
-            string[] selectedText = selectedLabels.Children.OfType<TextBlock>().Select(text => text.Text ?? string.Empty).ToArray();
-            Console.WriteLine("SMOKE productive source card: source=" + selectedSource.SourceId
-                + "; labels=" + string.Join(" | ", selectedText.Take(2))
-                + "; visual-text-count=" + selectedCard.GetVisualDescendants().OfType<TextBlock>().Count() + ".");
-            // The card name is the plain source name; maintenance, maturity and status are chips, and only where the source deviates.
-            SourceRow selectedRow = SourcesSnapshot.From(window.SessionHost.GetProviderDescriptors(), window.SessionHost.GetView(),
-                window.SessionHost.GetSourceMediaIntegrityPolicies()).Single(row => row.Id == selectedSource.SourceId);
-            string[] expectedChips = selectedRow.Badges.Where(badge => badge.Deviates).Select(badge => badge.ChipText).ToArray();
-            string[] shownChips = selectedLabels.Children.OfType<WrapPanel>().Single().Children.OfType<Border>()
-                .Select(chip => chip.GetLogicalDescendants().OfType<TextBlock>().Single().Text ?? string.Empty).ToArray();
-            Require(selectedText.Length >= 2 && selectedText[0] == selectedSource.DisplayName
-                && selectedText[1] == selectedSource.BaseUri.AbsoluteUri && shownChips.SequenceEqual(expectedChips),
-                "The productive Sources details disagreed with the selected source card: " + string.Join(" | ", selectedText.Take(2))
-                + " / chips " + string.Join(", ", shownChips) + " (expected " + string.Join(", ", expectedChips) + ").");
+                && !window.SessionRowsApplying && MergedSourcesSmoke.SourceList(livePage).Matches.Count > 0);
+            IReadOnlyList<ProviderDescriptor> descriptors = window.SessionHost.GetProviderDescriptors();
+            var pluginEntries = livePage.PluginManagement.CatalogEntries;
+            var registered = SourcesSnapshot.From(descriptors, window.SessionHost.GetView(), window.SessionHost.GetSourceMediaIntegrityPolicies());
+            IReadOnlyList<SourceListRow> rows = SourceListRows.Merge(registered, pluginEntries, livePage.IsBooruSourceActive);
+            SourceListRow selectedRow = rows.First(row => row.IsActive);
+            var selectedSource = CanonicalSourceIdentities(descriptors, pluginEntries).Single(row => row.Id == selectedRow.Id);
+            MergedSourcesSmoke.OpenSourceRow(livePage, selectedRow.Id);
+            var selectedData = MergedSourcesSmoke.SourceList(livePage).Current;
+            string expectedStatus = ExpectedSourceRowStatus(livePage, selectedRow);
+            Require(selectedData?.Name == selectedSource.Name && selectedData.Active && selectedData.Status == expectedStatus
+                && livePage.FindControl<TextBlock>("SourceIdentity")!.Text == Texts.T("sources.identity", selectedSource.Id, selectedSource.Address),
+                "The displayed source lost its name, status or canonical address.");
+            Require(selectedSource.Id != "e926" || selectedSource.Address == "https://e926.net/" && selectedRow.Plugin?.PluginId == "meowchan.official.e621",
+                "The e926 source lost its own canonical address or bundled plugin association.");
+            Dictionary<string, PluginListRow> displayedRows = MergedSourcesSmoke.SourceList(livePage).Matches
+                .ToDictionary(row => row.Id, StringComparer.Ordinal);
+            foreach (SourceListRow row in rows)
+            {
+                string expectedRowStatus = ExpectedSourceRowStatus(livePage, row);
+                displayedRows.TryGetValue(row.Id, out PluginListRow? displayed);
+                Require(displayed != null && displayed.Status == expectedRowStatus && displayed.Active == row.IsActive,
+                    $"The productive Sources row '{row.Id}' did not match its expected status or active state: actual='{displayed?.Status}', expected='{expectedRowStatus}'.");
+            }
             livePage.FindControl<Button>("SourceRulesButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Console.WriteLine("SMOKE productive source rules: selected=" + selectedSource.SourceId
+            Console.WriteLine("SMOKE productive source rules: selected=" + selectedSource.Id
                 + "; actual=" + window.RulesPage.SelectedScopeChoice?.Scope + ".");
             Require(window.SelectedPage == MainWindow.WorkspacePage.Rules
-                && window.RulesPage.SelectedScopeChoice?.Scope == MeowChan.Rules.MediaRuleScope.ForSource(selectedSource.SourceId),
+                && window.RulesPage.SelectedScopeChoice?.Scope == MeowChan.Rules.MediaRuleScope.ForSource(selectedSource.Id),
                 "The productive Sources page did not open the shared canonical source rule editor.");
             SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Sources);
-            // The page no longer admits anything itself: its button goes to Downloads and focuses the URL field there,
-            // and the shared admission/reporting path runs from that field exactly as for any pasted link.
-            Button handoff = livePage.FindControl<Button>("SourceAddToDownloadsButton")!;
-            Require(handoff.IsEffectivelyEnabled, "The productive Sources page did not offer its add-in-Downloads button.");
-            handoff.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (rows.FirstOrDefault(row => row.IsBooruOnly) is { } booru)
+            {
+                MergedSourcesSmoke.OpenSourceRow(livePage, booru.Id);
+                Require(MergedSourcesSmoke.SourceList(livePage).Current?.Id == booru.Id,
+                    "The menu exclusion check did not select the Booru source.");
+                ContextMenu booruMenu = await OpenSourceMoreAsync(livePage, native, booru.Id, booru.Plugin);
+                try
+                {
+                    Require(!booruMenu.Items.OfType<MenuItem>().Any(item => CommandBindings.ActionId(item) == "input.focus-url"),
+                        "The Booru source offered the Chan add-in-Downloads action.");
+                }
+                finally { booruMenu.Close(); }
+            }
+            SourceListRow chan = rows.First(row => row.IsActive && !row.IsBooruOnly);
+            MergedSourcesSmoke.OpenSourceRow(livePage, chan.Id);
+            Require(MergedSourcesSmoke.SourceList(livePage).Current?.Id == chan.Id,
+                "The Downloads hand-off check did not select the Chan source.");
+            await InvokeDownloadsHandoffAsync(livePage, native, chan.Id, chan.Plugin);
             TextBox downloadsInput = window.FindControl<TextBox>("UrlInput")!;
             await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads && downloadsInput.IsFocused);
             Require(string.IsNullOrEmpty(downloadsInput.Text),
                 "The Sources hand-off prefilled the Downloads field; a base URL would not be a valid thread link.");
-            downloadsInput.Text = "https://unknown.invalid/g/thread/123";
-            window.FindControl<Button>("AddUrlButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            // An earlier scenario may have left its report in the rows; wait for the one of this link.
-            await Program.WaitUntilAsync(() => window.FindControl<StackPanel>("AdmissionResultRows")!.Children.OfType<TextBox>()
-                .Any(row => row.Text?.Contains(Texts.T("admission.unsupported")) == true));
-            TextBox report = window.FindControl<StackPanel>("AdmissionResultRows")!.Children.OfType<TextBox>()
-                .Single(row => row.Text?.Contains(Texts.T("admission.unsupported")) == true);
-            Require(report.Text?.Contains(Texts.T("admission.unsupported")) == true
-                && downloadsInput.Text == "https://unknown.invalid/g/thread/123",
+            const string rejectedUrl = "https://unknown.invalid/g/thread/123";
+            downloadsInput.Text = rejectedUrl;
+            Button add = window.FindControl<Button>("AddUrlButton")!;
+            add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Button status = DownloadsFeedbackChecks.Status(window);
+            await Program.WaitUntilAsync(() => add.IsEffectivelyEnabled && status.IsEffectivelyVisible && status.Focusable);
+            Require(!window.AdmissionFlyoutForTests.IsOpen, "The Downloads report opened without a user action.");
+            TextBox report = DownloadsFeedbackChecks.Report(await DownloadsFeedbackChecks.OpenReportAsync(window));
+            Require(report.Text == Texts.T("admission.unsupported") + " · " + rejectedUrl && downloadsInput.Text == rejectedUrl,
                 "The Downloads field did not use the shared admission/reporting path for a link entered after the Sources hand-off: report=\"" + report.Text + "\" input=\"" + downloadsInput.Text + "\".");
+            DownloadsFeedbackChecks.Press(report, Key.Escape);
+            Require(!window.AdmissionFlyoutForTests.IsOpen && status.IsEffectivelyVisible && status.IsKeyboardFocusWithin,
+                "Closing the Downloads report did not return focus to the rejection status.");
+            DownloadsFeedbackChecks.Press(status, Key.Escape);
+            Require(!status.IsEffectivelyVisible && downloadsInput.IsFocused && downloadsInput.Text == rejectedUrl,
+                "Dismissing the rejection status did not return focus to the Downloads URL field with its draft intact.");
             downloadsInput.Text = string.Empty;
         }
         string? editedSource = null, diagnosticsSource = null;
@@ -122,6 +145,7 @@ internal static class SourcesChecks
             foreach (string mode in new[] { "Simple", "Barebones", "Advanced" })
             {
                 await PresentationChecks.SwitchModeAsync(window, mode);
+                page.ApplyWorkView(WorkViewSetting.Parse(mode), viewChanged: true);
                 window.Width = mode == "Barebones" ? 640 : 760;
                 window.Height = mode == "Barebones" ? 480 : 560;
                 SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Sources);
@@ -134,40 +158,36 @@ internal static class SourcesChecks
                     Texts.SetLanguage(language);
                     page.Refresh(providers, view, true);
                     await CheckSourceListKeyboardAsync(page);
-                    SelectionListItem firstSource = (SelectionListItem)page.FindControl<SelectionList>("SourceCards")!.Items[0]!;
-                    Require(firstSource.Content is StackPanel && !firstSource.GetVisualDescendants().OfType<Button>().Any(),
-                        "Source row still requires a separate Select button.");
-                    if (page.FindControl<Button>("SourceBackButton")!.IsVisible)
-                    {
-                        if (page.FindControl<Border>("SourceDetailsPanel")!.IsVisible)
-                            page.FindControl<Button>("SourceBackButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                        Require(page.FindControl<StackPanel>("SourcesListPane")!.IsVisible
-                            && !page.FindControl<Border>("SourceDetailsPanel")!.IsVisible,
-                            "Narrow Sources did not start with the source list.");
-                        firstSource.Focus();
-                        MergedSourcesSmoke.OpenSourceRow(page, firstSource);
-                        await Program.WaitUntilAsync(() => page.FindControl<TextBlock>("SourceHeading")!.IsFocused);
-                        Require(page.FindControl<Border>("SourceDetailsPanel")!.IsVisible
-                            && !page.FindControl<StackPanel>("SourcesListPane")!.IsVisible,
-                            "Narrow row activation did not open details.");
-                        page.FindControl<Button>("SourceBackButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                        Require(firstSource.IsFocused && page.FindControl<StackPanel>("SourcesListPane")!.IsVisible,
-                            "Narrow Back did not restore source focus.");
-                        MergedSourcesSmoke.OpenSourceRow(page, firstSource);
-                    }
+                    var sourceList = MergedSourcesSmoke.SourceList(page);
+                    string firstId = sourceList.Matches.First(row => row.Name == "4chan").Id;
+                    Require(page.FindControl<Grid>("SourcesListPane")!.IsVisible
+                        && !page.FindControl<Border>("SourceDetailsPanel")!.IsVisible, "Narrow Sources did not start in the list.");
+                    MergedSourcesSmoke.OpenSourceRow(page, firstId);
+                    await Program.WaitUntilAsync(() => page.FindControl<TextBlock>("SourceHeading")!.IsFocused);
+                    Require(!page.FindControl<Grid>("SourcesListPane")!.IsVisible, "Narrow activation kept the list visible.");
+                    Button back = page.FindControl<Button>("SourceBackButton")!;
+                    back.BringIntoView();
+                    await Program.WaitUntilAsync(() => back.Content is IconLabel face && IsRendered(face.Icon) && IsRendered(face.Label));
+                    RequireIconLabel(back, Texts.T("command.sources.back"));
+                    Require(back.Content is IconLabel { Icon: Border { OpacityMask: Avalonia.Media.ImageBrush { Source: not null } } icon }
+                        && MenuIcons.KeyOf(icon) == "arrow-left",
+                        "The rendered Sources back button lost its back arrow.");
+                    await native.ClickButtonAsync(back);
+                    await Program.WaitUntilAsync(() => sourceList.IsEffectivelyVisible && sourceList.Realized(firstId)?.IsFocused == true
+                        && !page.FindControl<Border>("SourceDetailsPanel")!.IsEffectivelyVisible);
+                    MergedSourcesSmoke.OpenSourceRow(page, firstId);
                     await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                     Require(window.SelectedPage == MainWindow.WorkspacePage.Sources, "Sources navigation did not retain its page.");
-                    Require(page.FindControl<TextBlock>("SourceWatchSummary")!.Text!.Contains("1"), "Sources lost active watch counts.");
+                    Require(!page.FindControl<TextBlock>("SourceWatchSummary")!.IsVisible
+                        && page.FindControl<StatFooterRow>("SourceStats")!.Segments.Any(item => item.Id == "threads" && item.ValueText == "1"),
+                        "Sources must show active watch counts once in the statistics row.");
                     Require(page.FindControl<TextBlock>("SourceCaptureAvailability")!.Text == Texts.T("sources.captureAvailable"),
                         "Capture support and initialized session availability were not shown.");
-                    RequireIconLabel(page.FindControl<Button>("SourceBackButton")!, MeowChan.Desktop.Commands.CommandCatalog.Label("sources.back"));
                     RequireIconLabel(page.FindControl<Button>("SourceWebsiteButton")!, Texts.T("sources.website"));
                     Require(ToolTip.GetTip(page.FindControl<Button>("SourceWebsiteButton")!)?.ToString()?.Contains("https://boards.4chan.org/") == true,
                         "The website button lost the address as its tooltip.");
                     RequireIconLabel(page.FindControl<Button>("SourceRulesButton")!, Texts.T("sources.rules"));
                     RequireIconLabel(page.FindControl<Button>("SourceDiagnosticsButton")!, Texts.T("sources.diagnostics"));
-                    RequireIconLabel(page.FindControl<Button>("SourceAddToDownloadsButton")!, Texts.T("sources.addInDownloads"));
                     RequireIconLabel(page.FindControl<Button>("SourceOpenWatchButton")!, Texts.T("diagnostics.openWatch"));
                     page.FindControl<ScrollViewer>("SourcesScroll")!.ScrollToHome();
                     await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
@@ -178,8 +198,8 @@ internal static class SourcesChecks
                     page.FindControl<Button>("SourceDiagnosticsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Require(diagnosticsSource == "4chan", "The Diagnostics button did not pass the canonical source id to Status › Diagnostics.");
                     int handoffsBefore = handoffs;
-                    page.FindControl<Button>("SourceAddToDownloadsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Require(handoffs == handoffsBefore + 1, "The add-in-Downloads button did not hand over to Downloads exactly once.");
+                    await InvokeDownloadsHandoffAsync(page, native, firstId);
+                    Require(handoffs == handoffsBefore + 1, "The Chan menu action did not hand over to Downloads exactly once.");
                     page.Refresh(providers, view, true);
                     ListBox watches = page.FindControl<ListBox>("SourceWatchesList")!;
                     watches.BringIntoView();
@@ -206,7 +226,7 @@ internal static class SourcesChecks
                     Require(!page.FindControl<Button>("SourceOpenWatchButton")!.IsEnabled, "Removed watch left navigation enabled.");
                 }
             }
-            Require(handoffs == 6, "Opening or refreshing Sources navigated to Downloads without a click on its button.");
+            Require(handoffs == 6, "Opening or refreshing Sources handed over to Downloads without choosing its menu action.");
             await CheckNavigationAsync(window, wide: false);
             // Native Windows desktops can be narrower than the requested 1280 DIP.
             // Exercise wide navigation only where the actual working area permits it.
@@ -218,13 +238,14 @@ internal static class SourcesChecks
             await Program.WaitUntilAsync(() => Math.Abs(window.Bounds.Width - targetWidth) <= 1);
             await Program.WaitUntilAsync(() => page.Bounds.Width >= 760
                 && page.FindControl<Grid>("SourcesSplit")!.ColumnDefinitions.Count == 2);
-            SelectionListItem selectedSource = (SelectionListItem)page.FindControl<SelectionList>("SourceCards")!.Items[1]!;
+            var currentList = MergedSourcesSmoke.SourceList(page);
+            const string selectedSource = "thread-only";
             MergedSourcesSmoke.OpenSourceRow(page, selectedSource);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            selectedSource.Focus();
+            currentList.FocusId(selectedSource);
             page.Refresh(providers, view, true);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            Require(selectedSource.IsFocused, "A passive Sources refresh replaced the focused source control.");
+            Require(currentList.Realized(selectedSource)?.IsFocused == true, "A passive Sources refresh replaced the focused source control.");
             Require(page.FindControl<TextBlock>("SourceHeading")!.Text == "Thread-only fixture"
                 && page.FindControl<TextBlock>("SourceCaptureAvailability")!.Text == Texts.T("sources.captureUnavailable")
                 && page.FindControl<TextBlock>("SourceVersion")!.Text!.Contains("fixture-version"),
@@ -232,22 +253,13 @@ internal static class SourcesChecks
             await CaptureWideAsync(window, page, providers, view, targetWidth);
             if (page.Bounds.Width >= 886)
             {
-                // Opening details retained _showDetails; shrinking must move focus out of the hidden list.
-                selectedSource.Focus();
+                page.SelectSource(selectedSource);
+                await Program.WaitUntilAsync(() => page.FindControl<TextBlock>("SourceHeading")!.IsFocused);
                 window.Width = 760;
-                await Program.WaitUntilAsync(() => page.FindControl<Button>("SourceBackButton")!.IsFocused,
+                await Program.WaitUntilAsync(() => page.FindControl<Border>("SourceDetailsPanel")!.IsEffectivelyVisible && !currentList.IsEffectivelyVisible,
                     () => DescribeResponsiveFocus(page));
-                window.Width = targetWidth;
-                await Program.WaitUntilAsync(() => page.FindControl<Button>("SourceWebsiteButton")!.IsFocused);
-                window.Width = 760;
-                await Program.WaitUntilAsync(() => page.FindControl<Button>("SourceBackButton")!.IsVisible);
                 page.FindControl<Button>("SourceBackButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                window.Width = targetWidth;
-                await Program.WaitUntilAsync(() => page.FindControl<Border>("SourceDetailsPanel")!.IsEffectivelyVisible);
-                Button handoffButton = page.FindControl<Button>("SourceAddToDownloadsButton")!;
-                handoffButton.Focus();
-                window.Width = 760;
-                await Program.WaitUntilAsync(() => selectedSource.IsFocused && page.FindControl<StackPanel>("SourcesListPane")!.IsVisible);
+                await Program.WaitUntilAsync(() => currentList.Realized(selectedSource)?.IsFocused == true);
                 window.Width = targetWidth;
                 await Program.WaitUntilAsync(() => Math.Abs(window.Bounds.Width - targetWidth) <= 1);
             }
@@ -268,6 +280,88 @@ internal static class SourcesChecks
         }
         Console.WriteLine("SMOKE sources: passive capabilities, current cooldowns, exact watch actions, the Downloads hand-off and compact EN/DE views passed.");
     }
+
+    private static async Task<ContextMenu> OpenSourceMoreAsync(SourcesPage page, MediaNativeInput native,
+        string sourceId, PluginCatalogEntry? plugin)
+    {
+        Button more = page.FindControl<Button>(plugin != null ? "SourcePluginMore" : "SourcesMoreButton")!;
+        string? pluginKey = plugin == null ? null : page.PluginManagement.RepresentativeOrSelf(plugin).Key;
+        var sourceList = MergedSourcesSmoke.SourceList(page);
+        Window window = (Window)TopLevel.GetTopLevel(page)!;
+        await Dispatcher.UIThread.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.Background);
+        more.BringIntoView();
+        await Program.WaitUntilAsync(() => sourceList.Current?.Id == sourceId && IsRendered(more)
+            && more.IsArrangeValid && more.IsEffectivelyEnabled && Fits(window, more),
+            () => $"The selected source {sourceList.Current?.Id} did not offer {more.Name} for {sourceId}; bounds={more.Bounds}.");
+        Require(!page.FindControl<Button>("SourceAddToDownloadsButton")!.IsEffectivelyVisible,
+            "The add-in-Downloads action was also shown outside the source menu.");
+        ContextMenu? opened = null;
+        using IDisposable observe = MenuBase.OpenedEvent.AddClassHandler<ContextMenu>((menu, args) =>
+        {
+            if (ReferenceEquals(args.Source, menu)
+                && (ReferenceEquals(menu.PlacementTarget, more) || menu.GetLogicalAncestors().Contains(more)))
+                opened = menu;
+        });
+        List<string> buttonState = [];
+        void RecordButtonState(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property == Button.IsPressedProperty || args.Property == InputElement.IsFocusedProperty)
+                buttonState.Add($"{args.Property.Name}={args.NewValue}");
+        }
+        more.PropertyChanged += RecordButtonState;
+        try { await native.ClickButtonAsync(more); }
+        finally
+        {
+            more.PropertyChanged -= RecordButtonState;
+            Console.WriteLine($"SMOKE sources gesture {more.Name}: {string.Join(", ", buttonState)}");
+        }
+        await Program.WaitUntilAsync(() => opened?.IsOpen == true && sourceList.Current?.Id == sourceId
+            && (pluginKey == null || ReferenceEquals(page.PluginManagement.PluginActionMenu, opened)
+                && page.PluginManagement.PluginActionMenuTargetKey == pluginKey),
+            () => $"{more.Name} did not open the menu for {sourceId}/{pluginKey}; actual plugin={page.PluginManagement.PluginActionMenuTargetKey}.");
+        Console.WriteLine($"SMOKE sources menu: button={more.Name}; source={sourceId}; plugin={page.PluginManagement.PluginActionMenuTargetKey}; open=True.");
+        return opened!;
+    }
+
+    private static async Task InvokeDownloadsHandoffAsync(SourcesPage page, MediaNativeInput native,
+        string sourceId, PluginCatalogEntry? plugin = null)
+    {
+        ContextMenu menu = await OpenSourceMoreAsync(page, native, sourceId, plugin);
+        try
+        {
+            MenuItem action = menu.Items.OfType<MenuItem>().Single(item => CommandBindings.ActionId(item) == "input.focus-url");
+            string? label = action.Header is TextBlock text ? text.Text : action.Header as string;
+            Require(action.IsEffectivelyEnabled && action.Icon is Control && label == Texts.T("sources.addInDownloads")
+                && AutomationProperties.GetName(action) == label,
+                "The Chan menu action lost its icon, localized label, accessible name or availability.");
+            action.BringIntoView();
+            await native.ClickAsync(action);
+            await Program.WaitUntilAsync(() => !menu.IsOpen, () => "The Chan menu stayed open after the Downloads action.");
+        }
+        finally { menu.Close(); }
+    }
+
+    private static IEnumerable<(string Id, string Name, string Address)> CanonicalSourceIdentities(
+        IReadOnlyList<ProviderDescriptor> providers, IReadOnlyList<PluginCatalogEntry> pluginEntries)
+    {
+        // Resolve build precedence before reading IDs and URLs from the original descriptors.
+        var selectedBuilds = pluginEntries.Where(entry => entry.Description != null)
+            .GroupBy(entry => entry.PluginId ?? entry.Key, StringComparer.Ordinal)
+            .Select(group => group.OrderBy(entry => entry.CandidateId != null && entry.CandidateId == entry.Activation?.SelectedCandidateId ? 0
+                    : entry.CandidateId != null && entry.CandidateId == entry.Activation?.Active?.CandidateId ? 1 : 2)
+                .ThenBy(entry => entry.Key, StringComparer.Ordinal).First());
+        var providerIds = providers.Select(provider => provider.SourceId).ToHashSet(StringComparer.Ordinal);
+        var pluginSources = selectedBuilds
+            .SelectMany(entry => entry.Description!.Sources.Select(source => (Entry: entry, Source: source)))
+            .Where(item => !providerIds.Contains(item.Source.SourceId))
+            .GroupBy(item => item.Source.SourceId, StringComparer.Ordinal)
+            .Select(group => group.OrderBy(item => item.Entry.PluginId, StringComparer.Ordinal)
+                .ThenBy(item => item.Entry.Key, StringComparer.Ordinal).First().Source);
+
+        return providers.Select(provider => (provider.SourceId, provider.DisplayName, provider.BaseUri.AbsoluteUri))
+            .Concat(pluginSources.Select(source => (source.SourceId, source.Name, source.BaseUri.AbsoluteUri)));
+    }
+
     private static async Task CheckMergedCommandRoutesAsync(MainWindow window, SourcesPage page)
     {
         var original = window.SessionHost.Config.ShortcutBindings;
@@ -312,7 +406,7 @@ internal static class SourcesChecks
         {
             page = page.Bounds.ToString(),
             pageVisible = page.IsEffectivelyVisible,
-            listVisible = page.FindControl<StackPanel>("SourcesListPane")!.IsVisible,
+            listVisible = page.FindControl<Grid>("SourcesListPane")!.IsVisible,
             detailsVisible = page.FindControl<Border>("SourceDetailsPanel")!.IsVisible,
             backVisible = back.IsVisible,
             backEffectivelyVisible = back.IsEffectivelyVisible,
@@ -322,7 +416,7 @@ internal static class SourcesChecks
             backBounds = back.Bounds.ToString(),
             focused = focused == null ? null : (focused.Name ?? focused.GetType().Name),
             focusedType = focused?.GetType().FullName,
-            selectedFocused = page.FindControl<SelectionList>("SourceCards")!.SelectedItem is Control selected && selected.IsFocused,
+            selectedFocused = MergedSourcesSmoke.SourceList(page).GetRealizedContainers().OfType<ListBoxItem>().Any(item => item.IsSelected && item.IsFocused),
             firstColumn = split.ColumnDefinitions[0].ActualWidth,
             spacing = split.ColumnSpacing
         });
@@ -330,18 +424,18 @@ internal static class SourcesChecks
 
     private static async Task CheckSourceListKeyboardAsync(SourcesPage page)
     {
-        SelectionList list = page.FindControl<SelectionList>("SourceCards")!;
-        Require(list.Items.Count == 2, "The source keyboard fixture requires both actual source rows.");
+        PluginSelectionList list = MergedSourcesSmoke.SourceList(page);
+        Require(list.Matches.Count == 2, "The source keyboard fixture requires both actual source rows.");
         if (page.FindControl<Border>("SourceDetailsPanel")!.IsVisible && page.FindControl<Button>("SourceBackButton")!.IsVisible)
             page.FindControl<Button>("SourceBackButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        foreach ((Key key, int index) in new[] { (Key.Home, 0), (Key.Down, 1), (Key.Up, 0), (Key.End, 1), (Key.Home, 0) })
+        foreach ((Key key, int index) in new[] { (Key.Home, 0), (Key.Down, 1), (Key.Up, 0), (Key.End, list.ItemCount - 1), (Key.Home, 0) })
         {
             list.Focus();
             var input = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = list, Key = key };
             list.RaiseEvent(input);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            Require(input.Handled && list.SelectedIndex == index && list.SelectedItem is SelectionListItem row && row.IsFocused
-                && page.FindControl<StackPanel>("SourcesListPane")!.IsEffectivelyVisible,
+            Require(input.Handled && list.SelectedIndex == index && list.ContainerFromIndex(index) is ListBoxItem row && row.IsFocused
+                && page.FindControl<Grid>("SourcesListPane")!.IsEffectivelyVisible,
                 "Source list keyboard navigation lost row selection/focus or opened narrow details for " + key);
         }
     }
@@ -382,7 +476,7 @@ internal static class SourcesChecks
             {
                 Texts.SetLanguage(wideLanguage);
                 page.Refresh(providers, view, true);
-                MergedSourcesSmoke.OpenSourceRow(page, (SelectionListItem)page.FindControl<SelectionList>("SourceCards")!.Items[0]!);
+                MergedSourcesSmoke.OpenSourceRow(page, providers[0].SourceId);
                 page.FindControl<ScrollViewer>("SourcesScroll")!.ScrollToHome();
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 await CaptureBothThemesAsync(window, $"smoke-sources-wide-{wideLanguage}");
@@ -402,7 +496,7 @@ internal static class SourcesChecks
         }
     }
     // Maturity order, chips only for deviations, the selection bar instead of a text marker, the complete meta line and the
-    // "Experimental" sentence; at 1440 x 920 in both themes and both languages.
+    // Beta/Experimental notes; at 1440 x 920 in both themes and both languages.
     private static async Task CheckBadgesAsync(MainWindow window, SourcesPage page, DesktopSessionView view, double restoreWidth)
     {
         static ProviderDescriptor Provider(string id, string name) => new(id, name, new Uri("https://" + id + ".invalid/"),
@@ -412,22 +506,21 @@ internal static class SourcesChecks
             SourceMaturity.Unspecified, new SourceWordingClassification(id, name, maintenance, maturity));
         ProviderDescriptor[] providers =
         [
-            Provider("zeta", "Zeta stable"), Provider("alpha", "Alpha experimental"), Provider("mid", "Mid plain"), Provider("third", "Third stable")
+            Provider("zeta", "Zeta stable"), Provider("alpha", "Alpha experimental"), Provider("beta", "Beta preview"),
+            Provider("mid", "Mid plain"), Provider("third", "Third stable")
         ];
         SourceMediaIntegrityPolicyView[] policies =
         [
             Policy("zeta", "Zeta stable", SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Stable, true),
             Policy("alpha", "Alpha experimental", SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Experimental, true),
             Policy("mid", "Mid plain", SourceWordingMaintenance.Unknown, SourceWordingMaturity.Unclassified, false),
-            Policy("third", "Third stable", SourceWordingMaintenance.ThirdParty, SourceWordingMaturity.Stable, true)
+            Policy("third", "Third stable", SourceWordingMaintenance.ThirdParty, SourceWordingMaturity.Stable, true),
+            Policy("beta", "Beta preview", SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Beta, true)
         ];
         Func<IReadOnlyList<SourceMediaIntegrityPolicyView>>? original = page.GetSourceMediaIntegrityPolicies;
         string language = Texts.Language;
         double restoreHeight = window.Height;
-        SelectionList cards = page.FindControl<SelectionList>("SourceCards")!;
-        static string NameOf(SelectionListItem card) => ((StackPanel)card.Content!).Children.OfType<TextBlock>().First().Text ?? string.Empty;
-        static string[] ChipsOf(SelectionListItem card) => ((StackPanel)card.Content!).Children.OfType<WrapPanel>().Single().Children.OfType<Border>()
-            .Select(chip => chip.GetLogicalDescendants().OfType<TextBlock>().Single().Text ?? string.Empty).ToArray();
+        PluginSelectionList cards = MergedSourcesSmoke.SourceList(page);
         Exception? failureBeforeCleanup = null;
         try
         {
@@ -438,50 +531,69 @@ internal static class SourcesChecks
             {
                 Texts.SetLanguage(badgeLanguage);
                 page.Refresh(providers, view, true);
-                SelectionListItem[] ordered = cards.Items.OfType<SelectionListItem>().ToArray();
-                Require(ordered.Select(NameOf).SequenceEqual(["Third stable", "Zeta stable", "Alpha experimental", "Mid plain"]),
-                    "The source list was not sorted active first, then stable/unclassified/experimental and alphabetical: " + string.Join(", ", ordered.Select(NameOf)));
-                Require(ChipsOf(ordered[0]).Length == 0 && ChipsOf(ordered[1]).Length == 0
-                    && ChipsOf(ordered[3]).SequenceEqual([Texts.T("sources.maintenance.unverified"), Texts.T("sources.badge.status.inactive")])
-                    && ChipsOf(ordered[2]).SequenceEqual([Texts.T("sources.maturity.experimental")]),
-                    "A source that follows the norm showed a chip, or a deviating one did not: " + string.Join(" / ", ordered.Select(card => string.Join(",", ChipsOf(card)))));
-                Border warning = ((StackPanel)ordered[2].Content!).Children.OfType<WrapPanel>().Single().Children.OfType<Border>().Single();
-                Require(warning.Classes.Contains("chip-warning") && warning.Classes.Contains("chip-badge"),
-                    "The Experimental chip lost its warning tone.");
-                Require(!ordered.Select(NameOf).Any(name => name.Contains('●')), "A source name still carries the old text marker.");
-
-                // Zeta is the norm: complete meta line, no sentence. Alpha is experimental: the sentence explains it.
-                MergedSourcesSmoke.OpenSourceRow(page, ordered[1]);
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                Require(ordered[1].Classes.Contains("selected") && !ordered[2].Classes.Contains("selected")
-                    && page.FindControl<TextBlock>("SourceMeta")!.Text == SourceWording.DescribeMeta(SourceWording.Badges(
-                        policies[0].Classification, true, false))
-                    && !page.FindControl<TextBlock>("SourceExperimental")!.IsVisible,
-                    "A source that follows the norm did not show its complete meta line without the Experimental sentence: " + page.FindControl<TextBlock>("SourceMeta")!.Text);
-                MergedSourcesSmoke.OpenSourceRow(page, ordered[2]);
+                var ordered = cards.Matches.ToArray();
+                Require(ordered.Select(row => row.Name).SequenceEqual(["Alpha experimental", "Beta preview", "Mid plain", "Third stable", "Zeta stable"]),
+                    "The Chans group was not ordered by label.");
+                Require(!ordered[0].Warning && ordered[0].Active && ordered[0].Status == ExpectedMaturityRowStatus(SourceWordingMaturity.Experimental)
+                    && !ordered[1].Warning && ordered[1].Active && ordered[1].Status == ExpectedMaturityRowStatus(SourceWordingMaturity.Beta)
+                    && !ordered[2].Warning && ordered[2].Status == string.Empty && !ordered[2].Active
+                    && !ordered[3].Warning && ordered[3].Active && ordered[3].Status == string.Empty
+                    && !ordered[4].Warning && ordered[4].Active && ordered[4].Status == string.Empty,
+                    "Experimental, Beta, Stable or inactive source rows did not match their displayed status.");
+                MergedSourcesSmoke.OpenSourceRow(page, "zeta");
+                Require(page.FindControl<TextBlock>("SourceMeta")!.Text == SourceWording.DescribeMeta(SourceWording.Badges(policies[0].Classification, true, false))
+                    && !page.FindControl<TextBlock>("SourceExperimental")!.IsVisible, "The stable source detail lost its classification.");
+                MergedSourcesSmoke.OpenSourceRow(page, "beta");
+                string expectedBetaMeta = Texts.T("sources.metaLine",
+                    Texts.T("sources.badge.type.plugin"),
+                    Texts.T("sources.badge.maintenance.meowchan"),
+                    Texts.T("sources.maturity.beta"),
+                    Texts.T("sources.badge.status.active"));
+                Require(cards.Current?.Id == "beta"
+                    && page.FindControl<TextBlock>("SourceMeta")!.Text == expectedBetaMeta
+                    && page.FindControl<TextBlock>("SourceExperimental")!.IsVisible
+                    && page.FindControl<TextBlock>("SourceExperimental")!.Text == Texts.T("sources.betaNote"),
+                    "The beta source lost selection, classification or its explanatory detail.");
+                MergedSourcesSmoke.OpenSourceRow(page, "alpha");
                 page.FindControl<ScrollViewer>("SourcesScroll")!.ScrollToHome();
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                Require(ordered[2].Classes.Contains("selected") && !ordered[1].Classes.Contains("selected")
-                    && page.FindControl<TextBlock>("SourceExperimental")!.IsVisible
-                    && page.FindControl<TextBlock>("SourceExperimental")!.Text == Texts.T("sources.experimentalNote")
-                    && page.FindControl<TextBlock>("SourceMeta")!.Text!.Contains(Texts.T("sources.maturity.experimental")),
-                    "The Experimental source did not show its meta line and the sentence that explains it.");
+                Require(cards.Current?.Id == "alpha" && page.FindControl<TextBlock>("SourceExperimental")!.IsVisible
+                    && page.FindControl<TextBlock>("SourceExperimental")!.Text == Texts.T("sources.experimentalNote"),
+                    "The experimental source lost selection or its explanatory detail.");
                 await CaptureBothThemesAsync(window, $"smoke-sources-badges-{badgeLanguage}");
-                // A refresh keeps the cards (and their focus) and only moves them when the order changes.
-                SelectionListItem[] again = cards.Items.OfType<SelectionListItem>().ToArray();
                 page.Refresh(providers, view, true);
-                Require(cards.Items.OfType<SelectionListItem>().SequenceEqual(again), "A refresh with the same order rebuilt or moved the source cards.");
+                Require(cards.Matches.SequenceEqual(ordered) && cards.Current?.Id == "alpha", "Passive refresh changed the rows or selection.");
                 policies[2] = Policy("mid", "Mid plain", SourceWordingMaintenance.MeowChan, SourceWordingMaturity.Stable, true);
                 page.Refresh(providers, view, true);
-                Require(cards.Items.OfType<SelectionListItem>().Select(NameOf).SequenceEqual(["Mid plain", "Third stable", "Zeta stable", "Alpha experimental"])
-                    && cards.Items.OfType<SelectionListItem>().First() == again[3] && ChipsOf(again[3]).Length == 0,
-                    "A source whose maturity changed was not moved with its card, or kept a stale chip.");
+                Require(cards.Matches[2].Id == "mid" && cards.Matches[2].Active && cards.Matches[2].Status == string.Empty,
+                    "A source state update moved the row or kept a stale status.");
                 policies[2] = Policy("mid", "Mid plain", SourceWordingMaintenance.Unknown, SourceWordingMaturity.Unclassified, false);
             }
-            // The switch point between the one-pane and the two-pane layout is a page width of 886 DIP; capture just above it
-            // (two panes, the list column at its narrowest) so the chips are seen where the room is tightest.
-            window.Width += 892 - page.Bounds.Width;
-            await Program.WaitUntilAsync(() => Math.Abs(page.Bounds.Width - 892) <= 1.5);
+            // Verify localized Beta/Experimental/control row statuses in a bundled pack whose Beta word differs from English ("Bêta").
+            Texts.SetLanguage("fr");
+            page.Refresh(providers, view, true);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            string expectedFrenchBeta = ExpectedMaturityRowStatus(SourceWordingMaturity.Beta);
+            string expectedFrenchExperimental = ExpectedMaturityRowStatus(SourceWordingMaturity.Experimental);
+            Require(expectedFrenchBeta != "Beta" && expectedFrenchBeta != "sources.maturity.beta",
+                $"French localization for sources.maturity.beta did not resolve to a localized label: '{expectedFrenchBeta}'.");
+            var frenchRows = cards.Matches.ToArray();
+            Require(frenchRows.Length == 5
+                && frenchRows[0].Id == "alpha" && frenchRows[0].Status == expectedFrenchExperimental
+                && frenchRows[1].Id == "beta" && frenchRows[1].Status == expectedFrenchBeta
+                && frenchRows[2].Id == "mid" && frenchRows[2].Status == string.Empty
+                && frenchRows[3].Id == "third" && frenchRows[3].Status == string.Empty
+                && frenchRows[4].Id == "zeta" && frenchRows[4].Status == string.Empty,
+                "Localized Beta, Experimental or control source rows did not match their expected status labels.");
+            MergedSourcesSmoke.OpenSourceRow(page, "beta");
+            Require(cards.Current?.Id == "beta"
+                && page.FindControl<TextBlock>("SourceExperimental")!.IsVisible
+                && page.FindControl<TextBlock>("SourceExperimental")!.Text == Texts.T("sources.betaNote"),
+                "The French Beta source did not display its localized explanatory detail.");
+            // Capture just above the shared Sources/Plugins breakpoint with two panes and the narrowest list column.
+            double width = PluginsPage.NarrowPaneWidth + 6;
+            window.Width += width - page.Bounds.Width;
+            await Program.WaitUntilAsync(() => Math.Abs(page.Bounds.Width - width) <= 1.5);
             foreach (string narrowLanguage in new[] { "en", "de" })
             {
                 Texts.SetLanguage(narrowLanguage);
@@ -489,9 +601,9 @@ internal static class SourcesChecks
                 page.SelectSource("alpha");
                 page.FindControl<ScrollViewer>("SourcesScroll")!.ScrollToHome();
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                Require(page.FindControl<Border>("SourceDetailsPanel")!.IsEffectivelyVisible && page.FindControl<StackPanel>("SourcesListPane")!.IsEffectivelyVisible,
-                    "At 892 DIP the Sources page was not in its two-pane layout.");
-                await CaptureBothThemesAsync(window, $"smoke-sources-886-{narrowLanguage}");
+                Require(page.FindControl<Border>("SourceDetailsPanel")!.IsEffectivelyVisible && page.FindControl<Grid>("SourcesListPane")!.IsEffectivelyVisible,
+                    $"At {width} DIP the Sources page was not in its two-pane layout.");
+                await CaptureBothThemesAsync(window, $"smoke-sources-two-pane-{narrowLanguage}");
             }
         }
         catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
@@ -577,11 +689,13 @@ internal static class SourcesChecks
     }
     private static void RequireIconLabel(Button button, string expected)
     {
-        Require(button.Content is StackPanel panel && panel.Children.Count == 2
-            && panel.Children[0] is Control
-            && panel.Children[1] is TextBlock label && label.Text == expected,
+        Require(button.Content is IconLabel face && MenuIcons.KeyOf(face.Icon) is { Length: > 0 }
+            && face.Text == expected && AutomationProperties.GetName(button) == expected,
             $"{button.Name} lost its icon or translated action label.");
     }
+
+    private static bool IsRendered(Control control) => control.IsAttachedToVisualTree() && control.IsEffectivelyVisible
+        && control.Bounds.Width > 0 && control.Bounds.Height > 0;
 
     private static bool Fits(Window window, Control control)
     {
@@ -589,5 +703,22 @@ internal static class SourcesChecks
         return control.IsEffectivelyVisible && control.Bounds.Width > 0 && point.HasValue && point.Value.X >= 0 && point.Value.Y >= 0
             && point.Value.X + control.Bounds.Width <= window.Bounds.Width + 1 && point.Value.Y + control.Bounds.Height <= window.Bounds.Height + 1;
     }
+    private static string ExpectedSourceRowStatus(SourcesPage page, SourceListRow row)
+    {
+        if (row.Plugin is { } plugin
+            && page.PluginManagement.SourcePluginRowStatus(plugin, out _, out _, out _, out _) is { } pluginStatus)
+            return pluginStatus;
+        if (row.Ambiguous)
+            return Texts.T("plugins.problem");
+        return ExpectedMaturityRowStatus(row.Classification?.Maturity);
+    }
+
+    private static string ExpectedMaturityRowStatus(SourceWordingMaturity? maturity) => maturity switch
+    {
+        SourceWordingMaturity.Experimental => Texts.T("sources.maturity.experimental"),
+        SourceWordingMaturity.Beta => Texts.T("sources.maturity.beta"),
+        _ => string.Empty
+    };
+
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

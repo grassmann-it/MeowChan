@@ -2,14 +2,14 @@ using System.Text;
 using System.Text.Json.Nodes;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Tests.PersistenceCorruption;
 
 namespace MeowChan.DesktopTests;
 
 /// <summary>
-/// settings.json (the file behind the 1.1.0 limit settings and the "Animations" setting): a damaged, newer or out-of-range file never
-/// crashes the start, never replaces a good copy, falls back to the good <c>.bak</c> or to defaults (original files preserved),
-/// and a write that follows a failed read is refused.
+/// A damaged or newer settings.json requires recovery. A readable document with numeric values
+/// outside their bounds keeps its valid settings and is repaired under the startup write admission.
 /// </summary>
 public sealed class ConfigCorruptionTests
 {
@@ -21,7 +21,11 @@ public sealed class ConfigCorruptionTests
     {
         (nameof(Config.PrivateTagLimit), Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit),
         (nameof(Config.PrivateTagFileLimitMiB), Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB),
+        (nameof(Config.PrivateTagCustomKindLimit), Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum),
         (nameof(Config.MediaIndexCacheLimitMiB), Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB),
+        (nameof(Config.ArchiveIndexRetryMaxSeconds), ArchiveIndexSession.RetryMinSeconds, ArchiveIndexSession.RetryMaxSeconds),
+        (nameof(Config.ArchiveInventoryCacheKiB), MediaInventorySweep.ArchiveDirectoryCursor.LimitMinimumKiB,
+            MediaInventorySweep.ArchiveDirectoryCursor.LimitMaximumKiB),
         (nameof(Config.FavoriteEntryLimit), Config.FavoriteEntryLimitMinimum, Config.FavoriteEntryLimitMaximum),
         (nameof(Config.FavoriteFileLimitMiB), Config.FavoriteFileLimitMiBMinimum, Config.FavoriteFileLimitMiBMaximum),
         (nameof(Config.PostBookmarkLimit), Config.PostBookmarkLimitMinimum, Config.PostBookmarkLimitMaximum),
@@ -51,6 +55,7 @@ public sealed class ConfigCorruptionTests
         (nameof(Config.BooruSearchTabs), Config.BooruSearchTabsMinimum - 1, Config.BooruSearchTabsMaximum - 1),
         (nameof(Config.BooruGallerySampleMiB), Config.BooruGallerySampleMiBMinimum, Config.BooruGallerySampleMiBMaximum),
         (nameof(Config.BooruGalleryCacheMiB), Config.BooruGalleryCacheMiBMinimum, Config.BooruGalleryCacheMiBMaximum),
+        (nameof(Config.BooruPreviewCacheMiB), Config.BooruPreviewCacheMiBMinimum, Config.BooruPreviewCacheMiBMaximum),
         (nameof(Config.MediaPanelMinimumPageWidth), Config.MediaPanelMinimumPageWidthMinimum, Config.MediaPanelMinimumPageWidthMaximum),
         (nameof(Config.FolderSourceMaxFiles), Config.FolderSourceMaxFilesMinimum, Config.FolderSourceMaxFilesMaximum),
         (nameof(Config.FolderSourceMaxRoots), Config.FolderSourceMaxRootsMinimum, Config.FolderSourceMaxRootsMaximum),
@@ -72,11 +77,7 @@ public sealed class ConfigCorruptionTests
     };
 
     public static IEnumerable<object[]> LimitCases() =>
-        Limits.SelectMany(limit => OutOfRangeValues(limit.Minimum, limit.Maximum)
-            .Select(value => new object[] { limit.Property, value }));
-
-    public static IEnumerable<object[]> CatalogLimitCases() =>
-        CatalogLimits.SelectMany(limit => OutOfRangeValues(limit.Minimum, limit.Maximum)
+        Limits.Concat(CatalogLimits).SelectMany(limit => OutOfRangeValues(limit.Minimum, limit.Maximum)
             .Select(value => new object[] { limit.Property, value, Math.Clamp(value, limit.Minimum, limit.Maximum) }));
 
     private static IEnumerable<long> OutOfRangeValues(long minimum, long maximum) =>
@@ -239,29 +240,7 @@ public sealed class ConfigCorruptionTests
 
     [Theory]
     [MemberData(nameof(LimitCases))]
-    public void AnOutOfRangeLimitFallsBackLikeAnyOtherDamageAndNeverCrashes(string property, long value)
-    {
-        using Profile profile = new();
-        JsonObject root = JsonNode.Parse(profile.GoodPrimary)!.AsObject();
-        root[property] = value;
-        byte[] edited = Encoding.UTF8.GetBytes(root.ToJsonString());
-        File.WriteAllBytes(profile.Primary, edited);
-        string[] names = profile.Names();
-
-        Config config = Load(profile.Directory);
-
-        // The good backup is used instead; nothing is clamped silently into a file, and nothing on disk changes.
-        Assert.Equal(ProfileOrigin.BackupRecovery, config.Origin);
-        Assert.NotNull(config.LoadWarning);
-        Assert.Equal(16, config.BooruCatalogLimitMiB);
-        AssertUntouched(profile, names, edited, profile.GoodBackup, property + "=" + value);
-        Assert.Throws<InvalidOperationException>(() => config.SaveConfig(profile.Directory));
-        AssertUntouched(profile, names, edited, profile.GoodBackup, property + "=" + value + " save");
-    }
-
-    [Theory]
-    [MemberData(nameof(CatalogLimitCases))]
-    public void AnOutOfRangeCatalogLimitClampsWithoutReplacingThePrimaryProfile(string property, long value, long expected)
+    public void AnOutOfRangeNumericLimitIsPersistedWithoutQuarantiningTheProfile(string property, long value, long expected)
     {
         using Profile profile = new();
         JsonObject root = JsonNode.Parse(profile.GoodPrimary)!.AsObject();
@@ -269,15 +248,25 @@ public sealed class ConfigCorruptionTests
         root[nameof(Config.RecheckTimer)] = 120;
         byte[] edited = Encoding.UTF8.GetBytes(root.ToJsonString());
         File.WriteAllBytes(profile.Primary, edited);
+        using var lease = MeowChan.Persistence.ProfileLease.Acquire(profile.Directory);
+        using var admission = lease.Admission.EnterStartupWriter();
+        // Lease protocol files are present before the load, which must leave the directory unchanged.
         string[] names = profile.Names();
-
-        Config config = Load(profile.Directory);
+        Config config = Config.LoadConfig(profile.Directory, lease);
 
         Assert.Equal(ProfileOrigin.ExistingValid, config.Origin);
         Assert.Null(config.LoadWarning);
         Assert.Equal(120, config.RecheckTimer);
         Assert.Equal(expected, System.Text.Json.JsonSerializer.SerializeToElement(config).GetProperty(property).GetInt64());
         AssertUntouched(profile, names, edited, profile.GoodBackup, property + "=" + value);
+        config.PersistNumericRepair(lease, admission);
+        Assert.Empty(Directory.GetFiles(profile.Directory, "settings.json.corrupt-*"));
+        Assert.Equal(names, profile.Names());
+        Assert.Null(config.TakeNumericRepairNotice());
+        Assert.Equal(profile.GoodBackup, File.ReadAllBytes(profile.Backup));
+        JsonObject repaired = JsonNode.Parse(File.ReadAllText(profile.Primary))!.AsObject();
+        Assert.Equal(expected, repaired[property]!.GetValue<long>());
+        Assert.Equal(120, repaired[nameof(Config.RecheckTimer)]!.GetValue<int>());
     }
 
     [Theory]

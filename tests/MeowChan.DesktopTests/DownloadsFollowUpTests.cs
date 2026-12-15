@@ -107,22 +107,19 @@ public sealed class DownloadsFollowUpTests
         Assert.Equal(5, undo.Count);
     }
 
-    // ---- DL-04: dismiss ------------------------------------------------------------------------------------
-
     [Fact]
-    public void TheBannerAndTheResultsEachHaveADismissButtonInTheirOwnSurface()
+    public void TheStandingRejectionStatusIsInsideTheUrlFieldAndHasAReportAction()
     {
         XDocument window = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"));
         XElement Named(string name) => window.Descendants().Single(element => (string?)element.Attribute(X + "Name") == name);
-        XElement repairClose = Named("AdmissionRepairDismiss");
-        Assert.Equal("OnAdmissionRepairDismiss", (string?)repairClose.Attribute("Click"));
-        Assert.Contains(repairClose.Ancestors(), element => (string?)element.Attribute(X + "Name") == "AdmissionRepairPanel");
-        XElement resultsClose = Named("AdmissionResultsDismiss");
-        Assert.Equal("OnAdmissionResultsDismiss", (string?)resultsClose.Attribute("Click"));
-        // In the expander's header, so it stays reachable while the report is collapsed.
-        Assert.Contains(resultsClose.Ancestors(), element => element.Name.LocalName == "Expander.Header");
-        Assert.Contains(resultsClose.Ancestors(), element => (string?)element.Attribute(X + "Name") == "AdmissionResultsExpander");
-        Assert.All(new[] { repairClose, resultsClose }, button => Assert.Contains("icon-square", (string?)button.Attribute("Classes")));
+        XElement input = Named("UrlInput");
+        XElement status = Named("AdmissionStatusButton");
+        Assert.Contains(input, status.Ancestors());
+        Assert.Equal("OnAdmissionStatusClick", (string?)status.Attribute("Click"));
+        Assert.Contains(status.Attributes(), attribute => attribute.Name.LocalName == "WorkViewElement.Id"
+            && attribute.Value == "downloads.results.repair");
+        Assert.Contains(Named("AddUrlButton"), input.Parent!.Elements());
+        Assert.Contains(Named("DownloadsIntakeMenuButton"), input.Parent!.Elements());
     }
 
     [Fact]

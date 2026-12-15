@@ -137,7 +137,7 @@ public sealed class IoGraphGeometryTests
     public void EveryGraphStrokeIsOpaqueAndReachesThreeToOneAgainstEveryHeaderAndPageSurface(string theme)
     {
         XElement dictionary = Theme(theme);
-        string[] strokes = ["Workspace.Accent", "Workspace.Stats.Disk", "Workspace.Stats.Read"];
+        string[] strokes = ["Workspace.Stats.Network", "Workspace.Stats.Disk", "Workspace.Stats.Read"];
         foreach (string key in strokes)
         {
             string stroke = Entry(dictionary, key).Value.Trim();
@@ -155,8 +155,10 @@ public sealed class IoGraphGeometryTests
     public void EveryGraphAreaIsOpaqueAndStaysUnderItsStrokeAndAboveTheSurface(string theme)
     {
         XElement dictionary = Theme(theme);
-        foreach ((string stroke, string area) in new[] { ("Workspace.Accent", "Workspace.AccentSurface"), ("Workspace.Stats.Disk", "Workspace.Stats.DiskSurface"), ("Workspace.Stats.Read", "Workspace.Stats.ReadSurface") })
+        foreach (string series in new[] { "Network", "Disk", "Read" })
         {
+            string stroke = "Workspace.Stats." + series;
+            string area = stroke + "Surface";
             string fill = Entry(dictionary, area).Value.Trim();
             Assert.Matches("^#[0-9A-Fa-f]{6}$", fill);
             // The line stays readable on its own area, and the area is visibly not the surface it sits on.

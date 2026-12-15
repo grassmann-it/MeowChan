@@ -54,7 +54,7 @@ public sealed class TaggingQuickfixTests : IDisposable
         foreach ((string name, object? value) in new (string, object?)[] { ("Queue", snapshot), ("Loaded", true), ("Loading", false), ("LoadError", null) })
             typeof(TaggingQueueController).GetProperty(name, Private)!.SetValue(work, value);
         page.Filter = filter;
-        typeof(TaggingPage).GetMethod("Show", Private)!.Invoke(page, null);
+        typeof(TaggingPage).GetMethod("Show", Private)!.Invoke(page, [false]);
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class TaggingQuickfixTests : IDisposable
         Assert.Null(page.TagCountOf(unknown)); // no key and no index: unknown, never "no tags"
         Render(page, Queue(1, tagged, bare, unknown), TaggingQueueFilter.Untagged);
         Assert.Equal(new[] { bare.Key }, page.Rows.Select(row => row.Key).ToArray());
-        Assert.Equal("0 of 3 results", page.ProgressText.Text);
+        Assert.Equal("0/3", page.ProgressText.Text);
         Assert.Equal("Continue tagging (no. 2)", AutomationProperties.GetName(page.StartButton));
         Assert.Contains("Last shown: file-2.png · position 2 of 3", AutomationProperties.GetHelpText(page.StartButton));
     });
@@ -143,6 +143,26 @@ public sealed class TaggingQuickfixTests : IDisposable
         Assert.Empty(page.Rows);
         Assert.False(page.StartButton.IsEnabled);
         Assert.Equal(new[] { bare.Key, later.Key }, walk!.OpenEntries(Queue(2, tagged, bare, later)).Select(item => item.Key));
+    });
+
+    [Fact]
+    public void AReloadCannotExpandTheSetOfOpenEntriesThePageOffered() => WithPage(page =>
+    {
+        DesktopSessionHost host = (DesktopSessionHost)typeof(TaggingPage).GetField("_host", Private)!.GetValue(page)!;
+        Task.Run(() => host.StartAsync()).GetAwaiter().GetResult();
+        TagQueueItem decided = Item(1, TagQueueState.Done), first = Item(2), stillOpen = Item(3), newlyQueued = Item(4);
+        TaggingWalkScope? captured = null;
+        page.StartTagging = walk => { captured = walk; return Task.CompletedTask; };
+        Render(page, Queue(0, decided, first, stillOpen));
+        Assert.True(page.StartButton.IsEnabled);
+        page.StartAsync(null).GetAwaiter().GetResult();
+
+        TaggingWalkScope scope = Assert.IsType<TaggingWalkScope>(captured);
+        Assert.Equal(first.Key, scope.Start);
+        TagQueueSnapshot reloaded = Queue(0, decided with { State = TagQueueState.Open },
+            first with { State = TagQueueState.Done }, stillOpen, newlyQueued);
+        Assert.Equal(stillOpen.Key, Assert.Single(scope.OpenEntries(reloaded)).Key);
+        Assert.Empty((scope with { RequireStart = true }).OpenEntries(reloaded));
     });
 
     [Fact]
@@ -173,7 +193,7 @@ public sealed class TaggingQuickfixTests : IDisposable
         Render(page, Queue(0, Bound(1, K1)), TaggingQueueFilter.Untagged);
         Assert.Equal(TaggingEmptyKind.FilterNoHits, page.EmptyKind);
         Assert.Empty(page.Rows);
-        Assert.Equal("0 of 1 result", page.ProgressText.Text);
+        Assert.Equal("0/1", page.ProgressText.Text);
         Assert.Equal("No entry without tags.", page.EmptyText.Text);
         Assert.Equal("Kein Eintrag ohne Tags.", WithLanguage("de", () => Texts.T("tagging.page.filterEmpty.untagged")));
         Render(page, Queue(0, Item(1, TagQueueState.Open)), TaggingQueueFilter.Done);
@@ -199,15 +219,63 @@ public sealed class TaggingQuickfixTests : IDisposable
     public void ProgressAndStartSayWhatTheyCountAndTheLongSentenceIsTheTooltip() => WithPage(page =>
     {
         TagQueueSnapshot queue = Queue(2, Item(1, TagQueueState.Done), Item(2, TagQueueState.Skipped), Item(3), Item(4), Item(5));
-        Assert.Equal("2 of 5 results", TaggingQueueView.ProgressCount(queue, null, false));
+        Assert.Equal("2 of 5 reviewed", TaggingQueueView.ProgressCount(queue, null, false));
         Assert.Equal("Continue tagging (no. 3)", TaggingQueueView.StartLabel(queue));
         Render(page, queue);
-        Assert.Equal("2 of 5 results", page.ProgressText.Text);
-        Assert.Equal("Progress of the tagging queue · 2 of 5 results", AutomationProperties.GetName(page.ProgressText));
+        Assert.Equal("2/5", page.ProgressText.Text);
+        Assert.Equal("Progress of the tagging queue · 2 of 5 reviewed", AutomationProperties.GetName(page.ProgressText));
         Assert.Equal("Open: 3 · Finished: 1 · Skipped: 1", ToolTip.GetTip(page.ProgressText));
-        Assert.Equal("2 von 5 Treffern", WithLanguage("de", () => TaggingQueueView.ProgressCount(queue, null, false)));
+        Assert.Equal("2 von 5 bearbeitet", WithLanguage("de", () => TaggingQueueView.ProgressCount(queue, null, false)));
         Assert.Equal("Weiter taggen (Nr. 3)", WithLanguage("de", () => TaggingQueueView.StartLabel(queue)));
     });
+
+    [Fact]
+    public void ProgressUsesTheSelectedGroupTotalEvenWhenOnlyOpenRowsAreShown() => WithPage(page =>
+    {
+        TagQueueGroup empty = new("empty", "Empty", []);
+        TagQueueGroup single = new("single", "Single", []);
+        TagQueueGroup review = new("review", "Review", []);
+        TagQueueItem[] items =
+        [
+            .. Enumerable.Range(1, 5).Select(n => Item(n) with { GroupId = review.Id }),
+            Item(6, TagQueueState.Skipped) with { GroupId = single.Id },
+            Item(7, TagQueueState.Done)
+        ];
+        Render(page, Snapshot(1, items), TaggingQueueFilter.Open);
+        SelectGroup(empty.Id);
+        Assert.Equal("0/0", page.ProgressText.Text);
+        SelectGroup(single.Id);
+        Assert.Equal("1/1", page.ProgressText.Text);
+        SelectGroup(review.Id);
+        Assert.Equal("0/5", page.ProgressText.Text);
+
+        TagQueueItem[] reviewed =
+            [items[0] with { State = TagQueueState.Done }, items[1] with { State = TagQueueState.Skipped }, .. items[2..]];
+        Render(page, Snapshot(2, reviewed), TaggingQueueFilter.Open);
+        Assert.Equal(review.Id, page.SelectedGroupId);
+        Assert.Equal(3, page.Rows.Count);
+        Assert.Equal("2/5", page.ProgressText.Text);
+        Assert.Equal("Open: 3 · Finished: 1 · Skipped: 1", ToolTip.GetTip(page.ProgressText));
+
+        page.GroupBox.SelectedIndex = 0;
+        Assert.Equal("4/7", page.ProgressText.Text);
+
+        TagQueueSnapshot Snapshot(long revision, TagQueueItem[] entries) =>
+            new(revision, 0, [], entries, TagQueueLoadState.Ready, [empty, single, review]);
+
+        void SelectGroup(string id) =>
+            page.GroupBox.SelectedItem = page.GroupBox.Items.OfType<TaggingGroupChoice>().Single(choice => choice.Id == id);
+    });
+
+    [Theory]
+    [InlineData("en", "1,234 of 5,678 reviewed")]
+    [InlineData("de", "1.234 von 5.678 bearbeitet")]
+    public void ProgressFormatsBothCountsInTheSelectedLanguage(string language, string expected)
+    {
+        TagQueueSnapshot queue = Queue(0, Enumerable.Range(1, 5678)
+            .Select(n => Item(n, n <= 1234 ? TagQueueState.Done : TagQueueState.Open)).ToArray());
+        Assert.Equal(expected, WithLanguage(language, () => TaggingQueueView.ProgressCount(queue, null, false)));
+    }
 
     [Fact]
     public void TheStartButtonCarriesTheResumeContextAndTheBrowseHintLivesInHelp() => WithPage(page =>
@@ -216,7 +284,7 @@ public sealed class TaggingQuickfixTests : IDisposable
         Assert.Equal("Start tagging", AutomationProperties.GetName(page.StartButton));
         Render(page, Queue(37, Enumerable.Range(1, 201).Select(n => Item(n)).ToArray()));
         Assert.Equal("Continue tagging (no. 38)", AutomationProperties.GetName(page.StartButton));
-        Assert.Equal("0 of 201 results", page.ProgressText.Text);
+        Assert.Equal("0/201", page.ProgressText.Text);
         const string context = "Last shown: file-38.png · position 38 of 201";
         Assert.Contains(context, AutomationProperties.GetHelpText(page.StartButton));
         Assert.Contains(context, Assert.IsType<string>(ToolTip.GetTip(page.StartButton)));
@@ -231,11 +299,12 @@ public sealed class TaggingQuickfixTests : IDisposable
         Render(page, Queue(0, Item(1), Item(2)));
         typeof(TaggingPage).GetMethod("ShowStatus", Private)!.Invoke(page, ["Marked as finished: 1."]);
         Assert.True(page.StatusText.IsVisible);
-        Assert.Equal("0 of 2 results", page.ProgressText.Text);
+        Assert.Equal("0/2", page.ProgressText.Text);
         Texts.SetLanguage("de");
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         Assert.False(page.StatusText.IsVisible);
-        Assert.Equal("0 von 2 Treffern", page.ProgressText.Text);
+        Assert.Equal("0/2", page.ProgressText.Text);
+        Assert.Equal(Texts.T("tagging.page.progressName") + " · 0 von 2 bearbeitet", AutomationProperties.GetName(page.ProgressText));
         Assert.Equal("Alle Gruppen", ((TaggingGroupChoice)page.GroupBox.SelectedItem!).Label);
     });
 

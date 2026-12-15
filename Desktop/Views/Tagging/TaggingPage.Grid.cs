@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -14,6 +15,8 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
+using MeowChan.Gallery;
 using MeowChan.Tags;
 
 namespace MeowChan;
@@ -25,10 +28,10 @@ namespace MeowChan;
 public sealed partial class TaggingPage
 {
     private readonly ListBox _grid = new TaggingResultList() { Name = "TaggingGrid", SelectionMode = SelectionMode.Multiple, Classes = { "workspace-selection-bar" }, IsVisible = false };
-    private readonly TwoWayToggle _viewToggle = new() { Name = "TaggingViewToggle" };
+    private readonly TwoWayToggle _viewSwitch = new() { Name = "TaggingViewSwitch" };
     private TaggingViewMode _viewMode = TaggingViewMode.List;
     private ContextMenuHost? _gridMenuHost;
-    private bool _syncingView, _rendering;
+    private bool _rendering;
     private MediaTileAppearance _tileAppearance = MediaTileMetrics.StandardTagging;
     private MediaTileSize _currentTileSize = MediaTileSize.Medium;
 
@@ -45,8 +48,10 @@ public sealed partial class TaggingPage
     /// <summary>The view the person picked: the shell saves it for the profile.</summary>
     internal Action<TaggingViewMode>? SaveViewMode { get; set; }
     internal TaggingViewMode ViewMode => _viewMode;
+    internal TwoWayToggle ViewSwitch => _viewSwitch;
+    internal ToggleButton ListViewAction => _viewSwitch.First;
+    internal ToggleButton GridViewAction => _viewSwitch.Second;
     internal ListBox TileGrid => _grid;
-    internal TwoWayToggle ViewToggle => _viewToggle;
     /// <summary>The list that shows the entries now: the table in the list view, the tile grid in the grid view.</summary>
     internal ListBox ShownList => ActiveList;
 
@@ -55,7 +60,13 @@ public sealed partial class TaggingPage
 
     private void InitializeGrid()
     {
+        ListViewAction.Name = "TaggingListView";
+        GridViewAction.Name = "TaggingGridView";
+        AutomationProperties.SetAutomationId(_viewSwitch, "TaggingViewSwitch");
         ApplyTileAppearance(force: true);
+        ThemeRuntime.FollowApplied(this, () => ApplyTileAppearance());
+        ActualThemeVariantChanged += (_, _) => ApplyTileAppearance();
+        AttachedToVisualTree += (_, _) => ApplyTileAppearance();
         ScrollViewer.SetHorizontalScrollBarVisibility(_grid, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         _grid.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
         {
@@ -67,20 +78,17 @@ public sealed partial class TaggingPage
                 new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Stretch)
             }
         });
+        RecycledListContent.Install(_grid);
         _grid.ContainerPrepared += (_, e) =>
         {
-            TaggingQueueRow? row = e.Container.DataContext as TaggingQueueRow ?? (e.Index >= 0 && e.Index < _rows.Count ? _rows[e.Index] : null);
-            if (e.Container is ListBoxItem item && row != null) AutomationProperties.SetName(item, row.TileName(TagCountOf(row.Item)));
+            if (e.Container is ListBoxItem { Content: TaggingQueueTileView tile } item)
+                AutomationProperties.SetName(item, AutomationProperties.GetName(tile));
         };
-        _gridMenuHost = new ContextMenuHost(_grid, ComposeFocusedRowMenu, fallbackFocus: () => FocusContent());
+        _grid.ContainerClearing += (_, e) => e.Container.ClearValue(AutomationProperties.NameProperty);
+        _gridMenuHost = ContextMenuHost.ForMedia(_grid, ComposeFocusedRowMenu, fallbackFocus: () => FocusContent());
         InstallRowContext(_grid);
         _grid.AddHandler(KeyDownEvent, OnListKeyDown, RoutingStrategies.Tunnel);
-        // Like the list: a double-click that cannot continue says why (ExecuteRowCommandAsync explains) instead of doing nothing.
-        _grid.DoubleTapped += (_, e) =>
-        {
-            if (e.Source is Visual visual && visual.FindAncestorOfType<ListBoxItem>(includeSelf: true) != null)
-                OpenActions.Start(() => ExecuteRowCommandAsync(TaggingCommands.ContinueHere, explain: true), "tagging.grid.doubleClick");
-        };
+        _grid.DoubleTapped += OnRowGalleryDoubleTapped;
         _grid.SelectionChanged += OnSelectionChanged;
         InstallMiddleClick(_grid);
         _tileSizeInput = TileSizeInput.Install(_grid, TileSizeCommands.Media, () => ReadMediaTileSize?.Invoke() ?? _currentTileSize,
@@ -91,27 +99,27 @@ public sealed partial class TaggingPage
                 ApplyTileAppearance();
                 return true;
             });
-        _viewToggle.SelectionChanged += (_, _) =>
-        {
-            if (_syncingView || _localizing) return;
-            SetViewMode(_viewToggle.SelectedIndex == 1 ? TaggingViewMode.Grid : TaggingViewMode.List, save: true);
-        };
+        _viewSwitch.SelectionChanged += (_, _) =>
+            SetViewMode(_viewSwitch.SelectedIndex == 0 ? TaggingViewMode.List : TaggingViewMode.Grid, save: true);
         AutomationProperties.SetName(_grid, Texts.T("tagging.page.listName"));
     }
 
     private void ApplyTileAppearance(bool force = false)
     {
-        MediaTileAppearance next = MediaTileMetrics.ForTagging(ReadMediaTileSize?.Invoke() ?? _currentTileSize);
+        double captionLineHeight = DesignTokenRuntime.Current(ActualThemeVariant).Typography.Small.LineHeightDip;
+        MediaTileAppearance next = MediaTileMetrics.ForTagging(ReadMediaTileSize?.Invoke() ?? _currentTileSize, captionLineHeight);
         if (!force && next == _tileAppearance) return;
         // The row at the top of the view stays at the top of the view while the cells grow or shrink (the panel and the tiles are made again).
         (int Index, double Offset)? anchor = force ? null : _grid.GetVisualDescendants().OfType<MediaTilePanel>().FirstOrDefault()?.CaptureAnchor();
         _tileAppearance = next;
-        _grid.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
+        _grid.ItemsPanel = new FuncTemplate<Panel?>(() =>
         {
-            ColumnWidth = _tileAppearance.CellWidth,
-            ItemHeight = _tileAppearance.CellHeight
+            var panel = new MediaTilePanel { ColumnWidth = next.CellWidth, ItemHeight = next.CellHeight, NavigateAcrossRowEdges = true };
+            panel.SetMediaGridGeometry(next.Gap, next.CaptionHeight);
+            return panel;
         });
-        _grid.ItemTemplate = new FuncDataTemplate<TaggingQueueRow>((_, _) => new TaggingQueueTileView(_thumbnails, TagCountOf, _tileAppearance, DecisionOf));
+        _grid.ItemTemplate = new FuncDataTemplate<TaggingQueueRow>((_, _) =>
+            new TaggingQueueTileView(_thumbnails, next, GridBadgeDataOf, captionLineHeight));
         _grid.InvalidateMeasure();
         if (anchor is { } kept)
             Dispatcher.UIThread.Post(() =>
@@ -122,12 +130,44 @@ public sealed partial class TaggingPage
             }, DispatcherPriority.Background);
     }
 
+    private (int? Tags, bool Favorite, int? Rating) GridBadgeDataOf(TagQueueItem item)
+    {
+        if (_userData is not { } data) return default;
+        MediaLibraryEntry entry = EntryOf(item);
+        return (data.OwnTagCount(MediaTagSubjects.Of(entry)),
+            data.FavoritesAvailable && data.IsFavorite(entry), data.RatingsAvailable ? data.RatingOf(entry) : null);
+    }
+
+    private void RefreshGridDecisions()
+    {
+        _userData = ReadUserData?.Invoke();
+        foreach (Control container in _grid.GetRealizedContainers())
+        {
+            if (container is not ListBoxItem { Content: TaggingQueueTileView tile }) continue;
+            tile.RefreshBadges();
+            AutomationProperties.SetName(container, AutomationProperties.GetName(tile));
+        }
+        UpdateActions();
+        RefreshPanelActions();
+    }
+
     private void LocalizeView()
     {
-        _viewToggle.SetLabeledIconItems("list", Texts.T("tagging.page.view.list"), Texts.T("tagging.page.view.list.hint"),
-            "grid", Texts.T("tagging.page.view.grid"), Texts.T("tagging.page.view.grid.hint"));
-        AutomationProperties.SetName(_viewToggle, Texts.T("tagging.page.view"));
+        AutomationProperties.SetName(_viewSwitch, Texts.T("tagging.page.view"));
+        string list = Texts.T("tagging.page.view.list"), grid = Texts.T("tagging.page.view.grid");
+        DescribeView(ListViewAction, list, Texts.T("tagging.page.view.list.hint"));
+        DescribeView(GridViewAction, grid, Texts.T("tagging.page.view.grid.hint"));
+        SetHeaderContent(ListViewAction, "list", list);
+        SetHeaderContent(GridViewAction, "grid", grid);
+        _header.InvalidateProjection();
         AutomationProperties.SetName(_grid, Texts.T("tagging.page.listName"));
+    }
+
+    private static void DescribeView(ToggleButton button, string name, string hint)
+    {
+        AutomationProperties.SetName(button, name);
+        AutomationProperties.SetHelpText(button, hint);
+        ToolTip.SetTip(button, hint);
     }
 
     /// <summary>Restores the saved view (the shell, when the page is built); nothing is saved back.</summary>
@@ -139,16 +179,13 @@ public sealed partial class TaggingPage
     /// </summary>
     internal void SetViewMode(TaggingViewMode mode, bool save)
     {
-        bool changed = mode != _viewMode;
-        _syncingView = true;
-        try { _viewToggle.SelectedIndex = mode == TaggingViewMode.Grid ? 1 : 0; }
-        finally { _syncingView = false; }
-        if (!changed) return;
+        if (mode == _viewMode) return;
         TagQueueKey[] keys = SelectedKeys();
         TagQueueKey? lead = Lead?.Key;
         bool focus = ActiveList.IsKeyboardFocusWithin;
         TagQueueKey? focused = FocusedResultKey();
         _viewMode = mode;
+        _viewSwitch.SelectedIndex = mode == TaggingViewMode.Grid ? 1 : 0;
         Render(keys, lead);
         RefreshWorkView();
         if (save) SaveViewMode?.Invoke(mode);

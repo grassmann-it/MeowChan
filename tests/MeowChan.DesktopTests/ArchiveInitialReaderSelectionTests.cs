@@ -1,5 +1,7 @@
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -46,6 +48,53 @@ public sealed class ArchiveInitialReaderSelectionTests
             Assert.Same(Rows(posts).First(), posts.SelectedItem);
             Assert.False(posts.IsKeyboardFocusWithin);
         });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnterOnAnEmptyOrInvalidFindQueryDoesNotActivateTheNextSearch(bool invalid)
+    {
+        using ReaderArchiveTestFixture archive = new();
+        ArchivedThreadView view = await SeedAsync(archive, "find");
+        archive.Run(page =>
+        {
+            Window window = new() { Content = page, Width = 1400, Height = 840 };
+            window.Show();
+            try
+            {
+                ReaderArchiveTestFixture.Load(page, view);
+                BooruComponentDispatcher.WaitUntil(() => page.VisibleThreadProjection != null, "thread projection");
+                page.FindControl<Button>("ReaderFindOpen")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                TextBox query = page.FindControl<TextBox>("ReaderFindQuery")!;
+                TextBlock position = page.FindControl<TextBlock>("ReaderFindPosition")!;
+                page.ThreadFindDebounce = TimeSpan.Zero;
+                query.Text = "stored";
+                BooruComponentDispatcher.Wait(page.ThreadFindTask);
+                Assert.Equal("0 / 3", position.Text);
+
+                page.ThreadFindDebounce = TimeSpan.FromMinutes(1);
+                query.Text = invalid ? new string('x', 513) : string.Empty;
+                PressFindEnter();
+                BooruComponentDispatcher.Wait(page.ThreadFindTask);
+                Assert.Null(position.Text);
+
+                page.ThreadFindDebounce = TimeSpan.Zero;
+                query.Text = "text";
+                BooruComponentDispatcher.Wait(page.ThreadFindTask);
+                Assert.Equal("0 / 3", position.Text);
+                PressFindEnter();
+                Assert.Equal("1 / 3", position.Text);
+
+                void PressFindEnter()
+                {
+                    KeyEventArgs enter = new() { Key = Key.Enter, RoutedEvent = InputElement.KeyDownEvent };
+                    query.RaiseEvent(enter);
+                    Assert.True(enter.Handled);
+                }
+            }
+            finally { window.Close(); }
+        }, hosted: true);
     }
 
     [Fact]

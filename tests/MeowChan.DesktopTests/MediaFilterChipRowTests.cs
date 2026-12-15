@@ -1,4 +1,6 @@
 using MeowChan.Desktop.Localization;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
@@ -24,8 +26,23 @@ public sealed class MediaFilterChipRowTests : IDisposable
         Assert.Contains("_emptyReset.IsVisible = _filterActive;", page);
         // M2: one chip per term of every field (MediaFilterTerm), plus the tag mode chip.
         Assert.Contains("new FilterChip(\"tagMatch\"", chips);
-        foreach (string field in Enum.GetNames<MeowChan.Desktop.MediaFilterField>())
-            Assert.Contains("case MediaFilterField." + field, chips);
+        SwitchStatementSyntax termSwitch = Assert.Single(CSharpSource.Parse(chips).Method("TermLabel")
+            .DescendantNodes().OfType<SwitchStatementSyntax>());
+        string[] handledFields = termSwitch.Sections
+            .SelectMany(section => section.Labels)
+            .SelectMany(label => label switch
+            {
+                CaseSwitchLabelSyntax value => value.Value.DescendantNodesAndSelf(),
+                CasePatternSwitchLabelSyntax pattern => pattern.Pattern.DescendantNodesAndSelf(),
+                _ => Enumerable.Empty<SyntaxNode>()
+            })
+            .OfType<MemberAccessExpressionSyntax>()
+            .Where(access => access.Expression is IdentifierNameSyntax { Identifier.ValueText: nameof(MeowChan.Desktop.MediaFilterField) })
+            .Select(access => access.Name.Identifier.ValueText)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(Enum.GetNames<MeowChan.Desktop.MediaFilterField>().OrderBy(name => name, StringComparer.Ordinal).ToArray(), handledFields);
         Assert.Contains("WorkspaceChips.CreateTermChip(chip.Label", chips); // the archive's chip pattern, styled chip-filter
         Assert.Contains("_filters.Show(label, count, count > 0 ? Texts.Count(\"media.filters.countName\", count) : label);", Source("Desktop/Views/Media/MediaPage.FilterSurface.cs"));
         Assert.Contains("_filterError.Classes.Add(\"workspace-error\");", chips);

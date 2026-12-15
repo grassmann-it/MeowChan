@@ -19,6 +19,12 @@ internal static class PopupToggle
 
     internal static void Prepare(Button button, string? automationId = null)
     {
+        ActionToolBar.SetOpensFlyout(button, true);
+        PrepareState(button, automationId);
+    }
+
+    private static void PrepareState(Button button, string? automationId)
+    {
         button.Focusable = false;
         if ((automationId ?? button.Name) is { } id) AutomationProperties.SetAutomationId(button, id);
         Present(button, false);
@@ -26,13 +32,20 @@ internal static class PopupToggle
 
     internal static void Present(Button button, bool open)
     {
+        if (open && ToolTip.GetIsOpen(button)) ToolTip.SetIsOpen(button, false);
         button.Classes.Set("popup-open", open);
         AutomationProperties.SetItemStatus(button, Texts.T(open ? "shortcuts.group.expanded" : "shortcuts.group.collapsed"));
     }
 
     internal static void BindFlyout(Button button, FlyoutBase flyout, string? automationId = null)
     {
-        Prepare(button, automationId);
+        PrepareState(button, automationId);
+        if (flyout is PopupFlyoutBase popup && !popup.IsSet(PopupFlyoutBase.OverlayInputPassThroughElementProperty))
+        {
+            // Use the current owner even when the flyout is shared. The next click on the anchor can toggle it
+            // directly while clicks away still use the popup's normal light-dismiss policy.
+            popup.Bind(PopupFlyoutBase.OverlayInputPassThroughElementProperty, flyout.GetObservable(FlyoutBase.TargetProperty));
+        }
         button.Flyout = flyout;
         flyout.Opened += (_, _) => Present(button, ReferenceEquals(flyout.Target, button));
         flyout.Closed += (_, _) => Present(button, false);
@@ -61,6 +74,8 @@ internal static class PopupToggle
         return true;
     }
 
+    internal static bool HasAnchorPress(Button button) => Menus.TryGetValue(button, out ButtonMenu? state) && state.AnchorPress;
+
     internal static bool CanToggleMenuFromKey(ContextMenu menu, KeyEventArgs e) => !e.Handled && !ShortcutService.IsCapturing
         && !menu.Items.OfType<MenuItem>().Any(item => item.IsSubMenuOpen);
 
@@ -87,6 +102,7 @@ internal static class PopupToggle
         void OnPointerPressed(object? sender, PointerPressedEventArgs e)
         {
             if (ReferenceEquals(state.Menu, menu) && menu.IsOpen
+                && ReferenceEquals(root, TopLevel.GetTopLevel(button)) && button.IsAttachedToVisualTree()
                 && e.GetCurrentPoint(button).Properties.IsLeftButtonPressed
                 && new Rect(button.Bounds.Size).Contains(e.GetPosition(button)))
                 state.AnchorPress = true;
@@ -95,13 +111,13 @@ internal static class PopupToggle
         void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
         {
             // The button's Click runs before the release bubbles back to the root.
-            state.AnchorPress = false;
+            if (ReferenceEquals(state.Menu, menu) || state.Menu == null) state.AnchorPress = false;
             if (!menu.IsOpen) RemoveHandlers();
         }
 
         void OnDetached(object? sender, VisualTreeAttachmentEventArgs e)
         {
-            state.AnchorPress = false;
+            if (ReferenceEquals(state.Menu, menu) || state.Menu == null) state.AnchorPress = false;
             RemoveHandlers();
         }
 

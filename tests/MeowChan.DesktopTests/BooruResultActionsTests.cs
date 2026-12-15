@@ -1,28 +1,240 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
-using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Downloader;
+using MeowChan.Persistence;
+using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.Tests.Shared;
+using Xunit.Abstractions;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
-public sealed class BooruResultActionsTests
+public sealed class BooruResultActionsTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void ListActionsUseOneWorkerReadAndNoUiProbesForOneHundredResults() => Run(() =>
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore catalog = new(profile.Path, lease);
+        DownloadQueue downloads = new(2, 1L << 30);
+        try
+        {
+            BooruContentSettings settings = new(BooruPostClaimRating.General, string.Empty, []);
+            BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, settings, new(1, settings)));
+            BooruOriginalQueue originals = new(downloads, catalog, profile.Path, allowsContent: content.Allows);
+            using BooruOriginalQueuePort port = new(originals, catalog, BooruUiFixtures.Source);
+            BooruPostView[] posts = Enumerable.Range(101, 100).Select(id => BooruUiFixtures.Post(id.ToString(),
+                original: id >= 161 && id <= 180 ? BooruOriginalAccess.NotOffered
+                    : id >= 141 && id <= 160 ? BooruOriginalAccess.Restricted : BooruOriginalAccess.Available,
+                tags: id == 101 ? ["revoked_at_click"] : ["cat"], preview: false)).ToArray();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            foreach (BooruPostView post in posts.Take(40))
+            {
+                catalog.UpsertPost(BooruClaimMapper.Map(post.Post), now);
+                string extension = int.Parse(post.PostId) <= 120 ? ".png" : ".mp4";
+                catalog.LinkLocalAsset(post.SourceId, post.PostId, "asset-" + post.PostId,
+                    Path.Combine(profile.Path, "media", post.PostId + extension));
+            }
+            catalog.UpsertWatcher(new("watcher", BooruUiFixtures.Source, "cat", "Active", now));
+
+            Dictionary<BooruPostView, BooruResultMediaStatus> media = new(ReferenceEqualityComparer.Instance);
+            long before = Reads(catalog);
+            CancellationToken cancellation = BooruComponentDispatcher.Cancellation;
+            var states = BooruComponentDispatcher.Wait(port.ReadResultLocalStatesAsync(posts, cancellation, media, content.Snapshot.Filter));
+            long workerReads = Reads(catalog) - before;
+            Assert.Equal(1, workerReads);
+            Assert.Equal(100, states.Count);
+            Assert.Equal(40, media.Count);
+            Assert.Equal(BooruResultMediaStatus.SavedPhoto, media[posts[0]]);
+            Assert.Equal(BooruResultMediaStatus.SavedNotPhoto, media[posts[20]]);
+            Assert.False(media.ContainsKey(posts[40]));
+            Assert.False(media.ContainsKey(posts[60]));
+            media.Clear();
+            BooruPostView otherInstance = BooruPostView.From(posts[0].Post, "other");
+            BooruComponentDispatcher.Wait(port.ReadResultLocalStatesAsync([otherInstance], cancellation, media, content.Snapshot.Filter));
+            Assert.Empty(media);
+
+            int showReads = 0, similarityReads = 0, similarityInvocations = 0;
+            void SetHosts(Fixture fixture)
+            {
+                fixture.View.RestoreMediaSidebar(false);
+                fixture.View.ShowInMedia = (identity, _) =>
+                {
+                    fixture.LocallyOpened.Add(identity.PostId);
+                    return Task.FromResult(true);
+                };
+                fixture.View.FindSimilar = (_, _) =>
+                {
+                    similarityInvocations++;
+                    return Task.FromResult(true);
+                };
+                fixture.View.IsPostSavedInMedia = identity =>
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    showReads++;
+                    return catalog.Read().VisiblePost(identity) is { LocalAssetId.Length: > 0 };
+                };
+                fixture.View.CanFindSimilar = identity =>
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    similarityReads++;
+                    BooruPostRecord? record = catalog.Read().VisiblePost(identity);
+                    return record is { LocalAssetId.Length: > 0 }
+                        && BooruOriginalQueuePort.ClassifySavedMedia(record) == BooruResultMediaStatus.SavedPhoto
+                        ? (true, null) : (false, Texts.T("phash.menu.reason.notPhoto"));
+                };
+            }
+
+            BooruComponentDispatcher.Checkpoint("creating legacy Booru results fixture");
+            using (Fixture fallback = new(grid: false))
+            {
+                foreach (BooruPostView post in posts.Take(40)) fallback.Queue.States[post.PostId] = BooruLocalState.Loaded;
+                SetHosts(fallback);
+                fallback.RestoreResults(posts);
+                fallback.Until(() => fallback.Row("140").Load == BooruRowLoad.AlreadyLoaded, "alternate host local states");
+                showReads = similarityReads = 0;
+                Assert.True(fallback.View.ChooseTileSize(MediaTileSize.Small));
+                Assert.Equal(120, showReads);
+                Assert.Equal(40, similarityReads);
+                output.WriteLine($"UI catalog probes per 100-card list render, legacy hosts: {showReads} media, {similarityReads} similarity");
+                MeasureWatcherCommits(fallback, catalog, now, firstId: 300, label: "legacy probes");
+                ContextMenu menu = OpenContext(fallback.Window, fallback.Hit("101"));
+                Assert.True(Item(menu, BooruWorkbenchView.MenuShowInMedia).IsEnabled);
+                Assert.True(Item(menu, BooruWorkbenchView.MenuFindSimilar).IsEnabled);
+                menu.Close();
+            }
+
+            BooruComponentDispatcher.Checkpoint("creating production Booru results fixture");
+            using Fixture production = new(grid: false, queue: port, content: content);
+            SetHosts(production);
+            production.RestoreResults(posts);
+            production.Until(() => production.View.Model.Search.ResultMediaEvidenceCurrent(production.View.Model.Search.View),
+                "production result media facts");
+            showReads = similarityReads = 0;
+            Assert.True(production.View.ChooseTileSize(MediaTileSize.Small));
+            Assert.Equal(0, showReads);
+            Assert.Equal(0, similarityReads);
+            output.WriteLine($"UI catalog probes per 100-card list render, production: {showReads} media, {similarityReads} similarity; worker reads per refresh: {workerReads}");
+            MeasureWatcherCommits(production, catalog, now, firstId: 400, label: "published facts");
+            Assert.Equal(0, showReads);
+            Assert.Equal(0, similarityReads);
+
+            ContextMenu OpenResultMenu(string postId)
+            {
+                Border hit = production.Hit(postId);
+                hit.BringIntoView();
+                production.Settle();
+                return OpenContext(production.Window, hit);
+            }
+
+            ContextMenu video = OpenResultMenu("121");
+            Assert.True(Item(video, BooruWorkbenchView.MenuShowInMedia).IsEnabled);
+            MenuItem videoSimilarity = Item(video, BooruWorkbenchView.MenuFindSimilar);
+            Assert.False(videoSimilarity.IsEnabled);
+            Assert.Contains(Texts.T("phash.menu.reason.notPhoto"), AutomationProperties.GetHelpText(videoSimilarity));
+            video.Close();
+            ContextMenu missing = OpenResultMenu("161");
+            Assert.DoesNotContain(MediaMenuBuilder.MenuItems(missing), item => Equals(item.Tag, BooruWorkbenchView.MenuShowInMedia));
+            Assert.False(Item(missing, BooruWorkbenchView.MenuFindSimilar).IsEnabled);
+            missing.Close();
+            ContextMenu photo = OpenResultMenu("101");
+            MenuItem show = Item(photo, BooruWorkbenchView.MenuShowInMedia);
+            MenuItem similar = Item(photo, BooruWorkbenchView.MenuFindSimilar);
+            Assert.True(show.IsEnabled);
+            Assert.True(similar.IsEnabled);
+            Assert.Equal(Texts.T("booru.ui.post.title", "101"), AutomationProperties.GetName(photo));
+            BooruContentSettings stricter = settings with { GlobalBlacklist = "revoked_at_click" };
+            content.Publish(new(BooruContentProfileState.Ready, stricter, new(2, stricter)));
+            foreach (MenuItem item in new[] { show, similar })
+            {
+                Assert.False(item.Command!.CanExecute(item.CommandParameter));
+                item.Command.Execute(item.CommandParameter);
+            }
+            Assert.Empty(production.LocallyOpened);
+            Assert.Equal(0, similarityInvocations);
+            photo.Close();
+        }
+        finally
+        {
+            BooruComponentDispatcher.RecordPhase("disposing Booru result download queue");
+            BooruComponentDispatcher.Wait(downloads.DisposeAsync().AsTask());
+        }
+    }, timeout: TimeSpan.FromMinutes(2));
+
+    private static long Reads(BooruCatalogStore catalog)
+    {
+        BooruCatalogStoreCounters counters = catalog.Counters;
+        return counters.FullReads + counters.CachedReads;
+    }
+
+    private void MeasureWatcherCommits(Fixture fixture, BooruCatalogStore catalog, DateTimeOffset now, int firstId, string label)
+    {
+        double[] gaps = new double[20];
+        CancellationToken cancellation = BooruComponentDispatcher.Cancellation;
+        for (int index = 0; index < gaps.Length; index++)
+        {
+            string sample = $"watcher sample {index + 1}/{gaps.Length} ({label})";
+            BooruComponentDispatcher.Checkpoint($"staging {sample}");
+            BooruCatalogPageBatch batch = catalog.BeginPageBatch();
+            catalog.RecordObservation(BooruClaimMapper.Map(BooruUiFixtures.Post((firstId + index).ToString()).Post),
+                now, BooruFindingKind.Watcher, "watcher", "cat", batch: batch);
+            TaskCompletionSource committing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            using ManualResetEventSlim renderStarted = new();
+            catalog.BeforeAdmittedMutationForTests = _ =>
+            {
+                committing.TrySetResult();
+                Assert.True(renderStarted.Wait(TimeSpan.FromSeconds(15), cancellation));
+            };
+            Task<bool> commit = Task.Run(() => catalog.CommitPageBatch(batch, admission: null, cancellationToken: cancellation), cancellation);
+            BooruComponentDispatcher.RunWithCleanup(() =>
+            {
+                BooruComponentDispatcher.Checkpoint($"waiting for the catalog writer for {sample}");
+                // The worker needs no dispatcher work to enter the catalog mutation. Start the measure
+                // before pumping UI callbacks that may be waiting for this same catalog lock.
+                committing.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellation).GetAwaiter().GetResult();
+                BooruComponentDispatcher.Checkpoint($"changing tile size for {sample}");
+                long started = Stopwatch.GetTimestamp();
+                renderStarted.Set();
+                Assert.True(fixture.View.ChooseTileSize(index % 2 == 0 ? MediaTileSize.Large : MediaTileSize.Small));
+                fixture.Settle(sample);
+                gaps[index] = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            }, () =>
+            {
+                BooruComponentDispatcher.RecordPhase($"joining the catalog writer for {sample}");
+                renderStarted.Set();
+                try { Assert.True(BooruComponentDispatcher.Wait(commit)); }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+                finally { catalog.BeforeAdmittedMutationForTests = null; }
+            });
+        }
+        Array.Sort(gaps);
+        output.WriteLine($"UI gap during watcher commit ({label}, {gaps.Length} samples): p95 {gaps[18]:F2} ms, max {gaps[^1]:F2} ms");
+    }
+
     [Fact]
     public void ClickingPlusAtCapacityLeavesEnterInTheSearchField() => Run(() =>
     {
@@ -32,8 +244,8 @@ public sealed class BooruResultActionsTests
         Assert.True(fixture.View.TryShowQueryInNewTab("cat"));
         fixture.Settle();
         Button plus = ByAutomationId<Button>(fixture.View, BooruWorkbenchView.NewSearchTabName);
-        Assert.False(plus.Focusable);
-        Assert.False(plus.IsTabStop);
+        Assert.True(plus.Focusable);
+        Assert.True(plus.IsTabStop);
         Click(plus);
         fixture.Settle();
         Assert.True(ByAutomationId<TextBox>(fixture.View, BooruWorkbenchView.InputName).IsFocused);
@@ -93,7 +305,7 @@ public sealed class BooruResultActionsTests
             string? accessibleName = AutomationProperties.GetName(tile);
             Assert.False(string.IsNullOrWhiteSpace(accessibleName));
             Assert.Contains(Texts.T("booru.ui.post.title", postId), accessibleName);
-            Assert.Contains(Texts.T("booru.ui.post.rating", BooruText.Rating(row.Post.Rating)), accessibleName);
+            Assert.Contains(BooruText.ProviderRating(row.Post), accessibleName);
             Assert.Single(tile.GetSelfAndVisualDescendants().OfType<Border>(), IsHit);
             Assert.Single(tile.GetSelfAndLogicalDescendants().OfType<Border>(), IsHit);
             Border frame = Assert.Single(tile.GetVisualDescendants().OfType<Border>(),
@@ -103,7 +315,8 @@ public sealed class BooruResultActionsTests
                 button => button.Name?.StartsWith(BooruWorkbenchView.OpenPostPrefix, StringComparison.Ordinal) == true);
             Rect tileBounds = Bounds(tile, scroll);
             Assert.True(tileBounds.Contains(Bounds(frame, scroll)));
-            Assert.InRange(frame.Bounds.Width, BooruTileMetrics.PictureSize(MediaTileSize.Large) - 1, BooruTileMetrics.PictureSize(MediaTileSize.Large) + 1);
+            Assert.InRange(frame.Bounds.Width - (tileBounds.Width - tile.BorderThickness.Left - tile.BorderThickness.Right), -1, 1);
+            Assert.InRange(frame.Bounds.Width - frame.Bounds.Height, -1, 1);
         }
 
         Assert.True(fixture.Hit("101").Focus());
@@ -131,7 +344,7 @@ public sealed class BooruResultActionsTests
     {
         using Fixture fixture = new();
         fixture.Queue.States["101"] = BooruLocalState.Loaded;
-        fixture.View.ShowInMedia = id => { fixture.LocallyOpened.Add(id); return Task.FromResult(true); };
+        fixture.View.ShowInMedia = (identity, _) => { fixture.LocallyOpened.Add(identity.PostId); return Task.FromResult(true); };
         fixture.Search("cat");
         Texts.SetLanguage(language);
         fixture.Settle();
@@ -140,8 +353,8 @@ public sealed class BooruResultActionsTests
         Border first = fixture.Hit("101"), second = fixture.Hit("102");
 
         ContextMenu saved = OpenContext(fixture.Window, first);
-        Assert.False(Item(saved, BooruWorkbenchView.MenuLoad).IsEnabled);
-        Assert.Equal(Texts.T("booru.media.openPost"), Item(saved, BooruWorkbenchView.MenuOpenPost).Header);
+        Assert.DoesNotContain(MediaMenuBuilder.MenuItems(saved), item => Equals(item.Tag, BooruWorkbenchView.MenuLoad));
+        Assert.Equal(CommandCatalog.Label("post.open-source"), Item(saved, BooruWorkbenchView.MenuOpenPost).Header);
         Click(Item(saved, BooruWorkbenchView.MenuShowInMedia));
         Assert.Equal("101", Assert.Single(fixture.LocallyOpened));
 
@@ -162,8 +375,16 @@ public sealed class BooruResultActionsTests
         Assert.Equal(Texts.T("booru.media.copyPost"), Item(pointerMenu, BooruWorkbenchView.MenuCopyLink).Header);
         Click(Item(pointerMenu, BooruWorkbenchView.MenuCopyLink));
 
-        ContextMenu more = fixture.OpenMore();
-        Click(MoreCopy(more, "101"));
+        Assert.False(Find<Button>(fixture.View, "BooruMore").IsVisible);
+        ContextMenu firstMenu = OpenContext(fixture.Window, first);
+        Assert.Equal(Texts.T("booru.ui.post.title", "101"), AutomationProperties.GetName(firstMenu));
+        MenuItem copy = Assert.Single(MediaMenuBuilder.MenuItems(firstMenu), item => Equals(item.Tag, BooruWorkbenchView.MenuCopyLink));
+        if (firstMenu.Items.OfType<MenuItem>().SingleOrDefault(item => item.Items.Contains(copy)) is { } copyGroup)
+        {
+            copyGroup.IsSubMenuOpen = true;
+            fixture.Settle();
+        }
+        Click(copy);
         Assert.Equal(new[] { Url("102"), Url("101") }, fixture.Harness.Links.Copied);
         Assert.Empty(fixture.Queue.Loads);
         Assert.Single(fixture.Harness.Search.Searches);
@@ -184,8 +405,8 @@ public sealed class BooruResultActionsTests
 
         TaskCompletionSource copy = new();
         fixture.Harness.Links.OnCopy = url => url == Url("101") ? copy.Task : Task.CompletedTask;
-        ContextMenu more = fixture.OpenMore();
-        MenuItem oldCopy = MoreCopy(more, "101");
+        ContextMenu copyMenu = OpenContext(fixture.Window, fixture.Hit("101"));
+        MenuItem oldCopy = Item(copyMenu, BooruWorkbenchView.MenuCopyLink);
         Click(oldCopy);
         Assert.Equal(Url("101"), Assert.Single(fixture.Harness.Links.Copied));
 
@@ -222,7 +443,8 @@ public sealed class BooruResultActionsTests
         Click(Item(current, BooruWorkbenchView.MenuLoad));
         fixture.Until(() => fixture.Row("102").Load == BooruRowLoad.Queued, "the current admission");
         Assert.Equal(("102", BooruLoadOrigin.Search, "blue_eyes"), fixture.Queue.Loads[1]);
-        Click(MoreCopy(fixture.OpenMore(), "102"));
+        ContextMenu currentCopy = OpenContext(fixture.Window, fixture.Hit("102"));
+        Click(Item(currentCopy, BooruWorkbenchView.MenuCopyLink));
         Assert.Equal(Url("102"), fixture.Harness.Links.Copied[1]);
         Assert.True(Find<TextBlock>(fixture.View.Footer, BooruWorkbenchView.LinkNoteName).IsVisible);
     });
@@ -250,6 +472,37 @@ public sealed class BooruResultActionsTests
         await search.LoadOriginalAsync("101", target);
         Assert.Single(harness.Queue.Loads);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlySavedHitsOfferLocalFileAndEditingActionsInTheContextMenu(bool grid) => Run(() =>
+    {
+        using var fixture = new Fixture(grid: grid);
+        fixture.Queue.States["102"] = BooruLocalState.Loaded;
+        fixture.Search("cat");
+        fixture.Until(() => fixture.Row("102").Load == BooruRowLoad.AlreadyLoaded, "the saved hit");
+        string[] localActions = ["favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
+            "media.copy-file", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external",
+            "media.details"];
+
+        foreach (string id in new[] { "101", "102" })
+        {
+            Border hit = fixture.Hit(id);
+            ContextGestures.MenuKey(hit);
+            ContextMenu menu = Assert.IsType<ContextMenu>(hit.ContextMenu);
+            var actions = MediaMenuBuilder.MenuItems(menu).Select(item => item.Tag as string).ToHashSet();
+            Assert.Contains(BooruWorkbenchView.MenuOpenPost, actions);
+            Assert.Contains(BooruWorkbenchView.MenuCopyLink, actions);
+            Assert.DoesNotContain("gallery.show-in-thread", actions);
+            foreach (string action in localActions)
+            {
+                if (id == "102") Assert.Contains(action, actions);
+                else Assert.DoesNotContain(action, actions);
+            }
+            menu.Close();
+        }
+    });
 
     [Fact]
     public void RetryAndCancelInTheGridUseTheSameRowStateAsListButtons() => Run(() =>
@@ -293,6 +546,72 @@ public sealed class BooruResultActionsTests
         Assert.Empty(fixture.Queue.Loads);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HeaderMoreKeepsWatcherActionsOnTheWatcherTab(bool withResults) => Run(() =>
+    {
+        using Fixture fixture = new();
+        fixture.Harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "watcher_query", clock: fixture.Harness.Clock,
+            errorCode: BooruCodes.ContinuationBlocked) with { LatestPostId = "999" });
+        BooruComponentDispatcher.Wait(fixture.View.ActivateAsync());
+        fixture.View.ApplyWorkView(WorkView.Barebones, viewChanged: true);
+        if (withResults) fixture.Search("cat");
+        TabControl tabs = ByAutomationId<TabControl>(fixture.View, BooruWorkbenchView.TabsName);
+        object? searchTab = tabs.SelectedItem;
+        Button more = Find<Button>(fixture.View, "BooruMore");
+        // A-BO: BooruMore carries only page-level actions; hit and watcher actions stay on their own cards.
+        Assert.False(more.IsVisible);
+
+        fixture.View.ShowWatchers();
+        fixture.Settle();
+        TabItem watchersTab = ByAutomationId<TabItem>(fixture.View, BooruWorkbenchView.WatchersTabName);
+        Assert.Same(watchersTab, tabs.SelectedItem);
+        Assert.False(more.IsVisible);
+        Border watcherCard = Find<Border>(fixture.View, "BooruWatcher:w1");
+        Button watcherTrigger = Find<Button>(watcherCard, "BooruWatcherActions:w1");
+        Click(watcherTrigger);
+        fixture.Settle();
+        ContextMenu watcherMenu = Assert.IsType<ContextMenu>(watcherCard.ContextMenu);
+        Assert.True(watcherMenu.IsOpen);
+        PopupContentAssertions.Rendered(watcherMenu, "Booru watcher actions");
+        Assert.Equal(Texts.T("plugins.actions") + " · watcher_query", AutomationProperties.GetName(watcherMenu));
+        MenuItem oldCopy = Item(watcherMenu, BooruWorkbenchView.MenuCopyLink);
+        MenuItem oldRestart = Item(watcherMenu, BooruWorkbenchView.MenuRestart);
+        Assert.True(oldRestart.IsEnabled);
+
+        tabs.SelectedItem = searchTab;
+        fixture.Settle();
+        Assert.False(watcherMenu.IsOpen);
+        Assert.False(more.IsVisible);
+        foreach (MenuItem stale in new[] { oldCopy, oldRestart })
+        {
+            Assert.False(stale.Command!.CanExecute(stale.CommandParameter));
+            stale.Command.Execute(stale.CommandParameter);
+        }
+        Assert.Empty(fixture.Harness.Links.Copied);
+        if (withResults)
+        {
+            ContextMenu searchMenu = OpenContext(fixture.Window, fixture.Hit("101"));
+            Assert.DoesNotContain(searchMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, BooruWorkbenchView.MenuRestart));
+            Click(Item(searchMenu, BooruWorkbenchView.MenuCopyLink));
+            Assert.Equal(Url("101"), Assert.Single(fixture.Harness.Links.Copied));
+        }
+
+        tabs.SelectedItem = watchersTab;
+        fixture.Settle();
+        watcherCard = Find<Border>(fixture.View, "BooruWatcher:w1");
+        watcherTrigger = Find<Button>(watcherCard, "BooruWatcherActions:w1");
+        Click(watcherTrigger);
+        fixture.Settle();
+        ContextMenu returnedMenu = Assert.IsType<ContextMenu>(watcherCard.ContextMenu);
+        Assert.True(returnedMenu.IsOpen);
+        PopupContentAssertions.Rendered(returnedMenu, "Booru watcher actions");
+        Assert.True(Item(returnedMenu, BooruWorkbenchView.MenuRestart).IsEnabled);
+        Click(Item(returnedMenu, BooruWorkbenchView.MenuCopyLink));
+        Assert.Equal(Url("999"), fixture.Harness.Links.Copied.Last());
+    });
+
     [Fact]
     public void TheContextGestureResolvesOnMacAndMenuKeyWorksOnTheWorkbench() => Run(() =>
     {
@@ -309,82 +628,69 @@ public sealed class BooruResultActionsTests
         Assert.Equal(Url("102"), Assert.Single(fixture.Harness.Links.Opened));
     });
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void MoreCanCloseAndToggleCatalogUsageAgain(bool selectCatalog) => Run(() =>
+    [Fact]
+    public void CatalogUsageAsTheOnlyHeaderActionTogglesDirectly() => Run(() =>
     {
         using Fixture fixture = new();
         fixture.Harness.Watchers.CatalogUsage = new BooruCatalogUsageView(80, 2, 100);
         BooruComponentDispatcher.Wait(fixture.View.Model.Watchers.RefreshAsync());
         fixture.View.ShowWatchers();
         fixture.View.ApplyWorkView(WorkView.Simple, viewChanged: true);
+        BooruReviewTestPlatform.Resize(fixture.Window, 1920);
         fixture.Settle();
         Button more = SidePanelDesignTests.ById<Button>(fixture.View, "BooruMore");
         Border storage = SidePanelDesignTests.ById<Border>(fixture.View, BooruWorkbenchView.CatalogStorageName);
         Assert.False(storage.IsVisible);
+        Assert.True(more.Focus(NavigationMethod.Tab));
+        Assert.Equal("info", IconButtons.KeyOf(more));
+        Assert.Equal(Texts.T("budgets.booruCatalog"), AutomationProperties.GetName(more));
 
-        ContextMenu Open()
-        {
-            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            fixture.Settle();
-            ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
-            Assert.True(menu.IsOpen);
-            return menu;
-        }
+        Click(more);
+        fixture.Settle();
+        Assert.True(storage.IsEffectivelyVisible);
+        Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(more));
+        Assert.False(more.ContextMenu?.IsOpen == true);
+        Click(more);
+        fixture.Settle();
+        Assert.False(storage.IsVisible);
+        Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(more));
+        Assert.True(more.IsFocused);
 
-        void ToggleUsage(ContextMenu menu)
-        {
-            MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(),
-                item => AutomationProperties.GetAutomationId(item) == "booru.catalog.usage");
-            Click(entry);
-            fixture.Settle();
-        }
-
-        ContextMenu opened = Open();
-        if (selectCatalog)
-        {
-            ToggleUsage(opened);
-            Assert.True(storage.IsEffectivelyVisible);
-            Assert.True(more.IsVisible);
-            ToggleUsage(Open());
-            Assert.False(storage.IsVisible);
-        }
-        else
-        {
-            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            fixture.Settle();
-            Assert.False(more.ContextMenu?.IsOpen == true);
-        }
-        Assert.False(more.Focusable);
+        fixture.View.ApplyWorkView(WorkView.Advanced, viewChanged: true);
+        fixture.Settle();
+        Assert.True(storage.IsEffectivelyVisible);
+        Assert.False(more.IsVisible);
     });
 
     internal static ContextMenu OpenContext(Window window, Border hit)
     {
         Assert.True(hit.Focus());
         Key(window, PhysicalKey.F10, RawInputModifiers.Shift);
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         ContextMenu menu = Assert.IsType<ContextMenu>(hit.ContextMenu);
         Assert.True(menu.IsOpen);
+        PopupContentAssertions.Rendered(menu, "Booru result context menu");
         return menu;
     }
 
     internal static MenuItem Item(ContextMenu menu, string id) =>
-        Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, id));
+        Assert.Single(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, id));
 
     internal static void Click(Control control)
     {
-        TopLevel root = TopLevel.GetTopLevel(control)!;
+        TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(control));
+        if (control is MenuItem item)
+        {
+            ContextGestures.ClickMenuItem(item, root);
+            return;
+        }
         root.UpdateLayout();
-        Point point = Bounds(control, root).Center;
         Assert.True(control.Bounds.Width > 0 && control.Bounds.Height > 0);
+        Point point = Bounds(control, root).Center;
         root.MouseDown(point, MouseButton.Left);
         root.MouseUp(point, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
     }
-
-    private static MenuItem MoreCopy(ContextMenu menu, string id) =>
-        Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == Texts.T("booru.ui.post.copyFor", id));
 
     private static bool IsHit(Border card) => card.Name?.StartsWith("BooruResult:", StringComparison.Ordinal) == true;
     private static string Url(string id) => "https://danbooru.donmai.us/posts/" + id;
@@ -401,14 +707,15 @@ public sealed class BooruResultActionsTests
         window.KeyReleaseQwerty(key, modifiers);
     }
 
-    private static void Run(Action test) => BooruComponentDispatcher.Run(() =>
+    private static void Run(Action test, TimeSpan? timeout = null) => BooruComponentDispatcher.Run(() =>
     {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
-        test();
-    });
+        IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruComponentDispatcher.RunWithCleanup(test, platform.Dispose);
+    }, timeout: timeout);
 
     private sealed class Fixture : IDisposable
     {
+        private static readonly Size WindowSize = new(780, 620);
         private readonly BooruPage? _page;
         internal BooruUiHarness Harness { get; } = new();
         internal QueuePort Queue { get; } = new();
@@ -416,29 +723,52 @@ public sealed class BooruResultActionsTests
         internal Window Window { get; }
         internal BooruWorkbenchView View { get; }
 
-        internal Fixture(bool separate = false, int perPage = 3, bool grid = true)
+        internal Fixture(bool separate = false, int perPage = 3, bool grid = true,
+            IBooruQueuePort? queue = null, BooruWorkspaceContent? content = null)
         {
+            BooruComponentDispatcher.Checkpoint("constructing Booru result controls");
             Harness.Serve(pages: 1, perPage: perPage);
-            BooruWorkbenchServices services = new(Harness.Search, Queue, Harness.Watchers, Harness.Previews, Harness.Clock, Harness.Links.Actions);
-            if (separate)
+            BooruWorkbenchServices services = new(Harness.Search, queue ?? Queue, Harness.Watchers, Harness.Previews,
+                Harness.Clock, Harness.Links.Actions) { Content = content };
+            Window = separate ? new BooruWorkbenchWindow(services) : new Window { Width = WindowSize.Width, Height = WindowSize.Height };
+            try
             {
-                BooruWorkbenchWindow workbench = new(services);
-                Window = workbench;
+                if (!separate)
+                {
+                    _page = new BooruPage(services);
+                    Window.Content = _page;
+                }
+                Window.RequestedThemeVariant = ThemeVariant.Dark;
+                Window.Classes.Add(MotionPolicy.OffClass);
+                Window.LayoutUpdated += CheckLayoutDeadline;
+                BooruComponentDispatcher.Checkpoint("showing the Booru result window");
                 Window.Show();
-                View = Assert.Single(Window.GetVisualDescendants().OfType<BooruWorkbenchView>());
+                View = _page?.View ?? Assert.Single(Window.GetVisualDescendants().OfType<BooruWorkbenchView>());
+                BooruComponentDispatcher.Checkpoint("activating and sizing the Booru result window");
+                Window.Activate();
+                Window.PlatformImpl!.Resize(WindowSize, WindowResizeReason.User);
+                if (grid) View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Large);
+                Settle("initial Booru result window");
             }
-            else
+            catch (Exception setupError)
             {
-                _page = new BooruPage(services);
-                View = _page.View;
-                Window = new Window { Content = _page };
-                Window.Show();
+                try { Dispose(); }
+                catch (Exception cleanupError) { throw new AggregateException(setupError, cleanupError); }
+                throw;
             }
-            Window.RequestedThemeVariant = ThemeVariant.Dark;
-            Window.Activate();
-            Window.PlatformImpl!.Resize(new Size(780, 620), Avalonia.Controls.WindowResizeReason.User);
-            if (grid) View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Large);
-            Settle();
+        }
+
+        internal void RestoreResults(BooruPostView[] posts)
+        {
+            // Exercise 100 card renders in one sample while leaving the provider page limit in force.
+            BooruComponentDispatcher.Checkpoint("restoring Booru result cards");
+            BooruSearchModel search = View.Model.Search;
+            search.Restore(search.View with
+            {
+                Status = BooruSearchStatus.Results, ExecutedQuery = "cat",
+                Rows = posts.Select(post => new BooruResultRowView(post)).ToImmutableArray()
+            }, View.SearchTabs.ActiveId);
+            Until(() => View.GetVisualDescendants().OfType<Border>().Count(IsHit) == posts.Length, "all result cards");
         }
 
         internal void Search(string query)
@@ -457,38 +787,54 @@ public sealed class BooruResultActionsTests
             card => AutomationProperties.GetAutomationId(card) == "BooruResult:" + id);
         internal Point Picture(string id) => Bounds(Find<Border>(Hit(id), "BooruPreviewFrame:" + id), Window).Center;
         internal BooruResultRowView Row(string id) => View.Model.Search.View.Rows.Single(row => row.Post.PostId == id);
-        internal ContextMenu OpenMore()
-        {
-            Button more = Find<Button>(View, "BooruMore");
-            Click(more);
-            ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
-            Assert.True(menu.IsOpen);
-            return menu;
-        }
 
         internal void Until(Func<bool> predicate, string description)
         {
-            BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() =>
+            BooruComponentDispatcher.Wait(BooruComponentDispatcher.WaitUntilAsync(() =>
             {
-                Settle();
+                Settle(description);
                 return predicate();
-            }, description));
-            Settle();
+            }, description), description);
+            Settle(description);
         }
 
-        internal void Settle()
+        internal void Settle(string operation = "Booru results")
         {
-            Dispatcher.UIThread.RunJobs();
+            BooruComponentDispatcher.Checkpoint($"draining input and render jobs for {operation}");
+            BooruComponentDispatcher.DrainJobs(DispatcherPriority.Input);
+            BooruComponentDispatcher.Checkpoint($"laying out {operation}");
             Window.UpdateLayout();
-            Dispatcher.UIThread.RunJobs();
+            BooruComponentDispatcher.Checkpoint($"ticking headless render loop for {operation}");
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            BooruComponentDispatcher.Checkpoint($"draining follow-up jobs for {operation}");
+            BooruComponentDispatcher.DrainJobs(DispatcherPriority.Input);
+            BooruComponentDispatcher.Checkpoint($"laying out follow-up changes for {operation}");
             Window.UpdateLayout();
+            BooruComponentDispatcher.Checkpoint($"finished laying out {operation}");
         }
+
+        // A render job can perform several layout passes before RunJobs checks its token again.
+        private static void CheckLayoutDeadline(object? sender, EventArgs e) => BooruComponentDispatcher.CheckDeadline();
 
         public void Dispose()
         {
-            Window.Close();
-            _page?.Dispose();
-            Settle();
+            Window.LayoutUpdated -= CheckLayoutDeadline;
+            BooruComponentDispatcher.RecordPhase("disposing the Booru result page");
+            try { _page?.Dispose(); }
+            finally
+            {
+                BooruComponentDispatcher.RecordPhase("closing the Booru result window");
+                try
+                {
+                    if (Window.PlatformImpl != null) Window.Close();
+                }
+                finally
+                {
+                    BooruComponentDispatcher.RecordPhase("flushing closed Booru result window from headless compositor");
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    BooruComponentDispatcher.DrainCleanupJobs(DispatcherPriority.Render);
+                }
+            }
         }
     }
 
@@ -527,5 +873,11 @@ public sealed class BooruResultActionsTests
         public Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(IReadOnlyList<string> postIds, CancellationToken cancellationToken)
             => Task.FromResult<IReadOnlyDictionary<string, BooruLocalState>>(
                 States.Where(pair => postIds.Contains(pair.Key)).ToDictionary());
+
+        public Task<IReadOnlyDictionary<string, BooruResultLocalState>> GetResultLocalStatesAsync(
+            IReadOnlyList<BooruPostView> posts, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyDictionary<string, BooruResultLocalState>>(
+                posts.ToDictionary(post => post.PostId, post => new BooruResultLocalState(
+                    States.GetValueOrDefault(post.PostId, BooruLocalState.NotLoaded))));
     }
 }

@@ -21,14 +21,13 @@ namespace MeowChan.DesktopSmoke;
 // surface is closed again with its own cancel path; no network, no real profile.
 //   MEOWCHAN_UI_CATALOG_OUTPUT   output directory (the registry run needs it)
 //   MEOWCHAN_UI_CATALOG_SCENES   comma separated scene names (or prefixes ending in *) to run, default all
+//   MEOWCHAN_UI_CATALOG_CELLS    optional language:theme cells, e.g. en:Dark,de:Dark
 //   MEOWCHAN_UI_CATALOG_DIALOGS  output directory of a dialog-gallery run to merge into the index
 //   MEOWCHAN_UI_CATALOG_ENTRIES  entries.json of the catalog (ids, areas, names, capture keys)
 internal static partial class UiCatalogChecks
 {
     internal const double StandardWidth = 1380, StandardHeight = 850, NarrowWidth = 760, NarrowHeight = 500;
     internal const string Standard = "standard 1380x850", Narrow = "narrow 760x500";
-
-    private static readonly (string Language, string Theme)[] Cells = [("en", "Light"), ("en", "Dark"), ("de", "Light"), ("de", "Dark")];
 
     // A scene: a name, an optional cell restriction ("tier" scenes run in two cells only) and the run.
     private sealed record Scene(string Name, Func<MainWindow, Task> Run, bool TiersOnly = false, bool Once = false);
@@ -44,57 +43,72 @@ internal static partial class UiCatalogChecks
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         bool Wanted(string name) => filter.Length == 0 || filter.Any(f => f.EndsWith('*') ? name.StartsWith(f[..^1], StringComparison.OrdinalIgnoreCase) : string.Equals(f, name, StringComparison.OrdinalIgnoreCase));
         Scene[] scenes = [.. BuildScenes().Where(scene => Wanted(scene.Name))];
+        string? configuredCells = Environment.GetEnvironmentVariable("MEOWCHAN_UI_CATALOG_CELLS");
+        var cells = DialogGalleryCells.Parse(configuredCells);
         Console.WriteLine("SMOKE ui catalog scenes: " + string.Join(", ", scenes.Select(scene => scene.Name)));
         string languageBefore = window.SessionHost.Config.Language, themeBefore = window.SessionHost.Config.Theme;
         string modeBefore = window.SessionHost.Config.WorkspaceMode;
         _baselineMode = "Simple"; // the page images show the middle tier; the Barebones and Advanced images are the tier scenes
         UiCatalog.Begin(output);
-        SyntheticShellRows? rows = null;
-        _booru = null;
-        try
+        List<Exception> cleanup = [];
+        async Task Restore(Func<Task> step) { try { await step(); } catch (Exception exception) { cleanup.Add(exception); } }
+        async Task RestoreWorkspaceAsync()
         {
-            await PresentationChecks.SwitchModeAsync(window, _baselineMode);
-            rows = await SyntheticShellRows.CreateAsync(window, WorkViewCaptures.DownloadEntries());
-            if (scenes.Any(scene => scene.Name.StartsWith("booru", StringComparison.Ordinal)))
-            {
-                _booru = new WorkViewBooruChecks(window);
-                await _booru.InitializeAsync();
-            }
-            for (int cell = 0; cell < Cells.Length; cell++)
-            {
-                (string language, string theme) = Cells[cell];
-                if (Texts.Language != language) await FooterNavigationChecks.PersistLanguageAsync(window, language);
-                await WorkViewCaptures.SetThemeAsync(window, theme);
-                UiCatalog.Theme = theme;
-                await WorkViewCaptures.ResizeAsync(window, StandardWidth, StandardHeight);
-                foreach (Scene scene in scenes)
-                {
-                    // Tier scenes show the layout, not colour or language: two cells (EN Light, DE Dark) cover both.
-                    if (scene.Once && cell != 0) continue;
-                    if (scene.TiersOnly && !(language == "en" && theme == "Light") && !(language == "de" && theme == "Dark")) continue;
-                    try
-                    {
-                        await scene.Run(window);
-                        Console.WriteLine("SMOKE ui catalog scene OK: " + scene.Name + " " + theme + "/" + language);
-                    }
-                    catch (Exception exception)
-                    {
-                        Console.WriteLine("SMOKE ui catalog scene FAILED: " + scene.Name + " " + theme + "/" + language + ": " + exception);
-                        UiCatalog.Skip(scene.Name, exception.GetType().Name + ": " + exception.Message.Split('\n')[0]);
-                    }
-                    await ResetAsync(window);
-                }
-            }
-        }
-        finally
-        {
-            List<Exception> cleanup = [];
-            async Task Restore(Func<Task> step) { try { await step(); } catch (Exception exception) { cleanup.Add(exception); } }
             await Restore(() => ResetAsync(window));
             await Restore(() => PresentationChecks.SwitchModeAsync(window, modeBefore));
             await Restore(() => WorkViewCaptures.SetThemeAsync(window, themeBefore));
             await Restore(() => FooterNavigationChecks.PersistLanguageAsync(window, languageBefore));
-            if (rows != null) await Restore(() => rows.DisposeAsync().AsTask());
+        }
+
+        bool workspaceRestored = false;
+        _booru = null;
+        try
+        {
+            await PresentationChecks.SwitchModeAsync(window, _baselineMode);
+            await using SyntheticShellRows rows = await SyntheticShellRows.CreateAsync(window, WorkViewCaptures.DownloadEntries());
+            try
+            {
+                if (scenes.Any(scene => scene.Name.StartsWith("booru", StringComparison.Ordinal)))
+                {
+                    _booru = new WorkViewBooruChecks(window);
+                    await _booru.InitializeAsync();
+                }
+                for (int cell = 0; cell < cells.Length; cell++)
+                {
+                    (string language, string theme) = cells[cell];
+                    if (Texts.Language != language) await FooterNavigationChecks.PersistLanguageAsync(window, language);
+                    await WorkViewCaptures.SetThemeAsync(window, theme);
+                    UiCatalog.Theme = theme;
+                    await WorkViewCaptures.ResizeAsync(window, StandardWidth, StandardHeight);
+                    foreach (Scene scene in scenes)
+                    {
+                        // Tier scenes show the layout, not colour or language: two cells (EN Light, DE Dark) cover both.
+                        if (scene.Once && cell != 0) continue;
+                        if (scene.TiersOnly && string.IsNullOrWhiteSpace(configuredCells)
+                            && !(language == "en" && theme == "Light") && !(language == "de" && theme == "Dark")) continue;
+                        try
+                        {
+                            await scene.Run(window);
+                            Console.WriteLine("SMOKE ui catalog scene OK: " + scene.Name + " " + theme + "/" + language);
+                        }
+                        catch (Exception exception)
+                        {
+                            Console.WriteLine("SMOKE ui catalog scene FAILED: " + scene.Name + " " + theme + "/" + language + ": " + exception);
+                            UiCatalog.Skip(scene.Name, exception.GetType().Name + ": " + exception.Message.Split('\n')[0]);
+                        }
+                        await ResetAsync(window);
+                    }
+                }
+            }
+            finally
+            {
+                workspaceRestored = true;
+                await RestoreWorkspaceAsync();
+            }
+        }
+        finally
+        {
+            if (!workspaceRestored) await RestoreWorkspaceAsync();
             if (_booru != null) await Restore(() => _booru.DisposeAsync().AsTask());
             await Restore(() => { UiCatalog.Finish("source-built harness run " + DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm") + " UTC"); return Task.CompletedTask; });
             if (cleanup.Count > 0) Console.WriteLine("SMOKE ui catalog cleanup problems: " + string.Join(" | ", cleanup.Select(e => e.Message)));
@@ -143,18 +157,27 @@ internal static partial class UiCatalogChecks
     }
 
     /// <summary>Standard-size image of the window and, when asked, the narrow one (the page may relayout and is re-entered after each resize).</summary>
-    internal static async Task PageAsync(MainWindow window, string key, string note = "", bool narrow = true, Func<Task>? reenter = null)
+    internal static async Task PageAsync(MainWindow window, string key, string note = "", bool narrow = true, Func<Task>? reenter = null,
+        Action<bool>? verify = null)
     {
         await Settle(window, 250);
+        verify?.Invoke(false);
         UiCatalog.Record(window, key, Standard, note);
         if (!narrow) return;
         await WorkViewCaptures.ResizeAsync(window, Math.Max(NarrowWidth, Math.Ceiling(window.MinWidth)), Math.Max(NarrowHeight, Math.Ceiling(window.MinHeight)));
-        if (reenter != null) await reenter();
-        await Settle(window, 450);
-        UiCatalog.Record(window, key, Narrow, note);
-        await WorkViewCaptures.ResizeAsync(window, StandardWidth, StandardHeight);
-        if (reenter != null) await reenter();
-        await Settle(window, 250);
+        try
+        {
+            if (reenter != null) await reenter();
+            await Settle(window, 450);
+            verify?.Invoke(true);
+            UiCatalog.Record(window, key, Narrow, note);
+        }
+        finally
+        {
+            await WorkViewCaptures.ResizeAsync(window, StandardWidth, StandardHeight);
+            if (reenter != null) await reenter();
+            await Settle(window, 250);
+        }
     }
 
     /// <summary>A step inside a multi-capture scene: a failure is a gap of that capture only and the scene goes on.</summary>
@@ -202,14 +225,18 @@ internal static partial class UiCatalogChecks
     }
 
     /// <summary>Opens a context menu the keyboard way (no pointer position), renders it as its own surface and closes it again.</summary>
-    internal static async Task MenuAsync(MainWindow window, Control origin, string key, string note = "")
+    internal static async Task MenuAsync(MainWindow window, Control origin, string key, string note = "", Action<ContextMenu>? verify = null)
     {
         origin.RaiseEvent(new ContextRequestedEventArgs());
         ContextMenu? menu = null;
         await UntilAsync(() => (menu = origin.ContextMenu) is { IsOpen: true } && menu.Bounds.Width > 0 && menu.Bounds.Height > 0, key + ": the menu did not open", 6);
         await Settle(window, 200);
-        UiCatalog.RecordSurface(menu!, key, "context menu", note);
-        menu!.Close();
+        try
+        {
+            verify?.Invoke(menu!);
+            UiCatalog.RecordSurface(menu!, key, "context menu", note);
+        }
+        finally { menu!.Close(); }
         await Settle(window, 120);
     }
 

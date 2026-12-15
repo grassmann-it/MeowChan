@@ -18,8 +18,9 @@ public sealed class DefaultShortcutInvariantTests
         "gallery.fit", "gallery.actual-size", "gallery.zoom-in", "gallery.zoom-out", "gallery.filmstrip-toggle",
         "media.details", "media.rating.edit", "viewer.shortcut-help",
         // The media page's focus mode: Shift+F (the F alone is the favourite); a typed capital in a text field is left to the field.
-        // Sidebar scheme, 25.11. 19:55: Shift+I for facts and Shift+A for auto-hide.
-        "media.focus-mode", "media.sidebar.info", "media.sidebar.autohide",
+        // Sidebar facts keep Shift+I. R52 assigns Shift+A to the Gallery post placement and P to the Media post.
+        "media.focus-mode", "media.sidebar.info",
+        "gallery.post-overlay-toggle", "media.post.toggle",
         // Gallery video (key scheme of revision 13): M mute, S frame snapshot, [ ] speed, A the A–B loop, Shift+. the next frame, "," and "."
         // seek by the step setting, L repeats the video, D the slideshow. Revision 14: X slower and C faster next to [ and ] (AltGr on DE/FR).
         "video.mute", "video.snapshot", "video.speed-down", "video.speed-up", "video.ab-loop", "video.frame-step",
@@ -43,14 +44,61 @@ public sealed class DefaultShortcutInvariantTests
         "gallery.tools-toggle", "gallery.overlay-toggle",
         // Revision 13 with GL3's layout rows registered: Shift+Z (originally Shift+I) shows or hides the info line, Shift+N the hint row.
         "gallery.layout.info", "gallery.layout.hints",
-        // Revision 19 (decision #125): D and S mark the selected tagging entries done or skipped (the tagging page's queue list only), H hides the
+        // Revision 19 (decision #125) / revision 38 (K1): D, O and S mark the selected tagging entries done, open or skipped (the tagging page's queue list only), H hides the
         // selected post in the reader (its post list; a text field keeps the letter, CommandBindings.Matches).
-        "tagging.mark-done", "tagging.mark-skipped", "tags.queue.skip", "post.hide"
+        "tagging.mark-done", "tagging.mark-open", "tagging.mark-skipped", "tags.queue.skip", "post.hide",
+        CommandCatalog.BooruRevealPreview,
+        "booru.source-tags.focus"
     };
+
+    [Theory, MemberData(nameof(Platforms))]
+    public void BooruContextsDoNotRouteKeysForLocalFavoritesRatingsOrLabels(ShortcutPlatform platform)
+    {
+        EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(null, platform);
+        string[] ids = ["favorites.toggle", "favorites.add", "favorites.remove", "media.rating.edit", "media.rating.clear",
+            "media.rating.set-1", "media.rating.set-2", "media.rating.set-3", "media.rating.set-4", "media.rating.set-5",
+            "media.label.red", "media.label.yellow", "media.label.green", "media.label.blue"];
+        Key[] keys = [Key.F, Key.R, Key.D0, Key.D1, Key.D2, Key.D3, Key.D4, Key.D5, Key.D6, Key.D7, Key.D8, Key.D9];
+        foreach (string context in new[] { "booru", CommandCatalog.BooruInlineGallery, CommandCatalog.BooruViewer })
+            foreach (string command in ids)
+                foreach (Key key in keys)
+                    Assert.False(bindings.Matches(new KeyEventArgs { Key = key }, command, context), $"{context}: {key} routes {command}");
+    }
 
     [Theory, MemberData(nameof(Platforms))]
     public void TheDefaultTableRaisesNoIssue(ShortcutPlatform platform) =>
         Assert.Empty(EffectiveShortcutBindings.Build(null, platform).Issues);
+
+    [Theory, MemberData(nameof(Platforms))]
+    public void RegisteredDefaultsHaveOneOwnerInOverlappingFocusScopes(ShortcutPlatform platform)
+    {
+        var commands = CommandCatalog.All.Where(command => command.IsImplemented)
+            .Select(command => (command.Id, Gestures: EffectiveShortcutBindings.Defaults(command, platform)))
+            .Where(command => command.Gestures.Count != 0).ToArray();
+        var conflicts = new List<string>();
+        var defaults = EffectiveShortcutBindings.Build(platform: platform);
+        for (int i = 0; i < commands.Length; i++)
+            for (int j = i + 1; j < commands.Length; j++)
+            {
+                var (first, firstGestures) = commands[i];
+                var (second, secondGestures) = commands[j];
+                if (!EffectiveShortcutBindings.ContextsOverlap(first, second)) continue;
+                foreach (ShortcutGesture gesture in firstGestures)
+                {
+                    if (!secondGestures.Any(other => EffectiveShortcutBindings.Equivalent(gesture, other, platform))) continue;
+                    // Enter opens the focused item: the medium inside the reader, or the thread on its own row.
+                    if (gesture.Resolve(platform) is { Key: Key.Enter, KeyModifiers: KeyModifiers.None }
+                        && (first == "gallery.open" && second is "thread.read" or "reader.media.activate"
+                            || second == "gallery.open" && first is "thread.read" or "reader.media.activate")) continue;
+                    // The queue's removal default is scoped out of Media, where the same gesture moves files to trash.
+                    if ((first == "tagging.remove" && second == CommandCatalog.MoveMediaToTrash
+                            || second == "tagging.remove" && first == CommandCatalog.MoveMediaToTrash)
+                        && defaults.YieldedContexts("tagging.remove", gesture).SequenceEqual(new[] { "media" })) continue;
+                    conflicts.Add($"{first} / {second} ({gesture.Display(platform)})");
+                }
+            }
+        Assert.Empty(conflicts);
+    }
 
     [Theory, MemberData(nameof(Platforms))]
     public void EveryDefaultGestureIsValidOnItsPlatform(ShortcutPlatform platform)
@@ -111,12 +159,16 @@ public sealed class DefaultShortcutInvariantTests
         foreach (string id in new[] { "navigation.media", "navigation.booru", "navigation.plugins", "thread.favorite-toggle", "thread.tags", "media.tags.edit",
             "media.select-all", "reader.find-next", "reader.find-previous", "gallery.slideshow-toggle", "media.details", "media.rating.edit",
             "media.export-original", "media.show-in-folder", "reader.history-back", "gallery.return", "pagination.previous", "pagination.next",
-            "window.minimize", "menu.context-open", "video.mute", "video.seek-back", "video.seek-forward", "video.seek-back-far",
+            "window.minimize", "window.close", "menu.context-open", "video.mute", "video.seek-back", "video.seek-forward", "video.seek-back-far",
             "video.seek-forward-far", "video.speed-down", "video.speed-up", "video.speed-reset", "video.snapshot",
             "video.ab-loop", "video.frame-step", "gallery.rotate", "gallery.mode-toggle",
             // Revisions 12, 17 and 18: the video keys that the reader (17) and the Media page's panel (18) share with the gallery.
             "video.play-pause", "video.loop", "video.step-back", "video.step-forward",
-            "gallery.context-toggle", "gallery.tools-toggle", "gallery.overlay-toggle", "gallery.layout.info", "gallery.layout.hints" })
+            "gallery.context-toggle", "gallery.tools-toggle", "gallery.overlay-toggle", "gallery.layout.info", "gallery.layout.hints",
+            // Revision 38 (K1): macOS Ctrl+1..9 suggestions, four newly bound tagging commands, and copy-previous.
+            "tagging.start", "tagging.mark-open", "tagging.tag-together", "media.next-untagged", "tags.quick.copy-previous", "tags.quick.suggestion-1",
+            // Archive refresh default yields to saved overrides across all platforms.
+            "archive.refresh" })
             Assert.Contains(id, EffectiveShortcutBindings.YieldingDefaultCommandIds);
     }
 
@@ -165,8 +217,8 @@ public sealed class DefaultShortcutInvariantTests
         var press = new KeyEventArgs { Key = key.Key, KeyModifiers = key.KeyModifiers };
         Assert.True(bindings.Matches(press, "tags.queue.done-next", "gallery-tagging"));
         Assert.True(bindings.Matches(press, "tags.quick.commit-next", "gallery"));
-        // UX-LEDGER-16 owns open/activate behavior. Pin only their existing Enter defaults here.
-        foreach (string id in new[] { "tagging.continue-here", "thread.read", "media.open", "reader.media.activate" })
+        Assert.True(bindings.Matches(press, "tagging.continue-here", "tagging"));
+        foreach (string id in new[] { "thread.read", "media.open", "reader.media.activate" })
             Assert.Equal("Enter", CommandCatalog.Get(id).Shortcut);
     }
 
@@ -197,6 +249,8 @@ public sealed class DefaultShortcutInvariantTests
         if (platform == ShortcutPlatform.MacOS)
             foreach (string id in new[] { "media.return", "reader.history-back", "gallery.return" })
                 Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Left, KeyModifiers = KeyModifiers.Meta }, id, "reader"));
+        KeyModifiers forwardModifier = platform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Alt;
+        Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Right, KeyModifiers = forwardModifier }, "reader.history-forward", "reader"));
     }
 
     [Theory, MemberData(nameof(Platforms))]
@@ -206,8 +260,8 @@ public sealed class DefaultShortcutInvariantTests
         foreach ((string gesture, string[] owners) in new[]
         {
             ("S", new[] { "tagging.mark-skipped", "tags.queue.skip" }),
-            ("Primary+Enter", new[] { "tags.queue.done-next", "tags.quick.commit-next" }),
-            ("Enter", new[] { "booru.search.submit", "gallery.open", "reader.media.activate", "tagging.continue-here", "thread.read" }),
+            ("Primary+Enter", new[] { "tagging.continue-here", "tags.queue.done-next", "tags.quick.commit-next" }),
+            ("Enter", new[] { "booru.search.submit", "gallery.open", "reader.media.activate", QuickTagCommands.FocusField, "thread.read" }),
             ("Shift+Enter", new[] { "booru.search.alternate", "gallery.open" })
         })
         {
@@ -216,6 +270,19 @@ public sealed class DefaultShortcutInvariantTests
                 new KeyEventArgs { Key = key.Key, KeyModifiers = key.KeyModifiers }, command.Id))
                 .Select(command => command.Id).Order(StringComparer.Ordinal));
         }
+        // tags.quick.focus-field owns Enter only in the tagging walk's picture layer and does not overlap other Enter owners.
+        Assert.Equal(new[] { TagKeyScope.WalkContext }, EffectiveShortcutBindings.ExecutionContexts(QuickTagCommands.FocusField));
+        foreach (string other in new[] { "booru.search.submit", "gallery.open", "reader.media.activate", "thread.read" })
+            Assert.False(EffectiveShortcutBindings.ContextsOverlap(QuickTagCommands.FocusField, other), other);
+        // archive.refresh keeps a valid, conflict-free default that yields to saved user bindings on every platform.
+        ShortcutGesture archiveRefresh = Assert.Single(bindings.For("archive.refresh"));
+        Assert.Null(EffectiveShortcutBindings.InvalidReason(archiveRefresh, platform));
+        var overridden = EffectiveShortcutBindings.Build(
+            new ShortcutBindingsSection().Set("archive.select-page", [archiveRefresh]), platform);
+        Assert.Empty(overridden.For("archive.refresh"));
+        Assert.Contains(overridden.For("archive.select-page"),
+            g => EffectiveShortcutBindings.Equivalent(g, archiveRefresh, platform));
+        Assert.DoesNotContain(overridden.Issues, issue => issue.BlocksSave);
     }
 
     /// <summary>The nine video commands the gallery shares with the reader and the Media page's panel (revision 18).</summary>

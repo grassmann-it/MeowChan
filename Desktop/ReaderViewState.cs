@@ -22,7 +22,18 @@ internal sealed class ReaderViewState
     /// <summary>No switch of the session's view is on (nothing hidden, no filter, no conversation).</summary>
     public bool IsDefault => !_hideMedia && !_mediaOnly && !_conversation;
 
+    /// <summary>How many switches of the session's view are on (0 to 3).</summary>
+    public int ActiveCount => (_hideMedia ? 1 : 0) + (_mediaOnly ? 1 : 0) + (_conversation ? 1 : 0);
+
     public event EventHandler? Changed;
+
+    /// <summary>Turns every switch off; Changed fires once, and not at all when the view is the default already.</summary>
+    public void Reset()
+    {
+        if (IsDefault) return;
+        _hideMedia = _mediaOnly = _conversation = false;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 
     private void Set(ref bool field, bool value)
     {
@@ -43,7 +54,10 @@ internal sealed class ReaderMediaOnlyClassifier : IReaderPostClassifier
     // The only input is the switch, and IsActive already reflects it.
     public long Revision => 1;
 
-    public void Classify(ArchivedThreadView thread, ReaderQuoteGraph? graph, ReaderPostVerdict[] verdicts, CancellationToken token)
+    public void Classify(ArchivedThreadView thread, ReaderQuoteGraph? graph, ReaderPostVerdict[] verdicts, CancellationToken token) =>
+        Apply(thread, verdicts, token);
+
+    internal static void Apply(ArchivedThreadView thread, ReaderPostVerdict[] verdicts, CancellationToken token)
     {
         string? openingPost = ArchivePresentation.OpeningPostId(thread);
         var posts = thread.Posts;

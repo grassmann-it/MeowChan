@@ -71,6 +71,35 @@ public sealed class DisabledStyleTests
             + string.Join("\n", missing));
     }
 
+    [Theory]
+    [InlineData("workspace-drop-target")]
+    [InlineData("bottom-dock-tab")]
+    [InlineData("bottom-dock-action")]
+    public void DisabledDockAndDropTargetPresentersLoseTheirActiveFillAndBorder(string buttonClass)
+    {
+        string prefix = "Button." + buttonClass;
+        XElement disabled = Assert.Single(StyleElements(), style => Parts(style).Any(part =>
+            part.StartsWith(prefix + ":disabled /template/ ContentPresenter", StringComparison.Ordinal)));
+        foreach (string property in new[] { "Background", "BorderBrush" })
+            Assert.Contains(disabled.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == property
+                && (string?)setter.Attribute("Value") == "Transparent");
+        Assert.All(StyleElements().SelectMany(Parts).Where(part =>
+            (part.StartsWith(prefix + ":", StringComparison.Ordinal) || part.StartsWith(prefix + ".", StringComparison.Ordinal))
+            && part.Contains(":pointerover", StringComparison.Ordinal)),
+            part => Assert.Contains(":not(:disabled)", part));
+    }
+
+    [Theory]
+    [InlineData("bottom-dock-tab-title")]
+    [InlineData("bottom-dock-tab-badge")]
+    public void DisabledDockTabLabelsUseMutedInk(string textClass)
+    {
+        XElement disabled = Assert.Single(StyleElements(), style =>
+            Parts(style).Contains("Button.bottom-dock-tab:disabled TextBlock." + textClass));
+        Assert.Contains(disabled.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "Foreground"
+            && (string?)setter.Attribute("Value") == "{DynamicResource Workspace.Muted}");
+    }
+
     [Fact]
     public void TheGuardSeesAClassWithoutADisabledRule()
     {
@@ -89,7 +118,7 @@ public sealed class DisabledStyleTests
         "ToggleButton.disclosure", "ToggleButton.gallery-favorite-badge", "ToggleButton.tile-favorite", "ToggleButton.accent-preset"
     }.Select(cls => new object[] { cls });
 
-    // The disabled look of the product: dimmed to 0.75 like the disabled chip (and the label in Muted where the class has a theme label colour).
+    // Every disabled interactive button/toggle class dims uniformly to 0.75 while keeping >= 4.5:1 on chip fills.
     [Theory, MemberData(nameof(FixedClasses))]
     public void ADisabledControlIsDimmedAndNamesTheStatesThatWouldOtherwiseWin(string kindClass)
     {
@@ -145,6 +174,14 @@ public sealed class DisabledStyleTests
         double idle = ContrastRules.Contrast(muted, panel);
         double disabled = ContrastRules.Contrast(ContrastRules.Blend(muted, panel, 0.75), panel);
         Assert.True(idle / disabled >= 1.4, theme + ": idle " + idle.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " vs disabled " + disabled.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void DisabledChipsKeepWorkspaceTextSoOpacityDimmingDoesNotCompoundWithMuted()
+    {
+        XElement rule = Assert.Single(StyleElements(), style => (string?)style.Attribute("Selector") == "Button.chip:disabled TextBlock");
+        XElement setter = Assert.Single(rule.Elements(A + "Setter"), s => (string?)s.Attribute("Property") == "Foreground");
+        Assert.Equal("{DynamicResource Workspace.Text}", (string?)setter.Attribute("Value"));
     }
 
     private static string Color(string theme, string key) =>

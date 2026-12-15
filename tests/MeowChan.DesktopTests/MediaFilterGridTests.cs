@@ -1,16 +1,18 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop;
+using MeowChan.Gallery;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
-// M5: the filter section of the media page as a column grid. The page needs Avalonia's platform (icons), which this test host does not
-// start, so what the real controls look like (labels, no overflow at 1440/1100/760/640, the tab key in the window) is driven in the media-page
-// smoke. Here: the pure rules (columns per width, the height share, the column-by-column placement), the panel that applies them without a
-// window (equal columns, closing up, tab order = tree order = column order, nothing wider than its width), the two-way switch, the texts of every bundled
-// language and the source contracts that pin the labels, the stretch, the missing reset button and the missing width literals.
+// M5: the filter section of the media page as a column grid. Test the placement rules and the panel without a window, along with the
+// switch, localized labels and layout contracts. The narrow flag label test uses the page's actual controls in a headless window.
 [Collection("Localization")]
 public sealed class MediaFilterGridTests : IDisposable
 {
@@ -248,6 +250,56 @@ public sealed class MediaFilterGridTests : IDisposable
         Assert.Equal(2 * 70 + 8, grid.DesiredSize.Width, 3); // two columns of the widest cell (40 + 10 * 3)
     }
 
+    [Theory]
+    [InlineData("de")]
+    [InlineData("ru")]
+    public void TheMissingFlagWrapsItsFullLabelInA240DipColumn(string language) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.SetLanguage(language);
+        MediaPage page = new(_ => throw new InvalidOperationException("The filter layout does not read the library."));
+        const double columnWidth = 240;
+        page.FilterGrid.Width = columnWidth;
+        Window window = new() { Width = 1000, Height = 800, Content = page };
+        try
+        {
+            window.Show();
+            FilterToggleButton toggle = Assert.Single(page.GetVisualDescendants().OfType<FilterToggleButton>(),
+                button => button.Name == "MediaFilters");
+            toggle.IsChecked = true;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.Equal(1, page.FilterGrid.Columns);
+            CheckBox flag = Assert.Single(page.FilterGrid.GetVisualDescendants().OfType<CheckBox>(),
+                checkBox => checkBox.Name == "MediaShowMissing");
+            flag.BringIntoView();
+            window.UpdateLayout();
+
+            StackPanel cell = Assert.Single(page.FilterGrid.Cells.OfType<StackPanel>(),
+                field => field.GetVisualDescendants().Contains(flag));
+            Assert.Equal(columnWidth, cell.Bounds.Width);
+            Assert.Equal(columnWidth, flag.Bounds.Width);
+            Assert.NotNull(flag.ContentTemplate);
+            string expected = Texts.T("media.showMissing");
+            TextBlock label = Assert.Single(flag.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == expected);
+            Assert.Equal(TextWrapping.Wrap, label.TextWrapping);
+            Assert.Equal(2, label.TextLayout.TextLines.Count);
+            Assert.DoesNotContain(label.TextLayout.TextLines, line => line.HasCollapsed);
+            Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+            Assert.InRange(label.TextLayout.Height, 1, label.Bounds.Height + 1);
+            Point origin = label.TranslatePoint(default, flag)!.Value;
+            Assert.InRange(origin.X, 0, flag.Bounds.Width - label.Bounds.Width + 1);
+            Assert.InRange(origin.Y, 0, flag.Bounds.Height - label.Bounds.Height + 1);
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
+
     // ---- the two-way switch ----
 
     [Fact]
@@ -324,7 +376,7 @@ public sealed class MediaFilterGridTests : IDisposable
     {
         Texts.SetLanguage(language);
         foreach (string key in new[] { "media.filter.match.all", "media.filter.match.any", "media.filter.kind", "media.filter.sound", "media.filter.source",
-                     "media.filter.board", "media.filter.rating", "media.filter.group.tag", "tags.filter.matchAll", "tags.filter.matchAny", "tags.filter.matchLabel" })
+                     "media.filter.board", "media.filter.rating", "media.filter.label", "media.filter.anyLabel", "media.filter.group.tag", "tags.filter.matchAll", "tags.filter.matchAny", "tags.filter.matchLabel" })
             Assert.False(string.IsNullOrWhiteSpace(Texts.T(key)) || Texts.T(key) == key, language + ": " + key);
         string all = Texts.T("media.filter.match.all"), any = Texts.T("media.filter.match.any");
         Assert.NotEqual(all, any);
@@ -355,7 +407,7 @@ public sealed class MediaFilterGridTests : IDisposable
         foreach (string file in FilterFiles)
         {
             string text = Source(file);
-            foreach (string control in new[] { "_kindFilter", "_soundFilter", "_sourceFilter", "_boardFilter", "_minRating", "_tagMode", "_tagAdd" })
+            foreach (string control in new[] { "_kindFilter", "_soundFilter", "_sourceFilter", "_boardFilter", "_minRating", "_labelFilter", "_tagMode", "_tagAdd" })
                 Assert.DoesNotMatch(@"\b" + control + @"\s*=\s*new[^;\n]*MinWidth\s*=\s*\d", text);
         }
         string filters = Source("Desktop/Views/Media/MediaPage.Filters.cs"), audio = Source("Desktop/Views/Media/MediaPage.Audio.cs");
@@ -372,17 +424,18 @@ public sealed class MediaFilterGridTests : IDisposable
     {
         string grid = Source(Grid_);
         foreach ((string key, string field) in new[] { ("media.filter.kind", "_kindFilter"), ("media.filter.sound", "_soundFilter"), ("media.filter.source", "_sourceFilter"),
-                     ("media.filter.board", "_boardFilter"), ("media.filter.rating", "_minRating") })
+                     ("media.filter.board", "_boardFilter"), ("media.filter.rating", "_minRating"), ("media.filter.label", "_labelFilter") })
             Assert.Contains($"AddFieldCell(\"{key}\", {field});", grid);
         Assert.Contains("Classes = { \"workspace-field-label\" }", grid);
         Assert.Contains("AutomationProperties.SetLabeledBy(field, label);", grid);
         Assert.Contains("foreach (CheckBox flag in new[] { _favoritesOnly, _withoutMediaTags, _missing }) AddFlagCell(flag);", grid);
         Assert.Contains("_tagLabel.Text = Texts.T(\"media.filter.group.tag\");", grid);
-        // The column order is the tab order: type, sound | source, board | rating, the flags.
+        // The column order is the tab order: type, sound, source, board, rating, colour label, flags.
         Assert.True(grid.IndexOf("_kindFilter", StringComparison.Ordinal) < grid.IndexOf("_soundFilter", StringComparison.Ordinal));
         Assert.True(grid.IndexOf("_soundFilter);", StringComparison.Ordinal) < grid.IndexOf("_sourceFilter);", StringComparison.Ordinal));
         Assert.True(grid.IndexOf("_boardFilter);", StringComparison.Ordinal) < grid.IndexOf("_minRating);", StringComparison.Ordinal));
-        Assert.True(grid.IndexOf("_minRating);", StringComparison.Ordinal) < grid.IndexOf("AddFlagCell(flag)", StringComparison.Ordinal));
+        Assert.True(grid.IndexOf("_minRating);", StringComparison.Ordinal) < grid.IndexOf("_labelFilter);", StringComparison.Ordinal));
+        Assert.True(grid.IndexOf("_labelFilter);", StringComparison.Ordinal) < grid.IndexOf("AddFlagCell(flag)", StringComparison.Ordinal));
     }
 
     // F05: the layout contract (chips of one height on one centre line, check boxes level with the dropdowns) is measured in the media-page smoke
@@ -399,9 +452,38 @@ public sealed class MediaFilterGridTests : IDisposable
         Assert.Contains("WorkspaceChips.MarkRowItem(_filterAdd)", row);
         Assert.DoesNotContain("MinHeight = 32", row);
         Assert.Contains("flag.VerticalAlignment = VerticalAlignment.Center;", grid);
-        Assert.Contains("Height = FilterFieldHeight", grid);
+        Assert.Contains("[!MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput)", grid);
         Assert.DoesNotContain("flag.VerticalAlignment = VerticalAlignment.Bottom;", grid);
     }
+
+    [Fact]
+    public void EmptyResetClearsTheSearchBeforeRemovingTheRemainingFilter() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
+        {
+            Assert.Null(page.AddFilterTerm(MediaFilterTerm.Source("other")));
+            await page.PresentTask;
+            page.NameFilter.Text = "nonexistent-file";
+            page.NameFilter.FlushQuery();
+            await page.PresentTask;
+            ContextGestures.Settle(window);
+            var reset = page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MediaEmptyReset");
+            Assert.Empty(page.ShownEntries);
+            Assert.True(reset.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("viewer.favorites.clearSearch"), Avalonia.Automation.AutomationProperties.GetName(reset));
+            ContextGestures.Click(reset);
+            await page.PresentTask;
+            ContextGestures.Settle(window);
+            Assert.True(string.IsNullOrEmpty(page.NameFilter.Text));
+            Assert.Equal(MediaFilterTerm.Source("other"), Assert.Single(page.FilterTerms));
+            Assert.Empty(page.ShownEntries);
+            Assert.Equal(Texts.T("media.filter.reset"), Avalonia.Automation.AutomationProperties.GetName(reset));
+            ContextGestures.Click(reset);
+            await page.PresentTask;
+            ContextGestures.Settle(window);
+            Assert.Empty(page.FilterTerms);
+            Assert.Single(page.ShownEntries);
+            Assert.False(reset.IsEffectivelyVisible);
+        });
 
     [Fact]
     public void TheSectionHasNoResetButtonAndTheChipRowKeepsResetAll()
@@ -418,7 +500,8 @@ public sealed class MediaFilterGridTests : IDisposable
         Assert.Contains("WorkspaceChips.MarkRowItem(_filterResetAll)", chips); // F05: the chips' height (was MinHeight = 32)
         Assert.Contains("_filterResetAll.Content = Texts.T(\"media.filter.resetAll\");", chips);
         // The grid's empty state keeps its own reset (a filter that matches nothing).
-        Assert.Contains("_emptyReset.Content = Texts.T(\"media.filter.reset\");", chips);
+        Assert.Contains("string resetLabel = Texts.T(namedSearch ? \"viewer.favorites.clearSearch\" : \"media.filter.reset\");", chips);
+        Assert.Contains("_emptyReset.Content = resetLabel;", chips);
     }
 
     [Fact]
@@ -437,12 +520,12 @@ public sealed class MediaFilterGridTests : IDisposable
     }
 
     [Fact]
-    public void ThePageWidthChoosesTheColumnsAndThePageHeightTheMostTheSectionTakes()
+    public void TheFilterWidthChoosesTheColumnsAndThePageHeightLimitsTheSection()
     {
         string grid = Source(Grid_), surface = Source("Desktop/Views/Media/MediaPage.FilterSurface.cs");
-        Assert.Contains("SizeChanged += (_, e) => ApplyFilterSurfaceSize(e.NewSize.Width, e.NewSize.Height);", grid);
-        Assert.Contains("_filterGrid.Columns = MediaFilterGridLayout.Columns(width);", grid);
-        Assert.Contains("ApplyFilterSurfaceHeight(height);", grid);
+        Assert.Contains("_filterGrid.SizeChanged +=", grid);
+        Assert.Contains("_filterGrid.Columns = MediaFilterGridLayout.Columns(e.NewSize.Width);", grid);
+        Assert.Contains("ApplyFilterSurfaceHeight(e.NewSize.Height);", grid);
         Assert.Contains("_filterScroll.MaxHeight = MediaFilterGridLayout.MaxHeight(pageHeight, FilterSectionMaxHeight);", surface);
         Assert.Equal(260, MediaPage.FilterSectionMaxHeight);
     }
@@ -464,8 +547,7 @@ public sealed class MediaFilterGridTests : IDisposable
     [Fact]
     public void TheFocusGroupsStillFindTheSurfaceAndTheSectionStaysAnInlineBorderWithCycleTabbing()
     {
-        string focus = Source("Desktop/Views/Media/MediaPage.Focus.cs"), surface = Source("Desktop/Views/Media/MediaPage.FilterSurface.cs");
-        Assert.Contains("Control[] bottom = { _queryHint, (Control)_status.Parent!, _filterSurface! };", focus);
+        string surface = Source("Desktop/Views/Media/MediaPage.FilterSurface.cs");
         Assert.Contains("Name = \"MediaFilterSurface\"", surface);
         Assert.Contains("KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);", surface);
         Assert.Contains("return _filterSurface = surface;", surface);

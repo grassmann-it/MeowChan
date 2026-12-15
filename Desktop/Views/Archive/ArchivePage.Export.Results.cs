@@ -46,7 +46,7 @@ public partial class ArchivePage
 
     internal async Task OpenExportForAllResultsAsync(Control? origin, bool switching = false)
     {
-        if (_ended || IsFilenameSearchOpen || _urlTextExportBusy || !_available || _busy || _openReader == null || _appliedSearch == null) return;
+        if (!ResultActionsReady || _urlTextExportBusy || _openReader == null || _appliedSearch == null) return;
         EnsureExportDialog();
         if (ArchiveExportDialog.IsVisible && !switching)
         { Control<Button>("ArchiveExportClose").Focus(); return; }
@@ -61,7 +61,6 @@ public partial class ArchivePage
         int request = ++_exportRequest;
         using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _exportLookupCancellation?.Cancel();
-        _exportLookupCancellation?.Dispose();
         _exportLookupCancellation = cancellation;
         _exportThread = null; _exportMembers = null; _exportClosed = null;
         _exportOrigin = origin; _exportAllResults = true; _exportResolving = true; _exportLoading = true;

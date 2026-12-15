@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -9,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -35,10 +37,10 @@ internal sealed partial class GalleryViewer
     internal const double FilmstripEdgeBand = 24;
     /// <summary>Below this viewer height the thumbnails never exceed the smallest size, so the picture keeps its room (a design constant).</summary>
     internal const double FilmstripCompactHeight = 560;
-    /// <summary>Below this viewer height the filmstrip stays away altogether (a design constant).</summary>
-    internal const double FilmstripMinimumHeight = 420;
+    /// <summary>Below this viewer height the filmstrip stays away altogether (owned by <see cref="GalleryChromePlan"/>).</summary>
+    internal const double FilmstripMinimumHeight = GalleryChromePlan.FilmstripMinimumHeight;
 
-    private readonly GalleryFilmstrip _filmstrip = new();
+    private readonly GalleryFilmstrip _filmstrip = new() { IsVisible = false };
     private readonly ToggleButton _filmstripToggle = new() { Name = "GalleryFilmstripToggle" };
     // The old profile setting (GalleryFilmstrip): the View set's filmstrip choice where that has none. The layout choice is the owner (GL4).
     private bool _filmstripSetting = true;
@@ -61,8 +63,7 @@ internal sealed partial class GalleryViewer
         _filmstrip.ZIndex = 16; // Above the picture and the edge hints, below the way back (17), the post panel (20) and the help (30).
         _filmstrip.HorizontalAlignment = HorizontalAlignment.Stretch;
         _filmstrip.VerticalAlignment = VerticalAlignment.Top;
-        _filmstrip.Margin = new Thickness(12, TopRowClearance, 12, 0);
-        _filmstrip.IsVisible = false;
+        _filmstrip.Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset, TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, 0);
         WorkViewElement.SetId(_filmstrip, "gallery.filmstrip"); Mark(_filmstrip);
         WorkViewElement.SetId(_filmstripToggle, "gallery.menu.filmstrip-toggle"); Mark(_filmstripToggle);
         GalleryControlTransfer.Track(_filmstrip, () => !_terminalRetirement);
@@ -80,7 +81,6 @@ internal sealed partial class GalleryViewer
         {
             if (_terminalRetirement || _viewerInteractionStopped || !_interactionAvailable
                 || _filmstrip.CurrentIndex < 0 || !_next.IsEnabled) return;
-            CancelFilmstripContextRequest();
             _browseQueue.Clear();
             _navigationPending = true;
             LoadMoreRequested?.Invoke();
@@ -111,7 +111,6 @@ internal sealed partial class GalleryViewer
     /// </summary>
     internal void ConfigureFilmstripFlags(FilmstripFlagSettings settings) => _filmstrip.ConfigureFlags(settings);
 
-    /// <summary>Gives the strip the owner's view of favourites, ratings and tags (data that is already loaded; asked only for the flags that are shown).</summary>
     internal void SetFilmstripFlagSource(Func<GalleryEntry, FilmstripFlagKinds, FilmstripFlagFacts>? source) => _filmstrip.FlagSource = source;
 
     /// <summary>A favourite, rating or tag changed: the tiles in view read their flags again.</summary>
@@ -119,8 +118,14 @@ internal sealed partial class GalleryViewer
 
     internal ThreadGalleryPositions? ThreadPositions { get; set; }
 
-    internal void SetFilmstripContinuation(bool available, bool loading) =>
+    internal void SetFilmstripContinuation(bool available, bool loading)
+    {
+        _galleryHasContinuation = available;
+        bool before = FilmstripHasChoice(_filmstrip.Count, _filmstrip.HasMore);
         _filmstrip.SetLoadMoreState(available || loading, loading);
+        // V4: a single medium with "load more" keeps its band; once the last continuation ends, the band of one tile goes.
+        if (before != FilmstripHasChoice(_filmstrip.Count, _filmstrip.HasMore)) UpdateFilmstripPlacement();
+    }
 
     internal void ReportGalleryContinuationFailure(string diagnosis)
     {
@@ -133,15 +138,18 @@ internal sealed partial class GalleryViewer
     }
 
     // The strip follows the list the shell owns: the entries (the same list that grows as further threads load) and the shown one.
-    private void FilmstripShown(GalleryEntry entry, IReadOnlyList<GalleryEntry> list)
+    private void FilmstripShown(GalleryEntry entry, IReadOnlyList<GalleryEntry> list, TimeSpan? duration = null)
     {
         int index = IndexInList(list, entry);
+        _slideshowEntries = list;
+        _spreadThreadPositions = ThreadPositions;
         _filmstrip.SetEntries(list, list.Count, ThreadPositions);
         _filmstrip.SetCurrent(index);
-        // The player reports the new length asynchronously. Clear the selected slot first so a reused
-        // viewer never leaves the previous medium's duration on a video whose length is not known yet.
-        _filmstrip.SetDuration(index, null);
+        // A newly selected video reports its duration asynchronously. A refreshed list can keep the current one.
+        _filmstrip.SetDuration(index, duration);
+        if (_entry?.EntryKey == entry.EntryKey) RefreshSpread();
         UpdateFilmstripPlacement();
+        QueueEntryFocus();
     }
 
     private void OnVideoDurationChanged(TimeSpan? duration)
@@ -168,7 +176,7 @@ internal sealed partial class GalleryViewer
     // ---- visibility ----
 
     // The user turned the filmstrip on in a view that leaves it away: it stays (R6, the choice beats the view). Saved in the layout choice (GL4).
-    private bool FilmstripForced => EffectiveLayoutChoice(ShownChromeMode).Filmstrip == true
+    private bool FilmstripForced => (_focusWalk || EffectiveLayoutChoice(ShownChromeMode).Filmstrip == true)
         && !WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve("gallery.filmstrip", _workView));
 
     private bool FilmstripPolicyVisible =>
@@ -182,12 +190,71 @@ internal sealed partial class GalleryViewer
     // G1/GL0: the chrome plan decides: the view's default, the person's choice (the setting, L, later GL4's layout choice), the state.
     private bool FilmstripEffective => FilmstripEffectiveFor(BuildChromePlan());
 
-    private bool FilmstripEffectiveFor(GalleryChromePlan plan) => plan.Filmstrip && _filmstrip.Count > 0 && !_terminalRetirement
+    /// <summary>
+    /// V4 (polish plan 04.12.2026): the band is shown only while it offers a choice: at least two media, or one with further media to load.
+    /// A single medium in a full-width strip is a tile that repeats the picture above it. The choice (setting, L key, layout) is kept; it
+    /// applies again as soon as the list grows.
+    /// </summary>
+    internal static bool FilmstripHasChoice(int count, bool hasMore) => count > 1 || count == 1 && hasMore;
+
+    private bool FilmstripEffectiveFor(GalleryChromePlan plan) => !IsPictureOnlySlideshow && plan.Filmstrip && FilmstripHasChoice(_filmstrip.Count, _filmstrip.HasMore) && !_terminalRetirement
         && !_viewerInteractionStopped && FilmstripFits;
 
     private bool FilmstripHolds => _pointerInFilmstrip || _keyboardInteraction && _filmstrip.IsKeyboardFocusWithin;
 
     private bool FilmstripShownNow => FilmstripShownFor(BuildChromePlan());
+
+    private (IInputElement? Origin, NavigationMethod Method, bool WaitForSelection)? _entryFocus;
+    private bool _entryFocusQueued;
+
+    internal void RequestEntryFocus(IInputElement? origin, bool waitForSelection = false)
+    {
+        _entryFocus = (origin, WorkspaceFocusInput.ForTransfer(origin as Control), waitForSelection);
+        QueueEntryFocus();
+    }
+
+    internal void CancelEntryFocus() => _entryFocus = null;
+
+    private void QueueEntryFocus()
+    {
+        if (_entryFocus == null || _entryFocusQueued) return;
+        _entryFocusQueued = true;
+        Dispatcher.UIThread.Post(ApplyEntryFocus, DispatcherPriority.Loaded);
+    }
+
+    private void ApplyEntryFocus()
+    {
+        _entryFocusQueued = false;
+        if (_entryFocus is not { } entry || _terminalRetirement || _viewerInteractionStopped || !IsGalleryWindowActive) return;
+
+        Control surface = _nativeOverlayActive && TopLevel.GetTopLevel(_nativeVideoOverlay) is Window { IsActive: true }
+            ? _nativeVideoOverlay : this;
+        IInputElement? focused = TopLevel.GetTopLevel(surface)?.FocusManager?.GetFocusedElement();
+        if (HasGalleryDialog || HasGalleryPopup
+            || focused is Visual visual && visual.GetSelfAndVisualAncestors().Any(PointerFocusReclaim.IsTextInput)
+            || focused != null && !ReferenceEquals(focused, entry.Origin) && !ReferenceEquals(focused, surface))
+        {
+            CancelEntryFocus();
+            return;
+        }
+
+        bool selected = _filmstrip.CurrentIndex >= 0;
+        if (selected && FilmstripEffective)
+        {
+            RevealControlsForCommand();
+            if (_filmstrip.RevealAndFocusCurrentTile(entry.Method))
+            {
+                _keyboardInteraction = WorkspaceFocusInput.IsKeyboard(entry.Method);
+                CancelEntryFocus();
+                return;
+            }
+        }
+
+        // The surface receives keys while the first entry resolves or the layout hides the strip.
+        // Only the selected tile gets a keyboard cue.
+        if (!surface.IsFocused) surface.Focus(NavigationMethod.Pointer);
+        if (selected || !entry.WaitForSelection) CancelEntryFocus();
+    }
 
     // At the bottom the strip is a part of the footer: it is on the screen exactly when the controls are, a peek never shows it alone.
     private bool FilmstripShownFor(GalleryChromePlan plan) => FilmstripEffectiveFor(plan)
@@ -196,13 +263,13 @@ internal sealed partial class GalleryViewer
     // Places the band, sizes it and shows or hides it. Cheap and idempotent: it runs with every placement, reveal and hide.
     private void UpdateFilmstripPlacement()
     {
-        if (_terminalRetirement || _filmstrip == null) return; // (null: a viewer built without its constructor, as the overlay tests do)
+        if (_externalChrome || _terminalRetirement || _filmstrip == null) return; // (null: a viewer built without its constructor, as the overlay tests do)
         bool overlay = OverlayControlsEffective;
         GalleryChromePlan plan = BuildChromePlan();
         // A band that moved to the bottom (or lost its overlay) leaves no peek behind: the bottom strip comes with the controls.
         if (_filmstripPeek && !plan.FilmstripPeek) _filmstripPeek = false;
         bool show = FilmstripShownFor(plan);
-        int tile = Bounds.Height > 0 && Bounds.Height < FilmstripCompactHeight
+        int tile = _focusWalk || Bounds.Height > 0 && Bounds.Height < FilmstripCompactHeight
             ? Math.Min(_filmstripHeight, Config.GalleryFilmstripHeightMinimum) : _filmstripHeight;
         // The band ends before an open post panel (which starts below the same top row) and starts after the page margin. Only the top
         // band shares a row with the panel; the bottom band lies below it (docked) or in the footer the panel is lifted over (overlay).
@@ -210,7 +277,8 @@ internal sealed partial class GalleryViewer
         Panel picture = overlay ? OverlayHost : _visualRoot;
         bool panelDocked = ReferenceEquals(_contextPanel.Parent, _body) && picture == _visualRoot;
         bool panelOver = ReferenceEquals(_contextPanel.Parent, picture);
-        double panelRight = _contextOpen && _contextPanel.IsVisible && panelDocked ? panelWidth - 4 : _contextOpen && _contextPanel.IsVisible && panelOver ? panelWidth + 12 : 0;
+        double panelRight = _contextOpen && _contextPanel.IsVisible && (panelDocked || panelOver)
+            ? Math.Max(0, panelWidth + 2 * WorkspaceMetrics.GalleryChromeGap - GalleryFilmstripPlan.PictureMargin) : 0;
         GalleryFilmstripPlan.Placement place = GalleryFilmstripPlan.Place(plan.FilmstripDock, overlay, show, tile, TopRowClearance, panelRight, _nativeOverlayFallback);
         switch (place.Host)
         {
@@ -220,20 +288,29 @@ internal sealed partial class GalleryViewer
             default: MoveOverlayControlAt(_filmstrip, picture, _close != null && ReferenceEquals(_close.Parent, picture) ? picture.Children.IndexOf(_close) + 1 : -1); break;
         }
         Grid.SetRow(_filmstrip, _nativeOverlayFallback && !_nativeOverlayActive ? 1 : 0); Grid.SetRowSpan(_filmstrip, 1);
-        _filmstrip.Margin = new Thickness(place.Left, place.Top, place.Right, place.Bottom);
+        double rightMargin = place.Host != GalleryFilmstripPlan.Host.Picture && DockSharesColumnWithPanel ? 0 : place.Right;
+        _filmstrip.Margin = new Thickness(place.Left, place.Top, rightMargin, place.Bottom);
         // GL1+GL2: a shown band in the dock is its first row; the tools surface below it gives up its own top margin (ApplyDockMargin).
         bool headsDock = show && place.Host == GalleryFilmstripPlan.Host.Dock;
         if (headsDock != _filmstripHeadsDock) { _filmstripHeadsDock = headsDock; ApplyDockMargin(); }
         _filmstrip.SetDock(plan.FilmstripDock == GalleryFilmstripDock.Bottom);
         _filmstrip.Configure(tile, _filmstripPreload, _filmstripGap);
         ApplyFilmstripBackground(overlay);
-        WorkViewGate.Apply(_filmstrip, _workView, stateVisible: show, nonDefaultState: FilmstripForced);
         // The top band, docked, pushes the picture down; the overlay floats over it. The bottom band never touches the picture.
         if (_viewport.Margin.Top != place.PictureTopInset) _viewport.Margin = new Thickness(0, place.PictureTopInset, 0, 0);
         _filmstrip.Refresh();
-        RefreshFilmstripPosition();
+        UpdateFilmstripVisibility(plan);
         RefreshFilmstripToggle();
     }
+
+    private void UpdateFilmstripVisibility(GalleryChromePlan plan)
+    {
+        WorkViewGate.Apply(_filmstrip, _workView, stateVisible: FilmstripShownFor(plan), nonDefaultState: FilmstripForced);
+        RefreshFilmstripPosition();
+    }
+
+    internal static double FilmstripOverlayOpacity(bool light, bool highContrast) =>
+        highContrast ? 1.0 : light ? 0.93 : 0.94;
 
     private void ApplyFilmstripBackground(bool overlay)
     {
@@ -241,9 +318,12 @@ internal sealed partial class GalleryViewer
         _filmstripStyleKnown = true; _filmstripOverlayStyled = overlay;
         if (overlay)
         {
-            // The overlay tone of the theme (as the other floating bars) at 85 % so the picture shows faintly through; no colour of its own.
+            // The overlay tone of the theme (as the other floating bars), opaque in high-contrast mode and slightly denser in Light Mode so busy pictures do not bleed through.
             if (this.TryFindResource("Workspace.Overlay", ActualThemeVariant, out object? resource) && resource is ISolidColorBrush brush)
-                _filmstrip.SetBackground(new SolidColorBrush(brush.Color, 0.85));
+            {
+                double opacity = FilmstripOverlayOpacity(!Theming.ThemePreference.IsDark(ActualThemeVariant), VideoPlayMark.IsHighContrast(this));
+                _filmstrip.SetBackground(new SolidColorBrush(brush.Color, opacity));
+            }
             else _filmstrip[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Overlay");
         }
         else _filmstrip[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");
@@ -287,26 +367,6 @@ internal sealed partial class GalleryViewer
     private bool CanPeekFilmstrip => IsGalleryWindowActive && _interactionAvailable && !HasGalleryDialog && !HasGalleryPopup
         && !_dragging && _pressedPointers.Count == 0 && _lastPointer?.Captured == null && !_helpOpen && FilmstripPeeksAtTop;
 
-    private GalleryEntry? _filmstripContextTarget;
-    private int _filmstripContextRequest;
-    private bool _preserveFilmstripContextRequest;
-
-    private void CancelFilmstripContextRequest()
-    {
-        _filmstripContextTarget = null;
-        ++_filmstripContextRequest;
-    }
-
-    private void CompleteFilmstripContextRequest(GalleryEntry entry, int request)
-    {
-        if (request != _filmstripContextRequest || _filmstripContextTarget is not { } target
-            || target.Key != entry.Key || _entry?.Key != entry.Key || _mediaFailed
-            || _terminalRetirement || _viewerInteractionStopped || !_interactionAvailable
-            || _sessionCancellation.IsCancellationRequested) return;
-        _filmstripContextTarget = null;
-        ShowMediaMenu();
-    }
-
     // ---- keyboard and commands ----
 
     // Called from the gallery's key routing after the check that the key is not typed into a text field.
@@ -332,37 +392,37 @@ internal sealed partial class GalleryViewer
         UpdateFilmstripPlacement();
     }
 
+    private GalleryEntry? _filmstripActivationTarget;
+
     // A click or Home/End on a tile asks the shell for the same relative move the arrows use, so the list, the preload and the
     // favourite state keep one owner.
     private void OnFilmstripTileActivated(int index)
     {
-        if (!_preserveFilmstripContextRequest) CancelFilmstripContextRequest();
-        if (_terminalRetirement || _viewerInteractionStopped || !_interactionAvailable || _filmstrip.CurrentIndex < 0) return;
+        if (_terminalRetirement || _viewerInteractionStopped || !_interactionAvailable || _filmstrip.CurrentIndex < 0
+            || _filmstrip.EntryAt(index) is not { } entry) return;
         int delta = index - _filmstrip.CurrentIndex;
         if (delta == 0) { FocusGallerySurface(); return; }
-        if (!(delta < 0 ? _previous.IsEnabled : _next.IsEnabled)) return;
+        if (!(delta < 0 ? _galleryPreviousAvailable : _galleryNextAvailable)) return;
+        if (_navigationPending && ReferenceEquals(_filmstripActivationTarget, entry)) return;
+        _filmstripActivationTarget = entry;
         _navigationPending = true; // No old-media timer while the shell resolves the entry.
         MoveRequested?.Invoke(delta);
     }
 
-    // A right-click on a tile: the media menu of that tile's medium (the shown one's own menu when it is the shown tile). The menu belongs to the
-    // medium that is shown now; another navigation retires it.
-    private void OnFilmstripTileContextRequested(int index)
+    // The menu owns the clicked or focused tile without changing the displayed medium.
+    private void OnFilmstripTileContextRequested(int index, bool keyboard)
     {
         if (_terminalRetirement || _viewerInteractionStopped || !_interactionAvailable || _filmstrip.EntryAt(index) is not { } entry) return;
-        CancelFilmstripContextRequest();
-        if (index == _filmstrip.CurrentIndex) { ShowMediaMenu(); return; }
-        _filmstripContextTarget = entry;
-        _preserveFilmstripContextRequest = true;
-        try { OnFilmstripTileActivated(index); }
-        finally { _preserveFilmstripContextRequest = false; }
+        ShowMediaMenu(entry, _filmstrip, keyboard, stripIndex: index);
     }
 
     private void RetireFilmstrip()
     {
-        CancelFilmstripContextRequest();
+        _contextPostMedia?.Release();
+        _contextPostMedia = null;
         GalleryControlTransfer.Cancel(_filmstrip);
         _filmstripPeek = false;
+        _filmstripActivationTarget = null;
         _filmstrip.IsVisible = false;
         _filmstrip.Retire();
     }

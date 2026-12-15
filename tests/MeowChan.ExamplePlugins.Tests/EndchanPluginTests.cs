@@ -15,7 +15,8 @@ public sealed class EndchanPluginTests
         Assert.Empty(SdkValidation.ValidateDescriptions([description]));
         Assert.Empty(description.Settings.Fields);
         Assert.Empty(description.Filters);
-        SourceDescription source = Assert.Single(description.Sources);
+        Assert.Equal(2, description.Sources.Count);
+        SourceDescription source = Assert.Single(description.Sources, item => item.SourceId == "endchan");
         Assert.Equal("endchan", source.SourceId);
         Assert.Equal(new Uri("https://endchan.net/"), source.BaseUri);
         Assert.Equal(SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia, source.Capabilities);
@@ -25,11 +26,20 @@ public sealed class EndchanPluginTests
         {
             UrlRoute canonical = Assert.Single(source.Routes, route => route.Kind == kind && route.IsCanonical);
             Assert.Equal("endchan.net", canonical.Host);
-            UrlRoute alias = Assert.Single(source.Routes, route => route.Kind == kind && !route.IsCanonical);
-            Assert.Equal("endchan.org", alias.Host);
+            UrlRoute alias = Assert.Single(source.Routes, route => route.Kind == kind && route.Host == "endchan.org");
+            Assert.False(alias.IsCanonical);
             Assert.Equal(canonical.PathTemplate, alias.PathTemplate);
             Assert.Equal(kind == SourceResourceKind.Board ? "/{board}/" : "/{board}/res/{thread}.html", canonical.PathTemplate);
         }
+        SourceDescription magrathea = Assert.Single(description.Sources, item => item.SourceId == "magrathea");
+        Assert.Equal(new Uri("https://magrathea.endchan.net/"), magrathea.BaseUri);
+        Assert.Equal(source.Capabilities, magrathea.Capabilities);
+        Assert.All(magrathea.Routes, route => Assert.Equal(magrathea.BaseUri.Host, route.Host));
+        Assert.Equal(new[] { "/{board}/", "/{board}/catalog.html" },
+            magrathea.Routes.Where(route => route.Kind == SourceResourceKind.Board).Select(route => route.PathTemplate));
+        Assert.Equal("/{board}/thread/{thread}.html", Assert.Single(magrathea.Routes, route => route.Kind == SourceResourceKind.Thread && route.IsCanonical).PathTemplate);
+        Assert.Equal(new HttpHostDeclaration("magrathea.endchan.net", HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia),
+            Assert.Single(magrathea.HttpHosts));
         Assert.All(source.Routes, route =>
         {
             Assert.Equal(RouteIdentifierKind.AsciiWord, route.BoardIdentifierKind);
@@ -338,6 +348,47 @@ public sealed class EndchanPluginTests
         Assert.Equal(2, h.Http.Requests.Count);
     }
 
+    [Fact]
+    public async Task MagratheaUsesItsOwnCatalogThreadAndOriginalMediaAtTheSameBoardAndThreadIds()
+    {
+        Harness catalog = new Harness(Fixture("magrathea-catalog"), sourceId: "magrathea");
+        CatalogSnapshot catalogResult = Assert.IsType<CatalogSnapshot>(await catalog.ReadCatalog());
+        Assert.Equal("https://magrathea.endchan.net:8443/opt/demo/catalog.json", Assert.Single(catalog.Http.Requests).Url.AbsoluteUri);
+        Assert.Equal(new[] { "123", "120" }, catalogResult.Snapshot.Threads.Select(item => item.Id.ThreadId));
+        SourceThreadReference entry = catalogResult.Snapshot.Threads[0];
+        Assert.Equal("https://magrathea.endchan.net/demo/thread/123.html", entry.Url.AbsoluteUri);
+        Assert.Equal("magrathea", entry.Id.SourceId);
+        Assert.Equal(1, entry.ReplyCount);
+
+        Harness thread = new Harness(Fixture("magrathea-thread"), sourceId: "magrathea");
+        ThreadSnapshot result = Assert.IsType<ThreadSnapshot>(await thread.ReadThread());
+        Assert.Equal("https://magrathea.endchan.net:8443/opt/demo/thread/123.json", Assert.Single(thread.Http.Requests).Url.AbsoluteUri);
+        Assert.Equal(entry.Url, result.Snapshot.Url);
+        Assert.Equal(entry.Id, result.Snapshot.Thread);
+        Assert.Equal(new[] { "123", "124" }, result.Snapshot.Posts.Select(post => post.PostId));
+        Assert.Equal("<p>Redacted opening post</p>", result.Snapshot.Posts[0].Text);
+        SourceAttachment original = Assert.Single(result.Snapshot.Posts[0].Attachments!);
+        Assert.Equal("https://magrathea.endchan.net:8443/.media/redacted-imagegif.gif", original.Url!.AbsoluteUri);
+        Assert.Equal("123-0", original.MediaId);
+        Assert.Equal(98660L, original.ExpectedSize);
+        Assert.Null(result.Snapshot.Posts[1].Attachments);
+        Assert.Empty(SdkValidation.ValidateThreadResult(thread.ThreadRequest, result, thread.Source));
+        Assert.NotEqual(new Harness(Fixture("thread")).ThreadRequest.Thread, result.Snapshot.Thread);
+    }
+
+    [Fact]
+    public async Task MagratheaRecheckPreservesValidatorsAndRecognizesTheApiNotFoundStatus()
+    {
+        Harness conditional = new Harness("", 304, "magrathea");
+        ThreadReadRequest recheck = conditional.ThreadRequest with { HasSnapshot = true, Validators = conditional.Validators };
+        Assert.IsType<ThreadUnchanged>(await conditional.Plugin.ReadThreadAsync(recheck, conditional.Context));
+        Assert.Equal(conditional.Validators, Assert.Single(conditional.Http.Requests).Validators);
+        Harness missing = new Harness("""{"meta":{"code":404},"data":{}}""", sourceId: "magrathea");
+        Assert.IsType<ThreadNotFound>(await missing.ReadThread());
+        missing.Http.FinalUri = new Uri("https://endchan.net/demo/res/123.json");
+        Assert.IsType<ThreadFailure>(await missing.ReadThread());
+    }
+
     private static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "endchan-" + name + ".json"));
 
     private sealed class Harness
@@ -345,16 +396,18 @@ public sealed class EndchanPluginTests
         internal ISourcePlugin Plugin { get; } = new EndchanPlugin();
         internal SourceDescription Source { get; }
         internal SourceValidators Validators { get; } = new SourceValidators(EntityTag: "\"unaccepted\"");
-        internal ThreadReadRequest ThreadRequest { get; } = new ThreadReadRequest(new SourceThreadId("endchan", "demo", "123"));
-        internal CatalogReadRequest CatalogRequest { get; } = new CatalogReadRequest(new SourceBoardId("endchan", "demo"));
+        internal ThreadReadRequest ThreadRequest { get; }
+        internal CatalogReadRequest CatalogRequest { get; }
         internal StubHttp Http { get; }
         internal PluginCallContext Context { get; }
-        internal Harness(string body, int status = 200)
+        internal Harness(string body, int status = 200, string sourceId = "endchan")
         {
-            Source = Plugin.Describe().Sources[0];
+            Source = Plugin.Describe().Sources.Single(source => source.SourceId == sourceId);
+            ThreadRequest = new ThreadReadRequest(new SourceThreadId(sourceId, "demo", "123"));
+            CatalogRequest = new CatalogReadRequest(new SourceBoardId(sourceId, "demo"));
             Http = new StubHttp(Encoding.UTF8.GetBytes(body), status, Validators);
             SettingsSnapshot empty = new SettingsSnapshot("1", Array.Empty<SettingValue>());
-            Context = new PluginCallContext(new PluginConfiguration("fixture", empty, new Dictionary<string, SettingsSnapshot> { ["endchan"] = empty }), Http, new NoOtherServices(), new NoOtherServices(), new NoOtherServices());
+            Context = new PluginCallContext(new PluginConfiguration("fixture", empty, new Dictionary<string, SettingsSnapshot> { [sourceId] = empty }), Http, new NoOtherServices(), new NoOtherServices(), new NoOtherServices());
         }
         internal Task<ThreadReadResult> ReadThread() => Plugin.ReadThreadAsync(ThreadRequest, Context);
         internal Task<CatalogReadResult> ReadCatalog() => Plugin.ReadCatalogAsync(CatalogRequest, Context);

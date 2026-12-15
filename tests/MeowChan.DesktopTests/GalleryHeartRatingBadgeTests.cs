@@ -46,7 +46,7 @@ public sealed class GalleryHeartRatingBadgeTests
         Border filled = FavoriteStar.Create(true, tinted: false);
         var foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Colors.White);
         _ = new ContentControl { Foreground = foreground, Content = filled };
-        var path = Assert.IsType<Avalonia.Controls.Shapes.Path>(filled.Child);
+        var path = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<IconGlyph>(filled.Child).Child);
         Assert.Same(foreground, path.Fill);
     });
 
@@ -71,7 +71,7 @@ public sealed class GalleryHeartRatingBadgeTests
         Assert.Equal("GalleryRatingIndicator", badge.Name);
         Assert.True(badge.IsVisible);
         Assert.False(badge.Focusable);
-        Assert.Equal(WorkspaceIcons.Heart, WorkspaceIcons.KeyOf(((StackPanel)h.Badge.Content!).Children[0]));
+        Assert.Equal(WorkspaceIcons.Heart, WorkspaceIcons.KeyOf(Assert.IsType<IconLabel>(h.Badge.Content).Icon));
         Assert.Equal(new bool?[] { true, true, false, false, false }, h.Marks());
         // The stars stand right of the heart, on its row.
         Assert.True(badge.Margin.Left > h.Badge.Margin.Left);
@@ -82,7 +82,7 @@ public sealed class GalleryHeartRatingBadgeTests
 
         h.Viewer.SetFavorite(true);
         Assert.Equal((true, false), GalleryViewer.FavoriteBadgeState(h.Badge));
-        Assert.Equal(WorkspaceIcons.HeartFilled, WorkspaceIcons.KeyOf(((StackPanel)h.Badge.Content!).Children[0]));
+        Assert.Equal(WorkspaceIcons.HeartFilled, WorkspaceIcons.KeyOf(Assert.IsType<IconLabel>(h.Badge.Content).Icon));
         h.Viewer.SetRating(null, null);
         Assert.Equal(new bool?[] { false, false, false, false, false }, h.Marks());
     }, autoHidden: false);

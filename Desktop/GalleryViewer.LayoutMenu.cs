@@ -6,7 +6,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
@@ -16,39 +15,21 @@ using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.Desktop;
 
-// GL3 (PLAN-GALERIE-LAYOUT-BLOECKE §3, Tom's E2): the "Layout" button beside "More" and the same rows on a right click of free dock area.
-//   * The button opens a flyout (LayoutMenuPanel) with the rows of GalleryLayoutMenu.Rows: filmstrip, its position, tools, info line, hints
-//     and "Reset layout". A switch or a choice keeps the flyout open and shows its new state at once; "Reset layout" closes it and offers the
-//     undo (LayoutResetPerformed; the window shows the toast). Escape closes the menu and the focus returns to the picture.
-//   * A right click on free area of the dock (the tools surface, the info line, the filmstrip band; not on a button, slider or thumbnail, and
-//     not on the picture, which keeps the media menu) opens the same rows as a ContextMenuBuilder menu; so do the Menu key and Shift+F10 with
-//     the focus in the dock.
-//   * Both edit the layout of the CURRENT mode (the menu's title says which). The choice is applied by ChangeLayoutChoice, which raises
-//     LayoutChoiceChanged for the window to save per profile and mode (GL4); ApplyChrome stays the one place that applies visibility.
-// Texts: gallery.layout.* (GalleryLayoutCatalog); the command gallery.layout-menu opens the menu from the keyboard (unbound by default).
 internal sealed partial class GalleryViewer
 {
-    private readonly Button _layoutButton = new() { Name = "GalleryLayoutButton", Classes = { "media-control" }, MinHeight = 32 };
-    private readonly Flyout _layoutFlyout = new() { Placement = PlacementMode.TopEdgeAlignedRight };
-    private readonly TextBlock _layoutButtonText = new() { VerticalAlignment = VerticalAlignment.Center };
-    private LayoutMenuPanel _layoutPanel = null!;
-    // The same rows as a section of "More" while the button is not on the bar (Simple and Barebones, and below CompactWidth in every view).
-    private readonly StackPanel _layoutSection = new() { Name = "GalleryLayoutSection", Spacing = 2, IsVisible = false };
-    private LayoutMenuPanel _layoutSectionPanel = null!;
-    private ContextMenuHost? _layoutContextHost;
-    private bool _layoutMenuHadFocus;
+    private readonly Button _layoutButton = new() { Name = "GalleryLayoutButton", Classes = { "gallery-toolbar-action", "view-trigger" } };
+    private GalleryToolbarActionContent _layoutButtonLabel = null!;
+    private readonly StackPanel _layoutSection = new() { Name = "GalleryLayoutSection", Spacing = WorkspaceMetrics.Space4, IsVisible = false };
+    private readonly Button _overflowView = new() { Name = "GalleryOverflowView" };
+    private ViewFlyout _galleryView = null!;
 
-    /// <summary>The "Layout" button beside "More" (tests and smokes).</summary>
     internal Button LayoutButton => _layoutButton;
-    internal Flyout LayoutFlyout => _layoutFlyout;
-    internal bool IsLayoutMenuOpen => _layoutFlyout.IsOpen;
-    /// <summary>The rows of the flyout (tests and smokes).</summary>
-    internal LayoutMenuPanel LayoutMenuRows => _layoutPanel;
-    /// <summary>The section of "More" that holds the same rows while the button is not on the bar (tests and smokes).</summary>
+    internal Flyout LayoutFlyout => _galleryView.Flyout;
+    internal ViewFlyout GalleryView => _galleryView;
+    internal bool IsLayoutMenuOpen => _galleryView?.IsOpen == true;
     internal Panel LayoutSection => _layoutSection;
-    internal LayoutMenuPanel LayoutSectionRows => _layoutSectionPanel;
-    /// <summary>The right-click (context) form of the layout menu, while it is open.</summary>
-    internal ContextMenu? LayoutContextMenu => _layoutContextHost?.OpenMenu;
+    internal Button OverflowViewButton => _overflowView;
+    internal Action? OpenViewSettings { get; set; }
 
     /// <summary>"Reset layout" ran for <c>mode</c>; the second argument is the choice it replaced, so the window can offer the undo with <see cref="ChangeLayoutChoice"/>.</summary>
     internal event Action<GalleryChromeMode, GalleryLayoutChoice>? LayoutResetPerformed;
@@ -60,91 +41,110 @@ internal sealed partial class GalleryViewer
         return GalleryLayoutMenu.Rows(BuildChromePlan(), EffectiveLayoutChoice(mode), GalleryChromePlan.ViewDefault(mode, _workView), BuildChromeInput());
     }
 
-    /// <summary>Opens or closes the layout flyout without a pointer or key (smokes and tests); false when the button is not on the screen.</summary>
-    internal bool SetLayoutMenuOpen(bool open)
+    internal bool SetLayoutMenuOpen(bool open, Control? fallbackAnchor = null)
     {
-        if (!open) { if (_layoutFlyout.IsOpen) _layoutFlyout.Hide(); return true; }
-        if (_layoutFlyout.IsOpen) return true;
-        if (_terminalRetirement || !_layoutButton.IsEffectivelyVisible) return false;
-        CloseOtherMenus();
-        _layoutFlyout.ShowAt(_layoutButton);
+        if (!open) { _galleryView.Hide(); return true; }
+        if (_galleryView.IsOpen) return true;
+        if (_terminalRetirement) return false;
+        Control? anchor = _layoutButton.IsEffectivelyVisible ? _layoutButton
+            : _overflowButton.IsEffectivelyVisible ? _overflowButton : fallbackAnchor;
+        if (anchor?.IsEffectivelyVisible != true) return false;
+        _galleryView.Show(anchor);
         return true;
-    }
-
-    /// <summary>Opens the right-click form of the menu without a pointer (smokes and tests, the keyboard commands).</summary>
-    internal bool ShowLayoutContextMenu(bool atPointer = false)
-    {
-        if (_terminalRetirement || _layoutContextHost == null || !_layoutButton.IsEffectivelyVisible && !_overflowButton.IsEffectivelyVisible) return false;
-        CloseOtherMenus();
-        HoldSlideshowAdvance();
-        RevealOverlayControls();
-        _layoutContextHost.Show(atPointer);
-        return _layoutContextHost.OpenMenu != null;
     }
 
     private void InitializeLayoutMenu()
     {
-        _layoutButton.Content = new StackPanel
+        AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
+        _nativeVideoOverlay.AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnToolbarLayoutContextKey, RoutingStrategies.Tunnel);
+        _nativeVideoOverlay.AddHandler(KeyDownEvent, OnToolbarLayoutContextKey, RoutingStrategies.Tunnel);
+        _toolbar.AddHandler(ContextRequestedEvent, OnToolbarLayoutContextRequested, RoutingStrategies.Tunnel);
+
+        _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.NamedIcon(ViewFlyout.Icon),
+            string.Empty, trailingIcon: WorkspaceIcons.CreateChevron(compact: true));
+        _layoutButton.Content = _layoutButtonLabel;
+        _galleryView = new("GalleryViewFlyout", ReadGalleryView, ApplyGalleryView, "view.allSettings", () => OpenViewSettings?.Invoke(),
+            aboveAnchor: true);
+        _galleryView.InitialEditor = anchor => ReferenceEquals(anchor, _slideshowMenuButton) ? PlaybackModeId(_playbackPreferences.Mode) : null;
+        _galleryView.Surface.AddHandler(KeyDownEvent, (_, e) =>
         {
-            Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
-            Children = { CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId), _layoutButtonText, ChevronDown() }
-        };
-        _layoutPanel = new LayoutMenuPanel("GalleryLayoutMenu", LayoutMenuNow, ApplyLayoutRow);
-        _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
-        _layoutFlyout.FlyoutPresenterClasses.Add("gallery-overflow");
-        _layoutFlyout.Content = new ScrollViewer
-        {
-            Content = _layoutPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-        };
-        // The section of "More" for the placements without the button (UX spec S4 GL3+a): a caption line, the same rows, the same apply.
-        _layoutSectionPanel = new LayoutMenuPanel("GalleryLayoutSectionRows", LayoutMenuNow, ApplyLayoutRow);
-        _layoutSectionPanel.CloseRequested += () => _overflowFlyout.Hide();
-        _layoutSection.Children.Add(new Border
-        {
-            Height = 1, Margin = new Thickness(8, 4), IsHitTestVisible = false,
-            [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Border")
-        });
-        _layoutSection.Children.Add(_layoutSectionPanel);
-        _overflowPanel.Children.Add(_layoutSection);
-        _overflowFlyout.Opening += (_, _) => { if (_layoutSection.IsVisible) _layoutSectionPanel.Refresh(); };
-        PopupToggle.BindFlyout(_layoutButton, _layoutFlyout);
-        _layoutPanel.AddHandler(KeyDownEvent, (_, e) =>
-        {
-            if (!e.Handled && TryToggleLayoutFromMenu(e, _layoutFlyout)) return;
-            OnMenuKeyDown(e, _layoutPanel, _layoutFlyout);
+            if (!e.Handled) TryToggleLayoutFromMenu(e, _galleryView.Flyout);
         }, RoutingStrategies.Tunnel);
-        _layoutPanel.GotFocus += (_, _) => _layoutMenuHadFocus = true;
-        _layoutFlyout.Opening += (_, _) =>
+        _galleryView.Surface.AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+        _galleryView.Flyout.Opening += (_, _) =>
         {
-            _layoutMenuHadFocus = false;
-            CloseOtherMenus();
+            _overflowFlyout.Hide();
+            if (MediaMenu?.IsOpen == true) InvalidateMediaMenu();
             HoldSlideshowAdvance();
-            if (_layoutFlyout.Content is ScrollViewer scroller) scroller.MaxHeight = Math.Max(160, Bounds.Height - 72);
-            _layoutPanel.Refresh(); // the rows show what is on the screen at this moment
         };
-        _layoutFlyout.Opened += (_, _) =>
+        _galleryView.Flyout.Opened += (_, _) =>
         {
+            if (ReferenceEquals(_galleryView.Flyout.Target, _overflowButton)) PopupToggle.Present(_overflowButton, true);
             RevealOverlayControls();
             RefreshPlaybackControls();
-            // The keyboard continues in the menu: the first usable row.
-            Dispatcher.UIThread.Post(() => MenuFocusables(_layoutPanel).FirstOrDefault()?.Focus(NavigationMethod.Tab), DispatcherPriority.Loaded);
         };
-        _layoutFlyout.Closed += (_, _) =>
+        _galleryView.Flyout.Closed += (_, _) =>
         {
+            if (ReferenceEquals(_galleryView.Flyout.Target, _overflowButton)) PopupToggle.Present(_overflowButton, false);
+            RememberPlaybackMenuClose();
             RefreshPlaybackControls();
             RevealOverlayControls();
-            if (!_layoutMenuHadFocus || _terminalRetirement || _viewerInteractionStopped || !IsGalleryWindowActive || _layoutFlyout.IsOpen) return;
-            _layoutMenuHadFocus = false;
-            if (_keyboardInteraction) FocusGallerySurface();
-            else ReclaimGallerySurface();
         };
-        // The dock shares these rows between its free-area right click and the Menu key or Shift+F10.
-        _layoutContextHost = new ContextMenuHost(_layoutButton,
-            () => LayoutMenuBuilder.ToContextMenu(LayoutMenuNow(), ApplyLayoutRow, Texts.T("gallery.layout.button")), FocusGallerySurface,
-            () => _layoutButton.IsEffectivelyVisible ? _layoutButton : _overflowButton); // under "More" the menu opens on that button
+        _galleryView.BindTrigger(_layoutButton);
+        BindSlideshowView();
+
+        AddOverflowItem(_overflowView, GalleryLayoutMenu.OpenCommandId, label: () => Texts.T("view.name"), host: _layoutSection);
+        _overflowView.Click += (_, _) =>
+        {
+            _overflowFlyout.Hide();
+            Dispatcher.UIThread.Post(() => SetLayoutMenuOpen(true), DispatcherPriority.Background);
+        };
+        _overflowPanel.Children.Remove(_compactTools);
+        _layoutSection.Children.Add(_compactTools);
+        _overflowPanel.Children.Insert(_overflowPanel.Children.IndexOf(_overlayToggle), _layoutSection);
         foreach (Control area in new Control[] { _dockStack, _overlayFooter, _filmstrip })
             area.AddHandler(ContextRequestedEvent, OnDockContextRequested, RoutingStrategies.Bubble);
         PresentLayoutButton();
+    }
+
+    private void OnToolbarLayoutContextKey(object? sender, KeyEventArgs e)
+    {
+        if (!MediaMenuPresenter.IsContextKey(e) || sender is not Control owner || !CanRouteGalleryShortcut(owner, e)
+            || IsPictureOnlySlideshow || _helpOpen || IsFavoriteConfirmOpen || QuickTagFieldOwnsKey(e)
+            || !IsToolbarLayoutContextSource(e.Source))
+            return;
+
+        if (!SetLayoutMenuOpen(true, e.Source as Control)) return;
+        // The layout flyout can receive the release after taking focus.
+        ConsumeContextKey(e, null);
+    }
+
+    private bool IsToolbarLayoutContextSource(object? source) =>
+        source is Visual visual && _toolbar.IsVisualAncestorOf(visual) && IsLayoutMenuKeySource(source)
+        && (ContextKeyOwner(source) is not { } menuOwner || ReferenceEquals(menuOwner, _toolbar));
+
+    private void OnToolbarLayoutContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        // Handle a platform's positionless request before the toolbar's shared
+        // customization menu. A control's own menu and pointer requests keep their routes.
+        if (e.Handled || ShortcutService.IsCapturing || e.TryGetPosition(_toolbar, out _)
+            || IsPictureOnlySlideshow || _helpOpen || IsFavoriteConfirmOpen
+            || MediaMenuPresenter.IsNativeTextSource(e.Source) || !IsToolbarLayoutContextSource(e.Source)) return;
+        if (IsLayoutMenuOpen || CommandRouter.IsRoutingContextActive(_toolbar, e.Source) && SetLayoutMenuOpen(true, e.Source as Control))
+            e.Handled = true;
+    }
+
+    private void OnGalleryModeEscape(object? sender, KeyEventArgs e)
+    {
+        // The panel is dismissed by the host. Once it is closed, Escape exits Tag before taking the gallery's return route.
+        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || !IsTagMode || _contextOpen || IsLayoutMenuOpen
+            || _helpOpen || IsFavoriteConfirmOpen || IsPictureOnlySlideshow || _video?.IsVolumePopupOpen == true
+            || sender is not Control owner || !CanRouteGalleryShortcut(owner, e) || QuickTagFieldOwnsKey(e))
+            return;
+        if (ConsumeRecentlyClosedPlaybackMenuEscape(e)) return;
+        RequestGalleryMode(tag: false);
+        e.Handled = true;
     }
 
     // Name, tooltip and help of the button, from the current language, the shortcut and the density: with the labelled bar it shows its name,
@@ -152,39 +152,19 @@ internal sealed partial class GalleryViewer
     private void PresentLayoutButton()
     {
         if (_layoutButton.Content == null) return;
-        string name = Texts.T("gallery.layout.button"), help = Texts.T("gallery.layout.help");
-        _layoutButtonText.Text = name;
-        _layoutButtonText.IsVisible = !_compactToolbar;
-        string tip = CommandBindings.Tooltip(GalleryLayoutMenu.OpenCommandId, null, name) + "\n" + help;
+        string name = Texts.T("view.name");
+        _layoutButtonLabel.Text = name;
+        _layoutButtonLabel.AllowLabel = !_compactToolbar;
+        string tip = CommandBindings.Tooltip(GalleryLayoutMenu.OpenCommandId, null, name, "gallery");
         AutomationProperties.SetName(_layoutButton, name);
-        AutomationProperties.SetHelpText(_layoutButton, help);
         AutomationProperties.SetAcceleratorKey(_layoutButton, CommandCatalog.ShortcutDisplay(GalleryLayoutMenu.OpenCommandId) ?? string.Empty);
         ToolTip.SetTip(_layoutButton, tip);
-        _layoutButton.Padding = _compactToolbar ? new Thickness(8, 0) : new Thickness(12, 0);
         RefreshLayoutMenu();
     }
 
-    /// <summary>Keeps an open layout menu in step with the screen (the width, the work view or the mode changed under it).</summary>
-    private void RefreshLayoutMenu()
-    {
-        if (_layoutPanel != null && _layoutFlyout.IsOpen) _layoutPanel.Refresh();
-        if (_layoutSectionPanel != null && _layoutSection.IsVisible && _overflowFlyout.IsOpen) _layoutSectionPanel.Refresh();
-    }
+    private void RefreshLayoutMenu() => _galleryView?.Refresh();
 
-    // One menu at a time: the layout menu, the "More" menu and the slideshow's flyout close each other.
-    private void CloseOtherMenus()
-    {
-        if (_overflowFlyout.IsOpen) _overflowFlyout.Hide();
-        CloseSlideshowMenu();
-        _layoutContextHost?.Close();
-        if (_layoutFlyout.IsOpen) _layoutFlyout.Hide();
-    }
-
-    private void CloseLayoutMenu()
-    {
-        if (_layoutFlyout.IsOpen) _layoutFlyout.Hide();
-        _layoutContextHost?.Close();
-    }
+    private void CloseLayoutMenu() => _galleryView?.Hide();
 
     // A row was chosen (flyout or context menu): the new choice of the shown mode, applied and reported for saving (GL4).
     private void ApplyLayoutRow(LayoutMenuRow row)
@@ -224,8 +204,8 @@ internal sealed partial class GalleryViewer
         }
         else if (e.Source is not Visual || MediaMenuPresenter.IsNativeTextSource(e.Source)) return; // the keyboard: only from a control of the dock
         // The key already opened the menu (RouteAdmittedKey): Avalonia's positionless request that may follow it is consumed, not opened again.
-        else if (LayoutContextMenu != null) { e.Handled = true; return; }
-        if (ShowLayoutContextMenu(pointer)) e.Handled = true;
+        else if (IsLayoutMenuOpen) { e.Handled = true; return; }
+        if (SetLayoutMenuOpen(true)) e.Handled = true;
     }
 
     /// <summary>
@@ -252,8 +232,7 @@ internal sealed partial class GalleryViewer
 
     private static bool TryToggleLayoutFromMenu(KeyEventArgs e, FlyoutBase flyout)
     {
-        if (ShortcutService.IsCapturing || e.Source is Visual source && source.GetSelfAndVisualAncestors()
-            .OfType<ComboBox>().Any(box => box.IsDropDownOpen)) return false;
+        if (ShortcutService.IsCapturing || CascadingMenu.OwnsKey(e)) return false;
         using var context = EffectiveShortcutBindings.EnterKeyContext("gallery");
         if (!CommandBindings.Matches(e, GalleryLayoutMenu.OpenCommandId)) return false;
         flyout.Hide();
@@ -268,10 +247,7 @@ internal sealed partial class GalleryViewer
         {
             e.Handled = true;
             RevealControlsForCommand(); // the button lives in the footer: shown first, never a dead key while auto-hidden
-            // Without the button on the bar the rows are the section of "More": the command opens that menu.
-            if (_layoutFlyout.IsOpen) _layoutFlyout.Hide();
-            else if (!_layoutButton.IsEffectivelyVisible && _layoutSection.IsVisible) SetOverflowOpen(!_overflowFlyout.IsOpen);
-            else if (!SetLayoutMenuOpen(true)) ShowLayoutContextMenu(); // the button is not on the screen: the same rows as its context form
+            SetLayoutMenuOpen(!IsLayoutMenuOpen);
             return true;
         }
         foreach (string id in GalleryLayoutMenu.RowIds)

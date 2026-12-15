@@ -136,7 +136,7 @@ public sealed class ShellReachabilityTests : IDisposable
     // ---- #13: the header menu groups ----
 
     private static readonly string[] AllEntries =
-        ["resume", "history", "postBookmarks", "readerGroups", "import", "booru", "profile", "pause", "theme", "fullscreen", "view", "settings", "shortcuts", "updates", "about", "exit"];
+        ["resume", "history", "postBookmarks", "readerGroups", "import", "booru", "profile", "pause", "theme", "fullscreen", "view", "settings", "palette", "shortcuts", "guide", "updates", "about", "exit"];
 
     private static string Shape(IEnumerable<HeaderMenuEntry> entries) => string.Join(" ", entries.Select(entry => entry.Kind switch
     {
@@ -149,7 +149,7 @@ public sealed class ShellReachabilityTests : IDisposable
     public void TheHeaderMenuHasTheThreeLabelledGroupsAndExitApart()
     {
         Assert.Equal("[menu.group.read] resume history postBookmarks readerGroups | [menu.group.collection] import booru profile | "
-            + "[menu.group.app] pause theme fullscreen view settings shortcuts updates about | exit",
+            + "[menu.group.app] pause theme fullscreen view settings palette shortcuts guide updates about | exit",
             Shape(HeaderMenuGroups.Arrange(AllEntries)));
         // The order of the input does not matter (the parts of the window insert themselves in their own order).
         Assert.Equal(Shape(HeaderMenuGroups.Arrange(AllEntries)), Shape(HeaderMenuGroups.Arrange(AllEntries.Reverse())));
@@ -196,10 +196,10 @@ public sealed class ShellReachabilityTests : IDisposable
 
     // ---- #6: the footer fits ----
 
-    private static FooterFitButton Page(string id, double label = 100, double icon = 32, bool direct = true, bool available = true) => new(id, label, icon, direct, available);
+    private static FooterFitButton Page(string id, double label = 84, double icon = 16, bool direct = true, bool available = true) => new(id, label, icon, direct, available);
 
     private static FooterFitResult Plan(double available, params FooterFitButton[] pages) =>
-        FooterFitPlanner.Plan(available, 4, 9, pages, "navigation.downloads", Page("navigation.settings", 100, 32), Page("navigation.tools-menu", 80, 32), flags => flags.Count(flag => flag) > 0 ? 1 : 0);
+        FooterFitPlanner.Plan(available, 4, 16, 8, pages, "navigation.downloads", Page("navigation.settings"), Page("navigation.tools-menu", 64));
 
     private static FooterFitButton[] DefaultPages() =>
     [
@@ -225,10 +225,11 @@ public sealed class ShellReachabilityTests : IDisposable
     }
 
     [Fact]
-    public void AVeryNarrowFooterMovesTheRightmostPagesToMoreThenShrinksSettingsDownloadsAndMore()
+    public void AVeryNarrowFooterCompactsFixedButtonsBeforeMovingTheRightmostPagesToMore()
     {
         FooterFitResult tight = Plan(240, DefaultPages());
         Assert.True(tight.PagesIconOnly);
+        Assert.True(tight.SettingsIconOnly && tight.DownloadsIconOnly && tight.ToolsIconOnly);
         Assert.NotEmpty(tight.MovedToMore);
         Assert.DoesNotContain("navigation.downloads", tight.MovedToMore);
         // The rightmost page leaves first: what moved is a suffix of the order.
@@ -239,6 +240,16 @@ public sealed class ShellReachabilityTests : IDisposable
         FooterFitResult tiny = Plan(110, DefaultPages());
         Assert.True(tiny.SettingsIconOnly && tiny.DownloadsIconOnly && tiny.ToolsIconOnly);
         Assert.Equal(order.Length, tiny.MovedToMore.Count);
+    }
+
+    [Fact]
+    public void TheFooterKeepsAllPagesWhenTheFixedLabelsAreTheOnlyPartThatDoesNotFit()
+    {
+        FooterFitResult footer = Plan(270, DefaultPages());
+        Assert.True(footer.PagesIconOnly && footer.SettingsIconOnly && footer.DownloadsIconOnly);
+        Assert.Empty(footer.MovedToMore);
+        Assert.Empty(Plan(248, DefaultPages()).MovedToMore);
+        Assert.NotEmpty(Plan(247, DefaultPages()).MovedToMore);
     }
 
     [Fact]
@@ -256,9 +267,12 @@ public sealed class ShellReachabilityTests : IDisposable
     {
         string navigation = Source("Desktop/Shell/MainWindow.Navigation.cs");
         Assert.Contains("FooterFitPlanner.Plan(", navigation);
-        Assert.Contains("iconOnly: fit.PagesIconOnly, iconWithLabel: !fit.PagesIconOnly", navigation);
+        Assert.Contains("ApplyFit(fit.Inset, destination.IsDownloads ? fit.DownloadsIconOnly : fit.PagesIconOnly)", navigation);
         Assert.DoesNotContain("double RequiredWidth()", navigation);
-        // CommandBindings.Apply with iconOnly sets the command's tooltip and AutomationName (CommandBindingsTests covers the adapter).
+        string tabs = Source("Desktop/Controls/WorkspaceNavigationTabs.cs");
+        Assert.Contains("CommandBindings.Apply(this, id, iconWithLabel: true)", tabs);
+        Assert.Contains("ShowLabel = !iconOnly", tabs);
+        // CommandBindings.Apply sets the command's tooltip and AutomationName.
         string bindings = Source("Desktop/Commands/CommandBindings.cs");
         Assert.Contains("AutomationProperties.SetName(button, label);", bindings);
     }

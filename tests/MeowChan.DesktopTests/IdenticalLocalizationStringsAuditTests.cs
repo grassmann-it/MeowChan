@@ -1,118 +1,171 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
-public sealed class IdenticalLocalizationStringsAuditTests : IDisposable
+public sealed class IdenticalLocalizationStringsAuditTests
 {
+    private const string AllowlistResourcePrefix = "MeowChan.DesktopTests.LocalizationAudit.";
+    private static readonly JsonDocumentOptions StrictJson = new() { AllowDuplicateProperties = false };
+
+    // The exact inventory of every bundled pack: entry count, texts that are exactly the English one, and the SHA-256 of those
+    // texts. Recount after every catalog change. The English catalog has its own count (see BuiltInCatalogsHaveTheAuditedInventory
+    // below); it is never a pack's count.
     private static readonly IReadOnlyDictionary<string, (int Entries, int ExactEnglish, string Digest)> Expected =
         new Dictionary<string, (int, int, string)>(StringComparer.Ordinal)
         {
-            // Bundle D review blocker 3 calls for two Booru search actions in the command catalog, with labels in every pack.
-            // 73-2 review #4 makes the sidebar preview pixel limit a setting (label and hint in every pack).
-            // Tom's B1/B2 selection adds the shared English quips and the per-language "EN" cells from the approved matrix.
-            // Tom's B3/B4 selection keeps English where the pop culture references work best in the original.
-            // Round 4 keeps the marked English lines, release puns and language-specific English fallbacks.
-            // TAGEDIT removes 70 quips and retains the approved shared English texts from the remaining selection.
-            ["cs"] = (5686, 110, "cfea3c4852a593bba5295873b4033b536e925a5652d67e6bde4d853bfc10fdb4"),
-            ["es"] = (5630, 101, "fa51e90a5b17e336ae086493d719ad0df0437add59c506d9d2223da8fda05ab8"),
-            ["fr"] = (5630, 138, "11e04513855529b8a049a9eabafee180220d09dc163af168b65eccf0af88c647"),
-            ["it"] = (5636, 148, "6a81ca9d002265a055bf943141f7c281c29e16ce98540698bae35a7fd6624c3b"),
-            ["ja"] = (5520, 76, "654d7c632e2671216bc61cb2a2cbab53347e5cc88874475df888d9e64a785b41"),
-            ["ko"] = (5520, 72, "060cdcd180f483d124344d5f3ae3810525a0c57dc5729c586047e009192fd700"),
-            ["pl"] = (5687, 113, "6e2e4bfde5b24517691cc07f62926966f7240452df06b3da6eafd00a7f6cebe8"),
-            ["pt-BR"] = (5636, 160, "30a2c91dd5c809daf5815a90811b61dd655e747d3c655da140efc83ce0cb26df"),
-            ["ru"] = (5664, 77, "3c6d61a156e45e97184c9a8c63e50c72982dbb00f89336a9142891656af08b5d"),
-            ["zh-Hans"] = (5520, 67, "f57bc31784a7b680307854a2b7e988c969f034d3048e435ae903ab1693474caf"),
+            ["cs"] = (9253, 159, "6c152a47f8b6065eeb57e3b5cf2b60f1c869fd1177b64cbad56aa9df7a53f6f2"),
+            ["es"] = (9168, 158, "2b52add47015a7a69ea7e711135eb7cdb3dd771da5bc3e6b2978cfe372aca16c"),
+            ["fr"] = (9168, 211, "1b612759cec0219e981d71670373328c7381cf802de7c4c9a42c58f64f5bc406"),
+            ["it"] = (9174, 207, "d5068cdb016c9fe5fa3748376b78640140ee78ca40d88b36b4b33ca5868fee42"),
+            ["ja"] = (9015, 108, "35e236368d5f3716bfbdfe0c6396252f0804c1bb8b6615e904139c6734800e61"),
+            ["ko"] = (9015, 107, "406e75a635c0653da19de403d74c085a9de54a46c2349171ed1cc994dcfcda49"),
+            ["pl"] = (9253, 166, "030602b0bac49aee86b8c008c70519a61a28c6f19613c02a5542156f4f1e7dea"),
+            ["pt-BR"] = (9174, 220, "123184b168fe24413953cebe1a34f8920523ae39d7de6450a2997bd02e4c7b74"),
+            ["ru"] = (9232, 112, "88417dd23f206ef7d45f645bd9a0c82fb3abd68120b2a1ecf0a28b2857b85c1b"),
+            ["zh-Hans"] = (9015, 96, "4df7a507c47b1b4e1403916b5d5252d3c472185fbdd60922e173a3be9a1388af"),
         };
 
     // The provider number, unit and precision retain the same punctuation in these packs.
     // "Dimensions" is French and "File" is conventional Italian UI terminology.
-    // Spanish and Brazilian Portuguese use "bytes" with the same punctuation.
     private static readonly string[] SharedHintFormat = ["cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru"];
 
     internal static string[] AllowedMediaFacts(string code)
     {
-        List<string> keys = [];
+        List<string> keys = ["media.fact.locationPostValue", "media.fact.locationValue", "media.fact.sha256"];
         if (SharedHintFormat.Contains(code, StringComparer.Ordinal)) keys.Add("media.fact.sizeHint");
         if (code == "fr") keys.Add("media.fact.dimensions");
         if (code == "it") keys.Add("media.fact.file");
-        if (code is "es" or "pt-BR") keys.Add("media.fact.byteSize");
+        if (code is "it" or "pl") keys.Add("media.fact.post");
         return keys.Order(StringComparer.Ordinal).ToArray();
     }
 
-    public IdenticalLocalizationStringsAuditTests() => Texts.Initialize();
-    public void Dispose()
+    [Fact]
+    public void BuiltInCatalogsHaveTheAuditedInventoryAndTheSameKeys()
     {
-        Texts.Initialize();
-        Texts.SetLanguage("en");
+        Assert.Equal(9169, BuiltInCatalog.English.Count);
+        Assert.Equal(BuiltInCatalog.English.Keys.Order(StringComparer.Ordinal), BuiltInCatalog.German.Keys.Order(StringComparer.Ordinal));
     }
 
     [Fact]
-    public void EnglishSourceCatalogHasTheAuditedUniqueInventory()
+    public void EnglishCatalogHasOnlyTheIntentionalEmptySentinels()
     {
-        // Includes the three footer display hints and the labels and hints for the two Booru limits.
-        // Board-watcher wizard specification §5.8 requires all new texts in English and the ten bundled packs.
-        // UX review §3 adds the shared label for reading the full tag list.
-        // Bundle D review blocker 3 adds the Watch and Download/Stop command labels.
-        // 73-2 review #4 adds the label and hint of the sidebar preview pixel limit.
-        // Tom, 26.11.2026 (icons): the rating stars get a theme colour of their own; its name is new in English and the ten packs.
-        // Tom's B1/B2 selection adds 93 taglines and removes four that were still in the catalog.
-        // Tom's B3/B4 selection adds 125 pop culture taglines.
-        // Tom’s 1.1.3 round 4 selection adds 94 taglines.
-        // Fable 18 and 25 add the Stamp command label and remove three unused labels.
-        // TAGEDIT leaves 51 General, 30 Seasonal and 14 Release quips.
-        // UX §1 Z1: "Tag-Wiki im Browser öffnen" with a tooltip following the post link pattern and a launcher failure message.
-        Assert.Equal(5632, BuiltInCatalog.English.Count);
-        Assert.Equal(2, BuiltInCatalog.English.Count(entry => entry.Value.Length == 0));
-        Assert.Equal(BuiltInCatalog.English.Count, BuiltInCatalog.English.Keys.Distinct(StringComparer.Ordinal).Count());
+        // BuiltInCatalog constructs its dictionaries with ToDictionary, which rejects duplicate source keys.
+        Assert.Equal(
+            new[] { "savedSearch.confirm.None", "savedSearch.prompt.None" },
+            BuiltInCatalog.English.Where(entry => entry.Value.Length == 0)
+                .Select(entry => entry.Key).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(MediaFilterQueryTests.PackCodes), MemberType = typeof(MediaFilterQueryTests))]
+    public void LocalizedMediaAndTagKindsRoundTripAsCanonicalSavedFilters(string code)
+    {
+        string previous = Texts.Language;
+        try
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(code);
+            Assert.Equal(code, Texts.Language);
+            MediaFilterQueryVocabulary vocabulary = new()
+            {
+                Aliases = MediaFilterQueryVocabulary.AliasesFrom(key => Texts.Own(key))
+            };
+            string kindAlias = vocabulary.Aliases.First(entry => entry.Value == MediaFilterField.Kind).Key;
+            string typeAlias = vocabulary.Aliases.First(entry => entry.Value == MediaFilterField.Type).Key;
+            MediaFilterTerm[] expected = [MediaFilterTerm.Type(MediaLibraryKindFilter.Video), MediaFilterTerm.Kind("artist", exclude: true)];
+
+            MediaFilterQueryResult localized = MediaFilterQuery.Parse($"{typeAlias}:video -{kindAlias}:artist", vocabulary);
+            Assert.Empty(localized.Problems);
+            Assert.Equal(expected, localized.Terms);
+
+            const string saved = "type:video -kind:artist";
+            Assert.Equal(saved, MediaFilterQuery.Serialize(localized.AllTerms));
+            MediaFilterQueryResult restored = MediaFilterQuery.Parse(saved);
+            Assert.Empty(restored.Problems);
+            Assert.Equal(expected, restored.Terms);
+            Assert.Equal(expected, MediaFilterQuery.Parse(saved, vocabulary).Terms);
+        }
+        finally { Texts.SetLanguage(previous); }
     }
 
     [Theory]
     [MemberData(nameof(BundledLanguagePackCompletenessTests.BundledCodes), MemberType = typeof(BundledLanguagePackCompletenessTests))]
-    public void BundledPackHasNoDuplicatePropertiesAndItsExactEnglishSetIsAudited(string code)
+    public void BundledPackHasNoDuplicatePropertiesAndItsExactEnglishTextIsAllowlisted(string code)
     {
-        Assert.True(Expected.TryGetValue(code, out (int Entries, int ExactEnglish, string Digest) expected), code);
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
-        using JsonDocument document = JsonDocument.Parse(stream);
-        AssertNoDuplicateProperties(document.RootElement, "$" + code);
+        using Stream? packStream = Texts.OpenBundledPack(code);
+        Assert.NotNull(packStream);
+        using JsonDocument pack = JsonDocument.Parse(packStream, StrictJson);
 
-        JsonElement strings = document.RootElement.GetProperty("strings");
-        List<(string Key, string Value)> exact = strings.EnumerateObject()
-            .Where(property => BuiltInCatalog.English.TryGetValue(property.Name, out string? english)
-                && string.Equals(property.Value.GetString(), english, StringComparison.Ordinal))
-            .Select(property => (property.Name, property.Value.GetString()!))
-            .OrderBy(item => item.Name, StringComparer.Ordinal)
-            .ToList();
+        Dictionary<string, string> approved = ReadExactEnglishAllowlist(code);
+        Dictionary<string, string> exact = new(StringComparer.Ordinal);
+        foreach (JsonProperty entry in pack.RootElement.GetProperty("strings").EnumerateObject())
+        {
+            // Pack-specific plural variants use the English base key when there is no exact source key.
+            if (!BuiltInCatalog.English.TryGetValue(entry.Name, out string? english)
+                && !(PluralRules.BaseKey(entry.Name) is { } baseKey && BuiltInCatalog.English.TryGetValue(baseKey, out english)))
+                continue;
 
-        Assert.Equal(expected.Entries, strings.EnumerateObject().Count());
-        Assert.Equal(AllowedMediaFacts(code), exact.Where(item => item.Key.StartsWith("media.fact.", StringComparison.Ordinal)).Select(item => item.Key));
-        exact.RemoveAll(item => item.Key.StartsWith("media.fact.", StringComparison.Ordinal));
-        Assert.Equal(expected.ExactEnglish, exact.Count);
-        string payload = string.Concat(exact.Select(item => item.Key + "\t" + item.Value + "\n"));
+            if (string.Equals(entry.Value.GetString(), english, StringComparison.Ordinal))
+                exact.Add(entry.Name, english);
+        }
+
+        string[] unexpected = exact.Keys.Except(approved.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        string[] stale = approved.Keys.Except(exact.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        string[] changed = exact.Where(entry => approved.TryGetValue(entry.Key, out string? text) && entry.Value != text)
+            .Select(entry => entry.Key).Order(StringComparer.Ordinal).ToArray();
+        Assert.True(unexpected.Length == 0 && stale.Length == 0 && changed.Length == 0,
+            $"Exact-English audit failed for {code} (LocalizationAudit/{code}.json).\n"
+            + "Unapproved keys (translate or approve text with a reason): " + string.Join(", ", unexpected) + "\n"
+            + "Stale allowlist keys (remove): " + string.Join(", ", stale) + "\n"
+            + "Changed approved text (translate or review the approval and its reason): " + string.Join(", ", changed));
+
+        Assert.True(Expected.TryGetValue(code, out var expected), code);
+        Assert.Equal(expected.Entries, pack.RootElement.GetProperty("strings").EnumerateObject().Count());
+        Assert.Equal(AllowedMediaFacts(code), exact.Keys
+            .Where(key => key.StartsWith("media.fact.", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+        KeyValuePair<string, string>[] literalMatches = exact
+            .Where(entry => BuiltInCatalog.English.ContainsKey(entry.Key) && !entry.Key.StartsWith("media.fact.", StringComparison.Ordinal))
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal).ToArray();
+        Assert.Equal(expected.ExactEnglish, literalMatches.Length);
+        string payload = string.Concat(literalMatches.Select(entry => entry.Key + "\t" + entry.Value + "\n"));
         string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
         Assert.Equal(expected.Digest, digest);
     }
 
-    private static void AssertNoDuplicateProperties(JsonElement element, string path)
+    internal static Dictionary<string, string> ReadExactEnglishAllowlist(string code)
     {
-        if (element.ValueKind == JsonValueKind.Object)
+        using Stream? allowlistStream = typeof(IdenticalLocalizationStringsAuditTests).Assembly
+            .GetManifestResourceStream(AllowlistResourcePrefix + code + ".json");
+        Assert.True(allowlistStream is not null, $"Missing exact-English allowlist for {code}: LocalizationAudit/{code}.json");
+        using JsonDocument allowlist = JsonDocument.Parse(allowlistStream, StrictJson);
+
+        // The Downloads detail panel uses the same three-number layout in every language.
+        // Archive metadata and media trash use the standard checksum identifiers.
+        Dictionary<string, string> approved = new(StringComparer.Ordinal)
         {
-            HashSet<string> names = new(StringComparer.Ordinal);
-            foreach (JsonProperty property in element.EnumerateObject())
-            {
-                Assert.True(names.Add(property.Name), "Duplicate JSON property at " + path + ": " + property.Name);
-                AssertNoDuplicateProperties(property.Value, path + "." + property.Name);
-            }
-        }
-        else if (element.ValueKind == JsonValueKind.Array)
+            ["detail.infoCountsValue"] = "{0} / {1:N0} / {2}",
+            ["mediaTrash.sha256"] = "SHA-256",
+            ["archive.details.sha1"] = "SHA-1"
+        };
+        // These packs join two translated labels with the same colon and spacing as English.
+        if (code is "cs" or "es" or "it" or "ko" or "pl" or "pt-BR" or "ru")
+            approved.Add("menu.inlineChoice", "{0}: {1}");
+        foreach (JsonProperty entry in allowlist.RootElement.EnumerateObject())
         {
-            int index = 0;
-            foreach (JsonElement item in element.EnumerateArray())
-                AssertNoDuplicateProperties(item, path + "[" + index++ + "]");
+            JsonElement reason = entry.Value.GetProperty("reason");
+            Assert.True(reason.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(reason.GetString()),
+                $"Exact-English allowlist entry {code}/{entry.Name} needs a reason.");
+            JsonElement text = entry.Value.GetProperty("text");
+            Assert.True(text.ValueKind == JsonValueKind.String,
+                $"Exact-English allowlist entry {code}/{entry.Name} needs the approved text.");
+            approved.Add(entry.Name, text.GetString()!);
         }
+        return approved;
     }
 }

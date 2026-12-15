@@ -439,6 +439,37 @@ public sealed class QuickTagStampSourceTests : IDisposable
     }
 
     [Fact]
+    public void StaleStampCannotBeEditedFromAnOpenMenuOrAppliedAfterVerification() => BooruComponentDispatcher.Run(async () =>
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        MediaLibraryEntry entry = Entry("a", 'a');
+        store.Define("a");
+        TagId other = store.Define("b").Tag;
+        QuickTagStamp stamp = new(["a"]);
+        (QuickTagSurface surface, QuickTagSession session) = Surface(QuickTagTarget.For(Single(store, entry)), stamp);
+        using (session)
+        using (surface)
+        {
+            bool current = true;
+            surface.CanUseStamp = () => current;
+            MenuItem add = Assert.Single(surface.StampMenuItems(other));
+            Assert.True(add.IsEnabled);
+            surface.VerifyBeforeWriteAsync = _ =>
+            {
+                current = false;
+                return Task.FromResult(true);
+            };
+
+            Assert.False((await surface.ApplyStampAsync()).Attempted);
+            Assert.Empty(NamesOn(store, entry));
+            add.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(new[] { "a" }, stamp.ToNames());
+        }
+    });
+
+    [Fact]
     public void TheStampIsEditedByTagIdAndAFullStampSaysSoInTheStatus()
     {
         using TempDirectory temp = new();
@@ -518,7 +549,9 @@ public sealed class QuickTagStampSourceTests : IDisposable
         CommandDefinition command = CommandCatalog.Get(QuickTagCommands.StampApply);
         Assert.Equal("tags.quick.stamp-apply", command.Id);
         Assert.Equal(CommandScope.Gallery | CommandScope.Media | CommandScope.Reader | CommandScope.Archive, command.Scope);
-        Assert.Equal(new[] { "gallery-tag-panel", "quick-tag-popover" }, command.Contexts);
+        // S1 specifies Primary+Shift+Enter in the media list ("archive-media-tiles" on "tags.quick.stamp-apply");
+        // S1b adds the same gesture to the media page grid ("media-tiles").
+        Assert.Equal(new[] { "gallery-tag-panel", "quick-tag-popover", "archive-media-tiles", "media-tiles" }, command.Contexts);
         foreach (ShortcutPlatform platform in Enum.GetValues<ShortcutPlatform>())
             Assert.Equal(platform == ShortcutPlatform.MacOS ? "⇧⌘↩" : "Ctrl+Shift+Enter",
                 string.Join(" / ", EffectiveShortcutBindings.Defaults(command, platform).Select(gesture => gesture.Display(platform))));
@@ -593,7 +626,8 @@ public sealed class QuickTagStampSourceTests : IDisposable
             // An assigned chip offers the same menu, and removing a tag from the stamp does not unassign it.
             await surface.ToggleSuggestionAsync(0);
             surface.Refresh();
-            Assert.Equal(new[] { "b", "other" }, surface.Shown.Select(item => item.Name.Display));
+            Assert.Equal(new[] { "a", "b", "other" }, surface.Shown.Select(item => item.Name.Display));
+            Assert.Contains(WorkspaceChips.TagPillAssigned, surface.SuggestionButtons[0].Classes);
             Assert.NotNull(surface.AssignedButtons.Single().Chip.ContextMenu);
             MenuItem assignedMenu = Assert.Single(surface.StampMenuItems(a));
             Assert.Equal("Remove from stamp", assignedMenu.Header);

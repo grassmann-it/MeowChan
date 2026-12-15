@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using MeowChan.Persistence;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Installation;
@@ -57,6 +58,9 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
     /// pinned release that was moved to its rebuilt build of the same version (#130).</summary>
     public Serilog.ILogger? Logger { get; init; }
 
+    internal Func<PluginArtifact, string?, string?, CancellationToken, Task<string?>>? CheckArtifactAsync { get; init; }
+    internal Func<string?, string?>? MarketplacePackageIdForCandidatePath { get; init; }
+
     public string StorePath => path;
     /// <summary>Immutable original v1 envelope, not an automatic recovery source. Restore only
     /// with the application closed and the matching full profile snapshot; older readers reject v2.</summary>
@@ -80,15 +84,15 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
     {
         candidate = Clone(candidate);
         ValidateObservation(candidate);
-        return MutateAsync(expectedRevision, state =>
+        return MutateDocumentAsync(expectedRevision, document =>
         {
-            state = ReleaseProvisionalOwners(state, [candidate]);
+            PluginProfileSnapshot state = ReleaseProvisionalOwners(document.Profile, [candidate]);
             PluginActivationSnapshot plugin = FindOrCreate(state, candidate.PluginId);
             List<PluginCandidateSnapshot> candidates = plugin.Candidates.Where(item => item.CandidateId != candidate.CandidateId).ToList();
-            if (state.Plugins.Any(item => item.PluginId != candidate.PluginId && item.Candidates.Any(existing => existing.CandidateId == candidate.CandidateId)))
+            if (CandidateOwners(state, document.Provenance).TryGetValue(candidate.CandidateId, out string? owner) && owner != candidate.PluginId)
                 throw new ArgumentException("A candidate identity cannot move to another plugin implicitly.");
             candidates.Add(ToSnapshot(candidate));
-            return Replace(state, plugin with { Candidates = candidates });
+            return Task.FromResult(document with { Profile = Replace(state, plugin with { Candidates = candidates }) });
         }, cancellationToken);
     }
 
@@ -100,9 +104,14 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         long expectedRevision, CancellationToken cancellationToken = default) =>
         ApplyStartupCoreAsync(candidates, delivered, restrictedSourceIds, expectedRevision, cancellationToken);
 
+    internal Task<PluginProfileSnapshot> ApplyBundledStartupAsync(IReadOnlyList<PluginCandidateObservation> candidates,
+        IReadOnlyList<DeliveredCandidateProvenance> delivered, IReadOnlyList<string> restrictedSourceIds,
+        long expectedRevision, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? localMoves) =>
+        ApplyStartupCoreAsync(candidates, delivered, restrictedSourceIds, expectedRevision, cancellationToken, localMoves);
+
     private Task<PluginProfileSnapshot> ApplyStartupCoreAsync(IReadOnlyList<PluginCandidateObservation> candidates,
         IReadOnlyList<DeliveredCandidateProvenance>? delivered, IReadOnlyList<string>? restrictedSourceIds,
-        long expectedRevision, CancellationToken cancellationToken)
+        long expectedRevision, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? localMoves = null)
     {
         PluginCandidateObservation[] observations = Clone(candidates.ToArray());
         DeliveredCandidateProvenance[]? proofs = delivered is null ? null : Clone(delivered.ToArray());
@@ -112,8 +121,13 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             throw new ArgumentException("Startup inventory contains duplicate candidate identities.");
         // Logged only after the profile write succeeded, so no line claims an update that was not saved.
         List<(string PluginId, string From, string To, string Path, string Carried, string? PinnedVersion)> carryOvers = new();
-        return LogCarryOversAfter(carryOvers, MutateStartupDocumentAsync(expectedRevision, async document =>
+        return LogCarryOversAfter(carryOvers, MutateStartupDocumentAsync(expectedRevision, async (document, startupOriginal) =>
         {
+            // The binding in the envelope that this startup update is replacing.
+            string? boundReselectionBackup = document.ReselectionBackupSha256;
+            var priorProvenance = document.Provenance;
+            bool prunedInventory = false;
+            Task<string?>? reselectionBackupCheck = null;
             if (proofs is not null)
             {
                 if (proofs.Select(p => p.CandidateId).Distinct(StringComparer.Ordinal).Count() != proofs.Length ||
@@ -127,6 +141,11 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     if (known is null) evidence.Add(proof);
                 }
                 document = document with { Provenance = evidence, RestrictedSourceIds = restricted ?? [] };
+                if (evidence.Count > BundledCandidateMigration.MaximumEvidence)
+                {
+                    document = document with { Provenance = RetainProvenance(document, observations) };
+                    prunedInventory = document.Provenance.Count < evidence.Count;
+                }
                 BundledCandidateMigration.Validate(document);
             }
             // Capture the live authority itself, not only its union with persisted/startup
@@ -140,14 +159,17 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             state = ReleaseProvisionalOwners(state, observations);
             // A source file changing its declared plugin identity is an unavailable update of
             // that existing candidate, not permission to transfer its configuration or rights.
-            Dictionary<string, string> candidateOwners = state.Plugins.SelectMany(plugin => plugin.Candidates
-                .Select(candidate => (candidate.CandidateId, plugin.PluginId)))
-                .ToDictionary(item => item.CandidateId, item => item.PluginId, StringComparer.Ordinal);
+            var candidateOwners = CandidateOwners(state, priorProvenance);
+            var history = document.Provenance.ToLookup(proof => proof.CandidateId, StringComparer.Ordinal);
             PluginCandidateObservation[] startup = observations.Select(candidate =>
-                candidateOwners.TryGetValue(candidate.CandidateId, out string? owner) && owner != candidate.PluginId
-                    ? new PluginCandidateObservation(candidate.CandidateId, owner, null, null,
-                        $"Candidate plugin identity changed from '{owner}' to '{candidate.PluginId}'. Install it as a separate candidate to select the new identity explicitly.", candidate.CandidatePath)
-                    : candidate).ToArray();
+            {
+                if (!candidateOwners.TryGetValue(candidate.CandidateId, out string? owner) || owner == candidate.PluginId) return candidate;
+                // A failed probe at a retired path did not declare a new identity. Keep its failure under the known owner.
+                if (candidate.Description is null && candidate.Problem is not null && candidate.PluginId == "unavailable-" + candidate.CandidateId)
+                    return candidate with { PluginId = owner };
+                return new PluginCandidateObservation(candidate.CandidateId, owner, null, null,
+                    $"Candidate plugin identity changed from '{owner}' to '{candidate.PluginId}'. Install it as a separate candidate to select the new identity explicitly.", candidate.CandidatePath);
+            }).ToArray();
             // A bundled identity replaced by its delivered successor keeps its record but no longer claims sources.
             HashSet<string> superseded = Configuration.SupersededBundledPlugins.AtStartup(state, startup, proofs, SupersededBundledPlugins);
             // Preserve the old ownership of active source IDs before any new candidates are considered.
@@ -176,11 +198,20 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     LastGood = old.Active ?? old.LastGood, AutomaticSdkTransition = null,
                     LifecycleRevision = checked(old.LifecycleRevision + 1), Problem = null };
                 PluginReleaseSnapshot? release = null;
+                PluginReleaseSnapshot? movedLocalBasis = null;
                 BundledRepairBinding? automaticBinding = null;
+                BundledBooruStartup.Update? booruUpdate = null;
                 (string From, string Path, string Carried)? carryOver = null;
                 bool sdkUpgrade = false, pinnedUpdate = false, movedBundle = false, installedBuildChanged = false;
                 if (superseded.Contains(pluginId))
                     next = next with { Problem = "Replaced by the bundled plugin '" + SupersededBundledPlugins[pluginId] + "', which serves the same sources." };
+                // The 1.2 marketplace inventory retired these route-less declarations. An absent
+                // placeholder has no runtime to restore, but its saved record can stay for older releases.
+                else if (present.Length == 0 && (pluginId is "meowchan.source.anonimageboards" or "meowchan.source.gurocx")
+                    && (old.Active ?? old.Pinned ?? old.LastGood)?.Description.DeclarationStatus == PluginDeclarationStatus.Blocked)
+                {
+                    release = null;
+                }
                 else if (old.Pinned is not null)
                 {
                     release = BundledCandidateMigration.PinnedRelease(old)!;
@@ -229,14 +260,32 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     string effectiveCandidate = binding?.TargetCandidateId ?? selected;
                     PluginCandidateSnapshot? candidate = inventory.FirstOrDefault(item => item.CandidateId == effectiveCandidate);
                     PreReplacementBasis previous = BundledCandidateMigration.TrustedPreReplacementBasis(document, old);
+                    bool localMoveNeedsReview = false;
+                    // The snapshot proves the path move. Only an established identical build can keep its consent.
+                    if (binding is null && candidate?.IsPresent != true && old.Enabled &&
+                        (old.Active ?? old.LastGood) is { } established && established.CandidateId == selected &&
+                        established.Artifact.MarketplacePackageId is null && !history.Contains(selected) &&
+                        localMoves?.TryGetValue(selected, out string? localId) == true &&
+                        inventory.FirstOrDefault(item => item.CandidateId == localId) is
+                            { IsPresent: true, Problem: null, Artifact: { MarketplacePackageId: null }, Description: not null } local &&
+                        IsProfileLocal(local) && !history.Contains(local.CandidateId))
+                    {
+                        movedLocalBasis = BundledCandidateMigration.IdenticalEstablishedLocalAlias(document, old, local, profileLocal: true);
+                        if (movedLocalBasis is null) localMoveNeedsReview = true;
+                        else candidate = local;
+                    }
                     bool canSerializePermissions = repairRestrictedSources is null || repairPermissionGate is not null;
-                    if (canSerializePermissions && binding is null && candidate?.IsPresent != true && present.Length == 1)
+                    bool booruFamily = BundledBooruStartup.IsFamily(pluginId);
+                    if (movedLocalBasis is null && !localMoveNeedsReview && canSerializePermissions && present.Length == 1)
                     {
                         PluginCandidateSnapshot replacement = ToSnapshot(present[0]);
-                        if (BundledCandidateMigration.CanAutomaticallyFollowMovedBundle(document, old, replacement, previous, proofs))
+                        if (booruFamily)
+                            booruUpdate = BundledBooruStartup.Plan(document, old, replacement, previous, binding, proofs, startup);
+                        if (booruUpdate is not null || !booruFamily && binding is null && candidate?.IsPresent != true &&
+                            BundledCandidateMigration.CanAutomaticallyFollowMovedBundle(document, old, replacement, previous, proofs))
                         {
                             candidate = replacement;
-                            movedBundle = true;
+                            movedBundle = replacement.CandidateId != selected;
                         }
                     }
                     bool buildChanged = candidate?.Artifact is not null && previous.HasHistory &&
@@ -262,11 +311,43 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         (binding.ReviewedDescriptionFingerprint is null || candidate.Description is not null &&
                             BundledCandidateMigration.DescriptionHash(candidate.Description) == binding.ReviewedDescriptionFingerprint) &&
                         document.Provenance.Any(p => p.SlotId == binding.SlotId && BundledCandidateMigration.Matches(p, candidate));
-                    sdkUpgrade = !movedBundle && buildChanged && canSerializePermissions && candidate?.Description is { } sdkDescription &&
+                    if (bindingMatches && binding?.AddedSourceId is { } added)
+                    {
+                        // This consent names an exact, currently delivered expansion. A different
+                        // candidate, ambiguous inventory or newly discovered right cannot use it.
+                        // An older consent also cannot bypass the current delivery contract.
+                        var currentSlot = proofs?.Where(p => p.SlotId == binding.SlotId).ToArray();
+                        bindingMatches = old.BundledSourceOptIn == BundledFamilyExpansion.RequiredSiteOptIn(pluginId, added) && present.Length == 1 &&
+                            currentSlot is { Length: 1 } && BundledCandidateMigration.Matches(currentSlot[0], candidate!) &&
+                            binding.OriginalRelease is { } original && candidate!.Description is { } targetDescription &&
+                            BundledFamilyExpansion.AddedSource(binding.SlotId, original.Description, targetDescription) == added;
+                        if (bindingMatches && buildChanged)
+                        {
+                            // Do not fall back to generic settings migration if the reviewed Pending
+                            // release was replaced or lost before the first successful activation.
+                            bindingMatches = canSerializePermissions && MatchingBasis(old, candidate!.CandidateId) is { } reviewed &&
+                                reviewed.ExecutionRevision == binding.TargetExecutionRevision &&
+                                BundledCandidateMigration.DescriptionHash(reviewed.Description) == binding.ReviewedDescriptionFingerprint;
+                        }
+                        if (bindingMatches && buildChanged)
+                        {
+                            try
+                            {
+                                await PluginInstallationInventory.VerifyRepairTargetAsync(currentSlot![0], candidate!.Artifact!,
+                                    candidate.Description!, cancellationToken).ConfigureAwait(false);
+                                document = WithCurrentRepairRestrictions(document);
+                                bindingMatches = !BundledFamilyExpansion.HasPriorAuthority(document, added) &&
+                                    !BundledCandidateMigration.HasOwnerConflict(state, pluginId, candidate.Description!);
+                            }
+                            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException)
+                            { bindingMatches = false; }
+                        }
+                    }
+                    sdkUpgrade = !booruFamily && !movedBundle && buildChanged && canSerializePermissions && candidate?.Description is { } sdkDescription &&
                         !startup.Any(other => other.PluginId != pluginId && other.Description is { } otherDescription &&
                             sdkDescription.Sources.Any(source => otherDescription.Sources.Any(item => item.SourceId == source.SourceId))) &&
                         BundledCandidateMigration.CanAutomaticallyUpgradeSdk(document, old, candidate, previous, proofs, present.Length);
-                    bool automaticBundleUpdate = movedBundle || sdkUpgrade || buildChanged && canSerializePermissions &&
+                    bool automaticBundleUpdate = booruUpdate is not null || movedBundle || sdkUpgrade || !booruFamily && buildChanged && canSerializePermissions &&
                         BundledCandidateMigration.CanAutomaticallyUpdateKnownBundle(document, old, candidate, previous, proofs, present.Length);
                     string? sdkPermissions = sdkUpgrade
                         ? BundledRepairPermissionReview.Json(document, old, candidate!) : null;
@@ -287,7 +368,12 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                             if (currentLiveRestrictions is not null)
                                 document = document with { RestrictedSourceIds = document.RestrictedSourceIds.Concat(currentLiveRestrictions)
                                     .Distinct(StringComparer.Ordinal).ToArray() };
-                            bool authorityUnchanged = sdkUpgrade
+                            bool authorityUnchanged = booruUpdate is not null
+                                ? (initialLiveRestrictions is null || currentLiveRestrictions is not null &&
+                                    initialLiveRestrictions.SequenceEqual(currentLiveRestrictions, StringComparer.Ordinal)) &&
+                                    BundledBooruStartup.Plan(document, old, candidate, previous, binding, proofs, startup) is not null &&
+                                    inPlacePermissions == BundledRepairPermissionReview.Json(document, old, candidate)
+                                : sdkUpgrade
                                 ? (initialLiveRestrictions is null || currentLiveRestrictions is not null &&
                                     initialLiveRestrictions.SequenceEqual(currentLiveRestrictions, StringComparer.Ordinal)) &&
                                     BundledCandidateMigration.CanAutomaticallyUpgradeSdk(document, old, candidate, previous, proofs, present.Length) &&
@@ -303,21 +389,31 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                                 sdkUpgrade = false;
                                 automaticUpdateProblem = "Bundled update authority changed during integrity verification.";
                             }
+                            // Check the retained backup before choosing the release. A damaged backup
+                            // blocks this family and leaves the rest of the profile free to start.
+                            else if (booruUpdate is not null && await (reselectionBackupCheck ??= AutomaticUpdateReselectionBackupProblemAsync(
+                                startupOriginal, boundReselectionBackup, cancellationToken)).ConfigureAwait(false) is { } backupProblem)
+                            {
+                                automaticBundleUpdate = false;
+                                automaticUpdateProblem = backupProblem;
+                            }
                             else
                             {
-                                if (binding is not null)
+                                if (booruUpdate is not null) bindingMatches = true;
+                                else if (binding is not null)
                                 {
-                                    // Explicit consent always belongs to the old exact executable, never this build.
-                                    // A narrowing-only declaration accepted here (#130) becomes the reviewed one,
-                                    // otherwise the next start would report the confirmed target as changed.
+                                    // Explicit permission consent is scoped to the old executable.
+                                    // Keep an existing declaration review in sync with the verified target
+                                    // so the binding still matches at the next start.
                                     automaticBinding = binding with { TargetExecutionRevision = candidate.Artifact!.ExecutionRevision,
+                                        AddedSourceId = null, // A later #130 update has its own independently verified authority.
                                         ReauthorizedPermissionFingerprint = null,
-                                        ReviewedDescriptionFingerprint = sdkUpgrade || binding.ReviewedDescriptionFingerprint is null
-                                            ? binding.ReviewedDescriptionFingerprint
+                                        ReviewedDescriptionFingerprint = binding.ReviewedDescriptionFingerprint is null
+                                            ? null
                                             : BundledCandidateMigration.DescriptionHash(candidate.Description!) };
                                     bindingMatches = true;
                                 }
-                                if (!movedBundle && !sdkUpgrade && previous.ExecutionRevision is { } fromExecution &&
+                                if (booruUpdate is null && !movedBundle && !sdkUpgrade && previous.ExecutionRevision is { } fromExecution &&
                                     BundledCandidateMigration.DescribeInPlaceCarryOver(document, old, candidate!, previous) is { } carried)
                                     carryOver = (fromExecution, candidate!.CandidatePath ?? "", carried);
                             }
@@ -330,6 +426,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     }
                     if (automaticUpdateProblem is not null)
                         next = next with { Problem = automaticUpdateProblem };
+                    else if (localMoveNeedsReview)
+                        next = next with { Problem = PluginActivationProblems.InstalledBuildChanged };
                     else if (candidate is null || !candidate.IsPresent || candidate.Problem is not null || candidate.Artifact is null || candidate.Description is null)
                         next = next with { Problem = candidate?.Problem ?? "Selected candidate is unavailable." };
                     else if (binding is not null && !bindingMatches)
@@ -358,11 +456,15 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     else
                     {
                         PluginReleaseSnapshot? basis = MatchingBasis(old, candidate.CandidateId);
-                        if (automaticBundleUpdate)
-                            release = new(candidate.CandidateId, candidate.Artifact, candidate.Description, old.Pending?.Configuration ?? previous.Release!.Configuration);
+                        if (movedLocalBasis is not null)
+                            release = new(candidate.CandidateId, candidate.Artifact, candidate.Description, movedLocalBasis.Configuration);
+                        else if (automaticBundleUpdate)
+                            release = new(candidate.CandidateId, candidate.Artifact, candidate.Description,
+                                booruUpdate?.Configuration ?? old.Pending?.Configuration ?? previous.Release!.Configuration);
                         else if (basis?.ExecutionRevision == candidate.Artifact.ExecutionRevision &&
                             SdkJson.Serialize(basis.Description).AsSpan().SequenceEqual(SdkJson.Serialize(candidate.Description)))
-                            release = basis;
+                            release = candidate.Artifact.MarketplacePackageId is not null
+                                ? basis with { Artifact = candidate.Artifact } : basis;
                         else
                         {
                             ConfigurationMigrationResult migration = PluginSettingsMigration.Migrate(basis, candidate.Description);
@@ -370,6 +472,16 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                                 next = next with { Problem = "Settings correction required: " + string.Join("; ", migration.Issues.Select(issue => issue.Path + ": " + issue.Message)) };
                             else release = new(candidate.CandidateId, candidate.Artifact, candidate.Description, migration.Configuration);
                         }
+                    }
+                }
+                if (release is not null && CheckArtifactAsync is { } checkArtifact)
+                {
+                    PluginCandidateSnapshot? candidate = inventory.FirstOrDefault(item => item.CandidateId == release.CandidateId);
+                    if (await checkArtifact(release.Artifact, release.Description.PluginId, candidate?.CandidatePath,
+                        cancellationToken).ConfigureAwait(false) is { } problem)
+                    {
+                        next = next with { Problem = problem };
+                        release = null;
                     }
                 }
                 if (release is not null)
@@ -384,10 +496,33 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         next = next with { Problem = "Source identity conflict requires explicit selection: " + string.Join(", ", conflicts.Concat(newConflicts)) };
                     else
                     {
+                        if (booruUpdate is not null)
+                        {
+                            byte[] backupSource = startupOriginal ?? throw new InvalidOperationException("Missing established plugin profile.");
+                            string backupHash = document.ReselectionBackupSha256
+                                ?? Convert.ToHexStringLower(SHA256.HashData(backupSource));
+                            try
+                            {
+                                await PreserveReselectionBackupAsync(backupSource, backupHash, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                            {
+                                next = next with { Problem = "Automatic bundled update deferred: " + error.Message };
+                                plugins.Add(SameExceptRevision(old, next) ? old : next);
+                                continue;
+                            }
+                            document = document with { ReselectionBackupSha256 = backupHash };
+                        }
                         PluginReleaseSnapshot? lastGood = old.LastGood;
-                        if (old.Active is not null && !SameBuild(old.Active, release)) lastGood = old.Active;
+                        if (movedLocalBasis is not null)
+                        {
+                            if (lastGood is not null && lastGood.CandidateId == movedLocalBasis.CandidateId &&
+                                lastGood.ExecutionRevision == release.ExecutionRevision)
+                                lastGood = lastGood with { CandidateId = release.CandidateId, Artifact = release.Artifact };
+                        }
+                        else if (old.Active is not null && !SameBuild(old.Active, release)) lastGood = old.Active;
                         PluginSdkTransitionSnapshot? sdkTransition = sdkUpgrade
-                            ? new("1.0.0", "1.1.0", release.ExecutionRevision)
+                            ? new((old.Active ?? old.LastGood)!.Description.SdkVersion, release.Description.SdkVersion, release.ExecutionRevision)
                             : old.AutomaticSdkTransition is { } existingTransition &&
                                 old.Active?.ExecutionRevision == existingTransition.ExecutionRevision &&
                                 release.ExecutionRevision == existingTransition.ExecutionRevision &&
@@ -395,7 +530,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                                     ? existingTransition : null;
                         next = next with { Active = release, Pending = null, LastGood = lastGood ?? release,
                             ExplicitlySelectedBuild = null, UnconfiguredInstalledBuild = null,
-                            SelectedCandidateId = movedBundle ? release.CandidateId : next.SelectedCandidateId,
+                            SelectedCandidateId = movedBundle || movedLocalBasis is not null ? release.CandidateId : next.SelectedCandidateId,
+                            BundledSourceOptIn = booruUpdate?.AddedSource ?? old.BundledSourceOptIn,
                             Pinned = old.Pinned is null ? null : release, AutomaticSdkTransition = sdkTransition,
                             LifecycleRevision = checked(old.LifecycleRevision + 1),
                             Problem = present.Length > 1 ? "Multiple candidates exist; the selected candidate is retained."
@@ -412,26 +548,48 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         }
                         // Advance an established binding only with the accepted activation,
                         // never while a later ownership/conflict check can still reject it.
-                        if (automaticBinding is { } acceptedBinding)
+                        if (booruUpdate is not null)
+                        {
+                            // The verified delivery is now selected directly. Any prior binding
+                            // remains in the immutable backup and no longer supplies startup authority.
+                            document = document with { Bindings = document.Bindings.Where(value => value.PluginId != pluginId).ToArray() };
+                        }
+                        else if (automaticBinding is { } acceptedBinding)
                             document = document with { Bindings = document.Bindings
                                 .Select(value => value.PluginId == pluginId ? acceptedBinding : value).ToArray() };
                         if (carryOver is { } accepted && accepted.From != release.ExecutionRevision)
                             carryOvers.Add((pluginId, accepted.From, release.ExecutionRevision, accepted.Path, accepted.Carried,
                                 pinnedUpdate ? release.Description.PluginVersion : null));
-                        // Any accepted 1.1.0 build, automatic or explicitly reviewed, uses up the SDK bridge.
-                        if (release.Description.SdkVersion == "1.1.0" && document.Provenance.Any(p => p.PluginId == pluginId) &&
-                            !document.AcceptedSdkUpgrades.Any(u => u.PluginId == pluginId))
+                        // Any accepted delivered build consumes the bridge to its SDK version.
+                        if (release.Description.SdkVersion is "1.1.0" or "1.2.0" && document.Provenance.Any(p => p.PluginId == pluginId) &&
+                            !BundledCandidateMigration.HasAcceptedSdk(document, pluginId, release.Description.SdkVersion))
                             document = document with { AcceptedSdkUpgrades = document.AcceptedSdkUpgrades
-                                .Append(new AcceptedSdkUpgrade(pluginId, release.ExecutionRevision)).ToArray() };
+                                .Where(upgrade => upgrade.PluginId != pluginId)
+                                .Append(new AcceptedSdkUpgrade(pluginId, release.ExecutionRevision)
+                                { SdkVersion = release.Description.SdkVersion }).ToArray() };
                     }
                 }
                 // The activation attempt above clears Active and advances the lifecycle fence so that a
                 // blocked or failed start never keeps presenting a stale active build. When the attempt
                 // ends exactly where it began, nothing changed: keep the persisted entry (and its fence)
                 // so a clean start on an unchanged profile writes nothing.
+                int candidatesBeforeCleanup = next.Candidates.Count;
+                next = RetireMissingCandidates(next, document.Bindings.FirstOrDefault(b => b.PluginId == pluginId), history, proofs);
+                prunedInventory |= candidatesBeforeCleanup != next.Candidates.Count;
                 plugins.Add(SameExceptRevision(old, next) ? old : next);
             }
-            return document with { Profile = state with { Plugins = plugins } };
+            document = document with { Profile = state with { Plugins = plugins } };
+            if (proofs is null) return document;
+            var retainedProofs = RetainProvenance(document, observations);
+            prunedInventory |= retainedProofs.Count < document.Provenance.Count;
+            if (prunedInventory && document.InventoryBackupSha256 is null && startupOriginal is not null)
+            {
+                string hash = Convert.ToHexStringLower(SHA256.HashData(startupOriginal));
+                await PreserveExactFileAsync(Path.Combine(directory, $"state.pre-inventory-{hash}.json"),
+                    startupOriginal, MaximumStoreBytes, cancellationToken, "Plugin inventory backup").ConfigureAwait(false);
+                document = document with { InventoryBackupSha256 = hash };
+            }
+            return document with { Provenance = retainedProofs };
         }, cancellationToken));
     }
 
@@ -453,12 +611,16 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         SdkJson.Serialize(old).AsSpan().SequenceEqual(SdkJson.Serialize(next with { LifecycleRevision = old.LifecycleRevision }));
 
     private async Task<PluginProfileSnapshot> MutateStartupDocumentAsync(long expectedRevision,
-        Func<BundledProfileDocument, Task<BundledProfileDocument>> update, CancellationToken cancellationToken)
+        Func<BundledProfileDocument, byte[]?, Task<BundledProfileDocument>> update,
+        CancellationToken cancellationToken)
     {
         // Same lock order as explicit reselection: live source permissions, then
         // profile writer lease. Never inherit a permission added during async IO.
         if (repairPermissionGate is not null) await repairPermissionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { return await MutateDocumentAsync(expectedRevision, update, cancellationToken, skipWriteWhenUnchanged: true).ConfigureAwait(false); }
+        try
+        {
+            return await MutateDocumentAsync(expectedRevision, update, cancellationToken, skipWriteWhenUnchanged: true).ConfigureAwait(false);
+        }
         finally { repairPermissionGate?.Release(); }
     }
 
@@ -474,41 +636,50 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         return superseded.Count == 0 ? preview : preview with { Rows = preview.Rows.Where(row => !superseded.Contains(row.PluginId)).ToArray() };
     }
 
-    public Task<PluginProfileSnapshot> ConfirmBundledRepairAsync(BundledCandidateRepair repair, long expectedRevision,
+    public async Task<PluginProfileSnapshot> ConfirmBundledRepairAsync(BundledCandidateRepair repair, long expectedRevision,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(repair);
-        return MutateDocumentAsync(expectedRevision, async document =>
+        const string blocked = "Bundled repair is blocked or the preview changed. Review it again.";
+        // A live authority without its writer gate can change even after the last rights check.
+        if (repairRestrictedSources is not null && repairPermissionGate is null)
+            throw new InvalidOperationException(blocked);
+        if (repairPermissionGate is not null) await repairPermissionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            document = WithCurrentRepairRestrictions(document);
-            BundledCandidateRepair? current = BundledCandidateMigration.Preview(document).Rows
-                .SingleOrDefault(row => row.PluginId == repair.PluginId && row.OldCandidateId == repair.OldCandidateId);
-            if (current is null || current != repair || !current.CanConfirm)
-                throw new InvalidOperationException("Bundled repair is blocked or the preview changed. Review it again.");
-            PluginActivationSnapshot plugin = Find(document.Profile, current.PluginId);
-            PluginCandidateSnapshot candidate = AvailableCandidate(plugin, current.NewCandidateId!);
-            DeliveredCandidateProvenance proof = document.Provenance.Single(p => p.SlotId == current.SlotId &&
-                BundledCandidateMigration.Matches(p, candidate));
-            // Revalidate both delivered bytes and immutable cache before committing the exact reviewed build.
-            await PluginInstallationInventory.VerifyRepairTargetAsync(proof, candidate.Artifact!, candidate.Description!, cancellationToken).ConfigureAwait(false);
-            document = WithCurrentRepairRestrictions(document);
-            if (BundledCandidateMigration.HasInheritedRights(document, plugin, candidate, current.BuildChanged))
-                throw new InvalidOperationException("Bundled replacement would inherit permissions; repair is blocked.");
-            PreReplacementBasis previous = BundledCandidateMigration.TrustedPreReplacementBasis(document, plugin);
-            PluginReleaseSnapshot basis = previous.Release ?? throw new InvalidOperationException("No trusted pre-replacement configuration is retained.");
-            PluginReleaseSnapshot pending = new(candidate.CandidateId, candidate.Artifact!, candidate.Description!, basis.Configuration);
-            BundledRepairBinding binding = new(plugin.PluginId, plugin.SelectedCandidateId!, basis.ExecutionRevision,
-                candidate.CandidateId, candidate.Artifact!.ExecutionRevision, proof.SlotId)
-                { OriginalRelease = Clone(basis) };
-            // Keep the user's original selection as the anchor. Only this explicit, versioned binding
-            // selects a different execution at next startup. No owner/grant/pin/config rewrite.
-            return document with
+            return await MutateDocumentAsync(expectedRevision, async document =>
             {
-                Profile = Replace(document.Profile, plugin with { Pending = pending, AutomaticSdkTransition = null,
-                    Problem = "Confirmed bundled repair saved for next start; original selection and rollback retained." }),
-                Bindings = document.Bindings.Where(b => b.PluginId != plugin.PluginId).Append(binding).ToArray()
-            };
-        }, cancellationToken);
+                document = WithCurrentRepairRestrictions(document);
+                BundledCandidateRepair? current = BundledCandidateMigration.Preview(document).Rows
+                    .SingleOrDefault(row => row.PluginId == repair.PluginId && row.OldCandidateId == repair.OldCandidateId);
+                if (current is null || current != repair || !current.CanConfirm)
+                    throw new InvalidOperationException(blocked);
+                PluginActivationSnapshot plugin = Find(document.Profile, current.PluginId);
+                PluginCandidateSnapshot candidate = AvailableCandidate(plugin, current.NewCandidateId!);
+                DeliveredCandidateProvenance proof = document.Provenance.Single(p => p.SlotId == current.SlotId &&
+                    BundledCandidateMigration.Matches(p, candidate));
+                // Revalidate both delivered bytes and immutable cache before committing the exact reviewed build.
+                await PluginInstallationInventory.VerifyRepairTargetAsync(proof, candidate.Artifact!, candidate.Description!, cancellationToken).ConfigureAwait(false);
+                document = WithCurrentRepairRestrictions(document);
+                if (BundledCandidateMigration.HasInheritedRights(document, plugin, candidate, current.BuildChanged))
+                    throw new InvalidOperationException("Bundled replacement would inherit permissions; repair is blocked.");
+                PreReplacementBasis previous = BundledCandidateMigration.TrustedPreReplacementBasis(document, plugin);
+                PluginReleaseSnapshot basis = previous.Release ?? throw new InvalidOperationException("No trusted pre-replacement configuration is retained.");
+                PluginReleaseSnapshot pending = new(candidate.CandidateId, candidate.Artifact!, candidate.Description!, basis.Configuration);
+                BundledRepairBinding binding = new(plugin.PluginId, plugin.SelectedCandidateId!, basis.ExecutionRevision,
+                    candidate.CandidateId, candidate.Artifact!.ExecutionRevision, proof.SlotId)
+                    { OriginalRelease = Clone(basis) };
+                // Keep the user's original selection as the anchor. Only this explicit, versioned binding
+                // selects a different execution at next startup. No owner/grant/pin/config rewrite.
+                return document with
+                {
+                    Profile = Replace(document.Profile, plugin with { Pending = pending, AutomaticSdkTransition = null,
+                        Problem = PluginActivationProblems.RepairConfirmed }),
+                    Bindings = document.Bindings.Where(b => b.PluginId != plugin.PluginId).Append(binding).ToArray()
+                };
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        finally { repairPermissionGate?.Release(); }
     }
 
     private BundledProfileDocument WithCurrentRepairRestrictions(BundledProfileDocument document) => repairRestrictedSources is null
@@ -556,7 +727,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             PluginSdkTransitionSnapshot transition = plugin.AutomaticSdkTransition
                 ?? throw new InvalidOperationException("No automatic SDK transition is awaiting explicit review.");
             if (transition.ExplicitlyApproved || transition.ExecutionRevision != executionRevision ||
-                transition.FromSdkVersion != "1.0.0" || transition.ToSdkVersion != "1.1.0" ||
+                !BundledCandidateMigration.IsSupportedSdkUpgrade(transition.FromSdkVersion, transition.ToSdkVersion) ||
                 plugin.Active is not { } active || active.ExecutionRevision != executionRevision ||
                 active.Description.SdkVersion != transition.ToSdkVersion)
                 throw new InvalidOperationException("The automatic SDK transition changed or is no longer active. Review it again.");
@@ -567,12 +738,13 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         }, cancellationToken);
 
     public Task<PluginProfileSnapshot> SelectCandidateAsync(string pluginId, string candidateId, long expectedRevision,
-        CancellationToken cancellationToken = default) => MutateDocumentAsync(expectedRevision, document =>
+        CancellationToken cancellationToken = default) => MutateDocumentAsync(expectedRevision, async document =>
     {
         PluginProfileSnapshot state = document.Profile;
         PluginActivationSnapshot plugin = Find(state, pluginId);
         PluginCandidateSnapshot candidate = AvailableCandidate(plugin, candidateId);
         RequireOrdinaryCandidateSelection(document, plugin, candidate);
+        await RequireAllowedArtifactAsync(candidate.Artifact!, pluginId, candidate.CandidatePath, cancellationToken).ConfigureAwait(false);
         PluginReleaseSnapshot? sameCodeAlias = BundledCandidateMigration.IdenticalEstablishedLocalAlias(document, plugin, candidate, IsProfileLocal(candidate));
         PluginReleaseSnapshot? savedDraft = MatchingBuildDraft(plugin.InstalledBuildDraft, candidate);
         ConfigurationMigrationResult migration = PluginSettingsMigration.Migrate(savedDraft ?? MatchingBasis(plugin, candidateId) ?? sameCodeAlias, candidate.Description!);
@@ -585,14 +757,14 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             AutomaticSdkTransition = null,
             Problem = migration.Configuration is null ? "Selected candidate needs settings correction: " + string.Join("; ", migration.Issues.Select(issue => issue.Message)) : null })
             with { SelectedSourceOwners = selectedSources };
-        return Task.FromResult(document with { Profile = next, Bindings = document.Bindings.Where(b => b.PluginId != pluginId).ToArray() });
+        return document with { Profile = next, Bindings = document.Bindings.Where(b => b.PluginId != pluginId).ToArray() };
     }, cancellationToken);
 
     public Task<PluginProfileSnapshot> SaveConfigurationAsync(string pluginId, string candidateId, PluginConfiguration configuration,
         long expectedRevision, CancellationToken cancellationToken = default)
     {
         configuration = Clone(configuration);
-        return MutateDocumentAsync(expectedRevision, document =>
+        return MutateDocumentAsync(expectedRevision, async document =>
         {
             PluginProfileSnapshot state = document.Profile;
             PluginActivationSnapshot plugin = Find(state, pluginId);
@@ -600,12 +772,15 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             PluginCandidateSnapshot? candidate = pinned is null ? AvailableCandidate(plugin, candidateId) : null;
             if (candidate is not null) RequireOrdinaryCandidateSelection(document, plugin, candidate);
             PluginDescription description = pinned?.Description ?? candidate!.Description!;
+            PluginArtifact artifact = pinned?.Artifact ?? candidate!.Artifact!;
+            string? path = candidate?.CandidatePath ?? plugin.Candidates.FirstOrDefault(item => item.CandidateId == candidateId)?.CandidatePath;
+            await RequireAllowedArtifactAsync(artifact, pluginId, path, cancellationToken).ConfigureAwait(false);
             ThrowValidation(SdkValidation.ValidateConfiguration(description, configuration));
             Dictionary<string, SettingsSnapshot> sources = description.Sources.ToDictionary(source => source.SourceId,
                 source => PluginSettingsMigration.WithDefaults(source.Settings, configuration.SourceSettings[source.SourceId]), StringComparer.Ordinal);
             PluginConfiguration saved = new(Guid.NewGuid().ToString("N"),
                 PluginSettingsMigration.WithDefaults(description.Settings, configuration.PluginSettings), sources);
-            PluginReleaseSnapshot pending = new(candidateId, pinned?.Artifact ?? candidate!.Artifact!, description, saved);
+            PluginReleaseSnapshot pending = new(candidateId, artifact, description, saved);
             if (candidate is not null && !HasExplicitBuildSelection(plugin, candidate))
             {
                 PreReplacementBasis previous = BundledCandidateMigration.TrustedPreReplacementBasis(document, plugin);
@@ -614,45 +789,63 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 if (InstalledBuildChanged(candidate, retained, buildChanged))
                 {
                     bool samePending = MatchingBuildDraft(plugin.Pending, candidate) is not null;
-                    return Task.FromResult(document with { Profile = Replace(state, plugin with
+                    return document with { Profile = Replace(state, plugin with
                     {
                         InstalledBuildDraft = pending,
                         Pending = samePending ? null : plugin.Pending
-                    }) });
+                    }) };
                 }
             }
             bool bound = document.Bindings.Any(b => b.PluginId == pluginId && b.SelectedCandidateId == plugin.SelectedCandidateId &&
                 b.TargetCandidateId == candidateId && b.TargetExecutionRevision == pending.ExecutionRevision);
-            return Task.FromResult(document with { Profile = Replace(state, plugin with
+            return document with { Profile = Replace(state, plugin with
                 { SelectedCandidateId = bound ? plugin.SelectedCandidateId : candidateId, Pending = pending,
-                    AutomaticSdkTransition = null, Problem = null }) });
+                    AutomaticSdkTransition = null, Problem = null }) };
         }, cancellationToken);
     }
 
     public Task<PluginProfileSnapshot> SelectRollbackAsync(string pluginId, long expectedRevision,
-        CancellationToken cancellationToken = default) => MutateAsync(expectedRevision, state =>
+        CancellationToken cancellationToken = default) => MutateDocumentAsync(expectedRevision, async document =>
     {
+        PluginProfileSnapshot state = document.Profile;
         PluginActivationSnapshot plugin = Find(state, pluginId);
         PluginReleaseSnapshot release = plugin.LastGood ?? throw new InvalidOperationException("No retained good release is available for rollback.");
+        string? path = plugin.Candidates.FirstOrDefault(candidate => candidate.CandidateId == release.CandidateId)?.CandidatePath;
+        await RequireAllowedArtifactAsync(release.Artifact, pluginId, path, cancellationToken).ConfigureAwait(false);
         Dictionary<string, string> selectedSources = new(state.SelectedSourceOwners, StringComparer.Ordinal);
         foreach (SourceDescription source in release.Description.Sources) selectedSources[source.SourceId] = pluginId;
-        return Replace(state, plugin with { SelectedCandidateId = release.CandidateId, Pending = release, Pinned = release,
+        return document with { Profile = Replace(state, plugin with { SelectedCandidateId = release.CandidateId, Pending = release, Pinned = release,
             ExplicitlySelectedBuild = null, AutomaticSdkTransition = null, Problem = null })
-            with { SelectedSourceOwners = selectedSources };
+            with { SelectedSourceOwners = selectedSources } };
     }, cancellationToken);
 
-    public async Task<PluginProfileSnapshot> SetEnabledAsync(string pluginId, bool enabled, long expectedRevision,
-        CancellationToken cancellationToken = default)
+    private async Task RequireAllowedArtifactAsync(PluginArtifact artifact, string pluginId, string? path, CancellationToken token)
+    {
+        if (CheckArtifactAsync is { } checkArtifact && await checkArtifact(artifact, pluginId, path, token).ConfigureAwait(false) is { } problem)
+            throw new InvalidOperationException(problem);
+    }
+
+    public Task<PluginProfileSnapshot> SetEnabledAsync(string pluginId, bool enabled, long expectedRevision,
+        CancellationToken cancellationToken = default) =>
+        SetEnabledCoreAsync(pluginId, enabled, expectedRevision, cancellationToken);
+
+    // The desktop family site switch is prepared under the same revision check as the master switch.
+    internal Task<PluginProfileSnapshot> SetEnabledWithPreparationAsync(string pluginId, bool enabled, long expectedRevision,
+        Func<Action> prepareCommit, CancellationToken cancellationToken) =>
+        SetEnabledCoreAsync(pluginId, enabled, expectedRevision, cancellationToken, prepareCommit);
+
+    private async Task<PluginProfileSnapshot> SetEnabledCoreAsync(string pluginId, bool enabled, long expectedRevision,
+        CancellationToken cancellationToken, Func<Action>? prepareCommit = null)
     {
         PluginLifecycleChange? change = null;
-        PluginProfileSnapshot result = await MutateAsync(expectedRevision, state =>
+        PluginProfileSnapshot result = await MutateDocumentAsync(expectedRevision, document =>
         {
-            PluginActivationSnapshot plugin = Find(state, pluginId);
-            if (plugin.Enabled == enabled) return state;
+            PluginActivationSnapshot plugin = Find(document.Profile, pluginId);
+            if (plugin.Enabled == enabled) return Task.FromResult(document);
             PluginActivationSnapshot updated = plugin with { Enabled = enabled, LifecycleRevision = checked(plugin.LifecycleRevision + 1) };
             change = new(pluginId, enabled, updated.LifecycleRevision);
-            return Replace(state, updated);
-        }, cancellationToken).ConfigureAwait(false);
+            return Task.FromResult(document with { Profile = Replace(document.Profile, updated) });
+        }, cancellationToken, prepareCommit: prepareCommit).ConfigureAwait(false);
         if (change is not null) LifecycleChanged?.Invoke(change);
         return result;
     }
@@ -696,10 +889,17 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         CancellationToken cancellationToken) => MutateDocumentAsync(expectedRevision,
             document => Task.FromResult(document with { Profile = update(document.Profile) }), cancellationToken);
 
-    private async Task<PluginProfileSnapshot> MutateDocumentAsync(long expectedRevision,
+    private Task<PluginProfileSnapshot> MutateDocumentAsync(long expectedRevision,
         Func<BundledProfileDocument, Task<BundledProfileDocument>> update, CancellationToken cancellationToken,
         bool preserveReselectionBackup = false, bool skipWriteWhenUnchanged = false,
-        Func<byte[], CancellationToken, Task>? preserveOriginal = null)
+        Func<byte[], CancellationToken, Task>? preserveOriginal = null,
+        Func<Action>? prepareCommit = null) => MutateDocumentAsync(expectedRevision, (document, _) => update(document),
+            cancellationToken, preserveReselectionBackup, skipWriteWhenUnchanged, preserveOriginal, prepareCommit);
+
+    private async Task<PluginProfileSnapshot> MutateDocumentAsync(long expectedRevision,
+        Func<BundledProfileDocument, byte[]?, Task<BundledProfileDocument>> update, CancellationToken cancellationToken,
+        bool preserveReselectionBackup = false, bool skipWriteWhenUnchanged = false,
+        Func<byte[], CancellationToken, Task>? preserveOriginal = null, Func<Action>? prepareCommit = null)
     {
         // Opt-in startup evidence: boundary markers only (inert without an active diagnostic run).
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "begin");
@@ -713,14 +913,14 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         PluginProfileSnapshot state = document.Profile;
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "read");
         if (state.Revision != expectedRevision) throw new PluginProfileConflictException(expectedRevision, state.Revision);
-        BundledProfileDocument updated = await update(document).ConfigureAwait(false);
+        BundledProfileDocument updated = await update(document, original).ConfigureAwait(false);
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "decided");
         // A startup observation that changes nothing must not advance the profile revision or
         // rewrite the file; an existing profile stays byte-identical across clean starts.
         // A v1 document is never skipped: every startup still carries it through the writer
         // (pre-v2 backup policy and migration), exactly as before.
         if (skipWriteWhenUnchanged && original is not null && originalVersion != FormatVersion && !preserveReselectionBackup &&
-            SdkJson.Serialize(document).AsSpan().SequenceEqual(SdkJson.Serialize(updated))) return Clone(state);
+            SdkJson.Serialize(document).AsSpan().SequenceEqual(SdkJson.Serialize(updated))) return WithRepairTargets(Clone(state), document.Bindings);
         if (preserveReselectionBackup && original is not null)
             updated = updated with { ReselectionBackupSha256 = document.ReselectionBackupSha256
                 ?? Convert.ToHexStringLower(SHA256.HashData(original)) };
@@ -729,7 +929,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         ValidateState(next);
         BundledCandidateMigration.Validate(updated);
         bool deliveredFormat = originalVersion == DeliveredFormatVersion || updated.Provenance.Count != 0 || updated.Bindings.Count != 0 || updated.RestrictedSourceIds.Count != 0;
-        byte[] payload = deliveredFormat ? SdkJson.Serialize(updated) : SdkJson.Serialize(next);
+        byte[] payload = deliveredFormat ? JsonSerializer.SerializeToUtf8Bytes(updated, PayloadJsonOptions)
+            : JsonSerializer.SerializeToUtf8Bytes(next, PayloadJsonOptions);
         if (payload.Length > SdkLimits.MaximumMetadataBytes * 2) throw new IOException("Plugin profile payload exceeds its bounded store size.");
         Envelope envelope = new(deliveredFormat ? DeliveredFormatVersion : FormatVersion, Convert.ToHexString(SHA256.HashData(payload)), payload);
         byte[] bytes = SdkJson.Serialize(envelope);
@@ -747,6 +948,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             await preserveOriginal(original, cancellationToken).ConfigureAwait(false);
         string temporary = Path.Combine(directory, ".state-" + Guid.NewGuid().ToString("N") + ".tmp");
         bool preserveTemporary = false;
+        Action? undoPreparation = null;
         try
         {
             await using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192, FileOptions.WriteThrough))
@@ -756,13 +958,19 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             }
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "flushed");
             cancellationToken.ThrowIfCancellationRequested();
+            undoPreparation = prepareCommit?.Invoke();
             // Windows MoveFileEx can deny overwrite while a share-delete reader holds
             // the old revision open. ReplaceFile supports that reader and keeps its
             // complete snapshot alive while publishing the new revision atomically.
             // The stable writer lease prevents competing initial creates/replacements.
             if (File.Exists(path))
             {
-                try { File.Replace(temporary, path, destinationBackupFileName: null); }
+                try
+                {
+                    if (!OperatingSystem.IsWindows() || !WindowsProfileCopyAccess.TryReplaceWithEquivalentAcl(temporary, path,
+                        backupPath: null, inheritedFromProfile: Path.GetDirectoryName(directory)))
+                        File.Replace(temporary, path, destinationBackupFileName: null);
+                }
                 catch (IOException exception) when (OperatingSystem.IsWindows()
                     && (exception.HResult == unchecked((int)0x80070498)
                         || exception.HResult == unchecked((int)0x80070499)))
@@ -776,9 +984,18 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             }
             else File.Move(temporary, path);
         }
+        catch (Exception writeError) when (undoPreparation != null)
+        {
+            try { undoPreparation(); }
+            catch (Exception rollbackError)
+            {
+                throw new IOException(rollbackError.Message, new AggregateException(writeError, rollbackError));
+            }
+            throw;
+        }
         finally { if (!preserveTemporary && File.Exists(temporary)) File.Delete(temporary); }
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "replaced");
-        return Clone(next);
+        return WithRepairTargets(Clone(next), updated.Bindings);
     }
 
     private static async Task<byte[]> ReadBoundedStateBytesAsync(string file, CancellationToken token, int limit = MaximumStoreBytes)
@@ -786,7 +1003,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         await using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (stream.Length > limit) throw new IOException("Plugin state backup size limit exceeded.");
         byte[] bytes = new byte[checked((int)stream.Length)];
-        await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        try { await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false); }
+        finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         return bytes;
     }
 
@@ -806,7 +1024,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 if (envelope.Version != FormatVersion || envelope.Payload is null ||
                     envelope.Sha256 != Convert.ToHexString(SHA256.HashData(envelope.Payload)))
                     throw new JsonException("Invalid pre-v2 backup envelope.");
-                ValidateState(SdkJson.Deserialize<PluginProfileSnapshot>(envelope.Payload));
+                ValidateState(ReadPayload<PluginProfileSnapshot>(envelope.Payload));
             }
             catch (Exception exception) when (exception is JsonException or ArgumentException or InvalidOperationException or OverflowException or NullReferenceException)
             { throw new IOException("Pre-v2 backup is invalid; state was not published.", exception); }
@@ -853,8 +1071,20 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    private async Task<PluginProfileSnapshot> ReadCoreAsync(CancellationToken cancellationToken) =>
-        (await ReadDocumentCoreAsync(cancellationToken).ConfigureAwait(false)).Profile;
+    private async Task<PluginProfileSnapshot> ReadCoreAsync(CancellationToken cancellationToken)
+    {
+        var document = await ReadDocumentCoreAsync(cancellationToken).ConfigureAwait(false);
+        return WithRepairTargets(document.Profile, document.Bindings);
+    }
+
+    private static PluginProfileSnapshot WithRepairTargets(PluginProfileSnapshot profile, IReadOnlyList<BundledRepairBinding> bindings)
+    {
+        if (bindings.Count == 0) return profile;
+        var targets = bindings.ToDictionary(binding => (binding.PluginId, binding.SelectedCandidateId), binding => binding.TargetCandidateId);
+        return profile with { Plugins = profile.Plugins.Select(plugin => plugin.SelectedCandidateId is { } anchor &&
+            targets.TryGetValue((plugin.PluginId, anchor), out string? target)
+            ? plugin with { RepairTargetCandidateId = target } : plugin).ToArray() };
+    }
 
     private async Task<BundledProfileDocument> ReadDocumentCoreAsync(CancellationToken cancellationToken,
         Action<byte[], int>? validatedEnvelope = null)
@@ -867,7 +1097,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 await using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 if (stream.Length > MaximumStoreBytes) throw new JsonException("Store size limit exceeded.");
                 bytes = new byte[checked((int)stream.Length)];
-                await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
+                try { await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false); }
+                finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
             }
             catch (FileNotFoundException) { return new(Empty(), [], [], []); }
             catch (DirectoryNotFoundException) { return new(Empty(), [], [], []); }
@@ -876,15 +1107,44 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 !string.Equals(envelope.Sha256, Convert.ToHexString(SHA256.HashData(envelope.Payload)), StringComparison.Ordinal))
                 throw new JsonException("Store version or integrity check failed.");
             BundledProfileDocument document = envelope.Version == FormatVersion
-                ? new(SdkJson.Deserialize<PluginProfileSnapshot>(envelope.Payload), [], [], [])
-                : SdkJson.Deserialize<BundledProfileDocument>(envelope.Payload);
+                ? new(ReadPayload<PluginProfileSnapshot>(envelope.Payload), [], [], [])
+                : ReadPayload<BundledProfileDocument>(envelope.Payload);
             ValidateState(document.Profile);
             BundledCandidateMigration.Validate(document);
             validatedEnvelope?.Invoke(bytes, envelope.Version);
-            return document;
+            return MarketplacePackageIdForCandidatePath is { } packageIdForPath
+                ? document with { Profile = document.Profile with
+                    { Plugins = document.Profile.Plugins.Select(plugin => BindMarketplaceArtifacts(plugin, packageIdForPath)).ToArray() } }
+                : document;
         }
         catch (Exception exception) when (exception is JsonException or ArgumentException or InvalidOperationException or OverflowException or NullReferenceException or EndOfStreamException)
         { throw new PluginProfileCorruptException(path, exception); }
+    }
+
+    private static PluginActivationSnapshot BindMarketplaceArtifacts(PluginActivationSnapshot plugin, Func<string?, string?> packageIdForPath)
+    {
+        // The candidate path records the origin even when the package or its receipt is missing.
+        Dictionary<string, string> packages = new(StringComparer.Ordinal);
+        foreach (PluginCandidateSnapshot candidate in plugin.Candidates)
+            if (packageIdForPath(candidate.CandidatePath) is { } packageId) packages.Add(candidate.CandidateId, packageId);
+        if (packages.Count == 0) return plugin;
+
+        PluginArtifact? Bind(PluginArtifact? artifact, string? candidateId) =>
+            artifact is { MarketplacePackageId: null } && candidateId is not null && packages.TryGetValue(candidateId, out string? id)
+                ? artifact with { MarketplacePackageId = id } : artifact;
+        PluginReleaseSnapshot? Release(PluginReleaseSnapshot? release) => release is null ? null
+            : release with { Artifact = Bind(release.Artifact, release.CandidateId)! };
+        PluginCandidateSnapshot Candidate(PluginCandidateSnapshot candidate) =>
+            candidate with { Artifact = Bind(candidate.Artifact, candidate.CandidateId) };
+
+        return plugin with
+        {
+            Active = Release(plugin.Active), Pending = Release(plugin.Pending), LastGood = Release(plugin.LastGood),
+            Pinned = Release(plugin.Pinned), InstalledBuildDraft = Release(plugin.InstalledBuildDraft),
+            Candidates = plugin.Candidates.Select(Candidate).ToArray(),
+            ExplicitlySelectedBuild = plugin.ExplicitlySelectedBuild is { } selected ? Candidate(selected) : null,
+            UnconfiguredInstalledBuild = Bind(plugin.UnconfiguredInstalledBuild, plugin.SelectedCandidateId)
+        };
     }
 
     private async Task<FileStream> AcquireLockAsync(CancellationToken cancellationToken, FileAccess access = FileAccess.ReadWrite)
@@ -996,6 +1256,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         {
             RequireIdentity(plugin.PluginId);
             if (plugin.LifecycleRevision < 0 || plugin.Candidates is null) throw new ArgumentException("Invalid lifecycle state.");
+            if (plugin.BundledSourceOptIn is { } optIn && !BundledFamilyExpansion.IsKnownAddition(plugin.PluginId, optIn))
+                throw new ArgumentException("Invalid bundled source opt-in identity.");
             foreach (PluginCandidateSnapshot candidate in plugin.Candidates)
             {
                 if (!candidateOwners.Add(candidate.CandidateId) || candidate.PluginId != plugin.PluginId) throw new ArgumentException("Conflicting candidate ownership.");
@@ -1010,7 +1272,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 ThrowValidation(SdkValidation.ValidateConfiguration(release.Description, release.Configuration));
             }
             if (plugin.AutomaticSdkTransition is { } transition &&
-                (transition.FromSdkVersion != "1.0.0" || transition.ToSdkVersion != "1.1.0" ||
+                (!BundledCandidateMigration.IsSupportedSdkUpgrade(transition.FromSdkVersion, transition.ToSdkVersion) ||
                  string.IsNullOrWhiteSpace(transition.ExecutionRevision) || transition.ExecutionRevision.Length > 512 ||
                  plugin.Active is not { } active || active.ExecutionRevision != transition.ExecutionRevision ||
                  active.Description.SdkVersion != transition.ToSdkVersion))

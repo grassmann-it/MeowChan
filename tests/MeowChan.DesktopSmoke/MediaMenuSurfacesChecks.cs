@@ -28,11 +28,11 @@ internal static class MediaMenuSurfacesChecks
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
     private static readonly ResourceId ThreadA = new("media-fixture", "g", "100");
 
-    // The common section in its one order (the tagging-queue entry sits right after the tag editor since 76620f29); the open command differs by id only (the media page opens its own window).
     private static readonly string[] Order =
     {
         "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add",
-        "media.export-original", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread"
+        "media.export-original", "media.copy-file", "media.copy-path", "media.copy-file-name",
+        "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread", "booru.media.openPost", "booru.media.copyPost"
     };
 
     internal static async Task RunAsync(MainWindow owner)
@@ -91,7 +91,9 @@ internal static class MediaMenuSurfacesChecks
         await page.BuildTask.WaitAsync(Deadline);
         await UntilAsync(() => page.ShownEntries.Count == 3);
         MediaLibraryTileRow[] rows = page.Grid.ItemsSource!.Cast<MediaLibraryTileRow>().ToArray();
-        MediaLibraryTileRow other = rows[0], bound = rows.Single(row => row.Entry.PostId == "100"), loose = rows.Single(row => row.Entry.PostId == null && row.Entry.Thread == ThreadA);
+        MediaLibraryTileRow other = rows.Single(row => row.Entry.Thread != ThreadA);
+        MediaLibraryTileRow bound = rows.Single(row => row.Entry.Thread == ThreadA && row.Entry.PostId == "100");
+        MediaLibraryTileRow loose = rows.Single(row => row.Entry.PostId == null && row.Entry.Thread == ThreadA);
         page.Grid.SelectedItem = other;
         Control boundControl = await ContainerAsync(page.Grid, bound.Index);
 
@@ -103,12 +105,30 @@ internal static class MediaMenuSurfacesChecks
         Require(ReferenceEquals(page.Grid.SelectedItem, bound) && page.Grid.Selection.Count == 1, "A right-click outside the selection must select the clicked tile alone.");
         RequireOrder(menu);
         MenuItem openExternal = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "media.open-external"));
-        await UntilAsync(() => openExternal.IsEnabled);
+        await UntilAsync(() => openExternal.IsEnabled && menu.Bounds.Height > 0);
         string[] boundSnapshot = Snapshot(menu);
         Console.WriteLine("SMOKE media menu media page (bound): " + string.Join(" | ", boundSnapshot));
         RequireContextSectionLast(menu);
         Require(menu.Items.OfType<MenuItem>().Any(item => item.Tag as string == "media.filter.onlyThread"),
             "The media page lost its own context-specific section.");
+        MenuItem singleExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.export-original");
+        MenuItem selectionMenu = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.menu.selectionAndMatches");
+        Require(Equals(selectionMenu.Header, Texts.T("media.menu.selectionAndMatches")),
+            "Media page Selection & matches submenu label is wrong.");
+        MenuItem[] bulkItems = selectionMenu.Items.OfType<MenuItem>().ToArray();
+        MenuItem selectionExport = bulkItems.Single(item => item.Tag as string == "media.selection.export");
+        MenuItem exportAll = bulkItems.Single(item => item.Tag as string == "media.exportAll");
+        Require(bulkItems.Any(item => item.Tag as string == "media.selection.gallery")
+            && bulkItems.Any(item => item.Tag as string == "media.queue.all")
+            && !menu.Items.OfType<MenuItem>().Any(item => item.Tag as string is "media.selection.gallery" or "media.selection.export" or "media.exportAll" or "media.queue.all"),
+            "Media page selection and all-matches actions must live in the Selection & matches submenu.");
+        Require(!Equals(singleExport.Header, selectionExport.Header)
+            && !Equals(selectionExport.Header, exportAll.Header)
+            && Equals(selectionExport.Header, Texts.T("selection.export")),
+            "Media page menu export labels must be distinct.");
+        double maxMenuHeight = WorkspaceMetrics.MenuFlyoutMaxHeight(shell.ClientSize.Height);
+        Require(menu.Bounds.Height <= maxMenuHeight + 1,
+            $"Media page context menu height {menu.Bounds.Height:0.#} exceeds 70% of window height ({maxMenuHeight:0.#} of {shell.ClientSize.Height:0.#}).");
         Capture(menu, "media-page");
         menu.Close();
 
@@ -132,7 +152,7 @@ internal static class MediaMenuSurfacesChecks
         string several = Texts.T("media.menu.reason.severalSelected");
         Require(page.Grid.Selection.Count == 2 && inside.Items.OfType<MenuItem>().Any(item => item.Tag as string == "media.menu.note"),
             "A right-click inside the selection must keep it and say that the actions apply to it: selected " + page.Grid.Selection.Count);
-        foreach (string single in new[] { "media.open", "gallery.show-in-thread", "media.show-in-folder", "media.copy-path", "media.open-external", "media.details" })
+        foreach (string single in new[] { "gallery.open", "gallery.show-in-thread", "media.show-in-folder", "media.copy-path", "media.open-external", "media.details" })
             Require(Entry(single).Command?.CanExecute(null) != true && (AutomationProperties.GetHelpText(Entry(single)) ?? string.Empty).Contains(several),
                 "Inside a multi-selection the one-file entry " + single + " must say that it needs a single item: " + AutomationProperties.GetHelpText(Entry(single)));
         foreach (string whole in new[] { "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original" })
@@ -158,7 +178,7 @@ internal static class MediaMenuSurfacesChecks
 
         // Keyboard: Menu key and Shift+F10 on the focused tile open the same menu for that tile.
         rows = page.Grid.ItemsSource!.Cast<MediaLibraryTileRow>().ToArray();
-        bound = rows.Single(row => row.Entry.PostId == "100");
+        bound = rows.Single(row => row.Entry.Thread == ThreadA && row.Entry.PostId == "100");
         boundControl = await ContainerAsync(page.Grid, bound.Index);
         page.Grid.SelectedItem = rows.First(row => row != bound);
         foreach ((Key key, KeyModifiers modifiers) in new[] { (Key.Apps, KeyModifiers.None), (Key.F10, KeyModifiers.Shift) })
@@ -297,7 +317,7 @@ internal static class MediaMenuSurfacesChecks
     }
 
     // T3: several files selected in the thread's Media tab. Ctrl+A selects every shown file, the status line counts them, the menu keeps its
-    // common section on the clicked file and adds the selection actions, Esc clears. One selected file never shows the selection actions.
+    // common section on the clicked file and adds the selection actions, Esc clears. With one file selected, only the footer offers the selection actions.
     private static async Task ArchiveSelectionJourneyAsync(MainWindow shell, ArchivePage page, Control list, ArchiveAssetRow bound,
         ArchiveAssetRow looseRow, bool useTiles)
     {
@@ -305,7 +325,7 @@ internal static class MediaMenuSurfacesChecks
         list.Focus();
         await KeyAsync(list, Key.A, KeyModifiers.Control);
         Require(page.SelectedMediaRows().Count == 2, "Ctrl+A did not select both archive files in " + mode + " mode.");
-        WrapPanel bar = page.FindControl<WrapPanel>("ArchiveMediaSelectionBar")!;
+        Grid bar = page.FindControl<Grid>("ArchiveMediaSelectionStrip")!;
         TextBlock status = page.FindControl<TextBlock>("ArchiveMediaSelectionStatus")!;
         Require(bar.IsVisible && status.Text == Texts.T("media.selection.count", 2), "The selection status is missing or wrong in " + mode + " mode: " + status.Text);
         // D4: a selected tile shows a check mark, so the selection is not colour alone.
@@ -321,8 +341,13 @@ internal static class MediaMenuSurfacesChecks
             Require(tags.Contains(expected), "The menu on a selection lacks " + expected + " in " + mode + " mode: " + string.Join(",", tags));
         MenuItem open = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "gallery.open");
         Require(open.IsEnabled, "Open in gallery must stay available on the focused file while several are selected.");
-        Require(menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.export").IsEnabled
+        MenuItem archiveSingleExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.export-original");
+        MenuItem archiveSelectionExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.export");
+        Require(archiveSelectionExport.IsEnabled
             && menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.gallery").IsEnabled, "The selection export and gallery must be available.");
+        Require(!Equals(archiveSingleExport.Header, archiveSelectionExport.Header)
+            && Equals(archiveSelectionExport.Header, Texts.T("selection.export")),
+            "Archive menu selection export label must be distinct from single-file export.");
         Console.WriteLine("SMOKE media menu archive selection " + mode + ": " + string.Join(" | ", Snapshot(menu)));
         MenuItem tag = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.tag");
         if (tag.IsEnabled)
@@ -343,10 +368,10 @@ internal static class MediaMenuSurfacesChecks
         Require(page.SelectedMediaRows().Count == 0 && !bar.IsVisible, "Esc did not clear the selection in " + mode + " mode.");
         if (useTiles) Require(SelectionChecks(list) == 0, "Clearing the selection must hide the tiles' check marks.");
 
-        // One selected file is just the current file: no selection actions, no status line.
         if (list is ListBox box) box.SelectedItem = looseRow; else ((DataGrid)list).SelectedItem = looseRow;
         await IdleAsync();
-        Require(!bar.IsVisible, "A single selected file must not show the selection status.");
+        Require(bar.IsVisible && status.Text == Texts.T("media.selection.count", 1),
+            "The footer did not count the single selected file.");
         await RightClickAsync(await RowControlAsync(list, looseRow), shell);
         Require(!page.ArchiveMediaMenu!.Items.OfType<MenuItem>().Any(item => (item.Tag as string ?? string.Empty).StartsWith("media.selection.", StringComparison.Ordinal)),
             "The menu on a single selected file offers selection actions.");
@@ -374,12 +399,15 @@ internal static class MediaMenuSurfacesChecks
         Require(menu.IsOpen && viewer.MediaMenuSession!.Target == MediaMenuTarget.Of(shown), "The gallery menu is not frozen to the shown medium.");
         string[] pointer = Snapshot(menu);
         Console.WriteLine("SMOKE media menu gallery: " + string.Join(" | ", pointer));
-        RequireOrder(menu, inGallery: true);
+        RequireOrder(menu);
         MenuItem rateAndTag = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.rating.edit");
         Require(rateAndTag.IsEnabled && Equals(rateAndTag.Header, CommandCatalog.Label("media.rating.edit")), "The gallery menu does not offer \"Rate and tag\".");
-        // "Open in gallery" is meaningless inside the gallery; every other common action agrees with the other surfaces.
-        Same("gallery pointer", pointer, "archive tiles", WithoutOpen(archiveTiles));
-        Same("gallery pointer", pointer, "media page", WithoutOpen(mediaPageBound));
+        Require(pointer.Single(line => line.StartsWith("gallery.open|", StringComparison.Ordinal)).Contains("|disabled:", StringComparison.Ordinal),
+            "An already open gallery must disable its open command.");
+        Require(pointer.Single(line => line.StartsWith("media.copy-file|", StringComparison.Ordinal)).Contains("|enabled|", StringComparison.Ordinal),
+            "The gallery must offer copying the shown file.");
+        Same("gallery pointer", WithoutGallerySpecificAvailability(pointer), "archive tiles", WithoutGallerySpecificAvailability(archiveTiles));
+        Same("gallery pointer", WithoutGallerySpecificAvailability(pointer), "media page", WithoutGallerySpecificAvailability(mediaPageBound));
         Capture(menu, "gallery");
         menu.Close();
         await IdleAsync();
@@ -454,9 +482,8 @@ internal static class MediaMenuSurfacesChecks
             Require(viewer.FileOnlyTextValue == expected, "The viewer-less file plate says '" + viewer.FileOnlyTextValue + "' instead of '" + expected + "'.");
             Require(viewer.OpenExternalButton.IsEffectivelyEnabled && viewer.FileOnlyFolderButton.IsEffectivelyEnabled,
                 "The viewer-less file plate does not offer both ways forward.");
-            Require(Equals(viewer.OpenExternalButton.Content, CommandCatalog.Label("media.open-external"))
-                && Equals(viewer.FileOnlyFolderButton.Content, CommandCatalog.Label("media.show-in-folder")),
-                "The viewer-less file buttons are not labeled by their commands.");
+            CheckFileButton(viewer.OpenExternalButton, "media.open-external");
+            CheckFileButton(viewer.FileOnlyFolderButton, "media.show-in-folder");
             viewer.OpenExternalButton.Command!.Execute(null);
             await UntilAsync(() => launched != null);
             Require(launched == pdf.Asset.Path, "The default program was asked to open '" + launched + "' instead of the shown file.");
@@ -475,6 +502,15 @@ internal static class MediaMenuSurfacesChecks
             Console.WriteLine("SMOKE media menu file without viewer: plate '" + expected + "' with default-program and folder actions; path copy via the gallery menu; fakes only");
         }
         finally { shell.OpenFileForTests = null; shell.CopyTextForTests = null; }
+
+        static void CheckFileButton(Button button, string id)
+        {
+            string label = CommandCatalog.Label(id);
+            Require(CommandBindings.ActionId(button) == id && AutomationProperties.GetName(button) == label
+                && button.Content is IconLabel { ShowLabel: true } content && content.Text == label
+                && button.Command?.CanExecute(button.CommandParameter) == true,
+                "The viewer-less file button does not expose the available command " + id + ".");
+        }
     }
 
     // ---- helpers ----------------------------------------------------------------------------------------------------------
@@ -488,13 +524,14 @@ internal static class MediaMenuSurfacesChecks
             return tag + "|" + item.Header + "|" + (item.IsEnabled ? "enabled" : "disabled:" + AutomationProperties.GetHelpText(item)) + "|" + check;
         }).ToArray();
 
-    private static string[] WithoutOpen(string[] snapshot) => snapshot.Where(line => !line.StartsWith("gallery.open|", StringComparison.Ordinal)).ToArray();
+    private static string[] WithoutGallerySpecificAvailability(string[] snapshot) => snapshot.Where(line =>
+        !line.StartsWith("gallery.open|", StringComparison.Ordinal)).ToArray();
 
-    private static void RequireOrder(ContextMenu menu, bool inGallery = false)
+    private static void RequireOrder(ContextMenu menu)
     {
         string[] tags = menu.Items.OfType<MenuItem>().Select(item => item.Tag as string == "media.open" ? "gallery.open" : item.Tag as string ?? "")
             .Where(Order.Contains).ToArray();
-        Require(tags.SequenceEqual(inGallery ? Order.Skip(1) : Order), "The common media section is not in the shared order: " + string.Join(", ", tags));
+        Require(tags.SequenceEqual(Order), "The common media section is not in the shared order: " + string.Join(", ", tags));
     }
 
     // Everything the surface adds itself must come after the common section.

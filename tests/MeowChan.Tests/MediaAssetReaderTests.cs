@@ -59,6 +59,30 @@ public sealed class MediaAssetReaderTests
     }
 
     [Fact]
+    public async Task LegacyInventoryKeepsExactCurrentRevisionAndRejectsAnAliasWithTheWrongAssetId()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        MediaCommitResult old = await CommitAsync(new MediaStore(), Item(board, directory.Path, FirstBytes), FirstBytes);
+        MediaCommitResult current = await CommitAsync(new MediaStore(), Item(board, directory.Path, SecondBytes), SecondBytes);
+        string folder = Path.GetDirectoryName(current.Path)!;
+        string path = Path.Combine(folder, ".meowchan-manifest.json");
+        JsonObject wire = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+        wire["Version"] = 2;
+        wire.Remove("AttachmentBindings");
+        await File.WriteAllTextAsync(path, wire.ToJsonString());
+
+        MediaAssetSnapshot view = await MediaAssetReader.OpenAsync(folder);
+        Assert.False(view.FindById(old.AssetId!)!.IsCurrent);
+        Assert.True(view.FindById(current.AssetId!)!.IsCurrent);
+        JsonObject assets = wire["Assets"]!.AsObject();
+        assets[new string('0', 64)] = assets[current.AssetId!]!.DeepClone();
+        await File.WriteAllTextAsync(path, wire.ToJsonString());
+        Assert.Equal(MediaManifestStatus.Corrupt, (await MediaAssetReader.OpenAsync(folder)).Status);
+        Assert.True(view.FindById(current.AssetId!)!.IsCurrent);
+    }
+
+    [Fact]
     public async Task RecommittingEarlierBytesSelectsExistingAssetWithoutDuplicatingHistory()
     {
         using TempDirectory directory = new TempDirectory();
@@ -368,6 +392,45 @@ public sealed class MediaAssetReaderTests
         Assert.Empty(corrupt.GetPage());
         Assert.False(File.Exists(Path.Combine(threadDirectory, ".ochan-store.lock")));
         Assert.True(File.Exists(legacy));
+    }
+
+    [Fact]
+    public async Task BudgetedReadChargesVerificationAndDecoderRefillsAndRejectsSameLengthReplacement()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        MediaCommitResult result = await CommitAsync(new MediaStore(), Item(board, directory.Path, FirstBytes), FirstBytes);
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(Path.GetDirectoryName(result.Path)!);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+        VerifiedFileMemo memo = new();
+        int bytes = 0;
+        Task Reserve(int count, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            bytes += count;
+            return Task.CompletedTask;
+        }
+
+        await using (Stream verified = await manifest.OpenSessionVerifiedReadAsync(asset.AssetId, memo, Reserve, open => open(), CancellationToken.None))
+        {
+            Assert.Equal(FirstBytes.Length, bytes);
+            using BudgetedMediaReadStream decoder = new(verified, Reserve, CancellationToken.None);
+            byte[] copy = new byte[FirstBytes.Length];
+            decoder.ReadExactly(copy);
+            Assert.Equal(FirstBytes, copy);
+            decoder.Seek(0, SeekOrigin.Begin);
+            decoder.ReadExactly(copy);
+            Assert.Equal(2 * FirstBytes.Length, bytes);
+        }
+
+        DateTime time = File.GetLastWriteTimeUtc(asset.Path);
+        string replacement = Path.Combine(Path.GetDirectoryName(asset.Path)!, "replacement.bin");
+        await File.WriteAllBytesAsync(replacement, SecondBytes);
+        File.SetLastWriteTimeUtc(replacement, time);
+        File.Move(replacement, asset.Path, overwrite: true);
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => manifest.OpenSessionVerifiedReadAsync(asset.AssetId, memo, Reserve, open => open(), CancellationToken.None));
+        Assert.Equal(3 * FirstBytes.Length, bytes);
     }
 
     [Fact]

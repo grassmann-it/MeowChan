@@ -4,8 +4,25 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Downloader;
+using MeowChan.Desktop.Feedback;
 
 namespace MeowChan.Desktop;
+
+internal readonly record struct DesktopWatchActivity(long Active, long Queued, long Problems)
+{
+    internal DesktopWatchActivity Add(ThreadSnapshot snapshot)
+    {
+        bool problem = snapshot.LastCheckFailure != null || snapshot.MediaFailures.Count > 0
+            || snapshot.Content?.CaptureFailure != null || snapshot.Content?.SelectionFailure != null
+            || snapshot.Work is { } work && work.Intent != MeowChan.Persistence.WorkIntent.Suppressed
+                && (work.ErrorMedia > 0 || work.CapturePending);
+        return new(Active + snapshot.Downloads.Active, Queued + snapshot.Downloads.Queued, Problems + (problem ? 1 : 0));
+    }
+
+    internal DesktopWatchActivity Add(BoardSnapshot snapshot) =>
+        snapshot.LastCheckFailure == null ? this : this with { Problems = Problems + 1 };
+}
 
 /// <summary>
 /// One immutable, fully captured session state. The presentation layer reads only this reference;
@@ -18,6 +35,8 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
     /// <summary>True when the last capture failed and View still holds the last complete data.</summary>
     public bool IsStale => CaptureError != null;
     public (int Configured, int Effective, int Active, int DeferredSlots) MediaConcurrency { get; init; }
+    internal DesktopWatchActivity WatchActivity { get; init; }
+    internal DesktopWatchActivity StatusActivity => WatchActivity with { Problems = WatchActivity.Problems + TargetWaitStates.Count };
     public IReadOnlyList<long> HighPriorityWatches { get; init; } = System.Array.Empty<long>();
     public IReadOnlyList<string> AdmissionExamples { get; init; } = Array.AsReadOnly(Array.Empty<string>());
     public IReadOnlyList<DiagnosticTarget> CheckableTargets { get; init; } = Array.AsReadOnly(Array.Empty<DiagnosticTarget>());
@@ -26,11 +45,15 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
         = Array.AsReadOnly(Array.Empty<MeowChan.Downloader.DownloadTargetWaitState>());
     public IReadOnlyList<SourceMediaIntegrityPolicyView> SourcePolicies { get; init; }
         = Array.AsReadOnly(Array.Empty<SourceMediaIntegrityPolicyView>());
+    public long CompletedThreadSequence { get; init; }
+    public IReadOnlyList<CompletedThreadNotice> RecentCompletedThreads { get; init; }
+        = Array.AsReadOnly(Array.Empty<CompletedThreadNotice>());
 
     /// <summary>
     /// True when <paramref name="current"/> differs from <paramref name="previous"/> in something other than
-    /// progress counters: lifecycle, pause, staleness, warnings, the set of watches, or a watch's activity,
-    /// source state or failure indication. Such changes must not wait behind the progress spacing.
+    /// progress counters: lifecycle, pause, staleness, warnings, the set of watches, or a watch's source state,
+    /// failure indication or an activity change into or out of an error, gone or stopped state. Such changes
+    /// must not wait behind the progress spacing. The checking/finished flip of every recheck is progress.
     /// </summary>
     public static bool RequiresPrompt(DesktopSessionProjection previous, DesktopSessionProjection current)
     {
@@ -41,18 +64,23 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
             || previous.MediaConcurrency.Configured != current.MediaConcurrency.Configured
             || previous.MediaConcurrency.Effective != current.MediaConcurrency.Effective
             || !previous.HighPriorityWatches.SequenceEqual(current.HighPriorityWatches)
+            || previous.CompletedThreadSequence != current.CompletedThreadSequence
+            || TargetWaitStatesChanged(previous.TargetWaitStates, current.TargetWaitStates)
             || previous.View.Threads.Count != current.View.Threads.Count || previous.View.Boards.Count != current.View.Boards.Count)
             return true;
         for (int index = 0; index < current.View.Threads.Count; index++)
         {
             DesktopThreadEntry before = previous.View.Threads[index], after = current.View.Threads[index];
-            if (before.WatchId != after.WatchId || before.Snapshot.Activity != after.Snapshot.Activity
+            // P-055: an unchanged thread keeps its snapshot instance.
+            if (before.WatchId == after.WatchId && ReferenceEquals(before.Snapshot, after.Snapshot)) continue;
+            if (before.WatchId != after.WatchId || PromptActivityChange(before.Snapshot.Activity, after.Snapshot.Activity)
                 || before.Snapshot.SourceState != after.Snapshot.SourceState
                 || before.Snapshot.MediaFailures.Count != after.Snapshot.MediaFailures.Count
                 || before.Snapshot.LastCheckFailure != after.Snapshot.LastCheckFailure
                 || before.Snapshot.MediaFailures.Any(pair => !after.Snapshot.MediaFailures.TryGetValue(pair.Key, out var next) || pair.Value != next)
                 || before.Snapshot.Work?.Intent != after.Snapshot.Work?.Intent
-                || !WorkFailures(before.Snapshot.Work).SequenceEqual(WorkFailures(after.Snapshot.Work))) return true;
+                || !ReferenceEquals(before.Snapshot.Work, after.Snapshot.Work)
+                    && WorkFailureFingerprint(before.Snapshot.Work) != WorkFailureFingerprint(after.Snapshot.Work)) return true;
         }
         for (int index = 0; index < current.View.Boards.Count; index++)
         {
@@ -63,14 +91,42 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
         }
         return false;
     }
-    private static IEnumerable<(string Id, string Variant, long Generation, string? Acquisition, string? Failure, int? HttpStatus,
-        MeowChan.Persistence.MediaWorkStatus Status)> WorkFailures(ThreadWorkSnapshot? work)
-        => (work?.Media ?? Array.Empty<MeowChan.Persistence.MediaWork>())
-            .Where(item => item.Failure != null || item.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention or MeowChan.Persistence.MediaWorkStatus.Expired)
-            .OrderBy(item => item.MediaIdentifier, StringComparer.Ordinal).ThenBy(item => item.Variant, StringComparer.Ordinal)
-            .ThenBy(item => item.Generation).ThenBy(item => item.AcquisitionRevisionKey, StringComparer.Ordinal)
-            .ThenBy(item => item.Failure, StringComparer.Ordinal).ThenBy(item => item.HttpStatus).ThenBy(item => item.Status)
-            .Select(item => (item.MediaIdentifier, item.Variant, item.Generation, item.AcquisitionRevisionKey, item.Failure, item.HttpStatus, item.Status));
+    private static bool PromptActivityChange(MeowChan.Interfaces.ThreadActivity before, MeowChan.Interfaces.ThreadActivity after) =>
+        before != after && !(MeowChan.Boards.Base.BaseThread.IsRoutineActivity(before) && MeowChan.Boards.Base.BaseThread.IsRoutineActivity(after));
+
+    private static bool TargetWaitStatesChanged(IReadOnlyList<DownloadTargetWaitState> previous,
+        IReadOnlyList<DownloadTargetWaitState> current)
+    {
+        if (previous.Count != current.Count) return true;
+        for (int index = 0; index < current.Count; index++)
+            if (!string.Equals(previous[index].Path, current[index].Path, StringComparison.Ordinal)
+                || !string.Equals(previous[index].Reason, current[index].Reason, StringComparison.Ordinal))
+                return true;
+        return false;
+    }
+
+    // Order-independent and allocation-free: this runs for every watch on every projection. A rare hash
+    // collision only lets a failure change wait for the next progress refresh (about 100 ms).
+    internal static (int Count, long Hash) WorkFailureFingerprint(ThreadWorkSnapshot? work)
+    {
+        int count = 0;
+        long sum = 0, mixed = 0;
+        if (work?.Media is { } media)
+            for (int index = 0; index < media.Count; index++)
+            {
+                MeowChan.Persistence.MediaWork item = media[index];
+                if (!item.HasFailure && item.Status is not (MeowChan.Persistence.MediaWorkStatus.NeedsIntervention
+                    or MeowChan.Persistence.MediaWorkStatus.Expired)) continue;
+                count++;
+                int hash = HashCode.Combine(
+                    HashCode.Combine(StringComparer.Ordinal.GetHashCode(item.MediaIdentifier), StringComparer.Ordinal.GetHashCode(item.Variant),
+                        item.Generation, item.AcquisitionRevisionKey is { } key ? StringComparer.Ordinal.GetHashCode(key) : 0),
+                    item.Failure is { } failure ? StringComparer.Ordinal.GetHashCode(failure) : 0, item.FailureReason, item.HttpStatus, item.Status);
+                sum = unchecked(sum + hash);
+                mixed ^= unchecked((long)hash * 1099511628211L);
+            }
+        return (count, sum ^ mixed);
+    }
 
 }
 
@@ -85,15 +141,30 @@ internal sealed partial class DesktopSessionHost
     private readonly object _captureRequests = new();
     private readonly long _epoch = Interlocked.Increment(ref s_nextEpoch);
     private TaskCompletionSource<DesktopSessionProjection>? _pendingCapture;
+    private TaskCompletionSource? _wakeCapture;
     private Task _captureLoop = Task.CompletedTask;
     private Task _lifecycleNotification = Task.CompletedTask;
     private bool _captureRunning;
     private bool _captureAdmissionClosed;
+    private bool _captureUrgent;
+    private bool _projectionWindowVisible = true;
+    private long? _lastCaptureEnd;
+    private DownloadWaveMemoryCoordinator? _downloadWaveMemory;
+    private readonly CompletedThreadsTracker _completedThreads = new();
+
+    /// <summary>
+    /// Coalescing spacing while the shell is hidden in the tray or minimized. A hidden window still needs a current
+    /// pause state and tray summary, but no 250 ms progress cadence over hundreds of watches; urgent captures
+    /// (commands, restore, lifecycle) still wake the loop immediately.
+    /// </summary>
+    internal static TimeSpan HiddenProjectionSpacing { get; set; } = TimeSpan.FromSeconds(10);
     private long _projectionVersion;
     private volatile bool _projectionClosed;
     private long _captureCount, _coalescedRequests, _captureFailures, _lastCaptureTicks, _maxCaptureTicks;
     private DesktopSessionProjection? _published;
+    private DownloadCompletionTracker? _downloadCompletionTracking;
     public event Action? ProjectionPublished;
+    internal event Action<DownloadCompletionTracker, IReadOnlyList<CompletedThreadDownload>>? ThreadDownloadsCompleted;
     internal DesktopSessionProjection Projection => Volatile.Read(ref _published) ?? InitialProjection();
     internal DesktopProjectionStats ProjectionStats => new(Interlocked.Read(ref _captureCount),
         Interlocked.Read(ref _coalescedRequests), Interlocked.Read(ref _captureFailures),
@@ -114,12 +185,58 @@ internal sealed partial class DesktopSessionHost
         new DesktopSessionView(Array.AsReadOnly(Array.Empty<DesktopThreadEntry>()),
             Array.AsReadOnly(Array.Empty<DesktopBoardEntry>()), Array.AsReadOnly(Array.Empty<string>()),
             DesktopSessionState.Starting, null),
-        false, false, Stopwatch.GetTimestamp(), null);
+        ConfirmedStartupPause, IsPauseTransitioning, Stopwatch.GetTimestamp(), null);
 
-    private void RequestProjection() => _ = CaptureProjectionAsync();
+    private void RequestProjection() => _ = QueueProjection(urgent: false);
 
     /// <summary>All callers, including forced startup/command captures, share one worker and one pending batch.</summary>
-    internal Task<DesktopSessionProjection> CaptureProjectionAsync()
+    internal Task<DesktopSessionProjection> CaptureProjectionAsync() => QueueProjection(urgent: true);
+
+    // Called by the shell after restore or a setting change. The worker seeds from this exact
+    // published snapshot on its next capture. A fresh tracker also invalidates queued deliveries.
+    internal void SetDownloadCompletionTracking(bool enabled)
+    {
+        if (enabled == (Volatile.Read(ref _downloadCompletionTracking) != null)) return;
+        Volatile.Write(ref _downloadCompletionTracking, enabled ? new DownloadCompletionTracker(Projection.View.Threads) : null);
+        if (enabled) _ = QueueProjection(urgent: true);
+    }
+
+    internal bool IsCurrentDownloadCompletionTracking(DownloadCompletionTracker tracker) =>
+        ReferenceEquals(Volatile.Read(ref _downloadCompletionTracking), tracker);
+
+    private DownloadWaveMemoryCoordinator EnsureDownloadWaveMemory()
+    {
+        if (Volatile.Read(ref _downloadWaveMemory) is { } existing) return existing;
+        DownloadWaveMemoryCoordinator created = new(
+            _downloadQueue.Clock,
+            () => _downloadQueue.IsTransferIdle,
+            () => _downloadQueue.ReceivedMediaBytes,
+            _downloadQueue.GetMemoryTrimProgress,
+            () =>
+            {
+                _downloadQueue.TrimIdleMemory();
+                ManualImportMedia.ReleaseWriterManifests();
+            });
+        DownloadWaveMemoryCoordinator? prior = Interlocked.CompareExchange(ref _downloadWaveMemory, created, null);
+        if (prior == null) return created;
+        created.Dispose();
+        return prior;
+    }
+
+    internal void SetProjectionWindowVisible(bool visible)
+    {
+        lock (_captureRequests)
+        {
+            if (_projectionWindowVisible == visible) return;
+            _projectionWindowVisible = visible;
+            _wakeCapture?.TrySetResult();
+        }
+        EnsureDownloadWaveMemory().SetWindowVisible(visible);
+        _registry.SetCompletionWindowVisible(visible);
+        if (visible) _ = QueueProjection(urgent: true);
+    }
+
+    internal Task<DesktopSessionProjection> QueueProjection(bool urgent)
     {
         lock (_captureRequests)
         {
@@ -127,6 +244,11 @@ internal sealed partial class DesktopSessionHost
             if (_pendingCapture == null)
                 _pendingCapture = new(TaskCreationOptions.RunContinuationsAsynchronously);
             else Interlocked.Increment(ref _coalescedRequests);
+            if (urgent)
+            {
+                _captureUrgent = true;
+                _wakeCapture?.TrySetResult();
+            }
             Task<DesktopSessionProjection> result = _pendingCapture.Task;
             if (!_captureRunning)
             {
@@ -137,57 +259,95 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
-    private void RunProjectionLoop()
+    private async Task RunProjectionLoop()
     {
         while (true)
         {
-            TaskCompletionSource<DesktopSessionProjection> batch;
+            TaskCompletionSource<DesktopSessionProjection>? batch = null;
+            Task? wake = null;
+            TimeSpan remaining = TimeSpan.Zero;
             lock (_captureRequests)
             {
                 if (_pendingCapture == null) { _captureRunning = false; return; }
-                batch = _pendingCapture;
-                _pendingCapture = null;
+                if (!_captureUrgent && !_captureAdmissionClosed && _lastCaptureEnd is long last)
+                {
+                    TimeSpan spacing = _projectionWindowVisible ? TimeSpan.FromMilliseconds(250) : HiddenProjectionSpacing;
+                    remaining = spacing - _downloadQueue.Clock.GetElapsedTime(last);
+                }
+                if (remaining > TimeSpan.Zero)
+                {
+                    _wakeCapture = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    wake = _wakeCapture.Task;
+                }
+                else
+                {
+                    _wakeCapture = null;
+                    batch = _pendingCapture;
+                    _pendingCapture = null;
+                    _captureUrgent = false;
+                }
+            }
+            if (wake != null)
+            {
+                using CancellationTokenSource timer = new();
+                Task delay = Task.Delay(remaining, _downloadQueue.Clock, timer.Token);
+                if (await Task.WhenAny(wake, delay).ConfigureAwait(false) == wake) timer.Cancel();
+                continue;
             }
             // CaptureAndPublish retains last complete data on errors. Every waiter completes with that
             // same visible stale frame; no failed fire-and-forget task or separate forced-capture queue.
-            batch.TrySetResult(CaptureAndPublish());
+            DesktopSessionProjection projection = CaptureAndPublish();
+            _lastCaptureEnd = _downloadQueue.Clock.GetTimestamp();
+            batch!.TrySetResult(projection);
         }
     }
 
     private DesktopSessionProjection CaptureAndPublish()
     {
         DesktopSessionProjection result;
+        DownloadCompletionTracker? downloadTracking;
+        IReadOnlyList<CompletedThreadDownload>? completed = null;
         long started = Stopwatch.GetTimestamp();
         long request = MeowChan.Diagnostics.PerformanceDiagnostics.NextId();
         using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.projection.capture", request, epoch: _epoch);
         lock (_viewCapture)
         {
+            downloadTracking = Volatile.Read(ref _downloadCompletionTracking);
             DesktopSessionProjection previous = Projection;
             try
             {
-                DesktopSessionView view = WithBoardWatcherNames(GetViewCore());
+                DesktopSessionView view = WithBoardWatcherNames(GetViewCore(downloadTracking, out DesktopWatchActivity activity));
+                if (previous.View.State == DesktopSessionState.Ready && _state == DesktopSessionState.Ready)
+                    _completedThreads.Observe(view.Threads, () => _registry.GetWorkSnapshots());
+                else if (_state == DesktopSessionState.Ready && previous.View.State != DesktopSessionState.Ready)
+                    _completedThreads.Initialize(view.Threads);
                 DiagnosticTarget[] checkable;
                 lock (_projection)
-                    checkable = _threadHandles.Where(pair => pair.Value is MeowChan.Interfaces.ICheckRequestSource)
+                    checkable = _threadHandles.Where(pair => pair.Value is MeowChan.Interfaces.ICheckRequestSource
+                            && pair.Value is not MeowChan.Boards.Base.BaseThread { CanRequestSourceCheck: false })
                         .Select(pair => new DiagnosticTarget(DiagnosticTargetKind.Thread, pair.Key))
                         .Concat(_boardHandles.Where(pair => pair.Value is MeowChan.Interfaces.ICheckRequestSource)
                             .Select(pair => new DiagnosticTarget(DiagnosticTargetKind.Board, pair.Key))).ToArray();
                 KeyValuePair<long, MeowChan.Interfaces.IThread>[] handles;
                 lock (_projection) handles = _threadHandles.ToArray();
-                long[] highPriority = handles.Where(pair => _downloadQueue.GetUserPriority(pair.Value) == MeowChan.Downloader.UserDownloadPriority.High)
-                    .Select(pair => pair.Key).OrderBy(id => id).ToArray();
+                long[] highPriority = _downloadQueue.GetHighUserPriorityWatches(handles); // P-055: one lock for all watches
                 ProviderDescriptor[] providers = _registry.GetProviderDescriptors().Select(provider => provider with
                 { SupportedHosts = Array.AsReadOnly(provider.SupportedHosts.ToArray()) }).ToArray();
+                var mediaConcurrency = _downloadQueue.GetConcurrencySnapshot();
+                ObserveDownloadBurstMemory(mediaConcurrency.Active);
                 result = new DesktopSessionProjection(_epoch, 0, view, _registry.IsPaused,
                     IsPauseTransitioning, Stopwatch.GetTimestamp(), null)
                 {
-                    MediaConcurrency = _downloadQueue.GetConcurrencySnapshot(),
+                    MediaConcurrency = mediaConcurrency,
+                    WatchActivity = activity,
                     HighPriorityWatches = Array.AsReadOnly(highPriority),
                     CheckableTargets = Array.AsReadOnly(checkable),
                     Providers = Array.AsReadOnly(providers),
                     AdmissionExamples = CaptureAdmissionExamples(providers, previous),
                     TargetWaitStates = Array.AsReadOnly(_downloadQueue.TargetWaitStates.ToArray()),
-                    SourcePolicies = CaptureSourceMediaIntegrityPolicies()
+                    SourcePolicies = CaptureSourceMediaIntegrityPolicies(),
+                    CompletedThreadSequence = _completedThreads.Sequence,
+                    RecentCompletedThreads = _completedThreads.Recent
                 };
             }
             catch (Exception exception)
@@ -204,12 +364,20 @@ internal sealed partial class DesktopSessionHost
                 };
             }
             // Lifecycle is authoritative at publication time, including shutdown accepted during a slow capture.
+            bool capturedReady = result.View.State == DesktopSessionState.Ready && !result.IsStale;
             lock (_lifecycle)
             {
                 if (_projectionClosed) return Projection;
                 result = result with { Version = ++_projectionVersion,
+                    IsPaused = _state == DesktopSessionState.Starting ? ConfirmedStartupPause : result.IsPaused,
+                    IsPauseTransitioning = IsPauseTransitioning,
                     View = result.View with { State = _state, StartupError = _startupError } };
+                if (!result.IsStale && _state == DesktopSessionState.Ready && downloadTracking != null
+                    && IsCurrentDownloadCompletionTracking(downloadTracking))
+                    completed = downloadTracking.CommitCapture();
                 Volatile.Write(ref _published, result);
+                if (capturedReady && _state == DesktopSessionState.Ready)
+                    Volatile.Write(ref _downloadsReadyRevision, result.Version);
             }
             long elapsed = Stopwatch.GetTimestamp() - started;
             Interlocked.Increment(ref _captureCount);
@@ -220,9 +388,20 @@ internal sealed partial class DesktopSessionHost
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("host.projection.publish", result.IsStale ? "stale" : "complete",
                 request, epoch: _epoch, revision: result.Version, value: elapsed);
         }
+        if (downloadTracking != null && completed != null)
+        {
+            try { ThreadDownloadsCompleted?.Invoke(downloadTracking, completed); }
+            catch (Exception exception) { _logger.Error(exception, "Desktop download completion observer failed."); }
+        }
+        OfferDownloadsWarmstart(result);
         NotifyProjectionObservers();
         return result;
     }
+
+    // Called on the single projection worker after capturing queue concurrency. Once a download wave drains,
+    // immediately trim idle writer manifests and wave tables, then schedule debounced compaction and native trim.
+    private void ObserveDownloadBurstMemory(int activeDownloads) =>
+        EnsureDownloadWaveMemory().Observe(activeDownloads);
 
     private DesktopSessionView WithBoardWatcherNames(DesktopSessionView view)
     {
@@ -296,13 +475,16 @@ internal sealed partial class DesktopSessionHost
 
     private async Task CloseProjectionAsync()
     {
+        Volatile.Read(ref _downloadWaveMemory)?.Dispose();
         Task capture;
         lock (_captureRequests)
         {
             _captureAdmissionClosed = true;
+            _wakeCapture?.TrySetResult();
             capture = _captureLoop;
         }
         await capture.ConfigureAwait(false);
+        Volatile.Read(ref _downloadWaveMemory)?.Dispose();
     }
 
     private void NotifyProjectionObservers()

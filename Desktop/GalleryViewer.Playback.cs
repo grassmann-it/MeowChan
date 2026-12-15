@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Commands;
@@ -19,6 +20,7 @@ namespace MeowChan.Desktop;
 internal sealed partial class GalleryViewer
 {
     private GalleryPlaybackPreferences _playbackPreferences = new();
+    private (int Request, bool Play)? _readerReturnPlayback;
     private GallerySlideshowController _slideshow = null!;
     private readonly DispatcherTimer _interactionTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private bool _updatingPlaybackControls;
@@ -39,38 +41,20 @@ internal sealed partial class GalleryViewer
     private Action? _videoEndedHandler, _videoSeekHandler, _videoFailedHandler;
     private Action<string>? _videoNoticeHandler;
     private Action<bool>? _videoPlaybackHandler;
-    private readonly ComboBox _playbackMode = new() { Name = "GalleryPlaybackModeSelector", MinWidth = 120 };
-    // macOS can close a native ComboBox popup before the Escape event reaches the
+    private readonly CascadingMenu _playbackMode = new() { Name = "GalleryPlaybackModeSelector" };
+    // macOS can close a native submenu before the Escape event reaches the
     // owning window. Keep the close ownership for a short bounded grace so that the
     // same Escape cannot fall through and close the gallery (which would retire
     // the native video and look like a delayed pause/stop).
     private const int PlaybackMenuEscapeGraceMs = 500;
-    private ComboBox? _recentlyClosedPlaybackMenu;
+    private bool _recentlyClosedPlaybackMenu;
     private long _playbackMenuCloseRevision;
     // How long each image stays in the slideshow (1–300 s, typed or stepped ±1, PageUp/PageDown ±10); shown only in slideshow
     // mode, written through the same preferences as the settings page.
-    private readonly AccessibleNumberInput _slideshowSeconds = SlideshowNumber("GallerySlideshowSecondsInput",
+    private readonly AccessibleNumberInput _slideshowSeconds = GalleryMenuNumber("GallerySlideshowSecondsInput",
         GalleryPlaybackPreferences.ImageSecondsMinimum, GalleryPlaybackPreferences.ImageSecondsMaximum);
-    // "Repeat video" for the shown video outside a slideshow; the transport's loop button writes the same preference.
-    private readonly ToggleButton _videoRepeatToggle = new() { Name = "GalleryVideoRepeatToggle" };
-    // What a running slideshow does with a video, and the number its rule needs (seconds or passes).
-    private readonly ComboBox _videoRule = new() { Name = "GallerySlideshowVideoRuleSelector", MinWidth = 120, IsVisible = false };
-    private readonly AccessibleNumberInput _videoSeconds = SlideshowNumber("GallerySlideshowVideoSecondsInput",
-        Config.GallerySlideshowVideoSecondsMinimum, Config.GallerySlideshowVideoSecondsMaximum);
-    private readonly AccessibleNumberInput _videoRepeats = SlideshowNumber("GallerySlideshowVideoRepeatsInput",
-        Config.GallerySlideshowVideoRepeatsMinimum, Config.GallerySlideshowVideoRepeatsMaximum);
-    private readonly TextBlock _videoRuleCaption = new();
-    private readonly TextBlock _videoSecondsCaption = new();
-    private readonly TextBlock _videoRepeatsCaption = new();
-    private Grid _modeSetting = null!;
+    private Panel _modeSetting = null!;
     private Grid _secondsSetting = null!;
-    private Grid _videoRuleSetting = null!;
-    private Grid _videoSecondsSetting = null!;
-    private Grid _videoRepeatsSetting = null!;
-    private readonly TextBlock _reducedMotionNote = new() { Name = "GallerySlideshowReducedMotionNote", Classes = { "workspace-help" },
-        Margin = new Thickness(MenuLayout.RowInset, 0, MenuLayout.RowInset, 4), TextWrapping = TextWrapping.Wrap, MaxWidth = 300, IsVisible = false };
-    // "Pause when MeowChan loses focus" (off by default): a row of the slideshow settings, shown with the other slideshow choices.
-    private readonly ToggleButton _pauseOnFocusLossToggle = new() { Name = "GallerySlideshowPauseOnFocusLossToggle" };
     private readonly ToggleButton _slideshowToggle = new() { Name = "GallerySlideshowToggle" }; // on the bar it is the main half of the split button (class split-main, set by PlaceSlideshowToggle)
     private readonly ToggleButton _overlayToggle = new() { Name = "GalleryOverlayToggle" };
     private readonly ToggleButton _autoHideToggle = new() { Name = "GalleryAutoHideToggle" };
@@ -90,8 +74,15 @@ internal sealed partial class GalleryViewer
         if (modeChanged) { PauseSlideshow(pauseVideo: false); _slideshowStarted = false; } // Switching automation mode is not a native Pause command.
         bool enablingEdgeControls = prefs.OverlayControls && prefs.AutoHideControls
             && (!_playbackPreferences.OverlayControls || !_playbackPreferences.AutoHideControls);
+        bool orderChanged = _playbackPreferences.Order != prefs.Order;
         _playbackPreferences = prefs;
-        if (enablingEdgeControls) _overlayHidden = true;
+        if (orderChanged || modeChanged) RestartSlideshowOrder();
+        if (enablingEdgeControls)
+        {
+            _overlayHidden = false;
+            _lastOverlayActivity = Stopwatch.GetTimestamp();
+            _overlayActivityHeld = WorkHoldsFooter;
+        }
         if (modeChanged) _slideshow.SetMode(prefs.Mode);
         if (durationChanged) _slideshow.SetImageDuration(TimeSpan.FromSeconds(prefs.ImageSeconds));
         ApplySlideshowVideoRule();
@@ -113,7 +104,12 @@ internal sealed partial class GalleryViewer
         _interactionAvailable = available;
         _slideshowSurface = surface;
         ObserveSlideshowWindow();
-        if (availableChanged) UpdateGifPresentation();
+        if (availableChanged)
+        {
+            UpdateGifPresentation();
+            RefreshGallerySectionsPrivacy();
+            RefreshGalleryPostReplies();
+        }
         if (!SlideshowWindowAllows) HoldSlideshowAdvance();
         if (!available && availableChanged)
         {
@@ -127,77 +123,70 @@ internal sealed partial class GalleryViewer
     // separate explicit request to play its selected videos, even when normal autoplay is off.
     private bool EffectiveVideoAutoplay => GalleryPlaybackPolicy.ShouldPlaySelection(_videoAutoplay, _slideshow.IsRunning, _selectionVideoPaused);
 
+    internal void RememberVideoPlaybackForReader()
+    {
+        // Host visibility also retires playback. Sample the live intent before either stop path runs.
+        _readerReturnPlayback = !_videoSuspended && !_mediaFailed && _videoReadyRequest == _request && _video != null
+            ? (_request, _video.IsPlayingNow) : null;
+    }
+
+    internal Task ResumeMediaAfterReaderAsync()
+    {
+        if (_videoSuspended && _readerReturnPlayback is { } saved && saved.Request == _request)
+            _suspendedVideoAutoplay = saved.Play;
+        _readerReturnPlayback = null;
+        return ResumeMediaAsync();
+    }
+
     private void InitializePlaybackControls(Panel toolbar, StackPanel focusTools)
     {
         _slideshow = new GallerySlideshowController(RequestSlideshowNext, requestReplay: RequestSlideshowReplay);
         _slideshow.StateChanged += ApplyEffectiveVideoLoop; // Running or not decides who repeats a video.
+        _slideshow.StateChanged += RefreshSlideshowPictureOnly;
         _slideshow.SetMode(_playbackPreferences.Mode);
         _slideshow.SetImageDuration(TimeSpan.FromSeconds(_playbackPreferences.ImageSeconds));
         ApplySlideshowVideoRule();
-        // The settings panel is shared by "⋯" and the slideshow flyout.
         _slideshowHome = new StackPanel { Name = "GalleryPlaybackTools", Children = { _playbackHeading } };
-        AddOverflowItem(_videoRepeatToggle, "video.loop", check: true, keepOpen: true,
-            label: () => GalleryPlaybackCatalog.Get("viewer.playback.repeat"), host: _slideshowHome);
-        _videoRepeatToggle.Click += (_, _) =>
+        _modeSetting = new StackPanel { Children = { _playbackMode } };
+        InitializePlaybackChoice(_playbackMode);
+        AutomationProperties.SetAutomationId(_slideshowSeconds, _slideshowSeconds.Name);
+        AutomationProperties.SetLabeledBy(_slideshowSeconds, _secondsCaption);
+        _secondsSetting = MenuLayout.CreateFlyoutSetting(_slideshowSeconds, _secondsCaption);
+        _slideshowSeconds.ValueChanged += (_, e) =>
         {
-            bool enabled = !_playbackPreferences.VideoRepeat;
-            if (enabled) ReleaseSlideshowForVideoRepeat();
-            ChangePlaybackPreferences(_playbackPreferences with { VideoRepeat = enabled });
+            if (!_updatingPlaybackControls && e.NewValue is decimal value && value >= (decimal)_slideshowSeconds.Minimum
+                && value <= (decimal)_slideshowSeconds.Maximum)
+                ChangePlaybackPreferences(_playbackPreferences with { ImageSeconds = decimal.ToInt32(decimal.Round(value)) });
         };
-        _modeSetting = AddPlaybackSetting(_playbackMode, _modeCaption, "play");
-        _secondsSetting = AddPlaybackSetting(_slideshowSeconds, _secondsCaption);
-        _videoRuleSetting = AddPlaybackSetting(_videoRule, _videoRuleCaption);
-        _videoSecondsSetting = AddPlaybackSetting(_videoSeconds, _videoSecondsCaption);
-        _videoRepeatsSetting = AddPlaybackSetting(_videoRepeats, _videoRepeatsCaption);
-        _slideshowHome.Children.Add(_reducedMotionNote);
-        AddOverflowItem(_pauseOnFocusLossToggle, "gallery.slideshow-pause-on-focus-loss", check: true, keepOpen: true,
-            label: () => GalleryPlaybackCatalog.Get("viewer.playback.pauseOnFocusLoss"), host: _slideshowHome, iconKey: "pause-circle");
-        _pauseOnFocusLossToggle.Click += (_, _) => ChangePlaybackPreferences(_playbackPreferences with { PauseOnFocusLoss = !_playbackPreferences.PauseOnFocusLoss });
-        void Number(AccessibleNumberInput input, Func<int, GalleryPlaybackPreferences> change) => input.ValueChanged += (_, e) =>
-        {
-            if (!_updatingPlaybackControls && e.NewValue is decimal value && value >= (decimal)input.Minimum && value <= (decimal)input.Maximum)
-                ChangePlaybackPreferences(change(decimal.ToInt32(decimal.Round(value))));
-        };
-        Number(_slideshowSeconds, seconds => _playbackPreferences with { ImageSeconds = seconds });
-        Number(_videoSeconds, seconds => _playbackPreferences with { VideoSeconds = seconds });
-        Number(_videoRepeats, repeats => _playbackPreferences with { VideoRepeats = repeats });
-        foreach (ComboBox choice in new[] { _playbackMode, _videoRule })
-        {
-            choice.DropDownOpened += (_, _) => { HoldSlideshowAdvance(); RefreshPlaybackControls(); };
-            choice.DropDownClosed += (_, _) =>
-            {
-                RememberPlaybackMenuClose(choice);
-                RefreshPlaybackControls();
-            };
-        }
-        _playbackMode.SelectionChanged += (_, _) =>
-        {
-            if (!_updatingPlaybackControls && _playbackMode.SelectedIndex is >= 0 and <= 1)
-                ChangePlaybackPreferences(_playbackPreferences with { Mode = (GalleryPlaybackMode)_playbackMode.SelectedIndex });
-        };
-        _videoRule.SelectionChanged += (_, _) =>
-        {
-            if (!_updatingPlaybackControls && _videoRule.SelectedIndex is >= 0 and <= 2)
-                ChangePlaybackPreferences(_playbackPreferences with { VideoRule = (SlideshowVideoRule)_videoRule.SelectedIndex });
-        };
+        _playbackMode.ChoiceSelected += index =>
+            ChangePlaybackPreferences(_playbackPreferences with { Mode = (GalleryPlaybackMode)index });
         foreach (var (button, id) in PlaybackActions())
         {
             CommandBindings.BindExisting(button, id);
             button.Click += async (_, _) => await ExecutePlaybackActionAsync(id);
         }
-        InitializeSlideshowMenu(); // G2: the menu button and the flyout of the split control (GalleryViewer.SlideshowMenu.cs)
+        InitializeSlideshowMenu();
         _interactionTimer.Tick += (_, _) => OnViewerInteractionTick();
-        RefreshPlaybackControls();
     }
 
-    private Grid AddPlaybackSetting(Control input, TextBlock label, string? icon = null)
+    private void InitializePlaybackChoice(CascadingMenu menu)
     {
-        AutomationProperties.SetAutomationId(input, input.Name);
-        AutomationProperties.SetAutomationId(label, input.Name + "Label");
-        var row = MenuLayout.CreateFlyoutSetting(input, label, icon);
-        AutomationProperties.SetAutomationId(row, input.Name + "Row");
-        _slideshowHome.Children.Add(row);
-        return row;
+        menu.Row.Name = menu.Name;
+        AutomationProperties.SetAutomationId(menu, menu.Name);
+        if (OperatingSystem.IsMacOS() && ReferenceEquals(menu, _playbackMode))
+        {
+            // More lives in the gallery's overlay layer. Keep its playback choice in
+            // that same input root so opening the submenu cannot activate a second window.
+            menu.Row.TemplateApplied += (_, e) =>
+            {
+                if (e.NameScope.Find<Popup>("PART_Popup") is { } popup) popup.ShouldUseOverlayLayer = true;
+            };
+        }
+        menu.SubmenuStateChanged += open =>
+        {
+            if (open) HoldSlideshowAdvance();
+            else RememberPlaybackMenuClose();
+        };
     }
 
     private static void SetSettingLabel(TextBlock label, string text)
@@ -294,23 +283,23 @@ internal sealed partial class GalleryViewer
         _slideshowStatus.IsVisible = text.Length > 0;
     }
 
-    private void RememberPlaybackMenuClose(ComboBox choice)
+    private void RememberPlaybackMenuClose()
     {
-        _recentlyClosedPlaybackMenu = choice;
+        _recentlyClosedPlaybackMenu = true;
         long revision = ++_playbackMenuCloseRevision;
         // A pointer selection also closes the popup. Do not let that close arm a
         // future Escape indefinitely; the bounded grace covers native popup
         // teardown and delayed key delivery on macOS.
         DispatcherTimer.RunOnce(() =>
         {
-            if (revision == _playbackMenuCloseRevision) _recentlyClosedPlaybackMenu = null;
+            if (revision == _playbackMenuCloseRevision) _recentlyClosedPlaybackMenu = false;
         }, TimeSpan.FromMilliseconds(PlaybackMenuEscapeGraceMs));
     }
 
     internal bool ConsumeRecentlyClosedPlaybackMenuEscape(KeyEventArgs e)
     {
-        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || _recentlyClosedPlaybackMenu == null) return false;
-        _recentlyClosedPlaybackMenu = null;
+        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || !_recentlyClosedPlaybackMenu) return false;
+        _recentlyClosedPlaybackMenu = false;
         ++_playbackMenuCloseRevision;
         e.Handled = true;
         return true;
@@ -328,13 +317,16 @@ internal sealed partial class GalleryViewer
     private void RefreshPlaybackControls()
     {
         if (_slideshow == null) return;
+        RefreshSlideshowPictureOnly();
         _updatingPlaybackControls = true;
         try
         {
             RefreshPlaybackModeChoices(new[] { GalleryPlaybackCatalog.Get("viewer.playback.manual"), GalleryPlaybackCatalog.Get("viewer.playback.slideshow") });
-            AutomationProperties.SetName(_playbackMode, GalleryPlaybackCatalog.Get("viewer.playback.mode"));
+            _playbackMode.Present(GalleryPlaybackCatalog.Get("viewer.playback.menu.mode"), "play");
             ToolTip.SetTip(_playbackMode, GalleryPlaybackCatalog.Get("viewer.playback.modeHelp"));
             RefreshSlideshowNumbers();
+            _playbackHeading.Text = Texts.T("view.playback");
+            _slideshowHome.IsVisible = _slideshowToggle.Parent == _slideshowHome;
             string slideshowLabel = GalleryPlaybackCatalog.Get(_slideshow.IsRunning ? "viewer.playback.pause" : "viewer.playback.start");
             // The split button owns its icon and label. Replacing it with plain text on every refresh
             // rebuilds the hovered content even when the visible state has not changed.
@@ -366,7 +358,6 @@ internal sealed partial class GalleryViewer
             }
             PresentSlideshowMenu();
             RefreshFrameCommands(); // save frame and rotate follow the video's readiness (entry point audit)
-            PlaceSlideshowToggle();
             RefreshOverflowItems();
             RefreshSlideshowStatus();
             ApplyChrome();
@@ -382,22 +373,8 @@ internal sealed partial class GalleryViewer
         return Commands.ShortcutHelp.GalleryPostPanelKeys() is { } keys ? label + " · " + keys : label;
     }
 
-    // Compare resolved text rather than a language code: Texts.Changed also fires
-    // for a same-code pack reload. Keep the existing ItemsSource on no-op ticks.
-    // The semantic mode, not a transient ComboBox clear, owns the restored index.
-    internal void RefreshPlaybackModeChoices(string[] labels)
-    {
-        bool wasUpdating = _updatingPlaybackControls;
-        _updatingPlaybackControls = true;
-        try
-        {
-            if (_playbackMode.ItemsSource is not string[] current || !current.SequenceEqual(labels, StringComparer.Ordinal))
-                _playbackMode.ItemsSource = labels;
-            if (_playbackMode.SelectedIndex != (int)_playbackPreferences.Mode)
-                _playbackMode.SelectedIndex = (int)_playbackPreferences.Mode;
-        }
-        finally { _updatingPlaybackControls = wasUpdating; }
-    }
+    internal void RefreshPlaybackModeChoices(string[] labels) =>
+        _playbackMode.SetChoices(labels, (int)_playbackPreferences.Mode);
 
     // GL3: the slideshow control shows a play icon while stopped and a pause icon while running, like the other tools (catalog icons from
     // the command's state icons). On the bar it is icon + text (icon only in the compact toolbar); in the "⋯" menu the row's lead icon is
@@ -414,14 +391,12 @@ internal sealed partial class GalleryViewer
         string label = AutomationProperties.GetName(_slideshowToggle) ?? string.Empty;
         string signature = key + "|" + _compactToolbar + "|" + label;
         if (_slideshowToggle.Content is Control { Tag: string shown } && shown == signature) return;
-        Border icon = (Border)CommandBindings.Icon("gallery.slideshow-toggle", _compactToolbar ? 16 : 14, _slideshow.IsRunning ? "running" : "stopped");
+        Border icon = (Border)CommandBindings.Icon("gallery.slideshow-toggle", (int)WorkspaceMetrics.IconNormal, _slideshow.IsRunning ? "running" : "stopped");
         icon.Bind(Border.BackgroundProperty, icon.GetObservable(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
         _slideshowToggle.Classes.Set("command-icon", true);
         if (_compactToolbar) { icon.Tag = signature; _slideshowToggle.Content = icon; return; }
-        StackPanel content = new() { Orientation = Orientation.Horizontal, Spacing = 4, Tag = signature };
-        content.Children.Add(icon);
-        content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-        _slideshowToggle.Content = content;
+        // A fitted label like the toolbar actions': the panel drops the words before the pager leaves the toolbar's centre.
+        _slideshowToggle.Content = new GalleryToolbarActionContent(icon, label) { Tag = signature };
     }
 
     private static void SetToggleLabel(ToggleButton button, string label)
@@ -431,11 +406,11 @@ internal sealed partial class GalleryViewer
         ToolTip.SetTip(button, label);
     }
 
-    private static AccessibleNumberInput SlideshowNumber(string name, int minimum, int maximum)
+    private static AccessibleNumberInput GalleryMenuNumber(string name, int minimum, int maximum, int increment = 1)
     {
         AccessibleNumberInput input = new()
         {
-            Name = name, Minimum = minimum, Maximum = maximum, Increment = 1, FormatString = "0",
+            Name = name, Minimum = minimum, Maximum = maximum, Increment = increment, FormatString = "0",
             ParsingNumberStyle = System.Globalization.NumberStyles.Integer, ClipValueToMinMax = true, IsVisible = false, MinWidth = 120
         };
         // The menu reserves plain Up/Down for navigation. Alt+Up/Down still step the number there.
@@ -443,10 +418,10 @@ internal sealed partial class GalleryViewer
         {
             int step = (e.KeyModifiers, e.Key) switch
             {
-                (Avalonia.Input.KeyModifiers.Alt, Avalonia.Input.Key.Up) => 1,
-                (Avalonia.Input.KeyModifiers.Alt, Avalonia.Input.Key.Down) => -1,
-                (Avalonia.Input.KeyModifiers.None, Avalonia.Input.Key.PageUp) => 10,
-                (Avalonia.Input.KeyModifiers.None, Avalonia.Input.Key.PageDown) => -10,
+                (Avalonia.Input.KeyModifiers.Alt, Avalonia.Input.Key.Up) => increment,
+                (Avalonia.Input.KeyModifiers.Alt, Avalonia.Input.Key.Down) => -increment,
+                (Avalonia.Input.KeyModifiers.None, Avalonia.Input.Key.PageUp) => increment * 10,
+                (Avalonia.Input.KeyModifiers.None, Avalonia.Input.Key.PageDown) => -increment * 10,
                 _ => 0
             };
             if (step == 0) return;
@@ -459,7 +434,7 @@ internal sealed partial class GalleryViewer
 
     /// <summary>The rule a running slideshow applies to videos now: the chosen one, or "play once" while the
     /// operating system or the Animations setting asks for reduced motion (no automatic repetition then).</summary>
-    internal SlideshowVideoRule EffectiveSlideshowVideoRule => Motion.MotionPolicy.IsOff ? SlideshowVideoRule.PlayOnce : _playbackPreferences.VideoRule;
+    internal SlideshowVideoRule EffectiveSlideshowVideoRule => Motion.MotionPolicy.Reduced ? SlideshowVideoRule.PlayOnce : _playbackPreferences.VideoRule;
 
     private void ApplySlideshowVideoRule() => _slideshow?.SetVideoRule(EffectiveSlideshowVideoRule,
         TimeSpan.FromSeconds(_playbackPreferences.VideoSeconds), _playbackPreferences.VideoRepeats);
@@ -473,6 +448,7 @@ internal sealed partial class GalleryViewer
         bool slideshowOwns = _slideshow.IsRunning;
         _video.SetRepeatOwnedBySlideshow(slideshowOwns, GalleryPlaybackCatalog.Get("viewer.playback.repeatInSlideshow"));
         _video.SetLoopEnabled(_playbackPreferences.VideoRepeat && !slideshowOwns);
+        _video.SetKeepSpeed(_playbackPreferences.KeepVideoSpeed);
     }
 
     private void SetNumber(AccessibleNumberInput input, int value, bool visible, string name, string? help = null)
@@ -492,50 +468,7 @@ internal sealed partial class GalleryViewer
         SetNumber(_slideshowSeconds, _playbackPreferences.ImageSeconds, slideshow, Texts.T("gallery.slideshow.secondsLabel"), numberHelp);
         _modeSetting.IsVisible = ReferenceEquals(_playbackMode.Parent, _modeSetting);
         _secondsSetting.IsVisible = slideshow && ReferenceEquals(_slideshowSeconds.Parent, _secondsSetting);
-        string[] rules =
-        {
-            GalleryPlaybackCatalog.Get("viewer.playback.videoRule.once"), GalleryPlaybackCatalog.Get("viewer.playback.videoRule.atLeast"),
-            GalleryPlaybackCatalog.Get("viewer.playback.videoRule.repeat")
-        };
-        bool wasUpdating = _updatingPlaybackControls;
-        _updatingPlaybackControls = true;
-        try
-        {
-            if (_videoRule.ItemsSource is not string[] current || !current.SequenceEqual(rules, StringComparer.Ordinal)) _videoRule.ItemsSource = rules;
-            if (_videoRule.SelectedIndex != (int)_playbackPreferences.VideoRule) _videoRule.SelectedIndex = (int)_playbackPreferences.VideoRule;
-        }
-        finally { _updatingPlaybackControls = wasUpdating; }
-        _videoRule.IsVisible = _videoRuleSetting.IsVisible = slideshow;
-        string ruleName = GalleryPlaybackCatalog.Get("viewer.playback.videoRule");
-        AutomationProperties.SetName(_videoRule, ruleName);
-        string ruleHelp = GalleryPlaybackCatalog.Get("viewer.playback.videoRuleHelp");
-        AutomationProperties.SetHelpText(_videoRule, ruleHelp);
-        ToolTip.SetTip(_videoRule, ruleName + " · " + ruleHelp);
-        bool seconds = slideshow && _playbackPreferences.VideoRule == SlideshowVideoRule.LoopAtLeastSeconds;
-        bool repeats = slideshow && _playbackPreferences.VideoRule == SlideshowVideoRule.RepeatTimes;
-        string secondsName = GalleryPlaybackCatalog.Get("viewer.playback.videoSeconds");
-        string repeatsName = GalleryPlaybackCatalog.Get("viewer.playback.videoRepeats");
-        SetNumber(_videoSeconds, _playbackPreferences.VideoSeconds, seconds, secondsName, GalleryPlaybackCatalog.Get("viewer.playback.videoSecondsHelp"));
-        SetNumber(_videoRepeats, _playbackPreferences.VideoRepeats, repeats, repeatsName, numberHelp);
-        _videoSecondsSetting.IsVisible = seconds;
-        _videoRepeatsSetting.IsVisible = repeats;
-        SetSettingLabel(_videoSecondsCaption, secondsName);
-        SetSettingLabel(_videoRepeatsCaption, repeatsName);
-        _reducedMotionNote.Text = GalleryPlaybackCatalog.Get("viewer.playback.reducedMotion");
-        _reducedMotionNote.IsVisible = slideshow && Motion.MotionPolicy.IsOff && _playbackPreferences.VideoRule != SlideshowVideoRule.PlayOnce;
-        _pauseOnFocusLossToggle.IsChecked = _playbackPreferences.PauseOnFocusLoss;
-        _pauseOnFocusLossToggle.IsVisible = slideshow;
-        string focusName = GalleryPlaybackCatalog.Get("viewer.playback.pauseOnFocusLoss");
-        string focusTip = focusName + " · " + GalleryPlaybackCatalog.Get("viewer.playback.pauseOnFocusLossHelp");
-        AutomationProperties.SetName(_pauseOnFocusLossToggle, focusName);
-        AutomationProperties.SetHelpText(_pauseOnFocusLossToggle, focusTip);
-        ToolTip.SetTip(_pauseOnFocusLossToggle, focusTip);
-        _videoRepeatToggle.IsChecked = _playbackPreferences.VideoRepeat;
-        string repeatTip = CommandBindings.Tooltip("video.loop", GalleryPlaybackCatalog.Get("viewer.playback.repeatHelp"),
-            GalleryPlaybackCatalog.Get("viewer.playback.repeat"));
-        ToolTip.SetTip(_videoRepeatToggle, repeatTip);
-        AutomationProperties.SetName(_videoRepeatToggle, GalleryPlaybackCatalog.Get("viewer.playback.repeat"));
-        AutomationProperties.SetHelpText(_videoRepeatToggle, repeatTip);
+
     }
 
 
@@ -568,7 +501,8 @@ internal sealed partial class GalleryViewer
         _imageReadyRequest = _videoReadyRequest = -1;
         ScheduleQueuedBrowse(); // Browse wheel turns of the navigation just landed
         ApplySlideshowVideoRule(); // The reduced-motion answer may have changed since the last medium.
-        _slideshow.BeginMedia(++_slideshowGeneration, entry.Kind == SavedMediaKind.Video, _next.IsEnabled);
+        if (_playbackPreferences.Order == GallerySlideshowOrder.Shuffle) _slideshowShuffle.Show(entry);
+        _slideshow.BeginMedia(++_slideshowGeneration, entry.Kind == SavedMediaKind.Video, SlideshowStep() != 0);
         // Readiness may arrive before the next interaction tick while a panel is open.
         // Start held so no hidden/loading interval is charged to the next image.
         _slideshow.SetAdvanceHeld(_slideshowGeneration, true);
@@ -585,11 +519,11 @@ internal sealed partial class GalleryViewer
         RefreshPlaybackControls();
     }
 
-    private void UpdateSlideshowAvailability(bool hasNext)
+    private void UpdateSlideshowAvailability()
     {
         if (_slideshow == null || _navigationPending || _entry == null) return;
         // Availability changes do not re-arm an ended medium or restart its image clock.
-        _slideshow.UpdateHasNext(_slideshowGeneration, hasNext);
+        _slideshow.UpdateHasNext(_slideshowGeneration, SlideshowStep() != 0);
     }
 
     private void BindVideoPlaybackSignals(int request)
@@ -655,13 +589,15 @@ internal sealed partial class GalleryViewer
     private void StartSlideshowNavigation()
     {
         _selectionVideoPaused = false;
+        if (_playbackPreferences.Order == GallerySlideshowOrder.Shuffle && (!_slideshowStarted || _slideshow.IsTerminal))
+            RestartSlideshowOrder();
         _slideshowStarted = true;
         _slideshow.SetAdvanceHeld(_slideshowGeneration, IsSlideshowAdvanceBlocked);
         _slideshow.Start();
         if (_slideshow.IsRunning || _entry == null || _navigationPending) return;
         // A completed/consumed medium may be replayed only by this explicit user
         // request. Re-arm with a new identity, not a duplicate old Ended callback.
-        _slideshow.BeginMedia(++_slideshowGeneration, _entry.Kind == SavedMediaKind.Video, _next.IsEnabled);
+        _slideshow.BeginMedia(++_slideshowGeneration, _entry.Kind == SavedMediaKind.Video, SlideshowStep() != 0);
         if (_imageReadyRequest == _request) _slideshow.ImageReady(_slideshowGeneration);
         if (_entry.Kind == SavedMediaKind.Video && _videoReadyRequest == _request) _slideshow.VideoReady(_slideshowGeneration);
         if (_entry.Kind == SavedMediaKind.Video) BindVideoPlaybackSignals(_request);
@@ -671,8 +607,9 @@ internal sealed partial class GalleryViewer
 
     private void RequestSlideshowNext()
     {
-        if (!CanRunSlideshow || _navigationPending || !_next.IsEnabled) { StopSlideshow(); return; }
-        Move(1);
+        int step = SlideshowStep();
+        if (!CanRunSlideshow || _navigationPending || step == 0) { StopSlideshow(); return; }
+        RequestGalleryMove(step);
     }
 
     // UI interruption API shared with the overlay partial. These methods never issue a native
@@ -723,8 +660,8 @@ internal sealed partial class GalleryViewer
             && !_mediaFailed && _entry != null && _entry.Kind != SavedMediaKind.Video
             && _entry.Kind != SavedMediaKind.Other && _imageReadyRequest != _request;
         bool hiding = OverlayControlsEffective && _playbackPreferences.AutoHideControls
-            && !_overlayHidden && _interactionAvailable && IsGalleryWindowActive;
-        bool needed = !_viewerInteractionStopped && _scaleOwner != null && _slideshow != null && (hiding || CornerRevealTimed || _slideshow.IsRunning || waitingForImage || _hoverContextOpen || _filmstripPeek);
+            && !_overlayHidden && !IsPictureOnlySlideshow && !WorkHoldsFooter && _interactionAvailable && IsGalleryWindowActive;
+        bool needed = !_externalChrome && !_viewerInteractionStopped && _scaleOwner != null && _slideshow != null && (hiding || CornerRevealTimed || _slideshow.IsRunning || waitingForImage || _hoverContextOpen || _filmstripPeek);
         if (needed && !_interactionTimer.IsEnabled) _interactionTimer.Start();
         else if (!needed && _interactionTimer.IsEnabled) _interactionTimer.Stop();
     }
@@ -732,8 +669,11 @@ internal sealed partial class GalleryViewer
     private void StopViewerInteraction()
     {
         _viewerInteractionStopped = true;
+        CancelEntryFocus();
+        ClearSpread();
         _gif?.SetActive(false);
         _interactionTimer.Stop();
+        _indicatorExpiryTimer?.Stop();
         PauseSlideshow();
         StopSlideshow();
         _pressedPointers.Clear();

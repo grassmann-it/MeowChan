@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -20,6 +21,12 @@ namespace MeowChan.Desktop;
 /// this control never applies a search, opens a rule scope or writes a profile.</summary>
 public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisposable
 {
+    // The editor can end preedit before the key bubbles. Keep the tunnel decision with the event.
+    private static readonly ConditionalWeakTable<KeyEventArgs, object> CompositionEscapes = new();
+
+    internal static bool IsCompositionEscape(KeyEventArgs e) =>
+        e.Key == Key.Escape && CompositionEscapes.TryGetValue(e, out _);
+
     internal Func<string, CancellationToken, Task<IdentitySuggestion[]>>? Candidates { get; set; }
     internal event Action<IdentitySuggestion>? CandidateAccepted;
     internal event Action<Exception?>? LoadCompleted;
@@ -30,6 +37,7 @@ public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisp
     /// <summary>Opt-in: Tab on an open list writes the highlighted (else the first) suggestion into the editor without
     /// accepting it, see <see cref="IdentitySuggestions.TabCompletion"/>. Off: Tab only closes the list.</summary>
     internal bool TabCompletes { get; set; }
+    internal bool EndArrowCompletes { get; set; }
     /// <summary>Opt-in: Escape with no open list is left unhandled for the owner (a dialog's Escape policy, <c>DialogEscape</c>); an open
     /// list is still closed by it. Off: Escape is always consumed here.</summary>
     internal bool ReleaseEscape { get; set; }
@@ -182,7 +190,8 @@ public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisp
         _editor = e.NameScope.Find<TextBox>("PART_TextBox");
         if (_editor != null) _editor.PropertyChanged += OnEditorProperty;
     }
-    private TextBox? Editor() => _editor ?? this.GetVisualDescendants().OfType<TextBox>().FirstOrDefault();
+    internal TextBox? Editor() => _editor ?? this.GetVisualDescendants().OfType<TextBox>().FirstOrDefault();
+    internal string? DraftText => Editor() is { } editor ? editor.Text : Text;
     private bool _placingCaret;
     private void PlaceCaret(int start, int end)
     {
@@ -319,10 +328,20 @@ public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisp
         Dismiss();
         base.OnDetachedFromVisualTree(e);
     }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        // The editor has received the key. Keep the base autocomplete handler from
+        // cancelling the dropdown or moving its selection during composition.
+        if (IsCompositionEscape(e) || (ProtectComposition && IsComposing)) return;
+        base.OnKeyDown(e);
+    }
+
     private void OnInputKey(object? sender, KeyEventArgs e)
     {
         if ((ProtectComposition || e.Key == Key.Enter) && IsComposing)
         {
+            if (e.Key == Key.Escape) CompositionEscapes.GetOrCreateValue(e);
             // Preserve native composition keys. Tab would otherwise move keyboard focus out of the editor.
             if (e.Key is Key.Enter or Key.Tab) e.Handled = true;
             return;
@@ -334,13 +353,16 @@ public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisp
             if (listWasOpen || !ReleaseEscape) e.Handled = true;
             return;
         }
-        if (e.Key == Key.Tab)
+        bool endArrow = e.Key == Key.Right && EndArrowCompletes && EditorSelection is var (start, end)
+            && start == end && end == Text?.Length;
+        if ((e.Key == Key.Tab && TabCompletes || endArrow) && e.KeyModifiers == KeyModifiers.None && IsDropDownOpen
+            && IdentitySuggestions.TabCompletion(Text, HighlightedCandidate, ShownCandidates()) is { } completion)
         {
-            if (TabCompletes && e.KeyModifiers == KeyModifiers.None && IsDropDownOpen
-                && IdentitySuggestions.TabCompletion(Text, HighlightedCandidate, ShownCandidates()) is { } completion)
-            { Complete(completion); e.Handled = true; return; }
-            Dismiss(); return;
+            Complete(completion);
+            e.Handled = true;
+            return;
         }
+        if (e.Key == Key.Tab) { Dismiss(); return; }
         if ((e.Key == Key.Down || e.Key == Key.Up) && !_ended && Candidates != null
             && (!IsDropDownOpen || _suppressed || ItemsSource?.OfType<IdentitySuggestion>().Any() != true))
         {

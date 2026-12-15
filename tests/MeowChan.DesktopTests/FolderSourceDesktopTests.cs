@@ -6,7 +6,9 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
@@ -183,6 +185,71 @@ public sealed class FolderSourceDesktopTests : IDisposable
         Assert.Equal(before, Fingerprint(media));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TimedRescanRechecksTrayOptInBetweenRootsAndAfterWaitingForTheGate(bool waitAtGate)
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        new Config
+        {
+            DownloadPath = Path.Combine(temp.Path, "downloads"), DownloadsPaused = true, AutomaticUpdateChecks = false,
+            FolderSourceBackgroundHashing = false, BackgroundProfileEnabled = true, FolderSourceRescanMinutes = 0
+        }.SaveConfig(profile);
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        var catalog = host.FolderSourceCatalogForTests;
+        FolderSourceRoot first = Add("first", DateTimeOffset.UnixEpoch);
+        FolderSourceRoot second = Add("second", DateTimeOffset.UnixEpoch.AddSeconds(1));
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int scanStarts = 0;
+        FolderSourceScanProgress? started = null;
+        host.FolderSourcesChanged += OnChange;
+        Task scan = Task.Run(() => waitAtGate ? host.RescanFolderSourceAsync(first.Id) : host.RescanAllFolderSourcesOnTimerAsync());
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // The manual scan holds the gate, so calling the timed path directly reaches the gate before returning.
+            Task timed = waitAtGate ? host.RescanAllFolderSourcesOnTimerAsync() : scan;
+            Assert.False(timed.IsCompleted);
+            host.SetWindowHiddenInTray(true);
+            release.TrySetResult();
+            await scan.WaitAsync(TimeSpan.FromSeconds(5));
+            await timed.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, Volatile.Read(ref scanStarts));
+            Assert.NotNull(catalog.ReadRoots().Single(root => root.Id == first.Id).LastScanUtc);
+            Assert.Null(catalog.ReadRoots().Single(root => root.Id == second.Id).LastScanUtc);
+
+            host.SetWindowHiddenInTray(false);
+            await WaitAsync(() => catalog.ReadRoots().Single(root => root.Id == second.Id).LastScanUtc != null);
+        }
+        finally
+        {
+            host.FolderSourcesChanged -= OnChange;
+            release.TrySetResult();
+        }
+
+        FolderSourceRoot Add(string name, DateTimeOffset created)
+        {
+            string folder = Path.Combine(temp.Path, name);
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, name + ".png"), Png);
+            return catalog.AddRoot(folder, name, false, created);
+        }
+
+        void OnChange()
+        {
+            var activity = host.FolderSourceActivity;
+            if (activity.ScanProgress is not { Folders: 0, Files: 0 } progress
+                || ReferenceEquals(Interlocked.Exchange(ref started, progress), progress)) return;
+            Interlocked.Increment(ref scanStarts);
+            if (activity.ScanningRoot == first.Id && entered.TrySetResult())
+                release.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        }
+    }
+
     [Fact]
     public async Task UnhashedFilesAreHashedInTheBackgroundWhenTheSettingIsOn()
     {
@@ -234,6 +301,42 @@ public sealed class FolderSourceDesktopTests : IDisposable
         Assert.DoesNotContain("_folder.TextChanged", source);
         Assert.Contains("_name.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty && !_syncing)", source);
         Assert.Contains("_folder.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty && !_syncing) { SuggestName();", source);
+    }
+
+    [Fact]
+    public void FolderSourceBoardFiltersShowTheFolderNameInsteadOfItsInternalGuid()
+    {
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Guid root = Guid.Parse("11111111-2222-3333-4444-555555555555");
+            Guid item = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+            string boardId = FolderSourceIdentity.Format(root);
+            MediaLibraryEntry entry = new(FolderSourceIdentity.Thread(root), "Holiday", 0,
+                DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null, null, null, null, null, "/synthetic/not-opened",
+                "asset-1", null, 7, FolderSourceIdentity.Format(item), FolderSourceIdentity.Variant, "a.png",
+                SavedMediaKind.Image, MediaLibraryPresence.Present, true, false)
+            { FolderItemId = FolderSourceIdentity.Format(item) };
+            MediaPage page = new(_ => throw new InvalidOperationException("The filter label check must not open archive data."));
+            try
+            {
+                page.ShowSnapshotForTests(new MediaLibrarySnapshot([entry], [], [], complete: true));
+                BooruComponentDispatcher.Wait(page.PresentTask);
+
+                FilterTermChoice boardChoice = Assert.Single(page.PickerChoices(),
+                    choice => choice.Field == MediaFilterField.Board && choice.Term.Scope == FolderSourceIdentity.Source);
+                Assert.Equal(MediaFilterTerm.Board(FolderSourceIdentity.Source, boardId), boardChoice.Term);
+                Assert.Equal("Folder: Holiday", boardChoice.Label);
+                Assert.DoesNotContain(boardId, boardChoice.Label);
+
+                string description = page.DescribeCollection(MediaCollectionDefinition.Capture(
+                    [MediaFilterTerm.Board(FolderSourceIdentity.Source, boardId)], ArchiveTagMatch.All));
+                Assert.Contains("Folder: Holiday", description);
+                Assert.DoesNotContain(boardId, description);
+                Assert.DoesNotContain(FolderSourceIdentity.Source, description);
+            }
+            finally { page.EndLifetime(); }
+        });
     }
 
     private static string SourceDirectory([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.GetDirectoryName(file)!;

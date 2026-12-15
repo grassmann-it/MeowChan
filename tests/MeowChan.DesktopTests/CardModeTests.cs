@@ -7,6 +7,7 @@ using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
@@ -423,10 +424,14 @@ public sealed class CardModeTests : IDisposable
     public void TheModeRoutesKAndTheCardKeysAfterItsOwnDecisionKeysAndNeverFromInsideTheTagField()
     {
         string mode = Source("Desktop", "GalleryViewer.TaggingMode.cs");
-        int field = mode.IndexOf("if (surface?.IsKeyboardFocusWithin == true)", StringComparison.Ordinal);
-        int playback = mode.IndexOf("\"tags.queue.play-pause\")) return Handled(e, ToggleTaggingPlayback);", StringComparison.Ordinal);
+        string viewer = Source("Desktop", "GalleryViewer.cs");
+        int field = viewer.IndexOf("if (QuickTagFieldOwnsKey(e)) return;", StringComparison.Ordinal);
+        int directCards = viewer.IndexOf("if (_tagging != null && _cardsOn && RouteCardKey(e)) return;", StringComparison.Ordinal);
+        int walk = viewer.IndexOf("if (_tagging != null && RouteTaggingKey(e)) return;", StringComparison.Ordinal);
+        int playback = mode.IndexOf("TagKeyScope.Skip, TagKeyScope.Back, TagKeyScope.PlayPause", StringComparison.Ordinal);
         int cards = mode.IndexOf("return RouteCardKey(e);", StringComparison.Ordinal);
-        Assert.True(field > 0 && field < playback && playback < cards); // a key typed in the tag field returns before it ever reaches the cards
+        Assert.True(field > 0 && field < directCards && directCards < walk);
+        Assert.True(playback > 0 && playback < cards);
         Assert.Contains("AddCardsRow(content);", mode);
         Assert.Contains("StartCards();", mode);
         Assert.Contains("EndCards();", mode);
@@ -440,8 +445,9 @@ public sealed class CardModeTests : IDisposable
         Assert.Contains("CommandBindings.Matches(e, TaggingCardCommands.Card(i + 1))", cardsSource);
         // One decision log: the card writes through the panel's own decision session and then the walk's own Decide; no second stack.
         Assert.Contains("controller.DecisionTargets()", cardsSource);
-        Assert.Contains("decisions.SetFavoriteAsync(targets, true)", cardsSource);
-        Assert.Contains("decisions.SetRatingAsync(targets, action.Rating)", cardsSource);
+        MethodDeclarationSyntax cardDecision = CSharpSource.Parse(cardsSource).Method("ApplyCardDecisionAsync");
+        AssertDecisionWrite("SetFavoriteAsync", "true");
+        AssertDecisionWrite("SetRatingAsync", "action.Rating");
         Assert.Contains("TaggingDecide(TagQueueState.Done, status.Text());", cardsSource);
         Assert.Contains("await TaggingBackAsync();", cardsSource);
         Assert.Contains("await TaggingStampAsync();", cardsSource);
@@ -450,6 +456,15 @@ public sealed class CardModeTests : IDisposable
         // A second key while a card is applied is ignored, and a refused write leaves the medium open.
         Assert.Contains("_cardBusy", cardsSource);
         Assert.Contains("if (!saved || !ReferenceEquals(_entry, entry))", cardsSource);
+
+        void AssertDecisionWrite(string method, string value)
+        {
+            var call = Assert.Single(cardDecision.Calls(method, "decisions"));
+            Assert.IsType<AwaitExpressionSyntax>(call.Parent);
+            Assert.Collection(call.ArgumentList.Arguments.Take(2),
+                target => Assert.Equal("targets", target.Expression.ToString()),
+                decision => Assert.Equal(value, decision.Expression.ToString()));
+        }
     }
 
     [Fact]

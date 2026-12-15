@@ -67,9 +67,9 @@ public sealed class MinimumBelowDefaultSettingsTests
             foreach (string language in new[] { "en", "de", "es", "fr", "ru" })
             {
                 Texts.SetLanguage(language);
-                Assert.Matches(@"\b1\b.*\b128\b", Texts.T("budgets.favoriteFileHint"));
-                Assert.Matches(@"\b256\b.*\b20000\b", Texts.T("budgets.privateTagsHint"));
-                Assert.DoesNotContain("1024 ", Texts.T("budgets.privateTagsHint"));
+                Assert.Matches(@"\b1\b.*\b128\b", Texts.T("budgets.favoriteFileHint", new Config().FavoriteFileLimitMiB, Config.FavoriteFileLimitMiBMinimum, Config.FavoriteFileLimitMiBMaximum));
+                Assert.Matches(@"\b256\b.*\b20000\b", Texts.T("budgets.privateTagsHint", new Config().PrivateTagLimit, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit));
+                Assert.DoesNotContain("1024 ", Texts.T("budgets.privateTagsHint", new Config().PrivateTagLimit, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit));
             }
         }
         finally { Texts.SetLanguage(previous); }

@@ -12,9 +12,12 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.Interfaces;
 
 namespace MeowChan.DesktopSmoke;
@@ -33,6 +36,7 @@ internal static class DiagnosticsScopedRetryChecks
         string language = Texts.Language;
         MainWindow.WorkspacePage previousPage = window.SelectedPage;
         DiagnosticsPage? page = null;
+        Exception? primaryFailure = null;
         DesktopThreadEntry Thread(long watch, string id, string source = "fixture")
         {
             DesktopThreadEntry entry = SnapshotFixtures.Thread(watch, id, "Identical displayed title");
@@ -138,7 +142,9 @@ internal static class DiagnosticsScopedRetryChecks
             query.Text = "fixture /b/ #1"; await FlushAsync();
             Require(Entries(grid).Single().ResourceId == first.Snapshot.Id, "Thread query did not expose the exact resource context.");
             Click(page, "DiagnosticClearFilters"); await FlushAsync();
-            await CheckAcknowledgementAsync(page);
+            await CheckAcknowledgementAsync(window, page);
+
+            await CheckGroupedScopeAsync(window, page, grid, View(first, second), calls);
 
             // Storage retry stays its separate target-check action, never a watch batch.
             DownloadTargetWaitState storage = (DownloadTargetWaitState)Activator.CreateInstance(typeof(DownloadTargetWaitState),
@@ -207,16 +213,89 @@ internal static class DiagnosticsScopedRetryChecks
             await ending.WaitAsync(Deadline);
             Require(calls.Count == 1 && page.FindControl<TextBlock>("DiagnosticsActionError")!.Text == beforeEnd,
                 "Ended page submitted more targets or rendered a late result.");
+            Console.WriteLine("SMOKE diagnostics: frozen retry targets, revoked admission and ended page verified.");
+        }
+        catch (Exception error)
+        {
+            primaryFailure = error;
+            throw;
         }
         finally
         {
-            pending?.TrySetCanceled(); page?.EndLifetime(); host.Content = previous;
-            Texts.SetLanguage(language);
-            typeof(MainWindow).GetMethod("NavigateWorkspace", Private)!.Invoke(window, new object[] { previousPage, true });
+            await SmokeCleanup.RunAsync(primaryFailure, async () =>
+            {
+                pending?.TrySetCanceled();
+                page?.EndLifetime();
+                host.Content = previous;
+                Texts.SetLanguage(language);
+                await SmokeNavigation.GoToAsync(window, previousPage);
+            }, error => Console.Error.WriteLine("SMOKE scoped diagnostics cleanup failed: " + error));
         }
     }
 
-    private static async Task CheckAcknowledgementAsync(DiagnosticsPage page)
+    private static async Task CheckGroupedScopeAsync(MainWindow window, DiagnosticsPage page, DataGrid grid,
+        DesktopSessionView fixture, List<DiagnosticTarget> calls)
+    {
+        DesktopThreadEntry first = fixture.Threads[0], second = fixture.Threads[1];
+        // A closed group remains in the filtered scope, and the detail follows the
+        // stable entry key when a fresh snapshot replaces the selected row.
+        DesktopThreadEntry withMedia = first with { Snapshot = first.Snapshot with
+        {
+            MediaFailures = new Dictionary<string, FailureInfo> { ["image"] = new(FailureKind.Network, "Missing image") }
+        } };
+        DesktopThreadEntry withRequest = second with { Snapshot = second.Snapshot with
+        {
+            RequestProgress = new RequestPolicyProgress(RequestPolicyPhase.Cooldown, TimeSpan.FromSeconds(30), 2)
+        } };
+        page.Refresh(fixture with { Threads = [withMedia, withRequest] }, true);
+        var details = page.FindControl<TextBox>("DiagnosticDetails")!;
+        var summary = page.FindControl<TextBlock>("DiagnosticFilterSummary")!;
+        string GroupsLabel(string key, int count) => Texts.T(key) + " · " + Texts.Count("diagnostics.groupEntries", count);
+        Button? GroupButton(string label) => grid.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(button => button.Classes.Contains("diagnostic-group-toggle") && AutomationProperties.GetName(button) == label);
+        grid.SelectedItem = Entries(grid).Single(entry => entry.Target?.WatchId == first.WatchId && entry.Kind == DiagnosticKind.Check);
+        Button? problemsGroup = null;
+        await Program.WaitUntilAsync(() =>
+        {
+            window.UpdateLayout();
+            problemsGroup = GroupButton(GroupsLabel("diagnostics.groupProblems", 3));
+            return problemsGroup != null && GroupButton(GroupsLabel("diagnostics.groupActivity", 1)) != null;
+        });
+        using (MediaNativeInput native = new(window))
+            await native.ClickButtonAsync(problemsGroup!);
+        await Program.WaitUntilAsync(() => grid.SelectedItem == null && details.IsVisible);
+        Require(summary.Text!.EndsWith(Texts.Count("diagnostics.retryableTargets", 2), StringComparison.Ordinal),
+            "Collapsing a group changed the filtered retry scope.");
+        withMedia = withMedia with { Snapshot = withMedia.Snapshot with { LastCheckFailure = new(FailureKind.Network, "Updated problem") } };
+        page.Refresh(fixture with { Threads = [withMedia, withRequest] }, true);
+        await FlushAsync();
+        Require(grid.SelectedItem == null && details.Text!.Contains("Updated problem", StringComparison.Ordinal),
+            "Collapsed refresh dropped the exact selected entry or reopened its group.");
+        page.ApplyWorkView(WorkView.Simple);
+        Require(grid.SelectedItem is DiagnosticEntry { Summary: "Updated problem" },
+            "A different WorkView did not restore its expanded default.");
+        page.ApplyWorkView(WorkView.Advanced);
+        Require(grid.SelectedItem == null && details.IsVisible,
+            "Returning to a WorkView lost the closed group or selected detail.");
+        window.UpdateLayout();
+        GroupButton(GroupsLabel("diagnostics.groupProblems", 3))!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(grid.SelectedItem is DiagnosticEntry { Summary: "Updated problem" } refreshed && refreshed.Target?.WatchId == first.WatchId,
+            "Expansion did not restore the refreshed selected row.");
+        page.SetProblemsOnly(true);
+        page.FindControl<TextBox>("DiagnosticTextFilter")!.Text = "#1";
+        await FlushAsync();
+        window.UpdateLayout();
+        Require(Entries(grid).Length == 2 && GroupButton(GroupsLabel("diagnostics.groupProblems", 2)) != null
+            && GroupButton(GroupsLabel("diagnostics.groupActivity", 1)) == null
+            && summary.Text!.EndsWith(Texts.Count("diagnostics.retryableTargets", 1), StringComparison.Ordinal),
+            "The group and retry counts diverged from the filter or counted the same watch twice.");
+        calls.Clear(); Click(page, "RetryDiagnosticFilteredButton"); await IdleAsync(page);
+        Require(calls.Select(target => target.WatchId).SequenceEqual(new[] { first.WatchId }),
+            "The filtered retry submitted a target outside the displayed count.");
+        Click(page, "DiagnosticClearFilters"); await FlushAsync();
+    }
+
+    private static async Task CheckAcknowledgementAsync(MainWindow window, DiagnosticsPage page)
     {
         SessionFeedbackStore store = new();
         SessionFeedback first = store.Record(FeedbackCategory.Error, "gallery.fixture", "one", "Gallery failure", "technical details")!;
@@ -234,24 +313,47 @@ internal static class DiagnosticsScopedRetryChecks
             "Central acknowledgement missing localized selection action: enabled=" + dismiss.IsEnabled
             + "; selected=" + (grid.SelectedItem as SessionFeedback)?.Id + "; expected=" + first.Id
             + "; name=" + AutomationProperties.GetName(dismiss) + "; label=" + Texts.T("feedback.markRead"));
-        string? details = page.FindControl<TextBox>("SessionFeedbackDetails")!.Text;
+        TextBox details = page.FindControl<TextBox>("SessionFeedbackDetails")!;
+        string? originalDetails = details.Text;
         Click(page, "DismissSessionFeedbackButton");
         Require(store.IsDismissed(first) && !store.IsDismissed(other) && store.Entries.Count == 2
             && store.Entries.Single(entry => entry.Id == first.Id).Count == 2 && grid.ItemsSource!.Cast<SessionFeedback>().Count() == 2
-            && page.FindControl<TextBox>("SessionFeedbackDetails")!.Text == details && !dismiss.IsEnabled,
+            && details.Text == originalDetails && !dismiss.IsEnabled,
             "Acknowledgement cleared history/counts/details, affected another event, or left itself enabled.");
+        ScrollViewer scroll = page.FindControl<ScrollViewer>("DiagnosticsContentScroll")!;
+        Vector originalOffset = scroll.Offset;
         string language = Texts.Language;
         try
         {
             foreach (string current in new[] { "en", "de" })
             {
-                Texts.SetLanguage(current); page.AttachFeedback(store);
-                Require(AutomationProperties.GetName(dismiss) == Texts.T("feedback.markRead")
-                    && dismiss.Content is StackPanel { Children: [_, TextBlock label] } && label.Text == Texts.T("feedback.markRead") && !dismiss.IsEnabled,
-                    "Acknowledgement lost localization or dismissal state after redraw.");
+                Texts.SetLanguage(current);
+                page.AttachFeedback(store);
+                string expectedLabel = Texts.T("feedback.markRead");
+                await Program.WaitUntilAsync(() =>
+                {
+                    window.UpdateLayout();
+                    dismiss.BringIntoView();
+                    window.UpdateLayout();
+                    if (dismiss.Content is not IconLabel { Label: var label } || label.Text != expectedLabel) return false;
+                    Rect visible = VisibleBounds(window, label);
+                    return visible.Width > 0 && visible.Height > 0;
+                }, () => $"Visible acknowledgement label did not update for {current} to '{expectedLabel}'.");
+                Require(AutomationProperties.GetName(dismiss) == expectedLabel,
+                    "Acknowledgement lost its localized accessible name after redraw.");
+                Require(!dismiss.IsEnabled && store.IsDismissed(first) && !store.IsDismissed(other)
+                    && store.Entries.Count == 2 && grid.ItemsSource!.Cast<SessionFeedback>().Count() == 2
+                    && grid.SelectedItem is SessionFeedback selected && selected.Id == first.Id && selected.Count == 2
+                    && details.Text == selected.DetailText,
+                    "Redraw changed the acknowledged selection, count, details or disabled state for " + current + ".");
             }
         }
-        finally { Texts.SetLanguage(language); page.AttachFeedback(store); }
+        finally
+        {
+            Texts.SetLanguage(language);
+            page.AttachFeedback(store);
+            scroll.Offset = originalOffset;
+        }
         grid.SelectedItem = other;
         await FlushAsync();
         Require(dismiss.IsEnabled, "Acknowledging one event disabled a different selected event.");

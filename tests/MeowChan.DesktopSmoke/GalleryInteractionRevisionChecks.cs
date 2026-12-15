@@ -5,12 +5,13 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
+
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -228,8 +229,11 @@ internal static partial class GalleryPlaybackFeatureChecks
         GalleryVideoPlayer player = Player(viewer);
         await UntilAsync(async () => HasRealFrames(await player.InspectPlaybackAsync()) && Running(viewer),
             "Explicit slideshow Start did not play the native clip with ordinary autoplay OFF.");
+        Grid overlayContent = ErrorField<Grid>(viewer, "_nativeVideoOverlay");
         Window? nativeOverlay = ErrorField<bool>(viewer, "_nativeOverlayActive")
-            ? TopLevel.GetTopLevel(ErrorField<Grid>(viewer, "_nativeVideoOverlay")) as Window : null;
+            ? TopLevel.GetTopLevel(overlayContent) as Window : null;
+        Require(!ErrorField<bool>(viewer, "_nativeOverlayActive") || nativeOverlay is { IsVisible: true },
+            "The active native video presentation has no visible overlay window to retire.");
         await NativeSeekAsync(native, viewer, .20, drag: false);
         await ObservePlayingAsync(player, "playing track seek");
         await NativeSeekAsync(native, viewer, .45, drag: true);
@@ -243,6 +247,8 @@ internal static partial class GalleryPlaybackFeatureChecks
         TracePostSeekImageState(fixture.Window, viewer, nativeOverlay);
         Require(nativeOverlay?.IsVisible != true,
             "Retired native video overlay stayed visible above the image and can block slideshow interaction.");
+        Require(nativeOverlay == null || !ReferenceEquals(TopLevel.GetTopLevel(overlayContent), nativeOverlay),
+            "Retired native video overlay still hosts the gallery controls.");
         long? lastStateLog = null;
         await UntilAsync(() =>
         {
@@ -256,6 +262,18 @@ internal static partial class GalleryPlaybackFeatureChecks
         }, "Post-seek terminal image did not stop the sequence.");
         await HoldAsync(ImageObservation, () => Require(moves == 1 && !Running(viewer),
             "A stale seek/end callback restarted or duplicated terminal navigation."));
+        Image successor = Find<Image>(viewer, "GalleryImage");
+        Require(successor.Source != null && ReferenceEquals(TopLevel.GetTopLevel(successor), fixture.Window),
+            "The successor image was not presented in the gallery window.");
+        bool reachedImage = false;
+        void ImageMoved(object? sender, PointerEventArgs args) => reachedImage = true;
+        successor.AddHandler(InputElement.PointerMovedEvent, ImageMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        try
+        {
+            await native.MoveAsync(successor);
+            await UntilAsync(() => reachedImage, "Native pointer motion did not reach the image beneath the retired overlay.");
+        }
+        finally { successor.RemoveHandler(InputElement.PointerMovedEvent, ImageMoved); }
     }
 
     private static void TracePostSeekImageState(Window host, GalleryViewer viewer, Window? retiredOverlay)
@@ -270,6 +288,7 @@ internal static partial class GalleryPlaybackFeatureChecks
             canRun = Property("CanRunSlideshow"), popup = Property("HasGalleryPopup"), dialog = Property("HasGalleryDialog"),
             nativeActive = ErrorField<bool>(viewer, "_nativeOverlayActive"),
             retiredOverlayVisible = retiredOverlay?.IsVisible, retiredOverlayActive = retiredOverlay?.IsActive,
+            retiredOverlayHandle = retiredOverlay?.TryGetPlatformHandle()?.Handle.ToString("x"),
             available = ErrorField<bool>(viewer, "_interactionAvailable"),
             context = ErrorField<bool>(viewer, "_contextOpen"), help = ErrorField<bool>(viewer, "_helpOpen"),
             navigation = ErrorField<bool>(viewer, "_navigationPending"), suspended = ErrorField<bool>(viewer, "_videoSuspended"),
@@ -337,8 +356,12 @@ internal static partial class GalleryPlaybackFeatureChecks
         viewer.ContextOpenChanged += _ => contextWrites++;
         Slider volume = Find<Slider>(viewer, "GalleryVideoVolume");
         if (Environment.GetEnvironmentVariable("MEOWCHAN_REQUIRE_FUNCTIONAL_AUDIO") == "1")
-            Require(evidence.AudioAvailable && evidence.AudioTracks > 0 && evidence.PlayedAudioBuffers > 0,
-                "MEOWCHAN_REQUIRE_FUNCTIONAL_AUDIO=1 requires actual available audio, an audio track and played audio buffers before transport volume branch selection.");
+            await UntilAsync(async () =>
+            {
+                evidence = await player.InspectPlaybackAsync();
+                return evidence.AudioAvailable && evidence.AudioTracks > 0 && evidence.PlayedAudioBuffers > 0
+                    && volume.IsEffectivelyEnabled;
+            }, "The real audio fixture did not report rendered audio buffers and enable volume.");
         bool nativeUnavailable = !evidence.AudioAvailable;
         bool ProvesNativeUnavailable(GalleryVideoPlayer.PlaybackEvidence sample) =>
             sample.HasPlayback && !sample.AudioAvailable && sample.AudioTracks > 0
@@ -348,7 +371,7 @@ internal static partial class GalleryPlaybackFeatureChecks
         else
         {
             Require(evidence.AudioAvailable && evidence.AudioTracks > 0, "Synthetic audio track is unavailable; volume acceptance cannot silently skip.");
-            Require(volume.IsEffectivelyEnabled, "Real audio fixture did not enable volume.");
+            await UntilAsync(() => volume.IsEffectivelyEnabled, "Real audio fixture did not enable volume.");
         }
         // A no-output fixture disables the volume slider. Its hover is still a real
         // pointer motion, but the disabled popup child is not an actionable native
@@ -464,25 +487,35 @@ internal static partial class GalleryPlaybackFeatureChecks
         // The playback selector stays in the shared "More" flyout while the slideshow
         // toggle moves onto the toolbar. Opening the flyout is part of the user flow:
         // without it the selector is intentionally detached from any native hit root.
-        viewer.SetOverflowOpen(true);
-        await UntilAsync(() => viewer.IsOverflowOpen,
-            "Playback mode overflow menu never opened.");
-        ComboBox mode = Find<ComboBox>(viewer, "GalleryPlaybackModeSelector");
-        // After the native start click and popup reparenting Avalonia can retain the
-        // selector for one layout turn with visible-but-detached bounds. Do not pass that
-        // stale target to OS input; wait for its current hit root.
-        await UntilAsync(() => MediaInteractionSmokeHelpers.IsPointerTargetReady(mode),
-            "Playback mode setup never became a current native pointer target.");
+        await ClickRevealedPlaybackButtonAsync(native, viewer, "GalleryMore");
+        async Task<MenuItem> ResolveModeAsync()
+        {
+            MenuItem? presented = null;
+            await Program.WaitUntilAsync(() =>
+            {
+                Control content = viewer.OverflowMenuContent;
+                if (!viewer.IsOverflowOpen || !content.IsAttachedToVisualTree()) return false;
+                presented = content.GetVisualDescendants().OfType<MenuItem>()
+                    .SingleOrDefault(item => item.Name == "GalleryPlaybackModeSelector");
+                if (presented == null) return false;
+                MediaInteractionSmokeHelpers.BringOverflowTargetIntoView(viewer, presented);
+                return ReferenceEquals(TopLevel.GetTopLevel(presented), TopLevel.GetTopLevel(content))
+                    && MediaInteractionSmokeHelpers.IsPointerTargetReady(presented);
+            }, Deadline, () => $"Playback mode row is not hittable in More: open={viewer.IsOverflowOpen}, " +
+                $"root={TopLevel.GetTopLevel(viewer.OverflowMenuContent)?.GetType().Name}, rowBounds={presented?.Bounds}.");
+            return presented!;
+        }
+        MenuItem mode = await ResolveModeAsync();
         using var menuTrace = new ModeMenuInputTrace(fixture.Window, viewer, mode);
         menuTrace.Record("before-click");
-        await native.ClickAsync(mode);
+        await native.ClickAsync(ResolveModeAsync);
         menuTrace.Record("after-click");
-        await UntilAsync(() => mode.IsDropDownOpen, "Native mode menu did not open.");
+        await UntilAsync(() => mode.IsSubMenuOpen, "Native mode menu did not open.");
         Require(menuTrace.ModePressed && menuTrace.ModeReleased && !menuTrace.ViewportCaptured,
             "Native mode click did not retain its press/release route independently of image panning.");
         await ObservePlayingAsync(player, "open playback menu");
         await native.KeyAsync(MediaNativeInput.Escape);
-        await UntilAsync(() => !mode.IsDropDownOpen, "Native Escape did not close mode menu.");
+        await UntilAsync(() => !mode.IsSubMenuOpen, "Native Escape did not close mode menu.");
         await ObservePlayingAsync(player, "closed playback menu");
         Require(contextWrites == 2, "Transient bottom-panel hover persisted post-context choices.");
         Console.WriteLine("SMOKE gallery playback menu PASS: native clock advanced with the menu open and after Escape.");
@@ -599,7 +632,7 @@ internal static partial class GalleryPlaybackFeatureChecks
     private static Point SliderPoint(Slider slider, double fraction)
     {
         Track track = slider.GetVisualDescendants().OfType<Track>().Single();
-        Point trackPoint = SliderTrackPoint(track, slider.Orientation, fraction);
+        Point trackPoint = MediaInteractionSmokeHelpers.TrackPoint(track, slider.Orientation, fraction);
         return track.TranslatePoint(trackPoint, slider)
             ?? throw new InvalidOperationException("Native slider track has no screen transform.");
     }
@@ -627,7 +660,7 @@ internal static partial class GalleryPlaybackFeatureChecks
                 current =>
                 {
                     Track track = current.GetVisualDescendants().OfType<Track>().Single();
-                    Point trackPoint = SliderTrackPoint(track, current.Orientation, fraction);
+                    Point trackPoint = MediaInteractionSmokeHelpers.TrackPoint(track, current.Orientation, fraction);
                     Point sliderPoint = track.TranslatePoint(trackPoint, current)
                         ?? throw new ArgumentException("Native slider track changed presentation during coordinate conversion.", nameof(current));
                     TopLevel root = TopLevel.GetTopLevel(current)
@@ -680,17 +713,6 @@ internal static partial class GalleryPlaybackFeatureChecks
             // will enumerate the new presentation instead of using a stale control.
             throw new ArgumentException($"The current {name} target changed during visual enumeration.", nameof(name), exception);
         }
-    }
-
-    private static Point SliderTrackPoint(Track track, Orientation orientation, double fraction)
-    {
-        if (fraction is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(fraction));
-        double thumb = track.Thumb is { } trackThumb
-            ? orientation == Orientation.Vertical ? trackThumb.Bounds.Height : trackThumb.Bounds.Width
-            : 12;
-        return orientation == Orientation.Vertical
-            ? new Point(track.Bounds.Width / 2, track.Bounds.Height - (thumb / 2 + fraction * (track.Bounds.Height - thumb)))
-            : new Point(thumb / 2 + fraction * (track.Bounds.Width - thumb), track.Bounds.Height / 2);
     }
 
     private static async Task ClickRevealedPlaybackButtonAsync(MediaNativeInput native, GalleryViewer viewer, string name)

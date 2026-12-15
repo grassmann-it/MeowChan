@@ -42,6 +42,7 @@ public partial class MainWindow
     // window and released when it closes; a notification that changed none of the three sources draws nothing.
     private MediaLibraryUserData? _filmstripTagIndex;
     private FilmstripFlagSources _filmstripFlagSources;
+    private FilmstripFlagSources _galleryMetadataSources;
 
     private void InitializeGalleryFilmstripFlags()
     {
@@ -101,16 +102,20 @@ public partial class MainWindow
 
     /// <summary>
     /// The tiles of the open filmstrip read their flags again. After an action of the gallery itself (a favourite, a rating, tags) it always does; for a
-    /// session notification (<paramref name="onlyIfSourcesChanged"/>) only when the favourite list, the rating list or the tag snapshot is another one.
+    /// session notification (<paramref name="onlyIfSourcesChanged"/>) only when the favourite list, the rating list, the tag snapshot changed.
     /// </summary>
     private void RefreshGalleryFilmstripFlags(bool onlyIfSourcesChanged = false)
     {
         if (_gallery == null || _isClosing) return;
         FilmstripFlagSources now = CurrentFilmstripFlagSources();
-        bool same = now.Same(_filmstripFlagSources);
+        bool flagsSame = now.SameFlags(_filmstripFlagSources);
         _filmstripFlagSources = now;
-        if (onlyIfSourcesChanged && same) return;
-        _gallery.RefreshFilmstripFlags();
+        if (!onlyIfSourcesChanged || !flagsSame) _gallery.RefreshFilmstripFlags();
+        if (onlyIfSourcesChanged && !now.SameFlags(_galleryMetadataSources))
+        {
+            _galleryMetadataSources = now;
+            if (!_gallerySuspended) _gallery.RefreshMediaDetails();
+        }
     }
 
     private void OnGalleryLayoutChoiceChanged(GalleryViewer owner, GalleryChromeMode mode, GalleryLayoutChoice choice)

@@ -1,9 +1,12 @@
 using System;
 using System.Threading.Tasks;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using Serilog;
 
 namespace MeowChan;
@@ -26,19 +29,43 @@ public partial class MainWindow
         }
 
         bool hasDirectory = !string.IsNullOrWhiteSpace(directory);
+        bool hasUrl = !string.IsNullOrWhiteSpace(url);
+        InspectorUrlRow.IsVisible = hasUrl;
+        InspectorDirectoryRow.IsVisible = hasDirectory;
         InspectorUrl.Text = url;
-        InspectorDirectory.Text = hasDirectory ? directory : Texts.T("detail.noDirectory");
+        InspectorDirectory.Text = directory;
         ToolTip.SetTip(InspectorUrl, url);
         ToolTip.SetTip(InspectorDirectory, hasDirectory ? directory : null);
-        InspectorCopyUrlButton.IsEnabled = !_isClosing && !string.IsNullOrWhiteSpace(url);
+        InspectorCopyUrlButton.IsEnabled = !_isClosing && hasUrl;
         InspectorCopyDirectoryButton.IsEnabled = !_isClosing && hasDirectory;
+        UpdateInspectorCopyDirectoryTip(row == null || hasDirectory);
+        InspectorCopyUrlMenu.IsEnabled = InspectorCopyUrlButton.IsEnabled;
+        InspectorCopyDirectoryMenu.IsEnabled = InspectorCopyDirectoryButton.IsEnabled;
     }
 
-    private void OnInspectorCopyUrlClick(object? sender, RoutedEventArgs e) =>
-        CopyInspectorValue(_inspectorCopyValues?.Url, InspectorCopyUrlStatus, "detail.urlCopied");
+    private void UpdateInspectorCopyDirectoryTip(bool hasDirectory)
+    {
+        string label = Texts.T("detail.copyDirectory");
+        string tip = hasDirectory ? label : label + " · " + Texts.T("detail.noDirectory");
+        ToolTip.SetShowOnDisabled(InspectorCopyDirectoryButton, true);
+        ToolTip.SetTip(InspectorCopyDirectoryButton, tip);
+        AutomationProperties.SetHelpText(InspectorCopyDirectoryButton, tip);
+        ToolTip.SetShowOnDisabled(InspectorCopyDirectoryMenu, true);
+        ToolTip.SetTip(InspectorCopyDirectoryMenu, tip);
+        AutomationProperties.SetHelpText(InspectorCopyDirectoryMenu, tip);
+    }
 
-    private void OnInspectorCopyDirectoryClick(object? sender, RoutedEventArgs e) =>
-        CopyInspectorValue(_inspectorCopyValues?.Directory, InspectorCopyDirectoryStatus, "media.copyPath.done");
+    private void OnInspectorCopyUrlClick(object? sender, RoutedEventArgs e)
+    {
+        if (InspectorCopyUrlButton.IsEffectivelyVisible && InspectorCopyUrlButton.IsEffectivelyEnabled)
+            CopyInspectorValue(_inspectorCopyValues?.Url, InspectorCopyUrlStatus, "detail.urlCopied");
+    }
+
+    private void OnInspectorCopyDirectoryClick(object? sender, RoutedEventArgs e)
+    {
+        if (InspectorCopyDirectoryButton.IsEffectivelyVisible && InspectorCopyDirectoryButton.IsEffectivelyEnabled)
+            CopyInspectorValue(_inspectorCopyValues?.Directory, InspectorCopyDirectoryStatus, "media.copyPath.done");
+    }
 
     private void CopyInspectorValue(string? value, TextBlock status, string successKey)
     {
@@ -66,9 +93,12 @@ public partial class MainWindow
     }
 
     private bool IsCurrentInspectorCopy(InspectorCopyValues source) =>
-        !_isClosing && ReferenceEquals(source, _inspectorCopyValues) && ReferenceEquals(source.Row, GetWorkspaceSelection());
+        !_isClosing && _selectedPage == WorkspacePage.Downloads && !IsDownloadsWatcherTab
+        && WorkViewGate.Visible(InspectorSourceDetails, ConfiguredWorkView)
+        && ReferenceEquals(source, _inspectorCopyValues) && ReferenceEquals(source.Row, GetWorkspaceSelection())
+        && DownloadList(source.Row is BoardRow).SelectedItems.Count == 1;
 
-    private static void SetInspectorCopyStatus(TextBlock status, string? key)
+    private void SetInspectorCopyStatus(TextBlock status, string? key)
     {
         status.Tag = key;
         status.Text = key == null ? string.Empty : Texts.T(key);

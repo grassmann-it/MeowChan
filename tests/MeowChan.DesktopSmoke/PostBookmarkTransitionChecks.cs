@@ -20,7 +20,6 @@ internal static class PostBookmarkTransitionChecks
         string profile = Path.Combine(TemporaryWorkspacePaths.TempRoot, "meowchan-bookmark-transitions-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(profile);
         DesktopSessionHost? host = null;
-        PostBookmarksDialog? dialog = null;
         var key = new PostBookmarkKey(new ResourceId("4chan", "g", "7300"), "7301");
         const string draft = "Own unsaved reason\n\nKeep this independent work 🙂";
         try
@@ -36,7 +35,7 @@ internal static class PostBookmarkTransitionChecks
             await host.SavePostBookmarkAsync(key, "original", 0, false);
             string path = Path.Combine(profile, "post-bookmarks.json");
             byte[] original = await File.ReadAllBytesAsync(path);
-            dialog = new PostBookmarksDialog(host, (_, _) => Task.FromResult(false));
+            using PostBookmarksDialog dialog = new(host, (_, _) => Task.FromResult(false));
             dialog.Show(owner); await dialog.InitializeAsync();
             Button save = B(dialog, "Save"), open = B(dialog, "OpenTarget");
             TextBox note = dialog.FindControl<TextBox>("Note")!;
@@ -102,22 +101,21 @@ internal static class PostBookmarkTransitionChecks
                 "Conflict or archive deletion overwrote the other editor's committed note.");
             dialog.CloseForProfileEnd();
 
-            dialog = new PostBookmarksDialog(host, (_, _) => Task.FromResult(false));
-            dialog.Show(owner); await dialog.InitializeAsync();
-            note = dialog.FindControl<TextBox>("Note")!;
-            status = dialog.FindControl<TextBlock>("Status")!;
+            using PostBookmarksDialog reopened = new(host, (_, _) => Task.FromResult(false));
+            reopened.Show(owner); await reopened.InitializeAsync();
+            note = reopened.FindControl<TextBox>("Note")!;
+            status = reopened.FindControl<TextBlock>("Status")!;
             string invalid = string.Concat(Enumerable.Repeat("🙂", 8001));
             await EditAsync(note, invalid);
-            await InvalidateAsync(dialog);
+            await InvalidateAsync(reopened);
             Require(status.Text == Texts.T("bookmarks.invalidNote") && note.Text == invalid
-                && note.Text.EnumerateRunes().Count() == 8001 && !B(dialog, "Save").Command!.CanExecute(null)
-                && !B(dialog, "OpenTarget").Command!.CanExecute(null),
+                && note.Text.EnumerateRunes().Count() == 8001 && !B(reopened, "Save").Command!.CanExecute(null)
+                && !B(reopened, "OpenTarget").Command!.CanExecute(null),
                 "Missing-target resolution hid invalid-note feedback or changed the 8001-scalar raw draft.");
             Console.WriteLine("SMOKE bookmark transitions: read error recovered; real failed write preserved raw draft/bytes and owner-close veto; explicit retry committed; later archive availability preserved conflict/invalid-note feedback and exact command guards.");
         }
         finally
         {
-            dialog?.CloseForProfileEnd();
             if (host != null) await host.DisposeAsync();
             try { Directory.Delete(profile, true); } catch (IOException) { }
         }

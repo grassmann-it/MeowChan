@@ -21,16 +21,35 @@ public sealed class SevenChanPlugin : ISourcePlugin
     private const string Host = "7chan.org";
     private static readonly Uri Origin = new Uri("https://" + Host + "/");
     private static readonly SettingsSchema EmptySchema = new SettingsSchema("1", Array.Empty<SettingDefinition>());
+    // P-054: all patterns are static and bounded by a match timeout; elements are scanned from a start index of the
+    // shared page text, so no post parse copies the remaining page.
+    private static readonly TimeSpan ParserRegexTimeout = TimeSpan.FromSeconds(2);
+    private const RegexOptions Html = RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline;
+    private static readonly Regex ThreadRoute = new Regex(@"^/(?<board>[A-Za-z0-9_]+)/res/(?<thread>[0-9]+)\.html$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, ParserRegexTimeout);
+    private static readonly Regex DivOpen = new Regex(@"\G<div\b[^>]*>", Html, ParserRegexTimeout);
+    private static readonly Regex DivToken = new Regex(@"</?div\b[^>]*>", Html, ParserRegexTimeout);
+    private static readonly Regex AnchorElement = new Regex(@"<a\b(?<attrs>[^>]*?)>(?<body>.*?)</a\s*>", Html, ParserRegexTimeout);
+    private static readonly Regex FileSizeBlock = new Regex(
+        @"<p\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\bfile_size\b[^""']*[""'])[^>]*>(?<body>.*?)</p\s*>", Html, ParserRegexTimeout);
+    private static readonly Regex Tag = new Regex("<[^>]*>", RegexOptions.Compiled | RegexOptions.Singleline, ParserRegexTimeout);
+    private static readonly Regex StandaloneNumber = new Regex(@"(?<![0-9])[0-9]+(?![0-9])",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, ParserRegexTimeout);
+    private static readonly Regex SafeExtension = new Regex(@"^\.[A-Za-z0-9]{1,32}$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, ParserRegexTimeout);
+    private static readonly Dictionary<string, Regex> ClassPatterns = new[]
+        { "catsubject", "catteaser", "catreplies", "catimages", "subject", "postername", "message" }
+        .ToDictionary(name => name, ClassPattern, StringComparer.Ordinal);
     private static readonly Regex CatalogAnchor = new Regex(
         @"<a\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\bcattile\b[^""']*[""'])[^>]*\bhref\s*=\s*[""'](?<href>[^""']+)[""'][^>]*>(?<body>.*?)</a\s*>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        Html, ParserRegexTimeout);
     // Kusaba X prints the post id unquoted (<div class="post" id=677>); quoted ids stay accepted.
     private static readonly Regex PostOpen = new Regex(
         @"<div\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\bpost\b[^""']*[""'])[^>]*\bid\s*=\s*(?:[""'](?<id>[0-9]+)[""']|(?<id>[0-9]+)(?=[\s/>]))[^>]*>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        Html, ParserRegexTimeout);
     private static readonly Regex Attribute = new Regex(
         @"\b(?<name>[A-Za-z][A-Za-z0-9:_-]*)\s*=\s*[""'](?<value>[^""']*)[""']",
-        RegexOptions.Compiled | RegexOptions.Singleline);
+        RegexOptions.Compiled | RegexOptions.Singleline, ParserRegexTimeout);
 
     public PluginDescription Describe() => new PluginDescription("meowchan.source.sevenchan", "7chan",
         "1.0.0", SdkContract.Version,
@@ -147,8 +166,7 @@ public sealed class SevenChanPlugin : ISourcePlugin
         {
             Uri? url = SameHostHttps(anchor.Groups["href"].Value, out Uri? candidate) ? candidate : null;
             if (url is null) continue;
-            Match route = Regex.Match(url.AbsolutePath,
-                @"^/(?<board>[A-Za-z0-9_]+)/res/(?<thread>[0-9]+)\.html$", RegexOptions.CultureInvariant);
+            Match route = ThreadRoute.Match(url.AbsolutePath);
             if (!route.Success || !string.Equals(route.Groups["board"].Value, board.BoardId, StringComparison.Ordinal)) continue;
             string id = route.Groups["thread"].Value;
             if (!DecimalIdValid(id) || !seen.Add(id)) continue;
@@ -178,7 +196,7 @@ public sealed class SevenChanPlugin : ISourcePlugin
             string postId = match.Groups["id"].Value;
             if (!DecimalIdValid(postId) || !seen.Add(postId))
                 throw new InvalidDataException("The response contains a duplicate or invalid post identity.");
-            string? postHtml = ExtractElement(html, match.Index, "div");
+            string? postHtml = ExtractDiv(html, match.Index);
             if (postHtml is null) throw new InvalidDataException("An observed post element is unbalanced.");
             posts.Add(ParsePost(thread, postId, postHtml, posts.Count));
         }
@@ -248,11 +266,11 @@ public sealed class SevenChanPlugin : ISourcePlugin
     // and "pdf (5.75MB)" as the text of the first link of a file in a multi-file post. It is an annotation, not an
     // exact byte count, so it is reported as a rounded size hint and never as ExpectedSize.
     private static readonly Regex DisplayedSize = new Regex(
-        @"\(\s*(?<value>[0-9]{1,12}(?:\.[0-9]{1,3})?)\s*(?<unit>[KMG]?B)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        @"\(\s*(?<value>[0-9]{1,12}(?:\.[0-9]{1,3})?)\s*(?<unit>[KMG]?B)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant, ParserRegexTimeout);
     private static readonly Regex DashedSize = new Regex(@"(?<![\w.])-\s*" + DisplayedSize.ToString(),
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, ParserRegexTimeout);
     private static readonly Regex TypeAndSizeLabel = new Regex(
-        @"^[A-Za-z0-9]{1,32}\s*\(\s*[0-9]{1,12}(?:\.[0-9]{1,3})?\s*[KMG]?B\s*\)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        @"^[A-Za-z0-9]{1,32}\s*\(\s*[0-9]{1,12}(?:\.[0-9]{1,3})?\s*[KMG]?B\s*\)$", RegexOptions.Compiled | RegexOptions.CultureInvariant, ParserRegexTimeout);
 
     private static Dictionary<string, SourceSizeHint> SizeHints(List<Match> anchors, string html)
     {
@@ -272,9 +290,7 @@ public sealed class SevenChanPlugin : ISourcePlugin
             if (TypeAndSizeLabel.IsMatch(label)) Add(AttributeValue(anchor.Groups["attrs"].Value, "href"), label, DisplayedSize);
         }
         // Single-file post: the file_size paragraph holds the file link and, after it, the size.
-        foreach (Match block in Regex.Matches(html,
-            @"<p\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\bfile_size\b[^""']*[""'])[^>]*>(?<body>.*?)</p\s*>",
-            RegexOptions.IgnoreCase | RegexOptions.Singleline))
+        foreach (Match block in FileSizeBlock.Matches(html))
         {
             Match? first = Anchors(block.Groups["body"].Value).FirstOrDefault();
             if (first is not null) Add(AttributeValue(first.Groups["attrs"].Value, "href"), StripTags(block.Groups["body"].Value), DashedSize);
@@ -283,15 +299,15 @@ public sealed class SevenChanPlugin : ISourcePlugin
     }
 
     private static IEnumerable<Match> Anchors(string html)
-        => Regex.Matches(html, @"<a\b(?<attrs>[^>]*?)>(?<body>.*?)</a\s*>",
-            RegexOptions.IgnoreCase | RegexOptions.Singleline).Cast<Match>();
+        => AnchorElement.Matches(html).Cast<Match>();
+
+    private static Regex ClassPattern(string className) => new Regex(
+        @"<(?<tag>[A-Za-z][A-Za-z0-9]*)\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\b" + Regex.Escape(className)
+        + @"\b[^""']*[""'])[^>]*>(?<body>.*?)</\k<tag>\s*>", Html, ParserRegexTimeout);
 
     private static string? ClassInner(string html, string className)
     {
-        Match match = Regex.Match(html,
-            @"<(?<tag>[A-Za-z][A-Za-z0-9]*)\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\b" + Regex.Escape(className)
-            + @"\b[^""']*[""'])[^>]*>(?<body>.*?)</\k<tag>\s*>",
-            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        Match match = ClassPatterns[className].Match(html);
         return match.Success ? match.Groups["body"].Value.Trim() : null;
     }
 
@@ -305,7 +321,7 @@ public sealed class SevenChanPlugin : ISourcePlugin
     {
         string? value = ClassText(html, className);
         if (value is null) return null;
-        Match number = Regex.Match(value, @"(?<![0-9])[0-9]+(?![0-9])", RegexOptions.CultureInvariant);
+        Match number = StandaloneNumber.Match(value);
         return number.Success && int.TryParse(number.Value, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed)
             && parsed >= 0 ? parsed : null;
     }
@@ -318,15 +334,14 @@ public sealed class SevenChanPlugin : ISourcePlugin
         return null;
     }
 
-    private static string? ExtractElement(string html, int index, string tag)
+    // Only post divs are extracted. \G anchors the opening tag at index of the shared page without slicing the rest.
+    private static string? ExtractDiv(string html, int index)
     {
-        Match open = Regex.Match(html[index..], @"^<" + tag + @"\b[^>]*>",
-            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        Match open = DivOpen.Match(html, index);
         if (!open.Success) return null;
         int contentStart = index + open.Length;
         int depth = 1;
-        Regex token = new Regex(@"</?" + tag + @"\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-        foreach (Match item in token.Matches(html, contentStart))
+        foreach (Match item in DivToken.Matches(html, contentStart))
         {
             if (item.Value.StartsWith("</", StringComparison.Ordinal)) depth--;
             else if (!item.Value.EndsWith("/>", StringComparison.Ordinal)) depth++;
@@ -352,14 +367,13 @@ public sealed class SevenChanPlugin : ISourcePlugin
         return file.Length != 0 && file != "." && file != ".." && !file.Contains("..", StringComparison.Ordinal);
     }
 
-    private static string StripTags(string value) => Regex.Replace(value, "<[^>]*>", string.Empty,
-        RegexOptions.Singleline);
+    private static string StripTags(string value) => Tag.Replace(value, string.Empty);
     private static string Decode(byte[] body) => Encoding.UTF8.GetString(body);
     private static string? Extension(string name)
     {
         int dot = name.LastIndexOf('.');
         string? extension = dot > 0 && dot < name.Length - 1 ? name[dot..] : null;
-        return extension is not null && Regex.IsMatch(extension, @"^\.[A-Za-z0-9]{1,32}$", RegexOptions.CultureInvariant)
+        return extension is not null && SafeExtension.IsMatch(extension)
             ? extension : null;
     }
 
@@ -400,5 +414,6 @@ public sealed class SevenChanPlugin : ISourcePlugin
     private static FailureDetail HttpFailure(int status) => new FailureDetail("http_failure", "The 7chan HTML response was not a verified resource result.", status);
     private static FailureDetail InvalidPayload() => new FailureDetail("invalid_payload", "The HTML response has no supported bounded 7chan shape.", 200);
     private static FailureDetail TooLarge() => new FailureDetail("metadata_too_large", "The metadata response exceeds the SDK body limit.", 200);
-    private static bool PayloadError(Exception error) => error is InvalidDataException or ArgumentException or FormatException;
+    private static bool PayloadError(Exception error) => error is InvalidDataException or ArgumentException or FormatException
+        or RegexMatchTimeoutException;
 }

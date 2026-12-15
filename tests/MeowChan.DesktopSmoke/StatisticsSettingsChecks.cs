@@ -11,7 +11,7 @@ using MeowChan.Desktop.Stats;
 namespace MeowChan.DesktopSmoke;
 
 /// <summary>
-/// The "Statistics" block of the Behavior page in the real settings page of the main window: all nine rows with their label,
+/// The "Statistics" block of the Behavior page in the real settings page of the main window: all ten rows with their label,
 /// hint and range, the two switch dependencies (unavailable row, reason in the tooltip and the help text), refusal of values
 /// outside the ranges, an unavailable row never blocking the save, save and reload through the production apply path
 /// (host, settings file, hub options), discard, language and theme refresh, and screenshots in German and English, light and dark.
@@ -27,6 +27,7 @@ internal static class StatisticsSettingsChecks
         ("StatsRetentionDays", "retentionDays", "StatsPersist"),
         ("StatsPersistIntervalMinutes", "persistInterval", "StatsPersist"),
         ("StatsMaxSources", "maxSources", null),
+        ("StatsErrorHistoryEntries", "errorHistory", null),
     };
 
     private static readonly (string Name, string Key)[] Switches =
@@ -66,7 +67,7 @@ internal static class StatisticsSettingsChecks
             await CheckSaveAndReloadAsync(window, editor, host);
             CheckDiscard(editor, host);
             await CheckLanguageThemeAndScreenshotsAsync(window, editor);
-            Console.WriteLine("SMOKE settings statistics: nine rows with label, hint and range on the Behavior page, switch dependencies with reasons, "
+            Console.WriteLine("SMOKE settings statistics: ten rows with label, hint and range on the Behavior page, switch dependencies with reasons, "
                 + "refusal outside the ranges, save/reload/discard through the production apply path, EN/DE light/dark captures passed.");
         }
         finally
@@ -77,6 +78,10 @@ internal static class StatisticsSettingsChecks
         }
     }
 
+    private static string ExpectedHint(string name, string key) =>
+        Texts.T("stats.settings." + key + "Hint", Constant(name + "Minimum"), Constant(name + "Maximum"))
+        + " " + Texts.T("settings.booruList.default", Get(new Config(), name));
+
     private static void CheckRows(SettingsEditor editor)
     {
         foreach ((string name, string key, string? dependsOn) in Numbers)
@@ -86,7 +91,7 @@ internal static class StatisticsSettingsChecks
                 name + " row range differs from the setting's range.");
             TextBlock label = Find<TextBlock>(editor, name + "FieldLabel");
             Require(label.Text == Texts.T("stats.settings." + key), name + " label is not its text.");
-            string hint = Texts.T("stats.settings." + key + "Hint", Constant(name + "Minimum"), Constant(name + "Maximum"));
+            string hint = ExpectedHint(name, key);
             Require(Hints(editor).Any(text => text == hint) && hint.Contains(Constant(name + "Minimum").ToString())
                 && hint.Contains(Constant(name + "Maximum").ToString()), name + " hint with its range is not shown.");
             Require(AutomationProperties.GetHelpText(input)!.Contains(hint), name + " help text lacks the hint.");
@@ -99,7 +104,10 @@ internal static class StatisticsSettingsChecks
             ToggleSwitch box = Find<ToggleSwitch>(editor, name + "Input");
             Require(box.IsChecked == true, name + " is not on by default.");
             Require(AutomationProperties.GetName(box) == Texts.T("stats.settings." + key), name + " automation name is not its label.");
-            Require(Hints(editor).Any(text => text == Texts.T("stats.settings." + key + "Hint")), name + " hint is not shown.");
+            string expectedHint = key == "trayTooltip"
+                ? IoStatsSettingsTexts.TrayTooltipHint(OperatingSystem.IsLinux())
+                : Texts.T("stats.settings." + key + "Hint");
+            Require(Hints(editor).Any(text => text == expectedHint), name + " hint is not shown.");
         }
         Require(Find<TextBlock>(editor, "SettingsStatisticsHeading").Text == Texts.T("stats.settings.title"), "The block heading is missing.");
     }
@@ -209,7 +217,7 @@ internal static class StatisticsSettingsChecks
             ("ordinary", new Dictionary<string, int>
             {
                 ["StatsSampleIntervalMs"] = 2500, ["StatsHistorySamples"] = 300, ["StatsBackgroundIntervalMs"] = 15_000,
-                ["StatsRetentionDays"] = 90, ["StatsPersistIntervalMinutes"] = 10, ["StatsMaxSources"] = 128
+                ["StatsRetentionDays"] = 90, ["StatsPersistIntervalMinutes"] = 10, ["StatsMaxSources"] = 128, ["StatsErrorHistoryEntries"] = 64
             }, true, false, true),
         };
         foreach ((string label, Dictionary<string, int> values, bool tooltip, bool menu, bool persist) in rounds)
@@ -234,6 +242,7 @@ internal static class StatisticsSettingsChecks
             Require(options.SampleIntervalMs == values["StatsSampleIntervalMs"] && options.HistorySamples == values["StatsHistorySamples"]
                 && options.BackgroundIntervalMs == values["StatsBackgroundIntervalMs"] && options.RetentionDays == values["StatsRetentionDays"]
                 && options.PersistIntervalMinutes == values["StatsPersistIntervalMinutes"] && options.MaxSources == values["StatsMaxSources"]
+                && options.ErrorHistoryEntries == values["StatsErrorHistoryEntries"]
                 && (options.TrayTooltip, options.TrayMenu, options.Persist) == (tooltip, menu, persist),
                 label + ": the hub did not take over the saved settings.");
             Require(options == IoStatsOptions.FromConfig(host.Config), label + ": the hub options differ from the saved configuration.");
@@ -275,7 +284,7 @@ internal static class StatisticsSettingsChecks
             foreach ((string name, string key, _) in Numbers)
             {
                 Require(Find<TextBlock>(editor, name + "FieldLabel").Text == Texts.T("stats.settings." + key), name + " label was not refreshed to " + language + ".");
-                string hint = Texts.T("stats.settings." + key + "Hint", Constant(name + "Minimum"), Constant(name + "Maximum"));
+                string hint = ExpectedHint(name, key);
                 Require(Hints(editor).Contains(hint), name + " hint was not refreshed to " + language + ".");
             }
             Require(!unavailable || ToolTip.GetTip(Find<NumericUpDown>(editor, "StatsRetentionDaysInput")) as string == reason,

@@ -1,8 +1,16 @@
+using System.Collections.Frozen;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -152,12 +160,59 @@ public sealed class MediaLibraryBadgeTests : IDisposable
         finally { window.Close(); }
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheFavouriteDiscCentresBothHeartsAndTakesClicksOutsideTheGlyph(bool dark) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        int clicks = 0;
+        var view = new MediaLibraryTileView { FavoriteToggle = _ => { clicks++; return Task.CompletedTask; } };
+        var container = new ListBoxItem { Content = view, IsSelected = true };
+        var window = new Window { Width = 500, Height = 400, Content = container, RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Assert.True(container.Focus(NavigationMethod.Tab));
+            var toggle = view.FavoriteToggleButton;
+            foreach (bool marked in new[] { false, true })
+            {
+                view.DataContext = Row(Entry(), marked ? MediaLibraryFlag.Yes : MediaLibraryFlag.No);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new Size(26, 26), toggle.Bounds.Size);
+                var presenter = Assert.Single(toggle.GetVisualDescendants().OfType<ContentPresenter>(), p => p.Name == "PART_ContentPresenter");
+                Assert.Equal(default, presenter.BorderThickness);
+                Assert.Equal(new CornerRadius(13), presenter.CornerRadius);
+                Assert.Equal(byte.MaxValue, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color.A);
+                var heart = Assert.Single(presenter.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
+                Assert.Equal(marked ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart, WorkspaceIcons.KeyOf(heart));
+                Assert.Equal(new Size(16, 16), heart.Bounds.Size);
+                var ink = Assert.IsAssignableFrom<Geometry>(heart.RenderedGeometry);
+                Point centre = heart.TranslatePoint(ink.Bounds.Center, presenter)!.Value;
+                Assert.InRange(Math.Abs(centre.X - presenter.Bounds.Width / 2), 0, 0.5);
+                Assert.InRange(Math.Abs(centre.Y - presenter.Bounds.Height / 2), 0, 0.5);
+            }
+
+            Point edge = toggle.TranslatePoint(new Point(3, 13), window)!.Value;
+            window.MouseMove(edge);
+            Assert.Contains(toggle, Assert.IsAssignableFrom<Visual>(window.InputHitTest(edge)).GetSelfAndVisualAncestors());
+            window.MouseDown(edge, MouseButton.Left);
+            window.MouseUp(edge, MouseButton.Left);
+            Assert.Equal(1, clicks);
+            Assert.True(container.IsFocused);
+        }
+        finally { window.Close(); }
+    });
+
     private static (Rect Badges, Rect Check, MediaBadgePlan Plan, Rect Play) Lay(double aspect, bool slotMarks, MediaBadgeOptions options)
     {
         MediaBadgeView badges = new() { Options = options };
         Avalonia.Controls.Border check = new() { Width = 16, Height = 16, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
-        LetterboxPanel panel = new() { Width = 174, Height = 120, Aspect = aspect, MarksOnSlot = slotMarks, Children = { new Avalonia.Controls.Image(), badges, check } };
+        LetterboxPanel panel = new() { Width = 174, Height = 120, Aspect = aspect, Tile = slotMarks, Children = { new Avalonia.Controls.Image(), badges, check } };
         badges.Apply(new MediaBadgeState(Favorite: true, Kind: MediaBadgeKind.Video, Duration: TimeSpan.FromSeconds(9), TagCount: 2, Missing: true), new Size(1, 1));
         panel.Measure(new Size(174, 120)); panel.Arrange(new Rect(0, 0, 174, 120));
         Rect play = badges.Plan.Badges.Single(placed => placed.Badge.Id == MediaBadgeId.PlayMark).Bounds;
@@ -165,36 +220,33 @@ public sealed class MediaLibraryBadgeTests : IDisposable
     }
 
     [Fact]
-    public void TheMediaPageAnchorsItsBadgesToTheSlotAndAPortraitAndALandscapeTileCarryThemAtTheSameHeight()
+    public void MediaPageCentersThePictureAndAnchorsMarksToTheTileSlot() => BooruComponentDispatcher.Run(() =>
     {
-        Assert.Equal(MediaBadgeAnchor.Slot, MediaBadgeOptions.MediaPage.Anchor);
-        var portrait = Lay(2d / 3, true, MediaBadgeOptions.MediaPage);
-        var landscape = Lay(16d / 9, true, MediaBadgeOptions.MediaPage);
-        var square = Lay(1, true, MediaBadgeOptions.MediaPage);
-        foreach (var tile in new[] { portrait, landscape, square })
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Assert.Equal(MediaBadgeAnchor.Picture, MediaBadgeOptions.MediaPage.Anchor);
+        foreach (double aspect in new[] { 2d / 3, 16d / 9, 1, 0.4 })
         {
-            Assert.Equal(new Rect(0, 0, 174, 120), tile.Badges);   // the view lies on the whole slot
-            Assert.Equal(new Rect(158, 0, 16, 16), tile.Check);    // the selection check is in the slot's corner, beside the badges' corner
-            // The play mark is the picture's: centred on the slot (the letterbox centres the picture).
-            Assert.Equal((87d, 60d), (tile.Play.Center.X, tile.Play.Center.Y));
+            var tile = Lay(aspect, true, MediaBadgeOptions.MediaPage);
+            Rect frame = new(0, 0, 174, 120);
+            Assert.Equal(frame, tile.Badges);
+            Assert.Equal(frame.Right, tile.Check.Right, 0);
+            Assert.Equal(frame.Top, tile.Check.Top, 0);
+            Assert.Equal(new Point(87, 60), tile.Play.Center);
+            Assert.All(tile.Plan.Badges, badge => Assert.True(frame.Contains(badge.Bounds)));
         }
-        PlacedBadge[] Chips(MediaBadgePlan plan) => plan.Badges.Where(placed => placed.Badge.Id != MediaBadgeId.PlayMark).ToArray();
-        Assert.Equal(Chips(portrait.Plan), Chips(landscape.Plan));
-        Assert.Equal(Chips(portrait.Plan), Chips(square.Plan));
-        // The mark follows the picture: a landscape picture has a smaller circle than a portrait one of the same slot (the shorter side differs).
-        Assert.True(landscape.Play.Width > portrait.Play.Width);
-    }
+    });
 
     [Fact]
-    public void WithThePictureAnchorTheOldPlaceOnTheLetterboxedPictureIsKept()
+    public void WithThePictureAnchorTheOldPlaceOnTheLetterboxedPictureIsKept() => BooruComponentDispatcher.Run(() =>
     {
-        MediaBadgeOptions picture = MediaBadgeOptions.MediaPage with { Anchor = MediaBadgeAnchor.Picture };
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaBadgeOptions picture = MediaBadgeOptions.Everything;
         var portrait = Lay(2d / 3, false, picture);
         var landscape = Lay(16d / 9, false, picture);
         Assert.Equal(80, portrait.Badges.Width, 1);          // 120 x 2/3: the view hugs the picture
         Assert.True(landscape.Badges.Height < 120);
         Assert.NotEqual(portrait.Badges.Top, landscape.Badges.Top);   // the old behaviour: another height per picture shape
-    }
+    });
 
     [Fact]
     public void TheTileArrangesBadgesCheckAndStarOnTheSlotsCorners() => BooruComponentDispatcher.Run(() =>
@@ -211,10 +263,16 @@ public sealed class MediaLibraryBadgeTests : IDisposable
             MediaBadgeView badges = Assert.Single(frame.GetVisualDescendants().OfType<MediaBadgeView>());
             Control slot = Assert.IsAssignableFrom<Control>(badges.GetVisualParent());
             Border check = Assert.Single(slot.GetVisualDescendants().OfType<Border>(), mark => mark.Name == "MediaTileSelected");
+            Border ring = Assert.Single(frame.GetVisualDescendants().OfType<Border>(), mark => mark.Name == "MediaTileSelectedRing");
             Assert.Equal(new Rect(slot.Bounds.Size), badges.Bounds);
             Assert.True(check.IsVisible);
-            Assert.Equal(2, view.FavoriteToggleButton.Bounds.Top);
-            Assert.Equal(2, view.FavoriteToggleButton.Bounds.Left);
+            Assert.Equal(1d, ring.Opacity);
+            Assert.Equal(new Thickness(2), ring.BorderThickness);
+            Assert.Equal(new CornerRadius(0), ring.CornerRadius);
+            Assert.Equal(frame.Bounds.Width, ring.Bounds.Width, 1);
+            Assert.Equal(6, view.FavoriteToggleButton.Bounds.Top);
+            Assert.Equal(6, view.FavoriteToggleButton.Bounds.Left);
+            Assert.Equal(6, check.Bounds.Top);
 
             MediaLibraryTileRow rebound = new(new MediaLibraryTile(missing, [missing]), 1);
             view.DataContext = rebound;
@@ -223,12 +281,28 @@ public sealed class MediaLibraryBadgeTests : IDisposable
                 view.Appearance = MediaTileMetrics.For(size, MediaTileCaption.All);
                 window.UpdateLayout();
                 Assert.Same(rebound, view.DataContext);
-                Assert.Equal(view.Appearance.PreviewHeight, slot.Bounds.Height);
+                double pixel = 1 / LayoutHelper.GetLayoutScale(slot);
+                Assert.InRange(Math.Abs(view.Appearance.PreviewHeight - slot.Bounds.Height), 0, pixel / 2);
                 PlacedBadge flag = Assert.Single(badges.Plan.Badges, mark => mark.Badge.Id == MediaBadgeId.Missing);
-                Assert.True(check.Bounds.Right < flag.Bounds.Left);
+                Assert.Equal(6, check.Bounds.Top);
+                Assert.True(flag.Bounds.Left - check.Bounds.Right >= WorkspaceMetrics.Space4 - 0.5,
+                    $"{size}: selection check {check.Bounds} keeps no gap to the corner badge {flag.Bounds}.");
             }
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public void TheArrivedThumbnailEndsTheLoadingSkeleton() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaTileView tile = new(new Border(), new ToggleButton(), new MediaBadgeView(), "MediaTileThumbnailSelected");
+        tile.SetLoading(true);
+        Assert.True(tile.IsLoading);
+        using Bitmap bitmap = new(new MemoryStream(MeowChan.Tests.Shared.BooruUiFixtures.Png(1)));
+        tile.ShowThumbnail(bitmap, arrivedAsync: false);
+        Assert.False(tile.IsLoading);
+        Assert.False(tile.LoadingSkeleton.IsVisible);
     });
 
     [Fact]
@@ -253,10 +327,12 @@ public sealed class MediaLibraryBadgeTests : IDisposable
                     Control chip = ById<Control>(content, "MediaTileTag0");
                     Point inset = content.TranslatePoint(default, view)!.Value;
                     Point chipEnd = chip.TranslatePoint(new Point(chip.Bounds.Width, chip.Bounds.Height), content)!.Value;
-                    Assert.Equal(new Point(8, 8), inset);
-                    Assert.Equal(8, view.Bounds.Width - inset.X - content.Bounds.Width, 1);
-                    Assert.Equal(8, view.Bounds.Height - inset.Y - content.Bounds.Height, 1);
-                    Assert.True(chip.IsEffectivelyVisible && new Rect(content.Bounds.Size).Contains(chipEnd));
+                    bool details = ((MediaTileCaption)flags).HasFlag(MediaTileCaption.Details);
+                    Assert.Equal(new Point(4, 4), inset);
+                    Assert.Equal(4, view.Bounds.Width - inset.X - content.Bounds.Width, 1);
+                    Assert.Equal(4, view.Bounds.Height - inset.Y - content.Bounds.Height, 1);
+                    Assert.Equal(details, chip.IsEffectivelyVisible);
+                    if (details) Assert.True(new Rect(content.Bounds.Size).Contains(chipEnd));
                 }
             }
         }
@@ -266,17 +342,275 @@ public sealed class MediaLibraryBadgeTests : IDisposable
             Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
     });
 
-    [Fact]
-    public void RebindingAnUnchangedStateAllocatesNothing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheTileGridSelectionOutlineTracksFocusInBothThemes(bool dark) => BooruComponentDispatcher.Run(() =>
     {
-        MediaLibraryEntry entry = Entry("a.gif");
-        MediaLibraryTileView view = new() { InTagQueue = _ => true, DataContext = Row(entry, MediaLibraryFlag.Yes, tags: 2) };
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryTileView view = new() { DataContext = Row(Entry()) };
+        ListBoxItem item = new() { Content = view, Focusable = true };
+        ListBox grid = new() { Classes = { "media-tile-grid" }, Items = { item }, SelectedIndex = 0 };
+        Button outside = new() { Content = "Other pane" };
+        Window window = new() { Width = 500, Height = 400, Content = new StackPanel { Children = { outside, grid } },
+            RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Border ring = Assert.Single(view.GetVisualDescendants().OfType<Border>(), mark => mark.Name == "MediaTileSelectedRing");
+            Color Token(string key) => Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(window.ActualThemeVariant, key)).Color;
+            Color Stroke(Border border) => Assert.IsAssignableFrom<ISolidColorBrush>(border.BorderBrush).Color;
+
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.Equal(Token("Workspace.Accent"), Stroke(ring));
+            Assert.Contains("tile-grid-outline", ring.Classes);
+            Assert.Equal(new CornerRadius(0), ring.CornerRadius);
+            Assert.Equal(new Thickness(2), ring.BorderThickness);
+            Border gap = Assert.IsType<Border>(ring.Child);
+            Assert.Equal(new Thickness(1), gap.BorderThickness);
+            Assert.Equal(Token("Workspace.Elevation.E0"), Stroke(gap));
+            Assert.False(gap.IsVisible);
+            Assert.Equal(1d, ring.Opacity);
+
+            Assert.True(item.Focus(NavigationMethod.Pointer));
+            Assert.Equal(Token("Workspace.SelectionBorder"), Stroke(ring));
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.True(item.Focus(NavigationMethod.Tab));
+            Assert.Equal(Token("Workspace.FocusRing"), Stroke(ring));
+            Assert.Null(grid.FocusAdorner);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void TheFillingTileTurnsHalfTheGapOnEachSideIntoTheExactVisualGap() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryTileView view = new() { StretchToCell = true, DataContext = Row(Entry()) };
+        Border cell = new() { Width = 380, Height = 300, Child = view };
+        Window window = new() { Width = 500, Height = 400, Content = cell };
+        try
+        {
+            window.Show();
+            foreach (int gap in new[] { 0, 8, 32 })
+            {
+                view.Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All, gap);
+                window.UpdateLayout();
+                MediaTileView frame = Assert.Single(view.GetVisualDescendants().OfType<MediaTileView>());
+                Assert.True(double.IsPositiveInfinity(view.MaxWidth));
+                Assert.Equal(gap / 2d, frame.Margin.Left);
+                Assert.Equal(gap / 2d, frame.Margin.Right);
+                Assert.Equal(view.Bounds.Width - gap, frame.PictureSlot.Bounds.Width, 1);
+                Assert.Equal(view.Bounds.Width - gap, frame.Bounds.Width, 1);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    [InlineData(32)]
+    public void AdjacentRealizedTilesKeepTheConfiguredGapBeforeAndAfterSelection(int gap) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        // The page's grid as it is built (MediaPage: the media-tile-grid list, the tile panel and filling tiles behind real ListBoxItems),
+        // where the generic row states of WorkspaceStyles reach the containers. The test above puts one tile into a Border and skips that
+        // path; the Astra review found the 11/7 padding, the 1-dip edge and, once selected, the 3-dip bar with another padding on every
+        // realized media tile.
+        MediaTileAppearance appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.Default, gap);
+        ListBox grid = new()
+        {
+            SelectionMode = SelectionMode.Multiple, Classes = { "media-tile-grid" },
+            ItemsSource = Enumerable.Range(0, 8).Select(index => Row(Entry(index + ".png"))).ToArray(),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
+            {
+                ItemHeight = appearance.CellHeight, ColumnWidth = appearance.CellWidth, FillColumns = true, NavigateAcrossRowEdges = true
+            }),
+            ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView { StretchToCell = true, Appearance = appearance })
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(grid, ScrollBarVisibility.Disabled);
+        Window window = new() { Width = 900, Height = 600, Content = grid };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            MediaTilePanel panel = Assert.IsType<MediaTilePanel>(grid.ItemsPanelRoot);
+            Assert.True(panel.Columns >= 2);
+            ListBoxItem[] containers =
+            [
+                Assert.IsAssignableFrom<ListBoxItem>(grid.ContainerFromIndex(0)),
+                Assert.IsAssignableFrom<ListBoxItem>(grid.ContainerFromIndex(1)), // the neighbour in the row
+                Assert.IsAssignableFrom<ListBoxItem>(grid.ContainerFromIndex(panel.Columns)) // the neighbour in the column
+            ];
+            MediaLibraryTileView[] tiles = containers.Select(container => Assert.Single(container.GetVisualDescendants().OfType<MediaLibraryTileView>())).ToArray();
+
+            Rect InPanel(Control part) => new(part.TranslatePoint(default, panel)!.Value, part.Bounds.Size);
+            MediaTileView Frame(int index) => Assert.Single(tiles[index].GetVisualDescendants().OfType<MediaTileView>());
+            static void SamePlace(Rect before, Rect after)
+            {
+                Assert.Equal(before.X, after.X, 6);
+                Assert.Equal(before.Y, after.Y, 6);
+                Assert.Equal(before.Width, after.Width, 6);
+                Assert.Equal(before.Height, after.Height, 6);
+            }
+
+            // The container gives its whole cell to the tile: no padding, no edge, no margin.
+            for (int index = 0; index < containers.Length; index++)
+            {
+                Assert.Equal(default, containers[index].Padding);
+                Assert.Equal(default, containers[index].BorderThickness);
+                Assert.Equal(default, containers[index].Margin);
+                Assert.Equal(0, tiles[index].TranslatePoint(default, containers[index])!.Value.X, 6);
+                Assert.Equal(0, tiles[index].TranslatePoint(default, containers[index])!.Value.Y, 6);
+                Assert.Equal(containers[index].Bounds.Width, tiles[index].Bounds.Width, 6);
+                Assert.Equal(containers[index].Bounds.Height, tiles[index].Bounds.Height, 6);
+            }
+            Rect[] cells = containers.Select(InPanel).ToArray();
+            Rect[] frames = containers.Select((_, index) => InPanel(Frame(index))).ToArray();
+            // The cells lie flush. The whole distance between two neighbours is the configured gap: half of it around each tile.
+            Assert.Equal(0, cells[1].Left - cells[0].Right, 6);
+            Assert.Equal(0, cells[2].Top - cells[0].Bottom, 6);
+            Assert.Equal(gap, frames[1].Left - frames[0].Right, 6);
+            Assert.Equal(gap, frames[2].Top - frames[0].Bottom, 6);
+            for (int index = 0; index < containers.Length; index++)
+            {
+                Assert.Equal(gap / 2d, frames[index].Left - cells[index].Left, 6);
+                Assert.Equal(gap / 2d, cells[index].Right - frames[index].Right, 6);
+                Assert.Equal(gap / 2d, frames[index].Top - cells[index].Top, 6);
+                Assert.Equal(gap / 2d, cells[index].Bottom - frames[index].Bottom, 6);
+            }
+
+            // Selection shows the tile ring and preserves cell geometry.
+            containers[0].IsSelected = true;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(containers[0].IsSelected);
+            Assert.Equal(default, containers[0].BorderThickness);
+            Assert.Equal(default, containers[0].Padding);
+            Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(containers[0].Background).Color);
+            Assert.Equal(default, containers[1].BorderThickness);
+            Assert.Equal(default, containers[1].Padding);
+            Assert.Equal(default, containers[2].BorderThickness);
+            Border ring = Assert.Single(Frame(0).GetVisualDescendants().OfType<Border>(), border => border.Name == "MediaTileSelectedRing");
+            Assert.Equal(1d, ring.Opacity);
+            Assert.Equal(new Thickness(2), ring.BorderThickness);
+            for (int index = 0; index < containers.Length; index++)
+            {
+                SamePlace(cells[index], InPanel(containers[index]));
+                SamePlace(frames[index], InPanel(Frame(index)));
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void TheExtraRowsAreOptionalWithoutLosingTheAccessibleDescription() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryTileView view = new() { DataContext = Row(Entry(), tags: 2) };
+        Window window = new() { Width = 500, Height = 400, Content = view };
+        try
+        {
+            window.Show();
+            string name = AutomationProperties.GetName(view)!;
+            Control details = view.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaTileDetails");
+            Control tags = view.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "MediaTileTags");
+            view.Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All);
+            window.UpdateLayout();
+            Assert.True(details.IsVisible && tags.IsVisible);
+            view.Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All & ~MediaTileCaption.Details);
+            window.UpdateLayout();
+            Assert.False(details.IsVisible || tags.IsVisible);
+            Assert.Equal(name, AutomationProperties.GetName(view));
+            Assert.Equal(MediaTileMetrics.DetailsLine, MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All).CellHeight
+                - MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All & ~MediaTileCaption.Details).CellHeight);
+        }
+        finally { window.Close(); }
+    });
+
+    private static string QualifiedDirectory() =>
+        Path.GetFullPath(Path.Combine(Path.GetTempPath(), "uix13-badge-fixture"));
+
+    [Fact]
+    public void RebindingAnUnchangedStateAllocatesNothing() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryEntry entry = Entry("a.gif") with { Directory = QualifiedDirectory(), Sha256 = new string('b', 64) };
+        int lookups = 0;
+        MediaLibraryTileView view = new()
+        {
+            InTagQueue = _ => true,
+            IsRejected = asked => { lookups++; return asked == entry; },
+            DataContext = Row(entry, MediaLibraryFlag.Yes, tags: 2)
+        };
+        Assert.True(view.Badges.State.Rejected);
+        Assert.Contains(Texts.T("mediaTrash.inTrash"), view.BadgeDescription);
+        Assert.Equal(1, lookups);
+
         for (int warm = 0; warm < 8; warm++) view.RefreshQueueBadge();
         string sentence = view.BadgeDescription;
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int index = 0; index < 2000; index++) view.RefreshQueueBadge();
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Same(sentence, view.BadgeDescription);
+        Assert.Equal(1, lookups);
         Assert.True(allocated < 16 * 1024, "A refresh of an unchanged state must not allocate: " + allocated + " bytes over 2000 refreshes.");
-    }
+    });
+
+    [Fact]
+    public void TrashBadgeIsQueriedAtBindOnRefreshAndWhenTheTileReturnsToTheTree() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryEntry entry = Entry("a.png") with { Directory = QualifiedDirectory(), Sha256 = new string('d', 64) };
+        MediaLibraryTileRow row = Row(entry);
+        bool marked = false;
+        int asks = 0;
+        MediaLibraryTileView view = new() { IsRejected = _ => { asks++; return marked; }, DataContext = row };
+        Assert.Equal(1, asks);
+        Assert.False(view.Badges.State.Rejected);
+        for (int index = 0; index < 5; index++) view.RefreshQueueBadge();
+        Assert.Equal(1, asks); // a refresh of something else (the queue, a caption part) keeps the known answer
+
+        // The answer stays until the page reports a change; the report asks again and the badge and the name follow.
+        marked = true;
+        view.RefreshQueueBadge();
+        Assert.Equal(1, asks);
+        Assert.False(view.Badges.State.Rejected);
+        view.RefreshRejectBadge();
+        Assert.Equal(2, asks);
+        Assert.True(view.Badges.State.Rejected);
+        Assert.Contains(Texts.T("mediaTrash.inTrash"), AutomationProperties.GetName(view));
+
+        // Another row is another bind.
+        view.DataContext = Row(Entry("b.png") with { Directory = QualifiedDirectory(), Sha256 = new string('e', 64) });
+        Assert.Equal(3, asks);
+
+        // A tile that left the tree may have missed the page's report: back in the tree it asks again before it shows the old mark.
+        Border host = new();
+        Window window = new() { Width = 500, Height = 400, Content = host };
+        try
+        {
+            window.Show();
+            view.DataContext = row;
+            Assert.Equal(4, asks);
+            Assert.True(view.Badges.State.Rejected);
+            host.Child = view; // attached: the known answer stays
+            window.UpdateLayout();
+            Assert.Equal(4, asks);
+            Assert.True(view.Badges.State.Rejected);
+            host.Child = null; // left the tree: the page's reports no longer reach it
+            marked = false;
+            host.Child = view; // back: asks again before it shows the old mark
+            window.UpdateLayout();
+            Assert.Equal(5, asks);
+            Assert.False(view.Badges.State.Rejected);
+            Assert.DoesNotContain(Texts.T("mediaTrash.inTrash"), AutomationProperties.GetName(view));
+        }
+        finally { window.Close(); }
+    });
 }

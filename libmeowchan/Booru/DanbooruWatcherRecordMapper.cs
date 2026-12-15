@@ -20,7 +20,7 @@ internal static class DanbooruWatcherRecordMapper
         DanbooruWatcher compact = CompactKnownPostIds(watcher);
         return new BooruWatcherRecord(
             compact.WatcherId,
-            DanbooruWatcher.ProviderId,
+            compact.SourceId,
             compact.CanonicalQuery,
             compact.State.ToString(),
             compact.CreatedAtUtc,
@@ -40,18 +40,21 @@ internal static class DanbooruWatcherRecordMapper
             PageSize: compact.PageSize,
             PageBudget: compact.PageBudget,
             PagesCheckedInRun: compact.Progress.PagesCheckedInRun,
-            BudgetLimited: compact.Progress.BudgetLimited);
+            BudgetLimited: compact.Progress.BudgetLimited)
+        {
+            PauseUntilUtc = compact.PauseUntilUtc
+        };
     }
 
-    internal static DanbooruWatcher FromRecord(BooruWatcherRecord record)
+    internal static DanbooruWatcher FromRecord(BooruWatcherRecord record, string sourceId = DanbooruWatcher.ProviderId)
     {
         ArgumentNullException.ThrowIfNull(record);
-        if (record.SourceId != DanbooruWatcher.ProviderId)
+        if (record.SourceId != sourceId || !BooruPostKey.IsToken(sourceId))
             throw Invalid("provider");
         int pageSize = record.PageSize ?? DanbooruWatcher.DefaultPageSize;
         int pageBudget = record.PageBudget ?? DanbooruWatcher.DefaultPageBudget;
         if (!DanbooruWatcher.TryCreate(record.WatcherId, record.Query, record.CreatedAtUtc,
-                out DanbooruWatcher? fresh, out _, pageSize, pageBudget) || fresh is null
+                out DanbooruWatcher? fresh, out _, pageSize, pageBudget, sourceId) || fresh is null
             || fresh.CanonicalQuery != record.Query)
             throw Invalid("identity or query");
         if (!Enum.TryParse(record.State, ignoreCase: false, out DanbooruWatcherState state) || !Enum.IsDefined(state))
@@ -67,6 +70,7 @@ internal static class DanbooruWatcherRecordMapper
             ResumeState = resume,
             LastCheckedAtUtc = record.LastCheckedAtUtc,
             CooldownUntilUtc = record.CooldownUntilUtc,
+            PauseUntilUtc = record.PauseUntilUtc?.ToUniversalTime(),
             ErrorCode = record.ErrorCode,
             HighWaterMark = record.HighWaterMark,
             BaselineEstablished = record.BaselineEstablished,
@@ -130,6 +134,9 @@ internal static class DanbooruWatcherRecordMapper
         if (state == DanbooruWatcherState.Active && resume != DanbooruWatcherState.Active
             || state == DanbooruWatcherState.Paused && resume != DanbooruWatcherState.Paused)
             throw Invalid("state and resume state");
+        if (record.PauseUntilUtc is not null &&
+            (record.ResumeState != nameof(DanbooruWatcherState.Paused) || state is DanbooruWatcherState.Active or DanbooruWatcherState.Removed))
+            throw Invalid("pause deadline");
         if (state == DanbooruWatcherState.Cooldown && record.CooldownUntilUtc is null
             || state != DanbooruWatcherState.Cooldown && record.CooldownUntilUtc is not null)
             throw Invalid("cooldown state");

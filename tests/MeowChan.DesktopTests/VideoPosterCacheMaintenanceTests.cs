@@ -378,6 +378,23 @@ public sealed class VideoPosterCacheMaintenanceTests
     }
 
     [Fact]
+    public void StoredCheckReadsDeflateAndAdlerAcrossIdatChunks()
+    {
+        byte[] zlib = StoredZlib([0, 10, 20, 30, 40]);
+        byte[] png = SyntheticPng(4, 1, zlib);
+        int chunkStart = IndexOf(png, "IDAT"u8) - 4;
+        int chunkEnd = chunkStart + 12 + zlib.Length;
+        byte[] split = [.. png[..chunkStart], .. Chunk("IDAT", zlib[..1]),
+            .. Chunk("IDAT", zlib[1..^2]), .. Chunk("IDAT", zlib[^2..]), .. png[chunkEnd..]];
+        Assert.True(VideoPosterCache.ValidStored(png));
+        Assert.True(VideoPosterCache.ValidStored(split));
+
+        byte[] invalidTrailer = [.. png[..chunkStart], .. Chunk("IDAT", zlib[..1]),
+            .. Chunk("IDAT", zlib[1..^2]), .. Chunk("IDAT", [zlib[^2], (byte)(zlib[^1] ^ 1)]), .. png[chunkEnd..]];
+        Assert.False(VideoPosterCache.ValidStored(invalidTrailer));
+    }
+
+    [Fact]
     public void StoredCheckRequiresTheZlibAdlerTrailer()
     {
         byte[] withoutAdler = WithoutIdatAdlerTrailer(Png(12, 8, SKColors.Coral));

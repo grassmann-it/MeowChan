@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using MeowChan.Gallery;
+using MeowChan.Booru;
 using MeowChan.Import;
 using MeowChan.Storage;
 
@@ -18,7 +19,17 @@ internal enum TagQueueState { Open, Done, Skipped }
 /// provider medium. Two entries with the same key are the same medium; the queue never holds a key twice.
 /// </summary>
 internal readonly record struct TagQueueKey(ResourceId Thread, string Directory, string AssetId, string? PostId, int? Position,
-    string? ImportItem, string? BooruPost);
+    string? ImportItem, BooruMediaKey? BooruOriginal, string? OpaqueLegacyBooruPost)
+{
+    internal static TagQueueKey From(ResourceId thread, string directory, string assetId, string? postId, int? position,
+        string? importItem, string? legacyBooruPost)
+    {
+        BooruMediaKey? original = DanbooruPostReference.IsValidPostId(legacyBooruPost)
+            ? BooruMediaKey.Original(BooruPostKey.FromLegacy(DanbooruPostReference.ProviderId, legacyBooruPost!)) : null;
+        return new(thread, directory, assetId, postId, position, importItem, original,
+            original is null ? legacyBooruPost : null);
+    }
+}
 
 /// <summary>
 /// One entry of the tagging queue: a frozen description of a saved medium plus its state. It carries no bytes and is never an
@@ -30,11 +41,11 @@ internal sealed record TagQueueItem(ResourceId Thread, string Directory, string 
     string Name, SavedMediaKind Kind, TagQueueState State, DateTimeOffset AddedAtUtc, DateTimeOffset? DoneAtUtc = null, string? GroupId = null, string? AttachmentRevisionKey = null)
 {
     internal const int MaximumNameCharacters = 256;
-    internal const int MaximumPathCharacters = 1_024;
+    internal const int MaximumPathCharacters = LocalMediaObservation.MaximumDirectoryLength;
     internal const int MaximumTokenCharacters = 256;
     internal const int MaximumGroupIdCharacters = 64;
 
-    internal TagQueueKey Key => new(Thread, Directory, AssetId, PostId, Position, ImportItem, BooruPost);
+    internal TagQueueKey Key => TagQueueKey.From(Thread, Directory, AssetId, PostId, Position, ImportItem, BooruPost);
 
     /// <summary>The entry of a media index entry, or null when that entry has no saved file to walk (not saved, or no asset).</summary>
     internal static TagQueueItem? From(MediaLibraryEntry entry, DateTimeOffset now)
@@ -86,7 +97,7 @@ internal sealed record TagQueueItem(ResourceId Thread, string Directory, string 
             : value.Length > 0 && value.Length <= maximum && !value.Any(char.IsControl);
         if (Thread == null || !Token(Thread.Source, MaximumTokenCharacters, false) || !Token(Thread.Board, MaximumTokenCharacters, false)
             || !Token(Thread.Thread, MaximumTokenCharacters, false)) return "thread";
-        if (!Token(Directory, MaximumPathCharacters, false)) return "directory";
+        if (!LocalMediaObservation.ValidText(Directory, MaximumPathCharacters)) return "directory";
         if (!Token(AssetId, MaximumTokenCharacters, false)) return "asset";
         if (Sha256?.Length != 64 || !Sha256.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')) return "sha256";
         if (Length < 0) return "length";
@@ -136,6 +147,8 @@ internal sealed record TagQueueGroup(string Id, string Name, int Order, IReadOnl
 {
     internal TagQueueGroup(string id, string name, IReadOnlyList<string> stamp) : this(id, name, 0, stamp) { }
 
+    internal IReadOnlyList<string> Checklist { get; init; } = Array.Empty<string>();
+
     internal const int MaximumIdCharacters = 64;
     internal const int MaximumNameCharacters = 256;
 
@@ -158,13 +171,14 @@ internal sealed class TagQueueSnapshot
     internal TagQueueSnapshot(long revision, int cursor, IReadOnlyList<string> stamp, IReadOnlyList<TagQueueItem> items, TagQueueLoadState state)
         : this(revision, cursor, stamp, items, state, Array.Empty<TagQueueGroup>()) { }
 
-    internal TagQueueSnapshot(long revision, int cursor, IReadOnlyList<string> stamp, IReadOnlyList<TagQueueItem> items, TagQueueLoadState state, IReadOnlyList<TagQueueGroup>? groups)
+    internal TagQueueSnapshot(long revision, int cursor, IReadOnlyList<string> stamp, IReadOnlyList<TagQueueItem> items, TagQueueLoadState state, IReadOnlyList<TagQueueGroup>? groups, IReadOnlyList<string>? checklist = null)
     {
         Revision = revision;
         Items = items;
         Cursor = Math.Clamp(cursor, 0, items.Count);
         Stamp = stamp;
         Groups = groups ?? Array.Empty<TagQueueGroup>();
+        Checklist = checklist ?? Array.Empty<string>();
         State = state;
         int open = 0, done = 0, skipped = 0;
         foreach (TagQueueItem item in items)
@@ -177,6 +191,9 @@ internal sealed class TagQueueSnapshot
     internal int Cursor { get; }
     internal IReadOnlyList<string> Stamp { get; }
     internal IReadOnlyList<TagQueueGroup> Groups { get; }
+    internal IReadOnlyList<string> Checklist { get; }
+    internal IReadOnlyList<string> ChecklistFor(string? groupId) =>
+        groupId == null ? Checklist : Group(groupId)?.Checklist ?? Array.Empty<string>();
     internal IReadOnlyList<TagQueueItem> Items { get; }
     internal TagQueueGroup? Group(string id) => Groups.FirstOrDefault(group => string.Equals(group.Id, id, StringComparison.Ordinal));
     internal int CountFor(string? groupId) => Items.Count(item => item.GroupId == groupId);
@@ -190,6 +207,19 @@ internal sealed class TagQueueSnapshot
     internal int Skipped { get; }
     /// <summary>False when the file is of a newer version: it is shown as empty, kept as it is and never written.</summary>
     internal bool CanWrite => State == TagQueueLoadState.Ready;
+
+    internal TagQueueSnapshot Project(Func<TagQueueItem, bool> allows)
+    {
+        List<TagQueueItem> visible = new(Count);
+        int cursor = 0;
+        for (int i = 0; i < Count; i++)
+        {
+            if (!allows(Items[i])) continue;
+            visible.Add(Items[i]);
+            if (i < Cursor) cursor++;
+        }
+        return visible.Count == Count ? this : new(Revision, cursor, Stamp, visible.AsReadOnly(), State, Groups, Checklist);
+    }
 
     internal bool Contains(TagQueueKey key) => IndexOf(key) >= 0;
 

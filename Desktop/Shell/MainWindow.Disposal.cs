@@ -36,6 +36,9 @@ public partial class MainWindow : IAsyncDisposable
         // released by ordinary close; their idempotent Dispose also completes this explicit
         // owner contract if a future close path leaves a terminal reference populated.
         _sessionRefresh.Dispose();
+        StopPluginRecoveryNotices();
+        DisposeSystemNotifications();
+        ReleaseWindowMaterial();
         _trayIcon?.Dispose();
         _trayLogo?.Dispose();
         _trayHostLifetime?.Dispose();
@@ -43,20 +46,51 @@ public partial class MainWindow : IAsyncDisposable
         _headerIoMenu?.Dispose();
         _headerThemeMenu?.Dispose();
         _footerNavigationMenu?.Dispose();
-        _footerStatusMenu?.Dispose();
         _ioUpdate?.Dispose();
+        _titleBarStatusUpdate?.Dispose();
+        _startupUiGapTimer?.Dispose();
+        _startupUiGapTimer = null;
         _ioClaim?.Dispose();
+        _perfUpdate?.Dispose();
+        _perfClaim?.Dispose();
         _mediaFocusChromeTexts?.Dispose();
         _tagQueueRegistration?.Dispose();
         _experimentalAdmissionFocusReturn?.Dispose();
         _workspaceRefresh?.Dispose();
+        _toastPlacementUpdate?.Dispose();
+        StopObservingToastChrome();
+        _downloadsWatcherMenu?.Dispose();
+        _downloadsWatcherDetailsMenu?.Dispose();
+        _findingOtherMenu?.Dispose();
+        _inspectorStageMenu?.Dispose();
+        _watcherPreviewRead?.Cancel();
+        _watcherPreviewRead?.Dispose();
+        _watcherPreviewRead = null;
+        _downloadsWatcherUpdate?.Dispose();
+        _downloadsWatcherVisit?.Dispose();
+        _admissionStatusTimeout?.Dispose();
+        _storageProgressDelay?.Dispose();
+        _storageProgressDelay = null;
+        CancelInspectorBooruDecision();
+        _inspectorMediaRead?.Dispose();
+        _inspectorPostRead?.Dispose();
+        InspectorQuotePreview?.Hide();
+        CancelInspectorPostMediaRead();
+        _inspectorOpeningGalleryRequest?.Dispose();
         _readingHistoryFlyout?.Dispose();
         _booruPage?.Dispose();
         _taggingPage?.Dispose();
+        _diagnosticsPage?.Dispose();
         _statisticsPage?.Dispose();
+        _performancePage?.Dispose();
         _settingsEditor?.Dispose();
         _manualImportDialog?.Dispose();
         _manualImportDialog = null;
+        DisposeSimilarPhotos();
+        _similarPhotosWindow?.Dispose();
+        _localFileCheckDialog?.Dispose();
+        _postBookmarksDialog?.Dispose();
+        _postBookmarkEditor?.Dispose();
         foreach (IDisposable registration in _profileCommandRegistrations) registration.Dispose();
         _profileCommandRegistrations.Clear();
         foreach (IDisposable registration in _archiveCommandRegistrations) registration.Dispose();
@@ -64,6 +98,7 @@ public partial class MainWindow : IAsyncDisposable
         _booruAddLifetime.Cancel();
         try { await Task.WhenAll(_booruAdmissionWork.ToArray()); }
         finally { _booruAddLifetime.Dispose(); }
+        _activeDownloadStorageCommand?.Dispose();
         _galleryCancellation?.Dispose();
         if (_rulesPage != null) await _rulesPage.DisposeAsync();
         if (_gallery != null) await _gallery.DisposeAsync();

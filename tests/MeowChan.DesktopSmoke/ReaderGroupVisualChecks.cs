@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avalonia;
@@ -31,14 +32,15 @@ internal static class ReaderGroupVisualChecks
     internal static Task CaptureManagerMatrixAsync(MainWindow owner, DesktopSessionHost host, ReaderGroupsDialogOrigin origin) =>
         MatrixAsync(owner, async scenario =>
         {
-            ReaderGroupsDialog dialog = new(host, origin)
-            { Width = scenario.Wide ? 1040 : 720, Height = scenario.Wide ? 720 : 620 };
+            Size size = scenario.Wide ? new Size(800, 600) : WorkspaceMetrics.DialogMinimumSize(DialogSize.L);
+            ReaderGroupsDialog dialog = new(host, origin) { Width = size.Width, Height = size.Height };
             Task<ReaderGroupReadRequest?> result = dialog.ShowDialog<ReaderGroupReadRequest?>(owner);
             bool failed = false;
             try
             {
-                await Program.WaitUntilAsync(() => dialog.CanExecute("reader-groups.read"));
-                Require(dialog.Title == (scenario.Language == "de" ? "Readergruppen" : "Reader groups"), "Manager title is not localized.");
+                await Program.WaitUntilAsync(() => dialog.CanExecute("reader-groups.read")
+                    && PresentationChecks.MatchesRequestedSize(dialog, size.Width, size.Height));
+                Require(dialog.Title == Texts.T("readerGroups.title"), "Manager title is not localized.");
                 Require(dialog.ActualThemeVariant.ToString() == scenario.Theme, "Manager theme did not follow the actual application setting.");
                 await SettleAsync(dialog);
                 TraceManager(dialog, "ready");
@@ -48,9 +50,19 @@ internal static class ReaderGroupVisualChecks
                 ListBox groups = dialog.FindControl<ListBox>("Groups")!;
                 groups.BringIntoView(); groups.Focus(NavigationMethod.Tab);
                 await SettleAsync(dialog);
-                Button[] footer = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.ActionsName).Children.OfType<Button>().Where(button => button.IsVisible).ToArray();
-                Require(footer.Length >= 4, "Manager lost persistent save/read/reload/close actions.");
-                Capture(dialog, scenario, "manager", new Control[] { groups, dialog.FindControl<TextBlock>("GroupMessage")! }.Concat(footer).ToArray());
+                WrapPanel[] groupsInFooter = dialog.GetVisualDescendants().OfType<WrapPanel>()
+                    .Where(panel => panel.Name is DialogFooter.LeadingName or DialogFooter.ActionsName).ToArray();
+                WrapPanel leading = groupsInFooter.Single(panel => panel.Name == DialogFooter.LeadingName);
+                WrapPanel primary = groupsInFooter.Single(panel => panel.Name == DialogFooter.ActionsName);
+                Button[] footer = leading.Children.Concat(primary.Children).OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
+                Button read = dialog.FindControl<WrapPanel>("GroupDetailActions")!.Children.OfType<Button>()
+                    .Single(button => button is { Name: "GroupCommand_read", IsEffectivelyVisible: true });
+                Require(footer.Length == 3 && !footer.Contains(read)
+                    && leading.Children.OfType<Button>().Any(button => button.IsEffectivelyVisible && Equals(button.Content, Texts.T("readerGroups.reload")))
+                    && primary.Children.OfType<Button>().Any(button => button is { Name: "GroupCommand_save", IsEffectivelyVisible: true })
+                    && primary.Children.OfType<Button>().Any(button => button.IsEffectivelyVisible && Equals(button.Content, Texts.T("readerGroups.close"))),
+                    "Manager did not place Read in the detail header, Reload in the leading footer group and Save and Close in the action group.");
+                Capture(dialog, scenario, "manager", new Control[] { groups, read }.Concat(footer).ToArray());
 
                 ListBox members = dialog.FindControl<ListBox>("GroupMembers")!;
                 Require(members.ItemCount == 2 && members.SelectedIndex == 1, "Visual setup lost the saved membership order/selection.");
@@ -59,19 +71,23 @@ internal static class ReaderGroupVisualChecks
                 Require(!string.IsNullOrWhiteSpace(AutomationProperties.GetName(members)), "Members list lacks an accessible name.");
                 Capture(dialog, scenario, "members", new Control[] { members }.Concat(footer).ToArray());
 
-                // The list itself can fit while its editing actions are below the scroll fold.
-                // Reach those real controls without changing membership or order, then measure
-                // the scrolled viewport rather than treating IsEffectivelyVisible as sufficient.
-                Button[] memberActions = dialog.FindControl<WrapPanel>("MemberActions")!.Children.OfType<Button>().ToArray();
+                // Focus the actions in the selected member's row, including when the editor uses its own scroll viewport.
+                Control selectedMember = members.ContainerFromItem(members.SelectedItem!)!;
+                selectedMember.BringIntoView();
+                await SettleAsync(dialog);
+                Button[] memberActions = selectedMember.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Name is "GroupMemberUp" or "GroupMemberDown" or "GroupMemberRemove").ToArray();
                 Require(memberActions.Length == 3, "Member editing actions are incomplete.");
-                dialog.Activate();
-                await Program.WaitUntilAsync(() => dialog.IsActive);
+                if (!HasNativeKeyboardFocus(dialog)) dialog.Activate();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                await Program.WaitUntilAsync(() => HasNativeKeyboardFocus(dialog), () =>
+                    "Reader group manager has no native keyboard focus: " + JsonSerializer.Serialize(KeyboardFocusState(dialog)));
                 foreach (Button action in memberActions.Where(button => button.IsEffectivelyEnabled))
                 {
                     Require(action.Focus(NavigationMethod.Tab), "Member action cannot receive keyboard focus: " + action.Name);
-                    action.BringIntoView();
                     await SettleAsync(dialog);
-                    Require(action.IsKeyboardFocusWithin && FullyVisible(dialog, action),
+                    Require(action.IsKeyboardFocusWithin, "Member action lost keyboard focus: " + action.Name);
+                    Require(FullyVisible(dialog, action),
                         "Focused member action is outside its scroll viewport: " + action.Name);
                 }
                 Button focusedMemberAction = memberActions.Single(button => button.IsKeyboardFocusWithin);
@@ -100,8 +116,8 @@ internal static class ReaderGroupVisualChecks
                     + string.Join(", ", confirmation.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible).Select(button => button.Content?.ToString() ?? button.Name ?? "?")));
                 Button cancel = choices.Single(button => Equals(button.Content, cancelLabel));
                 Require(ReferenceEquals(confirmation.FocusManager?.GetFocusedElement(), cancel), "Confirmation did not initially focus its safe cancel action.");
-                TextBlock message = confirmation.GetVisualDescendants().OfType<TextBlock>().First(text =>
-                    text.Text?.Contains(scenario.Language == "de" ? "Zuordnungen" : "memberships", StringComparison.Ordinal) == true);
+                TextBlock message = confirmation.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => text.Text == Texts.T("readerGroups.deletePrompt"));
                 Capture(confirmation, scenario, "confirmation", new Control[] { message }.Concat(choices).ToArray());
                 Click(cancel);
                 await Program.WaitUntilAsync(() => !confirmation.IsVisible && dialog.CanExecute("reader-groups.read"));
@@ -144,7 +160,7 @@ internal static class ReaderGroupVisualChecks
             Require(page.CurrentThread?.Summary.Id == origin && page.CanSkipUnavailableGroupMember,
                 "Missing-target visual scenario changed the reader origin or lost explicit skip.");
             TextBlock message = page.FindControl<TextBlock>("ReaderGroupAvailabilityMessage")!;
-            Require(message.Text?.Contains(scenario.Language == "de" ? "nicht verfügbar" : "unavailable", StringComparison.Ordinal) == true,
+            Require(message.Text?.StartsWith(Texts.T("readerGroups.memberUnavailableLocally"), StringComparison.Ordinal) == true,
                 "Missing-target explanation did not use the current language.");
             Button skip = page.FindControl<Button>("ReaderSkipUnavailableGroupMember")!;
             reader.Activate(); skip.Focus(NavigationMethod.Tab);
@@ -172,7 +188,7 @@ internal static class ReaderGroupVisualChecks
             {
                 await PresentationChecks.SwitchModeAsync(owner, mode);
                 foreach (string theme in new[] { "Light", "Dark" })
-                foreach (string language in new[] { "en", "de" })
+                foreach (string language in new[] { "en", "de", "ru" })
                 {
                     await SetPresentationAsync(owner, language, theme);
                     foreach (bool wide in mode == "Advanced" ? new[] { false, true } : new[] { false })
@@ -274,7 +290,7 @@ internal static class ReaderGroupVisualChecks
 
     private static void AssertCommandButtons(ReaderGroupsDialog dialog)
     {
-        foreach (Button button in dialog.GetVisualDescendants().OfType<Button>().Where(button => button.Command != null))
+        foreach (Button button in dialog.GetVisualDescendants().OfType<Button>().Where(button => button is { Command: not null, IsEffectivelyVisible: true }))
             Require(button.IsEffectivelyEnabled == button.Command!.CanExecute(button.CommandParameter),
                 "Group command enabled state is stale: " + button.Name);
     }
@@ -286,17 +302,42 @@ internal static class ReaderGroupVisualChecks
             window.MinWidth, window.MinHeight, window.MaxWidth, window.MaxHeight,
             focused = (window.FocusManager?.GetFocusedElement() as Control)?.Name,
             focusedType = window.FocusManager?.GetFocusedElement()?.GetType().Name };
+        ScrollViewer editor = dialog.FindControl<ScrollViewer>("GroupEditorScroll")!;
         Console.WriteLine("SMOKE group manager state: " + JsonSerializer.Serialize(new
         {
             stage, window = WindowStateOf(dialog), owner = dialog.Owner is Window owner ? WindowStateOf(owner) : null,
+            keyboard = KeyboardFocusState(dialog),
+            editor = new { bounds = BoundsIn(dialog, editor).ToString(), viewport = editor.Viewport.ToString(),
+                extent = editor.Extent.ToString(), offset = editor.Offset.ToString() },
             controls = dialog.GetVisualDescendants().OfType<Control>()
                 .Where(control => control is ListBox || control is Button { Command: not null })
                 .Select(control => new { control.Name, control.IsVisible, control.IsEnabled, control.IsEffectivelyEnabled,
-                    bounds = BoundsIn(dialog, control).ToString(), fullyVisible = FullyVisible(dialog, control),
+                    bounds = BoundsIn(dialog, control).ToString(), fullyVisible = FullyVisible(dialog, control), control.IsKeyboardFocusWithin,
                     selectedIndex = (control as ListBox)?.SelectedIndex, itemCount = (control as ListBox)?.ItemCount,
                     commandCanExecute = control is Button button ? button.Command?.CanExecute(button.CommandParameter) : null })
         }, new JsonSerializerOptions { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals }));
     }
+
+    private static bool HasNativeKeyboardFocus(Window window)
+    {
+        if (!window.IsActive) return false;
+        if (!OperatingSystem.IsWindows()) return true;
+        // Win32 reports activation and keyboard focus separately, including when switching modal windows.
+        nint handle = window.TryGetPlatformHandle()?.Handle ?? 0;
+        return handle != 0 && GetForegroundWindow() == handle && GetFocus() == handle;
+    }
+
+    private static object KeyboardFocusState(Window window) => new
+    {
+        window.IsActive,
+        managedFocus = (window.FocusManager?.GetFocusedElement() as Control)?.Name,
+        handle = window.TryGetPlatformHandle()?.Handle.ToString("x"),
+        foreground = OperatingSystem.IsWindows() ? GetForegroundWindow().ToString("x") : null,
+        keyboardFocus = OperatingSystem.IsWindows() ? GetFocus().ToString("x") : null
+    };
+
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern nint GetFocus();
 
     private static void TryFailureDiagnostic(Action diagnostic, string name)
     {
@@ -309,7 +350,7 @@ internal static class ReaderGroupVisualChecks
         }
     }
 
-    private static bool FullyVisible(Window window, Control control)
+    internal static bool FullyVisible(Window window, Control control)
     {
         if (!control.IsEffectivelyVisible || control.Bounds.Width <= 0 || control.Bounds.Height <= 0) return false;
         Rect bounds = BoundsIn(window, control);

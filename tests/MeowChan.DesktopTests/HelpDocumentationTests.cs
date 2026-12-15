@@ -2,20 +2,30 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Updates;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Interop.Links;
 using MeowChan.PluginHost.Http;
+using MeowChan.PluginHost.Taggers;
 using MeowChan.Persistence;
+using MeowChan.Rules;
 using MeowChan.Tags;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -34,6 +44,26 @@ public sealed class HelpDocumentationTests
     private const string DanbooruGuide = "docs/user-guide/danbooru.md";
     private const string SettingsLimitsGuide = "docs/user-guide/settings-export-and-limits.md";
 
+    [Fact]
+    public void InAppGuideTargetsTheReleaseAndHasTheGermanUpgradeAnchor()
+    {
+        const string address = "https://github.com/grassmann-it/MeowChan/blob/v1.2.0/docs/Help.md";
+        string help = Read(Help);
+        try
+        {
+            Texts.SetLanguage("en");
+            Assert.Equal(address, HelpGuide.Address);
+            Texts.SetLanguage("de");
+            Assert.Equal(address + "#erste-schritte-mit-120", HelpGuide.Address);
+            Assert.Contains("erste-schritte-mit-120", HeadingAnchors(help));
+            Assert.Contains("--profile", Section(help, "Zu 1.1.3 zurückkehren"));
+            Assert.Contains("MeowChan \"<Ordner>\"", Section(help, "Ordnerstart und lokaler Bildtagger"));
+            Assert.Contains("releases/tag/v1.2.0", help);
+            Assert.DoesNotContain("releases/tag/v1.1.0", help);
+        }
+        finally { Texts.SetLanguage("en"); }
+    }
+
     public static TheoryData<string, int, int, int> Limits()
     {
         // An unbound Config supplies real defaults without loading or saving a profile. Explicit
@@ -41,6 +71,20 @@ public sealed class HelpDocumentationTests
         Config c = new();
         return new()
         {
+            { "Shutdown time limit (seconds)", c.ShutdownTimeLimitSeconds, Config.ShutdownTimeLimitSecondsMinimum, Config.ShutdownTimeLimitSecondsMaximum },
+            { "Known profiles", c.ProfileRegistryLimit, Config.ProfileRegistryLimitMinimum, Config.ProfileRegistryLimitMaximum },
+            { "Folder sources: files", c.FolderSourceMaxFiles, Config.FolderSourceMaxFilesMinimum, Config.FolderSourceMaxFilesMaximum },
+            { "Folder sources: roots", c.FolderSourceMaxRoots, Config.FolderSourceMaxRootsMinimum, Config.FolderSourceMaxRootsMaximum },
+            { "Folder sources: parallel hashing", c.FolderSourceHashParallelism, Config.FolderSourceHashParallelismMinimum, Config.FolderSourceHashParallelismMaximum },
+            { "Folder sources: largest file to hash (GiB)", c.FolderSourceHashMaxFileGiB, Config.FolderSourceHashMaxFileGiBMinimum, Config.FolderSourceHashMaxFileGiBMaximum },
+            { "Folder sources: rescan interval (minutes)", c.FolderSourceRescanMinutes, Config.FolderSourceRescanMinutesMinimum, Config.FolderSourceRescanMinutesMaximum },
+            { "Folder sources: catalog size (MiB)", c.FolderSourceCatalogLimitMiB, Config.FolderSourceCatalogLimitMiBMinimum, Config.FolderSourceCatalogLimitMiBMaximum },
+            { "Folder sources: gallery hash window", c.FolderSourceGalleryHashWindow, Config.FolderSourceGalleryHashWindowMinimum, Config.FolderSourceGalleryHashWindowMaximum },
+            { "Local image tagger: manifest size (KiB)", c.LocalTaggerManifestKiB, LocalTaggerModelSettings.ManifestKiBRange.Minimum, LocalTaggerModelSettings.ManifestKiBRange.Maximum },
+            { "Local image tagger: model weights (MiB)", c.LocalTaggerWeightsMiB, LocalTaggerModelSettings.WeightsMiBRange.Minimum, LocalTaggerModelSettings.WeightsMiBRange.Maximum },
+            { "Local image tagger: input tensor (MiB)", c.LocalTaggerInputTensorMiB, LocalTaggerModelSettings.InputTensorMiBRange.Minimum, LocalTaggerModelSettings.InputTensorMiBRange.Maximum },
+            { "Minimum confidence for model tag suggestions (%)", c.TagSuggestionConfidencePercent, TagSuggestionSettings.ConfidenceThresholdRange.Minimum, TagSuggestionSettings.ConfidenceThresholdRange.Maximum },
+            { "Model tag suggestion store limit (MiB)", c.TagSuggestionStoreMiB, TagSuggestionSettings.StoreLimitMiBRange.Minimum, TagSuggestionSettings.StoreLimitMiBRange.Maximum },
             { "Free-space reserve (GiB)", c.MinimumFreeSpaceGiB, Config.MinimumFreeSpaceGiBMinimum, Config.MinimumFreeSpaceGiBMaximum },
             { "Danbooru catalog limit (MiB)", c.BooruCatalogLimitMiB, Config.BooruCatalogMinimumLimitMiB, Config.BooruCatalogMaximumLimitMiB },
             { "Own tag limit", c.PrivateTagLimit, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit },
@@ -64,12 +108,15 @@ public sealed class HelpDocumentationTests
             { "Gallery image cache (MiB)", c.GalleryImageCacheMiB, Config.GalleryImageCacheMiBMinimum, Config.GalleryImageCacheMiBMaximum },
             { "Gallery images decoded ahead", c.GalleryPreloadAhead, Config.GalleryPreloadAheadMinimum, Config.GalleryPreloadAheadMaximum },
             { "Gallery images decoded behind", c.GalleryPreloadBehind, Config.GalleryPreloadBehindMinimum, Config.GalleryPreloadBehindMaximum },
+            { "Image tile disk cache (MiB)", c.ImageTileDiskCacheMiB, Config.ImageTileDiskCacheMiBMinimum, Config.ImageTileDiskCacheMiBMaximum },
+            { "Unused image memory released after (seconds)", c.PixelBufferReleaseSeconds, Config.PixelBufferReleaseSecondsMinimum, Config.PixelBufferReleaseSecondsMaximum },
             { "Sound check cache: size (MiB)", c.AudioProbeCacheLimitMiB, Config.AudioProbeCacheLimitMiBMinimum, Config.AudioProbeCacheLimitMiBMaximum },
             { "Sound check cache: videos", c.AudioProbeCacheEntries, Config.AudioProbeCacheEntriesMinimum, Config.AudioProbeCacheEntriesMaximum },
             { "Media previews kept in memory", c.ThumbnailCacheTiles, Config.ThumbnailCacheTilesMinimum, Config.ThumbnailCacheTilesMaximum },
             { "Media index cache limit (MiB)", c.MediaIndexCacheLimitMiB, Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB },
             { "Media index cache: entries", c.MediaIndexMaxEntries, Config.MediaIndexMaxEntriesMinimum, Config.MediaIndexMaxEntriesMaximum },
             { "Media index cache: threads", c.MediaIndexMaxThreads, Config.MediaIndexMaxThreadsMinimum, Config.MediaIndexMaxThreadsMaximum },
+            { MediaLibraryCatalog.Entries.Single(entry => entry.Key == "budgets.journalStartupCache").English, c.JournalStartupCacheMiB, WorkStateStore.JournalStartupCacheMinMiB, WorkStateStore.JournalStartupCacheMaxMiB },
             { "Clipboard: URLs checked per read", c.ClipboardUrlLimit, Config.ClipboardUrlLimitMinimum, Config.ClipboardUrlLimitMaximum },
             { "Clipboard: text searched (KiB)", c.ClipboardTextLimitKiB, Config.ClipboardTextLimitKiBMinimum, Config.ClipboardTextLimitKiBMaximum },
             { "Import: files per batch", c.ImportMaxFilesPerBatch, Config.ImportMaxFilesPerBatchMinimum, Config.ImportMaxFilesPerBatchMaximum },
@@ -158,9 +205,12 @@ public sealed class HelpDocumentationTests
         Assert.DoesNotContain("not additional Settings choices", text);
         Assert.Contains("translated for English, German", text);
         Assert.Contains("Simplified Chinese", text);
+        Assert.Contains("HTML export always includes every saved post", text);
         Assert.Contains("**Plugins → Review bundled repairs**", text);
+        Assert.Contains("Restarting alone does not approve a build waiting for review", Plain(text));
         Assert.DoesNotContain("Review bundled updates", text);
-        Assert.Contains("not a claim of release acceptance", text);
+        Assert.Contains("[1.2.0 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0)\nfor published builds and release information", text);
+        Assert.DoesNotContain("not a claim of release acceptance", text);
     }
 
     [Fact]
@@ -219,14 +269,14 @@ public sealed class HelpDocumentationTests
         Assert.Contains("gallery-tag-panel", HeadingAnchors(Read(Help)));
 
         var pluginDetails = Assert.Single(SourcesPluginsCatalog.Entries, entry => entry.Key == "sources.pluginDetails");
-        Assert.Contains(pluginDetails.English, workViews, StringComparison.Ordinal);
-        Assert.Contains(pluginDetails.German, workViews, StringComparison.Ordinal);
-        var showPlugin = Assert.Single(PluginCatalog.Entries, entry => entry.Key == "plugins.manageSource");
+        var backToSource = Assert.Single(SourcesPluginsCatalog.Entries, entry => entry.Key == "sources.backToSource");
         var showSources = Assert.Single(PluginCatalog.Entries, entry => entry.Key == "plugins.watches");
-        Assert.Contains(showPlugin.English, workViews, StringComparison.Ordinal);
-        Assert.Contains(showSources.English, workViews, StringComparison.Ordinal);
-        Assert.Contains("German: " + showPlugin.German, workViews, StringComparison.Ordinal);
-        Assert.Contains("German: " + showSources.German, workViews, StringComparison.Ordinal);
+        Assert.Contains($"{pluginDetails.English} (German: {pluginDetails.German}) opens the second level", workViews, StringComparison.Ordinal);
+        Assert.Contains($"{backToSource.English} ({backToSource.German}) returns to the source without changing pages", workViews, StringComparison.Ordinal);
+        Assert.Contains($"{showSources.English} (German: {showSources.German}) routes refer to this same shared page", workViews, StringComparison.Ordinal);
+        Assert.Contains("Texts.T(\"sources.pluginDetails\")", Read("Desktop/Views/Sources/SourcesPage.Plugins.cs"), StringComparison.Ordinal);
+        Assert.Contains("Texts.T(\"sources.backToSource\")", Read("Desktop/Views/Plugins/PluginsPage.axaml.cs"), StringComparison.Ordinal);
+        Assert.Contains("OpenSourceWatches = SelectSource", Read("Desktop/Views/Sources/SourcesPage.Plugins.cs"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -235,9 +285,9 @@ public sealed class HelpDocumentationTests
         string panel = Plain(Section(Read(Help), "Gallery tag panel"));
 
         // Command/data contracts only; real host routing is pinned below without creating a gallery or tag store.
-        string[] wired = [QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext,
+        string[] wired = [QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.CopyPrevious,
             QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection,
-            QuickTagCommands.Undo, QuickTagCommands.StampApply];
+            QuickTagCommands.Undo, QuickTagCommands.StampApply, QuickTagCommands.FocusField];
         Assert.Equal(wired.Concat(Enumerable.Range(1, QuickTagCommands.SuggestionCount).Select(QuickTagCommands.Suggestion)).Order(StringComparer.Ordinal),
             GalleryTagPanelCommands.Handled.Order(StringComparer.Ordinal));
         Assert.Empty(QuickTagCommands.AwaitingHandler);
@@ -245,6 +295,7 @@ public sealed class HelpDocumentationTests
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.MarkNext), GalleryTagPanelCommands.RouteOf(QuickTagCommands.MarkNext));
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.UnmarkPrevious), GalleryTagPanelCommands.RouteOf(QuickTagCommands.MarkPrevious));
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.ApplyStamp), GalleryTagPanelCommands.RouteOf(QuickTagCommands.StampApply));
+        Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.CopyPrevious), GalleryTagPanelCommands.RouteOf(QuickTagCommands.CopyPrevious));
         Assert.Contains("Shift+Page Down marks the shown medium and advances", panel, StringComparison.Ordinal);
         Assert.Contains("Shift+Page Up goes back and removes the mark from the medium it reaches", panel, StringComparison.Ordinal);
         Assert.Equal("Shift+PageDown", CommandCatalog.Get(QuickTagCommands.MarkNext).Shortcut);
@@ -259,6 +310,7 @@ public sealed class HelpDocumentationTests
         Assert.Equal("PageDown", CommandCatalog.Get(QuickTagCommands.Next).Shortcut);
         Assert.Equal("PageUp", CommandCatalog.Get(QuickTagCommands.Previous).Shortcut);
         Assert.Equal("Primary+Enter", CommandCatalog.Get(QuickTagCommands.CommitNext).Shortcut);
+        Assert.Equal("Primary+Shift+V", CommandCatalog.Get(QuickTagCommands.CopyPrevious).Shortcut);
         Assert.Equal("Primary+T", CommandCatalog.Get(QuickTagCommands.ThreadSection).Shortcut);
         Assert.Equal("Primary+Z", CommandCatalog.Get(QuickTagCommands.Undo).Shortcut);
         Assert.Equal("Primary+Shift+T", CommandCatalog.Get("media.tags.edit").Shortcut);
@@ -266,8 +318,9 @@ public sealed class HelpDocumentationTests
             Assert.Equal("Alt+" + number, CommandCatalog.Get(QuickTagCommands.Suggestion(number)).Shortcut);
         foreach (string phrase in new[]
         {
-            "Ctrl+Shift+T (Command+Shift+T on macOS)", "Alt+1 through Alt+9 (Option+1 through Option+9 on macOS)", "Page Down and Page Up",
-            "On macOS, Option+number in the tag field goes to text input", "digits and Shift+digits go to text input from the first character",
+            "Ctrl+Shift+T (Command+Shift+T on macOS)", "Alt+1 through Alt+9 (Control+1 through Control+9 on macOS)", "Page Down and Page Up",
+            "On macOS, Option+number in the tag field goes to text input", "Shift+0–5 uses the rating keys while the field is empty",
+            "Enter on the picture focuses the tag field", "Alt+Enter (Option+Return on macOS) skips",
             "Ctrl+Enter (Command+Enter)", "Ctrl+Z (Command+Z)", "Ctrl+T (Command+T)", "Shift+P switches to the post panel"
         })
             Assert.Contains(phrase, panel, StringComparison.Ordinal);
@@ -351,10 +404,12 @@ public sealed class HelpDocumentationTests
         Assert.Single(Assert.Single(owner.Calls("CreateStamp")).Calls("StampOptions", "TaggingSettings"));
         Assigns(owner, "_quickTagStamp.Capacity", "_config.TagStampSize");
         Assigns(owner.Method("OnQuickTagStampChanged"), "config.TagStamp", "(string[])names.Clone()");
-        var applyStamp = Source("Desktop/QuickTagSession.cs").Method("ApplyStampWithOutcomeAsync");
+        var applyStamp = Assert.Single(Source("Desktop/QuickTagSession.cs").DescendantNodes().OfType<MethodDeclarationSyntax>(),
+            method => method.Identifier.ValueText == "ApplyStampWithOutcomeAsync" && method.ParameterList.Parameters.Count == 2);
         var pendingTags = Assert.Single(applyStamp.DescendantNodes().OfType<ForEachStatementSyntax>());
         Assert.Single(Assert.Single(pendingTags.Calls("RunAsync")).Calls("AddExistingAsync"));
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.ApplyStamp), GalleryTagPanelCommands.RouteOf(QuickTagCommands.StampApply));
+        Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.CopyPrevious), GalleryTagPanelCommands.RouteOf(QuickTagCommands.CopyPrevious));
         var execute = Source("Desktop/Controls/QuickTagSurface.cs").Method("Execute");
         var stampCase = Assert.Single(execute.DescendantNodes().OfType<SwitchSectionSyntax>(), section =>
             section.Labels.OfType<CaseSwitchLabelSyntax>().Any(label =>
@@ -400,11 +455,22 @@ public sealed class HelpDocumentationTests
         // Pin the host-to-page-to-gallery chain, not just configuration fields or a plan comment.
         string host = Read("Desktop/Shell/MainWindow.TaggingPage.cs");
         Assert.Contains("return NavigateWorkspace(WorkspacePage.Tagging);", host, StringComparison.Ordinal);
-        Assert.Contains("StartTagging = OpenTagQueueGalleryAsync", host, StringComparison.Ordinal);
+        Assert.Contains("StartTagging = OpenFocusTaggingWalkAsync", host, StringComparison.Ordinal);
         Assert.Contains("Stamp = QuickTagStampSet", host, StringComparison.Ordinal);
         Assert.Contains("_gallery.StartTaggingMode(walk,", Read("Desktop/Shell/MainWindow.TagQueue.cs"), StringComparison.Ordinal);
         string mode = Read("Desktop/GalleryViewer.TaggingMode.cs");
-        Assert.Contains("inField && !listOpen && string.IsNullOrEmpty(surface.Input.Text)", mode, StringComparison.Ordinal);
+        var bindings = EffectiveShortcutBindings.Build(platform: ShortcutPlatform.Linux);
+        KeyEventArgs commit = new() { Key = Key.Enter, KeyModifiers = KeyModifiers.Control };
+        KeyEventArgs stamp = new() { Key = Key.Enter, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift };
+        TagKeyDecision commitRoute = TagKeyScope.Classify(true, TagKeyLayer.Field, false, false, false, commit, bindings, walkActive: true);
+        Assert.Equal(TagKeyAction.Walk, commitRoute.Action);
+        Assert.Equal(QuickTagCommands.CommitNext, commitRoute.CommandId);
+        TagKeyDecision stampRoute = TagKeyScope.Classify(true, TagKeyLayer.Field, true, false, false, stamp, bindings, walkActive: true);
+        Assert.Equal(TagKeyAction.Walk, stampRoute.Action);
+        Assert.Equal(QuickTagCommands.StampApply, stampRoute.CommandId);
+        Assert.Contains("TagKeyScope.Classify(TagScopeActive, tagLayer", Read("Desktop/GalleryViewer.cs"), StringComparison.Ordinal);
+        Assert.Contains("ExecuteTagWalkCommand(decision.CommandId!);", Read("Desktop/GalleryViewer.TagPanel.cs"), StringComparison.Ordinal);
+        Assert.Contains("case QuickTagCommands.StampApply: _ = StampFromTaggingStripAsync();", mode, StringComparison.Ordinal);
         Assert.Contains("surface.StampApplied += OnTaggingStampApplied;", mode, StringComparison.Ordinal);
         Assert.Contains("return RouteCardKey(e);", mode, StringComparison.Ordinal);
         Assert.Contains("if (!_cardsOn) return false;", Read("Desktop/GalleryViewer.Cards.cs"), StringComparison.Ordinal);
@@ -413,7 +479,8 @@ public sealed class HelpDocumentationTests
     [Fact]
     public void ReaderHelpMatchesOptInVideoAndQuickSettingsSourceConnections()
     {
-        string text = Plain(Section(Read(Help), "Reader media sidebar and inline video"));
+        string help = Read(Help);
+        string text = Plain(Section(help, "Reader media sidebar and inline video"));
         foreach (string phrase in new[] { "Changes are saved and apply immediately", "full Settings page still uses Save/Discard",
             // The sidebar is on by default and "Play videos in the reader" became the choice "Clicking a medium" (15.11.2026): Help.md
             // (owned by Codex) states the new defaults; its two old phrases are no longer pinned here.
@@ -423,7 +490,17 @@ public sealed class HelpDocumentationTests
         Assert.True(new Config().ReaderMediaSidebar);
         Assert.Equal(ReaderMediaClickMode.Sidebar, new Config().EffectiveReaderMediaClick);
         Assert.False(new Config().ReaderInlineVideoAutoplayMuted);
-        Assert.Contains("_archivePage.QuickSettingsHost = CreateQuickSettingsHost();", Read("Desktop/Shell/MainWindow.Navigation.cs"), StringComparison.Ordinal);
+        string display = Plain(Section(help, "Reader display settings"));
+        foreach (string key in new[] { ReaderQuickSettings.ColorSchemeLabelKey, "quicksettings.reader.all", "quicksettings.reader.return" })
+        {
+            Assert.Contains(BuiltInCatalog.English[key], display, StringComparison.Ordinal);
+            Assert.Contains(BuiltInCatalog.German[key], display, StringComparison.Ordinal);
+        }
+        Assert.Contains("_archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);",
+            Read("Desktop/Shell/MainWindow.Navigation.cs"), StringComparison.Ordinal);
+        Assert.Contains("ShowAllSettings = reader ? ShowReaderSettingsAt : ShowSettingsAt",
+            Read("Desktop/Shell/MainWindow.QuickSettings.cs"), StringComparison.Ordinal);
+        Assert.Contains("SetReaderReturn(ReturnFromReaderSettings)", Read("Desktop/Shell/MainWindow.Reader.cs"), StringComparison.Ordinal);
         string media = Read("Desktop/Views/Archive/ArchivePage.ReaderMedia.cs");
         Assert.Contains("InitializeInlineVideo();", media, StringComparison.Ordinal);
         Assert.Contains("InitializeMediaSidebar();", media, StringComparison.Ordinal);
@@ -432,15 +509,21 @@ public sealed class HelpDocumentationTests
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
             Config config = new();
-            page.QuickSettingsHost = new QuickSettingsHost { CurrentConfig = () => config, SaveAsync = _ => Task.CompletedTask };
+            string? revealedField = null;
+            page.QuickSettingsHost = new QuickSettingsHost
+            {
+                CurrentConfig = () => config, SaveAsync = _ => Task.CompletedTask, ShowAllSettings = id => revealedField = id
+            };
             Window window = new() { Width = 1440, Height = 840, Content = page };
             try
             {
                 window.Show();
                 window.UpdateLayout();
                 page.OpenReaderQuickSettings();
-                var popover = Assert.IsType<QuickSettingsPopover>(page.ReaderQuickSettings);
-                Assert.Same(QuickSettingsSurfaces.Get(QuickSettingsSurfaces.Reader), popover.Surface.Spec);
+                var view = Assert.IsType<ViewFlyout>(page.ReaderQuickSettings);
+                Assert.Equal(new[] { "view.show", "view.arrange", "view.posts", "view.playback" }, view.Model.Groups.Select(group => group.TitleKey));
+                Assert.IsType<Button>(view.EditorOf("view.all")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(SettingsFieldId.ReaderColorScheme, revealedField);
             }
             finally
             {
@@ -450,8 +533,10 @@ public sealed class HelpDocumentationTests
         });
         string video = Read("Desktop/Views/Archive/ArchivePage.InlineVideo.cs");
         Assert.Contains("ArchivePosts.SetValue(ArchiveAttachmentView.InlineVideoProperty, _inlineVideo);", video, StringComparison.Ordinal);
-        Assert.Contains("return Task.WhenAll(_inlineVideo.ReleaseAllAsync(), preview);", video, StringComparison.Ordinal);
-        Assert.Contains("return _inlineVideo.PauseAllAsync();", video, StringComparison.Ordinal);
+        QuotePreviewMediaTests.AssertReaderVideoRelease(shutdown: true);
+        Assert.Contains("return _sidebarVideo is { ActivationTask.IsCompleted: false } starting", video, StringComparison.Ordinal);
+        Assert.Contains("? Task.WhenAll(starting.ReleaseAsync(), _inlineVideo.PauseAllAsync())", video, StringComparison.Ordinal);
+        Assert.Contains(": _inlineVideo.PauseAllAsync();", video, StringComparison.Ordinal);
         string controller = Read("Desktop/ReaderInlineVideo.cs");
         Assert.Contains("await PauseOthersAsync(owner);", controller, StringComparison.Ordinal);
         Assert.Contains("Trim(Options.MaxPlayers - 1, keep: owner);", controller, StringComparison.Ordinal);
@@ -616,7 +701,7 @@ public sealed class HelpDocumentationTests
         string text = Plain(Section(Read(Help), "Images, search and navigation"));
         // Fable #1: document the heart and rating stars beside Back to ….
         Assert.Contains("far left of the header, before the title. The favorite heart and rating stars sit beside it when space permits.", text);
-        Assert.Contains("Zoom steps, original export, saved ratings, frame saving, video rules, overlays and fullscreen stay under More in every view", text);
+        Assert.Contains("Zoom steps, original export, frame saving, video rules, overlays and fullscreen stay under More in every view", text);
         Assert.Contains("Back to {target}", text);
         Assert.Contains("Post | Tags are on the left of the header, followed by the position pill and the close button", text);
         Assert.Contains("Both tabs show the same position, including the queue position in Tag mode", text);
@@ -647,7 +732,7 @@ public sealed class HelpDocumentationTests
     public void MediaHelpMatchesSavedSortAndNarrowToolbarContracts()
     {
         string text = Plain(Section(Read(Help), "Images, search and navigation"));
-        Assert.Contains("The sort criterion and direction are saved for the next start; Random is not remembered", text);
+        Assert.Contains("The sort criterion and direction are saved for the next start. Random is not remembered", text);
         Assert.Contains("the next start returns to your last non-random criterion and direction", text);
         Config saved = new(); // Pure preferences: no profile is opened or saved.
         Assert.True(MediaSortPreference.Remember(saved, MediaLibrarySort.Size, MediaLibrarySortDirection.Reversed));
@@ -664,13 +749,13 @@ public sealed class HelpDocumentationTests
         Assert.Contains("_mediaPage.SaveSortAsync = (sort, direction) => sort == MediaLibrarySort.Random", mediaHost);
         Assert.Contains("MediaSortPreference.Remember(config, sort, direction)", mediaHost);
         Assert.Contains("_mediaPage.RestoreSort(savedSort, savedDirection)", Read("Desktop/Shell/MainWindow.Media.cs"));
-        Assert.Contains("In narrow windows the focus button, Refresh and Shuffle again move under More; Order stays visible", text);
-        Assert.Equal(new[] { "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle" },
-            MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Reduced));
-        Assert.False(MediaToolbarLayout.IsMovedUnderMore(MediaToolbarLayout.Level.Compact, "media.sort"));
+        Assert.Contains("Open Managed images… (Verwaltete Bilder…) from the ⋯ page menu of Media", text);
+        Assert.Contains("criterion and its direction start the one header row", text);
+        Assert.Contains("stay at the right edge of the grid", text);
         foreach (WorkView view in Enum.GetValues<WorkView>())
             Assert.Equal(Presence.Required, WorkViewPolicy.Resolve("media.sort", view));
-        foreach (string key in new[] { "media.exportAll", "command.media.rating.manage", "media.showMissing", "media.filter.missingChip" })
+        foreach (string key in new[] { "media.queue.all", "media.matches.tag", "media.matches.stamp", "media.exportAll",
+            "media.matches.updating", "command.media.rating.manage", "media.showMissing", "media.filter.missingChip" })
         {
             Assert.Contains(BuiltInCatalog.English[key], text);
             Assert.Contains(BuiltInCatalog.German[key], text);
@@ -686,7 +771,16 @@ public sealed class HelpDocumentationTests
         Assert.Contains("Cancel saves nothing", frames);
         Assert.Contains("Existing files are never overwritten", frames);
         Assert.Contains("it is not remembered as the frames folder", frames);
-        Assert.Contains("There is no separate Settings control", frames);
+        Assert.Contains("Settings → Reading and media (German: Einstellungen → Lesen und Medien) with Browse… and Reset", frames);
+        Assert.Contains("Einstellungen → Lesen und Medien mit Durchsuchen… wählen oder mit Zurücksetzen leeren", frames);
+        XElement settings = XElement.Parse(Read("Desktop/Views/Settings/SettingsEditor.axaml"));
+        XElement section = Named(settings, "SettingsReadingMediaPage");
+        var input = Named(section, "GalleryFrameDirectoryInput");
+        Assert.Equal("{Binding GalleryFrameDirectory, Mode=TwoWay}", (string?)input.Attribute("Text"));
+        Assert.Equal("OnBrowseGalleryFrameDirectoryClick", (string?)Named(section, "GalleryFrameDirectoryBrowseButton").Attribute("Click"));
+        string rowDefaults = Read("Desktop/Views/Settings/SettingsEditor.RowMenu.cs");
+        Assert.Contains("Text(GalleryFrameDirectoryInput, () => GalleryFrameDirectory,", rowDefaults);
+        Assert.Contains("GalleryFrameDirectory = value; ClearGalleryFrameDirectoryError();", rowDefaults);
         string export = Path.Combine(Path.GetTempPath(), "help-export");
         Assert.False(GalleryFrameFile.IsDedicatedFolder(export, export));
         Assert.True(GalleryFrameFile.IsDedicatedFolder(Path.Combine(Path.GetTempPath(), "help-frames"), export));
@@ -757,15 +851,95 @@ public sealed class HelpDocumentationTests
         Assert.Contains("you stay in the editor and see the reason", rules, StringComparison.Ordinal);
         Assert.Contains("Drafts stay on the overview when you switch pages", rules, StringComparison.Ordinal);
 
-        // Static source seams (no page is constructed): the Save button runs the return path and a refusal keeps the wizard open.
+        // The Save button runs the return path and a refusal keeps the wizard open.
         string page = Read("Desktop/Views/Rules/RulesPage.axaml.cs");
         Assert.Contains("OnSaveRule(object? sender, RoutedEventArgs e) => await SaveAndReturnToOverviewAsync()", page, StringComparison.Ordinal);
-        Assert.Contains("public bool CanSave => IsEditable && _draft.Dirty && !_draft.Stale;", page, StringComparison.Ordinal);
+        Assert.Contains("public bool CanSave => CanPersistRules && _draft.Dirty && !_draft.Stale;", page, StringComparison.Ordinal);
         string wizard = Read("Desktop/Views/Rules/RulesPage.Wizard.cs");
         Assert.Contains("if (!saved || _ended || !_wizard.IsOpen || _draft.Scope != scope) return saved;", wizard, StringComparison.Ordinal);
         Assert.Contains("_overviewStatus = (\"rules.overview.saved\", FormatScope(scope));", wizard, StringComparison.Ordinal);
         Assert.Contains("_wizardReturnScope = scope;", wizard, StringComparison.Ordinal);
         Assert.DoesNotContain("Save rule stays available while a field is invalid", Read(Help), StringComparison.Ordinal);
+
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            string profile = Path.Combine(temp.Path, "profile");
+            HelpTestConfig(temp.Path).SaveConfig(profile);
+            MediaRuleScope scope = MediaRuleScope.ForBoard("4chan", "g");
+            MediaRuleSet savedRules;
+            using (ProfileLease lease = ProfileLease.Acquire(profile))
+            {
+                MediaRuleStore store = new(profile, lease);
+                MediaRuleLoadResult initial = await store.LoadAsync();
+                savedRules = await store.SaveAsync([new MediaRule(scope, enabled: true,
+                    types: new MediaTypeSelection(MediaTypeSelectionMode.Selected, ["png"]))], initial.RuleSet.Revision);
+            }
+            string rulesFile = Path.Combine(profile, "media_rules.json");
+            byte[] savedBytes = await File.ReadAllBytesAsync(rulesFile);
+
+            TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+            await using DesktopSessionHost host = new(profile, [],
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+            host.AfterCatalogReadableForTests = token =>
+            {
+                entered.TrySetResult();
+                return release.Task.WaitAsync(token);
+            };
+            await using MainWindow window = new(host)
+            {
+                Width = 1440, Height = 900, Classes = { MotionPolicy.OffClass },
+                ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+            };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await entered.Task.WaitAsync(deadline);
+                await host.WaitForEarlyLocalReadsAsync().WaitAsync(deadline);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.Equal(DesktopSessionState.Starting, host.State);
+                Assert.True(host.RulesReadable);
+
+                window.FindControl<Button>("RulesNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(MainWindow.WorkspacePage.Rules, window.SelectedPage);
+                RulesPage editor = Assert.IsType<RulesPage>(window.FindControl<ContentControl>("RulesPageHost")!.Content);
+                Assert.True(editor.IsEditable);
+                Assert.False(editor.CanPersistRules);
+                editor.EditScope(scope);
+                Assert.Equal(".png", editor.ExtensionsText);
+                editor.ExtensionsText = "webp";
+
+                Button review = editor.FindControl<Button>("RuleWizardNextButton")!;
+                Assert.True(review.IsEffectivelyVisible);
+                Assert.True(review.IsEffectivelyEnabled);
+                review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Button save = editor.FindControl<Button>("SaveRuleButton")!;
+                Assert.True(save.IsEffectivelyVisible);
+                Assert.False(save.IsEffectivelyEnabled);
+                Assert.False(editor.CanSave);
+                Assert.False(await editor.SaveAndReturnToOverviewAsync());
+                Assert.True(editor.IsWizardOpen);
+                Assert.Equal("webp", editor.ExtensionsText);
+                TextBlock status = editor.FindControl<TextBlock>("RuleStatusText")!;
+                Assert.True(status.IsEffectivelyVisible);
+                Assert.Equal(RulesPluginsEarlyCatalog.T("rules.early.saveWhenReady"), status.Text);
+                Assert.Equal(savedRules.Revision, host.TryGetConfirmedMediaRules()?.Revision);
+                Assert.Equal(savedBytes, await File.ReadAllBytesAsync(rulesFile));
+
+                release.TrySetResult();
+                await window.StartupTimingRestoreTask.WaitAsync(deadline);
+                Assert.Equal(DesktopSessionState.Ready, host.State);
+                Assert.True(editor.CanPersistRules);
+                Assert.True(editor.CanSave);
+                Assert.True(save.IsEffectivelyEnabled);
+                Assert.Equal("webp", editor.ExtensionsText);
+            }
+            finally { release.TrySetResult(); }
+        });
     }
 
     [Fact]
@@ -776,10 +950,13 @@ public sealed class HelpDocumentationTests
         Assert.Contains("come first in the Tab order", text, StringComparison.Ordinal);
         Assert.Contains("Inline rows keep their × close action at the far right", text, StringComparison.Ordinal);
         Assert.Contains("The gallery keeps Back to {target} at the far left", text, StringComparison.Ordinal);
-        Assert.Contains("Esc closes as before", text, StringComparison.Ordinal);
+        Assert.Contains("Esc first dismisses open controls such as a menu or help, then leaves fullscreen, and only then closes the gallery or the large Reader",
+            text, StringComparison.Ordinal);
         Assert.Contains("Dialogs keep their title-bar × at the right", text, StringComparison.Ordinal);
         Assert.Contains("Esc first ends a local edit, recording or question; it does not close while saving or deleting", text, StringComparison.Ordinal);
         Assert.Contains("Settings asks about unsaved changes", text, StringComparison.Ordinal);
+        Assert.Contains("In the HTML export overlay, the top-right × and Esc close the overlay when idle. They request cancellation instead of closing it while an export is running",
+            text, StringComparison.Ordinal);
         // Source contracts, not a claim that every window or native title bar has been accepted.
         Assert.Contains("WindowChrome.Frame(window, content, KindFor(modal), captionName)", Read("Desktop/Controls/DialogWindow.cs"), StringComparison.Ordinal);
         string escape = Read("Desktop/Controls/DialogEscape.cs");
@@ -787,35 +964,29 @@ public sealed class HelpDocumentationTests
         Assert.Contains("return isBusy?.Invoke() == true ? DialogEscapeOutcome.Busy : DialogEscapeOutcome.Close;", escape, StringComparison.Ordinal);
         Assert.Contains("if (outcome != DialogEscapeOutcome.Close) return;", escape, StringComparison.Ordinal);
         string settings = Read("Desktop/Views/Settings/SettingsWindow.axaml.cs");
-        Assert.Contains("tryCancelLocal: AskBeforeDiscardingOnEscape, isBusy: () => Editor.IsBusy", settings, StringComparison.Ordinal);
-        Assert.Contains("if (discard && !Editor.IsBusy) Close();", settings, StringComparison.Ordinal);
+        Assert.Contains("DialogEscape.Attach(this, isBusy: () => Editor.IsBusy);", settings, StringComparison.Ordinal);
+        Assert.Contains("protected override void OnClosing(WindowClosingEventArgs e)", settings, StringComparison.Ordinal);
+        Assert.Contains("if (Editor.IsBusy) { e.Cancel = true; return; }", settings, StringComparison.Ordinal);
+        Assert.Contains("if (!IsVisible || !Editor.HasUnsavedChanges) return;\n        e.Cancel = true;", settings, StringComparison.Ordinal);
+        Assert.Contains("if (discard && !Editor.IsBusy) CloseWithoutAsking();", settings, StringComparison.Ordinal);
         Assert.True(HeaderBar.BackGap > 0 && HeaderBar.BackSpacing > 0);
 
-        // Every button the Help names is declared in a HeaderBar: the ways back of pages in the back slot, the inline tool rows' closes in
-        // the end slot (static XAML check; layout and tab order are covered by HeaderBarContractTests).
-        string main = Read("Desktop/Shell/MainWindow.axaml");
+        HeaderBarContractTests.AssertDownloadsInspectorCloseOrder();
+
+        // The Archive declares its ways back and preview close in the corresponding HeaderBar slots.
         string archive = Read("Desktop/Views/Archive/ArchivePage.axaml");
-        (string Xaml, string Name)[] backs =
-        [
-            (archive, "ArchiveBackButton"), (archive, "ArchiveGalleryReturn"), (archive, "ArchiveMediaReturn"), (archive, "ArchiveCloseReader")
-        ];
-        foreach ((string xaml, string name) in backs)
-            Assert.Matches("<Button\\s+x:Name=\"" + name + "\"[^>]*controls:HeaderBar\\.IsBack=\"True\"", xaml);
-        (string Xaml, string Name)[] ends =
-        [
-            (main, "InspectorCloseButton"),
-            (archive, "ClosePreviewButton")
-        ];
-        foreach ((string xaml, string name) in ends)
-            Assert.Matches("<Button\\s+x:Name=\"" + name + "\"[^>]*controls:HeaderBar\\.IsEnd=\"True\"", xaml);
+        string[] backs = ["ArchiveGalleryReturn", "ArchiveMediaReturn", "ArchiveBackButton", "ArchiveCloseReader"];
+        foreach (string name in backs)
+            Assert.Matches("<Button\\s+x:Name=\"" + name + "\"[^>]*controls:HeaderBar\\.IsBack=\"True\"", archive);
+        Assert.Matches("<Button\\s+x:Name=\"ClosePreviewButton\"[^>]*controls:HeaderBar\\.IsEnd=\"True\"", archive);
 
         // The reader header declares its ways back before its own title, so they are first in reading and Tab order.
-        int start = archive.IndexOf("<controls:HeaderBar x:Name=\"ReaderHeaderBar\">", StringComparison.Ordinal);
+        int start = archive.IndexOf("<controls:HeaderBar x:Name=\"ReaderHeaderBar\"", StringComparison.Ordinal);
         Assert.True(start >= 0);
         string header = archive[start..archive.IndexOf("</controls:HeaderBar>", start, StringComparison.Ordinal)];
         int title = header.IndexOf("ArchiveReaderTitle", StringComparison.Ordinal);
         Assert.True(title >= 0);
-        foreach (string name in new[] { "ArchiveGalleryReturn", "ArchiveMediaReturn", "ArchiveBackButton", "ArchiveCloseReader" })
+        foreach (string name in backs)
         {
             int at = header.IndexOf(name, StringComparison.Ordinal);
             Assert.True(at >= 0 && at < title, name);
@@ -1079,7 +1250,7 @@ public sealed class HelpDocumentationTests
     public void MediaSortBarHelpMatchesTheImplementedCriteriaAndDirectionRules()
     {
         string text = Plain(Section(Read(Help), "Images, search and navigation"));
-        Match list = Capture(text, @"On Media, the Order selector \(German: Sortierung\) offers (?<sorts>.*?)\. Every order");
+        Match list = Capture(text, @"On Media, the Sort by selector \(German: Sortieren nach\) offers (?<sorts>.*?)\. Every order");
         string[] documented = Regex.Split(list.Groups["sorts"].Value, @",\s*|\s+and\s+");
         Dictionary<string, string> labels = MediaLibraryCatalog.Entries
             .Where(entry => entry.Key.StartsWith("media.sort.", StringComparison.Ordinal)
@@ -1088,10 +1259,11 @@ public sealed class HelpDocumentationTests
             .ToDictionary(entry => entry.Key, entry => entry.English, StringComparer.Ordinal);
         string Key(MediaLibrarySort sort) => sort switch
         {
-            MediaLibrarySort.ByThread => "media.sort.thread",
+            MediaLibrarySort.ByThread => "media.sort.captured",
             MediaLibrarySort.Newest => "media.sort.newest",
             MediaLibrarySort.Random => "media.sort.random",
             MediaLibrarySort.Captured => "media.sort.captured",
+            MediaLibrarySort.NaturalName => "media.sort.naturalName",
             MediaLibrarySort.Name => "media.sort.name",
             MediaLibrarySort.Size => "media.sort.size",
             MediaLibrarySort.References => "media.sort.references",
@@ -1099,7 +1271,13 @@ public sealed class HelpDocumentationTests
             MediaLibrarySort.Rating => "media.sort.rating",
             _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, null)
         };
-        string[] expected = Enum.GetValues<MediaLibrarySort>().Select(sort => labels[Key(sort)]).ToArray();
+        MediaLibrarySort[] choices =
+        [
+            MediaLibrarySort.Captured, MediaLibrarySort.Newest, MediaLibrarySort.Random,
+            MediaLibrarySort.Name, MediaLibrarySort.Size, MediaLibrarySort.References,
+            MediaLibrarySort.TagCount, MediaLibrarySort.Rating, MediaLibrarySort.NaturalName
+        ];
+        string[] expected = choices.Select(sort => labels[Key(sort)]).ToArray();
         Assert.Equal(expected, documented);
         Assert.All(Enum.GetValues<MediaLibrarySort>(), sort => Assert.Equal(sort != MediaLibrarySort.Random, MediaLibraryView.HasDirection(sort)));
         Assert.Contains("Every order except Random has a direction toggle between its default and reversed order", text, StringComparison.Ordinal);
@@ -1243,7 +1421,7 @@ public sealed class HelpDocumentationTests
         Assert.Contains("Nur für den aktuell geöffneten Treffer", german, StringComparison.Ordinal);
         Assert.Contains("Fassung (Sample) nachladen", german, StringComparison.Ordinal);
         Assert.Contains("Downloadgröße (MiB), Pixelzahl und Antwortfrist", german, StringComparison.Ordinal);
-        Assert.Contains("Original laden oder das zugehörige Tastenkürzel reiht das Original ausdrücklich zum Download ein", german, StringComparison.Ordinal);
+        Assert.Contains("Original herunterladen oder das zugehörige Tastenkürzel reiht das Original ausdrücklich zum Download ein", german, StringComparison.Ordinal);
 
         string english = Plain(Section(Read(Help), "Browse result previews"));
         Assert.Contains("preview already fetched by Search", english, StringComparison.Ordinal);
@@ -1279,12 +1457,13 @@ public sealed class HelpDocumentationTests
         Assert.Contains($"Titel {title.German}", guide, StringComparison.Ordinal);
         Assert.Contains($"titled {title.English}", help, StringComparison.Ordinal);
 
-        Assert.Contains("While the Danbooru plugin is disabled or not running, new searches, lookups, Load original and watcher commands are refused with a notice that the plugin is not available, and no watcher check runs", help, StringComparison.Ordinal);
+        string downloadOriginal = BuiltInCatalog.English["booru.ui.load"];
+        Assert.Contains($"While the Danbooru plugin is disabled or not running, new searches, lookups, {downloadOriginal} and watcher commands are refused with a notice that the plugin is not available, and no watcher check runs", help, StringComparison.Ordinal);
         Assert.Contains("A check still in flight when the plugin is disabled is discarded and establishes no baseline", help, StringComparison.Ordinal);
         Assert.Contains("Originals already accepted into the download queue stay there", help, StringComparison.Ordinal);
         Assert.Contains("Enabling the plugin again restarts watcher scheduling from the saved catalog", help, StringComparison.Ordinal);
         Assert.Contains("Once shutdown begins, watchers stop first and new Danbooru requests are refused", help, StringComparison.Ordinal);
-        Assert.Contains("Ist das Danbooru-Plugin deaktiviert oder läuft es nicht, werden neue Suchen, Postabrufe, Original laden und Befehle für Suchbeobachtungen mit dem Hinweis abgelehnt, dass das Plugin nicht verfügbar ist", guide, StringComparison.Ordinal);
+        Assert.Contains("Ist das Danbooru-Plugin deaktiviert oder läuft es nicht, werden neue Suchen, Postabrufe, Original herunterladen und Befehle für Suchbeobachtungen mit dem Hinweis abgelehnt, dass das Plugin nicht verfügbar ist", guide, StringComparison.Ordinal);
         Assert.Contains("Eine Prüfung, die beim Deaktivieren noch läuft, wird verworfen und legt keine Baseline fest", guide, StringComparison.Ordinal);
         Assert.Contains("Beim erneuten Aktivieren startet die Planung der Beobachtungen aus dem gespeicherten Katalog neu", guide, StringComparison.Ordinal);
     }
@@ -1341,7 +1520,7 @@ public sealed class HelpDocumentationTests
     public void DocumentedSavedPluginsOverrideWinsWithoutChangingStatusOrOtherPageSlots(ShortcutPlatform platform)
     {
         string help = Plain(Section(Read(Help), "Selection and shortcuts"));
-        Assert.Contains("A saved navigation.plugins binding, for example on Primary+6, still opens All plugins on the Plugins page", help, StringComparison.Ordinal);
+        Assert.Contains("A saved navigation.plugins binding, for example on Primary+6, still opens Any type on the Plugins page", help, StringComparison.Ordinal);
         Assert.Contains("a saved Plugins binding on Ctrl+6 or Ctrl+8, takes precedence over the Booru default and keeps its meaning", Plain(Read(Help)), StringComparison.Ordinal);
         foreach (string file in new[] { Help, DanbooruGuide })
             Assert.Contains("hat Vorrang vor dem Booru-Standard", Plain(Read(file)), StringComparison.Ordinal);
@@ -1372,10 +1551,61 @@ public sealed class HelpDocumentationTests
                 ShortcutGesture.Parse(id == "navigation.statistics" ? "Primary+9" : "Primary+Shift+7"), Assert.Single(saved.For(id)), platform));
         Assert.Equal(MainWindow.WorkspacePage.Sources, MainWindow.PageFor("navigation.plugins"));
         string shell = Read("Desktop/Shell/MainWindow.Fullscreen.cs");
-        Assert.Contains("_sourcesPage?.ActivateAsync(SourcesPluginsFilter.AllPlugins)", shell, StringComparison.Ordinal);
+        IfStatementSyntax pluginsRoute = Assert.Single(CSharpSource.Parse(shell).Method("OnShellKeyDown")
+            .DescendantNodes().OfType<IfStatementSyntax>(),
+            statement => statement.Condition.ToString() == "CommandBindings.Matches(e, \"navigation.plugins\")");
+        Assert.Contains("e.Handled = NavigateWorkspace(WorkspacePage.Sources, sourcesFilter: SourcesPluginsFilter.AllPlugins);",
+            pluginsRoute.Statement.ToString(), StringComparison.Ordinal);
         Assert.Contains("ShowStatus(segment)", shell, StringComparison.Ordinal);
         Assert.Contains("CanExecuteShellPowerCommand(e)", shell, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SavedPluginsShortcutSelectsTheDocumentedAnyTypeFilter() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        ShortcutGesture shortcut = ShortcutGesture.Parse("Primary+6");
+        Config config = HelpTestConfig(temp.Path);
+        config.ShortcutBindings = new ShortcutBindingsSection().Set("navigation.plugins", [shortcut]);
+        config.SaveConfig(profile);
+
+        await using DesktopSessionHost host = new(profile, [],
+            updateSessionFactory: (path, settings) => new UpdateSession(path, settings, disableEnvironment: () => "1"));
+        await using MainWindow window = new(host)
+        {
+            Width = 1440, Height = 900, Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+        };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+
+        window.FindControl<Button>("SourcesNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ContentControl sourcesHost = window.FindControl<ContentControl>("SourcesPageHost")!;
+        SourcesPage sources = Assert.IsType<SourcesPage>(sourcesHost.Content);
+        Assert.Equal(SourcesPluginsFilter.Sources, sources.PluginManagement.Filter);
+        window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+
+        KeyGesture resolved = shortcut.Resolve(ShortcutService.Current.Platform);
+        KeyEventArgs key = new()
+        {
+            RoutedEvent = InputElement.KeyDownEvent, Source = window,
+            Key = resolved.Key, KeyModifiers = resolved.KeyModifiers, KeySymbol = shortcut.Symbol
+        };
+        window.RaiseEvent(key);
+
+        Assert.True(key.Handled);
+        Assert.Equal(MainWindow.WorkspacePage.Sources, window.SelectedPage);
+        Assert.True(sourcesHost.IsEffectivelyVisible);
+        Assert.Same(sources, sourcesHost.Content);
+        Assert.Equal(SourcesPluginsFilter.AllPlugins, sources.PluginManagement.Filter);
+        ComboBox category = sources.PluginManagement.FindControl<ComboBox>("PluginCategory")!;
+        Assert.Equal(BuiltInCatalog.English["plugins.list.type.All"], Assert.IsType<string>(category.SelectedItem));
+    });
 
     [Fact]
     public void BooruDisplayHelpMatchesTheSavedPresentationSwitchAndItsHideScopes()
@@ -1430,11 +1660,11 @@ public sealed class HelpDocumentationTests
             "PauseAsync(", "ResumeAsync(", "SearchAsync(", "CheckNowAsync(", "EnablePluginAsync(" })
             Assert.DoesNotContain(forbidden, host, StringComparison.Ordinal);
         Assert.Contains("candidate.ShowBooruTools = ShowBooruActions;", Read("Desktop/Views/Settings/SettingsEditor.Footer.cs"), StringComparison.Ordinal);
-        Assert.Contains("ReferenceEquals(current.Services, services)", host, StringComparison.Ordinal);
+        Assert.Contains("current.HasSources(sources)", host, StringComparison.Ordinal);
         Assert.Contains("BooruPageHost.Content = page;", host, StringComparison.Ordinal);
         string booru = Read("Desktop/Booru/MainWindow.Booru.cs");
         Assert.Contains("_config.ShowBooruTools", booru, StringComparison.Ordinal);
-        Assert.Contains("page.View.TryShowQueryInNewTab(query)", booru, StringComparison.Ordinal);
+        Assert.Contains("page.View.TryShowQueryInNewTab(query, source?.Search, isSafebooru)", booru, StringComparison.Ordinal);
         Assert.DoesNotContain("SearchAsync(", booru, StringComparison.Ordinal);
         string navigation = Read("Desktop/Shell/MainWindow.Navigation.cs");
         Assert.Contains("id != \"navigation.booru\" || CanOpenBooru", navigation, StringComparison.Ordinal);
@@ -1447,6 +1677,37 @@ public sealed class HelpDocumentationTests
     }
 
     [Fact]
+    public void AppThemeHelpNamesTheControlsInBothLanguages()
+    {
+        string help = Read(Help);
+        string english = Plain(Section(help, "App themes and colors"));
+        string german = Plain(Section(help, "App-Farbschemata und eigene Themes"));
+        foreach (string key in new[]
+        {
+            "settings.title", "settings.interface", "settings.theme", "settings.save",
+            "theme.light", "theme.dark", "r08d.settings.systemTheme", "theme.sepia",
+            "settings.themeColors.open", "theme.colors.apply", "action.cancel",
+            "settings.userThemes.label", "settings.userThemes.create", "settings.userThemes.edit",
+            "settings.userThemes.saveAs", "settings.userThemes.export", "settings.userThemes.import",
+            "settings.userThemes.remove",
+        })
+        {
+            Assert.Contains(BuiltInCatalog.English[key], english, StringComparison.Ordinal);
+            Assert.Contains(BuiltInCatalog.German[key], german, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("Dark uses pure black", english, StringComparison.Ordinal);
+        Assert.Contains("Dunkel verwendet reines Schwarz", german, StringComparison.Ordinal);
+        foreach (string key in new[] { "theme.darkSoft", "settings.userThemes.groupHeader" })
+        {
+            Assert.Contains(BuiltInCatalog.English[key], english, StringComparison.Ordinal);
+            Assert.Contains(BuiltInCatalog.German[key], german, StringComparison.Ordinal);
+        }
+        Assert.Contains(".theme.json", english, StringComparison.Ordinal);
+        Assert.Contains(".theme.json", german, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SettingsResetAndExportHelpSeparatesDraftSavedValuesAndBackupsInBothLanguages()
     {
         string text = Plain(Section(Read(Help), "Resetting and exporting settings"));
@@ -1456,7 +1717,7 @@ public sealed class HelpDocumentationTests
             Assert.Contains(entry.English, text, StringComparison.Ordinal);
             Assert.Contains(entry.German, text, StringComparison.Ordinal);
         }
-        foreach (string key in new[] { "settings.transfer.more", "settings.transfer.export" })
+        foreach (string key in new[] { "settings.transfer.more", "settings.transfer.export", "settings.transfer.import" })
         {
             var entry = Assert.Single(SettingsTransferUiCatalog.Entries, candidate => candidate.Key == key);
             Assert.Contains(entry.English, text, StringComparison.Ordinal);
@@ -1466,11 +1727,16 @@ public sealed class HelpDocumentationTests
         {
             "Reset changes only the unsaved draft", "You still need Save", "Shortcut bindings have their own reset",
             "export uses the saved settings", "invalid or unsaved draft", "does not save, discard or change that draft",
-            "Download paths and shortcut bindings are included", "no settings-import UI yet",
+            "Download paths and shortcut bindings are included",
+            "Import validates the schema (schema version 1) and value ranges", "loads portable settings into the unsaved draft",
+            "shows a summary and asks before replacing it", "Save to apply the imported settings",
+            "Discard draft returns to your saved settings",
             "Zurücksetzen ändert nur den ungespeicherten Entwurf", "Erst Speichern",
             "Tastenkürzel setzt du separat", "Exportiert werden die gespeicherten Einstellungen",
             "Entwurf wird weder gespeichert noch verworfen oder verändert", "Downloadpfade und Tastenkürzel sind enthalten",
-            "Eine Oberfläche zum Importieren von Einstellungen gibt es noch nicht"
+            "Der Import prüft Schema (Schemaversion 1) und Wertebereiche", "lädt portable Einstellungen in den Entwurf",
+            "fragt vor dem Ersetzen nach", "Speichern übernimmt den Import",
+            "Entwurf verwerfen kehrt dagegen zu deinen gespeicherten Werten zurück"
         }) Assert.Contains(phrase, text, StringComparison.Ordinal);
 
         foreach (string key in new[] { "settings.interface", "r08d.settings.readingMedia", "settings.downloads", "settings.storageLimits",
@@ -1498,8 +1764,8 @@ public sealed class HelpDocumentationTests
         Assert.Equal(1234, saved.WindowWidth);
         Assert.True(saved.DownloadsPaused);
         Assert.Equal("not-exported", saved.LastExportDirectory);
-        Assert.Equal("meowchan-settings-2026-11-14.json", SettingsExportUi.SaveOptions(new DateTime(2026, 11, 14)).SuggestedFileName);
-        Assert.Contains("meowchan-settings-yyyy-MM-dd.json", text, StringComparison.Ordinal);
+        Assert.Equal("meowchan-settings-2026-11-14_00-00-00-000.json", SettingsExportUi.SaveOptions(new DateTime(2026, 11, 14)).SuggestedFileName);
+        Assert.Contains("meowchan-settings-yyyy-MM-dd_HH-mm-ss-fff.json", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1687,7 +1953,7 @@ public sealed class HelpDocumentationTests
             Assert.Contains(phrase, text, StringComparison.Ordinal);
         string media = Read("Desktop/Booru/MainWindow.BooruMedia.cs");
         Assert.Contains("ConfigureBooruMediaLinks(BooruPage page) => ConfigureBooruMediaLinks(page.View)", media, StringComparison.Ordinal);
-        Assert.Contains("view.ShowInMedia = postId => ShowBooruPostInMediaAsync(view, postId);", media, StringComparison.Ordinal);
+        Assert.Contains("view.ShowInMedia = (identity, isCurrent) => ShowBooruPostInMediaAsync(view, identity, isCurrent);", media, StringComparison.Ordinal);
         Assert.Contains("page.AttachBooruOverflow(() => CanOpenBooru, ShowBooruWorkbench)", media, StringComparison.Ordinal);
         // Parent's origin-aware callback and cancellation chain: static contracts, not an async/runtime acceptance test.
         Assert.Contains("Action cancelNotice = origin.CaptureLinkActionCancellation();", media, StringComparison.Ordinal);
@@ -1697,9 +1963,9 @@ public sealed class HelpDocumentationTests
         Assert.Contains("Func<bool> interactionCurrent = page.CaptureBooruHandoffInteraction();", media, StringComparison.Ordinal);
         Assert.Contains("ReferenceEquals(_booruPage, sourcePage) && ReferenceEquals(_session.BooruServices, services)", media, StringComparison.Ordinal);
         Assert.Contains("if (!Current() || !interactionCurrent()) return Cancelled();", media, StringComparison.Ordinal);
-        Assert.Contains("page.ShowBooruPostAsync(postId, Current, cancelNotice)", media, StringComparison.Ordinal);
+        Assert.Contains("page.ShowBooruPostAsync(identity, Current, cancelNotice)", media, StringComparison.Ordinal);
         Assert.Contains("error is not OutOfMemoryException && (!Current() || !interactionCurrent())", media, StringComparison.Ordinal);
-        Assert.Contains("FocusExactEntryAsync(entry => IsSavedBooruEntry(entry, postId)", Read("Desktop/Views/Media/MediaPage.BooruCrossLinks.cs"), StringComparison.Ordinal);
+        Assert.Contains("FocusExactEntryAsync(entry => IsSavedBooruEntry(entry, identity)", Read("Desktop/Views/Media/MediaPage.BooruCrossLinks.cs"), StringComparison.Ordinal);
         Assert.Contains("NavigateWorkspace(WorkspacePage.Booru)", Read("Desktop/Booru/MainWindow.Booru.cs"), StringComparison.Ordinal);
         Assert.Contains("ConfigureBooruMediaLinks(page);", Read("Desktop/Booru/MainWindow.BooruNavigation.cs"), StringComparison.Ordinal);
         Assert.Contains("navigation.booru", MainPageOrder.CommandIds);
@@ -1709,13 +1975,13 @@ public sealed class HelpDocumentationTests
     public void SharedSourcesAndStatusHelpMatchesTheIntegratedRoutesRatherThanTheOldPlans()
     {
         string sources = Plain(Section(Read(Help), "Sources and plugins"));
-        foreach (string key in new[] { "nav.sources", "sources.show", "sources.pluginDetails", "sources.backToSource", "command.navigation.plugins" })
+        foreach (string key in new[] { "nav.sources", "sources.pluginDetails", "sources.backToSource", "command.navigation.plugins" })
         {
             var entry = Assert.Single(SourcesPluginsCatalog.Entries, candidate => candidate.Key == key);
             Assert.Contains(entry.English, sources, StringComparison.Ordinal);
             Assert.Contains(entry.German, sources, StringComparison.Ordinal);
         }
-        foreach (string key in new[] { "plugins.sources", "plugins.filters", "plugins.all" })
+        foreach (string key in new[] { "plugins.sources", "plugins.filters", "plugins.list.type", "plugins.list.type.All", "plugins.list.status", "plugins.list.filter.All" })
         {
             var entry = Assert.Single(PluginCatalog.Entries, candidate => candidate.Key == key);
             Assert.Contains(entry.English, sources, StringComparison.Ordinal);
@@ -1733,7 +1999,7 @@ public sealed class HelpDocumentationTests
         Assert.Contains("Kompatibilitätsbefehl", sources, StringComparison.Ordinal);
         Assert.Contains("not permission to activate it", sources, StringComparison.Ordinal);
         string status = Plain(Section(Read(Help), "Status page"));
-        Assert.Equal(new[] { "Statistics", "Diagnostics" }, Enum.GetNames<StatusSegment>());
+        Assert.Equal(new[] { "Statistics", "Diagnostics", "Performance" }, Enum.GetNames<StatusSegment>());
         // The Status digit follows the footer of the work view: 8 in Barebones and Advanced, 6 in Simple, the start view of a new profile.
         Assert.Equal(8, Array.IndexOf(MainPageOrder.DefaultNumbering.ToArray(), "navigation.status") + 1);
         Assert.Equal(6, FooterLayout.Default.NumberingFor(WorkView.Simple).ToList().IndexOf("navigation.status") + 1);
@@ -1782,7 +2048,7 @@ public sealed class HelpDocumentationTests
         List<string> embedded = new();
         foreach (string code in Texts.BundledPackCodes())
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             Assert.NotNull(stream);
             using JsonDocument pack = JsonDocument.Parse(stream);
             Assert.Equal(code, pack.RootElement.GetProperty("code").GetString());
@@ -1938,6 +2204,19 @@ public sealed class HelpDocumentationTests
         Assert.Contains(fileName, codeSpans);
     }
 
+    [Fact]
+    public void SystemProxyHelpMatchesDisabledMarketplaceIn120()
+    {
+        Assert.False(DesktopFeatureFlags.MarketplaceEnabled);
+        string proxy = Plain(Section(Read(Help), "System proxy / Systemproxy"));
+        Assert.DoesNotContain("marketplace", proxy, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("marktplatz", proxy, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Booru requests that carry account credentials", proxy, StringComparison.Ordinal);
+        Assert.Contains("Booru-Anfragen mit Kontozugangsdaten", proxy, StringComparison.Ordinal);
+        Assert.Contains("Proxy tunnel failed", proxy, StringComparison.Ordinal);
+        Assert.Contains("Proxy-Tunnel fehlgeschlagen", proxy, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(Help)]
     [InlineData(DanbooruGuide)]
@@ -1973,6 +2252,17 @@ public sealed class HelpDocumentationTests
         if (document == Help) Assert.True(localLinks > 0, "Help's local navigation was not parsed.");
     }
 
+    private static Config HelpTestConfig(string root) => new()
+    {
+        DownloadPath = Path.Combine(root, "downloads"),
+        DownloadsPaused = true,
+        FirstRunSetupVersion = 1,
+        Language = "en",
+        SaveUrlsOnExit = false,
+        WorkspaceMode = "Advanced",
+        AutomaticUpdateChecks = false
+    };
+
     private static string[][] LimitRows() => TableRows("Storage and limits");
 
     private static string[][] TableRows(string heading)
@@ -2005,7 +2295,72 @@ public sealed class HelpDocumentationTests
         return matches[0];
     }
 
+    // The mini-reader interaction and focus paths are exercised by InspectorMiniReaderKeysTests.
+    [Fact]
+    public void RepliesInTheDetailsPanelHelpNamesTheKeysAndTheLadderInBothLanguages()
+    {
+        string help = Read(Help);
+        string replies = Plain(Section(help, "Replies in the details panel"));
+        Assert.Contains("Open Posts in Downloads Details. The separate Replies tab is gone.", replies, StringComparison.Ordinal);
+        Assert.Contains("[mini reader keys](#downloads-mini-reader)", replies, StringComparison.Ordinal);
+        Assert.Contains("[Tasten für den Mini-Reader](#downloads-mini-reader)", replies, StringComparison.Ordinal);
+        string text = Plain(Section(help, "Downloads mini reader"));
+        foreach (string phrase in new[]
+        {
+            "↑/↓, Home and End select a post. ←/→ switch media and Space opens the gallery at the current medium, including videos",
+            "In the stacked layout, Space first opens a closed post. Enter or a double-click opens the post in the Reader",
+            "Esc first closes a displayed preview or compact answer. In the stacked layout, the next Esc closes the open post. Esc closes Details once no inner step remains",
+            "↑/↓, Pos1 und Ende den Post. ←/→ wechseln das Medium, und Leertaste öffnet die Galerie beim aktuellen Medium, auch bei Videos",
+            "Im gestapelten Aufbau öffnet Leertaste zuerst einen geschlossenen Post. Enter oder Doppelklick öffnet den Post im Reader",
+            "Esc schließt zuerst eine Vorschau oder eine kompakte Antwort. Im gestapelten Aufbau schließt das nächste Esc den geöffneten Post. Sind diese Schritte erledigt, schließt Esc die Details"
+        })
+            Assert.Contains(phrase, text, StringComparison.Ordinal);
+        var en = BuiltInCatalog.English;
+        var de = BuiltInCatalog.German;
+        Assert.Contains($"with {en["detail.infoTab"]}, {en["detail.infoProblems"]}, {en["detail.postsTab"]} and {en["detail.mediaTab"]} tabs", text, StringComparison.Ordinal);
+        Assert.Contains($"die Reiter {de["detail.infoTab"]}, {de["detail.infoProblems"]}, {de["detail.postsTab"]} und {de["detail.mediaTab"]}", text, StringComparison.Ordinal);
+        Assert.Contains("Open Posts in Downloads Details to preview a captured post and its media. Double-click a post or press Enter to open it in the Reader",
+            Plain(Section(help, "From a package to an offline picture")), StringComparison.Ordinal);
+        Assert.Contains("[Downloads mini reader](#downloads-mini-reader)", Section(help, "From a package to an offline picture"), StringComparison.Ordinal);
+        Assert.Contains("In the Downloads details panel, Esc closes the gallery, then folds the opened reply, and closes the panel only when no reply is open",
+            Plain(Section(Read(Help), "Back and Close")), StringComparison.Ordinal);
+    }
+
+    // MR-05: quotes inside an opened reply, the Replies line and their two settings, in English and German.
+    [Fact]
+    public void RepliesInTheDetailsPanelHelpNamesQuotesRepliesAndTheirLimitsInBothLanguages()
+    {
+        string text = Plain(Section(Read(Help), "Replies in the details panel"));
+        foreach (string phrase in new[]
+        {
+            "jump to the quoted post in the list", "A captured post outside the list opens in the Reader",
+            "saved thumbnail and a text excerpt", "The card reports missing posts",
+            "lists the posts that answer the opened reply", "Esc closes the hover preview or folds the compact answer before folding the reply",
+            "Lines of a quoted post (2–20, default 6)", "Replies listed per post (4–48, default 12)",
+            "springt zum zitierten Post in der Liste", "Ein erfasster Post außerhalb der Liste öffnet sich im Reader",
+            "gespeichertes Vorschaubild und Textauszug", "Sie weist auf fehlende Posts hin",
+            "Esc schließt die Hover-Vorschau oder klappt die kompakte Antwort vor dem offenen Post zu",
+            "Zeilen eines zitierten Posts (2–20, Standard 6)", "Antworten pro Post in der Liste (4–48, Standard 12)"
+        })
+            Assert.Contains(phrase, text, StringComparison.Ordinal);
+        Assert.Contains(BuiltInCatalog.English["detail.quoteLines"], text);
+        Assert.Contains(BuiltInCatalog.English["detail.replyRefs"], text);
+        Assert.Contains(BuiltInCatalog.German["detail.quoteLines"], text);
+        Assert.Contains(BuiltInCatalog.German["detail.replyRefs"], text);
+        Assert.Contains(BuiltInCatalog.English["detail.repliesLabel"], text);
+        Assert.Contains(BuiltInCatalog.German["detail.repliesLabel"], text);
+        Assert.Equal(2, Config.InspectorQuoteLinesMinimum);
+        Assert.Equal(20, Config.InspectorQuoteLinesMaximum);
+        Assert.Equal(6, Config.InspectorQuoteLinesDefault);
+        Assert.Equal(4, Config.InspectorReplyRefsMinimum);
+        Assert.Equal(48, Config.InspectorReplyRefsMaximum);
+        Assert.Equal(12, Config.InspectorReplyRefsDefault);
+    }
+
     private static string Plain(string text) => Regex.Replace(text.Replace("**", "").Replace("`", ""), @"\s+", " ").Trim();
+
+    private static XElement Named(XElement root, string name) => Assert.Single(root.Descendants(),
+        element => (string?)element.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml")) == name);
 
     private static string Section(string markdown, string heading)
     {
@@ -2038,7 +2393,8 @@ public sealed class HelpDocumentationTests
     private static string WithoutFencedCode(string markdown) =>
         Regex.Replace(markdown, @"(?ms)^\s{0,3}(?<fence>`{3,}|~{3,})[^\r\n]*\r?\n.*?^\s{0,3}\k<fence>\s*$", "");
 
-    private static string Read(string relative) => File.ReadAllText(Root(relative));
+    // These are text contracts; a Windows checkout may use CRLF in both Markdown and source.
+    private static string Read(string relative) => File.ReadAllText(Root(relative)).ReplaceLineEndings("\n");
 
     private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative));

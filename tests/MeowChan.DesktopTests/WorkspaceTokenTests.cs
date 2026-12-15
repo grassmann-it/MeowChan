@@ -18,24 +18,26 @@ public sealed class WorkspaceTokenTests
     };
 
     [Theory]
-    [InlineData("Dark", "Workspace.Card", "#20242A")]
-    [InlineData("Dark", "Workspace.CardEdge", "#5A636E")]
+    // UIX-01 surface ladder: E3 card, E4 overlay, the modal scrim at 45 % and the E4 shadow 0/8/24.
+    [InlineData("Dark", "Workspace.Card", "#101013")]
+    [InlineData("Dark", "Workspace.CardEdge", "#666676")]
+    [InlineData("Dark", "Workspace.Overlay", "#17171B")]
     [InlineData("Dark", "Workspace.Scrim", "#66000000")]
-    [InlineData("Dark", "Workspace.Shadow.Overlay", "0 4 16 0 #66000000")]
-    [InlineData("Light", "Workspace.Card", "#FAF7F1")]
+    [InlineData("Dark", "Workspace.Shadow.Overlay", "0 8 24 0 #66000000")]
+    [InlineData("Light", "Workspace.Card", "#FFFFFF")]
     [InlineData("Light", "Workspace.CardEdge", "#726858")]
-    [InlineData("Light", "Workspace.Scrim", "#66000000")]
-    [InlineData("Light", "Workspace.Shadow.Overlay", "0 4 16 0 #26000000")]
+    [InlineData("Light", "Workspace.Overlay", "#FFFFFF")]
+    [InlineData("Light", "Workspace.Scrim", "#73000000")]
+    [InlineData("Light", "Workspace.Shadow.Overlay", "0 8 24 0 #26000000")]
     public void SurfaceTokensExistInBothThemesWithTheDesignValues(string theme, string key, string value) =>
         Assert.Equal(value, Entry(Theme(theme), key).Value.Trim());
 
     [Theory]
     [InlineData("Dark")]
     [InlineData("Light")]
-    public void OverlayEqualsPanelAndTheLightCardEdgeEqualsTheControlBorder(string theme)
+    public void SurfaceRolesExistAndTheLightCardEdgeEqualsTheControlBorder(string theme)
     {
         XElement dictionary = Theme(theme);
-        Assert.Equal(Entry(dictionary, "Workspace.Panel").Value, Entry(dictionary, "Workspace.Overlay").Value);
         if (theme == "Light")
             Assert.Equal(Entry(dictionary, "Workspace.ControlBorder").Value, Entry(dictionary, "Workspace.CardEdge").Value);
         foreach (string key in SurfaceKeys) Assert.NotNull(Entry(dictionary, key));
@@ -48,7 +50,6 @@ public sealed class WorkspaceTokenTests
     {
         XElement dictionary = Theme(theme);
         double edge = Luminance(Entry(dictionary, "Workspace.CardEdge").Value.Trim());
-        // Computed, not natively measured. Dark keeps the reader study's 3.03:1 edge (design language 4.3 proposed a softer #4A525C; D3 kept the shipped reader edge).
         Assert.True(Contrast(edge, Luminance(Entry(dictionary, "Workspace.Card").Value.Trim())) >= 1.9);
         Assert.True(Contrast(edge, Luminance(Entry(dictionary, "Workspace.Background").Value.Trim())) >= 2.3);
         Assert.NotEqual(Entry(dictionary, "Workspace.Card").Value, Entry(dictionary, "Workspace.Panel").Value);
@@ -61,35 +62,45 @@ public sealed class WorkspaceTokenTests
     [InlineData("Workspace.Text.Meta", "12")]
     [InlineData("Workspace.Text.Body", "13")]
     [InlineData("Workspace.Text.Section", "14")]
-    [InlineData("Workspace.Text.Subtitle", "16")]
-    [InlineData("Workspace.Text.Title", "20")]
+    [InlineData("Workspace.Text.Subtitle", "15")]
+    [InlineData("Workspace.Text.Title", "18")]
     [InlineData("Workspace.Size.Control", "32")]
     [InlineData("Workspace.Size.HeaderIcon", "30")]
     [InlineData("Workspace.Size.Input", "32")]
     [InlineData("Workspace.Size.Nav", "36")]
     [InlineData("Workspace.Size.Chip", "24")]
     [InlineData("Workspace.Size.ChipCompact", "18")]
-    [InlineData("Workspace.Size.TitleBar", "48")]
+    [InlineData("Workspace.Size.TitleBar", "40")]
     [InlineData("Workspace.Size.Caption", "44")]
     [InlineData("Workspace.Size.Icon", "16")]
     [InlineData("Workspace.Size.IconCaption", "10")]
     [InlineData("Workspace.Size.ControlCompact", "24")]
-    [InlineData("Workspace.Radius.None", "0")]
-    [InlineData("Workspace.Radius.Badge", "3")]
-    [InlineData("Workspace.Radius.Control", "5")]
-    [InlineData("Workspace.Radius.Group", "8")]
-    [InlineData("Workspace.Radius.Chip", "12")]
-    [InlineData("Workspace.Radius.ChipCompact", "9")]
+    [InlineData("Workspace.Shape.Radius.ControlTop", "0")]
+    [InlineData("Workspace.Shape.Radius.ControlBottom", "0")]
+    [InlineData("Workspace.Shape.Radius.ControlStart", "0")]
+    [InlineData("Workspace.Shape.Radius.ControlEnd", "0")]
+    [InlineData("Workspace.Shape.Radius.PillStart", "9999,0,0,9999")]
+    [InlineData("Workspace.Shape.Radius.PillEnd", "0,9999,9999,0")]
     [InlineData("Workspace.Inset.ChipCompact", "6,1")]
     [InlineData("Workspace.Size.TagPill", "28")]
     [InlineData("Workspace.Size.TagKey", "16")]
-    [InlineData("Workspace.Radius.TagPill", "14")]
     [InlineData("Workspace.Inset.TagPill", "12,0")]
     [InlineData("Workspace.Inset.TagPillKeyed", "8,0,12,0")]
     [InlineData("Workspace.Inset.Card", "12,10,12,12")]
     [InlineData("Workspace.Inset.Overlay", "12")]
     public void ThemeNeutralTokensKeepTheirDesignValues(string key, string value) =>
         Assert.Equal(value, Entry(Root(), key).Value.Trim());
+
+    [Theory]
+    [InlineData("Workspace.Shape.Radius.Outer", "0")]
+    [InlineData("Workspace.Shape.Radius.Band", "0")]
+    [InlineData("Workspace.Shape.Radius.Micro", "0")]
+    [InlineData("Workspace.Shape.Radius.Control", "0")]
+    [InlineData("Workspace.Shape.Radius.Card", "0")]
+    [InlineData("Workspace.Shape.Radius.Overlay", "0")]
+    [InlineData("Workspace.Shape.Radius.Pill", "9999")]
+    public void SingleRadiusFamilyCatalogTokensKeepTheirDesignValues(string key, string value) =>
+        Assert.Equal(value, Entry(XDocument.Load(Source("Desktop/Theming/DesignTokens.axaml")).Root!, key).Value.Trim());
 
     [Fact]
     public void TitleBarTokenMatchesTheCodeMirror() =>
@@ -100,6 +111,27 @@ public sealed class WorkspaceTokenTests
     public void SectionInsetTokenMatchesTheCodeMirror() =>
         Assert.Equal(WorkspaceMetrics.SectionInset,
             double.Parse(Entry(Root(), "Workspace.Inset.Section").Value, CultureInfo.InvariantCulture));
+
+    [Fact]
+    public void MenuFlyoutMinWidthTokenMatchesTheCodeMirror() =>
+        Assert.Equal(WorkspaceMetrics.MenuFlyoutMinWidth,
+            double.Parse(Entry(Root(), "MenuFlyoutMinWidth").Value, CultureInfo.InvariantCulture));
+
+    [Fact]
+    public void MenuFlyoutMaxWidthTokenMatchesTheCodeMirror() =>
+        Assert.Equal(WorkspaceMetrics.MenuFlyoutMaxWidth,
+            double.Parse(Entry(Root(), "MenuFlyoutMaxWidth").Value, CultureInfo.InvariantCulture));
+
+    [Fact]
+    public void MenuFlyoutMaxHeightReservesEightDipAtBothWindowEdges()
+    {
+        Assert.Equal(784, WorkspaceMetrics.MenuFlyoutMaxHeight(800));
+        Assert.Equal(904, WorkspaceMetrics.MenuFlyoutMaxHeight(920));
+        Assert.True(double.IsPositiveInfinity(WorkspaceMetrics.MenuFlyoutMaxHeight(0)));
+        Assert.True(double.IsPositiveInfinity(WorkspaceMetrics.MenuFlyoutMaxHeight(-1)));
+        Assert.True(double.IsPositiveInfinity(WorkspaceMetrics.MenuFlyoutMaxHeight(double.NaN)));
+        Assert.True(double.IsPositiveInfinity(WorkspaceMetrics.MenuFlyoutMaxHeight(double.PositiveInfinity)));
+    }
 
     [Fact]
     public void ExistingKeysThatOtherCodeReadsAreStillDefined()

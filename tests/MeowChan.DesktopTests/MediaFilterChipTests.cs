@@ -101,7 +101,7 @@ public sealed class MediaFilterChipTests : IDisposable
         Assert.Equal(both.Append(with), MediaFilterTermSet.With(both, with));
         IReadOnlyList<MediaFilterTerm> sound = MediaFilterTermSet.With([], with);
         Assert.DoesNotContain(MediaFilterTermSet.WithTypes(sound, MediaLibraryKindFilter.Image), term => term.Field == MediaFilterField.Sound);
-        Assert.DoesNotContain(MediaFilterTermSet.WithTypes(sound), term => term.Field == MediaFilterField.Sound); // "All types" drops it, as before
+        Assert.DoesNotContain(MediaFilterTermSet.WithTypes(sound), term => term.Field == MediaFilterField.Sound); // "Any type" drops it, as before
         Assert.DoesNotContain(MediaFilterTermSet.Toggled(sound, Type(MediaLibraryKindFilter.Video)), term => term.Field == MediaFilterField.Sound);
         Assert.Contains(MediaFilterTermSet.With(sound, Type(MediaLibraryKindFilter.Gif)), term => term.Field == MediaFilterField.Sound);
     }
@@ -130,19 +130,24 @@ public sealed class MediaFilterChipTests : IDisposable
         [
             MediaFilterTerm.Flag(MediaFilterField.Missing), MediaFilterTerm.Rating(2), MediaFilterTerm.Board("4chan", "g"), MediaFilterTerm.Source("8kun", exclude: true),
             Type(MediaLibraryKindFilter.Image), MediaFilterTerm.Name("r-6"), MediaFilterTerm.Flag(MediaFilterField.Untagged), MediaFilterTerm.Tag(Rpt, exclude: true),
-            MediaFilterTerm.Tag(Guid.NewGuid()), MediaFilterTerm.Flag(MediaFilterField.Favorite), MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithoutSound)
+            MediaFilterTerm.Tag(Guid.NewGuid()), MediaFilterTerm.Flag(MediaFilterField.Favorite),
+            MediaFilterTerm.Label("red"), MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithoutSound)
         ];
         Assert.Equal(new[] { MediaFilterField.Tag, MediaFilterField.Tag, MediaFilterField.Untagged, MediaFilterField.Name, MediaFilterField.Type, MediaFilterField.Sound,
-            MediaFilterField.Source, MediaFilterField.Board, MediaFilterField.Rating, MediaFilterField.Favorite, MediaFilterField.Missing },
+            MediaFilterField.Source, MediaFilterField.Board, MediaFilterField.Rating, MediaFilterField.Label, MediaFilterField.Favorite, MediaFilterField.Missing },
             MediaFilterTermSet.Ordered(terms).Select(term => term.Field));
         Assert.False(MediaFilterTermSet.Ordered(terms)[0].Exclude); // included tags first
     }
 
     // ---- the chip ---------------------------------------------------------------------------------------------------
 
-    private static TappedEventArgs Tap(object source) => new(InputElement.TappedEvent,
-        new PointerEventArgs(InputElement.PointerReleasedEvent, source, new Pointer(1, PointerType.Mouse, true), null, default, 0,
-            PointerPointProperties.None, KeyModifiers.None)) { Source = source };
+    private static void Tap(Control target, object source)
+    {
+        using Pointer pointer = new(1, PointerType.Mouse, true);
+        PointerEventArgs release = new(InputElement.PointerReleasedEvent, source, pointer, null, default, 0,
+            PointerPointProperties.None, KeyModifiers.None);
+        target.RaiseEvent(new TappedEventArgs(InputElement.TappedEvent, release) { Source = source });
+    }
 
     private static void Key(Control control, Key key) => control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
 
@@ -164,7 +169,7 @@ public sealed class MediaFilterChipTests : IDisposable
         toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal((0, 1), (removed, toggled));
         // E4: a click on the body switches; a tap that comes from the toggle (or the close mark, also a button) does not again.
-        chip.RaiseEvent(Tap(((StackPanel)chip.Content!).Children[1]));
+        Tap(chip, ((StackPanel)chip.Content!).Children[1]);
         Assert.Equal((0, 2), (removed, toggled));
         Assert.False(WorkspaceChips.TapSwitches(toggle, chip));
         Assert.True(WorkspaceChips.TapSwitches(((StackPanel)chip.Content!).Children[1], chip));
@@ -225,7 +230,7 @@ public sealed class MediaFilterChipTests : IDisposable
         Assert.IsType<TextBlock>(chip.Content); // the archive's plain chips read their text from the content directly
         Assert.Null(WorkspaceChips.TermChipToggle(chip));
         Assert.Equal(Texts.T("archive.removeFilter", "Rating: at least 3 of 5"), AutomationProperties.GetName(chip));
-        chip.RaiseEvent(Tap(chip.Content!));
+        Tap(chip, chip.Content!);
         Assert.Equal(0, removed); // the body of a plain chip does nothing
         foreach (Key key in new[] { Avalonia.Input.Key.Enter, Avalonia.Input.Key.Space, Avalonia.Input.Key.Delete, Avalonia.Input.Key.Back }) Key(chip, key);
         Assert.Equal(4, removed);
@@ -242,7 +247,7 @@ public sealed class MediaFilterChipTests : IDisposable
         ClosableTag chip = ArchivePage.CreateTagFilterChip("Tag: surface", "surface", id, exclude: false, () => { }, () => toggled++);
         Assert.Equal(id, chip.Tag);
         Assert.True(WorkspaceChips.HasMenu(chip));
-        chip.RaiseEvent(Tap(((StackPanel)chip.Content!).Children[1]));
+        Tap(chip, ((StackPanel)chip.Content!).Children[1]);
         Assert.Equal(1, toggled);
     }
 
@@ -267,7 +272,7 @@ public sealed class MediaFilterChipTests : IDisposable
             (Texts.T("archive.sourceChip", "4chan"), true), (Texts.T("media.filter.sourceExcludeChip", "4chan"), true),
             (Texts.T("archive.boardChip", board), true), (Texts.T("media.filter.boardExcludeChip", board), true),
             (Texts.T("media.filter.ratingChip", 5), false), (Texts.T("media.filter.favorites"), false), (Texts.T("media.filter.withoutTags"), false),
-            (Texts.T("media.filter.missingChip"), false), (Texts.T("media.filter.sound.with"), false), (Texts.T("media.filter.sound.without"), false),
+            (MediaLabelText.Name("red"), false), (Texts.T("media.filter.missingChip"), false), (Texts.T("media.filter.sound.with"), false), (Texts.T("media.filter.sound.without"), false),
             (Texts.T("tags.filter.anyChip"), false), (Texts.T("media.filter.nameChip", "r-6"), false),
         ];
         foreach (string kind in new[] { "image", "gif", "video", "other" })

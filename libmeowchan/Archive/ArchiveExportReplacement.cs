@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -6,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Archive;
 
@@ -32,6 +34,15 @@ internal sealed class ArchiveExportTargetLease : IDisposable
 
 internal static class ArchiveExportReplacement
 {
+    private static string ReadJournalText(string path)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+        using MemoryStream input = new(bytes, writable: false);
+        using StreamReader reader = new(input, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
     private static string JournalPath(string destination) => Path.Combine(Path.GetDirectoryName(destination)!,
         ".meowchan-export-journal-" + ArchiveExportTargetLease.Key(destination) + ".json");
 
@@ -47,7 +58,7 @@ internal static class ArchiveExportReplacement
         FileInfo info = new(journalPath);
         if (info.LinkTarget != null || info.Length > 2048) throw new InvalidDataException("Export recovery journal is unsafe.");
         ArchiveExportJournal? journal;
-        try { journal = JsonSerializer.Deserialize<ArchiveExportJournal>(File.ReadAllText(journalPath)); }
+        try { journal = JsonSerializer.Deserialize<ArchiveExportJournal>(ReadJournalText(journalPath)); }
         catch (JsonException ex) { throw new InvalidDataException("Export recovery journal is invalid.", ex); }
         if (journal == null || journal.ExportId != exportId || journal.Generation != (long)generation + 1 ||
             journal.BackupFingerprint == null || journal.BackupFingerprint.Length != 64 ||
@@ -71,7 +82,7 @@ internal static class ArchiveExportReplacement
         FileInfo journalInfo = new(journalPath);
         if (journalInfo.LinkTarget != null || journalInfo.Length > 2048) throw new InvalidDataException("Export recovery journal is unsafe.");
         ArchiveExportJournal? journal;
-        try { journal = JsonSerializer.Deserialize<ArchiveExportJournal>(File.ReadAllText(journalPath)); }
+        try { journal = JsonSerializer.Deserialize<ArchiveExportJournal>(ReadJournalText(journalPath)); }
         catch (JsonException ex) { throw new InvalidDataException("Export recovery journal is invalid.", ex); }
         if (journal == null || journal.ExportId == Guid.Empty || journal.Generation < 1 ||
             !journal.BackupName.StartsWith(".meowchan-export-backup-", StringComparison.Ordinal) ||
@@ -119,10 +130,11 @@ internal static class ArchiveExportReplacement
             !current.ModifiedPaths.SequenceEqual(update.Existing.ModifiedPaths) ||
             !current.ExtraPaths.SequenceEqual(update.Existing.ExtraPaths))
             throw new IOException("The selected export changed; inspect it again before updating.");
-        bool reduction = current.Metadata.PostCount > next.PostCount || current.Metadata.Files.Any(old =>
-            old.Path.StartsWith("media/", StringComparison.Ordinal) &&
-            !next.Files.Any(file => file.Path == old.Path));
-        bool preserve = current.RequiresBackup || reduction || current.Metadata.AdoptedLegacy;
+        bool reduction = current.Metadata.PostCount > next.PostCount ||
+            HasMissingMediaPaths(current.Metadata.Files, next.Files);
+        bool preserve = current.RequiresBackup || reduction || current.Metadata.AdoptedLegacy ||
+            await ArchiveExportPageComparison.RequiresBackupAsync(current.Directory, current.Metadata.Files, stage, next.Files,
+                [("index.html", current.Metadata.PostCount, next.PostCount)], "", token).ConfigureAwait(false);
         if (preserve && !update.ConfirmPreserveBackup)
             throw new IOException("The previous export contains changed, extra, or omitted content. Confirm keeping its backup before replacing.");
         string backupName = ".meowchan-export-backup-" + Guid.NewGuid().ToString("N");
@@ -130,14 +142,20 @@ internal static class ArchiveExportReplacement
         string journalPath = JournalPath(destination);
         string pending = journalPath + ".pending-" + Guid.NewGuid().ToString("N");
         token.ThrowIfCancellationRequested();
-        await using (FileStream stream = new(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        try
         {
-            await JsonSerializer.SerializeAsync(stream, new ArchiveExportJournal(backupName, next.ExportId,
-                next.Generation, preserve, current.ObservedFingerprint), cancellationToken: token).ConfigureAwait(false);
-            await stream.FlushAsync(token).ConfigureAwait(false);
-            stream.Flush(true);
+            await using (FileStream stream = new(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                await JsonSerializer.SerializeAsync(stream, new ArchiveExportJournal(backupName, next.ExportId,
+                    next.Generation, preserve, current.ObservedFingerprint), cancellationToken: token).ConfigureAwait(false);
+                await stream.FlushAsync(token).ConfigureAwait(false);
+                stream.Flush(true);
+            }
+            ArchiveExportFaults.BeforeJournalPublish?.Invoke();
+            token.ThrowIfCancellationRequested();
+            File.Move(pending, journalPath);
         }
-        File.Move(pending, journalPath);
+        finally { if (File.Exists(pending)) File.Delete(pending); }
         // Cancellation is deliberately ignored after the journal is published.
         try
         {
@@ -146,7 +164,7 @@ internal static class ArchiveExportReplacement
             Directory.Move(stage, destination);
             ArchiveExportFaults.AfterNewRename?.Invoke();
             ArchiveExportInspection published = await ArchiveExportMetadataFile.InspectAsync(destination,
-                next.Thread).ConfigureAwait(false);
+                next.Thread, CancellationToken.None).ConfigureAwait(false);
             if (published.Metadata.ExportId != next.ExportId || published.Metadata.Generation != next.Generation || published.RequiresBackup)
                 throw new IOException("The published export failed verification.");
         }
@@ -174,7 +192,8 @@ internal static class ArchiveExportReplacement
         {
             try
             {
-                ArchiveExportInspection fallback = await ArchiveExportMetadataFile.InspectAsync(backup).ConfigureAwait(false);
+                ArchiveExportInspection fallback = await ArchiveExportMetadataFile.InspectAsync(backup,
+                    token: CancellationToken.None).ConfigureAwait(false);
                 if (fallback.ObservedFingerprint == current.ObservedFingerprint && !fallback.RequiresBackup)
                 {
                     ArchiveExportFaults.BeforeBackupCleanup?.Invoke();
@@ -191,10 +210,31 @@ internal static class ArchiveExportReplacement
         { warning = "The new export is published, but its recovery journal could not be removed: " + ex.Message; }
         return new ArchiveExportPublication(Directory.Exists(backup) ? backup : null, warning);
     }
+
+    internal static bool HasMissingMediaPaths(IEnumerable<ArchiveExportFile> currentFiles, IEnumerable<ArchiveExportFile> nextFiles) =>
+        HasMissingMediaPaths(currentFiles, nextFiles, out _);
+
+    internal static bool HasMissingMediaPaths(IEnumerable<ArchiveExportFile> currentFiles, IEnumerable<ArchiveExportFile> nextFiles,
+        out int lookupCount)
+    {
+        ArgumentNullException.ThrowIfNull(currentFiles);
+        ArgumentNullException.ThrowIfNull(nextFiles);
+        HashSet<string>? nextPaths = null;
+        lookupCount = 0;
+        foreach (ArchiveExportFile old in currentFiles)
+        {
+            if (!old.Path.StartsWith("media/", StringComparison.Ordinal)) continue;
+            nextPaths ??= nextFiles.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+            lookupCount++;
+            if (!nextPaths.Contains(old.Path)) return true;
+        }
+        return false;
+    }
 }
 
 internal static class ArchiveExportFaults
 {
+    internal static Action? BeforeJournalPublish;
     internal static Action? AfterOldRename;
     internal static Action? AfterNewRename;
     internal static Action? BeforeBackupCleanup;

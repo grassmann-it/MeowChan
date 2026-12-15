@@ -92,10 +92,9 @@ public sealed class ReaderMediaClickTests : IDisposable
     }
 
     [Fact]
-    public void TheChoiceIsTheFirstReaderQuickSettingWithItsTextsInBothLanguages()
+    public void TheChoiceHasItsReaderQuickSettingTextsInBothLanguages()
     {
-        QuickSettingField field = ReaderQuickSettings.Fields[0];
-        Assert.Equal(SettingsFieldId.ReaderMediaClick, field.Id);
+        Assert.Contains(ReaderQuickSettings.Fields, field => field.Id == SettingsFieldId.ReaderMediaClick);
         Assert.DoesNotContain(ReaderQuickSettings.Fields, other => other.Id == "ReaderInlineVideo");
         foreach (string language in new[] { "en", "de" })
         {

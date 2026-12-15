@@ -1,10 +1,15 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using MeowChan.Booru;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -17,32 +22,227 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private BooruPage? _booruPage;
+    private bool _booruContentDialogOpen;
+
+    private void RequestBooruContentChoice(Action? confirmed = null) => OpenActions.Start(async () =>
+    {
+        if (await RequestBooruContentChoiceAsync(this)) confirmed?.Invoke();
+    }, "booru.content.choice");
+
+    private async Task<bool> RequestBooruContentChoiceAsync(Window owner)
+    {
+        if (_booruContentDialogOpen || _session.BooruContent is not { } content || !owner.IsVisible) return false;
+        _booruContentDialogOpen = true;
+        try
+        {
+            DesktopSessionHost session = _session;
+            bool Current(Window window) => window.IsVisible && !_isClosing && CanOpenBooru
+                && ReferenceEquals(session, _session) && ReferenceEquals(session.BooruContent, content);
+            BooruContentProfileSnapshot snapshot = await session.ReadBooruContentForEditAsync();
+            if (!Current(owner)) return false;
+            BooruContentDialog dialog = new(snapshot, session.SaveBooruContentAsync, async contentDialog =>
+            {
+                BooruContentProfileSnapshot latest = await session.ReadBooruContentForEditAsync();
+                if (!Current(contentDialog) || latest.State != BooruContentProfileState.Ready) return false;
+                var profiles = new BooruNamedContentProfileDialog(latest, session.SaveBooruContentProfilesAsync);
+                return await profiles.ShowDialog<bool>(contentDialog);
+            });
+            return await dialog.ShowDialog<bool>(owner) && owner.IsVisible && !_isClosing && CanOpenBooru;
+        }
+        catch (ObjectDisposedException) when (_isClosing)
+        {
+            // The background read can reach the profile lease after shutdown has released it.
+            return false;
+        }
+        finally { _booruContentDialogOpen = false; }
+    }
+
+    private async Task<BooruTagBlacklistOutcome> ConfirmAndAddTagToBlacklistAsync(
+        Window owner, DesktopSessionHost session, BooruWorkspaceContent? content, string tag)
+    {
+        if (_booruContentDialogOpen || content is null || !owner.IsVisible || !BooruContentBlacklist.IsStandaloneTag(tag))
+            return BooruTagBlacklistOutcome.Cancelled;
+        _booruContentDialogOpen = true;
+        try
+        {
+            bool Current() => owner.IsVisible && !_isClosing && CanOpenBooru
+                && ReferenceEquals(session, _session) && ReferenceEquals(session.BooruContent, content);
+            BooruContentProfileSnapshot latest = await session.ReadBooruContentForEditAsync();
+            if (!Current()) return BooruTagBlacklistOutcome.Cancelled;
+            if (latest.State != BooruContentProfileState.Ready) return BooruTagBlacklistOutcome.Failed;
+            if (BooruContentBlacklist.ContainsStandaloneTag(latest.Settings.GlobalBlacklist, tag))
+                return BooruTagBlacklistOutcome.AlreadyBlacklisted;
+
+            BooruNamedContentProfile? activeProfile = latest.Profiles.FirstOrDefault(profile => profile.Id == latest.ActiveProfileId);
+            string profileName = activeProfile is not null
+                ? BooruNamedContentProfileDialog.DisplayName(activeProfile)
+                : Texts.T("booru.content.profiles.default");
+            bool confirmed = await DialogPrompt.ConfirmAsync(
+                owner,
+                Texts.T("booru.content.blacklistTag.title"),
+                Texts.T("booru.content.blacklistTag.confirm", tag, profileName),
+                Texts.T("booru.content.blacklistTag.accept"),
+                Texts.T("booru.ui.cancel"),
+                danger: true,
+                automationId: "BooruBlacklistTagConfirm");
+            if (!confirmed || !Current()) return BooruTagBlacklistOutcome.Cancelled;
+
+            if (!BooruContentBlacklist.TryAppendStandaloneTag(latest.Settings.GlobalBlacklist, tag, out string updated))
+                return BooruContentBlacklist.ContainsStandaloneTag(latest.Settings.GlobalBlacklist, tag)
+                    ? BooruTagBlacklistOutcome.AlreadyBlacklisted
+                    : BooruTagBlacklistOutcome.Failed;
+
+            await session.SaveBooruContentAsync(new BooruContentEdit(latest, MaximumRating: null, GlobalBlacklist: updated));
+            return BooruTagBlacklistOutcome.Added;
+        }
+        catch (ObjectDisposedException) when (_isClosing)
+        {
+            return BooruTagBlacklistOutcome.Cancelled;
+        }
+        catch (BooruContentRevisionException)
+        {
+            return BooruTagBlacklistOutcome.Changed;
+        }
+        catch (BooruContentRuleException)
+        {
+            return BooruTagBlacklistOutcome.Failed;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Serilog.Log.Warning(error, "Could not add tag to the Booru blacklist");
+            return BooruTagBlacklistOutcome.Failed;
+        }
+        finally { _booruContentDialogOpen = false; }
+    }
     private BooruSearchTabStore? _booruTabStore;
     private readonly BooruUnavailableNavigation _booruUnavailableNavigation = new();
     private bool _booruFallbackRestoreContinuation;
     private bool _booruFallbackRestoreSettled;
+    private (string SourceId, BooruInputMode Mode, string Input, bool AutoSubmit)? _pendingEnabledBooruTab;
 
     internal BooruPage? BooruPageForTests => _booruPage;
 
     /// <summary>Returns the current page only for the exact service composition that created it.</summary>
-    private bool EnsureBooruPage()
+    private bool EnsureBooruPage(bool openDisabledBooru = false)
     {
-        if (!CanOpenBooru || _session.BooruServices is not { } services) return false;
-        if (_booruPage is { } current && ReferenceEquals(current.Services, services)) return true;
+        if (!CanOpenBooru) return false;
+        if (!HasLiveBooruWorkbench)
+        {
+            MountStartupPlaceholder(WorkspacePage.Booru, BooruPageHost);
+            return true;
+        }
+        IReadOnlyList<BooruWorkbenchServices> sources = _session.ActiveBooruServices;
+        IReadOnlyList<BooruDisabledSourceInfo> installedSources = _session.GetInstalledBooruWorkbenchSources();
+        if (_booruPage is { } current && current.HasSources(sources) && current.HasInstalledSources(installedSources))
+        {
+            if (!ReferenceEquals(BooruPageHost.Content, current)) BooruPageHost.Content = current;
+            return true;
+        }
+        if (!openDisabledBooru && sources.Count > 0 && _session.BooruContent?.HasChoice == false)
+        {
+            RequestBooruContentChoice(() => NavigateWorkspace(WorkspacePage.Booru));
+            return false;
+        }
+        if ((sources.FirstOrDefault() ?? _session.DisabledBooruWorkbenchServices) is not { } services) return false;
 
+        string pendingDraft = TakeStartupBooruDraft();
         // A provider/profile composition is a lifetime boundary, even when it exposes the
         // same provider id. Never let callbacks from the previous page reach the new one.
         DisposeBooruPage();
-        BooruPage page = new(services);
+        DisposeStartupPlaceholder(WorkspacePage.Booru);
+        BooruPage page = new(services, sources, installedSources: installedSources, watcherList: _session.GetBooruWatcherList);
+        page.View.EditContent = () => RequestBooruContentChoice();
+        page.View.EnableDisabledSource = EnableDisabledBooruSourceFromWorkbenchAsync;
+        DesktopSessionHost session = _session;
+        page.View.ResolveSourceMaturity = (pluginId, source) =>
+            ReferenceEquals(_session, session) ? session.Plugins?.GetBooruSourceMaturity(pluginId, source) : null;
+        page.View.SwitchContentProfile = (id, revision) =>
+            ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page) && _selectedPage == WorkspacePage.Booru
+                && CanOpenBooru && _profileDialog is null && !_booruContentDialogOpen
+                ? session.SwitchBooruContentProfileAsync(id, revision) : Task.CompletedTask;
+        page.View.AddTagToBlacklist = tag =>
+            ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page) && _selectedPage == WorkspacePage.Booru
+                && CanOpenBooru && _profileDialog is null && !_booruContentDialogOpen
+                ? ConfirmAndAddTagToBlacklistAsync(this, session, session.BooruContent, tag)
+                : Task.FromResult(BooruTagBlacklistOutcome.Cancelled);
+        page.View.CanNavigateWatcher = source => ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page)
+            && CanOpenBooru && _profileDialog is null && _selectedPage == WorkspacePage.Booru
+            && _session.ActiveBooruServices.Any(active => ReferenceEquals(active.Search, source));
+        page.View.ShowWatcherFindings = ShowDownloadsWatcherFindings;
+        page.View.ResolveSearchAccount = view =>
+            ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page) && CanOpenBooru && _profileDialog is null
+            && session.Plugins is { } plugins && session.ActiveBooruServices is { } active && page.HasSources(active)
+                ? BooruAccountManagement.ResolveForegroundScope(view, active, plugins.GetBooruAccounts())
+                : null;
+        page.View.OpenSearchAccount = (scope, stillRequested) =>
+        {
+            if (_selectedPage == WorkspacePage.Booru) OpenBooruAccount(scope, stillRequested);
+        };
+        page.View.ResolveWatcherAccount = GetWatcherAccountState;
+        page.View.WatchersTabChanged = () =>
+        {
+            if (ReferenceEquals(_booruPage, page)) RefreshWatcherAccountVisit();
+        };
+        page.View.OpenWatcherAccount = page.View.OpenSearchAccount;
+        page.View.SetWatcherSessionPaused(session.Projection.IsPaused);
+        page.View.SearchTabs.ClosedTab = session.ClosedBooruSearchTab;
+        page.View.AttachSearchMemory(session.GetBooruSearchMemoryStore());
         ConfigureBooruMediaLinks(page);
         ConfigureBooruViewPreferences(page);
         // The sdk-mismatch repair route (MainWindow.BooruRepair): review, confirm, restart.
         AttachBooruRepair(page, services);
         page.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
-        page.RestoreSearchTabs(_booruTabStore ??= _session.CreateBooruSearchTabStore(), _session.Config);
+        _ = page.RestoreSearchTabs(_booruTabStore ??= _session.CreateBooruSearchTabStore(), _session.Config);
         _booruPage = page;
         BooruPageHost.Content = page;
+        ForwardStartupCapabilitiesTo(page);
+        if (!string.IsNullOrWhiteSpace(pendingDraft) && sources.Count > 0)
+        {
+            OpenActions.Start(async () =>
+            {
+                await page.SearchTabsReady;
+                if (!_isClosing && ReferenceEquals(_booruPage, page) && _selectedPage == WorkspacePage.Booru)
+                    page.View.TryShowQueryInNewTab(pendingDraft, sources[0].Search, isSafebooru: false);
+            }, "booru.restore-early-draft");
+        }
+        if (_pendingEnabledBooruTab is { } pending
+            && sources.Any(active => active.Search.ProviderId == pending.SourceId))
+        {
+            _pendingEnabledBooruTab = null;
+            OpenActions.Start(async () =>
+            {
+                await page.SearchTabsReady;
+                if (!_isClosing && ReferenceEquals(_booruPage, page))
+                    page.View.SelectEnabledSourceAfterActivation(pending.SourceId, pending.Mode, pending.Input, pending.AutoSubmit);
+            }, "booru.restore-enabled-source");
+        }
         return true;
+    }
+
+    private async Task<SourceToggleResult> EnableDisabledBooruSourceFromWorkbenchAsync(
+        BooruDisabledSourceInfo disabled, BooruInputMode mode, string input, bool autoSubmit)
+    {
+        if (_isClosing) return new SourceToggleResult(false);
+        if (disabled.PluginId is not { } pluginId)
+            return new SourceToggleResult(false, Texts.T("sources.inline.unavailable"));
+        SourceToggleResult result = SetSourceEnabledOverrideForTests != null
+            ? await SetSourceEnabledOverrideForTests(pluginId, disabled.Source.SourceId, true)
+            : await _session.SetSourceEnabledAsync(pluginId, disabled.Source.SourceId, true);
+        if (_isClosing || !result.Succeeded) return result;
+        RefreshSourcesPage();
+        if (_session.BooruContent?.HasChoice == false && !await EnsureBooruContentChoiceAsync(this))
+            return result;
+        _pendingEnabledBooruTab = (disabled.Source.SourceId, mode, input, autoSubmit);
+        OnBooruChanged();
+        if (_booruPage is { } page && _pendingEnabledBooruTab is { } stillPending
+            && page.Model.Sources.Any(active => active.Search.ProviderId == stillPending.SourceId))
+        {
+            _pendingEnabledBooruTab = null;
+            await page.SearchTabsReady;
+            if (!_isClosing && ReferenceEquals(_booruPage, page))
+                page.View.SelectEnabledSourceAfterActivation(stillPending.SourceId, stillPending.Mode, stillPending.Input, stillPending.AutoSubmit);
+        }
+        return result;
     }
 
     private Task FlushBooruSearchTabsAsync()
@@ -64,7 +264,7 @@ public partial class MainWindow
     private void OnBooruNavigationClick(object? sender, RoutedEventArgs e)
     {
         ToolsNavigationButton.Flyout?.Hide();
-        NavigateWorkspace(WorkspacePage.Booru);
+        if (NavigateWorkspace(WorkspacePage.Booru)) RecordStartupInputAccepted(WorkspacePage.Booru);
     }
 
     /// <summary>
@@ -81,24 +281,32 @@ public partial class MainWindow
         }
         if (_isClosing) return;
 
-        BooruWorkbenchServices? services = _session.BooruServices;
-        if (_booruPage is { } page && !ReferenceEquals(page.Services, services)) DisposeBooruPage();
-        if (_selectedPage == WorkspacePage.Booru && CanOpenBooru)
+        _settingsEditor?.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
+        if (_booruPage is { } page
+            && (!page.HasSources(_session.ActiveBooruServices)
+                || !page.HasInstalledSources(_session.GetInstalledBooruWorkbenchSources())))
+            DisposeBooruPage();
+        if (_selectedPage == WorkspacePage.Booru && HasLiveBooruWorkbench)
         {
             _booruUnavailableNavigation.Clear();
             if (EnsureBooruPage())
             {
                 BooruPageHost.IsVisible = true;
                 _ = _booruPage?.ActivateAsync();
+                RecordLivePromoted("booru");
             }
         }
         else if (_selectedPage == WorkspacePage.Booru)
         {
-            // Dispose the unavailable composition immediately, but do not bypass the shell's
-            // admission/restore gates for the fallback. A blocked route remains pending and is
-            // completed from the normal busy/restore transitions below.
-            RequestBooruUnavailableFallback();
+            if (!CanOpenBooru)
+            {
+                // Dispose the unavailable composition immediately, but do not bypass the shell's
+                // admission/restore gates for the fallback. A blocked route remains pending and is
+                // completed from the normal busy/restore transitions below.
+                RequestBooruUnavailableFallback();
+            }
         }
+        RefreshWatcherVisits();
         SyncBooruNavigation();
         UpdateInteractionState();
         TryCompleteBooruUnavailableFallback();
@@ -131,6 +339,9 @@ public partial class MainWindow
     {
         if (_isClosing || _selectedPage != WorkspacePage.Booru || CanOpenBooru) return;
         // The disposed page must not remain the visible body while the ordinary route is gated.
+        _booruPage?.View.DismissTileHoverPreview();
+        if (BooruPageHost.Content is StartupPagePlaceholder) BooruPageHost.Content = null;
+        DisposeStartupPlaceholder(WorkspacePage.Booru);
         BooruPageHost.IsVisible = false;
         _booruUnavailableNavigation.Request();
         TryCompleteBooruUnavailableFallback();

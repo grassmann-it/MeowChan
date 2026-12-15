@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -54,19 +56,33 @@ public sealed class GalleryLayoutMenuTests : IDisposable
         try
         {
             host.Show();
+            host.PlatformImpl!.Activated?.Invoke();
             ContextGestures.Settle(host);
             BooruComponentDispatcher.Wait(viewer.ShowAsync(entry, CancellationToken.None));
             ContextGestures.Settle(host);
-            Button tool = Assert.Single(viewer.GetGalleryVisualDescendants().OfType<Button>(), candidate => candidate.Name == "GalleryFit");
-            Assert.True(tool.Focus());
-            host.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
-            ContextGestures.Settle(host);
-            ContextMenu layout = Assert.IsType<ContextMenu>(viewer.LayoutContextMenu);
-            TopLevel popup = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(layout));
-            Assert.True(layout.Items.OfType<MenuItem>().First(item => item.IsEnabled).Focus());
+            Button tool = Assert.Single(viewer.GetGalleryVisualDescendants().OfType<Button>(),
+                candidate => candidate.Name == "GalleryFit" && candidate.IsEffectivelyVisible && candidate.IsEffectivelyEnabled);
+            Assert.True(tool.Bounds.Width > 0 && viewer.IsLayoutMenuKeySource(tool));
+            TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(tool));
+            Assert.True(tool.Focus(NavigationMethod.Tab));
+            Assert.Same(tool, root.FocusManager?.GetFocusedElement());
+            object? pressSource = null;
+            root.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                if (e.Key == Key.Apps) pressSource = e.Source;
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
+            root.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
+            ContextGestures.Settle(root);
+            Assert.Same(tool, pressSource);
+            ViewFlyout view = viewer.GalleryView;
+            PopupContentAssertions.Rendered(view.Flyout.Popup, "Gallery View");
+            TopLevel popup = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(view.Surface));
+            Control row = Assert.IsAssignableFrom<Control>(view.EditorOf(GalleryLayoutMenu.FilmstripId));
+            Assert.True(row.Focus());
+            Assert.Same(row, popup.FocusManager?.GetFocusedElement());
             popup.KeyRelease(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
             ContextGestures.Settle(popup);
-            Assert.Same(layout, viewer.LayoutContextMenu);
+            Assert.True(view.IsOpen);
             Assert.Null(viewer.MediaMenu);
         }
         finally
@@ -360,17 +376,19 @@ public sealed class GalleryLayoutMenuTests : IDisposable
     // ---- wiring, commands, policy, texts -------------------------------------------------------------------------------------------
 
     [Fact]
-    public void TheLayoutCommandsExistInTheGalleryScopeAndAreUnbound()
+    public void TheViewCommandAndLayoutCommandsKeepTheirGalleryScope()
     {
         foreach (string id in new[] { "gallery.layout-menu", "gallery.layout.tools", "gallery.layout.info", "gallery.layout.hints",
                      "gallery.layout.filmstrip-top", "gallery.layout.filmstrip-bottom", "gallery.layout.reset" })
         {
             CommandDefinition command = CommandCatalog.Get(id);
             Assert.Equal(CommandScope.Gallery, command.Scope);
-            Assert.Null(command.Shortcut); // plan §2.4: no catalog key; the gallery key scheme (revision 13) gives info and hints a yielding default
+            Assert.Equal(id == GalleryLayoutMenu.OpenCommandId ? "Alt+V" : null, command.Shortcut);
             Assert.Contains("gallery-keyboard", command.Contexts);
             if (id is "gallery.layout.info" or "gallery.layout.hints")
                 Assert.Equal(GalleryShortcutScheme.LayoutDefaults[id], Assert.Single(command.DefaultGestures).Display(ShortcutPlatform.Linux));
+            else if (id == GalleryLayoutMenu.OpenCommandId)
+                Assert.Equal("Alt+V", Assert.Single(command.DefaultGestures).Display(ShortcutPlatform.Linux));
             else
                 Assert.Empty(command.DefaultGestures);
             Assert.False(string.IsNullOrWhiteSpace(CommandCatalog.Label(id)));
@@ -380,8 +398,8 @@ public sealed class GalleryLayoutMenuTests : IDisposable
             Assert.Equal(id, GalleryLayoutMenu.CommandOf(id));
         Assert.Equal("gallery.filmstrip-toggle", GalleryLayoutMenu.CommandOf(GalleryLayoutMenu.FilmstripId));
         Assert.Equal("gallery.tools-toggle", GalleryLayoutMenu.CommandOf(GalleryLayoutMenu.ToolsId));
-        // Only the two scheme defaults (revision 13) yield; the other layout commands stay unbound.
-        Assert.Equal(new[] { "gallery.layout.hints", "gallery.layout.info" },
+        // The two scheme defaults and the View shortcut (revision 49) yield to saved bindings.
+        Assert.Equal(new[] { "gallery.layout-menu", "gallery.layout.hints", "gallery.layout.info" },
             EffectiveShortcutBindings.YieldingDefaultCommandIds.Where(id => id.StartsWith("gallery.layout", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
     }
 
@@ -395,7 +413,9 @@ public sealed class GalleryLayoutMenuTests : IDisposable
         Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("gallery.toolbar.layout", WorkView.Simple));
         Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("gallery.toolbar.layout", WorkView.Barebones));
         Assert.Contains("gallery.toolbar.layout", GalleryChromePlan.Priority);
-        Assert.True(Array.IndexOf(GalleryChromePlan.Priority.ToArray(), "gallery.toolbar.layout") > Array.IndexOf(GalleryChromePlan.Priority.ToArray(), "gallery.toolbar.tools-toggle"));
+        string[] priority = GalleryChromePlan.Priority.ToArray();
+        Assert.True(Array.IndexOf(priority, "gallery.toolbar.more") < Array.IndexOf(priority, "gallery.toolbar.layout"));
+        Assert.True(Array.IndexOf(priority, "gallery.toolbar.layout") < Array.IndexOf(priority, "gallery.toolbar.tools-toggle"));
     }
 
     [Theory]
@@ -422,10 +442,12 @@ public sealed class GalleryLayoutMenuTests : IDisposable
     }
 
     [Fact]
-    public void TheViewerWiresTheButtonBesideMoreTheContextRequestsAndTheCommands()
+    public void TheViewerWiresTheLayoutButtonBeforeMoreAndThePanelToggle()
     {
         string viewer = Source("Desktop/GalleryViewer.cs"), menu = Source("Desktop/GalleryViewer.LayoutMenu.cs"), ids = Source("Desktop/GalleryViewer.WorkView.cs");
-        Assert.Contains("view.Children.Add(_overflowButton);\n        view.Children.Add(_layoutButton);", viewer.Replace("\r\n", "\n"));
+        Assert.Contains("ToolGroup(\"GalleryMediaTools\", rightSide);\n        StackPanel view = _viewTools = ToolGroup(\"GalleryViewTools\", rightSide);", viewer.Replace("\r\n", "\n"));
+        Assert.Contains("rightSide.Children.Add(_overflowButton);\n        rightSide.Children.Add(_panelSlot);", viewer.Replace("\r\n", "\n"));
+        Assert.Contains("view.Children.Add(_layoutButton);", viewer);
         Assert.Contains("InitializeLayoutMenu();", viewer);
         Assert.Contains("HandleLayoutKey(e)", viewer);
         Assert.Contains("WorkViewElement.SetId(_layoutButton, \"gallery.toolbar.layout\"); Mark(_layoutButton);", ids);
@@ -433,9 +455,8 @@ public sealed class GalleryLayoutMenuTests : IDisposable
         Assert.Contains("new Control[] { _dockStack, _overlayFooter, _filmstrip }", menu);
         Assert.Contains("ContextRequestedEvent, OnDockContextRequested", menu);
         Assert.DoesNotContain("_viewport.ContextRequested", menu);
-        // The flyout and the context menu come from the same model; ApplyChrome stays the one place that applies visibility.
-        Assert.Contains("LayoutMenuBuilder.ToContextMenu(LayoutMenuNow()", menu);
-        Assert.Contains("new LayoutMenuPanel(\"GalleryLayoutMenu\", LayoutMenuNow, ApplyLayoutRow)", menu);
+        Assert.Contains("new(\"GalleryViewFlyout\", ReadGalleryView, ApplyGalleryView", menu);
+        Assert.Contains("if (SetLayoutMenuOpen(true)) e.Handled = true", menu);
         Assert.Contains("ChangeLayoutChoice(mode, next)", menu);
         Assert.Contains("ResetLayout(mode)", menu);
         foreach (string block in new[] { "_chrome.IsVisible", "_infoOverlay.IsVisible", "_filmstrip.IsVisible", "_dockTransportHost.IsVisible", "_quality.IsVisible" })

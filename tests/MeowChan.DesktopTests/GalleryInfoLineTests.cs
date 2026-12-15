@@ -104,7 +104,8 @@ public sealed class GalleryInfoLineTests
     [InlineData("4000", 4000)]
     [InlineData("200", 1000)] // clamped up
     [InlineData("99999", 10_000)] // clamped down
-    [InlineData("1.5", 3000)]
+    [InlineData("1.5", 1000)]
+    [InlineData("1500.5", 3000)]
     [InlineData("\"x\"", 3000)]
     [InlineData("[1,{\"a\":[2]}]", 3000)]
     [InlineData("{}", 3000)]

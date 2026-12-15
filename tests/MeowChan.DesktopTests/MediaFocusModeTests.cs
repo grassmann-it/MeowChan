@@ -1,14 +1,17 @@
+using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
+using MeowChan.Desktop;
+using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
-// M4: the focus mode of the media page. The page needs Avalonia's platform (icons), which this test host does not start, so the
-// behaviour of the real controls (hidden rows, the focus row, the exit button, Escape on the grid, the announcement) is driven in the
-// media-page smoke (FocusModeAsync). Here: the pure rules (Escape levels, the sentences), the command and its shortcut, the texts of
-// every bundled language, and the source contracts that pin what the mode may hide (the grid and the selection bar stay) and that it is
-// never saved.
+// M4: Media focus mode's Escape route, rules, shortcut, bundled texts and header visibility.
 [Collection("Localization")]
 public sealed class MediaFocusModeTests : IDisposable
 {
@@ -52,12 +55,67 @@ public sealed class MediaFocusModeTests : IDisposable
     public void ThePageAsksTheRuleForItsEscapeKeyAndAlsoEndsTheModeFromAnywhereOnThePage()
     {
         string selection = Source("Desktop/Views/Media/MediaPage.Selection.cs"), focus = Source(Focus);
-        Assert.Contains("MediaFocusMode.Escape(_focusMode, panelFocused: false, _exportAllAsk.IsVisible, _grid.Selection.Count)", selection);
+        string page = Source("Desktop/Views/Media/MediaPage.cs");
+        Assert.Contains("MediaFocusMode.Escape(_focusMode, panelFocused: false, _exportAllAsk.IsVisible, selectionCount)", selection);
         Assert.Contains("case MediaEscapeStep.ExitFocus: SetFocusMode(false); break;", selection);
-        // The page-level handler: Escape on the exit button (or any other control of the page) that nothing handled ends the mode.
-        Assert.Contains("AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled) OnFocusEscape(e); }, RoutingStrategies.Bubble);", focus);
+        Assert.Contains("AddHandler(KeyDownEvent, OnPageEscape, RoutingStrategies.Bubble);", page);
+        Assert.Contains("DismissQueueOnEscape(e) || OnFocusEscape(e)", selection);
         Assert.Contains("e.KeyModifiers != KeyModifiers.None", focus);
     }
+
+    [Fact]
+    public void EscapeFromTheFocusExitBubblesBeforeTheClosedHeaderSectionsAreMounted() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The fixture provides the media index."), deferSetup: true);
+        try
+        {
+            page.IsAvailable = true;
+            page.TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null);
+            page.CompleteInitialSetup();
+            Window window = new() { Content = page, Width = 1440, Height = 900 };
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            page.ShowSnapshotForTests(new MediaLibrarySnapshot([MediaTagCountsTests.Entry(1)], [], [], complete: true));
+            await page.PresentTask;
+            window.UpdateLayout();
+
+            Assert.Single(page.Tiles);
+            Border filters = Assert.Single(page.GetVisualDescendants().OfType<Border>(), control => control.Name == "MediaFilterSurface");
+            Button more = Assert.Single(page.GetVisualDescendants().OfType<Button>(), control => control.Name == "MediaMore");
+            AssertHeaderSectionsAreClosed();
+
+            page.SetFocusMode(true);
+            Assert.True(page.IsFocusMode);
+            Button exit = page.FocusExitButton;
+            Assert.True(exit.Focus(NavigationMethod.Tab));
+            Assert.Same(exit, window.FocusManager!.GetFocusedElement());
+
+            List<bool> handledAt = [];
+            exit.AddHandler(InputElement.KeyDownEvent, (_, e) => handledAt.Add(e.Handled), RoutingStrategies.Bubble, handledEventsToo: true);
+            page.AddHandler(InputElement.KeyDownEvent, (_, e) => handledAt.Add(e.Handled), RoutingStrategies.Bubble, handledEventsToo: true);
+            KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+            exit.RaiseEvent(escape);
+
+            Assert.Equal(new[] { false, true }, handledAt);
+            Assert.True(escape.Handled);
+            Assert.False(page.IsFocusMode);
+            Assert.False(exit.IsEffectivelyVisible);
+            Assert.Same(more, window.FocusManager!.GetFocusedElement());
+            AssertHeaderSectionsAreClosed();
+
+            void AssertHeaderSectionsAreClosed()
+            {
+                Assert.False(page.IsFilterSurfaceOpen);
+                Assert.False(filters.IsEffectivelyVisible);
+                Assert.Null(filters.Child);
+                Assert.Empty(page.SelectedTiles);
+                Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(),
+                    control => control.Name is "MediaSelectionRow" or "MediaExportAllConfirm");
+            }
+        }
+        finally { page.EndLifetime(); }
+    });
 
     // ---- sentences ----
 
@@ -160,21 +218,69 @@ public sealed class MediaFocusModeTests : IDisposable
         Assert.DoesNotContain("AllowInTextInput", registration);
     }
 
+    [Fact]
+    public void FocusHidesTheSummaryAndPreservesSelectionErrorAndFilter() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
+        {
+            await page.PresentTask;
+            Assert.Null(page.AddFilterTerm(MediaFilterTerm.Type(MediaLibraryKindFilter.Image)));
+            await page.PresentTask;
+            page.ApplyLayout(page.PageLayout with { StatusLine = true }, save: false);
+            page.Grid.SelectedIndex = -1;
+            var terms = page.FilterTerms.ToArray();
+            Assert.NotEmpty(terms);
+            var controls = page.GetVisualDescendants().OfType<Control>().ToArray();
+            var error = controls.OfType<TextBlock>().Single(c => c.Name == "MediaFilterError");
+            var summary = controls.Single(c => c.Name == "MediaHeaderStatus");
+            var selection = controls.Single(c => c.Name == "MediaSelectionRow");
+            foreach (bool on in new[] { false, true, false })
+            {
+                page.SetFocusMode(on);
+                ContextGestures.Settle(window);
+                Assert.Empty(page.SelectedTiles);
+                Assert.Equal(!on, summary.IsEffectivelyVisible);
+            }
+
+            // Selection actions replace a normal status line, even outside focus mode.
+            page.Grid.SelectedIndex = 0;
+            var tile = Assert.Single(page.SelectedTiles);
+            error.Text = "Filter unavailable";
+            error.IsVisible = true;
+            foreach (bool on in new[] { false, true, false })
+            {
+                page.SetFocusMode(on);
+                ContextGestures.Settle(window);
+                Assert.False(summary.IsEffectivelyVisible);
+                Assert.True(selection.IsEffectivelyVisible);
+                Assert.True(error.IsEffectivelyVisible);
+                Assert.Equal("Filter unavailable", page.FilterError);
+                Assert.Same(tile, Assert.Single(page.SelectedTiles));
+                Assert.Equal(terms, page.FilterTerms);
+            }
+        });
+
     // ---- what the mode hides, what stays ----
 
     [Fact]
     public void TheModeHidesTheToolbarChipsHintStatusAndFilterSectionAndKeepsTheGridTheSelectionBarAndTheError()
     {
         string focus = Source(Focus), page = Source("Desktop/Views/Media/MediaPage.cs");
-        Assert.Contains("Control[] top = { _toolbar!, _searchCarryOffer, (Control)_filterChips.Parent! };", focus);
-        Assert.Contains("Control[] bottom = { _queryHint, (Control)_status.Parent!, _filterSurface! };", focus);
-        // The two groups are the only things hidden; the filter error stays between them, the selection bar and the grid are not in them.
-        Assert.Contains("_topRows!.IsVisible = _bottomRows!.IsVisible = !on;", focus);
+        // The header row (search, order, view tools, page menu) sits above the body and is hidden as a whole with its page actions.
+        Assert.Contains("_toolbar!.IsVisible = _mediaTitleBar.IsVisible = !on;", focus);
+        Assert.Contains("Control[] top = { _searchCarryOffer, (Control)_filterChips.Parent! };", focus);
+        Assert.Contains("Control[] bottom = { _queryHint, _filterSurface! };", focus);
+        Assert.Contains("TrackHeaderGroupVisibility(_summaryGroup, () => !_focusMode);", focus);
+        Assert.Contains("_refreshSummaryVisibility();", focus);
+        Assert.Contains("TrackHeaderGroupVisibility(_topRows, () => !_focusMode);", focus);
+        Assert.Contains("_refreshTopRowsVisibility();", focus);
+        Assert.Contains("TrackHeaderGroupVisibility(_bottomRows, () => !_focusMode);", focus);
+        Assert.Contains("_refreshBottomRowsVisibility();", focus);
         Assert.DoesNotContain("_filterError.IsVisible", focus);
         Assert.DoesNotContain("BuildSelectionBar", focus);
         Assert.DoesNotContain("_grid.IsVisible", focus);
         Assert.DoesNotContain("_selectionRow", focus);
-        Assert.Contains("_headerBody.Children.Add(BuildExportAllAsk()); _headerBody.Children.Add(BuildSelectionBar());", page);
+        Assert.Contains("StackPanel selectionBar = BuildSelectionBar();", page);
+        Assert.Contains("_secondToolbar.Children.Insert(0, selectionBar);", page);
         // The groups wrap the rows in their old order and spacing, so the header looks as before while the mode is off.
         Assert.Contains("Spacing = _headerBody.Spacing", focus);
         // The filter model, the chips and the term set are not touched by the mode.
@@ -193,9 +299,13 @@ public sealed class MediaFocusModeTests : IDisposable
         Assert.Contains("_focusExit.HorizontalAlignment = HorizontalAlignment.Left;", focus);
         Assert.Contains("WorkspaceIcons.Create(WorkspaceIcons.ChevronLeft), _focusExitLabel", focus);
         Assert.Contains("FocusExitGap = 24", focus);
-        Assert.Contains("\"Workspace.Border\"", focus); // the thin separator token of the HeaderBar back slot
+        Assert.Contains("separator.Bind(Border.BackgroundProperty, separator.GetResourceObservable(\"Workspace.Divider\"));", focus);
+        Assert.Contains("Width = FocusExitGap, Child = separator", focus);
         Assert.Contains("_focusExitLabel.IsVisible = e.NewSize.Width >= FocusExitCompactWidth", focus);
-        Assert.True(focus.IndexOf("_focusRow.Children.Add(_focusExit)", StringComparison.Ordinal) < focus.IndexOf("_focusRow.Children.Add(left)", StringComparison.Ordinal));
+        int exit = focus.IndexOf("_focusRow.Children.Add(_focusExit)", StringComparison.Ordinal);
+        int gap = focus.IndexOf("_focusRow.Children.Add(gap)", StringComparison.Ordinal);
+        int count = focus.IndexOf("_focusRow.Children.Add(left)", StringComparison.Ordinal);
+        Assert.True(exit >= 0 && gap > exit && count > gap, "The exit, separator gap and counts must keep their visual and tab order.");
         Assert.Contains("_focusSeparator.IsVisible = _focusFilters.IsVisible = count > 0;", focus);
         Assert.Contains("ToolTip.SetTip(_focusFilters, MediaFocusMode.FilterList(_renderedChips));", focus);
         // The counter is the page's status line behind a label, refreshed with it (presentation and progress ticks).
@@ -204,16 +314,14 @@ public sealed class MediaFocusModeTests : IDisposable
     }
 
     [Fact]
-    public void TheToolbarButtonSitsBetweenRefreshAndMoreAndWorkViewsKnowIt()
+    public void EveryWorkViewOffersFocusModeThroughThePageMenu()
     {
-        string toolbar = Source("Desktop/Views/Media/MediaPage.Toolbar.cs"), view = Source("Desktop/Views/Media/MediaPage.WorkView.cs");
-        Assert.Contains("{ _filters, _shuffle, _sort, _sortDirection, _refresh, _layoutButton, _focus, _sidebarToggles, _exportAll, _manageRatings, _booruOpen,", toolbar);
+        string view = Source("Desktop/Views/Media/MediaPage.WorkView.cs");
         Assert.Contains("WorkViewElement.SetId(_focus, \"media.toolbar.focus\");", view);
-        Assert.Contains("WorkViewGate.Apply(_focus, view);", view);
-        Assert.Contains("Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _mediaFolders)", view);
-        // A narrow page moves it under More first (MediaToolbarLayout.Demotable); the shortcut keeps working.
-        Assert.True(MediaToolbarLayout.IsMovedUnderMore(MediaToolbarLayout.Level.Reduced, "media.toolbar.focus"));
-        Assert.Equal("media.toolbar.focus", MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Compact)[0]);
+        Assert.Contains("WorkViewGate.Apply(_focus, view, stateVisible: CanToggleFocusMode);", view);
+        Assert.Contains("or \"media.toolbar.focus\"", view);
+        Assert.All(WorkViewSetting.All, workView =>
+            Assert.Equal(Presence.Overflow, WorkViewPolicy.Get("media.toolbar.focus").For(workView)));
     }
 
     // ---- state ----

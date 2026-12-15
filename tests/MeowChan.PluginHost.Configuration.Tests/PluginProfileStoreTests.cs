@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using MeowChan.PluginHost.Activation;
@@ -304,6 +306,56 @@ public sealed partial class PluginProfileStoreTests : IDisposable
         Assert.NotEqual(a.Revision, PluginGrantAuthorization.Resolve(state, "test.plugin", "dimensions", "source", "a", "rule").Revision);
         Assert.Equal(b.Revision, PluginGrantAuthorization.Resolve(state, "test.plugin", "dimensions", "source", "b", "rule").Revision);
         Assert.Equal(FilterDataAccess.None, (await Store().ReadAsync()).Grants[0].Access);
+    }
+
+    [WindowsPluginProfileAclFact]
+    public async Task RevokingAnExistingGrantInAProtectedProfilePersistsAfterRestart()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        SecurityIdentifier user = Assert.IsType<SecurityIdentifier>(identity.User);
+        SecurityIdentifier ownerRights = new(WellKnownSidType.WinCreatorOwnerRightsSid, null);
+        DirectorySecurity acl = new();
+        acl.SetOwner(user);
+        acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        const InheritanceFlags inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+        acl.AddAccessRule(new FileSystemAccessRule(ownerRights, FileSystemRights.ReadPermissions, inherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        acl.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.Modify, inherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(profile).Create(acl);
+
+        PluginProfileStore store = Store();
+        PluginCandidateObservation candidate = Candidate("a");
+        PluginProfileSnapshot state = await store.ApplyStartupAsync([candidate], 0);
+        state = await store.SetGrantAsync("test.plugin", "dimensions", new("source", "a"), FilterDataAccess.OriginalImage, state.Revision);
+        state = await store.SetGrantAsync("test.plugin", "dimensions", new("source", "b"), FilterDataAccess.OriginalImage, state.Revision);
+        var oldGrant = PluginGrantAuthorization.Resolve(state, "test.plugin", "dimensions", "source", "a", "rule");
+        var otherGrant = PluginGrantAuthorization.Resolve(state, "test.plugin", "dimensions", "source", "b", "rule");
+        byte[] originalAcl = new FileInfo(store.StorePath).GetAccessControl().GetSecurityDescriptorBinaryForm();
+        byte[] preV2 = File.ReadAllBytes(store.PreV2BackupPath);
+
+        PluginProfileSnapshot saved = await store.SetGrantAsync("test.plugin", "dimensions", new("source", "a"),
+            FilterDataAccess.None, state.Revision);
+        PluginProfileStore reopened = Store();
+        PluginProfileSnapshot loaded = await reopened.ReadAsync();
+        Assert.Equal(state.Revision + 1, saved.Revision);
+        Assert.Equal(saved.Revision, loaded.Revision);
+        PluginProfileSnapshot restarted = await reopened.ApplyStartupAsync([candidate], loaded.Revision);
+        var revoked = PluginGrantAuthorization.Resolve(restarted, "test.plugin", "dimensions", "source", "a", "rule");
+        Assert.NotEqual(oldGrant.Revision, revoked.Revision);
+        Assert.Equal(FilterDataAccess.None, revoked.Access);
+        Assert.Equal(otherGrant, PluginGrantAuthorization.Resolve(restarted, "test.plugin", "dimensions", "source", "b", "rule"));
+        Assert.Equal(originalAcl, new FileInfo(store.StorePath).GetAccessControl().GetSecurityDescriptorBinaryForm());
+        Assert.Equal(preV2, File.ReadAllBytes(store.PreV2BackupPath));
+    }
+
+    private sealed class WindowsPluginProfileAclFactAttribute : FactAttribute
+    {
+        public WindowsPluginProfileAclFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows()) Skip = "Requires native Windows ACLs and ReplaceFileW.";
+        }
     }
 
     [Fact]
@@ -941,6 +993,65 @@ public sealed partial class PluginProfileStoreTests : IDisposable
         byte[] before = await File.ReadAllBytesAsync(store.StorePath);
         Assert.Equal("inherited-grants", Assert.Single((await store.PreviewBundledRepairsAsync()).Rows).BlockedReason);
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.ConfirmBundledRepairAsync(row, preview.ProfileRevision));
+        Assert.Equal(before, await File.ReadAllBytesAsync(store.StorePath));
+    }
+
+    [Fact]
+    public async Task ConfirmBundledRepairRejectsLivePermissionAuthorityWithoutWriterGate()
+    {
+        var old = await Delivered("old", "one", source: true); var moved = await Delivered("new", "two", source: true);
+        string[] restrictions = [];
+        int authorityReads = 0;
+        PluginProfileStore store = new(profile, static _ => true, () =>
+        {
+            authorityReads++;
+            return restrictions;
+        });
+        var state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Proof], [], 0);
+        state = await ReviewStore().ApplyBundledStartupAsync([moved.Candidate], [moved.Proof], [], state.Revision);
+        var preview = await store.PreviewBundledRepairsAsync();
+        var row = Assert.Single(preview.Rows);
+        Assert.True(row.CanConfirm);
+        int readsAtPreview = authorityReads;
+        byte[] before = await File.ReadAllBytesAsync(store.StorePath);
+
+        // Even while no rights are granted, there is no gate to keep that true through publication.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.ConfirmBundledRepairAsync(row, preview.ProfileRevision));
+        Assert.Equal(readsAtPreview, authorityReads);
+        Assert.Equal(before, await File.ReadAllBytesAsync(store.StorePath));
+
+        restrictions = ["shared"];
+        Assert.Equal("inherited-grants", Assert.Single((await store.PreviewBundledRepairsAsync()).Rows).BlockedReason);
+    }
+
+    [Fact]
+    public async Task ConfirmBundledRepairWaitsForPermissionWriterAndRejectsConcurrentGrant()
+    {
+        var old = await Delivered("old", "one", source: true); var moved = await Delivered("new", "two", source: true);
+        using SemaphoreSlim permissionGate = new(1, 1);
+        string[] restrictions = [];
+        PluginProfileStore store = new(profile, static _ => true, () => restrictions, permissionGate);
+        var state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Proof], [], 0);
+        state = await ReviewStore().ApplyBundledStartupAsync([moved.Candidate], [moved.Proof], [], state.Revision);
+        var preview = await store.PreviewBundledRepairsAsync();
+        var row = Assert.Single(preview.Rows);
+        Assert.True(row.CanConfirm);
+        byte[] before = await File.ReadAllBytesAsync(store.StorePath);
+
+        await permissionGate.WaitAsync();
+        Task<PluginProfileSnapshot> confirm;
+        try
+        {
+            confirm = store.ConfirmBundledRepairAsync(row, preview.ProfileRevision);
+            Assert.False(confirm.IsCompleted);
+            // Waiting for the permission gate must not already hold the profile writer lease.
+            Assert.Equal(preview.ProfileRevision, (await Store().ReadAsync().WaitAsync(TimeSpan.FromSeconds(10))).Revision);
+            restrictions = ["shared"];
+        }
+        finally { permissionGate.Release(); }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => confirm.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(1, permissionGate.CurrentCount);
         Assert.Equal(before, await File.ReadAllBytesAsync(store.StorePath));
     }
 

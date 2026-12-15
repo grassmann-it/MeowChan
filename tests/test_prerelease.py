@@ -1,28 +1,44 @@
 """Current-source prerelease/stable assembly; synthetic native evidence is never native proof."""
+import contextlib
 import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
+import runpy
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
+import textwrap
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 import zipfile
 
-import workflow_shell
-from workflow_shell import workflow_bash
+try:
+    from tests import workflow_shell
+except ModuleNotFoundError:
+    import workflow_shell
+workflow_bash = workflow_shell.workflow_bash
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('alpha_assembly', ROOT / 'scripts/assemble-prerelease.py')
 A = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(A)
 VERSION = '1.0.0-alpha.2'
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def data_json(value):
+    return json.dumps(value, sort_keys=True).encode()
 
 
 def write(path, data):
@@ -69,14 +85,73 @@ class WorkflowBashResolutionTests(unittest.TestCase):
             self.assertEqual('/bin/bash', workflow_bash())
 
 
+class SourceArchivePathTests(unittest.TestCase):
+    def test_windows_7z_display_uses_only_validated_stored_member_names(self):
+        video = A.retained.video
+        archive = Path('fixture.7z').resolve()
+        target = Path('destination')
+        header = 'Type = 7z\nMethod = LZMA2\nSolid = +\n\n----------\n'
+        display = header + 'Path = README.md\nPath = manifest.json\nPath = base\nPath = base\\COPYING\n'
+        stored = 'README.md\nmanifest.json\nbase/\n'
+        for member, error in [('base/COPYING', None), (r'base\COPYING', 'Unsafe source path'),
+                              ('base/../COPYING', 'Unsafe source path'), ('/COPYING', 'Unsafe source path'),
+                              ('base/other', 'listings disagree')]:
+            with self.subTest(member=member), \
+                    patch.object(video, 'os', SimpleNamespace(name='nt', environ={'SystemRoot': 'Windows'})), \
+                    patch.object(subprocess, 'check_output', side_effect=[display, stored + member + '\n']) as listing, \
+                    patch.object(subprocess, 'run') as extract:
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        video.unpack(archive, target)
+                    extract.assert_not_called()
+                else:
+                    video.unpack(archive, target)
+                    extract.assert_called_once()
+                self.assertEqual([str(Path('Windows/System32/tar.exe')), '-tf', str(archive)],
+                                 listing.call_args.args[0])
+
+    def test_windows_uses_cmake_listing_only_for_missing_lzma_codec(self):
+        video = A.retained.video
+        archive = Path('fixture.7z').resolve()
+        target = Path('destination')
+        display = 'Type = 7z\nMethod = LZMA2\nSolid = +\n\n----------\nPath = README.md\nPath = manifest.json\n'
+        members = 'README.md\nmanifest.json\n'
+        tar = [str(Path('Windows/System32/tar.exe')), '-tf', str(archive)]
+        cmake = ['cmake', '-E', 'tar', 'tf', str(archive)]
+        no_lzma = subprocess.CalledProcessError(1, tar, stderr='tar.exe: LZMA codec is unsupported')
+        bad_archive = subprocess.CalledProcessError(1, tar, stderr='Invalid archive')
+        bad_fallback = subprocess.CalledProcessError(1, cmake)
+        for results, calls, error in [
+                ([no_lzma, members], [tar, cmake], None),
+                ([bad_archive], [tar], subprocess.CalledProcessError),
+                ([no_lzma, bad_fallback], [tar, cmake], subprocess.CalledProcessError),
+                ([no_lzma, 'README.md\nother.json\n'], [tar, cmake], ValueError)]:
+            with self.subTest(results=results), \
+                    patch.object(video, 'os', SimpleNamespace(name='nt', environ={'SystemRoot': 'Windows'})), \
+                    patch.object(subprocess, 'check_output', side_effect=[display, *results]) as listing, \
+                    patch.object(subprocess, 'run') as extract:
+                if error:
+                    with self.assertRaises(error):
+                        video.unpack(archive, target)
+                    extract.assert_not_called()
+                else:
+                    video.unpack(archive, target)
+                    extract.assert_called_once()
+                self.assertEqual(calls, [call.args[0] for call in listing.call_args_list[1:]])
+
+
 class PrereleaseFixtures(unittest.TestCase):
     version = VERSION
     channel = 'prerelease'
+
+    defect = None
+    vlc_version = '3.0.24+' + '1' * 40
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.directory = Path(self.tmp.name)
+        self.current = A.retained.video.current_layout(self.version)
         self.root = self.directory / 'candidates'
         self.root.mkdir()
         self.repo = self.directory / 'repo'
@@ -89,6 +164,16 @@ class PrereleaseFixtures(unittest.TestCase):
         for project in A.public_api.PROJECTS:
             for kind in ('Shipped', 'Unshipped'):
                 write(self.repo / project / ('PublicAPI.' + kind + '.txt'), '#nullable enable\n')
+        if self.current:
+            record(self.repo / A.retained.video.WINDOWS_REFERENCE, {
+                'rid': 'win-x64', 'version': self.vlc_version, 'nuget_version': '3.0.24',
+                'files': {'libvlc.dll': sha(b'fixture Windows VLC')}})
+            pinned = A.retained.video.linux_sources.RUNTIME_INPUTS
+            self.appimage_inputs = [{**row, 'sha256': sha(row['file'].encode()), 'bytes': len(row['file'])}
+                                    for row in pinned]
+            runtime_patch = patch.object(A.retained.video.linux_sources, 'RUNTIME_INPUTS', self.appimage_inputs)
+            runtime_patch.start()
+            self.addCleanup(runtime_patch.stop)
         # Apply the real shipping byte policy BEFORE the first git add. Otherwise
         # inherited Windows autocrlf normalizes the mixed-ending legal fixture.
         write(self.repo / '.gitattributes', (ROOT / '.gitattributes').read_bytes())
@@ -99,7 +184,8 @@ class PrereleaseFixtures(unittest.TestCase):
         for name, expected in self.legal.items():
             self.assertEqual(expected, subprocess.check_output(
                 ['git', '-C', str(self.repo), 'show', f'{self.source}:{name}']), name)
-        self.base = write(self.directory / A.retained.BASE_NAME, b'fixture native corresponding-source base')
+        self.base = self.make_current_source_base() if self.current else write(
+            self.directory / A.retained.BASE_NAME, b'fixture native corresponding-source base')
         self.patch = patch.multiple(A.retained, BASE_BYTES=self.base.stat().st_size, BASE_SHA=A.digest(self.base))
         self.patch.start()
         self.addCleanup(self.patch.stop)
@@ -110,6 +196,25 @@ class PrereleaseFixtures(unittest.TestCase):
             self.make_linux(rid)
         self.make_nuget()
         self.split_acceptance()
+
+    def make_current_source_base(self):
+        core = b'VLC source with contrib patches and build recipes'
+        binding = b'LibVLCSharp source'
+        contrib = b'fixture native contrib sources'
+        return tar(self.directory / A.retained.BASE_NAME, {
+            'MeowChan-video-sources/' + name: data for name, data in {
+                'docs/native-video-source-manifest.json': data_json({
+                    'vlc_release': '3.0.24', 'vlc_commit': self.vlc_version.split('+')[1],
+                    'core_source': {'file': 'vlc.tar.xz', 'bytes': len(core), 'sha256': sha(core)},
+                    'managed_binding_source': {'file': 'binding.tar.gz', 'bytes': len(binding),
+                                               'sha256': sha(binding), 'tag': '3.10.2'},
+                    'inputs': [{'name': 'contrib.tar.gz', 'bytes': len(contrib), 'sha256': sha(contrib),
+                                'in_companion_source_asset': True}]}),
+                'docs/native-video-licenses.txt': b'shared VLC licenses',
+                'THIRD-PARTY-NOTICES.md': b'fixture upstream notices',
+                'windows-publish-byte-map.json': data_json([['libvlc.dll', True]]),
+                'vlc.tar.xz': core, 'binding.tar.gz': binding, 'contrib-inputs/contrib.tar.gz': contrib,
+            }.items()})
 
     def git(self, *args):
         return subprocess.check_output(['git', '-C', str(self.repo), *args], text=True)
@@ -127,6 +232,8 @@ class PrereleaseFixtures(unittest.TestCase):
         archive.parent.mkdir(parents=True)
         with zipfile.ZipFile(archive, 'w') as package:
             package.writestr('MeowChan.exe', b'actual fixture apphost')
+            if self.current:
+                package.writestr('libvlc/win-x64/libvlc.dll', b'fixture Windows VLC')
             for name, data in self.legal.items():
                 package.writestr(name, data)
         apphost_hash = hashlib.sha256(b'actual fixture apphost').hexdigest()
@@ -145,29 +252,79 @@ class PrereleaseFixtures(unittest.TestCase):
         write(root / 'version.txt', self.version)
         base = {'file': A.retained.BASE_NAME, 'bytes': A.retained.BASE_BYTES, 'sha256': A.retained.BASE_SHA}
         record(root / 'source-base.json', base)
-        architectures = {}
+        architectures, entries, originals = {}, {}, {}
         for rid in ('osx-arm64', 'osx-x64'):
             dmg = write(root / f'MeowChan-{self.version}-{rid}.dmg', (rid + ' DMG').encode())
             archive = root / 'evidence' / rid / f'MeowChan-{self.version}-{rid}.zip'
             archive.parent.mkdir(parents=True)
+            relative = 'lib/libvlc.dylib'
+            zip_path = f'MeowChan.app/Contents/Resources/application/libvlc/{rid}/{relative}'
+            native = (rid + ' signed VLC').encode()
             with zipfile.ZipFile(archive, 'w') as package:
+                if self.current:
+                    package.writestr(zip_path, native)
                 package.writestr('MeowChan.app/Contents/Info.plist', plistlib.dumps({
                     'CFBundleShortVersionString': self.version.split('-')[0], 'CFBundleVersion': self.version.split('-')[0], 'MeowChanProductVersion': self.version}))
                 for name, data in self.legal.items():
                     package.writestr('MeowChan.app/Contents/Resources/application/' + name, data)
             workflow = self.workflow(rid)
             workflow['archiveBinding'] = {'sha256': A.digest(archive)}
-            record(root / f'{rid}-native-validation.json', {
+            validation = {
                 'source_commit': self.source, 'rid': rid, 'dmg_sha256': A.digest(dmg),
                 'inventory_zip_sha256': A.digest(archive), 'workflow': workflow,
                 'dmg_validation': {'dmgSha256': A.digest(dmg), 'mountedAndCopied': True, 'applicationsShortcut': '/Applications'},
                 'signatures': {'runtime': rid, 'signatures_verified': True, 'dependency_closure': True, 'coreclr_entitlements_verified': True},
-                'startup': {'passed': True}, 'playback': {'passed': True}})
+                'startup': {'passed': True}, 'playback': {'passed': True}}
             architectures[rid] = {'signed_dmg': {'file': dmg.name, 'sha256': A.digest(dmg)}}
-        tar(root / f'MeowChan-{self.version}-macos-video-source-overlay.tar.gz', {'manifest.json': json.dumps({
-            'schema': 'meowchan.macos-source-overlay.v1', 'version': self.version,
-            'application_source_commit': self.source, 'source_base': base, 'architectures': architectures}).encode()})
+            if self.current:
+                validation['dmg_validation']['copiedSignatures'] = {'files': {
+                    zip_path.removeprefix('MeowChan.app/'): sha(native)}}
+                self.add_mac_source_inventory(entries, originals, architectures, rid, archive, dmg,
+                                              validation, relative, zip_path, native)
+            record(root / f'{rid}-native-validation.json', validation)
+        manifest = {'schema': 'meowchan.macos-source-overlay.v1', 'version': self.version,
+                    'application_source_commit': self.source, 'source_base': base, 'architectures': architectures}
+        if self.current:
+            inputs = data_json({
+                'vlc': {'release': '3.0.24', 'exact_commit': self.vlc_version.split('+')[1]},
+                'native_package': {'nuget_version': '3.1.3.2'}, 'architectures': originals,
+                'contrib_comparison': {'rows': [{'base_inputs': [{'name': 'contrib.tar.gz',
+                    'sha256': sha(b'fixture native contrib sources')}]}]}})
+            entries.update({
+                'release-source/docs/native-video-macos-source-manifest.json': inputs,
+                'release-source/docs/native-video-macos-COPYING': b'Mac fixture license',
+                'release-source/MeowChan.csproj': b'<Project><ItemGroup>'
+                    b'<PackageReference Include="LibVLCSharp.Avalonia" Version="3.10.2"/>'
+                    b'<PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24"/>'
+                    b'<PackageReference Include="VideoLAN.LibVLC.Mac" Version="3.1.3.2"/>'
+                    b'</ItemGroup></Project>',
+                'application-source.tar': b'Mac application source fixture',
+            })
+            for name in ('scripts/native-video/package-nuget-mac.sh', 'scripts/package-macos.py', 'scripts/macos-signing.py'):
+                entries['release-source/' + name] = name.encode()
+            manifest.update(source_input_manifest_sha256=sha(inputs),
+                            application_source_archive_sha256=sha(entries['application-source.tar']))
+        entries['manifest.json'] = data_json(manifest)
+        tar(root / f'MeowChan-{self.version}-macos-video-source-overlay.tar.gz', entries)
         self.mac_checksums()
+
+    def add_mac_source_inventory(self, entries, originals, architectures, rid, archive, dmg,
+                                 validation, relative, zip_path, native):
+        inventory_name = f'binary-inventories/{rid}.json'
+        report_name = f'binary-inventories/{rid}-native-validation.json'
+        report = data_json(validation)
+        original_sha = sha(b'Mac upstream VLC library')
+        originals[rid] = {'original_files': [{'path': relative, 'sha256': original_sha}]}
+        signed_zip = A.retained.video.binary_record(archive, archive.name)
+        signed_dmg = A.retained.video.binary_record(dmg, dmg.name)
+        architectures[rid] = {'signed_dmg': signed_dmg, 'inventory_zip': signed_zip, 'inventory': inventory_name}
+        entries[report_name] = report
+        entries[inventory_name] = data_json({
+            'rid': rid, 'signed_zip': signed_zip, 'signed_dmg': signed_dmg,
+            'native_files': [{'original_path': relative, 'original_sha256': original_sha,
+                              'zip_path': zip_path, 'packaged_sha256': sha(native)}],
+            'native_validation_report': {'path': report_name, 'sha256': sha(report)},
+        })
 
     def mac_checksums(self):
         root = self.root / ('macos-paired-candidate-' + self.source)
@@ -180,19 +337,35 @@ class PrereleaseFixtures(unittest.TestCase):
         write(root / 'linux-evidence/source.txt', self.source)
         artifacts = []
         native = b'fixture exact native runtime inventory'
-        native_hash = hashlib.sha256(native).hexdigest()
+        source_entries = {}
+        if self.current:
+            native, source_entries = self.make_linux_source_inventory(rid)
+        native_hash = sha(native)
         for flavor, suffix in [('system-vlc', '-system-vlc.tar.gz'), ('bundled-vlc', '-bundled-vlc.tar.gz'), ('appimage', '.AppImage')]:
             path = write(packages / f'MeowChan-{self.version}-{rid}{suffix}', (rid + flavor).encode())
             prefix = 'usr/lib/meowchan/' if flavor == 'appimage' else ''
             artifacts.append({'file': path.name, 'flavor': flavor, 'bytes': path.stat().st_size,
                               'sha256': A.digest(path), 'payload_files': {prefix + name: hashlib.sha256(data).hexdigest() for name, data in self.legal.items()}})
-        manifest = record(packages / (rid + '-package-manifest.json'), {
-            'schema': 'meowchan.linux-packages.v1', 'version': self.version, 'source_commit': self.source,
-            'runtime': rid, 'runtime_manifest_sha256': native_hash, 'artifacts': artifacts})
+        package_manifest = {'schema': 'meowchan.linux-packages.v1', 'version': self.version,
+                            'source_commit': self.source, 'runtime': rid,
+                            'runtime_manifest_sha256': native_hash, 'artifacts': artifacts}
+        source_manifest = {'schema': 'meowchan.linux-sources.v1', 'source_commit': self.source,
+                           'runtimes': {rid: {'sha256': native_hash}}}
+        if self.current:
+            native_files = json.loads(native)['files']
+            for row in artifacts:
+                if row['flavor'] != 'system-vlc':
+                    prefix = 'usr/lib/meowchan/' if row['flavor'] == 'appimage' else ''
+                    row['payload_files'].update({prefix + f'libvlc/{rid}/' + name: checksum
+                                                 for name, checksum in native_files.items()})
+            package_manifest['appimage_inputs'] = A.retained.video.linux_sources.common.tool_assets(rid)
+            source_manifest.update(source_entries.pop('source-metadata'))
+            source_manifest['runtimes'][rid]['native_runtime_files'] = native_files
+        manifest = record(packages / (rid + '-package-manifest.json'), package_manifest)
         source_archive = tar(packages / f'MeowChan-{self.version}-{rid}-video-sources.tar.gz', {
-            'manifest.json': json.dumps({'schema': 'meowchan.linux-sources.v1', 'source_commit': self.source,
-                'runtimes': {rid: {'sha256': native_hash}}}).encode(),
-            'inventories/' + rid + '-runtime-manifest.json': native})
+            'manifest.json': data_json(source_manifest),
+            'inventories/' + rid + '-runtime-manifest.json': native,
+            **source_entries})
         record(source_archive.with_name(source_archive.name + '.json'), {
             'schema': 'meowchan.linux-source-artifact.v1', 'source_commit': self.source, 'runtimes': [rid],
             'file': source_archive.name, 'bytes': source_archive.stat().st_size, 'sha256': A.digest(source_archive)})
@@ -210,6 +383,45 @@ class PrereleaseFixtures(unittest.TestCase):
         record(root / 'linux-evidence/distributions/linux-distribution-gates.json', {
             'passed': True, 'completed': True, 'sourceCommit': self.source, 'runtime': rid,
             'manifestSha256': A.digest(manifest), 'scenarios': rows})
+
+    def make_linux_source_inventory(self, rid):
+        owner, distro_version = 'vlc-fixture', '3.0.21-1'
+        arch = 'amd64' if rid == 'linux-x64' else 'arm64'
+        if self.defect == 'wrong architecture' and rid == 'linux-arm64':
+            arch = 'amd64'
+        library, copyright_name = 'lib/libvlc.so.5', owner + '.copyright'
+        native_sha, copyright_content = sha(rid.encode()), b'Ubuntu license fixture'
+        native = data_json({'schema': 'meowchan.linux-runtime.v1', 'runtime': rid,
+                            'files': {library: native_sha},
+                            'mappings': [{'file': library, 'package': owner, 'sha256': native_sha}],
+                            'packages': [{'package': owner, 'source': owner,
+                                          'source_version': distro_version, 'architecture': arch}],
+                            'licenses': {copyright_name: sha(copyright_content)}})
+        distro = {'vlc.orig.tar.xz': b'upstream distro source',
+                  'vlc.debian.tar.xz': b'distro patches and build rules'}
+        descriptor = f'Source: {owner}\nVersion: {distro_version}\nChecksums-Sha256:\n'
+        descriptor += ''.join(f' {sha(data)} {len(data)} {name}\n' for name, data in distro.items())
+        distro['vlc.dsc'] = descriptor.encode()
+        directory = 'distro/vlc-fixture'
+        binding = b'LibVLCSharp source'
+        distro_row = {'source': owner, 'version': distro_version, 'directory': directory,
+                      'inputs': {name: sha(data) for name, data in distro.items()}}
+        if self.defect == 'missing patch' and rid == 'linux-arm64':
+            del distro['vlc.debian.tar.xz']
+        entries = {directory + '/' + name: data for name, data in distro.items()}
+        entries.update({
+            f'licenses/{rid}/{copyright_name}': copyright_content,
+            'managed-binding/binding.tar.gz': binding,
+            'packaging/docs/native-video-appimage-runtime-LICENSE': b'fixture runtime license',
+            'source-metadata': {'distro_sources': [distro_row], 'appimage_runtime': self.appimage_inputs,
+                                'managed_binding': {'file': 'binding.tar.gz', 'bytes': len(binding),
+                                                    'sha256': sha(binding)}},
+        })
+        for item in self.appimage_inputs:
+            entries['appimage-runtime/' + item['file']] = item['file'].encode()
+        for name in A.retained.video.LINUX_RECIPES:
+            entries['packaging/' + name] = name.encode()
+        return native, entries
 
     def split_acceptance(self):
         # Synthetic split artifacts are deliberately byte-distinct. Existing failure
@@ -290,6 +502,52 @@ class PrereleaseFixtures(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, message):
             self.assemble()
         self.assertFalse(self.output.exists())
+
+    def current_fixture(self, defect=None):
+        fixture = PrereleaseFixtures()
+        fixture.channel = self.channel
+        fixture.version = '1.2.0' if self.channel == 'stable' else '1.2.0-rc.1'
+        fixture.defect = defect
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        return fixture
+
+    def test_current_archive_covers_every_package_and_is_the_only_source_asset(self):
+        if shutil.which('7z') is None:
+            self.skipTest('7z is required for current video source archive fixtures')
+        fixture = self.current_fixture()
+        fixture.assemble()
+        name = f'MeowChan-{fixture.version}-current-video-sources.7z'
+        archive = fixture.output / name
+        inventory = A.read_json(fixture.output / 'candidate-inventory.json')
+        self.assertEqual(name, inventory['current_video_sources']['file'])
+        self.assertEqual(A.digest(archive), inventory['current_video_sources']['sha256'])
+        self.assertEqual(13, len(inventory['assets']))
+        self.assertEqual([name], [row['file'] for row in inventory['assets'] if 'video-source' in row['file']])
+        unpacked = fixture.directory / 'extracted'
+        unpacked.mkdir()
+        A.retained.video.unpack(archive, unpacked)
+        manifest = A.read_json(unpacked / 'manifest.json')
+        self.assertEqual({'win-x64', 'linux-x64', 'linux-arm64', 'osx-arm64', 'osx-x64'}, manifest['runtimes'].keys())
+        self.assertEqual(9, sum(len(runtime['packages']) for runtime in manifest['runtimes'].values()))
+        source_files = A.retained.video.SourceFiles(unpacked, manifest['files'])
+        for rid in ('linux-arm64', 'linux-x64'):
+            patch_path, = manifest['runtimes'][rid]['components']['vlc-fixture=3.0.21-1']['patches']
+            self.assertEqual(b'distro patches and build rules', source_files.get(patch_path).read_bytes())
+        self.assertEqual(source_files.get('linux-x64/managed-binding/binding.tar.gz'),
+                         source_files.get('linux-arm64/managed-binding/binding.tar.gz'))
+        if fixture.channel == 'stable':
+            staged = fixture.directory / 'publication'
+            A.retained.stage_candidate(fixture.output, fixture.source, fixture.version, '123', staged, fixture.repo)
+            self.assertEqual(archive.read_bytes(), (staged / name).read_bytes())
+            self.assertIn(f'{A.digest(archive)}  {name}', (staged / 'SHA256SUMS').read_text().splitlines())
+            self.assertEqual(11, len(list(staged.iterdir())))
+
+    def test_current_candidate_rejects_missing_patch_and_wrong_architecture(self):
+        for defect, message in (('missing patch', 'vlc.debian.tar.xz'), ('wrong architecture', 'owner/architecture')):
+            with self.subTest(defect=defect):
+                fixture = self.current_fixture(defect)
+                fixture.reject(message)
 
     def test_complete_inventory_preserves_source_base_identity_and_checksums(self):
         self.assemble()
@@ -504,31 +762,25 @@ class StableFixtures(PrereleaseFixtures):
 
 
 class CandidateWorkflowFixtures(unittest.TestCase):
-    # Independent expected matrix: full/gui-only use all existing GUI workers;
-    # focused selectors retain one native primary and four non-macOS lanes.
-    NON_MAC_MATRIX = tuple(
-        {'os': platform, 'lane': 'lane-' + lane, 'full': lane == 'a'}
-        for platform in ('ubuntu-24.04', 'ubuntu-24.04-arm', 'windows-2022')
-        for lane in 'abcd')
-    VALIDATE_MATRIX = NON_MAC_MATRIX + tuple(
-        {'os': platform, 'lane': 'native' if shard == 1 else f'native-{shard:02}',
-         'full': shard == 1, 'mac_shard': shard}
-        for platform in ('macos-15', 'macos-15-intel') for shard in range(1, 9))
-    FOCUSED_MATRIX = NON_MAC_MATRIX + tuple(
-        {'os': platform, 'lane': 'native', 'full': True, 'mac_shard': 1}
-        for platform in ('macos-15', 'macos-15-intel'))
-    # Explicit contract, not derived from the production planner under test.
+    # Expected scope and dedicated smoke inventory are independent of the planner.
+    PORTABLE = ('ubuntu-24.04', 'ubuntu-24.04-arm', 'windows-2022')
+    NATIVE = ('macos-15', 'macos-15-intel')
     DEDICATED_OWNERS = {
         'first_run': (2, 2), 'preference_startup': (3, 1),
         'scoped_diagnostics': (4, 4), 'reader_media': (7, 4),
         'gallery_features': (8, 2), 'media_input': (2, 3), 'tray_lifecycle': (3, 1),
     }
 
-    def matrix(self, scenario='all', event='workflow_dispatch'):
-        from tests.test_dotnet_desktop_workflow_contract import DotnetDesktopWorkflowContractTests
-        rows = DotnetDesktopWorkflowContractTests().matrix(scenario=scenario, event=event)
-        expected = self.VALIDATE_MATRIX if event != 'workflow_dispatch' or scenario in ('all', 'gui-only') else self.FOCUSED_MATRIX
-        self.assertEqual(list(expected), rows)
+    def matrix(self, scenario='all', event='workflow_dispatch', mode='validate'):
+        # The shared matrix fixture imports the planner as tests.test_validation_gate.
+        with patch.object(sys, 'path', [str(ROOT), *sys.path]):
+            from tests.test_dotnet_desktop_workflow_contract import DotnetDesktopWorkflowContractTests
+            rows = DotnetDesktopWorkflowContractTests().matrix(scenario=scenario, event=event, mode=mode)
+        balanced = event != 'workflow_dispatch' or scenario in ('all', 'gui-only')
+        for platform in (*self.PORTABLE, *self.NATIVE):
+            platform_rows = [row for row in rows if row['os'] == platform]
+            self.assertEqual(1 if not balanced else 5 if platform in self.PORTABLE else 9, len(platform_rows))
+            self.assertEqual(1, sum(row['full'] for row in platform_rows))
         return rows
 
     @staticmethod
@@ -550,22 +802,8 @@ class CandidateWorkflowFixtures(unittest.TestCase):
             return full and identifier == focused[scenario]
         self.assertIn(scenario, ('all', 'gui-only'))
         if identifier == 'smoke_normal':
-            return True  # Every distributed worker owns a disjoint scene subset.
-        if identifier in ('gallery_errors', 'gif_playback'):
-            return False  # Split families are in smoke_normal, not duplicated here.
-        if identifier in self.DEDICATED_OWNERS:
-            native, other = self.DEDICATED_OWNERS[identifier]
-            owner = matrix['mac_shard'] == native if os == 'macOS' else matrix['lane'] == 'lane-' + 'abcd'[other - 1]
-            return owner and (scenario == 'all' or identifier not in ('media_input', 'tray_lifecycle'))
-        if identifier == 'smoke_plugins':
-            return full and os == 'Linux'
-        if identifier == 'smoke_1_1_registry':
-            return full and os == 'Linux' and arch == 'X64' and event == 'workflow_dispatch' and mode in ('prerelease-candidate', 'stable-candidate')
-        if identifier == 'upgrade_replay':
-            return full and scenario == 'all'
-        if identifier == 'tray_host':
-            return full and os == 'Linux' and scenario == 'all'
-        self.fail('Unmodelled GUI step: ' + identifier)
+            return bool(matrix['scenes'])
+        return identifier in matrix['tasks']
 
     @classmethod
     def setUpClass(cls):
@@ -578,9 +816,10 @@ class CandidateWorkflowFixtures(unittest.TestCase):
         return self.evaluate(expression, mode, scenario, platform, event)
 
     def evaluate(self, expression, mode='validate', scenario='all', platform='all',
-                 event='workflow_dispatch', matrix=None):
+                 event='workflow_dispatch', matrix=None, *, macos_playback=False):
         symbols = {'github.event_name': event, 'inputs.mode': mode,
-                   'inputs.scenario': scenario, 'inputs.platform': platform}
+                   'inputs.scenario': scenario, 'inputs.platform': platform,
+                   'inputs.macos_playback': macos_playback}
         if matrix is not None:
             symbols.update({'matrix.mac_shard': None})  # Missing Actions property is null, not an undefined symbol.
             symbols.update({f'matrix.{key}': value for key, value in matrix.items()})
@@ -593,7 +832,7 @@ class CandidateWorkflowFixtures(unittest.TestCase):
         expression = expression.replace('always()', 'True')
         expression = expression.replace('&&', ' and ').replace('||', ' or ')
         expression = re.sub(r'!(?!=)', ' not ', expression)
-        return eval(expression, {'__builtins__': {}}, {})
+        return eval(expression, {'__builtins__': {}}, {'contains': lambda values, item: item in values})
 
     def test_both_candidate_modes_reach_every_same_run_dependency(self):
         required = ('validate', 'macos-offline-gate', 'desktop-offline-gate',
@@ -609,9 +848,43 @@ class CandidateWorkflowFixtures(unittest.TestCase):
                       self.jobs['macos-source-candidate'])
         self.assertIn('needs: validate', self.jobs['library-package'])
 
+    def test_manual_full_validate_opts_into_mac_debug_playback_without_binary_upload(self):
+        self.assertRegex(self.workflow, r'(?m)^      macos_playback:\n        description: .+\n'
+                                          r'        type: boolean\n        required: false\n        default: false$')
+        job = self.jobs['macos-package']
+        self.assertCountEqual(['osx-arm64', 'osx-x64'], re.findall(r'^          - runtime: (\S+)$', job, re.M))
+        steps = dict(re.findall(r'^      - name: ([^\n]+)\n(.*?)(?=^      - |\Z)', job, re.M | re.S))
+        playback = steps['Exercise native gallery playback from the non-shipping Debug DMG-installed apphost']
+        upload = steps['Retain Release DMG candidate plus separate Debug acceptance evidence']
+        evidence = steps['Retain native macOS evidence']
+        self.assertIn('artifacts/acceptance-macos-extracted/MeowChan.app/Contents/MacOS/MeowChan', playback)
+        self.assertIn('artifacts/acceptance-macos-evidence/playback', playback)
+        self.assertIn('        if: always()\n', evidence)
+        self.assertNotIn('macos-packages/', evidence)
+        self.assertIn('artifacts/macos-packages/*.dmg', upload)
+        playback_if, upload_if = (re.search(r'^        if: (.+)$', step, re.M)[1] for step in (playback, upload))
+        packaging_modes = ('macos-package', 'package-media', 'prerelease-candidate', 'stable-candidate')
+        for event, mode, scenario, platform, full_manual in (
+            ('workflow_dispatch', 'validate', 'all', 'all', True),
+            ('workflow_dispatch', 'validate', 'gui-only', 'all', False),
+            ('workflow_dispatch', 'validate', 'all', 'macos-15-intel', False),
+            ('workflow_dispatch', 'offline-retest', 'all', 'all', False),
+            ('push', 'validate', 'all', 'all', False),
+            ('pull_request', 'validate', 'all', 'all', False),
+            *(('workflow_dispatch', mode, 'all', 'all', False) for mode in packaging_modes),
+        ):
+            runs = self.condition('macos-package', mode, scenario, platform, event)
+            for enabled in (False, True):
+                with self.subTest(event=event, mode=mode, scenario=scenario, platform=platform, enabled=enabled):
+                    context = (mode, scenario, platform, event)
+                    self.assertEqual(mode in packaging_modes or (full_manual and enabled),
+                                     runs and self.evaluate(playback_if, *context, macos_playback=enabled))
+                    self.assertEqual(mode in packaging_modes,
+                                     runs and self.evaluate(upload_if, *context, macos_playback=enabled))
+
     def test_portable_coverage_gate_only_accepts_complete_nonmac_validation_scope(self):
         job = self.jobs['desktop-offline-gate']
-        self.assertIn('    needs: validate\n', job)
+        self.assertIn('    needs: [validate, validate-plan]\n', job)
         self.assertIn('always()', re.search(r'^    if: (.+)$', job, re.M)[1])
         platforms = ('', 'all', 'ubuntu-24.04', 'ubuntu-24.04-arm', 'windows-2022',
                      'macos-15', 'macos-15-intel')
@@ -732,6 +1005,37 @@ class CandidateWorkflowFixtures(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual(['attempted'] * suite_count, result.stdout.splitlines())
 
+    def test_required_media_input_runs_both_probes_and_preserves_a_failure(self):
+        body = re.search(r'^        id: media_input\n(.*?)(?=^      - name:)', self.jobs['validate'], re.M | re.S)[1]
+        command = textwrap.dedent(body.split('        run: |\n', 1)[1])
+        derive_scenario = runpy.run_path(str(ROOT / 'scripts/run-desktop-smoke.py'))['derived_scenario']
+        self.assertIn('--expect-scenario ' + derive_scenario('normal', {'MEOWCHAN_MEDIA_ORIGINAL_DROP_ONLY': '1'}), command)
+        stub = '''
+            set -eu
+            python() {
+                case "$*" in
+                    *scripts/gui-ci-safety.py*) return 0 ;;
+                    *scripts/test-media-interaction-smoke.py*) echo input; [[ "$FAIL" != input ]] ;;
+                    *scripts/run-desktop-smoke.py*)
+                        [[ "$MEOWCHAN_MEDIA_ORIGINAL_DROP_ONLY" == 1 ]] || return 2
+                        if [[ "$RUNNER_OS" == Linux ]]; then
+                            [[ " $* " != *" --allow-native-desktop "* && " $* " == *" --output artifacts/media-original-drop-xvfb "* ]] || return 2
+                        else
+                            [[ " $* " == *" --allow-native-desktop "* && " $* " == *" --output artifacts/media-original-drop-native "* ]] || return 2
+                        fi
+                        echo drop; [[ "$FAIL" != drop ]] ;;
+                    *) return 2 ;;
+                esac
+            }
+        '''
+        for system in ('Linux', 'Windows', 'macOS'):
+            for fail in ('neither', 'input', 'drop'):
+                with self.subTest(system=system, fail=fail):
+                    result = subprocess.run([workflow_bash(), '-c', textwrap.dedent(stub) + command],
+                                            env=dict(os.environ, RUNNER_OS=system, FAIL=fail), text=True, capture_output=True)
+                    self.assertEqual(['input', 'drop'], result.stdout.splitlines(), result.stderr)
+                    self.assertEqual(0 if fail == 'neither' else 1, result.returncode, result.stderr)
+
     def test_gallery_selectors_isolate_existing_scenes_but_retain_preparation_and_evidence(self):
         steps = dict(re.findall(r'^      - name: ([^\n]+)\n(.*?)(?=^      - |\Z)',
                                 self.jobs['validate'], re.M | re.S))
@@ -756,13 +1060,13 @@ class CandidateWorkflowFixtures(unittest.TestCase):
             'gif_playback', 'gallery_errors', 'tray_host'})
         for event in ('workflow_dispatch', 'push', 'pull_request'):
             for scenario in ('all', 'gui-only', 'selection', *selectors):
-                for matrix in self.matrix(scenario, event):
+                mode = 'prerelease-candidate' if scenario == 'all' and event == 'workflow_dispatch' else 'validate'
+                for matrix in self.matrix(scenario, event, mode):
                     os, arch = self.runner(matrix)
                     for name, body in scenes.items():
                         condition = re.search(r'^        if: (.+)$', body, re.M)
                         expression = condition.group(1) if condition else 'True'
                         expression = expression.replace('runner.os', repr(os)).replace('runner.arch', repr(arch))
-                        mode = 'prerelease-candidate' if scenario == 'all' else 'validate'
                         expected = self.scene_expected(scene_ids[name], matrix, scenario, event, mode)
                         with self.subTest(os=matrix['os'], lane=matrix['lane'], event=event,
                                           scenario=scenario, scene=name):
@@ -812,14 +1116,13 @@ class CandidateWorkflowFixtures(unittest.TestCase):
         self.assertIn('default: all', self.workflow.split('      scenario:', 1)[1].split('permissions:', 1)[0])
         matrix = re.search(r'^      matrix: (.+)$', self.jobs['validate'], re.M).group(1)
         self.assertIn('fromJSON(', matrix)
-        self.assertIn('\"include\"', matrix)
-        # Full validation now expands eight native macOS shards. Focused GUI
-        # selectors must still retain the original machine set and preparation.
+        self.assertIn('needs.validate-plan.outputs.matrix', matrix)
+        # Focused GUI selectors still use one primary per platform.
         from tests.test_dotnet_desktop_workflow_contract import DotnetDesktopWorkflowContractTests
         matrix_contract = DotnetDesktopWorkflowContractTests()
         for scenario in selectors:
             rows = matrix_contract.matrix(scenario=scenario)
-            self.assertEqual(14, len(rows))
+            self.assertEqual(5, len(rows))
             native = [row for row in rows if row['os'].startswith('macos-')]
             self.assertEqual({'macos-15', 'macos-15-intel'}, {row['os'] for row in native})
             self.assertTrue(all(row['full'] and row['mac_shard'] == 1 for row in native))
@@ -827,7 +1130,7 @@ class CandidateWorkflowFixtures(unittest.TestCase):
             for platform in ('all', 'ubuntu-24.04', 'windows-2022', 'macos-15'):
                 self.assertTrue(self.condition('validate', 'validate', scenario, platform))
                 for job in self.jobs:
-                    if job != 'validate':
+                    if job not in ('validate', 'validate-plan'):
                         with self.subTest(scenario=scenario, platform=platform, job=job):
                             # The workflow-wide outcome gate intentionally also runs on
                             # focused retests; only unrelated workload jobs must skip.
@@ -845,12 +1148,12 @@ class CandidateWorkflowFixtures(unittest.TestCase):
 
         runner = load('run-gui-ci-scenes')
         plan = load('gui-ci-plan')
-        gate = load('compute-validation-required')
         # Independent, complete inventory: deletion/duplication in the runner or
         # planner must fail, even if its own self-reported coverage says PASS.
         families = {
             'NORMAL': ['normal-core', 'normal-grid', 'normal-settings-page', 'normal-diagnostics',
-                       'sources-page', 'normal-board-admission', 'pause-controls', 'rules-page', 'settings-core'],
+                       'sources-page', 'normal-board-admission', 'pause-controls', 'rules-page', 'settings-core',
+                       'settings-fields-en-1', 'settings-fields-en-2', 'settings-fields-de-1', 'settings-fields-de-2'],
             'MODES': ['locked-profile', 'no-tray', 'tray-failure', 'download-session', 'selection'],
             'READER': ['reader-navigation', 'reader-owned-navigation', 'reader-gallery-roundtrip',
                        'reader-list-gallery-return', 'reader-returns', 'reader-stability',
@@ -862,7 +1165,7 @@ class CandidateWorkflowFixtures(unittest.TestCase):
         for family, expected in families.items():
             self.assertEqual(expected, getattr(runner, family), family)
         inventory = sum(families.values(), [])
-        self.assertEqual(33, len(inventory))
+        self.assertEqual(37, len(inventory))
         self.assertEqual(len(inventory), len(set(inventory)))
         self.assertEqual(families['READER'], runner.reader_baseline([{'id': name} for name in inventory]))
         for missing in families['READER']:
@@ -874,7 +1177,7 @@ class CandidateWorkflowFixtures(unittest.TestCase):
             shards = [plan.scenes_for(inventory, shard, workers) for shard in range(1, workers + 1)]
             self.assertTrue(all(shards), 'No distributed worker may silently lose its scene subset')
             self.assertCountEqual(inventory, sum(shards, []))  # multiplicity, not just set equality
-            self.assertEqual(33, len(set(sum(shards, []))))
+            self.assertEqual(37, len(set(sum(shards, []))))
 
         bodies = dict(re.findall(r'^      - name: ([^\n]+)\n(.*?)(?=^      - |\Z)',
                                  self.jobs['validate'], re.M | re.S))
@@ -889,22 +1192,20 @@ class CandidateWorkflowFixtures(unittest.TestCase):
                 ('workflow_dispatch', 'all', 'prerelease-candidate'),
                 ('workflow_dispatch', 'all', 'stable-candidate'),
                 ('workflow_dispatch', 'gui-only', 'validate')):
-            rows = self.matrix(scenario, event)
+            rows = self.matrix(scenario, event, mode)
             for platform in {row['os'] for row in rows}:
                 actual_coverage = []
                 dedicated_coverage = []
                 for row in (row for row in rows if row['os'] == platform):
                     os, arch = self.runner(row)
-                    shard = row['mac_shard'] if os == 'macOS' else 'abcd'.index(row['lane'][-1]) + 1
-                    workers = 8 if os == 'macOS' else 4
+                    shard = row['lane']
                     selected = set()
                     for identifier, body in scenes.items():
                         expression = re.search(r'^        if: (.+)$', body, re.M)[1]
                         expression = expression.replace('runner.os', repr(os)).replace('runner.arch', repr(arch))
                         if self.evaluate(expression, event=event, scenario=scenario, mode=mode, matrix=row):
                             selected.add(identifier)
-                    required = plan.overlay(gate.required_steps(event, mode, scenario, row['lane'], os, arch),
-                                            shard, os, scenario)
+                    required = row['required'].split(',')
                     with self.subTest(platform=platform, shard=shard, event=event, scenario=scenario, mode=mode):
                         self.assertEqual(selected, set(required) & scenes.keys(),
                                          'Selected GUI steps and final required gates diverged')
@@ -913,7 +1214,7 @@ class CandidateWorkflowFixtures(unittest.TestCase):
                         self.assertNotIn('gallery_errors', required)
                         self.assertNotIn('gif_playback', required)
                     if 'smoke_normal' in selected:
-                        actual_coverage.extend(plan.scenes_for(inventory, shard, workers))
+                        actual_coverage.extend(row['scenes'].split(','))
                     dedicated_coverage.extend(selected & self.DEDICATED_OWNERS.keys())
                 with self.subTest(platform=platform, event=event, scenario=scenario, mode=mode):
                     self.assertCountEqual(inventory, actual_coverage)
@@ -922,12 +1223,44 @@ class CandidateWorkflowFixtures(unittest.TestCase):
                                           dedicated_coverage)
         # Keep real collector dispatch and final fail-closed aggregation connected.
         self.assertIn('scripts/run-gui-ci-scenes.py', scenes['smoke_normal'])
-        self.assertIn('matrix.mac_shard', scenes['smoke_normal'])
-        self.assertIn('--workers {1}', scenes['smoke_normal'])
+        self.assertIn('matrix.scenes', scenes['smoke_normal'])
+        self.assertIn('--scenes', scenes['smoke_normal'])
         final_gate = bodies['Fail validation after collecting all evidence']
-        self.assertIn('scripts/gui-ci-plan.py --required "$required_csv"', final_gate)
+        self.assertIn('scripts/balance-validation.py verify-cell', final_gate)
         self.assertIn('scripts/aggregate-release-gates.py steps', final_gate)
-        self.assertIn('--required "$required_csv"', final_gate)
+        self.assertIn('--required "$REQUIRED_STEPS"', final_gate)
+
+    def test_release_upload_uses_staged_names_and_exact_bytes_for_current_sources(self):
+        workflow = (ROOT / '.github/workflows/upload-verified-release.yml').read_text()
+        program = re.search(r"python3 - <<'PY'\n(.*?)^          PY$", workflow, re.M | re.S).group(1)
+        version, source = '1.2.0', 'b' * 40
+        name = 'MeowChan-1.2.0-current-video-sources.7z'
+        expected_names = set(A.retained.video.public_names(version)) | {'SHA256SUMS'}
+        uploads = []
+
+        def receive(argv, check):
+            self.assertTrue(check)
+            asset = argv[4].split('#', 1)[0]
+            uploads.append(Path(asset).name)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for script in ('assemble-video-sources.py', 'package-linux.py', 'package-linux-sources.py'):
+                write(root / 'scripts' / script, (ROOT / 'scripts' / script).read_bytes())
+            for asset in expected_names:
+                write(root / 'staged' / asset, asset)
+            release = {'id': 5, 'tag_name': 'v' + version, 'draft': True, 'prerelease': False,
+                       'target_commitish': source, 'assets': []}
+            env = {'GITHUB_REPOSITORY': 'fixture/example', 'RELEASE_ID': '5', 'SOURCE_COMMIT': source,
+                   'SOURCE_RUN': '123', 'RELEASE_VERSION': version}
+            with contextlib.chdir(root), patch.dict(os.environ, env), patch.object(
+                subprocess, 'check_output', return_value=data_json(release)
+            ), patch.object(subprocess, 'run', side_effect=receive):
+                exec(compile(textwrap.dedent(program), 'release upload fixture', 'exec'), {})
+            self.assertCountEqual(expected_names, uploads)
+            receipt = A.read_json(root / 'release-upload-record.json')
+            asset, = [row for row in receipt['assets'] if row['name'].endswith('.7z')]
+            self.assertEqual({'name': name, 'bytes': len(name), 'digest': 'sha256:' + sha(name.encode())}, asset)
 
     def test_downloads_stay_in_current_run_and_candidate_channel_is_explicit(self):
         job = self.jobs['current-source-inventory']

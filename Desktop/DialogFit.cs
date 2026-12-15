@@ -19,18 +19,20 @@ internal static class DialogFit
     /// <summary>Fits the window the first time it opens.</summary>
     internal static void OnOpen(Window window) => window.Opened += (_, _) => Apply(window);
 
-    internal static void Apply(Window window)
+    internal static void Apply(Window window, Size? requestedClient = null)
     {
         if (window.WindowState != WindowState.Normal || window.ClientSize.Width <= 0 || window.ClientSize.Height <= 0) return;
         Screen? screen = window.Screens.ScreenFromWindow(window);
         if (screen == null) return;
         Size client = window.ClientSize;
-        WindowStartupFit fit = Compute(client, window.FrameSize, new Size(window.MinWidth, window.MinHeight),
+        Size requested = requestedClient ?? client;
+        Size? frame = window.FrameSize is { } currentFrame ? requested + (currentFrame - client) : null;
+        WindowStartupFit fit = Compute(requested, frame, new Size(window.MinWidth, window.MinHeight),
             screen.WorkingArea, window.RenderScaling, window.Position);
         if (fit.Minimum.Width < window.MinWidth) window.MinWidth = fit.Minimum.Width;
         if (fit.Minimum.Height < window.MinHeight) window.MinHeight = fit.Minimum.Height;
-        if (fit.Client.Width < client.Width - 0.5) window.Width = fit.Client.Width;
-        if (fit.Client.Height < client.Height - 0.5) window.Height = fit.Client.Height;
+        if (Math.Abs(fit.Client.Width - client.Width) > 0.5) window.Width = fit.Client.Width;
+        if (Math.Abs(fit.Client.Height - client.Height) > 0.5) window.Height = fit.Client.Height;
         if (fit.Position != window.Position) window.Position = fit.Position;
     }
 

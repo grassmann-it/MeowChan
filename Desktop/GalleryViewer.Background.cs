@@ -18,23 +18,30 @@ internal sealed partial class GalleryViewer
     private const string BackgroundCommandId = "gallery.background";
     private const string FlipCommandId = "gallery.flip-horizontal";
 
-    private readonly ComboBox _backgroundPicker = new();
-    private readonly TextBlock _backgroundLabel = new();
+    private readonly CascadingMenu _backgroundPicker = new();
     private readonly Border _themeBackdrop = new()
     {
         IsHitTestVisible = false,
         IsVisible = false,
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background")
+        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0")
     };
     private readonly ToggleButton _flipHorizontal = new();
-    private string _galleryBackground = Config.GalleryBackgroundBlack;
+    private string _galleryBackground = Config.GalleryBackgroundTheme;
+    private bool _viewportBackgroundProvided;
 
     internal event Action<string>? BackgroundChanged;
+
+    internal void SetViewportBackgroundResource(string key)
+    {
+        _viewportBackgroundProvided = true;
+        _viewport[!BackgroundProperty] = new DynamicResourceExtension(key);
+        UpdatePictureBackground();
+    }
 
     internal void ConfigureBackground(string? mode)
     {
         _galleryBackground = Config.NormalizeGalleryBackground(mode);
-        _backgroundPicker.SelectedIndex = BackgroundIndex();
+        RefreshBackgroundChoices();
         UpdatePictureBackground();
     }
 
@@ -44,29 +51,25 @@ internal sealed partial class GalleryViewer
             label: () => CommandCatalog.Label(FlipCommandId));
         _flipHorizontal.Click += (_, _) => FlipView();
 
-        string? icon = CommandCatalog.Get(BackgroundCommandId).Icon;
-        Grid row = MenuLayout.CreateFlyoutSetting(_backgroundPicker, _backgroundLabel, icon);
-        _overflowPanel.Children.Add(row);
+        _overflowPanel.Children.Add(_backgroundPicker);
         AutomationProperties.SetAutomationId(_backgroundPicker, BackgroundCommandId);
-        AutomationProperties.SetLabeledBy(_backgroundPicker, _backgroundLabel);
-        _backgroundPicker.SelectionChanged += (_, _) =>
-        {
-            if (_backgroundPicker.SelectedIndex >= 0) ChangeBackground(_backgroundPicker.SelectedIndex);
-        };
-        _backgroundPicker.DropDownClosed += (_, _) => RememberPlaybackMenuClose(_backgroundPicker);
+        _backgroundPicker.ChoiceSelected += ChangeBackground;
+        _backgroundPicker.SubmenuStateChanged += open => { if (!open) RememberPlaybackMenuClose(); };
+        ActualThemeVariantChanged += (_, _) => UpdatePictureBackground();
+        Theming.ThemeRuntime.FollowApplied(this, UpdatePictureBackground);
         RefreshAppearanceMenuText();
     }
 
     private void RefreshAppearanceMenuText()
     {
-        _backgroundLabel.Text = CommandCatalog.Label(BackgroundCommandId);
-        AutomationProperties.SetName(_backgroundPicker, _backgroundLabel.Text);
+        _backgroundPicker.Present(CommandCatalog.Label(BackgroundCommandId), CommandCatalog.Get(BackgroundCommandId).Icon);
         SetHelp(_backgroundPicker, BackgroundCommandId, "gallery.background.help");
         SetHelp(_flipHorizontal, FlipCommandId, "gallery.flipHorizontal.help");
-        _backgroundPicker.ItemsSource = Config.GalleryBackgroundModes
-            .Select(value => Texts.T("gallery.background." + value.ToLowerInvariant())).ToArray();
-        _backgroundPicker.SelectedIndex = BackgroundIndex();
+        RefreshBackgroundChoices();
     }
+
+    private void RefreshBackgroundChoices() => _backgroundPicker.SetChoices(Config.GalleryBackgroundModes
+        .Select(value => Texts.T("gallery.background." + value.ToLowerInvariant())).ToArray(), BackgroundIndex());
 
     private static void SetHelp(Control control, string commandId, string helpKey)
     {
@@ -78,7 +81,8 @@ internal sealed partial class GalleryViewer
     private int BackgroundIndex() => Config.GalleryBackgroundModes
         .TakeWhile(mode => mode != _galleryBackground).Count();
 
-    private bool CanChooseBackground => !_mediaFailed && _entry?.Kind is SavedMediaKind.Image or SavedMediaKind.Unknown;
+    private bool CanChooseBackground => !_viewportBackgroundProvided && !_mediaFailed
+        && _entry?.Kind is SavedMediaKind.Image or SavedMediaKind.Unknown;
 
     private void ChangeBackground(int index)
     {
@@ -93,6 +97,11 @@ internal sealed partial class GalleryViewer
     private void UpdatePictureBackground()
     {
         _backgroundPicker.IsEnabled = CanChooseBackground;
+        if (_viewportBackgroundProvided)
+        {
+            _themeBackdrop.IsVisible = false;
+            return;
+        }
         string visible = CanChooseBackground ? _galleryBackground : Config.GalleryBackgroundBlack;
         _themeBackdrop.IsVisible = visible == Config.GalleryBackgroundTheme;
         string? resourceKey = visible switch
@@ -102,7 +111,8 @@ internal sealed partial class GalleryViewer
             _ => null
         };
         _viewport.Background = resourceKey is not null
-            && Application.Current?.TryGetResource(resourceKey, null, out object? resource) == true
+            && ((this.TryFindResource(resourceKey, ActualThemeVariant, out object? resource)
+                || Application.Current?.TryGetResource(resourceKey, ActualThemeVariant, out resource) == true))
             && resource is IBrush backdrop
             ? backdrop
             : LetterboxBrush;

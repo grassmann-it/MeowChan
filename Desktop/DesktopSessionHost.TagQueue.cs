@@ -4,6 +4,9 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Tags;
 
@@ -17,10 +20,11 @@ namespace MeowChan.Desktop;
 internal sealed partial class DesktopSessionHost
 {
     private readonly object _tagQueueSync = new();
+    private readonly object _tagQueueOperations = new();
     private TagQueueStore? _tagQueueStore;
     private TagQueueSnapshot? _tagQueueSnapshot;
     private Exception? _tagQueueError;
-    // Access only while holding _commands: the undo history of the current walk (memory only; the file keeps state and cursor). Its depth
+    // Access under _tagQueueOperations: the undo history of the current walk (memory only; the file keeps state and cursor). Its depth
     // follows the setting TagQueueUndoDepth; every committed queue forgets the decisions of entries that left it.
     private readonly TagQueueDecisionLog _tagQueueDecisions = new();
     private long _tagQueueCommands;
@@ -39,15 +43,57 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
+    internal TagQueueSnapshot VisibleTagQueue(TagQueueSnapshot stored)
+    {
+        if (!stored.Items.Any(item => item.BooruPost != null || BooruMediaIdentity.IsBooruThread(item.Thread))) return stored;
+        MediaContentBoundary boundary = ReadLocalMediaBoundary();
+        return stored.Project(item => boundary.Allows(item.ToLibraryEntry()));
+    }
+
     /// <summary>The error that makes the queue unreadable, or null. It is cleared by a successful load or by clearing the queue.</summary>
     internal Exception? TagQueueError { get { lock (_tagQueueSync) return _tagQueueError; } }
 
+    // The media view displays the committed snapshot or the unavailable state.
+    internal object? PublishedTagQueueState
+    {
+        get { lock (_tagQueueSync) return _tagQueueError is null ? _tagQueueSnapshot : UnreadableTagQueue; }
+    }
+
+    private static readonly object UnreadableTagQueue = new();
+
     /// <summary>How many steps the current walk can undo.</summary>
-    internal int TagQueueUndoDepth => _tagQueueDecisions.Count;
+    internal int TagQueueUndoDepth { get { lock (_tagQueueOperations) return _tagQueueDecisions.Count; } }
 
     /// <summary>Reads the file and publishes it (the entry point of a page that shows the queue). An unreadable file is reported, not emptied.</summary>
     internal Task<TagQueueSnapshot> LoadTagQueueAsync(CancellationToken token = default)
-        => TagQueueCommandAsync(nameof(LoadTagQueueAsync), store => store.Read(), token, signal: false);
+        => Task.Run(() =>
+        {
+            EnsureReady();
+            // Pin this profile for the short read, independently of interactive commands and projection capture.
+            using var use = _profileLease.Admission.EnterOrdinaryWriter(token);
+            lock (_tagQueueOperations)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    var snapshot = _profileLease.RunExclusive(() =>
+                    {
+                        var loaded = TagQueue.Read();
+                        Publish(loaded);
+                        return loaded;
+                    });
+                    _tagQueueDecisions.ForgetMissing(snapshot);
+                    SignalChanged();
+                    return snapshot;
+                }
+                catch (Exception error) when (IsTagQueueReadError(error))
+                {
+                    SetTagQueueError(error);
+                    SignalChanged();
+                    throw;
+                }
+            }
+        }, token);
 
     /// <summary>
     /// Adds media to the end of the queue as open entries. Entries that are already in the queue or do not fit under the entry limit are
@@ -56,7 +102,33 @@ internal sealed partial class DesktopSessionHost
     internal Task<TagQueueAddResult> EnqueueTagQueueAsync(IReadOnlyList<TagQueueItem> items, CancellationToken token = default)
     {
         TagQueueItem[] frozen = items.ToArray();
-        return TagQueueCommandAsync(nameof(EnqueueTagQueueAsync), store => store.Add(frozen, token), token, result => result.Snapshot, result => result.Changed);
+        return TagQueueCommandAsync(nameof(EnqueueTagQueueAsync), store => _profileLease.RunExclusive(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            // The add and the content decision share one profile exclusion: a post held or withdrawn at the write
+            // never lands in tag-queue.json and is never reported as added. Read the boundary once for the batch.
+            if (frozen.Any(IsProviderItem))
+            {
+                BooruCatalogSnapshot? catalog = ReadBooruCatalog();
+                MediaContentBoundary boundary = new(ReadLocalMediaContentProfile().Filter, () => catalog);
+                if (frozen.Any(item => IsProviderItem(item) && !CanQueueProviderItem(item, boundary, catalog)))
+                    throw new InvalidOperationException("The medium is outside the current content boundary.");
+            }
+            return store.Add(frozen, token);
+        }), token, result => result.Snapshot, result => result.Changed);
+
+        static bool IsProviderItem(TagQueueItem item) => item.BooruPost != null || BooruMediaIdentity.IsProviderNamespace(item.Thread);
+
+        static bool CanQueueProviderItem(TagQueueItem item, MediaContentBoundary boundary, BooruCatalogSnapshot? catalog)
+        {
+            if (!BooruMediaIdentity.TryGetPostKey(item.Thread, out BooruPostKey post) || !boundary.Allows(item.ToLibraryEntry()))
+                return false;
+            // A new local original must keep the saved link it was queued for. Older records can omit the local slot.
+            BooruPostRecord? record = catalog?.TryGetPost(post);
+            if (item.Variant != "original") return true;
+            if (record?.LocalAssetId == null) return item.LocalSlot == null;
+            return record.LocalAssetId == item.AssetId && BooruMediaProjection.DirectoryOf(record) == item.Directory;
+        }
     }
 
     internal Task<TagQueueSnapshot> RemoveFromTagQueueAsync(IReadOnlyCollection<TagQueueKey> keys, CancellationToken token = default)
@@ -118,8 +190,24 @@ internal sealed partial class DesktopSessionHost
     internal Task<TagQueueSnapshot> SetTagQueueCursorAsync(int cursor, CancellationToken token = default)
         => TagQueueCommandAsync(nameof(SetTagQueueCursorAsync), store => store.SetCursor(cursor, token), token);
 
+    internal Task<TagQueueSnapshot> SetTagQueueOpenCursorAsync(TagQueueKey key, Func<TagQueueItem, bool> includes, CancellationToken token = default)
+        => TagQueueCommandAsync(nameof(SetTagQueueOpenCursorAsync), store => store.SetOpenCursor(key, includes, token), token);
+
     internal Task<TagQueueSnapshot> MoveInTagQueueAsync(TagQueueKey key, int index, CancellationToken token = default)
         => TagQueueCommandAsync(nameof(MoveInTagQueueAsync), store => store.Move(key, index, token), token);
+
+    internal Task<TagQueueSnapshot> MoveInTagQueueAsync(TagQueueKey key, TagQueueKey neighbor) =>
+        TagQueueCommandAsync(nameof(MoveInTagQueueAsync), store =>
+        {
+            TagQueueSnapshot stored = store.Read();
+            int target = stored.IndexOf(neighbor);
+            return target < 0 ? stored : store.Move(key, target);
+        }, CancellationToken.None);
+
+    internal Task<(TagQueueSnapshot Snapshot, bool Moved)> DropInTagQueueAsync(TagQueueKey source, TagQueueKey target, long revision) =>
+        TagQueueCommandAsync<(TagQueueSnapshot Snapshot, bool Moved)>(nameof(DropInTagQueueAsync),
+            store => store.MovePast(source, target, revision), CancellationToken.None,
+            result => result.Snapshot, result => result.Moved);
 
     /// <summary>Removes queue entries. An unreadable queue can be replaced only with explicit reset confirmation.</summary>
     internal Task<TagQueueSnapshot> ClearTagQueueAsync(bool finishedOnly = false, CancellationToken token = default, bool resetDamaged = false)
@@ -150,33 +238,43 @@ internal sealed partial class DesktopSessionHost
         return TagQueueCommandAsync(nameof(AssignTagQueueGroupAsync), store => store.AssignGroup(frozen, groupId, token), token);
     }
 
-    internal Task<TagQueueSnapshot> SetTagQueueGroupStampAsync(string groupId, IReadOnlyList<string> names, CancellationToken token = default)
+    internal Task<TagQueueSnapshot> SetTagQueueGroupStampAsync(string groupId, IReadOnlyList<string> names, CancellationToken token = default,
+        IReadOnlyList<string>? expectedStamp = null)
     {
         string[] frozen = names.ToArray();
-        return TagQueueCommandAsync(nameof(SetTagQueueGroupStampAsync), store => store.SetGroupStamp(groupId, frozen, token), token);
+        string[]? expected = expectedStamp?.ToArray();
+        return TagQueueCommandAsync(nameof(SetTagQueueGroupStampAsync), store => store.SetGroupStamp(groupId, frozen, token, expected), token);
     }
 
-    private Task<TagQueueSnapshot> TagQueueCommandAsync(string action, Func<TagQueueStore, TagQueueSnapshot> operation, CancellationToken token,
-        Action<TagQueueSnapshot>? onCommitted = null, bool signal = true)
-        => TagQueueCommandAsync(action, operation, token, snapshot => snapshot, snapshot => signal, onCommitted == null ? null : (_, snapshot) => onCommitted(snapshot));
+    internal Task<TagQueueSnapshot> SetTagQueueChecklistAsync(string? groupId, IReadOnlyList<string> names, CancellationToken token = default)
+    {
+        string[] frozen = names.ToArray();
+        return TagQueueCommandAsync(nameof(SetTagQueueChecklistAsync), store => store.SetChecklist(groupId, frozen, token), token);
+    }
+
+    private Task<TagQueueSnapshot> TagQueueCommandAsync(string action, Func<TagQueueStore, TagQueueSnapshot> operation, CancellationToken token)
+        => TagQueueCommandAsync(action, operation, token, snapshot => snapshot, _ => true);
 
     private Task<TResult> TagQueueCommandAsync<TResult>(string action, Func<TagQueueStore, TResult> operation, CancellationToken token,
-        Func<TResult, TagQueueSnapshot> snapshotOf, Func<TResult, bool> changed, Action<TResult, TagQueueSnapshot>? onCommitted = null)
+        Func<TResult, TagQueueSnapshot> snapshotOf, Func<TResult, bool> changed)
         => RunInteractiveAsync(action, "queue-" + Interlocked.Increment(ref _tagQueueCommands), async () =>
         {
             await _commands.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 EnsureReady();
-                TResult result;
-                try { result = await Task.Run(() => operation(TagQueue), token).ConfigureAwait(false); }
-                catch (Exception error) when (IsTagQueueReadError(error)) { SetTagQueueError(error); throw; }
-                TagQueueSnapshot snapshot = snapshotOf(result);
-                Publish(snapshot);
-                _tagQueueDecisions.ForgetMissing(snapshot);
-                onCommitted?.Invoke(result, snapshot);
-                if (changed(result)) SignalChanged();
-                return result;
+                lock (_tagQueueOperations)
+                {
+                    token.ThrowIfCancellationRequested();
+                    TResult result;
+                    try { result = operation(TagQueue); }
+                    catch (Exception error) when (IsTagQueueReadError(error)) { SetTagQueueError(error); throw; }
+                    TagQueueSnapshot snapshot = snapshotOf(result);
+                    Publish(snapshot);
+                    _tagQueueDecisions.ForgetMissing(snapshot);
+                    if (changed(result)) SignalChanged();
+                    return result;
+                }
             }
             finally { _commands.Release(); }
         });
@@ -190,15 +288,19 @@ internal sealed partial class DesktopSessionHost
             try
             {
                 EnsureReady();
-                (TagQueueSnapshot Snapshot, TagQueueDecision Decision)? result;
-                try { result = await Task.Run(() => operation(TagQueue), token).ConfigureAwait(false); }
-                catch (Exception error) when (IsTagQueueReadError(error)) { SetTagQueueError(error); throw; }
-                if (result is not { } done) return null;
-                Publish(done.Snapshot);
-                committed(done.Decision);
-                _tagQueueDecisions.ForgetMissing(done.Snapshot);
-                SignalChanged();
-                return done.Decision;
+                lock (_tagQueueOperations)
+                {
+                    token.ThrowIfCancellationRequested();
+                    (TagQueueSnapshot Snapshot, TagQueueDecision Decision)? result;
+                    try { result = operation(TagQueue); }
+                    catch (Exception error) when (IsTagQueueReadError(error)) { SetTagQueueError(error); throw; }
+                    if (result is not { } done) return null;
+                    Publish(done.Snapshot);
+                    committed(done.Decision);
+                    _tagQueueDecisions.ForgetMissing(done.Snapshot);
+                    SignalChanged();
+                    return done.Decision;
+                }
             }
             finally { _commands.Release(); }
         });
@@ -210,6 +312,19 @@ internal sealed partial class DesktopSessionHost
         {
             lock (_tagQueueSync) return _tagQueueStore ??= new TagQueueStore(_profileLease.ProfileDirectory, _profileLease);
         }
+    }
+
+    private void AdoptRelocatedTagQueue(TagQueueSnapshot snapshot)
+    {
+        lock (_tagQueueSync)
+        {
+            if (_tagQueueSnapshot is { } current && snapshot.Revision >= current.Revision)
+            {
+                _tagQueueSnapshot = snapshot;
+                _tagQueueError = null;
+            }
+        }
+        SignalChanged();
     }
 
     private void Publish(TagQueueSnapshot snapshot)

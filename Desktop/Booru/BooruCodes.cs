@@ -8,8 +8,8 @@ namespace MeowChan.Desktop.Booru
     /// port, the production ports and the window models surface in command results, check summaries, watcher error
     /// codes and list faults. The core has no constants for them, so they are collected here (the source of truth for
     /// the window) and <c>BooruCodeTextTests</c> checks both that each has catalog text and that the core sources
-    /// produce no code missing from this list. Host/plugin failure codes (<c>http-*</c>, <c>access-denied</c>, …) have
-    /// their texts in <c>BooruStatusCatalog</c> (<c>booru.failure.*</c>) and are not repeated here.
+    /// produce no code missing from this list. Host/plugin failure codes use <c>BooruStatusCatalog</c>
+    /// (<c>booru.failure.*</c>).
     /// </summary>
     internal static class BooruCodes
     {
@@ -36,6 +36,7 @@ namespace MeowChan.Desktop.Booru
         internal const string ForeignPost = "foreign_post";
         internal const string PageRejected = "page_rejected";
         internal const string ProviderDeferred = "provider_deferred";
+        internal const string SourceWithheld = "source-withheld";
         internal const string SourceUnavailable = "source_unavailable";
         // The running plugin build does not bind to this SDK (worker code sdk-mismatch): unusable until a repair is confirmed and MeowChan restarted.
         internal const string PluginSdkMismatch = "plugin_sdk_mismatch";
@@ -61,8 +62,11 @@ namespace MeowChan.Desktop.Booru
 
         // Watcher search port (BooruWatcherSearchPort) and the production ports.
         internal const string WorkerUnavailable = "worker_unavailable";
+        internal const string WatcherQueryOutOfPolicy = "watcher_query_out_of_policy";
         internal const string MalformedPost = "malformed_post";
         internal const string NotAdmitted = "not_admitted";
+        internal const string InMediaTrash = "original_in_media_trash";
+        internal const string TargetUnconfirmed = "target_unconfirmed";
         internal const string BooruSource = "booru-source";
 
         // Host deferral reasons that end up as watcher codes.
@@ -70,7 +74,11 @@ namespace MeowChan.Desktop.Booru
         internal const string ProviderThrottled = "provider-throttled";
         internal const string ProviderUnavailable = "provider-unavailable";
 
+        // Host failure code resolved by BooruMessages.Failure.
+        internal const string AccountUnavailable = "booru-account-unavailable";
+
         // Window models and the search adapter.
+        internal const string ContentBlocked = "content-blocked";
         internal const string Busy = "busy";
         internal const string Canceled = "canceled";
         internal const string Closed = "closed";
@@ -91,9 +99,10 @@ namespace MeowChan.Desktop.Booru
             SearchResultMissing, SearchPortFault, ForeignPost, PageRejected, ProviderDeferred, SourceUnavailable, ProviderError,
             SearchResultUnknown, AdmissionFailed, ProviderCooldown, ProviderCooldownUnavailable, TransportResetFailed,
             TransportResetUnavailable, WatcherError, CheckFaulted, CheckAlreadyRunning, CooldownActive,
-            WatcherNotResumable, CooldownNotActive, MissingReason, MissingError, InvalidReason, InvalidError, WorkerUnavailable, MalformedPost, NotAdmitted, BooruSource,
+            WatcherNotResumable, CooldownNotActive, MissingReason, MissingError, InvalidReason, InvalidError,
+            WorkerUnavailable, WatcherQueryOutOfPolicy, MalformedPost, NotAdmitted, TargetUnconfirmed, InMediaTrash, BooruSource,
             BooruCooldown, ProviderThrottled, ProviderUnavailable,
-            Busy, Canceled, Closed, Exception, Error, NoWorker, UnknownResult, PageBinding, WrongPost, CancelNotPending, CancelFailed,
+            ContentBlocked, Busy, Canceled, Closed, Exception, Error, NoWorker, UnknownResult, PageBinding, WrongPost, CancelNotPending, CancelFailed,
             PluginSdkMismatch,
             // Domain codes whose texts already exist on goal (BooruStatusCatalog).
             "check_not_running", "watcher_paused", "watcher_already_paused", "watcher_already_active", "page_binding_mismatch",
@@ -129,12 +138,12 @@ namespace MeowChan.Desktop.Localization
             (P + "refusal_pending", "The queue refused the original, but the refusal could not be saved. The original may download after a restart. Try saving the refusal again.",
                 "Die Warteschlange hat das Original abgelehnt. Die Ablehnung konnte nicht gespeichert werden. Das Original kann nach einem Neustart heruntergeladen werden. Versuche erneut, die Ablehnung zu speichern."),
             (P + "scheduler_stopped", "MeowChan is closing; watchers are no longer checked.", "MeowChan wird beendet; Suchbeobachtungen werden nicht mehr geprüft."),
-            (P + "session_paused", "Downloads are paused for this session; watchers do not check automatically until you resume. Check now still works.",
-                "Die Sitzung ist pausiert; Suchbeobachtungen prüfen erst nach dem Fortsetzen wieder automatisch. „Jetzt prüfen“ funktioniert weiterhin."),
+            (P + "session_paused", "Watchers do not check automatically while the session is paused.",
+                "Während die Sitzung pausiert ist, prüfen Suchbeobachtungen nicht automatisch."),
             (P + "profile_suspended", "The profile is busy with a maintenance step; watchers continue afterwards.",
                 "Das Profil führt gerade einen Wartungsschritt aus; die Suchbeobachtungen laufen danach weiter."),
             (P + "scheduler_not_started", "Watchers are still starting. Try again in a moment.", "Die Suchbeobachtungen starten noch. Versuche es gleich noch einmal."),
-            (P + "invalid_query", "This search cannot be watched. Use one or two Danbooru tags.", "Diese Suche kann nicht beobachtet werden. Verwende ein oder zwei Danbooru-Tags."),
+            (P + "invalid_query", "This search cannot be watched. Use the selected source’s tag syntax.", "Diese Suche kann nicht beobachtet werden. Verwende die Tag-Syntax der ausgewählten Quelle."),
             (P + "watcher_exists", "A watcher for exactly this search already exists.", "Für genau diese Suche gibt es bereits eine Suchbeobachtung."),
             (P + "watcher_not_found", "This watcher no longer exists.", "Diese Suchbeobachtung gibt es nicht mehr."),
             (P + "rejected", "The watcher cannot do this in its current state.", "Die Suchbeobachtung kann das in ihrem aktuellen Zustand nicht."),
@@ -146,13 +155,13 @@ namespace MeowChan.Desktop.Localization
             (P + "search_port_fault", "The search failed inside MeowChan. The check was stopped; try again later.", "Die Suche ist innerhalb von MeowChan fehlgeschlagen. Die Prüfung wurde abgebrochen; versuche es später erneut."),
             (P + "foreign_post", "The provider's answer contained a post of another source. The check was stopped.", "Die Antwort des Anbieters enthielt einen Post einer anderen Quelle. Die Prüfung wurde abgebrochen."),
             (P + "page_rejected", "The provider's answer was not accepted. The check was stopped.", "Die Antwort des Anbieters wurde nicht angenommen. Die Prüfung wurde abgebrochen."),
-            (P + "provider_deferred", "Danbooru asked MeowChan to wait. The watcher checks again later.", "Danbooru hat MeowChan um Wartezeit gebeten. Die Suchbeobachtung prüft später erneut."),
+            (P + "provider_deferred", "The provider asked MeowChan to wait. The watcher checks again later.", "Der Anbieter hat MeowChan um Wartezeit gebeten. Die Suchbeobachtung prüft später erneut."),
             (P + "source_unavailable", "The Danbooru plugin is not available (disabled or not running). Nothing was requested; the watcher is unchanged.",
                 "Das Danbooru-Plugin ist nicht verfügbar (deaktiviert oder nicht gestartet). Es wurde nichts angefragt; die Suchbeobachtung ist unverändert."),
-            (P + "provider_error", "Danbooru answered with an error. Resume the watcher to try again.", "Danbooru hat mit einem Fehler geantwortet. Setze die Suchbeobachtung fort, um es erneut zu versuchen."),
+            (P + "provider_error", "The provider returned an error. Resume the watcher to try again.", "Der Anbieter hat mit einem Fehler geantwortet. Setze die Suchbeobachtung fort, um es erneut zu versuchen."),
             (P + "search_result_unknown", "The search returned an answer MeowChan does not understand. The check was stopped.", "Die Suche lieferte eine Antwort, die MeowChan nicht versteht. Die Prüfung wurde abgebrochen."),
             (P + "admission_failed", "New posts could not be added to the download queue. Resume the watcher to try again.", "Neue Posts konnten nicht in die Downloadwarteschlange übernommen werden. Setze die Suchbeobachtung fort, um es erneut zu versuchen."),
-            (P + "provider_cooldown", "Danbooru asked MeowChan to wait; no request is sent until the pause ends.", "Danbooru hat MeowChan um Wartezeit gebeten; bis zum Ende der Pause wird nichts angefragt."),
+            (P + "provider_cooldown", "The provider asked MeowChan to wait; no request is sent until the pause ends.", "Der Anbieter hat MeowChan um Wartezeit gebeten; bis zum Ende der Pause wird nichts angefragt."),
             (P + "provider_cooldown_unavailable", "MeowChan could not verify the provider cooldown. Watcher scheduling is paused for safety; no new request is sent while the cooldown is unknown.",
                 "MeowChan konnte die Anbieterpause nicht prüfen. Die Planung der Suchbeobachtungen ist vorsichtshalber angehalten; solange die Pause unbekannt ist, wird keine neue Anfrage gesendet."),
             (P + "transport_reset_failed", "The provider cooldown reset failed. The existing pause remains active; MeowChan did not confirm recovery.",
@@ -170,12 +179,17 @@ namespace MeowChan.Desktop.Localization
             (P + "invalid_reason", "The provider pause supplied an invalid reason code. The check was stopped.", "Die Anbieterpause enthielt einen ungültigen Grundcode. Die Prüfung wurde abgebrochen."),
             (P + "invalid_error", "The watcher check supplied an invalid error code. The check was stopped.", "Die Prüfung der Suchbeobachtung enthielt einen ungültigen Fehlercode. Die Prüfung wurde abgebrochen."),
             (P + "worker_unavailable", "The Danbooru plugin could not be started. Nothing was requested.", "Das Danbooru-Plugin konnte nicht gestartet werden. Es wurde nichts angefragt."),
+            (P + Booru.BooruCodes.WatcherQueryOutOfPolicy, "The watched search is invalid for this source. Create a new watcher with supported search terms.",
+                "Die beobachtete Suche ist für diese Quelle ungültig. Lege eine neue Suchbeobachtung mit unterstützten Suchbegriffen an."),
             (P + "malformed_post", "The provider's answer contained a post MeowChan cannot store.", "Die Antwort des Anbieters enthielt einen Post, den MeowChan nicht speichern kann."),
             (P + "not_admitted", "The download queue did not accept the original (it may be stopping). Try again.", "Die Downloadwarteschlange hat das Original nicht angenommen (sie wird eventuell beendet). Versuche es erneut."),
+            (P + Booru.BooruCodes.InMediaTrash, "The original belongs to the media trash. A parked file can be restored there. Emptying the trash keeps its old download location reserved.", "Dieses Original gehört zum Medienpapierkorb. Eine geparkte Datei lässt sich dort wiederherstellen. Nach dem Leeren bleibt ihr alter Downloadpfad reserviert."),
+            (P + Booru.BooruCodes.TargetUnconfirmed, "Select the download folder again in Settings and save to confirm its volume.", "Wähle den Downloadordner in den Einstellungen erneut aus und speichere, um den Datenträger zu bestätigen."),
             (P + "booru-source", "This post belongs to another source.", "Dieser Post gehört zu einer anderen Quelle."),
-            (P + "booru-cooldown", "Danbooru limited requests (HTTP 429). MeowChan waits before asking again.", "Danbooru hat Anfragen begrenzt (HTTP 429). MeowChan wartet, bevor es erneut anfragt."),
-            (P + "provider-throttled", "Danbooru is limiting requests. MeowChan waits before asking again.", "Danbooru begrenzt Anfragen. MeowChan wartet, bevor es erneut anfragt."),
-            (P + "provider-unavailable", "Danbooru is temporarily unavailable. The watcher tries again later.", "Danbooru ist vorübergehend nicht verfügbar. Die Suchbeobachtung versucht es später erneut."),
+            (P + "booru-cooldown", "The provider limited requests (HTTP 429). MeowChan waits before asking again.", "Der Anbieter hat Anfragen begrenzt (HTTP 429). MeowChan wartet, bevor es erneut anfragt."),
+            (P + "provider-throttled", "The provider is limiting requests. MeowChan waits before asking again.", "Der Anbieter begrenzt Anfragen. MeowChan wartet, bevor es erneut anfragt."),
+            (P + "provider-unavailable", "The provider is temporarily unavailable. The watcher tries again later.", "Der Anbieter ist vorübergehend nicht verfügbar. Die Suchbeobachtung versucht es später erneut."),
+            (P + Booru.BooruCodes.ContentBlocked, "Blocked by the Booru content rules.", "Durch die Booru-Inhaltsregeln gesperrt."),
             (P + "busy", "Another action is still running.", "Eine andere Aktion läuft noch."),
             (P + "canceled", "The action was cancelled.", "Die Aktion wurde abgebrochen."),
             (P + "closed", "The window was closed.", "Das Fenster wurde geschlossen."),

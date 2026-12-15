@@ -399,7 +399,7 @@ public sealed class BooruProducerLifecycleTests
     public async Task AKernelRefusalForAnAnnouncedTransitionIsNotAStorageErrorAndDoesNotBackOffTheResumedCheck()
     {
         using TempDirectory directory = new();
-        SchedulerCdn cdn = new();
+        using SchedulerCdn cdn = new();
         await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
         await profile.Queue!.SetPausedAsync(true);
         SchedulerClock clock = new(T0);
@@ -488,7 +488,7 @@ public sealed class BooruProducerLifecycleTests
         search.Publish("cat", 100);
         BooruProducerLifecycle lifecycle = new(profile.Lease.Admission);
         lifecycle.Open();
-        DanbooruWatcherScheduler scheduler = new(profile.Catalog, search, new CountingAdmission(), clock, Options(), lifecycle);
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search, new CountingAdmission(), clock, Options(), lifecycle);
         scheduler.Load();
         scheduler.AddWatcher("cat");
         await scheduler.RunNextAsync();
@@ -517,7 +517,7 @@ public sealed class BooruProducerLifecycleTests
     // ---- Real shared queue: deadlock regressions ----------------------------------------------------
 
     /// <summary>A queue producer generation as the Registry installs and drains it around an exclusive operation.</summary>
-    private sealed class QueueFamily(SchedulerProfile profile)
+    private sealed class QueueFamily(SchedulerProfile profile) : IAsyncDisposable
     {
         private MeowChan.Persistence.ProfileProducerEpoch? _epoch;
 
@@ -543,15 +543,20 @@ public sealed class BooruProducerLifecycleTests
             Install();
             profile.Queue!.ResumeProfileProducers();
         }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_epoch is not null) await DrainAsync();
+        }
     }
 
     [Fact]
     public async Task AWatcherAdmissionParkedAtTheSuspendedQueueDoesNotPinTheDrainAndTheReplayedPageIsAdmittedOnce()
     {
         using TempDirectory directory = new();
-        SchedulerCdn cdn = new();
+        using SchedulerCdn cdn = new();
         await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
-        QueueFamily queue = new(profile);
+        await using QueueFamily queue = new(profile);
         queue.Install();
         SchedulerClock clock = new(T0);
         FakeDanbooruSearch search = new(clock) { ClaimFactory = cdn.Claim };
@@ -599,7 +604,7 @@ public sealed class BooruProducerLifecycleTests
     public async Task PendingRecoveryParkedAtTheSuspendedQueueIsCutDrainedAndRestartedOnceInTheNewGeneration()
     {
         using TempDirectory directory = new();
-        SchedulerCdn cdn = new();
+        using SchedulerCdn cdn = new();
         BooruPostClaim post = cdn.Claim(73);
         await using (SchedulerProfile first = new(directory.Path, withQueue: true, cdn))
         {
@@ -610,7 +615,7 @@ public sealed class BooruProducerLifecycleTests
 
         await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
         Assert.Single(profile.Originals!.GetPendingOriginals());
-        QueueFamily queue = new(profile);
+        await using QueueFamily queue = new(profile);
         queue.Install();
         await queue.SuspendAsync();
         BooruProducerLifecycle lifecycle = new(profile.Lease.Admission);
@@ -645,7 +650,7 @@ public sealed class BooruProducerLifecycleTests
     public async Task TheHostStartWaitsForAnOpenGenerationAndFailsWhenTheFamilyRequiresRecovery()
     {
         using TempDirectory directory = new();
-        SchedulerCdn cdn = new();
+        using SchedulerCdn cdn = new();
         await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
         SchedulerClock clock = new(T0);
         BooruProducerLifecycle lifecycle = new(profile.Lease.Admission);
@@ -670,7 +675,7 @@ public sealed class BooruProducerLifecycleTests
     public async Task AStartWaitingForTheGenerationIsCancellableAndStaysRetryable()
     {
         using TempDirectory directory = new();
-        SchedulerCdn cdn = new();
+        using SchedulerCdn cdn = new();
         await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
         SchedulerClock clock = new(T0);
         BooruProducerLifecycle lifecycle = new(profile.Lease.Admission);
@@ -683,6 +688,123 @@ public sealed class BooruProducerLifecycleTests
         lifecycle.Open();
         await host.StartAsync().WaitAsync(TestWait.Timeout);
         Assert.True(host.Scheduler.GetSnapshot().Running);
+    }
+
+    [Fact]
+    public async Task ExclusiveReservationBeforeContentRequestCancelsCleanlyWithoutFaultingWatcher()
+    {
+        using TempDirectory directory = new();
+        await using SchedulerProfile profile = new(directory.Path);
+        SchedulerClock clock = new(T0);
+        FakeDanbooruSearch search = new(clock);
+        search.Publish("cat", 100);
+        BooruProducerLifecycle lifecycle = new(profile.Lease.Admission);
+        lifecycle.Open();
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search, new CountingAdmission(), clock, Options(), lifecycle);
+        scheduler.Load();
+        scheduler.AddWatcher("cat");
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+
+        search.Publish("cat", 101, 100);
+        clock.Advance(Interval);
+        Task<ProfileAdmissionToken>? reservation = null;
+        profile.Catalog.AfterAdmittedMutationForTests = _ =>
+        {
+            // Fire between BeginCheck's Checking write and RunPagesAsync's BeginContentRequest.
+            profile.Catalog.AfterAdmittedMutationForTests = null;
+            lifecycle.BeginTransition();
+            reservation = profile.Lease.Admission.EnterExclusiveAsync().AsTask();
+        };
+
+        DanbooruWatcherCheckSummary stopped = (await scheduler.RunNextAsync().WaitAsync(TestWait.Timeout))!;
+        Assert.NotNull(reservation);
+        await lifecycle.CutAndDrainAsync().WaitAsync(TestWait.Timeout);
+        lifecycle.ReleaseDrained();
+        using (ProfileAdmissionToken exclusive = await reservation!.WaitAsync(TestWait.Timeout))
+        {
+            Assert.Equal(DanbooruWatcherCheckKind.Cancelled, stopped.Kind);
+            Assert.Equal(DanbooruWatcherScheduler.ProfileSuspendedCode, stopped.Code);
+            BooruWatcherRecord stored = Assert.Single(profile.Catalog.Read().Watchers);
+            Assert.Equal(nameof(DanbooruWatcherState.Active), stored.State);
+            Assert.Null(stored.ErrorCode);
+            Assert.Equal("100", stored.HighWaterMark);
+        }
+
+        lifecycle.Open();
+        DanbooruWatcherCheckSummary resumed = (await scheduler.RunNextAsync().WaitAsync(TestWait.Timeout))!;
+        Assert.Equal(DanbooruWatcherCheckKind.Completed, resumed.Kind);
+        Assert.Equal("101", Assert.Single(profile.Catalog.Read().Watchers).HighWaterMark);
+    }
+
+    [Fact]
+    public async Task ExclusiveReservationDuringWatcherPageObservationPersistsContentWithoutOrphaningScopeFence()
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        await using (SchedulerProfile profile = new(directory.Path, withQueue: true, cdn))
+        {
+            await using QueueFamily queue = new(profile);
+            queue.Install();
+            SchedulerClock clock = new(T0);
+            BooruPostClaim stored50 = cdn.Claim(50) with
+            {
+                Fields = cdn.Claim(50).Fields | BooruPostClaimPresence.Rating | BooruPostClaimPresence.Score,
+                Rating = BooruPostClaimRating.General, RawRating = "g", Score = 5
+            };
+            BooruPostClaim stored100 = cdn.Claim(100) with
+            {
+                Fields = cdn.Claim(100).Fields | BooruPostClaimPresence.Rating | BooruPostClaimPresence.Score,
+                Rating = BooruPostClaimRating.General, RawRating = "g", Score = 10
+            };
+            profile.Catalog.UpsertPost(stored50, T0);
+            profile.Catalog.UpsertPost(stored100, T0);
+
+            FakeDanbooruSearch search = new(clock) { ClaimFactory = cdn.Claim };
+            search.Publish("cat", 100);
+            BooruProducerLifecycle lifecycle = new(profile.Lease.Admission);
+            lifecycle.Open();
+            await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search,
+                new DanbooruWatcherQueueAdmission(profile.Originals!, profile.Catalog, clock), clock, Options(), lifecycle);
+            scheduler.Load();
+            scheduler.AddWatcher("cat");
+            Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+
+            clock.Advance(Interval);
+            TaskCompletionSource inSearch = Signal();
+            TaskCompletionSource releaseSearch = Signal();
+            search.Hold = async (_, _, _) => { inSearch.TrySetResult(); await releaseSearch.Task; };
+            search.Next((_, _) => new DanbooruWatcherSearchSnapshot("cat", null,
+                [cdn.Claim(101), stored100 with { Score = 20 }], IsEnd: true));
+
+            Task<DanbooruWatcherCheckSummary?> running = scheduler.RunNextAsync();
+            await inSearch.Task.WaitAsync(TestWait.Timeout);
+
+            // Reserve exclusive admission and cut while the watcher holds its observation marker and running.Use.Admission.
+            lifecycle.BeginTransition();
+            Task<ProfileAdmissionToken> reservation = profile.Lease.Admission.EnterExclusiveAsync().AsTask();
+            Assert.Throws<InvalidOperationException>(() => profile.Lease.Admission.EnterStoreWriter());
+            Task drained = lifecycle.CutAndDrainAsync();
+
+            // Let the already-in-flight page arrive and observe post 100 (Score 10 -> 20) while EnterStoreWriter is blocked.
+            releaseSearch.TrySetResult();
+            DanbooruWatcherCheckSummary stopped = (await running.WaitAsync(TestWait.Timeout))!;
+            await Task.WhenAll(drained, queue.DrainAsync()).WaitAsync(TestWait.Timeout);
+            lifecycle.ReleaseDrained();
+            using (ProfileAdmissionToken exclusive = await reservation.WaitAsync(TestWait.Timeout))
+            {
+                Assert.Equal(DanbooruWatcherCheckKind.Cancelled, stopped.Kind);
+                Assert.Equal(DanbooruWatcherScheduler.ProfileSuspendedCode, stopped.Code);
+                Assert.Equal(nameof(DanbooruWatcherState.Active), Assert.Single(profile.Catalog.Read().Watchers).State);
+                Assert.Null(Assert.Single(profile.Catalog.Read().Watchers).ErrorCode);
+                Assert.Equal(20, profile.Catalog.TryGetPost("danbooru", "100")!.Post.Score);
+                Assert.Empty(Directory.EnumerateFiles(directory.Path, BooruPendingContentStore.ObservationMarkerPrefix + "*"));
+            }
+        }
+
+        // After restart, neither the unrelated post 50 nor observed post 100 may be fenced as unconfirmed.
+        await using SchedulerProfile reopened = new(directory.Path);
+        Assert.False(reopened.Catalog.NeedsContentConfirmation(new("danbooru", BooruPostKey.DefaultInstance, "50")));
+        Assert.False(reopened.Catalog.NeedsContentConfirmation(new("danbooru", BooruPostKey.DefaultInstance, "100")));
     }
 
     private sealed class DelegatingAdmission(IDanbooruWatcherAdmissionPort inner) : IDanbooruWatcherAdmissionPort

@@ -8,6 +8,27 @@
     <NuGetLockFilePath Condition="'$(MeowChanReleaseLockRuntime)' != ''">$(MSBuildProjectDirectory)/packages.release.$(MeowChanReleaseLockRuntime).lock.json</NuGetLockFilePath>
     <RestoreLockedMode Condition="'$(RestoreLockedMode)' == ''">true</RestoreLockedMode>
   </PropertyGroup>
+  <!-- The NuGet package copies its Content independently to each consuming output. -->
+  <PropertyGroup Condition="'$(MeowChanIntelVlcCache)' != 'false' and '$(VlcMacEnabled)' != 'false' and '$(NETCoreSdkPortableRuntimeIdentifier)' == 'osx-x64' and ('$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'osx-x64') and ('$(MSBuildProjectName)' == 'MeowChan' or '$(MSBuildProjectName)' == 'MeowChan.DesktopTests' or '$(MSBuildProjectName)' == 'MeowChan.DesktopSmoke')">
+    <_MeowChanIndexIntelVlc>true</_MeowChanIndexIntelVlc>
+  </PropertyGroup>
+  <PropertyGroup>
+    <_MeowChanIntelVlcScript>$(MSBuildThisFileDirectory)scripts/try-index-intel-vlc.sh</_MeowChanIntelVlcScript>
+  </PropertyGroup>
+  <Target Name="IndexIntelVlcBuildOutput" AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(_MeowChanIndexIntelVlc)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="/bin/sh &quot;$(_MeowChanIntelVlcScript)&quot; &quot;$(TargetDir)&quot; --receipt &quot;$(IntermediateOutputPath)intel-vlc-build.sha256&quot;" />
+    <ItemGroup Condition="Exists('$(IntermediateOutputPath)intel-vlc-build.sha256')">
+      <FileWrites Include="$(TargetDir)/libvlc/osx-x64/lib/vlc/plugins/plugins.dat;$(IntermediateOutputPath)intel-vlc-build.sha256" />
+    </ItemGroup>
+  </Target>
+  <Target Name="IndexIntelVlcPublishOutput" AfterTargets="CopyFilesToPublishDirectory"
+          Condition="'$(_MeowChanIndexIntelVlc)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="/bin/sh &quot;$(_MeowChanIntelVlcScript)&quot; &quot;$(PublishDir)&quot; --receipt &quot;$(IntermediateOutputPath)intel-vlc-publish.sha256&quot;" />
+    <ItemGroup Condition="Exists('$(IntermediateOutputPath)intel-vlc-publish.sha256')">
+      <FileWrites Include="$(PublishDir)/libvlc/osx-x64/lib/vlc/plugins/plugins.dat;$(IntermediateOutputPath)intel-vlc-publish.sha256" />
+    </ItemGroup>
+  </Target>
   <!-- Frozen, diagnostic-specific debt only; never disable the four rules by file or symbol. -->
   <ItemGroup Condition="'$(MSBuildProjectName)' != 'AnalyzerBaseline' and '$(MSBuildProjectName)' != 'AnalyzerBaseline.Tests' and '$(DisableAnalyzerBaseline)' != 'true'">
     <ProjectReference Include="$(MSBuildThisFileDirectory)scripts/AnalyzerBaseline/AnalyzerBaseline.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

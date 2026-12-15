@@ -15,7 +15,6 @@ namespace MeowChan;
 public sealed partial class TaggingPage
 {
     private TaggingEmptyKind _emptyKind;
-    private ContextMenuHost? _emptyMoreHost;
     private TaggingQueueCounts _emptyScopeCounts;
 
     private Button? PrimaryEmptyAction => _emptyKind switch
@@ -37,16 +36,15 @@ public sealed partial class TaggingPage
     private void InitializeEmptyStates()
     {
         CommandBindings.EnsureIconBeforeText(_emptyMedia, CommandCatalog.Get("navigation.media").Icon);
-        CommandBindings.EnsureIconBeforeText(_emptyHow, "help-circle");
+        CommandBindings.EnsureIconBeforeText(_emptyHow, "help-circle", opensMenu: true);
         CommandBindings.EnsureIconBeforeText(_emptyReviewSkipped, CommandCatalog.Get("tags.queue.skip").Icon);
-        CommandBindings.EnsureIconBeforeText(_emptyMore, "more-horizontal");
         AutomationProperties.SetAutomationId(_emptyShowAll, _emptyShowAll.Name);
-        PopupToggle.Prepare(_emptyMore);
+        WorkViewMoreSurface.PrepareKeyboardToggle(_emptyMore);
+        _help.ShowMenuChevron();
         PopupToggle.BindFlyout(_help, _help.Popover);
         PopupToggle.BindFlyout(_emptyHow, _help.Popover);
-        _emptyMoreHost = new ContextMenuHost(_emptyMore, ComposeEmptyMoreMenu, fallbackFocus: FocusOnOpen, toggle: true);
+        _emptyMore.Click += (_, _) => WorkViewMoreSurface.Open(_emptyMore, EmptyMoreEntries());
         _emptyMedia.Click += (_, _) => AddRequested?.Invoke();
-        _emptyMore.Click += (_, _) => _emptyMoreHost.Activate();
         _emptyReviewSkipped.Click += (_, _) =>
         {
             Filter = TaggingQueueFilter.Skipped;
@@ -68,8 +66,7 @@ public sealed partial class TaggingPage
     private void LocalizeEmptyStates()
     {
         _emptyHow.Content = Texts.T("tagging.page.empty.how");
-        _emptyMore.Content = Texts.T("workview.more");
-        AutomationProperties.SetName(_emptyMore, Texts.T("workview.moreOptions"));
+        WorkViewMoreSurface.Configure(_emptyMore, EmptyMoreEntries());
     }
 
     private void RenderEmptyState(TagQueueSnapshot queue)
@@ -89,13 +86,22 @@ public sealed partial class TaggingPage
             TaggingEmptyKind.FilterNoHits => Texts.T(Filter == TaggingQueueFilter.Untagged ? "tagging.page.filterEmpty.untagged" : "tagging.page.filterEmpty"),
             _ => null
         };
+        _emptyState.Title = _emptyKind switch
+        {
+            TaggingEmptyKind.QueueEmpty => Texts.T("emptyState.tagging.title"),
+            TaggingEmptyKind.AllDone => Texts.T("emptyState.tagging.reviewedTitle"),
+            TaggingEmptyKind.GroupEmpty => Texts.T("emptyState.tagging.groupTitle"),
+            TaggingEmptyKind.FilterNoHits => Texts.T("emptyState.filtered.title"),
+            _ => null
+        };
+        _emptyState.RefreshAutomation();
         _emptyMedia.Content = Texts.T(decided ? "tagging.page.empty.add" : "tagging.page.empty.media");
-        _emptyMedia.IsVisible = _emptyKind == TaggingEmptyKind.QueueEmpty || decided && !reviewSkipped;
+        _emptyMedia.IsVisible = _emptyKind is TaggingEmptyKind.QueueEmpty or TaggingEmptyKind.AllDone;
         _emptyHow.IsVisible = _emptyKind == TaggingEmptyKind.QueueEmpty;
         _emptyReviewSkipped.Content = reviewSkipped
             ? Texts.T("tagging.page.empty.reviewSkipped", _emptyScopeCounts.Skipped.ToString("N0", Texts.Culture)) : null;
         _emptyReviewSkipped.IsVisible = reviewSkipped;
-        _emptyMore.IsVisible = decided;
+        WorkViewMoreSurface.Configure(_emptyMore, EmptyMoreEntries());
         _emptyShowAll.Content = _emptyKind == TaggingEmptyKind.GroupEmpty ? Texts.T("tagging.page.empty.group.assign") : Texts.T("tagging.page.empty.showAll");
         string showAllIcon = _emptyKind == TaggingEmptyKind.GroupEmpty ? "arrow-left" : CommandCatalog.Get("media.filter.reset-all").Icon;
         if (IconButtons.KeyOf(_emptyShowAll) != showAllIcon)
@@ -112,22 +118,21 @@ public sealed partial class TaggingPage
 
     internal ContextMenuModel? EmptyMoreMenuModel() => ComposeEmptyMoreMenu()?.ToModel();
 
+    private WorkViewMoreSurface.Entry[] EmptyMoreEntries() => EmptyMoreMenuModel() is { } model
+        ? WorkViewMoreSurface.Entries(model) : [];
+
     private ContextMenuBuilder? ComposeEmptyMoreMenu()
     {
         if (_emptyKind != TaggingEmptyKind.AllDone) return null;
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(Texts.T("workview.moreOptions"));
         if (_emptyScopeCounts.Skipped > 0)
-        {
-            menu.Item("tagging.empty.add", Texts.T("tagging.page.empty.add"), () => AddRequested?.Invoke(),
-                AddRequested != null, icon: CommandCatalog.Get("navigation.media").Icon);
             menu.Item("tagging.empty.reopen", Texts.T("tagging.page.empty.reopen"),
                 () => OpenActions.Start(ReopenSkippedAsync, "tagging.empty.reopen"), CanChange,
                 icon: CommandCatalog.Get(TaggingCommands.MarkOpen).Icon);
-        }
         if (_emptyScopeCounts.Done > 0)
             menu.Item("tagging.clear-done", CommandCatalog.Label("tagging.clear-done"),
                 () => OpenActions.Start(ClearFinishedInScopeAsync, "tagging.clear-done"), CanChange,
-                icon: CommandCatalog.Get("tagging.clear-done").Icon);
+                icon: CommandCatalog.Get("tagging.clear-done").Icon, dangerous: true);
         return menu;
     }
 

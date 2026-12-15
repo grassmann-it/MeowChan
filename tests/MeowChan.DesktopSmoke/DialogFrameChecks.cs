@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -145,6 +147,33 @@ internal static partial class DialogFrameChecks
             Require(text.Contains(expected, StringComparison.Ordinal), label + ": error strip text '" + text + "' lacks '" + expected + "'");
         }
         await VerifyFrameAsync(root, label);
+    }
+
+    internal static async Task VerifyErrorDetailsAsync(Window window, string label, string raw)
+    {
+        Control strip = Part<Control>(window, DialogFrame.ErrorStripName, label);
+        ToggleButton details = Part<ToggleButton>(strip, "DialogErrorDetails", label);
+        Require(details.IsEffectivelyVisible && details.IsChecked != true
+            && AutomationProperties.GetName(details) == Texts.T("action.details"), label + ": details must start collapsed.");
+        Require(strip.GetVisualDescendants().OfType<TextBlock>().All(text => text.Text?.Contains(raw, StringComparison.Ordinal) != true)
+            && Find<Button>(strip, "DialogErrorCopy")?.IsEffectivelyVisible != true, label + ": collapsed details expose the raw error or copy button.");
+        details.IsChecked = true;
+        try
+        {
+            await Settle();
+            TextBlock diagnostic = Part<TextBlock>(strip, "DialogErrorDiagnostic", label);
+            Button copy = Part<Button>(strip, "DialogErrorCopy", label);
+            Require(diagnostic.IsEffectivelyVisible && diagnostic.Text == raw
+                && copy.IsEffectivelyVisible && Equals(copy.Content, Texts.T("diagnostics.copy")),
+                label + ": expanded details did not show the raw error and Copy.");
+            await ClipboardChecks.CheckIsolatedCopyAsync(window, () =>
+            {
+                SmokeActionClick.Execute(copy);
+                return Task.CompletedTask;
+            }, [], [], exactText: raw);
+            await VerifyFrameAsync(window, label + " details");
+        }
+        finally { details.IsChecked = false; }
     }
 
     internal static void Capture(Control root, string name)

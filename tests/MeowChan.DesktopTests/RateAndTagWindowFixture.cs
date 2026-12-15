@@ -8,6 +8,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
@@ -23,7 +24,8 @@ internal static class RateAndTagWindowFixture
             new("43", 0, PostFieldPresence.All, Html: "Saved picture", Attachments: [media.Attachment]),
             new("44", 1, PostFieldPresence.All, Html: "Text only")
         ];
-        return new(new(media.Binding!.Reference.Resource, "https://offline.invalid/thread/42", "Rate and tag fixture",
+        var thread = media.Binding!.Reference.Resource;
+        return new(new(thread, "https://offline.invalid/thread/" + thread.Thread, "Rate and tag fixture",
             media.Directory, ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, posts.Length, 1),
             posts, [media.Directory], decimalPostOrder: true);
     }
@@ -37,6 +39,10 @@ internal static class RateAndTagWindowFixture
     }
 
     internal static void RunMediaPage(Func<MainWindow, MediaPage, Task> test) =>
+        RunMediaPage((window, page, _) => test(window, page), duplicateBytes: false);
+
+    internal static void RunMediaPage(Func<MainWindow, MediaPage, DesktopSessionHost, Task> test,
+        bool duplicateBytes, WorkView workView = WorkView.Advanced, double width = 1440) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -46,16 +52,19 @@ internal static class RateAndTagWindowFixture
             {
                 using TempDirectory profile = new();
                 using var media = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false);
+                using var duplicate = duplicateBytes ? await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false,
+                    fileName: "duplicate.png", resource: View(media).Summary.Id with { Thread = "41" }) : null;
                 new Config
                 {
                     DownloadPath = Path.Combine(profile.Path, "downloads"), FirstRunSetupVersion = 1, DownloadsPaused = true,
-                    WorkspaceMode = "Advanced", Language = "en"
+                    WorkspaceMode = workView.ToSetting(), Language = "en"
                 }.SaveConfig(profile.Path);
                 await SeedAsync(profile.Path, View(media));
+                if (duplicate != null) await SeedAsync(profile.Path, View(duplicate));
 
                 await using DesktopSessionHost session = new(profile.Path, Array.Empty<IImageBoard>(),
                     updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
-                await using MainWindow window = new(session) { Width = 1440, Height = 900, Classes = { MotionPolicy.OffClass } };
+                await using MainWindow window = new(session) { Width = width, Height = 900, Classes = { MotionPolicy.OffClass } };
                 window.Show();
                 window.PlatformImpl!.Activated?.Invoke();
                 await window.StartupTimingRestoreTask;
@@ -66,10 +75,11 @@ internal static class RateAndTagWindowFixture
                 await BooruTestSupport.WaitAsync(() =>
                 {
                     window.UpdateLayout();
-                    return page.Grid.ItemCount == 1 && page.Grid.ContainerFromIndex(0) != null;
+                    return page.Grid.ItemCount == 1 && page.Grid.ContainerFromIndex(0) != null
+                        && page.Tiles is [{ } tile] && tile.Occurrences.Count == (duplicateBytes ? 2 : 1);
                 }, "the Media page to show the saved picture");
                 page.Grid.SelectedIndex = 0;
-                try { await test(window, page); }
+                try { await test(window, page, session); }
                 finally { QuickTagPopover.Current?.Close(); }
             }
         });

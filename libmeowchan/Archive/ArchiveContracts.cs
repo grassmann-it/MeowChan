@@ -97,14 +97,19 @@ public sealed class ArchivedThreadView
 {
     private readonly CapturedPost[] _posts;
     internal ArchivedThreadView(ArchiveThreadSummary summary, IEnumerable<CapturedPost> posts, IEnumerable<string>? mediaDirectories = null,
-        bool? decimalPostOrder = null)
+        bool? decimalPostOrder = null, string? profileDirectory = null)
     {
+        ProfileDirectory = profileDirectory;
         Summary = summary;
         DecimalPostOrder = decimalPostOrder;
         MediaDirectories = Array.AsReadOnly((mediaDirectories ?? Array.Empty<string>()).ToArray());
         _posts = ArchivePostOrder.Sort(summary.Id, posts.Select(ArchiveCaptureMerge.CopyPost), decimalPostOrder);
     }
+    internal string? ProfileDirectory { get; }
     public ArchiveThreadSummary Summary { get; }
+    /// <summary>Display title of this thread (subject, else shortened opening text, else post number); never persisted.</summary>
+    internal string DisplayTitle => ThreadTitleText.Display(this);
+    internal string? OpeningHtmlForTitle => ThreadTitleText.OpeningHtml(Summary.Id, _posts);
     // Preserve the stored nullable contract for passive native export; sorting's legacy
     // fallback is an interpretation, not a reason to rewrite the captured contract.
     internal bool? DecimalPostOrder { get; }
@@ -200,7 +205,11 @@ public static class ArchiveCaptureMerge
         return next with { Width = next.Width ?? previous.Width, Height = next.Height ?? previous.Height };
     }
 
-    internal static CapturedPost CopyPost(CapturedPost post)
+    internal static CapturedPost CopyPost(CapturedPost post) =>
+        WithFrozenAttachments(post, post.Fields.HasFlag(PostFieldPresence.Attachments) && post.Attachments != null
+            ? Array.AsReadOnly(post.Attachments.ToArray()) : null);
+
+    internal static CapturedPost WithFrozenAttachments(CapturedPost post, IReadOnlyList<CapturedAttachment>? attachments)
     {
         bool Has(PostFieldPresence field) => (post.Fields & field) != 0;
         return post with
@@ -210,9 +219,7 @@ public static class ArchiveCaptureMerge
             Author = Has(PostFieldPresence.Author) ? post.Author : null,
             Html = Has(PostFieldPresence.Html) ? post.Html : null,
             IsDeleted = Has(PostFieldPresence.IsDeleted) && post.IsDeleted,
-            Attachments = Has(PostFieldPresence.Attachments) && post.Attachments == null ? null
-                : Array.AsReadOnly((Has(PostFieldPresence.Attachments)
-                    ? post.Attachments! : Array.Empty<CapturedAttachment>()).ToArray())
+            Attachments = Has(PostFieldPresence.Attachments) ? attachments : Array.Empty<CapturedAttachment>()
         };
     }
 }

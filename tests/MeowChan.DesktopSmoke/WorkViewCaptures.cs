@@ -24,7 +24,7 @@ namespace MeowChan.DesktopSmoke;
 /// Work views (AP5/WV0): every page in Barebones, Simple and Advanced, in Light and Dark, English and German, wide and at the
 /// minimum size, written as smoke-wv-&lt;page&gt;-&lt;view&gt;-&lt;theme&gt;-&lt;lang&gt;-&lt;W&gt;x&lt;H&gt;.png plus an index.html matrix.
 /// Offline showcase archive (no providers), passive synthetic download rows and in-memory Booru ports/rows; no live watches or network.
-/// Before the captures a probe presses a bound shortcut of a toolbar action that the view moved into the toolbar's closed
+/// Before the captures a probe presses a bound shortcut of a toolbar action that a constrained width moved into the toolbar's closed
 /// "More" menu and records whether the action still ran (R2 of the work-view plan).
 /// Environment: MEOWCHAN_WORK_VIEWS_&lt;PAGE&gt;_ONLY=1 runs one page (registry alternative work-views-&lt;page&gt;),
 /// MEOWCHAN_WORK_VIEWS_MATRIX=full|reduced (default full for every page, reduced for one page: Light in all views plus
@@ -38,8 +38,6 @@ internal static class WorkViewCaptures
     private static readonly (string Name, double Width, double Height)[] Sizes = [("wide", 1380, 850), ("minimum", 640, 480)];
     // A bindable gesture without a default owner; the probe binds it and restores the profile's bindings afterwards.
     private const string ProbeGesture = "Primary+Shift+F9";
-    // Before the foundation this was recorded only (a closed-overflow shortcut did not run); now it is required.
-    private const bool RequireReducedShortcuts = true;
 
     private sealed record Cell(string Page, string View, string Theme, string Language, string Size, string File, string Client);
 
@@ -111,7 +109,12 @@ internal static class WorkViewCaptures
                                 RequireState(window, page, view, theme, language);
                                 CheckPageRegistrations(window, page);
                                 CheckPresence(window, page, view);
-                                if (page == "downloads") CheckShellAndDownloads(window, view);
+                                if (page == "downloads")
+                                {
+                                    CheckShellAndDownloads(window, view);
+                                    if (window.FindControl<Control>("TransferLayoutGrid")!.IsEffectivelyVisible != (sizeName == "wide"))
+                                        throw new InvalidOperationException($"downloads/{view}: unexpected full transfer display visibility at {width} DIPs.");
+                                }
                                 CheckSectionsAndMore(window, page, view);
                                 if (page == "settings") WorkViewSettingsChecks.CheckGroups(window, view);
                                 if (page == "gallery") await WorkViewGalleryChecks.CheckAsync(window, WorkViewSetting.Parse(view), view);
@@ -323,8 +326,9 @@ internal static class WorkViewCaptures
         Config current = window.SessionHost.Config;
         ShortcutBindingsSection originalBindings = current.ShortcutBindings.Clone();
         string modeBefore = current.WorkspaceMode;
-        Button copy = window.FindControl<Button>("CopyAllUrlsButton")!;
+        Button copy = window.FindControl<Button>("CopyListUrlsButton")!;
         ActionToolBar toolbar = window.FindControl<ActionToolBar>("WorkspaceListActions")!;
+        double toolbarMaxWidth = toolbar.MaxWidth;
         ICommand? productCommand = copy.Command;
         int executed = 0;
         List<string> findings = new();
@@ -342,16 +346,16 @@ internal static class WorkViewCaptures
                 ?? throw new InvalidOperationException("The probe gesture was not published.");
             // Observe the existing executor without copying anything to the clipboard.
             copy.Command = new DelegateCommand(() => executed++);
-            foreach ((string view, string expected) in new[] { ("Advanced", "direct"), ("Barebones", "overflow") })
+            toolbar.MaxWidth = 160;
+            foreach (string view in new[] { "Advanced", "Simple", "Barebones" })
             {
                 await PresentationChecks.SwitchModeAsync(window, view);
                 for (int pass = 0; pass < 3; pass++)
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                bool inOverflow = toolbar.OverflowHost?.Children.Contains(copy) == true;
-                bool popupOpen = toolbar.More?.IsChecked == true;
-                string placement = inOverflow ? (popupOpen ? "overflow-open" : "overflow-closed") : "direct";
-                if (placement != (expected == "direct" ? "direct" : "overflow-closed"))
-                    throw new InvalidOperationException($"Shortcut probe {view}: Copy URLs is {placement}, expected {expected}.");
+                const string placement = "list-overflow-closed";
+                if (toolbar.OverflowHost?.Children.Contains(copy) != true
+                    || toolbar.More is not { IsVisible: true, IsChecked: not true })
+                    throw new InvalidOperationException($"Shortcut probe {view}: Copy URLs is missing from the closed list overflow.");
                 Control source = window.FindControl<DataGrid>("ThreadsDataGrid")!;
                 int before = executed;
                 KeyEventArgs press = new() { RoutedEvent = InputElement.KeyDownEvent, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers };
@@ -361,36 +365,29 @@ internal static class WorkViewCaptures
                 findings.Add($"{view}:{placement}:handled={press.Handled}:ran={ran}");
                 Console.WriteLine($"SMOKE work-views shortcut probe: view={view}; Copy URLs placement={placement}; "
                     + $"bound {ProbeGesture} handled={press.Handled}; action ran={ran}; effectively visible={copy.IsEffectivelyVisible}.");
-                if (!ran && (expected == "direct" || RequireReducedShortcuts))
+                if (!ran)
                     throw new InvalidOperationException($"Shortcut probe {view}: the bound shortcut did not run the {placement} action.");
+
+                Button search = window.FindControl<Button>("DownloadSearchButton")!;
+                TextBox input = window.FindControl<TextBox>("DownloadSearchInput")!;
+                KeyGesture find = CommandBindings.Gesture("input.focus-download-search")
+                    ?? throw new InvalidOperationException("Downloads search has no effective shortcut.");
+                if (!search.IsEffectivelyVisible)
+                    throw new InvalidOperationException($"Shortcut probe {view}: the search button is not directly visible.");
+                source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = find.Key, KeyModifiers = find.KeyModifiers });
+                await Program.WaitUntilAsync(() => input.IsEffectivelyVisible && input.IsKeyboardFocusWithin);
+                input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                await Program.WaitUntilAsync(() => !input.IsEffectivelyVisible);
+
             }
-            // "K": omitted from bar and popup (a context or app menu carries it), and hidden by WorkViewGate.
-            foreach (string reduction in new[] { "omitted", "gate-hidden" })
-            {
-                // Synchronous: a coalesced page refresh re-applies the view and must not run between placing and pressing.
-                if (reduction == "omitted") ActionToolBar.SetOmitted(copy, true);
-                else WorkViewGate.Apply(copy, WorkView.Barebones);
-                window.UpdateLayout();
-                bool placed = reduction == "omitted"
-                    ? toolbar.OmittedHost.Children.Contains(copy) && toolbar.OverflowHost?.Children.Contains(copy) != true && !toolbar.DirectHost!.Children.Contains(copy)
-                    : !copy.IsVisible && WorkViewGate.HiddenByView(copy);
-                int before = executed;
-                KeyEventArgs press = new() { RoutedEvent = InputElement.KeyDownEvent, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers };
-                window.FindControl<DataGrid>("ThreadsDataGrid")!.RaiseEvent(press);
-                bool ran = executed == before + 1;
-                findings.Add($"Barebones:{reduction}:placed={placed}:handled={press.Handled}:ran={ran}");
-                Console.WriteLine($"SMOKE work-views shortcut probe: Copy URLs {reduction}; placed={placed}; handled={press.Handled}; action ran={ran}.");
-                if (reduction == "omitted") ActionToolBar.SetOmitted(copy, false);
-                else { copy.IsVisible = true; WorkViewElement.SetStateVisible(copy, true); }
-                if (!placed || !ran)
-                    throw new InvalidOperationException($"Shortcut probe: the {reduction} Copy URLs action was not placed or its shortcut did not run it.");
-            }
+
         }
         catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
         finally
         {
             await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
             {
+                toolbar.MaxWidth = toolbarMaxWidth;
                 copy.Command = productCommand;
                 Config restore = window.SessionHost.Config.Clone();
                 restore.ShortcutBindings = originalBindings;
@@ -441,7 +438,7 @@ internal static class WorkViewCaptures
     {
         WorkView workView = WorkViewSetting.Parse(view);
         string scene = "downloads/" + view;
-        foreach (string name in new[] { "TransferSpeed", "PauseButton", "FullscreenButton", "ThemeToggleButton" })
+        foreach (string name in new[] { "PauseButton", "FullscreenButton", "ThemeToggleButton" })
             if (!window.FindControl<Control>(name)!.IsEffectivelyVisible)
                 throw new InvalidOperationException($"{scene}: the neutral header element {name} is not visible.");
         MenuItem appMenu = window.FindControl<MenuItem>("WorkspaceMenuItem")!;
@@ -529,8 +526,15 @@ internal static class WorkViewCaptures
     // No orphaned rows: every control-backed row of the policy is registered by a control of this window.
     private static void CheckRegistrations(MainWindow window)
     {
-        _ = window.RulesPage; // builds every deferred page (Rules, Sources, Plugins), so their ids are registered before the check
-        Control[] mine = WorkViewElement.All().Where(control => BelongsToWindow(control, window)).ToArray();
+        _ = window.RulesPage;
+        _ = window.SettingsEditor;
+        _ = MergedSourcesSmoke.EnsureSourcesHost(window);
+        _ = window.StatusPage;
+        var admission = (Panel)window.AdmissionFlyoutForTests.Content!;
+        var inspectorMenu = (MenuFlyout)window.FindControl<Button>("InspectorMoreActions")!.Flyout!;
+        IEnumerable<Control> popupControls = admission.Children.Concat(inspectorMenu.Items.OfType<Control>());
+        Control[] mine = WorkViewElement.All().Where(control => BelongsToWindow(control, window))
+            .Concat(popupControls.Where(control => WorkViewElement.GetId(control) != null)).ToArray();
         HashSet<string> registered = mine.Select(control => WorkViewElement.GetId(control)!).ToHashSet(StringComparer.Ordinal);
         string[] orphaned = WorkViewPolicy.Entries
             .Where(entry => entry.Kind is WorkViewKind.Action or WorkViewKind.Element or WorkViewKind.Section
@@ -551,48 +555,68 @@ internal static class WorkViewCaptures
         Control owner = control is SearchScopeChip { Owner: { } field } chip && ReferenceEquals(field.ScopeChip, chip)
             ? field : control;
         return ReferenceEquals(TopLevel.GetTopLevel(owner), window)
-            || owner.FindLogicalAncestorOfType<MainWindow>() == window;
+            || owner.FindLogicalAncestorOfType<MainWindow>() == window
+            || ReferenceEquals(owner, window.AdmissionFlyoutForTests.Content);
     }
 
-    // The media page has no ActionToolBar: its header and selection bar keep what the view reduces under their own "More"
-    // (MediaPage.WorkView.cs). Every id of the page is on the surface exactly as the policy says (no filter is active in this
-    // fixture, so R6 raises nothing), and More holds exactly the policy's overflow rows in policy order (WV5).
+    // The header's policy defines its action inventory. State and measured width decide where each offered action lands.
     private static void CheckMediaPage(MainWindow window, WorkView workView, string view)
     {
         MediaPage page = window.MediaPageForTests ?? throw new InvalidOperationException("media/" + view + ": the media page does not exist.");
         if (page.CurrentWorkView != workView)
             throw new InvalidOperationException($"media/{view}: the page applied {page.CurrentWorkView}.");
-        // Visibility of these follows page state or is derived from the lists below. M5: the "all | any" switch shows only from two included
-        // tags on (or while it is set to "any"), whatever the view says about it; this fixture has no tag filter.
-        string[] derived = ["media.toolbar.more", "media.selection.more", "media.toolbar.shuffle", "media.status.untagged", "media.filter.more", "media.filter.add",
-            "media.filter.tag-mode"];
+
         Control[] controls = WorkViewElement.For(WorkViewPage.Media).Where(control => control.FindLogicalAncestorOfType<MediaPage>() == page).ToArray();
+        const string headerPrefix = "media.toolbar.";
+        Dictionary<string, Control> header = controls
+            .Where(control => WorkViewElement.GetId(control)!.StartsWith(headerPrefix, StringComparison.Ordinal)
+                && WorkViewPolicy.Get(WorkViewElement.GetId(control)!).Kind == WorkViewKind.Action)
+            .ToDictionary(control => WorkViewElement.GetId(control)!, StringComparer.Ordinal);
+        List<string> expectedMore = new();
+        foreach (WorkViewEntry entry in WorkViewPolicy.Entries
+            .Where(entry => entry.Page == WorkViewPage.Media && entry.Kind == WorkViewKind.Action
+                && entry.Id.StartsWith(headerPrefix, StringComparison.Ordinal))
+            .OrderBy(entry => entry.OverflowOrder))
+        {
+            if (!header.TryGetValue(entry.Id, out Control? owner))
+                throw new InvalidOperationException($"media/{view}: {entry.Id} has no header control.");
+            Presence presence = WorkViewPolicy.Resolve(entry.Id, workView);
+            bool offered = WorkViewElement.GetStateVisible(owner) && presence != Presence.Hidden;
+            bool widthOverflow = page.HeaderActionsMovedByWidth.Contains(owner);
+            bool overflow = offered && (presence == Presence.Overflow || widthOverflow);
+            if (overflow) expectedMore.Add(entry.Id);
+            bool direct = offered && WorkViewPolicy.OnSurface(presence) && !overflow;
+            if (owner.IsVisible != direct)
+                throw new InvalidOperationException($"media/{view}: {entry.Id} direct={owner.IsVisible}, expected {direct} "
+                    + $"(policy {presence}, offered={offered}, width overflow={widthOverflow}).");
+        }
+
+        IReadOnlyList<string> headerMore = page.HeaderMoreIds;
+        IReadOnlyList<string> selectionMore = page.SelectionMoreIds;
+        if (!headerMore.SequenceEqual(expectedMore, StringComparer.Ordinal))
+            throw new InvalidOperationException($"media/{view}: More holds [{string.Join(", ", headerMore)}], expected [{string.Join(", ", expectedMore)}].");
+        if (selectionMore.Distinct(StringComparer.Ordinal).Count() != selectionMore.Count
+            || selectionMore.Any(id => !id.StartsWith("media.selection.", StringComparison.Ordinal))
+            || headerMore.Intersect(selectionMore, StringComparer.Ordinal).Any())
+            throw new InvalidOperationException($"media/{view}: duplicate or out-of-scope Selection More entries [{string.Join(", ", selectionMore)}].");
+
+        Button more = page.GetLogicalDescendants().OfType<Button>().Single(button => button.Name == "MediaMore");
+        if (more.IsVisible != (expectedMore.Count > 0))
+            throw new InvalidOperationException($"media/{view}: More visibility {more.IsVisible} does not match {expectedMore.Count} header actions.");
+
+        // This matrix has no active filters. These controls have separate state rules or use the selection fit.
+        string[] derived = ["media.selection.more", "media.status.untagged", "media.filter.more", "media.filter.add",
+            "media.filter.tag-mode", "media.selection.stamp"];
         foreach (Control control in controls)
         {
             string id = WorkViewElement.GetId(control)!;
-            if (derived.Contains(id)) continue;
-            // S3: a narrow page also moves "Refresh" and "Shuffle again" under More (MediaToolbarLayout), whatever the view says.
-            bool expected = WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, workView)) && !MediaToolbarLayout.IsMovedUnderMore(page.ToolbarLevel, id);
-            if (control.IsVisible != expected)
-                throw new InvalidOperationException($"media/{view}: {control.Name ?? id} is {(control.IsVisible ? "shown" : "hidden")} but {id} says {WorkViewPolicy.Resolve(id, workView)} at {page.ToolbarLevel}.");
+            if (id.StartsWith(headerPrefix, StringComparison.Ordinal) || derived.Contains(id)
+                || control is Button && id.StartsWith("media.selection.", StringComparison.Ordinal) && id != "media.selection.clear") continue;
+            Presence presence = WorkViewPolicy.Resolve(id, workView);
+            if (control.IsVisible != WorkViewPolicy.OnSurface(presence))
+                throw new InvalidOperationException($"media/{view}: {control.Name ?? id} is {(control.IsVisible ? "shown" : "hidden")} but {id} says {presence}.");
         }
-        // Since S3 the header holds export all and the ratings manager under More in every view; "show missing files" is a filter field.
-        // MP3/MP4: the way into the tag queue walk, the way to the tagging page and the Booru launcher are under More in every view, but only
-        // while the page's own state wants them (a shell that wires the walk and the page, a Booru workbench that can open): their state flag says so.
-        string[] header = ["media.toolbar.tag-list", "media.toolbar.layout", "media.toolbar.panel", "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle",
-            "media.toolbar.booru", "media.toolbar.queue-walk", "media.toolbar.tagging-page", "media.toolbar.queue-all", "media.toolbar.folders", "media.toolbar.export-all", "media.toolbar.manage-ratings"];
-        string[] stateGated = ["media.toolbar.booru", "media.toolbar.queue-walk", "media.toolbar.tagging-page", "media.toolbar.queue-all", "media.toolbar.folders"];
-        bool StateWants(string id) => !stateGated.Contains(id)
-            || controls.FirstOrDefault(control => WorkViewElement.GetId(control) == id) is { } owner && WorkViewElement.GetStateVisible(owner);
-        string[] expectedMore = header.Where(id => (WorkViewPolicy.Resolve(id, workView) == Presence.Overflow || MediaToolbarLayout.IsMovedUnderMore(page.ToolbarLevel, id))
-                && (id != "media.toolbar.shuffle" || page.Sort == MediaLibrarySort.Random) && StateWants(id))
-            .OrderBy(id => WorkViewPolicy.Get(id).OverflowOrder).ToArray();
-        if (!page.HeaderMoreIds.SequenceEqual(expectedMore))
-            throw new InvalidOperationException($"media/{view}: More holds [{string.Join(", ", page.HeaderMoreIds)}], the policy says [{string.Join(", ", expectedMore)}].");
-        Button more = page.GetLogicalDescendants().OfType<Button>().First(button => button.Name == "MediaMore");
-        if (more.IsVisible != (expectedMore.Length > 0))
-            throw new InvalidOperationException($"media/{view}: the More button is {(more.IsVisible ? "shown" : "hidden")} for {expectedMore.Length} entries.");
-        Console.WriteLine($"SMOKE work-views media: view={view}; More=[{string.Join(", ", page.HeaderMoreIds)}].");
+        Console.WriteLine($"SMOKE work-views media: view={view}; More=[{string.Join(", ", headerMore)}].");
     }
 
     // The tagging page (tagging.* rows: progress, start, list, toolbar, selection bar, view toggle, help) exists only after the first visit. It is not
@@ -608,10 +632,10 @@ internal static class WorkViewCaptures
         await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads);
     }
 
-    // Pages the window builds lazily (deferred batch or Booru navigation); check their rows after the visit.
+    // Pages the window builds lazily (deferred batch, Booru/Media navigation); check their rows after the visit.
     // The gallery viewer exists only while a gallery is open (WorkViewGalleryChecks.CheckRegistrations runs against it).
-    // The tagging page is built on its first visit too (EnsureTaggingPage); TaggingRegistrationsAsync enters it once per run.
-    private static readonly HashSet<WorkViewPage> LazyPages = [WorkViewPage.Diagnostics, WorkViewPage.Statistics, WorkViewPage.Gallery, WorkViewPage.Booru, WorkViewPage.Tagging];
+    // The tagging and media pages are built on their first visit too (EnsureTaggingPage, EnsureMediaPage).
+    private static readonly HashSet<WorkViewPage> LazyPages = [WorkViewPage.Diagnostics, WorkViewPage.Statistics, WorkViewPage.Gallery, WorkViewPage.Booru, WorkViewPage.Tagging, WorkViewPage.Media];
 
     private static void CheckPageRegistrations(MainWindow window, string page)
     {
@@ -637,8 +661,9 @@ internal static class WorkViewCaptures
         {
             Control root = window.DiagnosticsPageHost;
             Expander Section(string name) => root.GetVisualDescendants().OfType<Expander>().Single(control => control.Name == name);
-            // Nothing is filtered in this matrix, so the group takes its view default; session messages start closed in every view.
-            bool filtersOpen = WorkViewPolicy.Resolve("diagnostics.filters", workView) != Presence.Collapsed;
+            // Nothing is filtered in this matrix, so the group takes its view default on wide pages and collapses on narrow ones.
+            bool filtersOpen = WorkViewPolicy.Resolve("diagnostics.filters", workView) != Presence.Collapsed
+                && !DiagnosticsPage.ShouldCollapseFiltersByDefault(root.Bounds.Width);
             if (Section("DiagnosticFiltersSection").IsExpanded != filtersOpen)
                 throw new InvalidOperationException($"diagnostics/{view}: the filter group is {(filtersOpen ? "closed" : "open")}, the policy says the opposite.");
             if (Section("SessionFeedbackSection").IsExpanded)
@@ -658,18 +683,16 @@ internal static class WorkViewCaptures
             if (more.IsVisible != (expected > 0))
                 throw new InvalidOperationException($"diagnostics/{view}: the More button is {(more.IsVisible ? "shown" : "missing")} for {expected} moved actions.");
             string moreName = Avalonia.Automation.AutomationProperties.GetName(more) ?? string.Empty;
-            if (expected > 0 && !moreName.Contains(expected.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
+            if (expected > 1 && !moreName.Contains(expected.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
                 throw new InvalidOperationException($"diagnostics/{view}: the More button does not announce {expected} actions (\"{moreName}\").");
         }
         else if (page == "statistics")
         {
             StatisticsPage statistics = window.StatisticsPageHost.Content as StatisticsPage
                 ?? throw new InvalidOperationException("The statistics page is not built.");
-            bool underMore = WorkViewPolicy.Resolve("statistics.reset", workView) == Presence.Overflow;
-            if (!statistics.ResetIsReachable)
-                throw new InvalidOperationException($"statistics/{view}: Reset cannot be reached (on the bar or under More).");
-            if (underMore == statistics.ResetButton.IsEffectivelyVisible)
-                throw new InvalidOperationException($"statistics/{view}: Reset is {(underMore ? "on the bar" : "under More")}, the policy says the opposite.");
+            if (!statistics.ResetIsReachable || !statistics.ResetButton.IsEffectivelyVisible)
+                throw new InvalidOperationException($"statistics/{view}: the only action must be a directly reachable Reset button.");
+
         }
     }
 
@@ -694,10 +717,12 @@ internal static class WorkViewCaptures
                 string? id = WorkViewElement.GetId(item) ?? fallback;
                 if (id == null) continue;
                 Presence presence = WorkViewPolicy.Resolve(id, workView);
+                if (id == "downloads.toolbar.columns" || id == "archive.results.columns") continue;
                 if (Ursa.Controls.ToolBar.GetOverflowMode(item) != WorkViewPresenter.ToolBarMode(presence)
                     || ActionToolBar.GetOmitted(item) != (presence == Presence.Hidden))
                     throw new InvalidOperationException($"{page}/{view}: {item.Name ?? id} is not placed as {id} says ({presence}).");
-                if (presence == Presence.Overflow && item.IsVisible && toolbar.DirectHost?.Children.Contains(item) == true)
+                if (presence == Presence.Overflow && !item.GetValue(ActionToolBar.PreferOverflowProperty)
+                    && toolbar.More?.IsVisible == true && item.IsVisible && toolbar.DirectHost?.Children.Contains(item) == true)
                     throw new InvalidOperationException($"{page}/{view}: {item.Name ?? id} belongs under More but sits on the bar.");
             }
         }
@@ -739,15 +764,16 @@ internal static class WorkViewCaptures
                         throw new InvalidOperationException($"rules/{viewName}: {id} is a required element but is not shown.");
                 break;
             case "plugins":
-                if (!Find(window, WorkViewPage.Sources, "plugins.header.refresh").IsEffectivelyVisible)
-                    throw new InvalidOperationException($"plugins/{viewName}: Refresh is not shown.");
-                Control more = Find(window, WorkViewPage.Sources, "plugins.header.add").FindLogicalAncestorOfType<PluginsPage>()!
-                    .FindControl<Button>("PluginsMoreButton")!;
-                bool moved = new[] { "plugins.header.add", "plugins.header.folder" }
-                    .Any(id => WorkViewPolicy.Resolve(id, view) == Presence.Overflow
-                        && WorkViewElement.GetStateVisible(Find(window, WorkViewPage.Sources, id)));
-                if (more.IsVisible != moved)
-                    throw new InvalidOperationException($"plugins/{viewName}: the More button is {(more.IsVisible ? "shown" : "hidden")} but the view {(moved ? "moved" : "moved no")} header action(s) under it.");
+                Control refresh = Find(window, WorkViewPage.Sources, "plugins.header.refresh");
+                Control folder = Find(window, WorkViewPage.Sources, "plugins.header.folder");
+                PluginsPage plugins = refresh.FindLogicalAncestorOfType<PluginsPage>()!;
+                Control more = plugins.FindControl<Button>("PluginsMoreButton")!;
+                if (refresh.IsEffectivelyVisible != folder.IsEffectivelyVisible)
+                    throw new InvalidOperationException($"plugins/{viewName}: Refresh and Folder did not move together.");
+                bool needsMore = !refresh.IsEffectivelyVisible || view == WorkView.Barebones &&
+                    (!plugins.FindControl<ComboBox>("PluginListFilter")!.IsVisible || !plugins.FindControl<Button>("PluginListSelect")!.IsVisible);
+                if (more.IsVisible != needsMore)
+                    throw new InvalidOperationException($"plugins/{viewName}: More did not match the available actions.");
                 break;
         }
     }

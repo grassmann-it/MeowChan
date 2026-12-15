@@ -151,17 +151,28 @@ internal static class PostBookmarkVisualEvidence
         MainWindow shell = (MainWindow)target;
         ContentControl galleryHost = shell.FindControl<ContentControl>("GalleryHost")!;
         Button close;
+        string expected;
         if (galleryHost.IsVisible && galleryHost.Content is MeowChan.Desktop.GalleryViewer gallery)
         {
             gallery.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.LeftShift });
             close = gallery.GetGalleryVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryClose");
+            expected = language == "de" ? "Schließen" : "Close";
         }
-        else close = shell.ArchivePage.FindControl<Button>("ArchiveCloseReader")!;
+        else
+        {
+            close = shell.ArchivePage.FindControl<Button>("ArchiveCloseReader")!;
+            expected = shell.SelectedPage switch
+            {
+                MainWindow.WorkspacePage.Downloads => Texts.T("command.reader.close.toDownloads"),
+                MainWindow.WorkspacePage.Archive => Texts.T("command.reader.close.toArchive"),
+                _ => language == "de" ? "Schließen" : "Close"
+            };
+        }
         string actual = close.Content is Control content
             ? string.Join("", content.GetVisualDescendants().Prepend(content).OfType<TextBlock>().Select(text => text.Text))
             : close.Content?.ToString() ?? "";
         if (!close.IsEffectivelyVisible) throw new InvalidOperationException("Capture localized-label control is not visible.");
-        return (actual, language == "de" ? "Schließen" : "Close");
+        return (actual, expected);
     }
 
     private static async Task SwitchModeAsync(MainWindow owner, string mode)

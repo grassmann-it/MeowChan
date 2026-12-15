@@ -48,7 +48,7 @@ internal static class NativeImeChecks
         long ReadSearchGeneration() => (long)searchGeneration.GetValue(archive)!;
         archive.AppliedSearchChanged += OnAppliedSearchChanged;
         void OnAppliedSearchChanged() => appliedSearchChanges++;
-        ContentControl pluginHost = owner.FindControl<ContentControl>("SourcesPageHost")!;
+        ContentControl pluginHost = MergedSourcesSmoke.EnsureSourcesHost(owner);
         object? originalPlugins = pluginHost.Content;
         PluginUxFixture fixture = await PluginUxFixture.CreateAsync(Path.Combine(owner.SessionHost.ProfileDirectory, "ime-plugin-fixture"));
         SourcesPage sources = MergedSourcesSmoke.Create(fixture.Services, out PluginsPage plugins);

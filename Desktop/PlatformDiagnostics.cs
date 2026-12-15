@@ -14,14 +14,27 @@ internal static class PlatformDiagnostics
 {
     internal const string MotionKey = "platform:motion-signal";
     internal const string SummaryKey = "platform:summary";
+    internal const string LogConfigurationKey = "platform:log-configuration";
+    internal const string CompositorKey = "platform:linux-compositor";
 
     internal static IReadOnlyList<DiagnosticEntry> Entries()
     {
         OsMotionStatus motion = OsMotionSignal.Status;
         string summary = "OS reduce-motion signal: " + MotionSummary(motion);
+        string effectiveLevel = MotionPolicy.Level switch
+        {
+            MotionLevel.Off => "OFF",
+            MotionLevel.Reduced => "REDUCED",
+            _ => "ON"
+        };
+        string envText = MotionPolicy.LevelFromEnvironment(Environment.GetEnvironmentVariable) is { } env
+            ? env.ToString().ToLowerInvariant() : "unset";
         string details = summary + Environment.NewLine
-            + "Effective: animations " + (MotionPolicy.IsOff ? "OFF" : "ON") + " (setting " + MotionPolicy.Setting
-            + ", environment " + (MotionPolicy.FromEnvironment(Environment.GetEnvironmentVariable) is { } env ? (env ? "off" : "on") : "unset") + ")"
+            + "Effective: animations " + effectiveLevel + " (setting " + MotionPolicy.Setting
+            + ", environment " + envText
+            + ", highContrast " + (MotionPolicy.HighContrast ? "on" : "off")
+            + ", batteryOrRdp " + (MotionPolicy.BatteryOrRdpConstrained ? "constrained" : "normal")
+            + ", disableOnBatteryOrRdp " + (MotionPolicy.DisableEffectsOnBatteryOrRdp ? "on" : "off") + ")"
             + Environment.NewLine + "Detail: " + motion;
         List<DiagnosticEntry> entries = new();
         if (PlatformSummary.Line is { } line)
@@ -30,7 +43,37 @@ internal static class PlatformDiagnostics
         entries.Add(
             new DiagnosticEntry(MotionKey, Texts.T("diagnostics.platform"), "MeowChan", summary, details, null)
             { Kind = DiagnosticKind.Information });
+        // Level and limits only: the log folder path is deliberately not part of this line.
+        DesktopLog.LogRetentionOptions retention = DesktopLog.ActiveRetention;
+        string logLine = Texts.T("crashLog.retention.restartHint", DesktopLog.ActiveMinimumLevel,
+            retention.FileSizeLimitBytes / (1024 * 1024), retention.RetainedFileCount, (int)retention.RetainedFileAge.TotalDays);
+        entries.Add(new DiagnosticEntry(LogConfigurationKey, Texts.T("diagnostics.platform"), "Log", logLine,
+            logLine + Environment.NewLine + DesktopLog.LogLevelEnvironmentVariable + ", " + DesktopLog.FileSizeMiBEnvironmentVariable + ", "
+            + DesktopLog.RetainedFilesEnvironmentVariable + ", " + DesktopLog.RetainedDaysEnvironmentVariable, null)
+        { Kind = DiagnosticKind.Information });
+        if (OperatingSystem.IsLinux())
+            entries.Add(CompositorEntry(LinuxCompositor.Current));
         return entries;
+    }
+
+    internal static DiagnosticEntry CompositorEntry(LinuxCompositorInfo compositor)
+    {
+        ArgumentNullException.ThrowIfNull(compositor);
+        string blur = compositor.BlurSupport switch
+        {
+            LinuxBlurSupport.NativeBlurBehind => "native blur-behind (_KDE_NET_WM_BLUR_BEHIND_REGION)",
+            LinuxBlurSupport.CompositorRule => "Transparent + compositor rule",
+            _ when compositor.HasNoBlurWarning => "no blur on X11/XWayland (warning)",
+            _ => "no blur detected"
+        };
+        string summary = $"Linux compositor: {compositor.Name} ({blur})";
+        string details = summary + Environment.NewLine
+            + $"Detection source: {compositor.DetectionSource}" + Environment.NewLine
+            + $"WM_CLASS: {LinuxCompositor.WmClass}" + Environment.NewLine
+            + $"Recommended opt-in level: {compositor.RecommendedOptInLevel}; auto-transparency allowed: {(compositor.AllowsAutoTransparency ? "yes" : "no")}" + Environment.NewLine
+            + "Media viewer and LibVLC video surfaces always remain opaque.";
+        return new DiagnosticEntry(CompositorKey, Texts.T("diagnostics.platform"), "MeowChan", summary, details, null)
+        { Kind = DiagnosticKind.Information };
     }
 
     /// <summary>Short state word: tells "signal not read" apart from "signal says off".</summary>

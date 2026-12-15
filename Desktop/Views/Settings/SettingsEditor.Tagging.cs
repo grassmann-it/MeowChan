@@ -29,25 +29,25 @@ public partial class SettingsEditor
     private decimal? _tagStampSize;
     public decimal? TagStampSize { get => _tagStampSize; set => SetField(ref _tagStampSize, value, nameof(TagStampSize)); }
     public string TagStampSizeLabel => Texts.T("settings.tagging.stampSize");
-    public string TagStampSizeHint => Texts.T("settings.tagging.stampSize.hint") + " " + Texts.T("settings.reader.range", Config.TagStampSizeMinimum, Config.TagStampSizeMaximum);
+    public string TagStampSizeHint => Texts.T("settings.tagging.stampSize.hint") + " " + DefaultAndRange(ResetDefaults.Values.TagStampSize, Config.TagStampSizeMinimum, Config.TagStampSizeMaximum);
     public string TagStampSizeHelp => FieldHelp(nameof(TagStampSizeInput), TagStampSizeHint);
 
     private decimal? _tagQueueWalkWindow;
     public decimal? TagQueueWalkWindow { get => _tagQueueWalkWindow; set => SetField(ref _tagQueueWalkWindow, value, nameof(TagQueueWalkWindow)); }
     public string TagQueueWalkWindowLabel => Texts.T("settings.tagging.walkWindow");
-    public string TagQueueWalkWindowHint => Texts.T("settings.tagging.walkWindow.hint") + " " + Texts.T("settings.reader.range", Config.TagQueueWalkWindowMinimum, Config.TagQueueWalkWindowMaximum);
+    public string TagQueueWalkWindowHint => Texts.T("settings.tagging.walkWindow.hint") + " " + DefaultAndRange(ResetDefaults.Values.TagQueueWalkWindow, Config.TagQueueWalkWindowMinimum, Config.TagQueueWalkWindowMaximum);
     public string TagQueueWalkWindowHelp => FieldHelp(nameof(TagQueueWalkWindowInput), TagQueueWalkWindowHint);
 
     private decimal? _tagQueueUndoDepth;
     public decimal? TagQueueUndoDepth { get => _tagQueueUndoDepth; set => SetField(ref _tagQueueUndoDepth, value, nameof(TagQueueUndoDepth)); }
     public string TagQueueUndoDepthLabel => Texts.T("settings.tagging.undoDepth");
-    public string TagQueueUndoDepthHint => Texts.T("settings.tagging.undoDepth.hint") + " " + Texts.T("settings.reader.range", Config.TagQueueUndoDepthMinimum, Config.TagQueueUndoDepthMaximum);
+    public string TagQueueUndoDepthHint => Texts.T("settings.tagging.undoDepth.hint") + " " + DefaultAndRange(ResetDefaults.Values.TagQueueUndoDepth, Config.TagQueueUndoDepthMinimum, Config.TagQueueUndoDepthMaximum);
     public string TagQueueUndoDepthHelp => FieldHelp(nameof(TagQueueUndoDepthInput), TagQueueUndoDepthHint);
 
     private decimal? _taggingCardCount;
     public decimal? TaggingCardCount { get => _taggingCardCount; set => SetField(ref _taggingCardCount, value, nameof(TaggingCardCount)); }
     public string TaggingCardCountLabel => Texts.T("settings.tagging.cardCount");
-    public string TaggingCardCountHint => Texts.T("settings.tagging.cardCount.hint") + " " + Texts.T("settings.reader.range", Config.TaggingCardCountMinimum, Config.TaggingCardCountMaximum);
+    public string TaggingCardCountHint => Texts.T("settings.tagging.cardCount.hint") + " " + DefaultAndRange(ResetDefaults.Values.TaggingCardCount, Config.TaggingCardCountMinimum, Config.TaggingCardCountMaximum);
     public string TaggingCardCountHelp => FieldHelp(nameof(TaggingCardCountInput), TaggingCardCountHint);
 
     // K in the gallery saves the same value as a view preference. The page only writes it when the person changed it here, so a K pressed

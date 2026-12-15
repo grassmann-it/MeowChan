@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -23,7 +24,7 @@ internal sealed class UrlTextExportOperation : IDisposable
     private readonly Func<Task<string?>> _choose;
     private readonly Func<ArchiveUrlTextExportPlan, string, CancellationToken, Task<UrlTextExportFileWriteResult>> _write;
     private readonly CancellationTokenSource _lifetime;
-    private bool _started, _ended, _canceling;
+    private bool _started, _ended, _canceling, _writeStarted;
     internal Task Completion { get; private set; } = Task.CompletedTask;
     internal string StatusKey { get; private set; } = "urltext.export.scope";
     internal UrlTextExportFileWriteResult? Result { get; private set; }
@@ -47,15 +48,14 @@ internal sealed class UrlTextExportOperation : IDisposable
         _started = true;
         return Completion = RunAsync();
     }
-    private void Status(string key)
+    private void Status(string key, bool canceling = false)
     {
         StatusKey = "urltext.export." + key;
-        if (key != "canceling") _canceling = false;
+        _canceling = canceling;
         if (!_ended) Changed?.Invoke();
     }
     private async Task RunAsync()
     {
-        bool writeStarted = false;
         try
         {
             Status("choosing");
@@ -67,7 +67,7 @@ internal sealed class UrlTextExportOperation : IDisposable
             // Changed callbacks cannot authorize a write after cancellation.
             if (_ended) return;
             if (_lifetime.IsCancellationRequested) { Status("canceled"); return; }
-            writeStarted = true;
+            _writeStarted = true;
             var result = await _write(_plan, target, _lifetime.Token);
             Result = result; // Reconcile even after close/cancellation; never touch stale UI.
             if (_ended) return;
@@ -90,13 +90,14 @@ internal sealed class UrlTextExportOperation : IDisposable
         }
         catch (OperationCanceledException)
         {
-            if (writeStarted) Result = new(UrlTextExportFileWriteStatus.PartialRetained, UrlTextExportFileWriteError.Canceled);
-            if (!_ended) Status(writeStarted ? "partialRetained" : "canceled");
+            if (_writeStarted) Result = new(UrlTextExportFileWriteStatus.PartialRetained, UrlTextExportFileWriteError.Canceled);
+            if (!_ended) Status(_writeStarted ? "partialRetained" : "canceled");
         }
         catch (Exception)
         {
-            if (writeStarted) Result = new(UrlTextExportFileWriteStatus.PartialRetained, UrlTextExportFileWriteError.IoFailure);
-            if (!_ended && !_lifetime.IsCancellationRequested) Status(writeStarted ? "partialRetained" : "error.target");
+            if (_writeStarted) Result = new(UrlTextExportFileWriteStatus.PartialRetained, UrlTextExportFileWriteError.IoFailure);
+            if (!_ended)
+                Status(_writeStarted ? "partialRetained" : _lifetime.IsCancellationRequested ? "canceled" : "error.target");
         }
     }
     // The plan still has a separate 1 MiB format ceiling. A larger writer budget does not lift that contract.
@@ -105,29 +106,33 @@ internal sealed class UrlTextExportOperation : IDisposable
 
     internal Task CancelAsync()
     {
-        if (!_started || _ended || Completion.IsCompleted) return Completion;
-        if (!_canceling)
-        {
-            _canceling = true;
-            Status("canceling");
-            _lifetime.Cancel();
-        }
+        TryCancel();
         return Completion;
+    }
+
+    internal bool TryCancel()
+    {
+        if (!_started || _ended || Completion.IsCompleted) return false;
+        if (_canceling) return true;
+        Status(_writeStarted ? "canceling" : "cancelingPicker", canceling: true);
+        _lifetime.Cancel();
+        return true;
     }
 
     internal Task TerminateAsync() { _ended = true; _lifetime.Cancel(); return Completion; }
     public void Dispose() { _lifetime.Dispose(); }
 }
 
-internal sealed class UrlTextExportDialog : Window
+internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
 {
     private readonly ArchiveUrlTextExportPlan _plan;
     private readonly UrlTextExportOperation _operation;
-    private readonly StackPanel _labels = new() { Name = "UrlTextExportConsent", Spacing = 8 };
+    private readonly StackPanel _labels = new() { Name = "UrlTextExportConsent", Spacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _source = new() { Name = "UrlTextExportSource", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _board = new() { Name = "UrlTextExportBoard", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _thread = new() { Name = "UrlTextExportThread", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _url = new() { Name = "UrlTextExportUrl", TextWrapping = TextWrapping.Wrap };
+    private readonly Dictionary<string, TextBlock> _notes = new(StringComparer.Ordinal);
     private readonly Button _save = new() { Name = "UrlTextExportSave" };
     private readonly Button _close = new() { Name = "UrlTextExportClose" };
     private readonly TextBlock _status = new() { Name = "UrlTextExportStatus", TextWrapping = TextWrapping.Wrap };
@@ -144,20 +149,36 @@ internal sealed class UrlTextExportDialog : Window
         _operation = new(plan, choose, write, token, limitMiB);
         Name = "UrlTextExportDialog";
         // Modals plan MD2: a modal form-step dialog; the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.M, modal: true);
+        DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true, maximize: false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         _status.Classes.Add("workspace-meta");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        // Close doubles as Cancel until the save starts, so it stays and is right-most; Save comes before it.
-        var footer = DialogFooter.Build(_close, new Control[] { _save }, _status, statusAbove: true);
-        _labels.Margin = new Thickness(16, 0, 16, 16);
+        _save.Classes.Add("primary");
+        var footer = DialogFooter.Build(_save, [_close], _status);
+        _labels.Spacing = WorkspaceMetrics.Space12;
+        var identity = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _source, _board, _thread, _url } };
+        _labels.Children.Add(DialogSections.Section(null, identity));
+        var notes = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
+        foreach (string key in new[] { "excluded", "privacy" })
+        {
+            var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
+            notes.Children.Add(note);
+            _notes.Add(key, note);
+        }
+        _labels.Children.Add(notes);
         // Consent labels scroll (the title is in the title bar), failures in the local strip, actions and status in the footer.
-        var frame = DialogFrame.Build(header: null, _labels, footer, DialogFrame.ErrorStrip(_error));
+        var frame = DialogFrame.Build(header: null, DialogFrame.Body(_labels), footer, DialogFrame.ErrorStrip(_error));
         DialogWindow.Frame(this, frame, modal: true, captionName: "UrlTextExportChrome");
         _save.Click += OnSave;
         _close.Click += OnClose;
-        DialogEscape.Attach(this);
+        DialogEscape.Attach(this, tryCancelLocal: _operation.TryCancel);
+        Closing += (_, e) =>
+        {
+            if (e.CloseReason == WindowCloseReason.WindowClosing && _operation.TryCancel()) e.Cancel = true;
+        };
+        // The first focus is the safe way out: a keystroke on a fresh dialog must not start a save.
+        Opened += (_, _) => _close.Focus();
         Closed += OnClosed;
         _operation.Changed += Refresh;
         Texts.Changed += OnTextsChanged;
@@ -168,46 +189,41 @@ internal sealed class UrlTextExportDialog : Window
     {
         if (_terminated) return;
         Title = Texts.T("urltext.export.title");
-        _labels.Children.Clear();
-        void Add(string key, params object?[] args)
-        {
-            // Keep identity controls themselves stable across language refreshes.
-            TextBlock label = key switch
-            {
-                "source" => _source, "board" => _board, "thread" => _thread, "url" => _url,
-                _ => new TextBlock { TextWrapping = TextWrapping.Wrap }
-            };
-            label.Text = Texts.T("urltext.export." + key, args);
-            _labels.Children.Add(label);
-        }
-        Add("source", _plan.Id.Source); Add("board", _plan.Id.Board); Add("thread", _plan.Id.Thread);
-        Add("url", _plan.Url); Add("scope"); Add("excluded"); Add("privacy"); Add("noClient"); Add("availability");
+        _source.Text = Texts.T("urltext.export.source", _plan.Id.Source);
+        _board.Text = Texts.T("urltext.export.board", _plan.Id.Board);
+        _thread.Text = Texts.T("urltext.export.thread", _plan.Id.Thread);
+        _url.Text = Texts.T("urltext.export.url", _plan.Url);
+        foreach (var (key, note) in _notes) note.Text = Texts.T("urltext.export." + key);
         _save.Content = Texts.T("urltext.export.save");
         _save.IsEnabled = !_operation.Started && !_operation.Ended;
-        _close.Content = Texts.T(_operation.Started ? "action.close" : "urltext.export.cancel");
+        bool cancelAction = !_operation.Started || _operation.IsCanceling
+            || _operation.StatusKey is "urltext.export.choosing" or "urltext.export.writing";
+        _close.Content = Texts.T(cancelAction ? "urltext.export.cancel" : "action.close");
         _close.IsEnabled = !_operation.IsCanceling;
         AutomationProperties.SetName(_save, (string)_save.Content!);
         AutomationProperties.SetName(_close, (string)_close.Content!);
         // Failures go to the local error strip; progress and outcomes stay in the footer status.
         bool failed = _operation.StatusKey.StartsWith("urltext.export.error.", StringComparison.Ordinal);
         string message = Texts.T(_operation.StatusKey, _operation.LimitMiB);
-        _status.Text = failed ? string.Empty : message;
+        // Before the export starts the status would repeat the scope note of the body word for word; the footer stays empty until there is progress.
+        _status.Text = failed || _operation.StatusKey == "urltext.export.scope" ? string.Empty : message;
+        _status.IsVisible = _status.Text.Length > 0;
         _error.Text = failed ? message : string.Empty;
     }
-    private async void OnSave(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _operation.ConfirmAsync();
-    private async void OnClose(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async void OnSave(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_operation.Started && !_operation.Ended && !_operation.Completion.IsCompleted)
-        {
-            // Once writing started, keep the dialog alive for the owned drain. This
-            // exposes canceling and the final partial/saved receipt instead of making
-            // Close look like a successful or silent retry boundary.
-            await _operation.CancelAsync();
-            return;
-        }
-        Close();
+        _close.Focus();
+        await _operation.ConfirmAsync();
+        if (!_terminated && FocusManager?.GetFocusedElement() is null) _close.Focus();
+    }
+
+    private void OnClose(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (!_operation.TryCancel()) Close();
     }
     private void OnClosed(object? sender, EventArgs e) => _ = TerminateAsync();
+    public ValueTask DisposeAsync() => new(TerminateAsync());
+
     internal Task TerminateAsync()
     {
         if (_termination != null) return _termination;

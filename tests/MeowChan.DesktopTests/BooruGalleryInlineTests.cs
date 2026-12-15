@@ -12,6 +12,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan;
+using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -84,11 +85,40 @@ public sealed class BooruGalleryInlineTests
     {
         BooruResultRowView row = new(BooruUiFixtures.Post("55", sample: true, rating: BooruRating.Questionable), Preview: BooruPreviewState.Ready);
         string loading = BooruGalleryStatus.Line(row, BooruGalleryPicture.Preview, BooruGallerySampleState.Loading, 8);
-        Assert.Equal("Post #55 · Danbooru rating: Questionable · Shown: preview · Larger version loading… · Original available", loading);
+        Assert.Equal("Post #55 · Danbooru rating: Questionable · Shown: preview · Larger version loading… · Original available · Local state unknown", loading);
         Assert.Contains("Shown: reduced-size version (sample)", BooruGalleryStatus.Line(row, BooruGalleryPicture.Sample, BooruGallerySampleState.Shown, 8));
         Assert.Contains("larger than 8 MiB", BooruGalleryStatus.Line(row, BooruGalleryPicture.Preview, BooruGallerySampleState.Failed, 8));
         Assert.Contains("offers no reduced-size version", BooruGalleryStatus.Line(row, BooruGalleryPicture.Preview, BooruGallerySampleState.NotOffered, 8));
         Assert.Contains("Loading preview", BooruGalleryStatus.Line(row with { Preview = BooruPreviewState.Loading }, BooruGalleryPicture.None, BooruGallerySampleState.Loading, 8));
+
+        Texts.Initialize();
+        string previous = Texts.Language;
+        try
+        {
+            foreach (string language in new[] { "en", "de", "ru", "ja", "zh-Hans" })
+            {
+                Texts.SetLanguage(language);
+                foreach (BooruGallerySampleState sample in Enum.GetValues<BooruGallerySampleState>())
+                {
+                    string line = BooruGalleryStatus.Line(row, BooruGalleryPicture.Preview, sample, 8);
+                    Assert.DoesNotContain(". · ", line, StringComparison.Ordinal);
+                    Assert.DoesNotContain("。 · ", line, StringComparison.Ordinal);
+                }
+            }
+        }
+        finally { Texts.SetLanguage(previous); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void InlineStageUsesCanvasElevationAndTabularFigures() => OnDispatcher(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Assert.Equal("Workspace.Elevation.E0", BooruGalleryPanel.StageBackground);
+        using BooruGalleryPanel panel = new();
+        Assert.True(panel.Stage.ClipToBounds);
+        TextBlock status = Assert.Single(panel.GetLogicalDescendants().OfType<TextBlock>(), block => block.Name == "BooruGalleryStatus");
+        Assert.Contains("tnum", status.Classes);
         return Task.CompletedTask;
     });
 
@@ -161,10 +191,11 @@ public sealed class BooruGalleryInlineTests
                 Assert.Equal("101", view.CursorPostId);
                 Assert.Same(gallery, Results(view).Children.Single());
                 Assert.Equal(BooruGalleryPicture.Preview, gallery.Picture);
-                TextBlock position = GalleryPosition(gallery);
-                Assert.Equal("1 of 3", position.Text);
-                Assert.False(gallery.PreviousButton.IsEnabled);
-                Assert.True(gallery.NextButton.IsEnabled);
+                TextBox position = GalleryPosition(view);
+                Assert.Equal("1/3", PostCounter(view).Text);
+                Assert.Contains(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(position));
+                Assert.False(ItemArrow(view, "BooruPreviousItem").IsEnabled);
+                Assert.True(ItemArrow(view, "BooruNextItem").IsEnabled);
 
                 await BooruTestSupport.WaitAsync(() => gallery.Picture == BooruGalleryPicture.Sample, "the sample of 101");
                 Assert.Equal(BooruGallerySampleState.Shown, gallery.SampleState);
@@ -178,19 +209,19 @@ public sealed class BooruGalleryInlineTests
                 gallery.Stage.RaiseEvent(right);
                 Assert.True(right.Handled);
                 Assert.Equal("102", gallery.CurrentPostId);
-                Assert.Equal("2 of 3", position.Text);
+                Assert.Equal("2/3", PostCounter(view).Text);
                 Assert.Equal(BooruGalleryPicture.Preview, gallery.Picture);
                 await BooruTestSupport.WaitAsync(() => harness.Previews.SampleRequests.Count == 2, "the request of 102");
                 Assert.Equal(BooruGallerySampleState.Loading, gallery.SampleState);
                 gallery.Stage.RaiseEvent(Press(Key.Right, gallery.Stage));
                 Assert.Equal("103", gallery.CurrentPostId);
-                Assert.Equal("3 of 3", position.Text);
+                Assert.Equal("3/3", PostCounter(view).Text);
                 await BooruTestSupport.WaitAsync(() => secondCanceled, "the cancellation of the sample of 102");
                 Assert.Equal(BooruGallerySampleState.NotOffered, gallery.SampleState);
                 Assert.Contains("offers no reduced-size version", gallery.StatusText);
                 Assert.Equal(new[] { "101", "102" }, harness.Previews.SampleRequests);
-                Assert.False(gallery.NextButton.IsEnabled);
-                Assert.True(gallery.PreviousButton.IsEnabled);
+                Assert.False(ItemArrow(view, "BooruNextItem").IsEnabled);
+                Assert.True(ItemArrow(view, "BooruPreviousItem").IsEnabled);
 
                 // Escape goes back to the view the person came from; the cursor stays on the post.
                 gallery.Stage.RaiseEvent(Press(Key.Escape, gallery.Stage));
@@ -205,6 +236,39 @@ public sealed class BooruGalleryInlineTests
                 view.ViewToggle.SelectedIndex = 2;
                 Assert.Equal(new[] { BooruResultView.Gallery }, saved);
                 Assert.Equal("103", gallery.CurrentPostId);
+            }
+        }
+    });
+
+    // booru-design-final 3.3 and Perf 2/4/5: the Details panel stays beside the gallery, but only the stage decodes and asks for a sample.
+    [Fact]
+    public void TheDetailsPanelStaysBesideTheGalleryWithoutAPictureOrASampleOfItsOwn() => OnDispatcher(async () =>
+    {
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
+            harness.Previews.OnSample = (_, _) => Task.FromResult<byte[]?>(BooruUiFixtures.Png(7));
+            view.RestoreMediaSidebar(open: true);
+            using WindowScope window = new(view);
+            using (model) using (view)
+            {
+                await SearchAsync(harness, model, view);
+                BooruMediaSidebar sidebar = view.MediaSidebarForTests;
+                Assert.True(view.OpenGallery("101"));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(sidebar.IsEffectivelyVisible);
+                Assert.False(sidebar.ShowPreview);
+                Assert.False(sidebar.HasDecodedPictureForTests);
+                await BooruTestSupport.WaitAsync(() => view.Gallery.Picture == BooruGalleryPicture.Sample, "the sample of 101 on the stage");
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { "101" }, harness.Previews.SampleRequests);
+                Assert.False(sidebar.HasDecodedPictureForTests);
+                Assert.Equal(Texts.T("booru.ui.post.title", "101"), sidebar.GetLogicalDescendants().OfType<TextBlock>()
+                    .Single(block => block.Name == "BooruMediaTitle").Text);
+                BooruMediaSidebarTests.ExpandInfo(sidebar, Assert.IsType<Window>(TopLevel.GetTopLevel(view)));
+                Assert.Contains(Texts.T("booru.mediaRole.Sample"),
+                    BooruMediaSidebarTests.Fact<SelectableTextBlock>(sidebar, "BooruMediaShown").Text);
+                Assert.False(sidebar.GetLogicalDescendants().OfType<Button>().Single(button => button.Name == "BooruMediaOpenGallery").IsVisible);
             }
         }
     });
@@ -308,6 +372,7 @@ public sealed class BooruGalleryInlineTests
             BooruResultViewerWindow popup = Assert.Single(host.OwnedWindows.OfType<BooruResultViewerWindow>());
             Image image = popup.GetVisualDescendants().OfType<Image>().Single(picture => picture.Name == "GalleryImage");
             TextBlock caption = popup.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "BooruViewerCaption");
+            Assert.Contains("tnum", caption.Classes);
             await wait.UntilAsync(() => image.Source is Bitmap && harness.Previews.SampleRequests.Count == 1, "the preview and one sample request");
             Bitmap preview = Assert.IsType<Bitmap>(image.Source);
             Assert.Contains(Texts.T("booru.gallery.shown.preview"), caption.Text);
@@ -336,7 +401,7 @@ public sealed class BooruGalleryInlineTests
             image.RaiseEvent(Press(Key.Right, image));
             await wait.UntilAsync(() => Volatile.Read(ref canceledSamples) == 1, "cancellation after leaving the next post");
             Assert.Equal("103", popup.CurrentPostId);
-            Assert.Contains(Texts.T("booru.gallery.sample.none"), caption.Text);
+            Assert.Contains(Texts.T("booru.gallery.sample.none").TrimEnd('.', '。'), caption.Text);
             Assert.Equal(new[] { "101", "101", "102" }, harness.Previews.SampleRequests);
             Assert.Empty(harness.Queue.Loads);
             image.RaiseEvent(Press(Key.Left, image));
@@ -363,7 +428,32 @@ public sealed class BooruGalleryInlineTests
             await SearchAsync(harness, model, view);
             Assert.True(view.OpenGallery("101"));
             Window host = Assert.IsType<Window>(TopLevel.GetTopLevel(view));
-            await CheckTagsAsync(host, view.Gallery, () => view.Gallery.CurrentPostId);
+            host.PlatformImpl!.Activated?.Invoke();
+            view.RestoreMediaSidebar(true);
+            ContextGestures.Settle(host);
+            BooruMediaSidebar sidebar = view.MediaSidebarForTests;
+            Assert.True(sidebar.TagsOpen);
+            ScrollViewer sidebarContent = sidebar.ContentScroll;
+            ContextGestures.Settle(TopLevel.GetTopLevel(sidebarContent)!);
+            Button expand = Assert.Single(sidebarContent.GetVisualDescendants().OfType<Button>(),
+                button => button.Name?.StartsWith("BooruPanelTagLimit:", StringComparison.Ordinal) == true);
+            ContextGestures.KeyStroke(expand, Key.Enter, PhysicalKey.Enter);
+            Button[] chips = sidebarContent.GetVisualDescendants().OfType<Button>()
+                .Where(chip => chip.Name?.StartsWith("BooruPanelTag:", StringComparison.Ordinal) == true).ToArray();
+            Assert.Equal(tags.Length, chips.Length);
+            Assert.True(sidebarContent.Extent.Height > sidebarContent.Viewport.Height);
+            Assert.True(chips[0].Focus(NavigationMethod.Tab));
+            double before = sidebarContent.Offset.Y;
+            double dockTop = BooruMediaSidebarTests.In(sidebar.HeaderRow, view).Top;
+            for (int step = 0; step < chips.Length - 1 && sidebarContent.Offset.Y <= before; step++)
+            {
+                ContextGestures.KeyStroke(chips[step], Key.Tab, PhysicalKey.Tab);
+                Assert.Same(chips[step + 1], TopLevel.GetTopLevel(sidebarContent)!.FocusManager!.GetFocusedElement());
+                Assert.Equal("101", view.Gallery.CurrentPostId);
+            }
+            Assert.True(sidebarContent.Offset.Y > before, "Tab navigation must scroll the tags into view.");
+            Assert.Equal(dockTop, BooruMediaSidebarTests.In(sidebar.HeaderRow, view).Top);
+            view.RestoreMediaSidebar(false);
 
             TextBox input = new() { Text = "Editable text" };
             view.Gallery.SetDock(BooruGalleryDock.Left, input);
@@ -447,6 +537,43 @@ public sealed class BooruGalleryInlineTests
     });
 
     [Fact]
+    public void HidingTheCurrentPreviewCancelsItsSampleAndKeepsTheHardGate() => OnDispatcher(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
+        using (model)
+        using (view)
+        using (WindowScope window = new(view))
+        {
+            TaskCompletionSource canceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            harness.Previews.OnSample = async (_, token) =>
+            {
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+                finally { canceled.TrySetResult(); }
+                return null;
+            };
+            await SearchAsync(harness, model, view);
+            BooruPreviewTreatment treatment = BooruPreviewTreatment.Hide;
+            view.Gallery.Treatment = _ => treatment;
+            Assert.True(view.OpenGallery("101"));
+            Assert.Equal(BooruGallerySampleState.Deferred, view.Gallery.SampleState);
+            Assert.Empty(harness.Previews.SampleRequests);
+            treatment = BooruPreviewTreatment.Blur;
+            view.Gallery.RefreshPreviewTreatment();
+            await BooruTestSupport.WaitAsync(() => harness.Previews.SampleRequests.Count == 1, "the admitted sample");
+            treatment = BooruPreviewTreatment.Hide;
+            view.Gallery.RefreshPreviewTreatment();
+            await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            view.Gallery.AllowsMedia = _ => false;
+            treatment = BooruPreviewTreatment.Blur;
+            view.Gallery.RefreshPreviewTreatment();
+            Assert.Equal(BooruGallerySampleState.Deferred, view.Gallery.SampleState);
+            Assert.Single(harness.Previews.SampleRequests);
+        }
+    });
+
+    [Fact]
     public void RestoringTabsInGalleryUsesTheSnapshotAndDoesNotRequestASample() => OnDispatcher(async wait =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -488,9 +615,9 @@ public sealed class BooruGalleryInlineTests
             Task bulk = model.Search.DownloadAllAsync();
             await BooruTestSupport.WaitAsync(() => Status().IsVisible && DownloadAll().IsEnabled, "the original tab's cancel button");
             view.SearchTabs.Add(copyCurrent: true);
-            await BooruTestSupport.WaitAsync(() => !Status().IsVisible && !DownloadAll().IsEnabled, "the copy's disabled download button");
-            Assert.Equal(Texts.T("booru.tabs.downloadShort"), DownloadAll().Content);
-            Assert.StartsWith(Texts.T("booru.bulk.button"), Assert.IsType<string>(ToolTip.GetTip(DownloadAll())));
+            await BooruTestSupport.WaitAsync(() => !Status().IsVisible && !DownloadAll().IsVisible && !DownloadAll().IsEnabled,
+                "the copied tab with no stop action");
+            Assert.False(model.Search.CanDownloadAll);
             model.Search.CancelBulk();
             Assert.False(bulk.IsCompleted);
 
@@ -501,18 +628,11 @@ public sealed class BooruGalleryInlineTests
             await bulk.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(BooruBulkEnd.Canceled, model.Search.Bulk.End);
 
-            Border Status() => Assert.Single(ActiveTabContent().GetLogicalDescendants().OfType<Border>(),
+            Border Status() => Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Border>(),
                 control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.BulkStatusName);
 
-            Button DownloadAll() => Assert.Single(ActiveTabContent().GetLogicalDescendants().OfType<Button>(),
+            Button DownloadAll() => Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Button>(),
                 control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.DownloadAllName);
-
-            Control ActiveTabContent()
-            {
-                TabControl strip = Assert.IsType<TabControl>(view.Body);
-                TabItem selected = Assert.IsType<TabItem>(strip.SelectedItem);
-                return Assert.IsAssignableFrom<Control>(selected.Content);
-            }
         }
     });
 
@@ -541,9 +661,10 @@ public sealed class BooruGalleryInlineTests
 
             await SearchAsync(harness, model, view);
             view.OpenGallery("101");
-            await BooruTestSupport.WaitAsync(() => view.Gallery.SampleState == BooruGallerySampleState.PixelLimit, "the pixel limit");
+            await BooruTestSupport.WaitAsync(() => view.Gallery.SampleState == BooruGallerySampleState.PixelLimit
+                && view.Gallery.Picture == BooruGalleryPicture.Preview, "the pixel limit and the decoded preview");
             Assert.Equal(BooruGalleryPicture.Preview, view.Gallery.Picture);
-            Assert.Contains(Texts.T("booru.gallery.sample.pixelLimit", 1_000_000), view.Gallery.StatusText);
+            Assert.Contains(Texts.T("booru.gallery.sample.pixelLimit", 1_000_000).TrimEnd('.', '。'), view.Gallery.StatusText);
 
             view.GalleryMaximumPixels = () => 2_000_000;
             view.OpenGallery("102");
@@ -554,9 +675,48 @@ public sealed class BooruGalleryInlineTests
 
             harness.Previews.SampleResult = _ => new BooruSampleResult(null, TimedOut: true);
             view.OpenGallery("101");
-            await BooruTestSupport.WaitAsync(() => view.Gallery.SampleState == BooruGallerySampleState.TimedOut, "the response timeout");
+            await BooruTestSupport.WaitAsync(() => view.Gallery.SampleState == BooruGallerySampleState.TimedOut
+                && view.Gallery.Picture == BooruGalleryPicture.Preview, "the response timeout and the decoded preview");
             Assert.Equal(BooruGalleryPicture.Preview, view.Gallery.Picture);
-            Assert.Contains(Texts.T("booru.gallery.sample.timeout", 3), view.Gallery.StatusText);
+            Assert.Contains(Texts.T("booru.gallery.sample.timeout", 3).TrimEnd('.', '。'), view.Gallery.StatusText);
+        }
+    });
+
+    // booru-design-final 3/commit 5: the active post's load result is a confirmation toast, once; its state stays in the Details panel's
+    // "Original" fact and the stage download's tooltip. No notice line opens under the stage.
+    [Fact]
+    public void TheDownloadConfirmationOfTheInlineGalleryIsAToastAndItsStateStaysWithThePost() => OnDispatcher(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
+        List<string> toasts = new();
+        view.ShowInfoNotice = toasts.Add;
+        using (model)
+        using (view)
+        using (WindowScope window = new(view))
+        {
+            await SearchAsync(harness, model, view);
+            Assert.True(view.OpenGallery("101"));
+            TextBlock notice = Assert.Single(view.GetLogicalDescendants().OfType<TextBlock>(),
+                block => block.Name == BooruWorkbenchView.NoticeName);
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+            await model.Search.RefreshLocalStatesAsync();
+            await BooruTestSupport.WaitAsync(() => toasts.Count == 1, "the toast for the newly saved post");
+            Assert.StartsWith(Texts.T("booru.ui.post.title", "101"), toasts[0]);
+            Assert.False(notice.IsEffectivelyVisible);
+            Control band = view.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == BooruWorkbenchView.NoticeBandName);
+            Assert.False(band.IsVisible);
+            Assert.Contains(Texts.T("booru.ui.load.AlreadyLoaded"), AutomationProperties.GetHelpText(view.Gallery.DownloadButton));
+
+            // A render of the same state says nothing again; another post has no confirmation of its own.
+            await model.Search.RefreshLocalStatesAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(toasts);
+            BooruResultActionsTests.Click(Assert.Single(view.GetLogicalDescendants().OfType<Button>(),
+                button => button.Name == "BooruNextItem"));
+            Assert.Equal("102", view.Gallery.CurrentPostId);
+            Assert.Single(toasts);
+            Assert.False(notice.IsEffectivelyVisible);
         }
     });
 
@@ -571,27 +731,29 @@ public sealed class BooruGalleryInlineTests
             Texts.SetLanguage("de");
             Assert.True(view.OpenGallery("101"));
             CheckBox selection = view.Gallery.SelectBox;
-            StackPanel content = Assert.IsType<StackPanel>(selection.Content);
-            TextBlock label = Assert.IsType<TextBlock>(content.Children[0]);
-            Border keycap = Assert.IsType<Border>(content.Children[1]);
-            Assert.Contains(KeyCapText.CapClass, keycap.Classes);
-            TextBlock key = Assert.IsType<TextBlock>(keycap.Child);
-            TextBlock position = GalleryPosition(view.Gallery);
-            Assert.Equal("1 von 3", position.Text);
+            TextBlock label = Assert.IsType<TextBlock>(selection.Content);
+            TextBox position = GalleryPosition(view);
+            Assert.Equal("1/3", PostCounter(view).Text);
+            Assert.Contains(Texts.T("booru.toolbar.page", 1), AutomationProperties.GetName(position));
             Assert.Equal("Ausgewählt", label.Text);
-            Assert.Equal("Leertaste", key.Text);
-            Assert.Equal(key.Text, AutomationProperties.GetAcceleratorKey(selection));
+            Assert.Equal("Leertaste", AutomationProperties.GetAcceleratorKey(selection));
 
             Texts.SetLanguage("ja");
-            await BooruTestSupport.WaitAsync(() => key.Text == Texts.Own("key.space"), "the localized gallery shortcut");
-            Assert.Equal(Texts.T("booru.gallery.position", 1, 3), position.Text);
+            await BooruTestSupport.WaitAsync(() => AutomationProperties.GetAcceleratorKey(selection) == Texts.Own("key.space"),
+                "the localized gallery shortcut");
+            Assert.Equal("1/3", PostCounter(view).Text);
             Assert.Equal(Texts.Own("media.tile.selected"), label.Text);
-            Assert.Equal(key.Text, AutomationProperties.GetAcceleratorKey(selection));
         }
     });
 
-    private static TextBlock GalleryPosition(BooruGalleryPanel gallery) => gallery.GetLogicalDescendants().OfType<TextBlock>()
-        .Single(block => block.Name == "BooruGalleryPosition");
+    private static TextBox GalleryPosition(BooruWorkbenchView view) => view.GetLogicalDescendants().OfType<TextBox>()
+        .Single(field => field.Name == "BooruPageNumber");
+
+    private static Button ItemArrow(BooruWorkbenchView view, string name) => view.GetLogicalDescendants().OfType<Button>()
+        .Single(button => button.Name == name);
+
+    private static TextBlock PostCounter(BooruWorkbenchView view) => view.GetLogicalDescendants().OfType<TextBlock>()
+        .Single(block => block.Name == "BooruItemStepperValue");
 
     private sealed class WindowScope : IDisposable
     {
@@ -608,7 +770,7 @@ public sealed class BooruGalleryInlineTests
     }
 
     [Fact]
-    public void TheGridKeepsMouseSelectionArrowNavigationAndBothOpenActions() => OnDispatcher(async () =>
+    public void TheGridKeepsSelectionAndGalleryNavigationWhileTheOverlaySavesOnlyItsOwnHit() => OnDispatcher(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
@@ -620,7 +782,7 @@ public sealed class BooruGalleryInlineTests
             window.PlatformImpl!.Activated?.Invoke();
             harness.Queue.States["102"] = BooruLocalState.Loaded;
             List<string> media = [];
-            view.ShowInMedia = id => { media.Add(id); return Task.FromResult(true); };
+            view.ShowInMedia = (identity, _) => { media.Add(identity.PostId); return Task.FromResult(true); };
             await SearchAsync(harness, model, view);
             await BooruTestSupport.WaitAsync(() => model.Search.View.Rows.Any(row => row.Post.PostId == "102" && row.Load == BooruRowLoad.AlreadyLoaded),
                 "the saved result");
@@ -635,8 +797,20 @@ public sealed class BooruGalleryInlineTests
             KeyPress(PhysicalKey.ArrowRight);
             Assert.Same(Tile("102"), window.FocusManager!.GetFocusedElement());
             KeyPress(PhysicalKey.Enter);
+            Assert.Equal(BooruResultView.Gallery, view.ResultView);
+            Assert.Equal("102", view.Gallery.CurrentPostId);
+            Assert.Empty(media);
+            KeyPress(PhysicalKey.Escape);
+            Assert.Equal(BooruResultView.Grid, view.ResultView);
+            Assert.Same(Tile("102"), window.FocusManager!.GetFocusedElement());
+
+            ContextMenu mediaMenu = BooruResultActionsTests.OpenContext(window, Tile("102"));
+            BooruResultActionsTests.Click(BooruResultActionsTests.Item(mediaMenu, BooruWorkbenchView.MenuShowInMedia));
+            await BooruTestSupport.WaitAsync(() => media.Count == 1, "the Media action for post 102");
             Assert.Equal("102", Assert.Single(media));
             Assert.Equal(BooruResultView.Grid, view.ResultView);
+            mediaMenu.Close();
+            ContextGestures.Settle(window);
 
             ContextMenu menu = BooruResultActionsTests.OpenContext(window, Tile("102"));
             BooruResultActionsTests.Click(Assert.Single(menu.Items.OfType<MenuItem>(),
@@ -646,7 +820,16 @@ public sealed class BooruGalleryInlineTests
             Assert.Equal("103", view.Gallery.CurrentPostId);
             KeyPress(PhysicalKey.Escape);
             Assert.Same(Tile("103"), window.FocusManager!.GetFocusedElement());
-            BooruResultActionsTests.Click(Find<Button>(Tile("103"), "BooruView:103"));
+            Button save = Find<Button>(Tile("103"), BooruWorkbenchView.LoadPrefix + "103");
+            Assert.True(save.IsEnabled);
+            Assert.Equal(Texts.T("booru.ui.loadFor", "103"), AutomationProperties.GetName(save));
+            BooruResultActionsTests.Click(save);
+            await BooruTestSupport.WaitAsync(() => harness.Queue.Loads.Count == 1, "the tile download");
+            Assert.Equal("103", Assert.Single(harness.Queue.Loads).PostId);
+            Assert.Equal(BooruResultView.Grid, view.ResultView);
+            Assert.True(Find<CheckBox>(Tile("101"), "BooruSelect:101").IsChecked);
+            Assert.True(Tile("103").Focus(NavigationMethod.Tab));
+            KeyPress(PhysicalKey.Enter);
             Assert.Equal("103", view.Gallery.CurrentPostId);
 
             Border Tile(string id) => Find<Border>(view, "BooruResult:" + id);

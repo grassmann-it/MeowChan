@@ -68,6 +68,26 @@ public sealed class BundledLanguagePackCompletenessTests : IDisposable
         Assert.All(Texts.BundledPackCodes(), code => Assert.Equal(code, System.Globalization.CultureInfo.GetCultureInfo(code).Name));
     }
 
+    [Fact]
+    public void CompactPluginPageLabelsFormatInEveryBuiltInAndBundledLanguage()
+    {
+        var entries = PluginCatalog.Entries.Where(entry => entry.Key.StartsWith("plugins.list.", StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(entries);
+        foreach (var language in Texts.Languages)
+        {
+            Texts.SetLanguage(language.Code);
+            foreach (var entry in entries)
+            {
+                string value = Texts.T(entry.Key, "first", "second", "third", "fourth");
+                Assert.NotEqual(entry.Key, value);
+                Assert.DoesNotContain("{0}", value);
+                Assert.DoesNotContain("{1}", value);
+                Assert.DoesNotContain("{2}", value);
+                Assert.DoesNotContain("{3}", value);
+            }
+        }
+    }
+
     private static string PacksReadme([System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../../Desktop/Localization/Packs/README.md"));
 
@@ -75,11 +95,11 @@ public sealed class BundledLanguagePackCompletenessTests : IDisposable
     [MemberData(nameof(BundledCodes))]
     public void BundledPackIsDiscoverableUntestedAndCompleteForNonEmptyEnglishKeys(string code)
     {
-        string resourceName = Texts.BundledPackResourcePrefix + code + ".json";
+        string resourceName = Texts.BundledPackResourcePrefix + code + ".json.gz";
         string[] manifestResources = typeof(Texts).Assembly.GetManifestResourceNames();
         Assert.Contains(resourceName, manifestResources);
 
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resourceName)!;
+        using Stream stream = Texts.OpenBundledPack(code);
         Assert.NotNull(stream);
         using JsonDocument document = JsonDocument.Parse(stream);
 

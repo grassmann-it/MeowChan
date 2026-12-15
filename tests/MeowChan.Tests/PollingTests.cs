@@ -11,7 +11,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         ProbeThread thread = new(provider.Board, new Uri("https://stub.test/g/thread/123"));
         thread.OnCheck = () => throw new InvalidOperationException("real failure");
         try
@@ -63,7 +63,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         ProbeThread thread = new(provider.Board, new Uri("https://stub.test/g/thread/123"));
         thread.OnCheck = () => throw new SourceCheckDeferredException(DateTimeOffset.UtcNow.AddSeconds(1), "admission", initialNoSend: true);
         try
@@ -90,7 +90,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         ProbeThread thread = new DeferredMinimumThread(provider.Board);
         thread.OnCheck = () => throw new SourceCheckDeferredException(DateTimeOffset.UtcNow.AddSeconds(1), "admission", initialNoSend: true);
         try
@@ -122,7 +122,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         ProbeThread thread = new(provider.Board, new Uri("https://stub.test/g/thread/123"));
         // Force shutdown to win the race before the monitor gets its first execution slot.
         await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
@@ -159,7 +159,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         ProbeThread thread = new(provider.Board, new Uri("https://stub.test/g/thread/123"));
         try
         {
@@ -193,7 +193,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/123"));
         try
         {
@@ -220,7 +220,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         MinimumIntervalThread thread = new MinimumIntervalThread(provider.Board);
         try
         {
@@ -263,7 +263,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/123"));
         TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
@@ -296,7 +296,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         await using Registry registry = new Registry(new[] { provider }, queue, directory.Path, TimeSpan.FromHours(1), 3600);
         ProbeBoard board = provider.Board;
         await registry.AddAsync(board.BoardUri.AbsoluteUri);
@@ -325,7 +325,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         await using Registry registry = new Registry(new[] { provider }, queue, directory.Path, TimeSpan.FromSeconds(60), 60);
         registry.SetPaused(true);
         Assert.True(registry.GetSnapshot().IsPaused);
@@ -346,7 +346,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         ProbeThread thread = new(provider.Board, new Uri("https://stub.test/g/thread/123"));
         provider.ThreadFactory = _ => thread;
         TaskCompletionSource threadCancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -385,7 +385,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         queue.SetPaused(true);
         ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/123"));
         thread.StartMonitoring(queue, directory.Path, TimeSpan.FromSeconds(60));
@@ -407,7 +407,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         ProbeThread thread = new(provider.Board, new Uri("https://stub.test/g/thread/123"));
         try
         {
@@ -499,7 +499,7 @@ public sealed class PollingTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/123")) { OnCheck = () => release.Task };
         try

@@ -482,20 +482,20 @@ internal static class WindowChromeChecks
         foreach (string name in names)
         {
             Button button = window.FindControl<Button>(name)!;
-            Point? origin = button.TranslatePoint(default, window);
-            Require(button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Bounds.Width >= 30
-                && button.Bounds.Height >= 30 && origin is Point p && p.X >= 0 && p.Y >= 0
-                && p.X + button.Bounds.Width <= window.Bounds.Width + 1
-                && p.Y + button.Bounds.Height <= window.Bounds.Height + 1,
-                "Unreachable window caption: " + name);
-            // The renderer publishes its hit-test tree after native resizes have
-            // already updated layout; wait for that tree rather than testing it stale.
+            // Check layout, command readiness and the native resize's hit-test tree together.
             await Program.WaitUntilAsync(() =>
             {
+                window.UpdateLayout();
+                Point? origin = button.TranslatePoint(default, window);
+                if (!button.IsEffectivelyVisible || !button.IsEffectivelyEnabled || button.Bounds.Width < 30
+                    || button.Bounds.Height < 30 || origin is not Point p || p.X < 0 || p.Y < 0
+                    || p.X + button.Bounds.Width > window.Bounds.Width + 1
+                    || p.Y + button.Bounds.Height > window.Bounds.Height + 1) return false;
                 Point? center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window);
                 return center.HasValue && window.InputHitTest(center.Value) is Visual hit
                     && (ReferenceEquals(hit, button) || hit.GetVisualAncestors().Contains(button));
-            });
+            }, () => $"Unreachable window caption {name}: visible={button.IsEffectivelyVisible}, enabled={button.IsEffectivelyEnabled}, "
+                + $"bounds={button.Bounds}, origin={button.TranslatePoint(default, window)}, client={window.ClientSize}, scale={window.RenderScaling}.");
         }
     }
 

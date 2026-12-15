@@ -6,38 +6,85 @@ using MeowChan.Booru;
 namespace MeowChan.Desktop.Booru;
 
 /// <summary>
-/// Builds canonical Danbooru post pages from validated post ids. A URL the provider sent with a
+/// Builds canonical post pages from validated post ids. A URL the provider sent with a
 /// post (<see cref="BooruPostView.PostUrl"/>) cannot choose where the browser goes.
 /// </summary>
 internal static class BooruPostLinks
 {
-    /// <summary>The canonical page of a post of this provider, or false for another source or an invalid id.</summary>
-    internal static bool TryCanonical(BooruPostView? post, out string url)
+    internal const string MoebooruPostPath = BooruPostInput.MoebooruPostPath;
+    internal const string SafebooruPostPath = BooruPostInput.DapiPostPath;
+
+    // Build browser routes only for sources with a known post path and a bound host.
+    internal static bool TryCanonical(BooruPostView? post, out string url) =>
+        TryCanonical(post?.Identity ?? default, out url);
+
+    internal static bool TryCanonical(BooruPostKey post, out string url)
     {
-        url = string.Empty;
-        return post is not null
-            && string.Equals(post.SourceId, DanbooruPostReference.ProviderId, StringComparison.Ordinal)
-            && TryCanonical(post.PostId, out url);
+        url = post.InstanceId == BooruPostKey.DefaultInstance
+            ? BooruPostInput.CanonicalUrl(post.SourceId, post.PostId) ?? string.Empty : string.Empty;
+        return url.Length > 0;
     }
 
-    internal static bool TryCanonical(string? postId, out string url)
-    {
-        url = string.Empty;
-        if (!DanbooruPostReference.TryCreateFromId(postId, out DanbooruPostReference? reference, out _) || reference is null)
-            return false;
-        url = reference.CanonicalUrl.AbsoluteUri;
-        return true;
-    }
+    internal static string? Host(string sourceId, string instanceId = BooruPostKey.DefaultInstance) =>
+        instanceId == BooruPostKey.DefaultInstance ? BooruPostInput.Host(sourceId) : null;
+
+    internal static bool TryCanonical(string? postId, out string url) =>
+        TryCanonical(BooruPostKey.FromLegacy(DanbooruPostReference.ProviderId, postId ?? string.Empty), out url);
 }
 
 internal static class BooruSearchLinks
 {
-    internal static bool CanOpen(BooruSearchView search) =>
-        search.ProviderId == DanbooruPostReference.ProviderId && search.ExecutedQuery is { Length: > 0 } && search.Page > 0;
+    private const string DerpibooruSearchPrefix = DerpibooruRules.Origin + "search?q=";
+    private const string DerpibooruPageParameter = "&page=";
 
-    internal static string? ForSearch(BooruSearchView search) => CanOpen(search)
-        ? $"https://{DanbooruPostReference.MetadataHost}/posts?tags={Uri.EscapeDataString(search.ExecutedQuery!)}&page={search.Page.ToString(CultureInfo.InvariantCulture)}"
-        : null;
+    internal static bool CanOpen(BooruSearchView search) =>
+        BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not null && search.Page > 0 && BrowserQuery(search) is not null;
+
+    private static string? BrowserQuery(BooruSearchView search) =>
+        search.EffectiveExecutedQuery is not { Length: > 0 } query ? null : search.ProviderId switch
+        {
+            DerpibooruRules.SourceId => DerpibooruRules.ToWireQuery(query),
+            _ when SzurubooruSource.Host(search.ProviderId) is not null => null,
+            _ => query
+        };
+
+    internal static string? ForSearch(BooruSearchView search)
+    {
+        if (search.Page <= 0 || BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not { } host
+            || BrowserQuery(search) is not { } query) return null;
+        string tags = Uri.EscapeDataString(query);
+        string page = search.Page.ToString(CultureInfo.InvariantCulture);
+        return search.ProviderId switch
+        {
+            "safebooruorg" or "gelbooru" => $"https://{host}/index.php?page=post&s=list&tags={tags}",
+            "konachan" or "yandere" => $"https://{host}/post?tags={tags}&page={page}",
+            DerpibooruRules.SourceId => DerpibooruSearchLink(tags, page),
+            _ => $"https://{host}/posts?tags={tags}&page={page}"
+        };
+    }
+
+    // System.Uri can reject a query that mixes escaped Unicode with escaped delimiters.
+    // Recover it only if the provider accepts the query and the generator reproduces the original text.
+    internal static bool IsGeneratedDerpibooruSearch(string url)
+    {
+        if (!url.StartsWith(DerpibooruSearchPrefix, StringComparison.Ordinal)) return false;
+        int pageParameter = url.IndexOf(DerpibooruPageParameter, DerpibooruSearchPrefix.Length, StringComparison.Ordinal);
+        int escapedLength = pageParameter - DerpibooruSearchPrefix.Length;
+        if (escapedLength is <= 0 or > 3 * DerpibooruRules.MaximumWireQueryLength) return false;
+
+        int pageStart = pageParameter + DerpibooruPageParameter.Length;
+        int pageEnd = url.IndexOf('&', pageStart);
+        if (pageEnd < 0 || !int.TryParse(url.AsSpan(pageStart, pageEnd - pageStart), NumberStyles.None,
+            CultureInfo.InvariantCulture, out int page) || page is < 1 or > DerpibooruRules.MaximumPage) return false;
+
+        string wireQuery = Uri.UnescapeDataString(url.Substring(DerpibooruSearchPrefix.Length, escapedLength));
+        return DerpibooruRules.FromWireQuery(wireQuery) is { Length: > 0 } canonical
+            && DerpibooruRules.ToWireQuery(canonical) is { } generated
+            && DerpibooruSearchLink(Uri.EscapeDataString(generated), page.ToString(CultureInfo.InvariantCulture)) == url;
+    }
+
+    private static string DerpibooruSearchLink(string escapedQuery, string page) =>
+        $"{DerpibooruSearchPrefix}{escapedQuery}{DerpibooruPageParameter}{page}&sf=id&sd=desc";
 }
 
 /// <summary>

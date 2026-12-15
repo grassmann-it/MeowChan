@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -26,22 +27,34 @@ internal sealed partial class GalleryViewer
 {
     private readonly Border _taggingStrip = new()
     {
-        Name = "GalleryTaggingStrip", IsVisible = false, Padding = new Thickness(0, 8, 0, 0), Margin = new Thickness(0, 8, 0, 0),
-        BorderThickness = new Thickness(0, 1, 0, 0)
+        Name = "GalleryTaggingStrip", IsVisible = false,
+        Padding = new Thickness(0, WorkspaceMetrics.Space8, 0, 0),
+        Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, 0),
+        BorderThickness = new Thickness(0, 1, 0, 0),
+        VerticalAlignment = VerticalAlignment.Stretch
     };
-    private readonly WrapPanel _taggingActions = new() { Name = "GalleryTaggingActions", ItemSpacing = 8, LineSpacing = 8, Orientation = Orientation.Horizontal };
-    private readonly TextBlock _taggingProgress = new() { Name = "GalleryTaggingProgress", Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _taggingStatus = new() { Name = "GalleryTaggingStatus", Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _taggingBack = new() { Name = "GalleryTaggingBack", MinHeight = 32 };
-    private readonly Button _taggingSkip = new() { Name = "GalleryTaggingSkip", MinHeight = 32 };
-    private readonly Button _taggingFavorite = new() { Name = "GalleryTaggingFavorite", MinHeight = 32 };
-    private readonly Button _taggingStamp = new() { Name = "GalleryTaggingStamp", MinHeight = 32 };
-    private readonly Button _taggingDone = new() { Name = "GalleryTaggingDone", MinHeight = 32, Classes = { "primary" } };
+    private readonly MinLineWrapPanel _taggingActions = new()
+    {
+        Name = "GalleryTaggingActions", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4
+    };
+    private readonly TextBlock _taggingProgress = new()
+    {
+        Name = "GalleryTaggingProgress", Classes = { "workspace-meta" },
+        VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
+    };
+    private readonly TextBlock _taggingStatus = new() { Name = "GalleryTaggingStatus", Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly Button _taggingBack = new() { Name = "GalleryTaggingBack", Classes = { "gallery-toolbar-action" } };
+    private readonly Button _taggingSkip = new() { Name = "GalleryTaggingSkip", Classes = { "gallery-toolbar-action" } };
+    private readonly Button _taggingFavorite = new() { Name = "GalleryTaggingFavorite", Classes = { "gallery-toolbar-action" } };
+    private readonly Button _taggingStamp = new() { Name = "GalleryTaggingStamp", Classes = { "gallery-toolbar-action" } };
+    private readonly Button _taggingDone = new() { Name = "GalleryTaggingDone", Classes = { "gallery-toolbar-action", "primary" } };
     private static readonly TaggingCardAction FavoriteAndNext = TaggingCardActions.Find("favorite")!;
     private static readonly TaggingCardAction StampAndNext = TaggingCardActions.Find("stamp")!;
     private TaggingWalk? _tagging;
     private IGalleryTagPanelOwner? _taggingOwner;
+    private bool _focusWalk;
     private TaggingUndo? _taggingUndo;
+    private GalleryTagPanelController? _taggingUndoController;
     private QuickTagSurface? _taggingSurface;
     private bool _taggingBackRunning;
 
@@ -62,9 +75,23 @@ internal sealed partial class GalleryViewer
     // footer and back without a placement of its own.
     private Control WithTaggingStrip(Control toolbar)
     {
-        _taggingStrip[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
+        _taggingStrip[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.DividerStrong");
         _taggingStatus[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
-        _taggingActions.Children.AddRange([_taggingBack, _taggingSkip, _taggingFavorite, _taggingStamp, _taggingDone]);
+        // Keep the walk's primary actions together. The extra actions and progress can take another line.
+        UniformGrid walkActions = new()
+        {
+            Rows = 1, Columns = 3, ColumnSpacing = WorkspaceMetrics.Space8,
+            Children = { _taggingBack, _taggingSkip, _taggingDone }
+        };
+        MinLineWrapPanel extraActions = new()
+        {
+            ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4,
+            Children = { _taggingFavorite, _taggingStamp }
+        };
+        _taggingActions.Children.AddRange([walkActions, extraActions]);
+        QuickTagSurface.KeepFocusOnPointer(_taggingBack);
+        QuickTagSurface.KeepFocusOnPointer(_taggingFavorite);
+        QuickTagSurface.KeepFocusOnPointer(_taggingStamp);
         _taggingBack.Click += (_, _) => _ = TaggingBackAsync();
         _taggingSkip.Click += (_, _) => DecideFromTaggingStrip(TagQueueState.Skipped);
         _taggingFavorite.Click += (_, _) => OpenActions.Start(() => ApplyTaggingActionAsync(FavoriteAndNext), "gallery.tagging.favorite");
@@ -74,19 +101,26 @@ internal sealed partial class GalleryViewer
         // The status line speaks (politely, once); the progress is read on demand, it would repeat every decision.
         AutomationProperties.SetLiveSetting(_taggingStatus, AutomationLiveSetting.Polite);
         StackPanel content = new() { Spacing = 4 };
-        Grid actionRow = new() { Name = "GalleryTaggingActionRow", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        actionRow.Children.Add(_taggingActions);
-        Grid.SetColumn(_taggingProgress, 1);
-        actionRow.Children.Add(_taggingProgress);
+        MinLineWrapPanel actionRow = new()
+        {
+            Name = "GalleryTaggingActionRow", AlignPairToEdges = true,
+            WrapBelowWidth = CompactPostWidth,
+            ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4,
+            Children = { _taggingActions, _taggingProgress }
+        };
         content.Children.Add(actionRow);
+        AddFocusTagTransferRow(content);
         AddCardsRow(content); // the card mode's cards (PT4)
         content.Children.Add(_taggingStatus);
         _taggingStrip.Child = content;
         AutomationProperties.SetName(_taggingStrip, Texts.T("tagging.strip.name"));
-        // G1: a grid, so the tagging mode can lay toolbar and strip out in one row from the wide width on (GalleryViewer.Chrome.cs,
-        // LayOutControls); otherwise the strip is the second row, as before.
+        // Keep decisions on their own row so switching modes leaves the pager in the same place.
         _controlsGrid = new Grid { Name = "GalleryControlsStack", ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
         _controlsGrid.Children.Add(toolbar);
+        toolbar.SizeChanged += (_, e) =>
+        {
+            if (e.PreviousSize.Width != e.NewSize.Width) ApplyChrome();
+        };
         Grid.SetColumnSpan(toolbar, 2);
         _controlsGrid.Children.Add(_taggingStrip);
         Grid.SetRow(_taggingStrip, 1);
@@ -99,21 +133,35 @@ internal sealed partial class GalleryViewer
     /// panel opens on the shown medium and one undo key covers tags, favorite, rating and the queue decisions. The window keeps the
     /// header position ("Queue 12 of 200") current.
     /// </summary>
-    internal void StartTaggingMode(TaggingWalk walk, IGalleryTagPanelOwner owner)
+    internal void StartTaggingMode(TaggingWalk walk, IGalleryTagPanelOwner owner, bool focusWalk = false, bool focusTagField = true)
     {
         ArgumentNullException.ThrowIfNull(walk);
         ArgumentNullException.ThrowIfNull(owner);
         if (_terminalRetirement) return;
         EndTaggingMode();
         _freeTagMode = false; // a walk takes over a Tag mode without one (the open panel is coupled below)
+        if (_tagController is { } controller && owner.Stamp is { } stamp && !ReferenceEquals(controller.Session.Stamp, stamp))
+            CloseTagPanel();
         _tagging = walk;
+        _focusWalk = focusWalk;
         _taggingOwner = owner;
+        if (_focusWalk && _entry is { } entry)
+        {
+            _focusTagTransfer = new FocusTagTransfer();
+            TrackFocusTagTransfer(entry);
+        }
         walk.Changed += OnTaggingChanged;
         ApplyTaggingLabels();
         RefreshTaggingStrip();
         StartCards(); // the saved card setting (PT4)
-        if (_tagPanelOpen && _tagSurface != null && _tagController != null) CoupleTaggingPanel(_tagSurface, _tagController);
-        else ShowTagPanel(owner);
+        if (_tagPanelOpen && _tagSurface != null && _tagController != null)
+        {
+            if (_galleryStampBar?.IsKeyboardFocusWithin == true) _threadDock?.Header.Focus();
+            ReleaseGalleryStampBar();
+            CoupleTaggingPanel(_tagSurface, _tagController);
+            RefreshThreadDockSummary();
+        }
+        else ShowTagPanel(owner, focusField: focusTagField);
         // QW2: the first sentence goes through the one status line (the panel's while it is open, else the strip's); the first
         // decision replaces it. QW3: the slideshow line is not for this mode.
         SayTagging(TaggingModeText.Start(walk));
@@ -124,16 +172,21 @@ internal sealed partial class GalleryViewer
         RevealOverlayControls();
     }
 
-    /// <summary>Ends the mode (the gallery closes or another list is shown): the strip goes, the panel's own undo comes back.</summary>
+    /// <summary>Ends the walk and retires the panel's write context, undo history and stamp.</summary>
     internal void EndTaggingMode()
     {
         if (_tagging is not { } walk) return;
         walk.Changed -= OnTaggingChanged;
         EndCards();
-        UncoupleTaggingPanel(_taggingSurface);
         _tagging = null;
+        _focusWalk = false;
         _taggingOwner = null;
-        _taggingStatus.Text = string.Empty;
+        _focusTagTransfer = null;
+        _focusTagSource = null;
+        RefreshFocusTagTransfer();
+        CloseTagPanel();
+        ReleaseClosedTaggingController();
+        SetTaggingStripStatus(string.Empty);
         RefreshPanelCounter();
         RefreshPlaybackControls(); // the slideshow line may speak again
         UpdateHelp();
@@ -143,49 +196,64 @@ internal sealed partial class GalleryViewer
     // The panel opened (or is open) during the mode: its undo button and key take the queue decisions too, and the stamp finishes.
     private void CoupleTaggingPanel(QuickTagSurface surface, GalleryTagPanelController controller)
     {
-        if (_tagging is not { } walk) return;
+        if (_tagging == null) return;
         UncoupleTaggingPanel(_taggingSurface);
-        _taggingUndo = new TaggingUndo(walk, controller.Decisions, () => controller.NewestTagStamp, ReturnToUndone);
+        BindTaggingUndo(controller);
         surface.ExtraUndo = _taggingUndo;
         surface.StampApplied += OnTaggingStampApplied;
         _taggingSurface = surface;
-        _taggingUndo.Changed += OnTaggingBackStateChanged;
-        surface.Session.Updated += OnTaggingBackStateChanged;
         RefreshTaggingBack();
         // QW2: the panel's status line says every sentence once, so the strip's line is neither shown nor read.
-        _taggingStatus.IsVisible = GalleryChromePlan.StripStatusVisible(panelCoupled: true);
+        UpdateTaggingStripStatusVisibility();
         AutomationProperties.SetLiveSetting(_taggingStatus, AutomationLiveSetting.Off);
     }
 
-    private void UncoupleTaggingPanel(QuickTagSurface? surface)
+    private void BindTaggingUndo(GalleryTagPanelController? controller)
+    {
+        if (_taggingUndoController is { } previous) previous.Session.Updated -= OnTaggingBackStateChanged;
+        _taggingUndo?.Dispose();
+        _taggingUndo = null;
+        _taggingUndoController = controller;
+        if (controller == null || _tagging is not { } walk) return;
+        _taggingUndo = new TaggingUndo(walk, controller.Decisions, () => controller.NewestTagStamp, ReturnToUndone, controller.WriteToken);
+        _taggingUndo.Changed += OnTaggingBackStateChanged;
+        controller.Session.Updated += OnTaggingBackStateChanged;
+    }
+
+    private void ReleaseClosedTaggingController()
+    {
+        if (_taggingUndoController is not { } controller || ReferenceEquals(controller, _tagController)) return;
+        BindTaggingUndo(null);
+        controller.Dispose();
+    }
+
+    private void UncoupleTaggingPanel(QuickTagSurface? surface, bool keepUndo = false)
     {
         if (surface == null || !ReferenceEquals(surface, _taggingSurface)) return;
         surface.StampApplied -= OnTaggingStampApplied;
-        surface.Session.Updated -= OnTaggingBackStateChanged;
         if (ReferenceEquals(surface.ExtraUndo, _taggingUndo))
             surface.ExtraUndo = ReferenceEquals(surface, _tagSurface) ? _tagController?.ExtraUndo : null;
-        _taggingUndo?.Dispose();
-        _taggingUndo = null;
+        if (!keepUndo) BindTaggingUndo(null);
         _taggingSurface = null;
         RefreshTaggingBack();
-        _taggingStatus.IsVisible = GalleryChromePlan.StripStatusVisible(panelCoupled: false); // without the panel the strip shows the last sentence
+        UpdateTaggingStripStatusVisibility();
         AutomationProperties.SetLiveSetting(_taggingStatus, AutomationLiveSetting.Polite); // ... and speaks
     }
 
     private void ApplyTaggingLabels()
     {
-        CommandBindings.EnsureIconBeforeText(_taggingBack, CommandCatalog.Get("tags.queue.back").Icon);
-        _taggingBack.Content = Texts.T("tagging.back");
-        CommandBindings.ApplyLabeled(_taggingSkip, "tags.queue.skip", Texts.T("tagging.skip"));
-        CommandBindings.EnsureIconBeforeText(_taggingFavorite, FavoriteAndNext.Icon);
+        ApplyFocusTagTransferLabels();
+        CommandBindings.EnsureIconBeforeText(_taggingBack, CommandCatalog.Get("tags.queue.back").Icon, wrapLabel: true);
+        CommandBindings.ApplyLabeled(_taggingSkip, "tags.queue.skip", Texts.T("tagging.skip"), null, keyContext: "gallery-tagging", wrapLabel: true);
+        CommandBindings.EnsureIconBeforeText(_taggingFavorite, FavoriteAndNext.Icon, wrapLabel: true);
         _taggingFavorite.Content = FavoriteAndNext.Label();
         AutomationProperties.SetName(_taggingFavorite, FavoriteAndNext.Label());
         ToolTip.SetTip(_taggingFavorite, FavoriteAndNext.Description());
-        CommandBindings.ApplyLabeled(_taggingDone, "tags.queue.done-next", Texts.T("tagging.done"));
-        CommandBindings.ApplyLabeled(_taggingStamp, QuickTagCommands.StampApply, Texts.T("tagging.stamp"));
+        CommandBindings.ApplyLabeled(_taggingDone, "tags.queue.done-next", Texts.T("tagging.done"), null, keyContext: "gallery-tagging", wrapLabel: true);
+        CommandBindings.ApplyLabeled(_taggingStamp, QuickTagCommands.StampApply, Texts.T("tagging.stamp"), null, keyContext: "gallery-tagging", wrapLabel: true);
         foreach ((Button button, string id) in new[] { (_taggingSkip, "tags.queue.skip"),
             (_taggingDone, "tags.queue.done-next"), (_taggingStamp, QuickTagCommands.StampApply) })
-            AutomationProperties.SetAcceleratorKey(button, CommandCatalog.ShortcutDisplay(id) ?? string.Empty);
+            AutomationProperties.SetAcceleratorKey(button, CommandCatalog.ShortcutTooltipDisplay(id, "gallery-tagging") ?? string.Empty);
         AutomationProperties.SetName(_taggingStrip, Texts.T("tagging.strip.name"));
         // TQ3: browsing decides nothing; the progress line carries that as its tooltip and the strip as its help text.
         string browse = Texts.T("tagging.strip.browseHint", CommandCatalog.ShortcutDisplay("tags.queue.done-next") ?? Texts.T("tagging.done"));
@@ -203,21 +271,21 @@ internal sealed partial class GalleryViewer
 
     private TaggingBackAction NextTaggingBackAction(TaggingWalk walk)
     {
-        if (_taggingBackRunning || _cardBusy || walk.Busy || _taggingSurface?.Session.Busy == true || _tagController?.Decisions?.Busy == true)
+        if (_taggingBackRunning || _cardBusy || walk.Busy || _taggingUndoController?.Session.Busy == true || _taggingUndoController?.Decisions?.Busy == true)
             return TaggingBackAction.Saving;
-        return _taggingUndo?.BackAction(_taggingSurface?.Session.UndoSteps.Count > 0) ?? walk.BackAction;
+        return _taggingUndo?.BackAction(_taggingUndoController?.Session.UndoSteps.Count > 0) ?? walk.BackAction;
     }
 
-    private bool CanTaggingBack(TaggingBackAction action) => !_navigationPending && !_terminalRetirement && (action switch
+    private bool CanTaggingBack(TaggingBackAction action) => !_navigationPending && !_terminalRetirement && !_taggingChecklistRunning && (action switch
     {
         TaggingBackAction.Previous => _previous.IsEnabled,
-        TaggingBackAction.Tag => _taggingSurface?.Session.CanUndo == true,
+        TaggingBackAction.Tag => _taggingUndoController?.Session.CanUndo == true,
         TaggingBackAction.Saving => false,
         _ => true
     });
 
     private bool TaggingActionsAvailable =>
-        !_cardBusy && !_taggingBackRunning && !_navigationPending && !_terminalRetirement;
+        !_cardBusy && !_taggingBackRunning && !_taggingChecklistRunning && !_navigationPending && !_terminalRetirement;
 
     private bool CanDecideTagging(TaggingWalk walk) =>
         TaggingActionsAvailable && _entry is { } entry && walk.StateOf(walk.IndexOf(entry.EntryKey)) != null;
@@ -238,6 +306,7 @@ internal sealed partial class GalleryViewer
         string label = TaggingModeText.Back(action);
         string? key = CommandCatalog.ShortcutTooltipDisplay("tags.queue.back", "gallery-tagging");
         string tip = key == null ? label : label + " · " + key;
+        _taggingBack.Content = label;
         AutomationProperties.SetName(_taggingBack, label);
         AutomationProperties.SetHelpText(_taggingBack, tip);
         AutomationProperties.SetAcceleratorKey(_taggingBack, key ?? string.Empty);
@@ -248,6 +317,7 @@ internal sealed partial class GalleryViewer
         _taggingStamp.IsEnabled = decidable && action != TaggingBackAction.Saving;
         _taggingFavorite.IsEnabled = decidable && CanApplyTaggingDecision(action);
         RefreshCards(action);
+        RefreshFocusTagTransfer();
     }
 
     private void OnTaggingChanged() => RefreshTaggingStrip();
@@ -265,40 +335,50 @@ internal sealed partial class GalleryViewer
     // polite status line while it is open (the strip's line is hidden then, so it is never shown or read twice).
     private void SayTagging(string text)
     {
-        _taggingStatus.Text = text;
+        SetTaggingStripStatus(text);
         _taggingSurface?.Announce(text);
     }
 
-    /// <summary>
-    /// Routes the keys of the tagging mode ahead of the gallery's own: Primary+Enter, S and Backspace on the picture and the controls, the
-    /// stamp and Ctrl+Enter everywhere. Inside the tag panel the keys stay the panel's (Backspace removes a focused chip, Space toggles it,
-    /// typing stays typing); only an empty field's done-next binding finishes the medium there. Returns true when handled.
-    /// </summary>
+    private void SetTaggingStripStatus(string text)
+    {
+        _taggingStatus.Text = text;
+        UpdateTaggingStripStatusVisibility();
+    }
+
+    private void UpdateTaggingStripStatusVisibility() => _taggingStatus.IsVisible =
+        GalleryChromePlan.StripStatusVisible(panelCoupled: _taggingSurface != null) && !string.IsNullOrEmpty(_taggingStatus.Text);
+
+    // A walk still has its picture shortcuts if its tag panel is closed.
     private bool RouteTaggingKey(KeyEventArgs e)
     {
         if (_tagging == null || e.Handled) return false;
-        QuickTagSurface? surface = _tagSurface;
-        bool inField = surface?.Input.IsKeyboardFocusWithin == true;
-        bool listOpen = inField && surface!.Input.IsDropDownOpen;
-        if (surface != null && ShortcutService.Current.Matches(e, QuickTagCommands.StampApply)) return Handled(e, () => _ = StampFromTaggingStripAsync());
-        if (!listOpen && ShortcutService.Current.Matches(e, QuickTagCommands.CommitNext)) return Handled(e, () => _ = TaggingCommitAsync());
-        if (surface?.IsKeyboardFocusWithin == true)
+        using var keyContext = EffectiveShortcutBindings.EnterKeyContext(TagKeyScope.WalkContext);
+        if (!TagScopeActive && ShortcutService.Current.Matches(e, QuickTagCommands.CommitNext, _shortcutContext))
         {
-            if (inField && !listOpen && string.IsNullOrEmpty(surface.Input.Text) && ShortcutService.Current.Matches(e, "tags.queue.done-next"))
-                return Handled(e, () => DecideFromTaggingStrip(TagQueueState.Done));
-            return false;
-        }
-        if (CommandBindings.Matches(e, "tags.queue.done-next")) return Handled(e, () => DecideFromTaggingStrip(TagQueueState.Done));
-        if (CommandBindings.Matches(e, "tags.queue.skip")) return Handled(e, () => DecideFromTaggingStrip(TagQueueState.Skipped));
-        if (CommandBindings.Matches(e, "tags.queue.back")) return Handled(e, () => _ = TaggingBackAsync());
-        if (CommandBindings.Matches(e, "tags.queue.play-pause")) return Handled(e, ToggleTaggingPlayback);
-        return RouteCardKey(e); // K and the card keys (PT4)
-
-        static bool Handled(KeyEventArgs args, Action action)
-        {
-            args.Handled = true;
-            action();
+            e.Handled = true;
+            ExecuteTagWalkCommand(QuickTagCommands.CommitNext);
             return true;
+        }
+        foreach (string command in new[] { TagKeyScope.Done, TagKeyScope.Skip, TagKeyScope.Back, TagKeyScope.PlayPause })
+        {
+            if (!CommandBindings.Matches(e, command)) continue;
+            e.Handled = true;
+            ExecuteTagWalkCommand(command);
+            return true;
+        }
+        return RouteCardKey(e);
+    }
+
+    private void ExecuteTagWalkCommand(string command)
+    {
+        switch (command)
+        {
+            case QuickTagCommands.StampApply: _ = StampFromTaggingStripAsync(); break;
+            case QuickTagCommands.CommitNext:
+            case TagKeyScope.Done: DecideFromTaggingStrip(TagQueueState.Done); break;
+            case TagKeyScope.Skip: DecideFromTaggingStrip(TagQueueState.Skipped); break;
+            case TagKeyScope.Back: _ = TaggingBackAsync(); break;
+            case TagKeyScope.PlayPause: ToggleTaggingPlayback(); break;
         }
     }
 
@@ -323,6 +403,15 @@ internal sealed partial class GalleryViewer
     /// </summary>
     private void TaggingDecide(TagQueueState state, string? prefix = null)
     {
+        if (_taggingChecklistRunning) return;
+        if (state == TagQueueState.Done)
+            OpenActions.Start(() => FinishWithChecklistAsync(prefix), "gallery.tagging.checklist");
+        else
+            OpenActions.Start(() => RecordTaggingDecisionAsync(state, prefix), "gallery.tagging.skip");
+    }
+
+    private async Task RecordTaggingDecisionAsync(TagQueueState state, string? prefix, bool awaitSave = false)
+    {
         if (_tagging is not { } walk || _entry is not { } entry || _navigationPending || _terminalRetirement) return;
         int index = walk.IndexOf(entry.EntryKey);
         TaggingDecisionResult result = walk.Decide(index, state);
@@ -332,9 +421,15 @@ internal sealed partial class GalleryViewer
             return;
         }
         if (result.Outcome != TaggingDecisionOutcome.Decided) return;
+        if (awaitSave)
+        {
+            await ObserveTaggingWriteAsync(walk, result);
+            if ((await result.Write).Kind != TaggingWriteKind.Saved || !ReferenceEquals(walk, _tagging)
+                || !ReferenceEquals(entry, _entry) || _navigationPending || _terminalRetirement) return;
+        }
         SayTagging(prefix == null ? TaggingModeText.Decided(walk, result, state) : prefix + " " + TaggingModeText.Decided(walk, result, state));
         if (result.Next is { } next && next != index) Move(next - index);
-        _ = ObserveTaggingWriteAsync(walk, result);
+        if (!awaitSave) _ = ObserveTaggingWriteAsync(walk, result);
     }
 
     private async Task ObserveTaggingWriteAsync(TaggingWalk walk, TaggingDecisionResult result)
@@ -376,6 +471,18 @@ internal sealed partial class GalleryViewer
                 await surface.UndoAsync();
                 return;
             }
+            if (_taggingUndo is { IsNewest: true } undo)
+            {
+                string? status = await undo.UndoAsync();
+                if (ReferenceEquals(walk, _tagging) && status != null) SayTagging(status);
+                return;
+            }
+            if (_taggingUndoController is { } controller && action == TaggingBackAction.Tag)
+            {
+                await controller.Session.UndoAsync(controller.WriteToken);
+                if (ReferenceEquals(walk, _tagging)) SayTagging(controller.Session.Status.Text);
+                return;
+            }
             TaggingUndoResult? undone;
             try { undone = await walk.UndoAsync(); }
             catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
@@ -400,7 +507,7 @@ internal sealed partial class GalleryViewer
     private void ReturnToUndone(TaggingUndoResult undone)
     {
         if (_tagging is not { } walk || _entry is not { } entry) return;
-        _taggingStatus.Text = TaggingModeText.Undone(undone);
+        SetTaggingStripStatus(TaggingModeText.Undone(undone));
         int index = walk.IndexOf(entry.EntryKey);
         if (index >= 0 && undone.Index != index) Move(undone.Index - index);
         RefreshTaggingStrip();
@@ -412,13 +519,11 @@ internal sealed partial class GalleryViewer
     private async Task TaggingStampAsync()
     {
         if (_tagging == null || _navigationPending || _terminalRetirement) return;
-        if (_tagSurface == null && _taggingOwner != null) ShowTagPanel(_taggingOwner);
-        if (_tagSurface is not { } surface) return;
+        if (!_tagPanelOpen && _taggingOwner != null) ShowTagPanel(_taggingOwner);
+        if (!_tagPanelOpen || _tagSurface is not { } surface) return;
         try
         {
-            QuickTagStampResult result = await surface.ApplyStampAsync();
-            // A run that wrote finished through StampApplied; one that found everything set writes nothing and finishes here.
-            if (!result.Attempted && ReferenceEquals(surface, _tagSurface) && result.FinishesMedium(surface.Session.Target)) TaggingDecide(TagQueueState.Done);
+            await surface.ApplyStampAsync(reportAlreadyComplete: true);
         }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.tagging")) { /* Logged and shown. */ }
     }
@@ -427,22 +532,9 @@ internal sealed partial class GalleryViewer
     // left meanwhile) decides nothing, so the queue entry stays open.
     private void OnTaggingStampApplied(QuickTagStampResult result)
     {
-        if (_taggingSurface is { } surface && result.FinishesMedium(surface.Session.Target)) TaggingDecide(TagQueueState.Done);
-    }
-
-    // Ctrl+Enter in the mode: the typed tag is taken over (when there is one) and the medium is finished; a refused tag keeps the medium open.
-    private async Task TaggingCommitAsync()
-    {
-        if (_tagging is not { } walk || !TaggingActionsAvailable) return;
-        try
-        {
-            if (_tagSurface is { } surface && !string.IsNullOrWhiteSpace(surface.Input.Text))
-            {
-                if (!await surface.CommitTypedAsync() || !ReferenceEquals(surface, _tagSurface)) return;
-            }
-            if (ReferenceEquals(walk, _tagging)) TaggingDecide(TagQueueState.Done);
-        }
-        catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.tagging")) { /* Logged and shown. */ }
+        if (_taggingSurface is not { } surface || !result.FinishesMedium(surface.Session.Target)) return;
+        if (surface.Session.Target.IsSelection && (_entry == null || _tagController?.IsMarked(_entry) != true)) return;
+        TaggingDecide(TagQueueState.Done);
     }
 
     // F1 in the mode: the decision keys under their own heading, before the gallery's way back.
@@ -453,6 +545,11 @@ internal sealed partial class GalleryViewer
         foreach (string id in new[] { "tags.queue.done-next", "tags.queue.skip", "tags.queue.back", QuickTagCommands.StampApply, QuickTagCommands.CommitNext, "tags.queue.play-pause", TaggingCardCommands.Toggle })
             _helpContent.Children.Add(new TextBlock { Text = CommandBindings.Tooltip(id), [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap });
         _helpContent.Children.Add(new TextBlock { Text = TaggingModeText.HelpNote(), Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap });
+        if (_focusWalk)
+        {
+            _helpContent.Children.Add(new TextBlock { Text = CommandBindings.Tooltip(QuickTagCommands.CopyPrevious, keyContext: "gallery"), [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap });
+            _helpContent.Children.Add(new TextBlock { Text = Texts.T("tagging.focus.copyPreviousHelp"), Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap });
+        }
         string cardHelp = TaggingCardsText.HelpNote();
         if (cardHelp.Length > 0)
             _helpContent.Children.Add(new TextBlock { Text = cardHelp, Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap });

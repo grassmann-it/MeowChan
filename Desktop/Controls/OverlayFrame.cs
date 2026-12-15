@@ -48,17 +48,64 @@ internal static class OverlayFrame
     /// The header row built in code: <paramref name="title"/>, which wraps, then <paramref name="close"/> alone at the right edge (end slot,
     /// last in the row's tab order, the bar's 16 dip gap between them), like the × of a dialog's caption.
     /// </summary>
-    internal static HeaderBar Header(TextBlock title, Button close, string closeName)
+    internal static HeaderBar Header(TextBlock title, Button close, string closeName, TextBlock? subtitle = null)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(close);
         title.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-        title.VerticalAlignment = VerticalAlignment.Center;
-        if (!title.Classes.Contains("page-title") && !title.Classes.Contains("section-title")) title.Classes.Add("section-title");
+        title.VerticalAlignment = subtitle == null ? VerticalAlignment.Center : VerticalAlignment.Top;
+        if (!title.Classes.Contains("page-title") && !title.Classes.Contains("section-title") && !title.Classes.Contains("dialog-title"))
+            title.Classes.Add("section-title");
         MakeClose(close, closeName);
-        HeaderBar bar = HeaderBar.Create(null, title, close);
+        // R15: an optional introduction line under the title (muted, wrapped); the title and the cross stay one row.
+        HeaderBar bar;
+        if (subtitle == null) bar = HeaderBar.Create(null, title, close);
+        else
+        {
+            DialogSections.Subtitle(subtitle);
+            bar = HeaderBar.Create(null, new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { title, subtitle } }, close);
+        }
         bar.Name = HeaderName;
         return bar;
+    }
+
+    /// <summary>The parts of a <see cref="BuildModalCard"/>: the scrim to put in the window's overlay layer, the card, the header and the focus scope.</summary>
+    internal sealed record ModalCard(Border Scrim, Border Card, HeaderBar Header, Scope FocusScope);
+
+    /// <summary>
+    /// The one in-window modal (R15, level E5): the full backdrop (<c>Workspace.Scrim</c>) with a centred card (<c>workspace-overlay</c>
+    /// plus <c>workspace-modal-card</c>: overlay fill, control outline, radius 8, the overlay shadow, no inset of its own) that holds the
+    /// <see cref="Header"/> (title, optional <paramref name="subtitle"/>, × at the right edge), the <see cref="DialogFrame"/> body and the
+    /// <see cref="DialogFooter"/> (<paramref name="footer"/>, wrapped in one when it is not). <see cref="Attach"/> gives it the Tab cycle,
+    /// Escape and the focus return, all ending in <paramref name="close"/>. The scrim starts hidden: the owner shows it
+    /// (<see cref="Visual.IsVisible"/>), which is also what the focus scope listens to.
+    /// </summary>
+    /// <param name="maxWidth">The card's widest size in dip; in a narrower window it shrinks and keeps a 16 dip margin to the edge.</param>
+    internal static ModalCard BuildModalCard(string title, Control body, Control? footer, Action close, string closeName,
+        string? subtitle = null, Control? errorStrip = null, double maxWidth = 680)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(close);
+        ArgumentNullException.ThrowIfNull(closeName);
+        TextBlock heading = new() { Text = title };
+        heading.Classes.Add("dialog-title");
+        Button cross = new();
+        cross.Click += (_, _) => close();
+        HeaderBar header = Header(heading, cross, closeName, string.IsNullOrWhiteSpace(subtitle) ? null : new TextBlock { Text = subtitle });
+        Grid frame = DialogFrame.Build(header, body, footer, errorStrip);
+        Border card = new()
+        {
+            Child = frame, Padding = default, MaxWidth = maxWidth, ClipToBounds = true,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(WorkspaceMetrics.SectionInset)
+        };
+        card.Classes.Add("workspace-overlay");
+        card.Classes.Add("workspace-modal-card");
+        Border scrim = new() { Child = card, IsVisible = false };
+        scrim.Classes.Add("workspace-scrim");
+        Scope scope = Attach(scrim, close);
+        return new ModalCard(scrim, card, header, scope);
     }
 
     /// <summary>The decision of one key press on an overlay; <see cref="DialogEscape"/> is the one policy for windows and overlays.</summary>

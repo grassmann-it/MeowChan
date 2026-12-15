@@ -15,7 +15,7 @@ public sealed class BackLabelRuleTests : IDisposable
     /// <summary>Every text that names a way back to something. The targets differ; the wording around them does not.</summary>
     internal static readonly string[] BackKeys =
     {
-        "command.reader.history-back", "command.gallery.return", "command.gallery.context-close", "command.gallery.close.media",
+        "command.gallery.return", "command.gallery.context-close", "command.gallery.close.media",
         "command.gallery.close.tagging", "command.media.return.tagging",
         "command.media.return", "command.sources.back", "command.archive.back-to-list", "command.reader.close.toArchive",
         "command.reader.close.toDownloads", "plugins.back", "archive.back", "gallery.return", "gallery.viewer7", "archive.cleanup.back",
@@ -51,8 +51,7 @@ public sealed class BackLabelRuleTests : IDisposable
     {
         Texts.SetLanguage(code);
         Assert.True(Pattern.TryGetValue(code, out Func<string, bool>? matches), "No back-label pattern for " + code);
-        // The language review shortened the ko menu label to the destination form ("to the last read position"), without the verb.
-        var off = BackKeys.Where(key => !(code == "ko" && key == "command.reader.history-back") && !matches!(Texts.T(key))).Select(key => key + " = " + Texts.T(key)).ToArray();
+        var off = BackKeys.Where(key => !matches!(Texts.T(key))).Select(key => key + " = " + Texts.T(key)).ToArray();
         Assert.True(off.Length == 0, "Back labels outside the pattern in " + code + ": " + string.Join("; ", off));
     }
 
@@ -61,7 +60,7 @@ public sealed class BackLabelRuleTests : IDisposable
     {
         Assert.Equal("Back to media", CommandCatalog.Get("media.return").LabelEn);
         Assert.Equal("Back to gallery", CommandCatalog.Get("gallery.return").LabelEn);
-        Assert.Equal("Back to last read", CommandCatalog.Get("reader.history-back").LabelEn);
+        Assert.Equal("Back to last read", Texts.T("reader.unreadReturn"));
         Assert.Equal("Back to Plugins", CommandCatalog.Get("sources.back").LabelEn);
         Assert.Equal("Zurück zu Plugins", CommandCatalog.Get("sources.back").LabelDe);
         Assert.Equal("Back to image", CommandCatalog.Get("gallery.context-close").LabelEn);

@@ -19,9 +19,9 @@ internal static class WindowMinimumChecks
             await Program.WaitUntilAsync(() => window.WindowState == WindowState.Normal);
             foreach ((string mode, Size minimum) in new[]
             {
-                ("Barebones", new Size(640, 480)),
-                ("Simple", new Size(760, 500)),
-                ("Advanced", new Size(760, 500))
+                ("Barebones", new Size(340, 480)),
+                ("Simple", new Size(340, 500)),
+                ("Advanced", new Size(340, 500))
             })
             {
                 await PresentationChecks.SwitchModeAsync(window, mode);

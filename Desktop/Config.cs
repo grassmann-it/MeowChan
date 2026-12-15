@@ -6,9 +6,14 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using MeowChan.Boards.Base;
 using MeowChan.Models;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Theming;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
+using MeowChan.PluginHost.Taggers;
+using MeowChan.Tags;
 using Serilog;
 
 namespace MeowChan
@@ -20,6 +25,13 @@ namespace MeowChan
         public string ReadingFontSize { get; set; } = "Normal";
         public string ArchiveThreadLayout { get; set; } = "List";
         public double ArchiveSplitWidth { get; set; } = Config.ArchiveSplitWidthDefault;
+        public bool DiagnosticsProblemsCollapsed { get; set; }
+        public bool DiagnosticsActivityCollapsed { get; set; }
+
+        // Unset profiles inherit the configured reading layout.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public InspectorSplitMode? InspectorSplitModeOverride { get; set; }
+
         // Legacy profiles store the same numeric width for automatic sizing and a drag to the default.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
@@ -49,7 +61,11 @@ namespace MeowChan
         {
             CompactDensity = CompactDensity, ArchiveMediaTiles = ArchiveMediaTiles,
             ReadingFontSize = ReadingFontSize, ArchiveThreadLayout = ArchiveThreadLayout,
-            ArchiveSplitWidth = ArchiveSplitWidth, ArchiveSplitWidthIsExplicit = ArchiveSplitWidthIsExplicit,
+            ArchiveSplitWidth = ArchiveSplitWidth,
+            ArchiveSplitWidthIsExplicit = ArchiveSplitWidthIsExplicit,
+            DiagnosticsProblemsCollapsed = DiagnosticsProblemsCollapsed,
+            DiagnosticsActivityCollapsed = DiagnosticsActivityCollapsed,
+            InspectorSplitModeOverride = InspectorSplitModeOverride,
             ColumnWidths = ColumnWidths == null ? new(StringComparer.Ordinal) : new(ColumnWidths, StringComparer.Ordinal),
             ColumnVisibility = ColumnVisibility == null ? new(StringComparer.Ordinal) : new(ColumnVisibility, StringComparer.Ordinal),
             ColumnOrder = ColumnOrder == null ? new(StringComparer.Ordinal) : new(ColumnOrder, StringComparer.Ordinal)
@@ -110,21 +126,34 @@ namespace MeowChan
         private Dictionary<string, PresentationProfile>? _deserializedLayoutProfiles;
         private string _lastExportDirectory = string.Empty;
         private string _statusPageSegment = StatusPageSegmentStatistics;
+        private string _lastWorkspacePage = LastWorkspacePageDownloads;
         private string _galleryFrameDirectory = string.Empty;
 
         public Desktop.Commands.ShortcutBindingsSection ShortcutBindings { get; set; } = new();
         public int SchemaVersion { get; set; } = 1;
         /// <summary>
-        /// Revision of the one-shot migrations of view-preference defaults (1: archive list width 270 to 330, 2: Booru tag count 12 to automatic).
+        /// Revision of the one-shot preference-default migrations (1: archive list width 270 to 330,
+        /// 2: Booru tag count 12 to automatic, 3: media verification interval 24 to 72 hours,
+        /// 11: media sidebar overlay auto-hide default on, 12: tile and post-thumbnail hover enlargement default on).
         /// A new profile starts at the current value; a file without the field is read as 0 (see OnDeserializing), so an old value is
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 2;
+        internal const int CurrentPreferenceDefaultsRevision = 12;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
         public string DownloadPath { get; set; } = GetDefaultDownloadPath();
+        [JsonInclude, JsonPropertyName("DownloadRootBinding"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        internal DownloadRootBinding? StoredDownloadRoot { get; set; }
+        [JsonIgnore] internal string CanonicalDownloadPath => NormalizeDownloadPath(DownloadPath);
+        [JsonIgnore] internal DownloadRootBinding? ConfirmedDownloadRoot =>
+            StoredDownloadRoot is { Volume.Length: > 0 and <= 128 } binding &&
+            ProfileSnapshot.PathComparer.Equals(binding.Path, CanonicalDownloadPath) ? binding : null;
+        [JsonIgnore] internal DownloadRootBinding? PendingDownloadRootBinding { get; set; }
+        [JsonIgnore] internal string? SettingsBaselineDownloadPath { get; set; }
+        private string NormalizeDownloadPath(string path) =>
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(path, _relativePathBaseDirectory));
         /// <summary>
         /// The filename template of exported originals (tokens {source} {post} {role} {hash} {ext}, ending with ".{ext}"); empty (the default) keeps the
         /// current naming. A damaged or unusable value in the file reads as empty. The length is a fixed ceiling, see <see cref="MeowChan.Interop.ExportFilenameTemplate.MaxTemplateLength"/>.
@@ -132,6 +161,34 @@ namespace MeowChan
         [JsonConverter(typeof(DesktopPreferenceExportFilenameTemplateConverter))]
         public string ExportFilenameTemplate { get; set; } = string.Empty;
         public int RecheckTimer { get; set; } = 60;
+        [JsonInclude]
+        internal bool AdaptiveRecheckEnabled { get; set; } = true;
+        [JsonInclude]
+        internal int AdaptiveRecheckStartSeconds { get; set; } = AdaptiveRecheckSettings.DefaultStartSeconds;
+        [JsonInclude]
+        internal int AdaptiveRecheckMinimumSeconds { get; set; } = AdaptiveRecheckSettings.MinimumSeconds;
+        [JsonInclude]
+        internal int AdaptiveRecheckMaximumSeconds { get; set; } = AdaptiveRecheckSettings.DefaultMaximumSeconds;
+
+        internal AdaptiveRecheckSettings? GetAdaptiveRecheckSettings() => AdaptiveRecheckEnabled
+            ? new(AdaptiveRecheckMinimumSeconds, AdaptiveRecheckStartSeconds, AdaptiveRecheckMaximumSeconds)
+            {
+                // P-096: positive jitter for automatic follow-up checks only, bounded by the maximum interval above.
+                FollowUpJitter = TimeSpan.FromSeconds(Math.Clamp(FollowUpJitterSeconds, FollowUpJitterSecondsMinimum, FollowUpJitterSecondsMaximum))
+            }
+            : null;
+        [JsonInclude]
+        internal bool CheckInactiveMediaOnlyOnChange { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool SaveArchiveThumbnailsWhenOriginalMissing { get; set; } = true;
+        [JsonInclude]
+        internal int CompletedMediaVerificationHours { get; set; } = Downloader.DownloadQueue.CompletedMediaVerificationDefaultHours;
+        [JsonInclude]
+        internal int CompletedMediaVerificationsPerMinute { get; set; } = Downloader.DownloadQueue.CompletedMediaVerificationsDefaultPerMinute;
+
+        /// <summary>Publications per live manifest chain before receipts must match the exact revision again.</summary>
+        public int MediaVerificationHistoryLimit { get; set; } = Storage.VerifiedManifestStamp.HistoryDefault;
+
         public bool SaveUrlsOnExit { get; set; } = true;
         public bool ShowBoardAdmissionWizard { get; set; } = true;
         /// <summary>
@@ -142,6 +199,10 @@ namespace MeowChan
         public bool WorkViewNoticePending { get; set; }
         /// <summary>Lifetime of the work-view switch toast in seconds; zero disables it, including Undo and Details.</summary>
         public int WorkViewSwitchNoticeSeconds { get; set; } = 8;
+        /// <summary>How many recent in-thread searches the reader find bar remembers; 0 turns the history off.</summary>
+        public int ReaderFindHistoryLimit { get; set; } = ReaderFindHistoryLimitDefault;
+        /// <summary>How many frequently used own tags the reader tag bar offers as one-click quick suggestions; 0 turns them off.</summary>
+        public int ReaderTagQuickSuggestionLimit { get; set; } = ReaderTagQuickSuggestionLimitDefault;
         /// <summary>
         /// Whether Booru pages and tools are offered in this profile. This is a presentation preference only:
         /// hiding the tools never changes plugin enablement, integrity permissions, saved watchers or downloads.
@@ -166,16 +227,34 @@ namespace MeowChan
         private string[] _footerPages = [];
         /// <summary>The footer layout of <see cref="FooterPages"/>.</summary>
         [JsonIgnore] internal Desktop.Commands.FooterLayout FooterLayout => Desktop.Commands.FooterLayout.FromStored(_footerPages);
-        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        public bool ShowFooterNetwork { get; set; }
-        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        public bool ShowFooterDisk { get; set; }
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
-        public bool ShowFooterStatus { get; set; } = true;
+        public bool ShowTitleBarStatus { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowTitleBarGraph { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowTitleBarNetwork { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowTitleBarDisk { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowTitleBarDownloads { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowTitleBarProblems { get; set; } = true;
+        /// <summary>
+        /// UIX-12 (Resolve-style bottom band): show only page icons in the footer navigation strip while keeping
+        /// localized labels and platform shortcuts in tooltips and accessible names.
+        /// </summary>
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool FooterIconsOnly { get; set; }
         private bool _footerDisplayDraft;
         [JsonIgnore] internal FooterDisplayPreferences? SettingsBaselineFooterDisplays { get; set; }
         internal const int WorkViewSwitchNoticeSecondsMinimum = 0;
         internal const int WorkViewSwitchNoticeSecondsMaximum = 60;
+        internal const int ReaderFindHistoryLimitDefault = Desktop.ReaderFindHistory.DefaultLimit;
+        internal const int ReaderFindHistoryLimitMinimum = Desktop.ReaderFindHistory.MinimumLimit;
+        internal const int ReaderFindHistoryLimitMaximum = Desktop.ReaderFindHistory.MaximumLimit;
+        internal const int ReaderTagQuickSuggestionLimitDefault = Desktop.ReaderTagQuickSuggestions.DefaultLimit;
+        internal const int ReaderTagQuickSuggestionLimitMinimum = Desktop.ReaderTagQuickSuggestions.MinimumLimit;
+        internal const int ReaderTagQuickSuggestionLimitMaximum = Desktop.ReaderTagQuickSuggestions.MaximumLimit;
         /// <summary>Whether entering Barebones may shrink the window; layout data itself is retained.</summary>
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShrinkWindowForBarebones { get; set; } = true;
@@ -183,6 +262,7 @@ namespace MeowChan
         public bool RememberReadingPosition { get; set; }
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool MonitorClipboardUrls { get; set; }
+        public bool SubmitUrlsOnPaste { get; set; }
         public bool DownloadsPaused { get; set; }
         public bool MinimizeToTray { get; set; }
         public bool CloseToTray { get; set; }
@@ -195,15 +275,22 @@ namespace MeowChan
         internal const int ShutdownTimeLimitSecondsDefault = 30;
         internal const int ShutdownTimeLimitSecondsMinimum = 5;
         internal const int ShutdownTimeLimitSecondsMaximum = 600;
-        /// <summary>Top speed of all downloads together in bytes per second. Edited in MiB/s; the maximum is a sanity bound far above any link.</summary>
-        public long BandwidthLimiter { get; set; } = 1024 * 1024;
-        internal const int BandwidthLimiterMaximumMiB = 100_000;
-        internal const long BandwidthLimiterMaximumBytes = BandwidthLimiterMaximumMiB * 1024L * 1024L;
+        /// <summary>
+        /// Minimum number of threads or diagnostic targets in a bulk retry before MeowChan asks for confirmation and explains
+        /// what will be retried and what stays untouched. Applies immediately to subsequent bulk retry actions.
+        /// </summary>
+        public int BulkRetryConfirmTargets { get; set; } = BulkRetryConfirmTargetsDefault;
+        internal const int BulkRetryConfirmTargetsDefault = 5;
+        internal const int BulkRetryConfirmTargetsMinimum = 2;
+        internal const int BulkRetryConfirmTargetsMaximum = 500;
         /// <summary>Requested simultaneous media transfers. The effective value is the smaller of this and <see cref="ParallelDownloadsSafetyLimit"/>, so the maximum is that limit's ceiling.</summary>
-        public int MaxParallelDownloads { get; set; } = 5;
+        public int MaxParallelDownloads { get; set; } = MaxParallelDownloadsDefault;
+        internal const int MaxParallelDownloadsDefault = 5;
         internal const int MaxParallelDownloadsMinimum = 1;
         internal const int MaxParallelDownloadsMaximum = Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit;
         public int ParallelDownloadsSafetyLimit { get; set; } = Downloader.DownloadQueue.ProtectiveParallelDownloadsCeiling;
+        internal const int ParallelDownloadsPerSourceDefault = Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit;
+        public int ParallelDownloadsPerSource { get; set; } = ParallelDownloadsPerSourceDefault;
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool AutomaticUpdateChecks { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
@@ -222,6 +309,55 @@ namespace MeowChan
         public int PluginWorkerIdleMinutes { get; set; } = 5;
         public int PluginSourceHeapMiB { get; set; } = 256;
         public int PluginFilterHeapMiB { get; set; } = 512;
+        [JsonInclude]
+        internal int PluginSourcesPerWorker { get; set; } = PluginSourcesPerWorkerDefault;
+        internal const int PluginSourcesPerWorkerDefault = PluginHost.Contracts.PluginWorkerOptions.SharedPluginsPerWorkerDefault;
+        internal const int PluginSourcesPerWorkerMinimum = PluginHost.Contracts.PluginWorkerOptions.SharedPluginsPerWorkerMinimum;
+        internal const int PluginSourcesPerWorkerMaximum = PluginHost.Contracts.PluginWorkerOptions.SharedPluginsPerWorkerMaximum;
+        [JsonInclude]
+        internal int PluginSharedCrashIsolationThreshold { get; set; } = PluginHost.Contracts.PluginWorkerOptions.SharedCrashIsolationThresholdDefault;
+        internal static int ClampPluginCrashIsolationThreshold(int value) => Math.Clamp(value,
+            PluginHost.Contracts.PluginWorkerOptions.SharedCrashIsolationThresholdMinimum,
+            PluginHost.Contracts.PluginWorkerOptions.SharedCrashIsolationThresholdMaximum);
+        [JsonInclude]
+        internal int PluginConsecutiveFailedStartLimit { get; set; } = PluginHost.Contracts.PluginWorkerOptions.ConsecutiveFailedStartsDefault;
+        internal static int ClampPluginConsecutiveFailedStartLimit(int value) => Math.Clamp(value,
+            PluginHost.Contracts.PluginWorkerOptions.ConsecutiveFailedStartsMinimum,
+            PluginHost.Contracts.PluginWorkerOptions.ConsecutiveFailedStartsMaximum);
+        [JsonInclude]
+        internal int PluginExitDrainGraceSeconds { get; set; } = PluginHost.Contracts.PluginWorkerOptions.ExitDrainGraceSecondsDefault;
+        internal static int ClampPluginExitDrainGraceSeconds(int value) => Math.Clamp(value,
+            PluginHost.Contracts.PluginWorkerOptions.ExitDrainGraceSecondsMinimum,
+            PluginHost.Contracts.PluginWorkerOptions.ExitDrainGraceSecondsMaximum);
+        [JsonInclude]
+        internal int LocalTaggerManifestKiB { get; set; } = LocalTaggerModelSettings.ManifestKiBRange.Default;
+        [JsonInclude]
+        internal int LocalTaggerWeightsMiB { get; set; } = LocalTaggerModelSettings.WeightsMiBRange.Default;
+        [JsonInclude]
+        internal int LocalTaggerInputTensorMiB { get; set; } = LocalTaggerModelSettings.InputTensorMiBRange.Default;
+
+        private int _tagSuggestionConfidencePercent = TagSuggestionSettings.ConfidenceThresholdRange.Default;
+        [JsonInclude]
+        internal int TagSuggestionConfidencePercent
+        {
+            get => _tagSuggestionConfidencePercent;
+            set => _tagSuggestionConfidencePercent = TagSuggestionSettings.ConfidenceThresholdRange.Clamp(value);
+        }
+
+        private int _tagSuggestionStoreMiB = TagSuggestionSettings.StoreLimitMiBRange.Default;
+        [JsonInclude]
+        internal int TagSuggestionStoreMiB
+        {
+            get => _tagSuggestionStoreMiB;
+            set => _tagSuggestionStoreMiB = TagSuggestionSettings.StoreLimitMiBRange.Clamp(value);
+        }
+
+        internal LocalTaggerModelSettings LocalTaggerSettings() => new()
+        {
+            MaximumManifestKiB = LocalTaggerManifestKiB,
+            MaximumWeightsMiB = LocalTaggerWeightsMiB,
+            MaximumInputTensorMiB = LocalTaggerInputTensorMiB,
+        };
         /// <summary>
         /// Write limit of the local Danbooru catalog (provider claims, findings, watchers) in MiB. Lowering it below the
         /// current size keeps the catalog readable and only stops it from growing.
@@ -283,6 +419,119 @@ namespace MeowChan
         internal const int BooruHiddenTagTooltipLimitDefault = 60;
         internal const int BooruHiddenTagTooltipLimitMinimum = 1;
         internal const int BooruHiddenTagTooltipLimitMaximum = 200;
+        [JsonInclude]
+        internal bool BackgroundProfileEnabled { get; set; }
+        [JsonInclude]
+        internal int FollowUpJitterSeconds { get; set; } = FollowUpJitterSecondsDefault;
+        internal const int FollowUpJitterSecondsDefault = 0;
+        internal const int FollowUpJitterSecondsMinimum = 0;
+        internal const int FollowUpJitterSecondsMaximum = AdaptiveRecheckSettings.FollowUpJitterMaximumSeconds;
+        [JsonInclude]
+        internal int HostRecoverySeconds { get; set; } = HostRecoverySecondsDefault;
+        internal const int HostRecoverySecondsDefault = MeowChan.Http.RequestPolicyState.RecoveryQuietSecondsDefault;
+        internal const int HostRecoverySecondsMinimum = MeowChan.Http.RequestPolicyState.RecoveryQuietSecondsMinimum;
+        internal const int HostRecoverySecondsMaximum = MeowChan.Http.RequestPolicyState.RecoveryQuietSecondsMaximum;
+        [JsonInclude]
+        internal int HostBackoffStartSeconds { get; set; } = Downloader.DownloadQueue.HostBackoffStartDefaultSeconds;
+        [JsonInclude]
+        internal int HostBackoffCapSeconds { get; set; } = Downloader.DownloadQueue.HostBackoffCapDefaultSeconds;
+        [JsonInclude]
+        internal int HostBackoffQuietMinutes { get; set; } = Downloader.DownloadQueue.HostBackoffQuietDefaultMinutes;
+        [JsonInclude]
+        internal int DirtyResourceBudget { get; set; } = DirtyResourceBudgetDefault;
+        internal const int DirtyResourceBudgetDefault = WorkStateAccess.DirtyResourceBudgetDefault;
+        internal const int DirtyResourceBudgetMinimum = WorkStateAccess.DirtyResourceBudgetMinimum;
+        internal const int DirtyResourceBudgetMaximum = WorkStateAccess.DirtyResourceBudgetMaximum;
+        [JsonInclude]
+        internal int CompletedMediaVerificationBacklog { get; set; } = CompletedMediaVerificationBacklogDefault;
+        internal const int CompletedMediaVerificationBacklogDefault = Downloader.DownloadQueue.CompletedMediaVerificationBacklogDefault;
+        internal const int CompletedMediaVerificationBacklogMinimum = Downloader.DownloadQueue.CompletedMediaVerificationBacklogMinimum;
+        internal const int CompletedMediaVerificationBacklogMaximum = Downloader.DownloadQueue.CompletedMediaVerificationBacklogMaximum;
+        [JsonInclude]
+        internal int SessionVerifiedMediaHours { get; set; } = SessionVerifiedMediaHoursDefault;
+        internal const int SessionVerifiedMediaHoursDefault = Downloader.DownloadQueue.SessionVerifiedOriginalHoursDefault;
+        internal const int SessionVerifiedMediaHoursMinimum = Downloader.DownloadQueue.SessionVerifiedOriginalHoursMinimum;
+        internal const int SessionVerifiedMediaHoursMaximum = Downloader.DownloadQueue.SessionVerifiedOriginalHoursMaximum;
+        [JsonInclude]
+        internal int PluginWorkerGen0BudgetMiB { get; set; } = PluginWorkerGen0BudgetMiBDefault;
+        internal const int PluginWorkerGen0BudgetMiBDefault = global::MeowChan.PluginHost.Contracts.PluginWorkerOptions.Gen0BudgetMiBDefault;
+        internal const int PluginWorkerGen0BudgetMiBMinimum = global::MeowChan.PluginHost.Contracts.PluginWorkerOptions.Gen0BudgetMiBMinimum;
+        internal const int PluginWorkerGen0BudgetMiBMaximum = global::MeowChan.PluginHost.Contracts.PluginWorkerOptions.Gen0BudgetMiBMaximum;
+        [JsonInclude]
+        internal int RestoreStartWindowSeconds { get; set; } = RestoreStartWindowSecondsDefault;
+        internal const int RestoreStartWindowSecondsDefault = Registry.RestoreStartWindowSecondsDefault;
+        internal const int RestoreStartWindowSecondsMinimum = Registry.RestoreStartWindowSecondsMinimum;
+        internal const int RestoreStartWindowSecondsMaximum = Registry.RestoreStartWindowSecondsMaximum;
+        [JsonInclude]
+        internal int CompletedMediaVerificationStartDelaySeconds { get; set; } = CompletedMediaVerificationStartDelaySecondsDefault;
+        internal const int CompletedMediaVerificationStartDelaySecondsDefault = Downloader.DownloadQueue.CompletedMediaVerificationStartDelayDefaultSeconds;
+        internal const int CompletedMediaVerificationStartDelaySecondsMinimum = Downloader.DownloadQueue.CompletedMediaVerificationStartDelayMinSeconds;
+        internal const int CompletedMediaVerificationStartDelaySecondsMaximum = Downloader.DownloadQueue.CompletedMediaVerificationStartDelayMaxSeconds;
+        [JsonInclude]
+        internal int CompletedMediaVerificationReadMiBPerMinute { get; set; } = CompletedMediaVerificationReadMiBPerMinuteDefault;
+        internal const int CompletedMediaVerificationReadMiBPerMinuteDefault = Downloader.DownloadQueue.CompletedMediaVerificationReadDefaultMiBPerMinute;
+        internal const int CompletedMediaVerificationReadMiBPerMinuteMinimum = Downloader.DownloadQueue.CompletedMediaVerificationReadMinMiBPerMinute;
+        internal const int CompletedMediaVerificationReadMiBPerMinuteMaximum = Downloader.DownloadQueue.CompletedMediaVerificationReadMaxMiBPerMinute;
+        [JsonInclude]
+        internal int TrayHostProbeMinutes { get; set; } = TrayHostProbeMinutesDefault;
+        internal const int TrayHostProbeMinutesDefault = Desktop.LinuxTrayHostMonitor.ProbeMinutesDefault;
+        internal const int TrayHostProbeMinutesMinimum = Desktop.LinuxTrayHostMonitor.ProbeMinutesMinimum;
+        internal const int TrayHostProbeMinutesMaximum = Desktop.LinuxTrayHostMonitor.ProbeMinutesMaximum;
+        [JsonInclude]
+        internal int CompletionScanVisibleMilliseconds { get; set; } = Registry.CompletionScanVisibleMillisecondsDefault;
+        [JsonInclude]
+        internal int CompletionScanTrayMilliseconds { get; set; } = Registry.CompletionScanTrayMillisecondsDefault;
+        [JsonInclude]
+        internal int DownloadTrimAfterJobs { get; set; } = DownloadTrimAfterJobsDefault;
+        internal const int DownloadTrimAfterJobsDefault = 32;
+        internal const int DownloadTrimAfterJobsMinimum = 0;
+        internal const int DownloadTrimAfterJobsMaximum = 4096;
+        [JsonInclude]
+        internal int DownloadWaveTrimThresholdMiB { get; set; } = DownloadWaveTrimThresholdMiBDefault;
+        internal const int DownloadWaveTrimThresholdMiBDefault = 16;
+        internal const int DownloadWaveTrimThresholdMiBMinimum = 0;
+        internal const int DownloadWaveTrimThresholdMiBMaximum = 1024;
+        [JsonInclude]
+        internal int DownloadWaveTrimDelaySeconds { get; set; } = DownloadWaveTrimDelaySecondsDefault;
+        internal const int DownloadWaveTrimDelaySecondsDefault = 15;
+        internal const int DownloadWaveTrimDelaySecondsMinimum = 0;
+        internal const int DownloadWaveTrimDelaySecondsMaximum = 600;
+        [JsonInclude]
+        internal int SkiaResourceCacheMiB { get; set; } = SkiaResourceCacheMiBDefault;
+        internal const int SkiaResourceCacheMiBDefault = 16;
+        internal const int SkiaResourceCacheMiBMinimum = 4;
+        internal const int SkiaResourceCacheMiBMaximum = 256;
+        [JsonInclude]
+        internal int SkiaFontCacheMiB { get; set; } = SkiaFontCacheMiBDefault;
+        internal const int SkiaFontCacheMiBDefault = 2;
+        internal const int SkiaFontCacheMiBMinimum = 1;
+        internal const int SkiaFontCacheMiBMaximum = 64;
+        // Largest foreign theme file (VS Code, Windows Terminal) read by the theme import. MeowChan's own .theme.json keeps its fixed 32 KiB.
+        [JsonInclude]
+        internal int ForeignThemeFileKiB { get; set; } = ForeignThemeFileKiBDefault;
+        internal const int ForeignThemeFileKiBDefault = 256;
+        internal const int ForeignThemeFileKiBMinimum = 32;
+        internal const int ForeignThemeFileKiBMaximum = 2048;
+        [JsonInclude]
+        internal int SqliteArchiveCacheMiB { get; set; } = SqliteArchiveCacheMiBDefault;
+        internal const int SqliteArchiveCacheMiBDefault = ProfileSqliteTuning.DefaultArchiveCacheMiB;
+        internal const int SqliteArchiveCacheMiBMinimum = ProfileSqliteTuning.MinimumArchiveCacheMiB;
+        internal const int SqliteArchiveCacheMiBMaximum = ProfileSqliteTuning.MaximumArchiveCacheMiB;
+        [JsonInclude]
+        internal int SqliteWorkCacheMiB { get; set; } = SqliteWorkCacheMiBDefault;
+        internal const int SqliteWorkCacheMiBDefault = ProfileSqliteTuning.DefaultWorkCacheMiB;
+        internal const int SqliteWorkCacheMiBMinimum = ProfileSqliteTuning.MinimumWorkCacheMiB;
+        internal const int SqliteWorkCacheMiBMaximum = ProfileSqliteTuning.MaximumWorkCacheMiB;
+        [JsonInclude]
+        internal int SqliteMmapMiB { get; set; } = SqliteMmapMiBDefault;
+        internal const int SqliteMmapMiBDefault = ProfileSqliteTuning.DefaultMmapMiB;
+        internal const int SqliteMmapMiBMinimum = ProfileSqliteTuning.MinimumMmapMiB;
+        internal const int SqliteMmapMiBMaximum = ProfileSqliteTuning.MaximumMmapMiB;
+        [JsonInclude]
+        internal int SqliteWalCheckpointMiB { get; set; } = SqliteWalCheckpointMiBDefault;
+        internal const int SqliteWalCheckpointMiBDefault = ProfileSqliteTuning.DefaultWalCheckpointMiB;
+        internal const int SqliteWalCheckpointMiBMinimum = ProfileSqliteTuning.MinimumWalCheckpointMiB;
+        internal const int SqliteWalCheckpointMiBMaximum = ProfileSqliteTuning.MaximumWalCheckpointMiB;
         /// <summary>Most slash-marker suggestions offered, without changing the text/token scan ceilings.</summary>
         public int SlashTagSuggestionCount { get; set; } = SlashTagSuggestionCountDefault;
         internal const int SlashTagSuggestionCountDefault = Tags.SlashTagSuggestions.DefaultSuggestionCount;
@@ -303,14 +552,43 @@ namespace MeowChan
         internal const int PrivateTagFileDefaultLimitMiB = Tags.PrivateTagLimits.DefaultDocumentLimitBytes / (1024 * 1024);
         internal const int PrivateTagFileMinimumLimitMiB = Tags.PrivateTagLimits.MinimumDocumentLimitBytes / (1024 * 1024);
         internal const int PrivateTagFileMaximumLimitMiB = Tags.PrivateTagLimits.MaximumDocumentLimitBytes / (1024 * 1024);
+        public int PrivateTagCustomKindLimit { get; set; } = Tags.PrivateTagLimits.DefaultCustomKindLimit;
+        internal const int PrivateTagCustomKindMinimum = Tags.PrivateTagLimits.MinimumCustomKindLimit;
+        internal const int PrivateTagCustomKindMaximum = Tags.PrivateTagLimits.MaximumCustomKindLimit;
+        public int PrivateTagParentLimit { get; set; } = Tags.PrivateTagLimits.DefaultMaximumParentsPerTag;
+        internal const int PrivateTagParentMinimum = Tags.PrivateTagLimits.MinimumMaximumParentsPerTag;
+        internal const int PrivateTagParentMaximum = Tags.PrivateTagLimits.MaximumMaximumParentsPerTag;
+        public int SavedMediaFilterLimit { get; set; } = Tags.SavedFilterStore.DefaultMaximumSavedFilters;
+        internal const int SavedMediaFilterMinimum = Tags.SavedFilterStore.MinimumMaximumSavedFilters;
+        internal const int SavedMediaFilterMaximum = Tags.SavedFilterStore.MaximumMaximumSavedFilters;
         /// <summary>
         /// Write limit of the saved media page index (cache/media-index-v1.json) in MiB. A larger index is not saved and the
         /// page says so; lowering the limit deletes nothing and a larger saved index stays readable up to the fixed ceiling.
         /// </summary>
         public int MediaIndexCacheLimitMiB { get; set; } = MediaIndexCacheDefaultLimitMiB;
+        public int ArchiveIndexRetryMaxSeconds { get; set; } = Gallery.ArchiveIndexSession.RetryDefaultSeconds;
+        public int ArchiveInventoryCacheKiB { get; set; } = MediaInventorySweep.ArchiveDirectoryCursor.LimitDefaultKiB;
         internal const int MediaIndexCacheDefaultLimitMiB = (int)(Gallery.MediaLibraryIndexCache.DefaultLimitBytes / (1024 * 1024));
         internal const int MediaIndexCacheMinimumLimitMiB = (int)(Gallery.MediaLibraryIndexCache.MinimumLimitBytes / (1024 * 1024));
         internal const int MediaIndexCacheMaximumLimitMiB = (int)(Gallery.MediaLibraryIndexCache.MaximumBytes / (1024 * 1024));
+        /// <summary>Combined JSON file sizes of parsed manifests kept by each media writer.</summary>
+        public int WriterManifestCacheMiB { get; set; } = Storage.MediaStore.WriterManifestCacheDefaultMiB;
+        public int JournalStartupCacheMiB { get; set; } = WorkStateStore.JournalStartupCacheDefaultMiB;
+        /// <summary>Total disk budget in MiB for per-profile warmstart section files (0 disables and cleans up under lease).</summary>
+        public int WarmstartCacheLimitMiB { get; set; } = WarmstartCacheLimitMiBDefault;
+        internal const int WarmstartCacheLimitMiBDefault = 16;
+        internal const int WarmstartCacheLimitMiBMinimum = 0;
+        internal const int WarmstartCacheLimitMiBMaximum = 256;
+        /// <summary>Maximum encoded size in KiB of a single warmstart section file.</summary>
+        public int WarmstartSectionLimitKiB { get; set; } = WarmstartSectionLimitKiBDefault;
+        internal const int WarmstartSectionLimitKiBDefault = 256;
+        internal const int WarmstartSectionLimitKiBMinimum = 32;
+        internal const int WarmstartSectionLimitKiBMaximum = 2048;
+        /// <summary>Maximum decoded warmstart view-model memory budget in MiB.</summary>
+        public int WarmstartMemoryLimitMiB { get; set; } = WarmstartMemoryLimitMiBDefault;
+        internal const int WarmstartMemoryLimitMiBDefault = 8;
+        internal const int WarmstartMemoryLimitMiBMinimum = 1;
+        internal const int WarmstartMemoryLimitMiBMaximum = 64;
         /// <summary>Most entries each favorite and rating list (favorite media, favorite threads, ratings) may hold. Lowering it below the current number keeps every entry readable; only new entries are refused until the count is below the limit again.</summary>
         public int FavoriteEntryLimit { get; set; } = FavoriteEntryLimitDefault;
         internal const int FavoriteEntryLimitDefault = Persistence.ProfileStoreLimits.DefaultFavoriteEntries;
@@ -389,18 +667,32 @@ namespace MeowChan
         internal const int BooruSearchTabsMinimum = 2;
         internal const int BooruSearchTabsMaximum = 33;
         public bool RestoreBooruSearchTabs { get; set; } = true;
+        public int BooruLocalTagSuggestionCount { get; set; } = BooruLocalTagSuggestionDefault;
+        internal const int BooruLocalTagSuggestionDefault = 12;
+        internal const int BooruLocalTagSuggestionMinimum = 0;
+        internal const int BooruLocalTagSuggestionMaximum = 50;
         public int BooruSearchPages { get; set; } = BooruSearchPagesDefault;
-        internal const int BooruSearchPagesDefault = 5;
+        internal const int BooruSearchPagesDefault = BooruTabDocument.DefaultPages;
         internal const int BooruSearchPagesMinimum = 1;
         internal const int BooruSearchPagesMaximum = Desktop.Booru.BooruSearchModel.MaximumPage;
         public int BooruSearchPostsPerPage { get; set; } = BooruSearchPostsPerPageDefault;
         internal const int BooruSearchPostsPerPageDefault = BooruSearchPostsPerPageMaximum;
         internal const int BooruSearchPostsPerPageMinimum = 1;
         internal const int BooruSearchPostsPerPageMaximum = Desktop.Booru.BooruSearchModel.PageSize;
+        public int BooruPreviewRetries { get; set; } = BooruPreviewRetriesDefault;
+        internal const int BooruPreviewRetriesDefault = 1;
+        internal const int BooruPreviewRetriesMinimum = 0;
+        internal const int BooruPreviewRetriesMaximum = 4;
+        public int BooruPreviewBackoffSeconds { get; set; } = BooruPreviewBackoffSecondsDefault;
+        internal const int BooruPreviewBackoffSecondsDefault = 2;
+        internal const int BooruPreviewBackoffSecondsMinimum = 1;
+        internal const int BooruPreviewBackoffSecondsMaximum = 60;
         public int BooruSavedTabs { get; set; } = BooruSavedTabsDefault;
+        [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        internal bool BooruMd5BatchEnabled { get; set; }
         internal const int BooruSavedTabsDefault = 9;
         internal const int BooruSavedTabsMinimum = 2;
-        internal const int BooruSavedTabsMaximum = 33;
+        internal const int BooruSavedTabsMaximum = BooruTabDocument.MaximumTabs;
         public int BooruSavedResultsPerTab { get; set; } = BooruSavedResultsPerTabDefault;
         internal const int BooruSavedResultsPerTabDefault = BooruSavedResultsPerTabMaximum;
         internal const int BooruSavedResultsPerTabMinimum = 0;
@@ -416,10 +708,26 @@ namespace MeowChan
         internal const int BooruGalleryCacheMiBDefault = 32;
         internal const int BooruGalleryCacheMiBMinimum = 8;
         internal const int BooruGalleryCacheMiBMaximum = 256;
+        /// <summary>
+        /// P-081: how many MiB of Booru search thumbnails (previews) stay in memory per source, in addition to the limit of
+        /// 120 thumbnails; 0 keeps none. Profiles from before 1.2.0 have no value and start with the default.
+        /// </summary>
+        public int BooruPreviewCacheMiB { get; set; } = BooruPreviewCacheMiBDefault;
+        internal const int BooruPreviewCacheMiBDefault = 32;
+        internal const int BooruPreviewCacheMiBMinimum = 0;
+        internal const int BooruPreviewCacheMiBMaximum = 120;
+        /// <summary>Legacy Booru tag-column width in DIP, retained for profile and settings-file compatibility.</summary>
+        public int BooruDetailTagColumnsMinimumWidth { get; set; } = BooruDetailTagColumnsMinimumWidthDefault;
+        internal const int BooruDetailTagColumnsMinimumWidthDefault = 560;
+        internal const int BooruDetailTagColumnsMinimumWidthMinimum = 320;
+        internal const int BooruDetailTagColumnsMinimumWidthMaximum = 850;
         /// <summary>MP5: the width of the media page's tag list in dip, set by dragging its edge (kept in <see cref="MediaLayout"/>, brought into this range when read).</summary>
         internal const int MediaTagListWidthDefault = 256;
         internal const int MediaTagListWidthMinimum = 180;
         internal const int MediaTagListWidthMaximum = 480;
+        internal const int MediaTagListHeightDefault = 200;
+        internal const int MediaTagListHeightMinimum = 72;
+        internal const int MediaTagListHeightMaximum = 240;
         /// <summary>
         /// The media panel of the Media page (large medium beside the grid): its width in dip, set by dragging its edge or in Settings
         /// (kept in <see cref="MediaLayout"/> next to the other layout parts, brought into this range when read).
@@ -427,6 +735,19 @@ namespace MeowChan
         internal const int MediaPanelWidthDefault = 360;
         internal const int MediaPanelWidthMinimum = 240;
         internal const int MediaPanelWidthMaximum = 900;
+        internal const int MediaPanelAutoWidthPercentDefault = 33, MediaPanelAutoWidthPercentMinimum = 20,
+            MediaPanelAutoWidthPercentMaximum = 50;
+        private int _mediaPanelAutoWidthPercent = MediaPanelAutoWidthPercentDefault;
+        public int MediaPanelAutoWidthPercent
+        {
+            get => _mediaPanelAutoWidthPercent;
+            set => _mediaPanelAutoWidthPercent = Math.Clamp(value, MediaPanelAutoWidthPercentMinimum, MediaPanelAutoWidthPercentMaximum);
+        }
+
+        /// <summary>UIX-13: the visual gap between two media tiles, in dip (kept in <see cref="MediaLayout"/> with the other tile layout choices).</summary>
+        internal const int MediaTileGapDefault = 8;
+        internal const int MediaTileGapMinimum = 0;
+        internal const int MediaTileGapMaximum = 32;
         /// <summary>The panel hides by itself while the Media page body is narrower than this many dip; the choice to show it stays.</summary>
         public int MediaPanelMinimumPageWidth { get; set; } = MediaPanelMinimumPageWidthDefault;
         internal const int MediaPanelMinimumPageWidthDefault = 1000;
@@ -545,6 +866,24 @@ namespace MeowChan
         /// <summary>Most sources (rows and keys per day); further sources are summed into one "other" row.</summary>
         public int StatsMaxSources { get; set; } = StatsMaxSourcesDefault;
         internal const int StatsMaxSourcesDefault = 64, StatsMaxSourcesMinimum = 8, StatsMaxSourcesMaximum = 256;
+        /// <summary>Most transport failures held in memory for links from Statistics to Diagnostics.</summary>
+        public int StatsErrorHistoryEntries { get; set; } = StatsErrorHistoryEntriesDefault;
+        internal const int StatsErrorHistoryEntriesDefault = Http.TransferFailureHistory.DefaultLimit,
+            StatsErrorHistoryEntriesMinimum = Http.TransferFailureHistory.MinimumLimit,
+            StatsErrorHistoryEntriesMaximum = Http.TransferFailureHistory.MaximumLimit;
+        // Performance tab (Status > Performance): zero cost while the tab is not open; bounds are settings (default/min/max).
+        /// <summary>Live Performance sampling interval in milliseconds.</summary>
+        public int PerfSampleIntervalMs { get; set; } = PerfSampleIntervalMsDefault;
+        internal const int PerfSampleIntervalMsDefault = 2000, PerfSampleIntervalMsMinimum = 500, PerfSampleIntervalMsMaximum = 60_000;
+        /// <summary>How many live readings the Performance tab keeps in its ring buffer for its mini-graphs.</summary>
+        public int PerfHistorySamples { get; set; } = PerfHistorySamplesDefault;
+        internal const int PerfHistorySamplesDefault = 180, PerfHistorySamplesMinimum = 30, PerfHistorySamplesMaximum = 3600;
+        /// <summary>How many completed 1-minute rows the Performance tab keeps in memory for TSV export.</summary>
+        public int PerfExportMinutes { get; set; } = PerfExportMinutesDefault;
+        internal const int PerfExportMinutesDefault = 180, PerfExportMinutesMinimum = 10, PerfExportMinutesMaximum = 1440;
+        /// <summary>Unattributed read rate in MiB/min at which the Performance tab shows a sustained-I/O diagnostic.</summary>
+        public int PerfUnattributedReadThresholdMiB { get; set; } = PerfUnattributedReadThresholdMiBDefault;
+        internal const int PerfUnattributedReadThresholdMiBDefault = 64, PerfUnattributedReadThresholdMiBMinimum = 1, PerfUnattributedReadThresholdMiBMaximum = 16384;
         /// <summary>What the graph in the header shows: "Auto", "Network", "Disk", "NetworkAndDisk" (both stacked), "SideBySide", "Text" or "Off" (hides the display and its measuring; see IoStatsDisplay.ResolveHeaderLayout). The statistics page always shows both.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string StatsHeaderGraph
@@ -556,14 +895,14 @@ namespace MeowChan
         /// <summary>Use coloured network/disk direction icons instead of words in the header. Off by default; the accessible description is unchanged.</summary>
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool StatsHeaderIcons { get; set; }
-        /// <summary>What the header tagline does: "Off", "Fixed" (the quip of <see cref="HeaderTaglineFixedId"/>), "Daily" (one per day) or "PerStart" (a new one at every start, the default), "Interval" (a new one every <see cref="HeaderTaglineIntervalMinutes"/> minutes while the app runs); see TaglinePicker.</summary>
+        /// <summary>Header tagline mode. The default combines a timed rotation with a two-minute minimum age on window restore.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string HeaderTagline
         {
             get => _headerTagline;
             set => _headerTagline = Desktop.TaglinePicker.NormalizeMode(value);
         }
-        private string _headerTagline = Desktop.TaglinePicker.ModePerStart;
+        private string _headerTagline = Desktop.TaglinePicker.ModeMixed;
         /// <summary>The quip the "Fixed" mode shows (a TaglineCatalog id; an id that no longer exists falls back to the classic one).</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string HeaderTaglineFixedId
@@ -572,10 +911,10 @@ namespace MeowChan
             set => _headerTaglineFixedId = Desktop.TaglineCatalog.NormalizeId(value);
         }
         private string _headerTaglineFixedId = Desktop.TaglineCatalog.DefaultId;
-        /// <summary>Minutes between two quips in the "Interval" mode of the header tagline (default 5, from 1 to 1440, one day).</summary>
+        /// <summary>Minutes between two quips in the timed modes of the header tagline (default 15, from 1 to 1440, one day).</summary>
         [JsonConverter(typeof(DesktopPreferenceHeaderTaglineIntervalMinutesConverter))]
         public int HeaderTaglineIntervalMinutes { get; set; } = HeaderTaglineIntervalMinutesDefault;
-        internal const int HeaderTaglineIntervalMinutesDefault = 5, HeaderTaglineIntervalMinutesMinimum = 1, HeaderTaglineIntervalMinutesMaximum = 1440;
+        internal const int HeaderTaglineIntervalMinutesDefault = 15, HeaderTaglineIntervalMinutesMinimum = 1, HeaderTaglineIntervalMinutesMaximum = 1440;
         /// <summary>The version (major.minor.build) whose release quip this profile has had its chance to see; empty until the first start with a tagline.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string LastTaglineVersion
@@ -584,6 +923,13 @@ namespace MeowChan
             set => _lastTaglineVersion = Desktop.TaglineCatalog.NormalizeVersion(value);
         }
         private string _lastTaglineVersion = string.Empty;
+        [JsonInclude, JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        internal string HeaderTaglineHistory
+        {
+            get => _headerTaglineHistory;
+            set => _headerTaglineHistory = Desktop.TaglineHistory.Bound(value);
+        }
+        private string _headerTaglineHistory = string.Empty;
         /// <summary>Memory in MiB for the decoded images of the gallery (decoded at display size), so stepping back and forth shows them at once; 0 keeps nothing.</summary>
         public int GalleryImageCacheMiB { get; set; } = GalleryImageCacheMiBDefault;
         internal const int GalleryImageCacheMiBDefault = (int)(Desktop.GalleryImageCache.DefaultBudgetBytes / (1024 * 1024));
@@ -599,6 +945,17 @@ namespace MeowChan
         internal const int GalleryPreloadBehindDefault = Desktop.GalleryImageCache.DefaultPreloadBehind;
         internal const int GalleryPreloadBehindMinimum = 0;
         internal const int GalleryPreloadBehindMaximum = 20;
+        /// <summary>Disk space in MiB for persisted image tiles (P-042), so a reopened view reuses them instead of decoding again; 0 turns the disk cache off.</summary>
+        public int ImageTileDiskCacheMiB { get; set; } = ImageTileDiskCacheMiBDefault;
+        internal const int ImageTileDiskCacheMiBDefault = 128;
+        internal const int ImageTileDiskCacheMiBMinimum = 0;
+        internal const int ImageTileDiskCacheMiBMaximum = 2048;
+        /// <summary>Seconds after which unused decoded pixel buffers of the gallery, the tiles and the booru preview are released (P-065);
+        /// 0 releases them as soon as nothing uses them. Shown images and active loans are always kept.</summary>
+        public int PixelBufferReleaseSeconds { get; set; } = PixelBufferReleaseSecondsDefault;
+        internal const int PixelBufferReleaseSecondsDefault = 30;
+        internal const int PixelBufferReleaseSecondsMinimum = 0;
+        internal const int PixelBufferReleaseSecondsMaximum = 600;
 
         // Reader P1: persisted values share the component limits, keep old defaults and are applied only after save.
         // Reading clamps these preference values; a newly edited candidate must pass Validate without coercion.
@@ -606,6 +963,16 @@ namespace MeowChan
         internal const int ReaderThumbnailWidthDefault = ReaderDisplayPreferences.ReaderThumbnailWidthDefault;
         internal const int ReaderThumbnailWidthMinimum = ReaderDisplayPreferences.ReaderThumbnailWidthMinimum;
         internal const int ReaderThumbnailWidthMaximum = ReaderDisplayPreferences.ReaderThumbnailWidthMaximum;
+
+        public int ReaderOpeningMediaWidth { get; set; } = ReaderOpeningMediaWidthDefault;
+        internal const int ReaderOpeningMediaWidthDefault = ReaderDisplayPreferences.ReaderOpeningMediaWidthDefault;
+        internal const int ReaderOpeningMediaWidthMinimum = ReaderDisplayPreferences.ReaderOpeningMediaWidthMinimum;
+        internal const int ReaderOpeningMediaWidthMaximum = ReaderDisplayPreferences.ReaderOpeningMediaWidthMaximum;
+
+        public int ArchiveThreadPreviewSize { get; set; } = ArchiveThreadPreviewSizeDefault;
+        internal const int ArchiveThreadPreviewSizeDefault = 88;
+        internal const int ArchiveThreadPreviewSizeMinimum = 64;
+        internal const int ArchiveThreadPreviewSizeMaximum = 128;
         public int ReaderFoldLines { get; set; } = ReaderFoldLinesDefault;
         internal const int ReaderFoldLinesDefault = ReaderDisplayLimits.FoldLinesDefault;
         internal const int ReaderFoldLinesMinimum = ReaderDisplayLimits.FoldLinesMinimum;
@@ -626,8 +993,35 @@ namespace MeowChan
         internal const int ReaderReplyLinesDefault = ReaderDisplayLimits.ReplyLinesDefault;
         internal const int ReaderReplyLinesMinimum = ReaderDisplayLimits.ReplyLinesMinimum;
         internal const int ReaderReplyLinesMaximum = ReaderDisplayLimits.ReplyLinesMaximum;
-        /// <summary>Expand replies under the selected reader post and fold automatic expansions when selection moves. Defaults to off.</summary>
-        public bool ReaderExpandReplies { get; set; } = false;
+        internal const string ReaderRepliesFocus = "Focus", ReaderRepliesAlways = "Always", ReaderRepliesOff = "Off";
+        internal const int ReaderAutomaticReplyLimitDefault = 8, ReaderAutomaticReplyLimitMinimum = 1, ReaderAutomaticReplyLimitMaximum = 40;
+        private string? _readerReplyExpansion;
+        private bool? _legacyReaderExpandReplies;
+        private int _readerAutomaticReplyLimit = ReaderAutomaticReplyLimitDefault;
+
+        /// <summary>Choose whether reply cards open on focus, for visible posts, or only on request.</summary>
+        public string ReaderReplyExpansion
+        {
+            get => _readerReplyExpansion ?? (_legacyReaderExpandReplies == false ? ReaderRepliesOff : ReaderRepliesFocus);
+            set => _readerReplyExpansion = value is ReaderRepliesAlways or ReaderRepliesOff ? value : ReaderRepliesFocus;
+        }
+
+        [JsonIgnore]
+        public bool ReaderExpandReplies
+        {
+            get => ReaderReplyExpansion != ReaderRepliesOff;
+            set => ReaderReplyExpansion = value ? ReaderRepliesFocus : ReaderRepliesOff;
+        }
+
+        [JsonPropertyName(nameof(ReaderExpandReplies))]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? LegacyReaderExpandReplies { get => null; set => _legacyReaderExpandReplies = value; }
+
+        public int ReaderAutomaticReplyLimit
+        {
+            get => _readerAutomaticReplyLimit;
+            set => _readerAutomaticReplyLimit = Math.Clamp(value, ReaderAutomaticReplyLimitMinimum, ReaderAutomaticReplyLimitMaximum);
+        }
         public int ReaderThreadingDepth { get; set; } = ReaderThreadingDepthDefault;
         internal const int ReaderThreadingDepthDefault = ReaderConversationTree.DepthDefault;
         internal const int ReaderThreadingDepthMinimum = ReaderConversationTree.DepthMinimum;
@@ -663,11 +1057,13 @@ namespace MeowChan
         internal const int ReaderFocusedPostTopPaddingPercentMinimum = ReaderDisplayPreferences.FocusedPostTopPaddingPercentMinimum;
         internal const int ReaderFocusedPostTopPaddingPercentMaximum = ReaderDisplayPreferences.FocusedPostTopPaddingPercentMaximum;
         public bool ReaderTextlessLargeImages { get; set; } = true;
-        public bool ReaderHoverEnlarge { get; set; } = false;
+        public bool ReaderHoverEnlarge { get; set; } = true;
         public bool ReaderFocusedMediaEnlarge { get; set; } = false;
         // The media sidebar of the large reader (R8): on by default (Tom, 15.11.2026; a saved choice stays), switched in the View menu or Settings, on the left unless set to the right.
         public bool ReaderMediaSidebar { get; set; } = true;
-        private string _readerMediaSidebarSide = ReaderMediaSidebarSideLeft;
+        // BD-05 (06.12.2026): a new profile starts with the media sidebar on the right, beside the posts as an inspector (the bottom dock
+        // takes the media strip below them); a saved choice, "Left" included, stays.
+        private string _readerMediaSidebarSide = ReaderMediaSidebarSideRight;
         internal const string ReaderMediaSidebarSideLeft = "Left", ReaderMediaSidebarSideRight = "Right";
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string ReaderMediaSidebarSide
@@ -692,7 +1088,24 @@ namespace MeowChan
             "OFF" => "Off", "OVERLAY" => "Overlay", "ALWAYS" => "Always", _ => "Auto"
         };
         private string _mediaSidebarInfo = "Auto";
-        public bool MediaSidebarAutoHide { get; set; }
+        public bool MediaSidebarAutoHide { get; set; } = true;
+        internal const string MediaControlsOverlay = "Overlay", MediaControlsFixed = "Fixed";
+        private string _mediaControls = MediaControlsOverlay;
+        public string MediaControls
+        {
+            get => _mediaControls;
+            set => _mediaControls = string.Equals(value?.Trim(), MediaControlsFixed, StringComparison.OrdinalIgnoreCase)
+                ? MediaControlsFixed : MediaControlsOverlay;
+        }
+        internal const int MediaControlsHideMsDefault = 1500, MediaControlsHideMsMinimum = 0, MediaControlsHideMsMaximum = 10_000;
+        private int _mediaControlsHideMs = MediaControlsHideMsDefault;
+        public int MediaControlsHideMs
+        {
+            get => _mediaControlsHideMs;
+            set => _mediaControlsHideMs = Math.Clamp(value, MediaControlsHideMsMinimum, MediaControlsHideMsMaximum);
+        }
+        // Null follows the dock placement. A saved true or false keeps the user's disclosure choice.
+        public bool? MediaSidebarPostExpanded { get; set; }
         public bool MediaSidebarFacts { get; set; } = true;
         public bool MediaSidebarPinned { get; set; }
 
@@ -706,9 +1119,10 @@ namespace MeowChan
         }
         public string MediaSidebarInfo { get => _mediaSidebarInfo; set => _mediaSidebarInfo = NormalizeSidebarInfo(value); }
 
+        internal const int MediaSidebarInfoMaximumShareDefault = ReaderDisplayPreferences.MediaSidebarInfoMaximumShareDefault;
         internal const int MediaSidebarInfoMaximumShareMinimum = ReaderDisplayPreferences.MediaSidebarInfoMaximumShareMinimum;
         internal const int MediaSidebarInfoMaximumShareMaximum = ReaderDisplayPreferences.MediaSidebarInfoMaximumShareMaximum;
-        private int _mediaSidebarInfoMaximumShare = ReaderDisplayPreferences.MediaSidebarInfoMaximumShareDefault;
+        private int _mediaSidebarInfoMaximumShare = MediaSidebarInfoMaximumShareDefault;
         public int MediaSidebarInfoMaximumShare
         {
             get => _mediaSidebarInfoMaximumShare;
@@ -723,6 +1137,7 @@ namespace MeowChan
         internal const int ReaderMediaSidebarMinimumWidthDefault = ReaderDisplayPreferences.MediaSidebarReaderWidthDefault;
         internal const int ReaderMediaSidebarMinimumWidthMinimum = ReaderDisplayPreferences.MediaSidebarReaderWidthMinimum;
         internal const int ReaderMediaSidebarMinimumWidthMaximum = ReaderDisplayPreferences.MediaSidebarReaderWidthMaximum;
+        public int ReaderContentMinimumWidth { get; set; } = ReaderDisplayPreferences.ContentWidthMinimum;
         // Inline video in the reader (R10): off unless chosen; then a click or Enter plays a video in its post or in the media sidebar.
         // Autoplay (muted) is a second opt-in. The number of live players and the largest file played inline are limits.
         // Since 15.11.2026 this is the merged setting "Open media in the post" (videos play, images expand there): the choice "Post" of
@@ -817,6 +1232,17 @@ namespace MeowChan
         internal const int HiddenPostLimitDefault = ProfileStoreLimits.DefaultHiddenPosts;
         internal const int HiddenPostLimitMinimum = ProfileStoreLimits.MinimumHiddenPosts;
         internal const int HiddenPostLimitMaximum = ProfileStoreLimits.HiddenPostCeiling;
+
+        /// <summary>Most gallery deletion marks a write may leave. Lowering it keeps the existing marks and only stops growth.</summary>
+        public int DeletionMarkLimit { get; set; } = DeletionMarkLimitDefault;
+        internal const int DeletionMarkLimitDefault = ProfileStoreLimits.DefaultDeletionMarkEntries;
+        internal const int DeletionMarkLimitMinimum = ProfileStoreLimits.MinimumDeletionMarkEntries;
+        internal const int DeletionMarkLimitMaximum = ProfileStoreLimits.DeletionMarkEntryCeiling;
+        /// <summary>Largest size (MiB) a write may grow the deletion marks file to.</summary>
+        public int DeletionMarkFileLimitMiB { get; set; } = DeletionMarkFileLimitMiBDefault;
+        internal const int DeletionMarkFileLimitMiBDefault = ProfileStoreLimits.DefaultDeletionMarkFileBytes / (1024 * 1024);
+        internal const int DeletionMarkFileLimitMiBMinimum = ProfileStoreLimits.MinimumDeletionMarkFileBytes / (1024 * 1024);
+        internal const int DeletionMarkFileLimitMiBMaximum = ProfileStoreLimits.DeletionMarkFileCeilingBytes / (1024 * 1024);
         // Quick tagging (gallery tag panel and tag popover). The limits come from the quick tag types; a value outside the range is
         // reduced on load and refused by Validate, like the reader display limits.
         /// <summary>Suggestion chips the quick tag surface shows while the field is empty (more than nine have no number key).</summary>
@@ -906,9 +1332,27 @@ namespace MeowChan
             get => _mediaLayout;
             set => _mediaLayout = Desktop.MediaPageLayout.Canonical(value);
         }
+        // R76 Paket 2: locks splitter handles, position rows, drag and layout reset on the Media page while keeping reading, flyouts,
+        // sidebar switches and automatic narrow-window adaptation active.
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool MediaLayoutLocked { get; set; }
+        internal const bool MediaPanelDragDefault = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool MediaPanelDrag { get; set; } = MediaPanelDragDefault;
+        // R15: the person's toolbar layouts (which actions stand on a bar or under "More", pinned, order, icons or icons and text) as one short JSON text
+        // (Desktop/WorkViews/ToolbarLayout.cs). A direct view preference like MediaLayout, exported with the settings; a damaged text reads as far as it can
+        // be read, so it never makes the settings file invalid.
+        private string _toolbarLayouts = string.Empty;
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string ToolbarLayouts
+        {
+            get => _toolbarLayouts;
+            set => _toolbarLayouts = Desktop.WorkViews.ToolbarLayoutSet.Canonical(value);
+        }
         // The tile size (Small, Medium, Large) of the archive's saved-media tiles (the reader's Media tab, tile view); a view preference of the profile.
         // The media page and the tagging grid share the size inside MediaLayout; the archive tiles are another surface with their own measures. An
         // unknown or empty text reads as Medium, so a damaged entry never makes the settings file invalid.
+        public bool MediaTileCrop { get; set; } = true;
         private string _archiveMediaTileSize = nameof(Desktop.MediaTileSize.Medium);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string ArchiveMediaTileSize
@@ -927,6 +1371,8 @@ namespace MeowChan
         }
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool BooruMediaSidebar { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool BooruMediaInfoExpanded { get; set; }
         private string _booruTileSize = nameof(Desktop.MediaTileSize.Medium);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string BooruTileSize
@@ -934,6 +1380,25 @@ namespace MeowChan
             get => _booruTileSize;
             set => _booruTileSize = Desktop.Controls.MediaTileSizes.Parse(value).ToString();
         }
+        private string _booruTileFit = "Crop";
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string BooruTileFit
+        {
+            get => _booruTileFit;
+            set => _booruTileFit = Desktop.Booru.BooruTilePreferences.ParseFit(value).ToString();
+        }
+        private string _booruTileInfo = "Hover";
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string BooruTileInfo
+        {
+            get => _booruTileInfo;
+            set => _booruTileInfo = Desktop.Booru.BooruTilePreferences.ParseInfo(value).ToString();
+        }
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool BooruPreviewPrivacy { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool BooruSourceTagsExpanded { get; set; } = true;
+        [JsonIgnore] internal ImportedSettingsFields? ImportedSettings { get; set; }
         // TG1: the tagging page shows its queue as a list or as a grid of thumbnails ("List" or "Grid"); a view preference of the profile.
         private string _taggingPageView = nameof(TaggingViewMode.List);
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
@@ -967,6 +1432,7 @@ namespace MeowChan
         public int ImportMaxBatchGiB { get; set; } = (int)(Import.ManualImportLimits.DefaultMaximumBatchBytes / (1024L * 1024 * 1024));
         /// <summary>Largest single file an import accepts, in MiB.</summary>
         public int ImportMaxFileMiB { get; set; } = (int)(Import.ManualImportLimits.DefaultMaximumFileBytes / (1024L * 1024));
+        public int GtkCssImportLimitKiB { get; set; } = Desktop.Theming.GtkCssColorExtractor.DefaultKiB;
         /// <summary>Most imported files over all batches.</summary>
         public int ImportMaxTotalFiles { get; set; } = Import.ManualImportCatalogStore.DefaultMaximumTotalItems;
         /// <summary>Most own tags one import batch may carry.</summary>
@@ -1000,6 +1466,7 @@ namespace MeowChan
         public int FolderSourceMaxRoots { get; set; } = FolderSources.FolderSourceCatalog.DefaultMaxRoots;
         /// <summary>Files hashed at the same time.</summary>
         public int FolderSourceHashParallelism { get; set; } = FolderSources.FolderSourceHasher.DefaultParallelism;
+        public int FolderSourceHashReadMiBPerMinute { get; set; } = FolderSourceHashReadMiBPerMinuteDefault;
         /// <summary>Largest file hashed without a user action (viewing, background), in GiB; a larger one is hashed when you favorite, rate or tag it.</summary>
         public int FolderSourceHashMaxFileGiB { get; set; } = FolderSources.FolderSourceHasher.DefaultMaxFileGiB;
         /// <summary>Minutes between automatic rescans of every folder source; 0 = only by hand.</summary>
@@ -1014,6 +1481,9 @@ namespace MeowChan
         internal const int FolderSourceMaxFilesMinimum = FolderSources.FolderSourceCatalog.MinimumMaxFiles, FolderSourceMaxFilesMaximum = FolderSources.FolderSourceCatalog.MaxFilesCeiling;
         internal const int FolderSourceMaxRootsMinimum = FolderSources.FolderSourceCatalog.MinimumMaxRoots, FolderSourceMaxRootsMaximum = FolderSources.FolderSourceCatalog.MaxRootsCeiling;
         internal const int FolderSourceHashParallelismMinimum = FolderSources.FolderSourceHasher.MinimumParallelism, FolderSourceHashParallelismMaximum = FolderSources.FolderSourceHasher.ParallelismCeiling;
+        internal const int FolderSourceHashReadMiBPerMinuteDefault = FolderSources.FolderSourceHasher.DefaultBackgroundReadMiBPerMinute;
+        internal const int FolderSourceHashReadMiBPerMinuteMinimum = FolderSources.FolderSourceHasher.MinimumBackgroundReadMiBPerMinute;
+        internal const int FolderSourceHashReadMiBPerMinuteMaximum = FolderSources.FolderSourceHasher.MaximumBackgroundReadMiBPerMinute;
         internal const int FolderSourceHashMaxFileGiBMinimum = FolderSources.FolderSourceHasher.MinimumMaxFileGiB, FolderSourceHashMaxFileGiBMaximum = FolderSources.FolderSourceHasher.MaxFileGiBCeiling;
         internal const int FolderSourceRescanMinutesMinimum = 0, FolderSourceRescanMinutesMaximum = 1_440;
         internal const int FolderSourceCatalogLimitMiBMinimum = FolderSources.FolderSourceCatalog.MinimumCatalogLimitMiB, FolderSourceCatalogLimitMiBMaximum = FolderSources.FolderSourceCatalog.CatalogLimitMiBCeiling;
@@ -1061,10 +1531,18 @@ namespace MeowChan
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string Theme
         {
-            get => _theme;
-            set => _theme = string.Equals(value?.Trim(), "Light", StringComparison.OrdinalIgnoreCase) ? "Light"
-                : string.Equals(value?.Trim(), "System", StringComparison.OrdinalIgnoreCase) ? "System" : "Dark";
+            // JSON can present the selection before its library. Resolve only after both values are available.
+            get => Desktop.Theming.ThemePreference.TryGetUserId(_theme, out _) && ActiveUserTheme == null
+                ? Desktop.Theming.ThemePreference.Dark : _theme;
+            set => _theme = Desktop.Theming.ThemePreference.Normalize(value);
         }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool FollowSystemAccent { get; set; }
+
+        [JsonIgnore]
+        internal bool UsesSystemAccent => FollowSystemAccent && ThemePreference.SupportsAccent(Theme);
 
         /// <summary>
         /// TH2: the user's colour overrides per base theme, <c>{ "Light": { seed: "#RRGGBB" | "#AARRGGBB" }, "Dark": { … } }</c>.
@@ -1081,14 +1559,30 @@ namespace MeowChan
         private Desktop.Theming.ThemeColorOverrides _themeOverrides = Desktop.Theming.ThemeColorOverrides.Empty;
 
         /// <summary>
-        /// D1: "System" follows the operating system's reduced-motion setting, "On" always animates, "Off" never does.
-        /// The environment (MEOWCHAN_MOTION, MEOWCHAN_REDUCED_MOTION) still wins over this setting; see <see cref="Desktop.Motion.MotionPolicy"/>.
+        /// D1 / FX-09: "System" (Auto, default) follows the operating system's reduced-motion setting, "On" (Full) always animates,
+        /// "Reduced" keeps short opacity fades without spatial scaling or sliding, and "Off" disables animations completely.
+        /// The environment (MEOWCHAN_MOTION, MEOWCHAN_REDUCED_MOTION), high contrast, and battery/RDP suppression still apply;
+        /// see <see cref="Desktop.Motion.MotionPolicy"/>.
         /// </summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string Animations
         {
             get => _animations;
             set => _animations = Desktop.Motion.MotionPolicy.NormalizeSetting(value);
+        }
+
+        /// <summary>
+        /// FX-11: opt-in elevation shadows (Dock, Popup, Dialog) and focus/hover accent glow. Default off in 1.2.0.
+        /// </summary>
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool ElevationAndFocusGlow { get; set; }
+
+        internal const int LanguagePackEntriesDefault = 13_000, LanguagePackEntriesMinimum = 12_000, LanguagePackEntriesMaximum = 16_000;
+        private int _languagePackEntries = LanguagePackEntriesDefault;
+        public int LanguagePackEntries
+        {
+            get => _languagePackEntries;
+            set => _languagePackEntries = Math.Clamp(value, LanguagePackEntriesMinimum, LanguagePackEntriesMaximum);
         }
 
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
@@ -1120,9 +1614,8 @@ namespace MeowChan
                 _deserializedLayoutProfiles = value
                     .Where(pair => pair.Value != null)
                     .ToDictionary(pair => pair.Key, pair => NormalizeProfile(pair.Value), StringComparer.Ordinal);
-                foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })
-                    if (value.TryGetValue(mode, out PresentationProfile? profile) && profile != null)
-                        _layoutProfiles[mode] = NormalizeProfile(profile);
+                foreach (var (mode, profile) in _deserializedLayoutProfiles)
+                    _layoutProfiles[mode] = profile.Clone();
             }
         }
 
@@ -1135,8 +1628,12 @@ namespace MeowChan
             NormalizeGalleryControls();
             BooruCatalogLimitMiB = Math.Clamp(BooruCatalogLimitMiB, BooruCatalogMinimumLimitMiB, BooruCatalogMaximumLimitMiB);
             ImportCatalogLimitMiB = Math.Clamp(ImportCatalogLimitMiB, ImportCatalogLimitMiBMinimum, ImportCatalogLimitMiBMaximum);
+            GtkCssImportLimitKiB = Math.Clamp(GtkCssImportLimitKiB, Desktop.Theming.GtkCssColorExtractor.MinimumKiB,
+                Desktop.Theming.GtkCssColorExtractor.MaximumKiB);
             FolderSourceCatalogLimitMiB = Math.Clamp(FolderSourceCatalogLimitMiB, FolderSourceCatalogLimitMiBMinimum, FolderSourceCatalogLimitMiBMaximum);
             ReaderThumbnailWidth = Math.Clamp(ReaderThumbnailWidth, ReaderThumbnailWidthMinimum, ReaderThumbnailWidthMaximum);
+            ReaderOpeningMediaWidth = Math.Clamp(ReaderOpeningMediaWidth, ReaderOpeningMediaWidthMinimum, ReaderOpeningMediaWidthMaximum);
+            ArchiveThreadPreviewSize = Math.Clamp(ArchiveThreadPreviewSize, ArchiveThreadPreviewSizeMinimum, ArchiveThreadPreviewSizeMaximum);
             ReaderFoldLines = Math.Clamp(ReaderFoldLines, ReaderFoldLinesMinimum, ReaderFoldLinesMaximum);
             ReaderPreviewLines = Math.Clamp(ReaderPreviewLines, ReaderPreviewLinesMinimum, ReaderPreviewLinesMaximum);
             ReaderPreviewDelayMs = Math.Clamp(ReaderPreviewDelayMs, ReaderPreviewDelayMsMinimum, ReaderPreviewDelayMsMaximum);
@@ -1148,10 +1645,13 @@ namespace MeowChan
             ReaderTextlessMediaWidth = Math.Clamp(ReaderTextlessMediaWidth, ReaderTextlessMediaWidthMinimum, ReaderTextlessMediaWidthMaximum);
             ReaderHoverEnlargeSize = Math.Clamp(ReaderHoverEnlargeSize, ReaderHoverEnlargeSizeMinimum, ReaderHoverEnlargeSizeMaximum);
             ReaderHoverEnlargeDelayMs = Math.Clamp(ReaderHoverEnlargeDelayMs, ReaderHoverEnlargeDelayMsMinimum, ReaderHoverEnlargeDelayMsMaximum);
+            ClampReaderHoverVideo();
             ReaderFocusedMediaScalePercent = Math.Clamp(ReaderFocusedMediaScalePercent, ReaderFocusedMediaScalePercentMinimum, ReaderFocusedMediaScalePercentMaximum);
             ReaderFocusedPostTopPaddingPercent = Math.Clamp(ReaderFocusedPostTopPaddingPercent, ReaderFocusedPostTopPaddingPercentMinimum, ReaderFocusedPostTopPaddingPercentMaximum);
             ReaderMediaSidebarWidth = Math.Clamp(ReaderMediaSidebarWidth, ReaderMediaSidebarWidthMinimum, ReaderMediaSidebarWidthMaximum);
             ReaderMediaSidebarMinimumWidth = Math.Clamp(ReaderMediaSidebarMinimumWidth, ReaderMediaSidebarMinimumWidthMinimum, ReaderMediaSidebarMinimumWidthMaximum);
+            ClampAdaptiveMediaDockSettings();
+            ReaderContentMinimumWidth = Math.Clamp(ReaderContentMinimumWidth, ReaderDisplayPreferences.ContentWidthMinimum, ReaderDisplayPreferences.ContentWidthMaximum);
             ReaderInlineVideoMaxPlayers = Math.Clamp(ReaderInlineVideoMaxPlayers, ReaderInlineVideoMaxPlayersMinimum, ReaderInlineVideoMaxPlayersMaximum);
             ReaderInlineVideoMaxFileMiB = Math.Clamp(ReaderInlineVideoMaxFileMiB, ReaderInlineVideoMaxFileMiBMinimum, ReaderInlineVideoMaxFileMiBMaximum);
             ReaderMediaStripLimit = Math.Clamp(ReaderMediaStripLimit, ReaderMediaStripLimitMinimum, ReaderMediaStripLimitMaximum);
@@ -1162,6 +1662,8 @@ namespace MeowChan
             GalleryMaxZoomPercent = Math.Clamp(GalleryMaxZoomPercent, GalleryMaxZoomPercentMinimum, GalleryMaxZoomPercentMaximum);
             PostFilterRuleLimit = Math.Clamp(PostFilterRuleLimit, PostFilterRuleLimitMinimum, PostFilterRuleLimitMaximum);
             HiddenPostLimit = Math.Clamp(HiddenPostLimit, HiddenPostLimitMinimum, HiddenPostLimitMaximum);
+            DeletionMarkLimit = Math.Clamp(DeletionMarkLimit, DeletionMarkLimitMinimum, DeletionMarkLimitMaximum);
+            DeletionMarkFileLimitMiB = Math.Clamp(DeletionMarkFileLimitMiB, DeletionMarkFileLimitMiBMinimum, DeletionMarkFileLimitMiBMaximum);
             QuickTagSuggestionCount = Math.Clamp(QuickTagSuggestionCount, QuickTagSuggestionCountMinimum, QuickTagSuggestionCountMaximum);
             QuickTagPanelSuggestionLimit = Math.Clamp(QuickTagPanelSuggestionLimit, QuickTagPanelSuggestionLimitMinimum, QuickTagPanelSuggestionLimitMaximum);
             QuickTagRecentCount = Math.Clamp(QuickTagRecentCount, QuickTagRecentCountMinimum, QuickTagRecentCountMaximum);
@@ -1170,6 +1672,9 @@ namespace MeowChan
             QuickTagFilenameTokens = Math.Clamp(QuickTagFilenameTokens, QuickTagFilenameTokensMinimum, QuickTagFilenameTokensMaximum);
             QuickTagSourceTagsPerMedium = Math.Clamp(QuickTagSourceTagsPerMedium, QuickTagSourceTagsPerMediumMinimum, QuickTagSourceTagsPerMediumMaximum);
             QuickTagMarkedMediaLimit = Math.Clamp(QuickTagMarkedMediaLimit, QuickTagMarkedMediaLimitMinimum, QuickTagMarkedMediaLimitMaximum);
+            WarmstartCacheLimitMiB = Math.Clamp(WarmstartCacheLimitMiB, WarmstartCacheLimitMiBMinimum, WarmstartCacheLimitMiBMaximum);
+            WarmstartSectionLimitKiB = Math.Clamp(WarmstartSectionLimitKiB, WarmstartSectionLimitKiBMinimum, WarmstartSectionLimitKiBMaximum);
+            WarmstartMemoryLimitMiB = Math.Clamp(WarmstartMemoryLimitMiB, WarmstartMemoryLimitMiBMinimum, WarmstartMemoryLimitMiBMaximum);
             VideoScrubCacheLimitMiB = Math.Clamp(VideoScrubCacheLimitMiB, VideoScrubCacheLimitMiBMinimum, VideoScrubCacheLimitMiBMaximum);
             ArchiveTagFilterTagsPerList = Math.Clamp(ArchiveTagFilterTagsPerList, ArchiveTagFilterTagsPerListMinimum, ArchiveTagFilterTagsPerListMaximum);
             UrlTextExportLimitMiB = Math.Clamp(UrlTextExportLimitMiB, UrlTextExportLimitMiBMinimum, UrlTextExportLimitMiBMaximum);
@@ -1181,20 +1686,98 @@ namespace MeowChan
             BoardSuggestionLimit = Math.Clamp(BoardSuggestionLimit, BoardSuggestionLimitMinimum, BoardSuggestionLimitMaximum);
             BoardSuggestionScanThreads = Math.Clamp(BoardSuggestionScanThreads, BoardSuggestionScanThreadsMinimum, BoardSuggestionScanThreadsMaximum);
             BoardArchiveCacheLimit = Math.Clamp(BoardArchiveCacheLimit, BoardArchiveCacheLimitMinimum, BoardArchiveCacheLimitMaximum);
+            PluginSourcesPerWorker = Math.Clamp(PluginSourcesPerWorker, PluginSourcesPerWorkerMinimum, PluginSourcesPerWorkerMaximum);
+            PluginSharedCrashIsolationThreshold = ClampPluginCrashIsolationThreshold(PluginSharedCrashIsolationThreshold);
+            SetPluginLimitOptions(GetPluginLimitOptions().Clamped());
             BooruHiddenTagTooltipLimit = Math.Clamp(BooruHiddenTagTooltipLimit, BooruHiddenTagTooltipLimitMinimum, BooruHiddenTagTooltipLimitMaximum);
+            BooruWatcherIntervalMinutes = ClampedBooruWatcherIntervalMinutes();
+            FollowUpJitterSeconds = Math.Clamp(FollowUpJitterSeconds, FollowUpJitterSecondsMinimum, FollowUpJitterSecondsMaximum);
+            HostRecoverySeconds = Math.Clamp(HostRecoverySeconds, HostRecoverySecondsMinimum, HostRecoverySecondsMaximum);
+            ClampDownloadRetrySettings();
+            ClampHttpDeadlines();
+            HostBackoffStartSeconds = Math.Clamp(HostBackoffStartSeconds, Downloader.DownloadQueue.HostBackoffStartMinSeconds, Downloader.DownloadQueue.HostBackoffStartMaxSeconds);
+            HostBackoffCapSeconds = Math.Clamp(HostBackoffCapSeconds, Downloader.DownloadQueue.HostBackoffCapMinSeconds, Downloader.DownloadQueue.HostBackoffCapMaxSeconds);
+            HostBackoffQuietMinutes = Math.Clamp(HostBackoffQuietMinutes, Downloader.DownloadQueue.HostBackoffQuietMinMinutes, Downloader.DownloadQueue.HostBackoffQuietMaxMinutes);
+            DirtyResourceBudget = Math.Clamp(DirtyResourceBudget, DirtyResourceBudgetMinimum, DirtyResourceBudgetMaximum);
+            CompletedMediaVerificationBacklog = Math.Clamp(CompletedMediaVerificationBacklog,
+                CompletedMediaVerificationBacklogMinimum, CompletedMediaVerificationBacklogMaximum);
+            SessionVerifiedMediaHours = Math.Clamp(SessionVerifiedMediaHours, SessionVerifiedMediaHoursMinimum, SessionVerifiedMediaHoursMaximum);
+            PluginWorkerGen0BudgetMiB = Math.Clamp(PluginWorkerGen0BudgetMiB, PluginWorkerGen0BudgetMiBMinimum, PluginWorkerGen0BudgetMiBMaximum);
+            RestoreStartWindowSeconds = Math.Clamp(RestoreStartWindowSeconds, RestoreStartWindowSecondsMinimum, RestoreStartWindowSecondsMaximum);
+            CompletedMediaVerificationStartDelaySeconds = Math.Clamp(CompletedMediaVerificationStartDelaySeconds, CompletedMediaVerificationStartDelaySecondsMinimum, CompletedMediaVerificationStartDelaySecondsMaximum);
+            CompletedMediaVerificationReadMiBPerMinute = Math.Clamp(CompletedMediaVerificationReadMiBPerMinute,
+                CompletedMediaVerificationReadMiBPerMinuteMinimum, CompletedMediaVerificationReadMiBPerMinuteMaximum);
+            FolderSourceHashReadMiBPerMinute = Math.Clamp(FolderSourceHashReadMiBPerMinute,
+                FolderSourceHashReadMiBPerMinuteMinimum, FolderSourceHashReadMiBPerMinuteMaximum);
+            DroppedLinkFileMaxKiB = Math.Clamp(DroppedLinkFileMaxKiB, DroppedLinkFileMaxKiBMinimum, DroppedLinkFileMaxKiBMaximum);
+            SetPhotoHashOptions(GetPhotoHashOptions().Clamped());
+            SetUpdateSchedule(GetUpdateSchedule().Clamped());
+            SetMediaDecoderOptions(GetMediaDecoderOptions().Clamped());
+            ReaderProjectionMiB = Math.Clamp(ReaderProjectionMiB, ReaderProjectionMiBMinimum, ReaderProjectionMiBMaximum);
+            PerfHistoryMiB = Math.Clamp(PerfHistoryMiB, PerfHistoryMiBMinimum, PerfHistoryMiBMaximum);
+            ToastPopupMiB = Math.Clamp(ToastPopupMiB, ToastPopupMiBMinimum, ToastPopupMiBMaximum);
+            SetBooruSearchMemoryLimits(ClampBooruSearchMemoryLimits(GetBooruSearchMemoryLimits()));
+            NormalizeMediaContactSheetLimits();
+            NormalizeMediaTrashSettings();
+            SetArchiveLimitsOptions(GetArchiveLimitsOptions().Clamped());
+            SetIntakeLimitOptions(GetIntakeLimitOptions().Clamped());
+            SetTargetGateLimitOptions(GetTargetGateLimitOptions().Clamped());
+            SetDialogPageLimitOptions(GetDialogPageLimitOptions().Clamped());
+            TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
+            ProfileActivationTimeoutMilliseconds = ClampProfileActivationTimeout(ProfileActivationTimeoutMilliseconds);
+            CompletionScanVisibleMilliseconds = Math.Clamp(CompletionScanVisibleMilliseconds,
+                Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
+            CompletionScanTrayMilliseconds = Math.Clamp(CompletionScanTrayMilliseconds,
+                Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum);
+            DownloadTrimAfterJobs = Math.Clamp(DownloadTrimAfterJobs, DownloadTrimAfterJobsMinimum, DownloadTrimAfterJobsMaximum);
+            DownloadWaveTrimThresholdMiB = Math.Clamp(DownloadWaveTrimThresholdMiB, DownloadWaveTrimThresholdMiBMinimum, DownloadWaveTrimThresholdMiBMaximum);
+            DownloadWaveTrimDelaySeconds = Math.Clamp(DownloadWaveTrimDelaySeconds, DownloadWaveTrimDelaySecondsMinimum, DownloadWaveTrimDelaySecondsMaximum);
+            SkiaResourceCacheMiB = Math.Clamp(SkiaResourceCacheMiB, SkiaResourceCacheMiBMinimum, SkiaResourceCacheMiBMaximum);
+            SkiaFontCacheMiB = Math.Clamp(SkiaFontCacheMiB, SkiaFontCacheMiBMinimum, SkiaFontCacheMiBMaximum);
+            ForeignThemeFileKiB = Math.Clamp(ForeignThemeFileKiB, ForeignThemeFileKiBMinimum, ForeignThemeFileKiBMaximum);
+            SqliteArchiveCacheMiB = Math.Clamp(SqliteArchiveCacheMiB, SqliteArchiveCacheMiBMinimum, SqliteArchiveCacheMiBMaximum);
+            SqliteWorkCacheMiB = Math.Clamp(SqliteWorkCacheMiB, SqliteWorkCacheMiBMinimum, SqliteWorkCacheMiBMaximum);
+            SqliteMmapMiB = Math.Clamp(SqliteMmapMiB, SqliteMmapMiBMinimum, SqliteMmapMiBMaximum);
+            SqliteWalCheckpointMiB = Math.Clamp(SqliteWalCheckpointMiB, SqliteWalCheckpointMiBMinimum, SqliteWalCheckpointMiBMaximum);
+            BooruLocalTagSuggestionCount = Math.Clamp(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionMinimum, BooruLocalTagSuggestionMaximum);
+            NormalizeBooruTabs();
+            BooruVideoAutoplayMaxMiB = Math.Clamp(BooruVideoAutoplayMaxMiB, BooruVideoAutoplayMaxMiBMinimum, BooruVideoAutoplayMaxMiBMaximum);
             SlashTagSuggestionCount = Math.Clamp(SlashTagSuggestionCount, SlashTagSuggestionCountMinimum, SlashTagSuggestionCountMaximum);
             GalleryVideoSeekStepSeconds = Math.Clamp(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsMinimum, GalleryVideoSeekStepSecondsMaximum);
+            ClampVideoStepLimits();
             // A hand-edited file or a newer version with another range must not make the whole profile invalid (Validate throws): clamp like the seek step.
             MediaBadgeCollapseBelow = Math.Clamp(MediaBadgeCollapseBelow, MediaBadgeCollapseBelowMinimum, MediaBadgeCollapseBelowMaximum);
             MediaBadgeHideBelow = Math.Clamp(MediaBadgeHideBelow, MediaBadgeHideBelowMinimum, MediaBadgeHideBelowMaximum);
             MediaBadgeMaxPerCorner = Math.Clamp(MediaBadgeMaxPerCorner, MediaBadgeMaxPerCornerMinimum, MediaBadgeMaxPerCornerMaximum);
+            NormalizeYtDlp();
+            PerfUnattributedReadMinutes = Math.Clamp(PerfUnattributedReadMinutes, PerfUnattributedReadMinutesMinimum, PerfUnattributedReadMinutesMaximum);
+            PerfBackgroundIntervalSeconds = Math.Clamp(PerfBackgroundIntervalSeconds,
+                PerfBackgroundIntervalSecondsMinimum, PerfBackgroundIntervalSecondsMaximum);
+            PerfGraphMinutes = Math.Clamp(PerfGraphMinutes, PerfGraphMinutesMinimum, PerfGraphMinutesMaximum);
+            // f-H3: clamp every feedback limit to its own bounds so Validate never fails after loading; the
+            // pairing of the two reading-time bounds is handled by ToastDuration.For (effective maximum).
+            ToastActionSeconds = Math.Clamp(ToastActionSeconds, ToastActionSecondsMinimum, ToastActionSecondsMaximum);
+            ToastWarningSeconds = Math.Clamp(ToastWarningSeconds, ToastWarningSecondsMinimum, ToastWarningSecondsMaximum);
+            ToastMinimumSeconds = Math.Clamp(ToastMinimumSeconds, ToastMinimumSecondsMinimum, ToastMinimumSecondsMaximum);
+            ToastMaximumSeconds = Math.Clamp(ToastMaximumSeconds, ToastMaximumSecondsMinimum, ToastMaximumSecondsMaximum);
+            TileHoverDelayMilliseconds = Math.Clamp(TileHoverDelayMilliseconds, TileHoverDelayMillisecondsMinimum, TileHoverDelayMillisecondsMaximum);
+            TileHoverMaximumEdgePixels = Math.Clamp(TileHoverMaximumEdgePixels, TileHoverMaximumEdgePixelsMinimum, TileHoverMaximumEdgePixelsMaximum);
+            GridArrowDebounceMilliseconds = Math.Clamp(GridArrowDebounceMilliseconds, GridArrowDebounceMillisecondsMinimum, GridArrowDebounceMillisecondsMaximum);
+            ClampAccentEffectsOnDeserialized();
+
+            // These settings were retired before extension data was introduced.
+            if (UnrecognizedSettings is { } unrecognized)
+                foreach (string key in new[] { "BottomDockViews", "BottomDockDefaultHeight", "BottomDockMinHeight",
+                    "BottomDockMaxHeightPercent", "GalleryMinPictureHeight", "InspectorPreviewStartup",
+                    "InspectorHeaderPercent", "DownloadsPreviewDockHeight", "SettingsColumnsWidth",
+                    "ReaderPageSize", "MediaSidebarInfoMinimumFree" })
+                    unrecognized.Remove(key);
 
             // The new profiles win even if a hand-edited file places legacy active
             // preference fields after LayoutProfiles.
             if (_deserializedLayoutProfiles == null) return;
-            foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })
-                if (_deserializedLayoutProfiles.TryGetValue(mode, out PresentationProfile? profile))
-                    _layoutProfiles[mode] = profile;
+            foreach (var (mode, profile) in _deserializedLayoutProfiles)
+                _layoutProfiles[mode] = profile;
             _deserializedLayoutProfiles = null;
         }
 
@@ -1223,6 +1806,30 @@ namespace MeowChan
             }
             if (PreferenceDefaultsRevision < 2 && BooruResultTagsShown == 12)
                 BooruResultTagsShown = BooruResultTagsShownDefault;
+            if (PreferenceDefaultsRevision < 3 && CompletedMediaVerificationHours == 24)
+                CompletedMediaVerificationHours = DownloadQueue.CompletedMediaVerificationDefaultHours;
+            if (PreferenceDefaultsRevision < 4)
+                DownloadToastLevel = LibraryToastLevel = SourceToastLevel = ApplicationToastLevel = Desktop.Feedback.ToastLevel.Important;
+            // Revision 5 retires the footer status fields. The JSON reader skips those keys.
+            if (PreferenceDefaultsRevision < 7)
+            {
+                // Revision 7 changes the default thread detail tab from Info to Posts.
+                if (InspectorStartupTab == InspectorDetailTab.Info) InspectorStartupTab = InspectorDetailTab.Posts;
+                if (LastInspectorTab == InspectorDetailTab.Info) LastInspectorTab = InspectorDetailTab.Posts;
+            }
+            if (PreferenceDefaultsRevision < 9)
+            {
+                if (InspectorStageRightPercent is not (55 or InspectorStageRightPercentDefault))
+                    InspectorStageStackedPercent = InspectorStageRightPercent;
+            }
+            if (PreferenceDefaultsRevision < 11)
+                MediaSidebarAutoHide = true;
+            if (PreferenceDefaultsRevision < 12)
+            {
+                TileHoverPreview = true;
+                ReaderHoverEnlarge = true;
+            }
+            // Dock disclosure defaults are evaluated per surface so an older explicit choice stays effective.
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
 
@@ -1267,9 +1874,13 @@ namespace MeowChan
         /// </summary>
         [JsonIgnore]
         internal int? SettingsBaselineMediaTagListWidth { get; set; }
+        internal int? SettingsBaselineMediaTagListHeight { get; set; }
         /// <summary>Draft only: the settings page's media panel width as it was loaded, for the same reason as <see cref="SettingsBaselineMediaTagListWidth"/> (the panel's handle changes the layout directly).</summary>
         [JsonIgnore]
         internal int? SettingsBaselineMediaPanelWidth { get; set; }
+        /// <summary>Draft only: the settings page's media tile gap as it was loaded; the Layout menu can change the same value directly.</summary>
+        [JsonIgnore]
+        internal int? SettingsBaselineMediaTileGap { get; set; }
 
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool ArchiveMediaTiles { get => ActiveProfile.ArchiveMediaTiles; set => ActiveProfile.ArchiveMediaTiles = value; }
@@ -1309,6 +1920,15 @@ namespace MeowChan
         public bool VideoStartMuted { get; set; }
         [JsonConverter(typeof(DesktopPreferenceVolumeConverter))]
         public int VideoVolume { get => _videoVolume; set => _videoVolume = Math.Clamp(value, 0, 100); }
+        public const string VideoDecodingAutomatic = "Automatic", VideoDecodingOff = "Off";
+        private string _videoHardwareDecoding = VideoDecodingAutomatic;
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string VideoHardwareDecoding
+        {
+            get => _videoHardwareDecoding;
+            set => _videoHardwareDecoding = string.Equals(value?.Trim(), VideoDecodingOff, StringComparison.OrdinalIgnoreCase)
+                ? VideoDecodingOff : VideoDecodingAutomatic;
+        }
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string GalleryPlaybackMode
         {
@@ -1352,6 +1972,15 @@ namespace MeowChan
         /// On: it waits until MeowChan is back and then shows the current medium for a full period.</summary>
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool GalleryPauseOnFocusLoss { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool GallerySlideshowPictureOnly { get; set; }
+        private string _gallerySlideshowOrder = nameof(Desktop.GallerySlideshowOrder.View);
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string GallerySlideshowOrder
+        {
+            get => _gallerySlideshowOrder;
+            set => _gallerySlideshowOrder = GalleryPlaybackPreferences.ParseOrder(value).ToString();
+        }
         /// <summary>Idle time without pointer movement before the gallery's overlay controls and the reader's navigation bar hide.</summary>
         [JsonConverter(typeof(DesktopPreferenceControlsIdleHideMsConverter))]
         public int ControlsIdleHideMs { get; set; } = ControlsIdleHideMsDefault;
@@ -1376,7 +2005,7 @@ namespace MeowChan
         // Mouse wheel over the gallery's picture or video: "Zoom" (default, the wheel zooms at the pointer) or "Browse" (the wheel moves to the
         // next or previous medium). Ctrl+wheel does the other one. Any other stored value reads as "Zoom". The filmstrip, the video controls
         // and the panels keep their own wheel (see GalleryWheel).
-        private string _galleryBackground = GalleryBackgroundBlack;
+        private string _galleryBackground = GalleryBackgroundTheme;
         internal const string GalleryBackgroundBlack = "Black", GalleryBackgroundTheme = "Theme",
             GalleryBackgroundWhite = "White", GalleryBackgroundCheckerboard = "Checkerboard";
         internal static readonly IReadOnlyList<string> GalleryBackgroundModes =
@@ -1393,7 +2022,7 @@ namespace MeowChan
         {
             string? name = value?.Trim();
             return GalleryBackgroundModes.FirstOrDefault(mode => string.Equals(mode, name, StringComparison.OrdinalIgnoreCase))
-                ?? GalleryBackgroundBlack;
+                ?? GalleryBackgroundTheme;
         }
 
         private string _galleryWheelMode = GalleryWheelModeZoom;
@@ -1406,14 +2035,31 @@ namespace MeowChan
         }
         internal static string NormalizeGalleryWheelMode(string? value) =>
             string.Equals(value?.Trim(), GalleryWheelModeBrowse, StringComparison.OrdinalIgnoreCase) ? GalleryWheelModeBrowse : GalleryWheelModeZoom;
+
+        private string _galleryFitMode = nameof(MeowChan.Desktop.GalleryFitMode.Fit);
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string GalleryFitMode
+        {
+            get => _galleryFitMode;
+            set => _galleryFitMode = GalleryFitPreferences.ParseMode(value).ToString();
+        }
+
         /// <summary>GL5c: how long a transient status of the gallery's info line (the slideshow's "ready", a confirmation) stays before it fades out; a running slideshow and every error stay.</summary>
         [JsonConverter(typeof(DesktopPreferenceGalleryStatusDwellMsConverter))]
         public int GalleryStatusDwellMs { get; set; } = GalleryStatusDwellMsDefault;
         internal const int GalleryStatusDwellMsDefault = 3000, GalleryStatusDwellMsMinimum = 1000, GalleryStatusDwellMsMaximum = 10_000;
+        /// <summary>Delay after a media information read fails or times out.</summary>
+        [JsonConverter(typeof(DesktopPreferenceMediaUnavailableDelayMsConverter))]
+        public int MediaUnavailableDelayMs { get; set; } = MediaUnavailableDelayMsDefault;
+        internal const int MediaUnavailableDelayMsDefault = 400, MediaUnavailableDelayMsMinimum = 0, MediaUnavailableDelayMsMaximum = 3000;
         /// <summary>How many tags the gallery's Post segment lists as chips; the rest is one "+N more" chip (the whole list is one click away in the Tags segment).</summary>
         [JsonConverter(typeof(DesktopPreferenceGalleryPostTagChipLimitConverter))]
         public int GalleryPostTagChipLimit { get; set; } = GalleryPostTagChipLimitDefault;
         internal const int GalleryPostTagChipLimitDefault = 30, GalleryPostTagChipLimitMinimum = 5, GalleryPostTagChipLimitMaximum = 200;
+        /// <summary>Maximum height of the expanded thread dock in the gallery tag panel in dip (capped at half the panel height so media tags remain reachable).</summary>
+        [JsonConverter(typeof(DesktopPreferenceGalleryThreadDockHeightConverter))]
+        public int GalleryThreadDockHeight { get; set; } = GalleryThreadDockHeightDefault;
+        internal const int GalleryThreadDockHeightDefault = 280, GalleryThreadDockHeightMinimum = 140, GalleryThreadDockHeightMaximum = 520;
         /// <summary>The filmstrip of the gallery (thumbnails of the media before and after the shown one at the top): shown or not.</summary>
         public bool GalleryFilmstrip { get; set; } = true;
         /// <summary>Height of the filmstrip thumbnails in dip (the tiles are square).</summary>
@@ -1499,13 +2145,28 @@ namespace MeowChan
         /// </summary>
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool MediaFocusHidesHeader { get; set; } = true;
+
+        internal const int FullscreenHeaderHideDelayMsDefault = 600, FullscreenHeaderHideDelayMsMinimum = 100, FullscreenHeaderHideDelayMsMaximum = 3000;
+        private int _fullscreenHeaderHideDelayMs = FullscreenHeaderHideDelayMsDefault;
+
+        [JsonConverter(typeof(DesktopPreferenceFullscreenHeaderHideDelayMsConverter))]
+        public int FullscreenHeaderHideDelayMs
+        {
+            get => _fullscreenHeaderHideDelayMs;
+            set => _fullscreenHeaderHideDelayMs = Math.Clamp(value, FullscreenHeaderHideDelayMsMinimum, FullscreenHeaderHideDelayMsMaximum);
+        }
+
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool TileHoverPreview { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool GalleryContextOpen { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool GalleryThreadDockExpanded { get; set; }
         /// <summary>
         /// The gallery side panel's width in dip (V2), dragged at its left edge. A view preference of the layout profile, kept as
         /// ColumnWidths["gallery.panelWidth"]; outside the limits it is clamped.
         /// </summary>
-        internal const int GalleryPanelWidthDefault = 320, GalleryPanelWidthMinimum = 280, GalleryPanelWidthMaximum = 480;
+        internal const int GalleryPanelWidthDefault = 360, GalleryPanelWidthMinimum = 280, GalleryPanelWidthMaximum = 480;
         /// <summary>
         /// Width of the archive list pane (left of the detail pane) in dip, dragged at the splitter; a view preference of the layout
         /// profile. The default holds the complete English search placeholder next to the scope chip and the search button
@@ -1568,16 +2229,91 @@ namespace MeowChan
         /// keeps its own list-or-reader choice.</summary>
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool ArchiveThreadListHidden { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ReaderLargeThreadListShown { get; set; }
+        /// <summary>The thread list's place: left (default), right, or as a strip at the top or bottom. Stored in the existing
+        /// <c>ArchiveThreadListRight</c> value (false/true for the sides, "Top"/"Bottom" for a strip).</summary>
+        [JsonPropertyName("ArchiveThreadListRight")]
+        [JsonConverter(typeof(ThreadListEdgeJsonConverter))]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public ThreadListEdge ArchiveThreadListEdge { get; set; }
+
+        internal const double ArchiveThreadStripHeightDefault = 104;
+        internal const double ArchiveThreadStripHeightMinimum = 84;
+        internal const double ArchiveThreadStripHeightMaximum = 220;
+
+        internal const int ArchiveThreadStripCardMinWidthDefault = 244, ArchiveThreadStripCardMinWidthMinimum = 220, ArchiveThreadStripCardMinWidthMaximum = 360;
+        private int _archiveThreadStripCardMinWidth = ArchiveThreadStripCardMinWidthDefault;
+        public int ArchiveThreadStripCardMinWidth
+        {
+            get => _archiveThreadStripCardMinWidth;
+            set => _archiveThreadStripCardMinWidth = Math.Clamp(value, ArchiveThreadStripCardMinWidthMinimum, ArchiveThreadStripCardMinWidthMaximum);
+        }
+
+        private double _archiveThreadStripHeight = ArchiveThreadStripHeightDefault;
+        public double ArchiveThreadStripHeight
+        {
+            get => _archiveThreadStripHeight;
+            set => _archiveThreadStripHeight = NormalizeArchiveThreadStripHeight(value);
+        }
+
+        internal static double NormalizeArchiveThreadStripHeight(double height) =>
+            double.IsFinite(height) ? Math.Clamp(height, ArchiveThreadStripHeightMinimum, ArchiveThreadStripHeightMaximum) : ArchiveThreadStripHeightDefault;
+        /// <summary>The side the list takes beside the reader (also the side a strip returns to).</summary>
+        [JsonIgnore]
+        public bool ArchiveThreadListRight
+        {
+            get => ArchiveThreadListEdge == ThreadListEdge.Right;
+            set => ArchiveThreadListEdge = value ? ThreadListEdge.Right : ThreadListEdge.Left;
+        }
         internal const string StatusPageSegmentStatistics = "statistics";
         internal const string StatusPageSegmentDiagnostics = "diagnostics";
+        internal const string StatusPageSegmentPerformance = "performance";
         /// <summary>The segment of the Status page that its footer button and menu entry open: the one used last. Not a
         /// setting: no editor shows it. Anything unknown reads as the statistics segment.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string StatusPageSegment
         {
             get => _statusPageSegment;
-            set => _statusPageSegment = value == StatusPageSegmentDiagnostics ? StatusPageSegmentDiagnostics : StatusPageSegmentStatistics;
+            set => _statusPageSegment = value switch
+            {
+                StatusPageSegmentDiagnostics => StatusPageSegmentDiagnostics,
+                StatusPageSegmentPerformance => StatusPageSegmentPerformance,
+                _ => StatusPageSegmentStatistics
+            };
         }
+
+        internal const string LastWorkspacePageDownloads = "downloads";
+        internal const string LastWorkspacePageArchive = "archive";
+        internal const string LastWorkspacePageMedia = "media";
+        internal const string LastWorkspacePageTagging = "tagging";
+        internal const string LastWorkspacePageBooru = "booru";
+        internal const string LastWorkspacePageRules = "rules";
+        internal const string LastWorkspacePageSources = "sources";
+        internal const string LastWorkspacePageStatus = "status";
+        internal const string LastWorkspacePageSettings = "settings";
+        /// <summary>The workspace page opened last for this profile. Profile-local view preference; unknown values read as Downloads.</summary>
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string LastWorkspacePage
+        {
+            get => _lastWorkspacePage;
+            set => _lastWorkspacePage = NormalizeLastWorkspacePage(value);
+        }
+
+        internal static string NormalizeLastWorkspacePage(string? value) =>
+            value?.Trim().ToLowerInvariant() switch
+            {
+                LastWorkspacePageArchive => LastWorkspacePageArchive,
+                LastWorkspacePageMedia => LastWorkspacePageMedia,
+                LastWorkspacePageTagging => LastWorkspacePageTagging,
+                LastWorkspacePageBooru => LastWorkspacePageBooru,
+                LastWorkspacePageRules => LastWorkspacePageRules,
+                LastWorkspacePageSources => LastWorkspacePageSources,
+                LastWorkspacePageStatus => LastWorkspacePageStatus,
+                LastWorkspacePageSettings => LastWorkspacePageSettings,
+                _ => LastWorkspacePageDownloads
+            };
 
         /// <summary>English, path-free description of a failed load for the log; the window shows <see cref="LocalizedLoadWarning"/>.</summary>
         [JsonIgnore]
@@ -1599,11 +2335,17 @@ namespace MeowChan
             return text != null && LoadDisabledSourceGrants ? text + " " + Desktop.Localization.Texts.T("settings.load.grantsDisabled") : text;
         }
 
+        // A later version can add profile keys. Carry them through local saves, including
+        // the routine startup save after correcting a number. The portable snapshot is explicit.
+        [JsonInclude, JsonExtensionData]
+        internal Dictionary<string, JsonElement>? UnrecognizedSettings { get; set; }
+
         private const string SettingsFileName = "settings.json";
 
         /// <summary>Resolves the profile without creating files or directories.</summary>
         public static string GetConfigDirectory()
         {
+            if (Desktop.ProfileStartup.FolderSession?.SelectedProfile is { } folderProfile) return folderProfile;
             string? overrideDirectory = ResolveProfileOverrides(CommandLineProfile,
                 Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE"),
                 Environment.GetEnvironmentVariable("OCHAN_PROFILE"));
@@ -1665,8 +2407,13 @@ namespace MeowChan
         {
             string current = Path.GetFullPath(Path.Combine(homePath, ".MeowChan"));
             string legacy = Path.GetFullPath(Path.Combine(homePath, ".oChan"));
-            bool hasCurrent = ProfileDirectoryExists(current);
-            bool hasLegacy = ProfileDirectoryExists(legacy);
+            // A published upgrade remains a default profile even if its legacy folder disappears.
+            bool currentUpgrade = ProfileUpgrade.HasPublishedGeneration(current);
+            bool legacyUpgrade = ProfileUpgrade.HasPublishedGeneration(legacy);
+            if (currentUpgrade != legacyUpgrade) return legacyUpgrade ? legacy : current;
+
+            bool hasCurrent = currentUpgrade || ProfileDirectoryExists(current);
+            bool hasLegacy = legacyUpgrade || ProfileDirectoryExists(legacy);
             if (hasCurrent && hasLegacy)
                 throw new InvalidOperationException(
                     $"Both MeowChan profiles exist ('{current}' and '{legacy}'). Select one explicitly with MEOWCHAN_PROFILE.");
@@ -1693,7 +2440,7 @@ namespace MeowChan
             }
         }
 
-        private static string GetDefaultDownloadPath() => GetDefaultDownloadPath("MeowChan");
+        internal static string GetDefaultDownloadPath() => GetDefaultDownloadPath("MeowChan");
 
         private static string GetDefaultDownloadPath(string productDirectory)
         {
@@ -1705,6 +2452,66 @@ namespace MeowChan
         }
 
         public static Config LoadConfig() => LoadConfig(GetConfigDirectory());
+
+        internal static string? ReadStartupLanguage(string profileDirectory) =>
+            ReadStartupAppearance(profileDirectory).Language;
+
+        internal static StartupAppearance ReadStartupAppearance(string profileDirectory)
+        {
+            string path = Path.Combine(profileDirectory, SettingsFileName);
+            string? text = RegularProfileFile.ReadBoundedText(path, SettingsFileCeilingBytes);
+            if (text is null) return StartupAppearance.Empty;
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(text);
+                if (document.RootElement.ValueKind != JsonValueKind.Object) return StartupAppearance.Empty;
+                string? language = null;
+                string? theme = null;
+                ThemeColorOverrides overrides = ThemeColorOverrides.Empty;
+                bool followSystemAccent = false;
+                string mascotMode = MascotModeBuiltin;
+                foreach (JsonProperty property in document.RootElement.EnumerateObject())
+                {
+                    if (property.NameEquals(nameof(Language)) && property.Value.ValueKind == JsonValueKind.String)
+                        language ??= property.Value.GetString();
+                    else if (property.NameEquals(nameof(Theme)) && property.Value.ValueKind == JsonValueKind.String)
+                    {
+                        string? rawTheme = property.Value.GetString();
+                        if (!ThemePreference.TryGetUserId(rawTheme?.Trim(), out _))
+                            theme = ThemePreference.Normalize(rawTheme);
+                    }
+                    else if (property.NameEquals(nameof(ThemeOverrides)) && property.Value.ValueKind == JsonValueKind.Object)
+                        overrides = ReadStartupThemeOverrides(property.Value);
+                    else if (property.NameEquals(nameof(FollowSystemAccent))
+                        && property.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        followSystemAccent = property.Value.GetBoolean();
+                    else if (property.NameEquals(nameof(MascotMode)) && property.Value.ValueKind == JsonValueKind.String)
+                        mascotMode = NormalizeMascotMode(property.Value.GetString());
+                }
+                return new StartupAppearance(language, theme, overrides, followSystemAccent, mascotMode);
+            }
+            catch (JsonException) { return StartupAppearance.Empty; }
+        }
+
+        private static ThemeColorOverrides ReadStartupThemeOverrides(JsonElement element)
+        {
+            List<KeyValuePair<string, string?>>? light = null, dark = null;
+            foreach (JsonProperty variant in element.EnumerateObject())
+            {
+                if (variant.Value.ValueKind != JsonValueKind.Object) continue;
+                List<KeyValuePair<string, string?>>? target = variant.Name switch
+                {
+                    ThemeColorOverrides.LightKey => light = [],
+                    ThemeColorOverrides.DarkKey => dark = [],
+                    _ => null
+                };
+                if (target == null) continue;
+                foreach (JsonProperty entry in variant.Value.EnumerateObject())
+                    if (entry.Value.ValueKind == JsonValueKind.String)
+                        target.Add(new(entry.Name, entry.Value.GetString()));
+            }
+            return ThemeColorOverrides.Create(light, dark);
+        }
 
         /// <summary>Loads an isolated profile. Loading never changes existing files.</summary>
         public static Config LoadConfig(string profileDirectory) => LoadConfigCore(profileDirectory, null);
@@ -1759,6 +2566,7 @@ namespace MeowChan
             // default stays Barebones: a stored file without a mode, damaged or unsupported settings and a profile
             // that has other files but no settings.json keep the view they have always had.
             if (origin == ProfileOrigin.ConfirmedNew) defaults.WorkspaceMode = "Simple";
+            if (origin != ProfileOrigin.ConfirmedNew) defaults.BandwidthLimiter = PreviousBandwidthLimiterDefaultBytes;
             if (IsLegacyProfileWithoutSettings(directory))
                 defaults.DownloadPath = GetDefaultDownloadPath("oChan");
             if (status != LoadStatus.Missing || backupStatus != LoadStatus.Missing)
@@ -1801,16 +2609,52 @@ namespace MeowChan
                 throw new InvalidDataException($"Unsupported settings schema version: {SchemaVersion}.");
             if (WorkViewSwitchNoticeSeconds is < WorkViewSwitchNoticeSecondsMinimum or > WorkViewSwitchNoticeSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(WorkViewSwitchNoticeSeconds), "The work-view switch notice duration must be between 0 and 60 seconds.");
+            ValidateSystemNotificationSettings();
+            ValidateToastSettings();
+            // f-H3: each feedback limit is validated on its own bounds. ToastMinimumSeconds above
+            // ToastMaximumSeconds is deliberately not an error (the editor has no cross-field message);
+            // ToastDuration.For treats the larger of the two as the effective maximum.
+            if (ToastActionSeconds is < ToastActionSecondsMinimum or > ToastActionSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ToastActionSeconds), "The action toast duration must be between 1 and 60 seconds.");
+            if (ToastWarningSeconds is < ToastWarningSecondsMinimum or > ToastWarningSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ToastWarningSeconds), "The warning toast duration must be between 1 and 60 seconds.");
+            if (ToastMinimumSeconds is < ToastMinimumSecondsMinimum or > ToastMinimumSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ToastMinimumSeconds), "The toast minimum reading time must be between 1 and 30 seconds.");
+            if (ToastMaximumSeconds is < ToastMaximumSecondsMinimum or > ToastMaximumSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ToastMaximumSeconds), "The toast maximum reading time must be between 1 and 60 seconds.");
+            if (TileHoverDelayMilliseconds is < TileHoverDelayMillisecondsMinimum or > TileHoverDelayMillisecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(TileHoverDelayMilliseconds), "The tile hover preview delay must be between 50 and 3000 milliseconds.");
+            if (TileHoverMaximumEdgePixels is < TileHoverMaximumEdgePixelsMinimum or > TileHoverMaximumEdgePixelsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(TileHoverMaximumEdgePixels), "The tile hover preview edge must be between 160 and 1200 pixels.");
+            if (GridArrowDebounceMilliseconds is < GridArrowDebounceMillisecondsMinimum or > GridArrowDebounceMillisecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(GridArrowDebounceMilliseconds), "The grid arrow-key preview delay must be between 0 and 1000 milliseconds.");
+            if (ReaderFindHistoryLimit is < ReaderFindHistoryLimitMinimum or > ReaderFindHistoryLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ReaderFindHistoryLimit), "The reader find history limit must be between 0 and 50.");
+            if (ReaderTagQuickSuggestionLimit is < ReaderTagQuickSuggestionLimitMinimum or > ReaderTagQuickSuggestionLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ReaderTagQuickSuggestionLimit), "The reader tag quick suggestion limit must be between 0 and 24.");
             if (ShutdownTimeLimitSeconds is < ShutdownTimeLimitSecondsMinimum or > ShutdownTimeLimitSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ShutdownTimeLimitSeconds), "The shutdown time limit must be between 5 and 600 seconds.");
+            if (BulkRetryConfirmTargets is < BulkRetryConfirmTargetsMinimum or > BulkRetryConfirmTargetsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BulkRetryConfirmTargets), "BulkRetryConfirmTargets must be between " + BulkRetryConfirmTargetsMinimum + " and " + BulkRetryConfirmTargetsMaximum + ".");
             if (RecheckTimer < 10 || TimeSpan.FromSeconds(RecheckTimer).TotalMilliseconds > uint.MaxValue - 1)
                 throw new ArgumentOutOfRangeException(nameof(RecheckTimer), "The recheck interval must be between 10 seconds and the supported timer maximum.");
-            if (BandwidthLimiter <= 0 || BandwidthLimiter > BandwidthLimiterMaximumBytes)
-                throw new ArgumentOutOfRangeException(nameof(BandwidthLimiter), "The bandwidth limit must be greater than zero and at most " + BandwidthLimiterMaximumMiB + " MiB/s.");
+            AdaptiveRecheckSettings.Validate(AdaptiveRecheckMinimumSeconds, AdaptiveRecheckStartSeconds, AdaptiveRecheckMaximumSeconds);
+            ValidateUpdateSchedule();
+            ArgumentOutOfRangeException.ThrowIfLessThan(CompletedMediaVerificationHours, Downloader.DownloadQueue.CompletedMediaVerificationMinHours);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(CompletedMediaVerificationHours, Downloader.DownloadQueue.CompletedMediaVerificationMaxHours);
+            ArgumentOutOfRangeException.ThrowIfLessThan(CompletedMediaVerificationsPerMinute, DownloadQueue.CompletedMediaVerificationsMinPerMinute);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(CompletedMediaVerificationsPerMinute, Downloader.DownloadQueue.CompletedMediaVerificationsMaxPerMinute);
+            if (MediaVerificationHistoryLimit is < Storage.VerifiedManifestStamp.HistoryMinimum or > Storage.VerifiedManifestStamp.HistoryMaximum)
+                throw new ArgumentOutOfRangeException(nameof(MediaVerificationHistoryLimit));
+            if (BandwidthLimiter is < BandwidthLimiterMinimumBytes or > BandwidthLimiterMaximumBytes)
+                throw new ArgumentOutOfRangeException(nameof(BandwidthLimiter), "The bandwidth limit must be between 0 (unlimited) and " + BandwidthLimiterMaximumMiB + " MiB/s.");
             if (MaxParallelDownloads is < MaxParallelDownloadsMinimum or > MaxParallelDownloadsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(MaxParallelDownloads), "Parallel downloads must be between " + MaxParallelDownloadsMinimum + " and " + MaxParallelDownloadsMaximum + ".");
             if (ParallelDownloadsSafetyLimit is < 1 or > Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit)
                 throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsSafetyLimit), "The parallel download safety limit must be between 1 and 256.");
+            GetDownloadRetryPolicy().Validate();
+            if (ParallelDownloadsPerSource is < 1 or > Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit)
+                throw new ArgumentOutOfRangeException(nameof(ParallelDownloadsPerSource), "Parallel downloads per source must be between 1 and 256.");
             if (PluginMaximumProductionWorkers is < 1 or > 8)
                 throw new ArgumentOutOfRangeException(nameof(PluginMaximumProductionWorkers), "The plugin limit must be between 1 and 8.");
             if (PluginWorkerIdleMinutes is < 1 or > 30)
@@ -1819,6 +2663,20 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(PluginSourceHeapMiB), "The plugin limit must be between 128 and 1024.");
             if (PluginFilterHeapMiB is < 256 or > 2048)
                 throw new ArgumentOutOfRangeException(nameof(PluginFilterHeapMiB), "The plugin limit must be between 256 and 2048.");
+            if (PluginSourcesPerWorker is < PluginSourcesPerWorkerMinimum or > PluginSourcesPerWorkerMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PluginSourcesPerWorker), $"The shared source plugins per worker must be between {PluginSourcesPerWorkerMinimum} and {PluginSourcesPerWorkerMaximum}.");
+            if (PluginSharedCrashIsolationThreshold != ClampPluginCrashIsolationThreshold(PluginSharedCrashIsolationThreshold))
+                throw new ArgumentOutOfRangeException(nameof(PluginSharedCrashIsolationThreshold));
+            if (PluginConsecutiveFailedStartLimit != ClampPluginConsecutiveFailedStartLimit(PluginConsecutiveFailedStartLimit))
+                throw new ArgumentOutOfRangeException(nameof(PluginConsecutiveFailedStartLimit));
+            if (PluginExitDrainGraceSeconds != ClampPluginExitDrainGraceSeconds(PluginExitDrainGraceSeconds))
+                throw new ArgumentOutOfRangeException(nameof(PluginExitDrainGraceSeconds));
+            if (!LocalTaggerModelSettings.ManifestKiBRange.Contains(LocalTaggerManifestKiB))
+                throw new ArgumentOutOfRangeException(nameof(LocalTaggerManifestKiB));
+            if (!LocalTaggerModelSettings.WeightsMiBRange.Contains(LocalTaggerWeightsMiB))
+                throw new ArgumentOutOfRangeException(nameof(LocalTaggerWeightsMiB));
+            if (!LocalTaggerModelSettings.InputTensorMiBRange.Contains(LocalTaggerInputTensorMiB))
+                throw new ArgumentOutOfRangeException(nameof(LocalTaggerInputTensorMiB));
             if (MinimumFreeSpaceGiB is < MinimumFreeSpaceGiBMinimum or > MinimumFreeSpaceGiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(MinimumFreeSpaceGiB), "Free-space reserve must be between " + MinimumFreeSpaceGiBMinimum + " and " + MinimumFreeSpaceGiBMaximum + " GiB.");
             if (BooruCatalogLimitMiB is < BooruCatalogMinimumLimitMiB or > BooruCatalogMaximumLimitMiB)
@@ -1847,12 +2705,99 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BoardArchiveCacheLimit), $"Board archive cache size must be between {BoardArchiveCacheLimitMinimum} and {BoardArchiveCacheLimitMaximum} boards.");
             if (BooruHiddenTagTooltipLimit is < BooruHiddenTagTooltipLimitMinimum or > BooruHiddenTagTooltipLimitMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruHiddenTagTooltipLimit), $"The Booru tooltip tag limit must be between {BooruHiddenTagTooltipLimitMinimum} and {BooruHiddenTagTooltipLimitMaximum} tags.");
+            if (BooruWatcherIntervalMinutes is < BooruWatcherIntervalMinutesMinimum or > BooruWatcherIntervalMinutesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BooruWatcherIntervalMinutes));
+            if (FilenameSearchPageSize is < DialogPageLimitMinimum or > DialogPageLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(FilenameSearchPageSize), $"The file name search page size must be between {DialogPageLimitMinimum} and {DialogPageLimitMaximum} rows.");
+            if (MediaHashSearchPageSize is < DialogPageLimitMinimum or > DialogPageLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(MediaHashSearchPageSize), $"The media hash search page size must be between {DialogPageLimitMinimum} and {DialogPageLimitMaximum} rows.");
+            if (MediaConflictsPageSize is < DialogPageLimitMinimum or > DialogPageLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(MediaConflictsPageSize), $"The media conflicts page size must be between {DialogPageLimitMinimum} and {DialogPageLimitMaximum} entries.");
+            if (ArchiveLocalFileCheckPageSize is < DialogPageLimitMinimum or > DialogPageLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ArchiveLocalFileCheckPageSize), $"The local file check page size must be between {DialogPageLimitMinimum} and {DialogPageLimitMaximum} findings.");
+            if (FollowUpJitterSeconds is < FollowUpJitterSecondsMinimum or > FollowUpJitterSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(FollowUpJitterSeconds), $"The follow-up check jitter must be between {FollowUpJitterSecondsMinimum} and {FollowUpJitterSecondsMaximum} seconds.");
+            if (HostRecoverySeconds is < HostRecoverySecondsMinimum or > HostRecoverySecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(HostRecoverySeconds), $"The host recovery time must be between {HostRecoverySecondsMinimum} and {HostRecoverySecondsMaximum} seconds.");
+            ValidateHttpDeadlines();
+            if (HostBackoffStartSeconds is < Downloader.DownloadQueue.HostBackoffStartMinSeconds or > Downloader.DownloadQueue.HostBackoffStartMaxSeconds)
+                throw new ArgumentOutOfRangeException(nameof(HostBackoffStartSeconds));
+            if (HostBackoffCapSeconds is < Downloader.DownloadQueue.HostBackoffCapMinSeconds or > Downloader.DownloadQueue.HostBackoffCapMaxSeconds)
+                throw new ArgumentOutOfRangeException(nameof(HostBackoffCapSeconds));
+            if (HostBackoffQuietMinutes is < Downloader.DownloadQueue.HostBackoffQuietMinMinutes or > Downloader.DownloadQueue.HostBackoffQuietMaxMinutes)
+                throw new ArgumentOutOfRangeException(nameof(HostBackoffQuietMinutes));
+            if (DirtyResourceBudget is < DirtyResourceBudgetMinimum or > DirtyResourceBudgetMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DirtyResourceBudget), $"The dirty resource budget must be between {DirtyResourceBudgetMinimum} and {DirtyResourceBudgetMaximum} resources.");
+            if (CompletedMediaVerificationBacklog is < CompletedMediaVerificationBacklogMinimum or > CompletedMediaVerificationBacklogMaximum)
+                throw new ArgumentOutOfRangeException(nameof(CompletedMediaVerificationBacklog), $"The waiting background rechecks must be between {CompletedMediaVerificationBacklogMinimum} and {CompletedMediaVerificationBacklogMaximum} files.");
+            if (SessionVerifiedMediaHours is < SessionVerifiedMediaHoursMinimum or > SessionVerifiedMediaHoursMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SessionVerifiedMediaHours), $"The hours for files checked in this session must be between {SessionVerifiedMediaHoursMinimum} and {SessionVerifiedMediaHoursMaximum}.");
+            if (PluginWorkerGen0BudgetMiB is < PluginWorkerGen0BudgetMiBMinimum or > PluginWorkerGen0BudgetMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PluginWorkerGen0BudgetMiB), $"The plugin process memory for short-lived data must be between {PluginWorkerGen0BudgetMiBMinimum} and {PluginWorkerGen0BudgetMiBMaximum} MiB.");
+            if (RestoreStartWindowSeconds is < RestoreStartWindowSecondsMinimum or > RestoreStartWindowSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(RestoreStartWindowSeconds), $"The start window for restored threads must be between {RestoreStartWindowSecondsMinimum} and {RestoreStartWindowSecondsMaximum} seconds.");
+            if (CompletedMediaVerificationStartDelaySeconds is < CompletedMediaVerificationStartDelaySecondsMinimum or > CompletedMediaVerificationStartDelaySecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(CompletedMediaVerificationStartDelaySeconds), $"The background recheck start delay must be between {CompletedMediaVerificationStartDelaySecondsMinimum} and {CompletedMediaVerificationStartDelaySecondsMaximum} seconds.");
+            if (CompletedMediaVerificationReadMiBPerMinute is < CompletedMediaVerificationReadMiBPerMinuteMinimum or > CompletedMediaVerificationReadMiBPerMinuteMaximum)
+                throw new ArgumentOutOfRangeException(nameof(CompletedMediaVerificationReadMiBPerMinute), $"The background recheck read budget must be between {CompletedMediaVerificationReadMiBPerMinuteMinimum} and {CompletedMediaVerificationReadMiBPerMinuteMaximum} MiB per minute.");
+            if (TrayHostProbeMinutes is < TrayHostProbeMinutesMinimum or > TrayHostProbeMinutesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(TrayHostProbeMinutes), $"The tray host control probe must be between {TrayHostProbeMinutesMinimum} and {TrayHostProbeMinutesMaximum} minutes.");
+            if (ProfileActivationTimeoutMilliseconds != ClampProfileActivationTimeout(ProfileActivationTimeoutMilliseconds))
+                throw new ArgumentOutOfRangeException(nameof(ProfileActivationTimeoutMilliseconds));
+            if (CompletionScanVisibleMilliseconds is < Registry.CompletionScanVisibleMillisecondsMinimum or > Registry.CompletionScanVisibleMillisecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(CompletionScanVisibleMilliseconds), $"Visible completion scan spacing must be between {Registry.CompletionScanVisibleMillisecondsMinimum} and {Registry.CompletionScanVisibleMillisecondsMaximum} milliseconds.");
+            if (CompletionScanTrayMilliseconds is < Registry.CompletionScanTrayMillisecondsMinimum or > Registry.CompletionScanTrayMillisecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(CompletionScanTrayMilliseconds), $"Hidden completion scan spacing must be between {Registry.CompletionScanTrayMillisecondsMinimum} and {Registry.CompletionScanTrayMillisecondsMaximum} milliseconds.");
+            if (DownloadTrimAfterJobs is < DownloadTrimAfterJobsMinimum or > DownloadTrimAfterJobsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DownloadTrimAfterJobs));
+            if (DownloadWaveTrimThresholdMiB is < DownloadWaveTrimThresholdMiBMinimum or > DownloadWaveTrimThresholdMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DownloadWaveTrimThresholdMiB), $"The download wave memory trim threshold must be between {DownloadWaveTrimThresholdMiBMinimum} and {DownloadWaveTrimThresholdMiBMaximum} MiB.");
+            if (DownloadWaveTrimDelaySeconds is < DownloadWaveTrimDelaySecondsMinimum or > DownloadWaveTrimDelaySecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DownloadWaveTrimDelaySeconds), $"The download wave memory trim delay must be between {DownloadWaveTrimDelaySecondsMinimum} and {DownloadWaveTrimDelaySecondsMaximum} seconds.");
+            if (SkiaResourceCacheMiB is < SkiaResourceCacheMiBMinimum or > SkiaResourceCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SkiaResourceCacheMiB), $"SkiaResourceCacheMiB must be between {SkiaResourceCacheMiBMinimum} and {SkiaResourceCacheMiBMaximum} MiB.");
+            if (SkiaFontCacheMiB is < SkiaFontCacheMiBMinimum or > SkiaFontCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SkiaFontCacheMiB), $"SkiaFontCacheMiB must be between {SkiaFontCacheMiBMinimum} and {SkiaFontCacheMiBMaximum} MiB.");
+            if (ForeignThemeFileKiB is < ForeignThemeFileKiBMinimum or > ForeignThemeFileKiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ForeignThemeFileKiB), $"ForeignThemeFileKiB must be between {ForeignThemeFileKiBMinimum} and {ForeignThemeFileKiBMaximum} KiB.");
+            if (SqliteArchiveCacheMiB is < SqliteArchiveCacheMiBMinimum or > SqliteArchiveCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SqliteArchiveCacheMiB), $"The archive database page cache must be between {SqliteArchiveCacheMiBMinimum} and {SqliteArchiveCacheMiBMaximum} MiB.");
+            if (SqliteWorkCacheMiB is < SqliteWorkCacheMiBMinimum or > SqliteWorkCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SqliteWorkCacheMiB), $"The work-state database page cache must be between {SqliteWorkCacheMiBMinimum} and {SqliteWorkCacheMiBMaximum} MiB.");
+            if (SqliteMmapMiB is < SqliteMmapMiBMinimum or > SqliteMmapMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SqliteMmapMiB), $"The SQLite memory-mapped read window must be between {SqliteMmapMiBMinimum} and {SqliteMmapMiBMaximum} MiB.");
+            if (SqliteWalCheckpointMiB is < SqliteWalCheckpointMiBMinimum or > SqliteWalCheckpointMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SqliteWalCheckpointMiB), $"The SQLite WAL checkpoint threshold must be between {SqliteWalCheckpointMiBMinimum} and {SqliteWalCheckpointMiBMaximum} MiB.");
             if (SlashTagSuggestionCount is < SlashTagSuggestionCountMinimum or > SlashTagSuggestionCountMaximum)
                 throw new ArgumentOutOfRangeException(nameof(SlashTagSuggestionCount), "SlashTagSuggestionCount is outside its supported range (" + SlashTagSuggestionCountMinimum + " to " + SlashTagSuggestionCountMaximum + ").");
             if (PrivateTagLimit is < PrivateTagMinimumLimit or > PrivateTagMaximumLimit)
                 throw new ArgumentOutOfRangeException(nameof(PrivateTagLimit), "The own tag limit must be between " + PrivateTagMinimumLimit + " and " + PrivateTagMaximumLimit + ".");
             if (PrivateTagFileLimitMiB is < PrivateTagFileMinimumLimitMiB or > PrivateTagFileMaximumLimitMiB)
                 throw new ArgumentOutOfRangeException(nameof(PrivateTagFileLimitMiB), "The own tag file limit must be between 8 and 128 MiB.");
+            if (PrivateTagCustomKindLimit is < PrivateTagCustomKindMinimum or > PrivateTagCustomKindMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PrivateTagCustomKindLimit));
+            if (PrivateTagParentLimit is < PrivateTagParentMinimum or > PrivateTagParentMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PrivateTagParentLimit));
+            if (SavedMediaFilterLimit is < SavedMediaFilterMinimum or > SavedMediaFilterMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SavedMediaFilterLimit));
+            if (WriterManifestCacheMiB is < Storage.MediaStore.WriterManifestCacheMinMiB or > Storage.MediaStore.WriterManifestCacheMaxMiB)
+                throw new ArgumentOutOfRangeException(nameof(WriterManifestCacheMiB));
+            if (JournalStartupCacheMiB is < WorkStateStore.JournalStartupCacheMinMiB or > WorkStateStore.JournalStartupCacheMaxMiB)
+                throw new ArgumentOutOfRangeException(nameof(JournalStartupCacheMiB));
+            if (WarmstartCacheLimitMiB is < WarmstartCacheLimitMiBMinimum or > WarmstartCacheLimitMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartCacheLimitMiB),
+                    $"The warmstart cache limit must be between {WarmstartCacheLimitMiBMinimum} and {WarmstartCacheLimitMiBMaximum} MiB.");
+            if (WarmstartSectionLimitKiB is < WarmstartSectionLimitKiBMinimum or > WarmstartSectionLimitKiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartSectionLimitKiB),
+                    $"The warmstart section limit must be between {WarmstartSectionLimitKiBMinimum} and {WarmstartSectionLimitKiBMaximum} KiB.");
+            if (WarmstartMemoryLimitMiB is < WarmstartMemoryLimitMiBMinimum or > WarmstartMemoryLimitMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartMemoryLimitMiB),
+                    $"The warmstart memory limit must be between {WarmstartMemoryLimitMiBMinimum} and {WarmstartMemoryLimitMiBMaximum} MiB.");
+            if (ArchiveInventoryCacheKiB is < MediaInventorySweep.ArchiveDirectoryCursor.LimitMinimumKiB
+                or > MediaInventorySweep.ArchiveDirectoryCursor.LimitMaximumKiB)
+                throw new ArgumentOutOfRangeException(nameof(ArchiveInventoryCacheKiB));
+            if (ArchiveIndexRetryMaxSeconds is < Gallery.ArchiveIndexSession.RetryMinSeconds or > Gallery.ArchiveIndexSession.RetryMaxSeconds)
+                throw new ArgumentOutOfRangeException(nameof(ArchiveIndexRetryMaxSeconds));
             if (MediaIndexCacheLimitMiB is < MediaIndexCacheMinimumLimitMiB or > MediaIndexCacheMaximumLimitMiB)
                 throw new ArgumentOutOfRangeException(nameof(MediaIndexCacheLimitMiB), "The media index cache limit must be between 16 and 1024 MiB.");
             if (FavoriteEntryLimit is < FavoriteEntryLimitMinimum or > FavoriteEntryLimitMaximum)
@@ -1883,10 +2828,19 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BooruResultTagsShown), "BooruResultTagsShown is outside its supported range (" + BooruResultTagsShownMinimum + " to " + BooruResultTagsShownMaximum + ").");
             if (BooruSearchTabs is < BooruSearchTabsMinimum or > BooruSearchTabsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruSearchTabs), "BooruSearchTabs is outside its supported range (" + BooruSearchTabsMinimum + " to " + BooruSearchTabsMaximum + ").");
+            if (BooruLocalTagSuggestionCount is < BooruLocalTagSuggestionMinimum or > BooruLocalTagSuggestionMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BooruLocalTagSuggestionCount));
             if (BooruSearchPages is < BooruSearchPagesMinimum or > BooruSearchPagesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruSearchPages));
             if (BooruSearchPostsPerPage is < BooruSearchPostsPerPageMinimum or > BooruSearchPostsPerPageMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruSearchPostsPerPage));
+            if (BooruPreviewRetries is < BooruPreviewRetriesMinimum or > BooruPreviewRetriesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BooruPreviewRetries));
+            if (BooruPreviewBackoffSeconds is < BooruPreviewBackoffSecondsMinimum or > BooruPreviewBackoffSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BooruPreviewBackoffSeconds));
+            ValidateBooruTabTitles();
+            ValidateWhatsNew();
+            ValidateBooruTabs();
             if (BooruSavedTabs is < BooruSavedTabsMinimum or > BooruSavedTabsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruSavedTabs));
             if (BooruSavedResultsPerTab is < BooruSavedResultsPerTabMinimum or > BooruSavedResultsPerTabMaximum)
@@ -1895,8 +2849,14 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BooruGallerySampleMiB), "BooruGallerySampleMiB is outside its supported range (" + BooruGallerySampleMiBMinimum + " to " + BooruGallerySampleMiBMaximum + ").");
             if (BooruGalleryCacheMiB is < BooruGalleryCacheMiBMinimum or > BooruGalleryCacheMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruGalleryCacheMiB), "BooruGalleryCacheMiB is outside its supported range (" + BooruGalleryCacheMiBMinimum + " to " + BooruGalleryCacheMiBMaximum + ").");
+            if (BooruPreviewCacheMiB is < BooruPreviewCacheMiBMinimum or > BooruPreviewCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BooruPreviewCacheMiB), "BooruPreviewCacheMiB is outside its supported range (" + BooruPreviewCacheMiBMinimum + " to " + BooruPreviewCacheMiBMaximum + ").");
+            if (BooruDetailTagColumnsMinimumWidth is < BooruDetailTagColumnsMinimumWidthMinimum or > BooruDetailTagColumnsMinimumWidthMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BooruDetailTagColumnsMinimumWidth));
+            ValidateBooruDetailLimits();
             ValidateBooruGalleryLimits();
             ValidateBooruListLayout();
+            ValidateAccentEffects();
             if (MediaPanelMinimumPageWidth is < MediaPanelMinimumPageWidthMinimum or > MediaPanelMinimumPageWidthMaximum)
                 throw new ArgumentOutOfRangeException(nameof(MediaPanelMinimumPageWidth), "MediaPanelMinimumPageWidth is outside its supported range (" + MediaPanelMinimumPageWidthMinimum + " to " + MediaPanelMinimumPageWidthMaximum + ").");
             if (ProfileRegistryLimit is < ProfileRegistryLimitMinimum or > ProfileRegistryLimitMaximum)
@@ -1915,6 +2875,12 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ExportConfirmGiB), "ExportConfirmGiB is outside its supported range (" + ExportConfirmGiBMinimum + " to " + ExportConfirmGiBMaximum + ").");
             if (PosterCacheLimitMiB is < PosterCacheLimitMiBMinimum or > PosterCacheLimitMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(PosterCacheLimitMiB), "PosterCacheLimitMiB is outside its supported range (" + PosterCacheLimitMiBMinimum + " to " + PosterCacheLimitMiBMaximum + ").");
+            if (WarmstartCacheLimitMiB is < WarmstartCacheLimitMiBMinimum or > WarmstartCacheLimitMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartCacheLimitMiB));
+            if (WarmstartSectionLimitKiB is < WarmstartSectionLimitKiBMinimum or > WarmstartSectionLimitKiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartSectionLimitKiB));
+            if (WarmstartMemoryLimitMiB is < WarmstartMemoryLimitMiBMinimum or > WarmstartMemoryLimitMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WarmstartMemoryLimitMiB));
             if (VideoScrubCacheLimitMiB is < VideoScrubCacheLimitMiBMinimum or > VideoScrubCacheLimitMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(VideoScrubCacheLimitMiB), "VideoScrubCacheLimitMiB is outside its supported range (" + VideoScrubCacheLimitMiBMinimum + " to " + VideoScrubCacheLimitMiBMaximum + ").");
             if (PosterCacheFileLimit is < PosterCacheFileLimitMinimum or > PosterCacheFileLimitMaximum)
@@ -1933,10 +2899,16 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ControlsIdleHideMs), "ControlsIdleHideMs is outside its supported range (" + ControlsIdleHideMsMinimum + " to " + ControlsIdleHideMsMaximum + ").");
             if (GalleryStatusDwellMs is < GalleryStatusDwellMsMinimum or > GalleryStatusDwellMsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryStatusDwellMs), "GalleryStatusDwellMs is outside its supported range (" + GalleryStatusDwellMsMinimum + " to " + GalleryStatusDwellMsMaximum + ").");
+            if (MediaUnavailableDelayMs is < MediaUnavailableDelayMsMinimum or > MediaUnavailableDelayMsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(MediaUnavailableDelayMs), "MediaUnavailableDelayMs is outside its supported range (" + MediaUnavailableDelayMsMinimum + " to " + MediaUnavailableDelayMsMaximum + ").");
+            ValidateViewerBackdrop();
+            ValidateMascot();
             if (HeaderTaglineIntervalMinutes is < HeaderTaglineIntervalMinutesMinimum or > HeaderTaglineIntervalMinutesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(HeaderTaglineIntervalMinutes), "HeaderTaglineIntervalMinutes is outside its supported range (" + HeaderTaglineIntervalMinutesMinimum + " to " + HeaderTaglineIntervalMinutesMaximum + ").");
             if (GalleryPostTagChipLimit is < GalleryPostTagChipLimitMinimum or > GalleryPostTagChipLimitMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryPostTagChipLimit), "GalleryPostTagChipLimit is outside its supported range (" + GalleryPostTagChipLimitMinimum + " to " + GalleryPostTagChipLimitMaximum + ").");
+            if (GalleryThreadDockHeight is < GalleryThreadDockHeightMinimum or > GalleryThreadDockHeightMaximum)
+                throw new ArgumentOutOfRangeException(nameof(GalleryThreadDockHeight), "GalleryThreadDockHeight is outside its supported range (" + GalleryThreadDockHeightMinimum + " to " + GalleryThreadDockHeightMaximum + ").");
             if (GalleryFilmstripHeight is < GalleryFilmstripHeightMinimum or > GalleryFilmstripHeightMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryFilmstripHeight), "GalleryFilmstripHeight is outside its supported range (" + GalleryFilmstripHeightMinimum + " to " + GalleryFilmstripHeightMaximum + ").");
             if (GalleryFilmstripTileGap is < GalleryFilmstripTileGapMinimum or > GalleryFilmstripTileGapMaximum)
@@ -1945,6 +2917,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(GalleryFilmstripPreload), "GalleryFilmstripPreload is outside its supported range (" + GalleryFilmstripPreloadMinimum + " to " + GalleryFilmstripPreloadMaximum + ").");
             if (GalleryVideoSeekStepSeconds is < GalleryVideoSeekStepSecondsMinimum or > GalleryVideoSeekStepSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryVideoSeekStepSeconds), "GalleryVideoSeekStepSeconds is outside its supported range (" + GalleryVideoSeekStepSecondsMinimum + " to " + GalleryVideoSeekStepSecondsMaximum + ").");
+            ValidateVideoStepLimits();
             if (MediaBadgeCollapseBelow is < MediaBadgeCollapseBelowMinimum or > MediaBadgeCollapseBelowMaximum)
                 throw new ArgumentOutOfRangeException(nameof(MediaBadgeCollapseBelow), "MediaBadgeCollapseBelow is outside its supported range (" + MediaBadgeCollapseBelowMinimum + " to " + MediaBadgeCollapseBelowMaximum + ").");
             if (MediaBadgeHideBelow is < MediaBadgeHideBelowMinimum or > MediaBadgeHideBelowMaximum)
@@ -1961,16 +2934,40 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(StatsRetentionDays), "StatsRetentionDays is outside its supported range (" + StatsRetentionDaysMinimum + " to " + StatsRetentionDaysMaximum + ").");
             if (StatsPersistIntervalMinutes is < StatsPersistIntervalMinutesMinimum or > StatsPersistIntervalMinutesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(StatsPersistIntervalMinutes), "StatsPersistIntervalMinutes is outside its supported range (" + StatsPersistIntervalMinutesMinimum + " to " + StatsPersistIntervalMinutesMaximum + ").");
+            if (StatsErrorHistoryEntries is < StatsErrorHistoryEntriesMinimum or > StatsErrorHistoryEntriesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(StatsErrorHistoryEntries));
             if (StatsMaxSources is < StatsMaxSourcesMinimum or > StatsMaxSourcesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(StatsMaxSources), "StatsMaxSources is outside its supported range (" + StatsMaxSourcesMinimum + " to " + StatsMaxSourcesMaximum + ").");
+            if (PerfSampleIntervalMs is < PerfSampleIntervalMsMinimum or > PerfSampleIntervalMsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfSampleIntervalMs), "PerfSampleIntervalMs is outside its supported range (" + PerfSampleIntervalMsMinimum + " to " + PerfSampleIntervalMsMaximum + ").");
+            if (PerfBackgroundIntervalSeconds is < PerfBackgroundIntervalSecondsMinimum or > PerfBackgroundIntervalSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfBackgroundIntervalSeconds));
+            if (PerfGraphMinutes is < PerfGraphMinutesMinimum or > PerfGraphMinutesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfGraphMinutes), "PerfGraphMinutes is outside its supported range (" + PerfGraphMinutesMinimum + " to " + PerfGraphMinutesMaximum + ").");
+            if (PerfHistorySamples is < PerfHistorySamplesMinimum or > PerfHistorySamplesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfHistorySamples), "PerfHistorySamples is outside its supported range (" + PerfHistorySamplesMinimum + " to " + PerfHistorySamplesMaximum + ").");
+            if (PerfExportMinutes is < PerfExportMinutesMinimum or > PerfExportMinutesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfExportMinutes), "PerfExportMinutes is outside its supported range (" + PerfExportMinutesMinimum + " to " + PerfExportMinutesMaximum + ").");
+            if (PerfUnattributedReadThresholdMiB is < PerfUnattributedReadThresholdMiBMinimum or > PerfUnattributedReadThresholdMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfUnattributedReadThresholdMiB), "PerfUnattributedReadThresholdMiB is outside its supported range (" + PerfUnattributedReadThresholdMiBMinimum + " to " + PerfUnattributedReadThresholdMiBMaximum + ").");
+            if (PerfUnattributedReadMinutes is < PerfUnattributedReadMinutesMinimum or > PerfUnattributedReadMinutesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfUnattributedReadMinutes), "PerfUnattributedReadMinutes is outside its supported range (" + PerfUnattributedReadMinutesMinimum + " to " + PerfUnattributedReadMinutesMaximum + ").");
             if (GalleryImageCacheMiB is < GalleryImageCacheMiBMinimum or > GalleryImageCacheMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryImageCacheMiB), "GalleryImageCacheMiB is outside its supported range (" + GalleryImageCacheMiBMinimum + " to " + GalleryImageCacheMiBMaximum + ").");
             if (GalleryPreloadAhead is < GalleryPreloadAheadMinimum or > GalleryPreloadAheadMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryPreloadAhead), "GalleryPreloadAhead is outside its supported range (" + GalleryPreloadAheadMinimum + " to " + GalleryPreloadAheadMaximum + ").");
             if (GalleryPreloadBehind is < GalleryPreloadBehindMinimum or > GalleryPreloadBehindMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryPreloadBehind), "GalleryPreloadBehind is outside its supported range (" + GalleryPreloadBehindMinimum + " to " + GalleryPreloadBehindMaximum + ").");
+            if (ImageTileDiskCacheMiB is < ImageTileDiskCacheMiBMinimum or > ImageTileDiskCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ImageTileDiskCacheMiB), "ImageTileDiskCacheMiB is outside its supported range (" + ImageTileDiskCacheMiBMinimum + " to " + ImageTileDiskCacheMiBMaximum + ").");
+            if (PixelBufferReleaseSeconds is < PixelBufferReleaseSecondsMinimum or > PixelBufferReleaseSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PixelBufferReleaseSeconds), "PixelBufferReleaseSeconds is outside its supported range (" + PixelBufferReleaseSecondsMinimum + " to " + PixelBufferReleaseSecondsMaximum + ").");
+            if (ReaderOpeningMediaWidth is < ReaderOpeningMediaWidthMinimum or > ReaderOpeningMediaWidthMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ReaderOpeningMediaWidth), "ReaderOpeningMediaWidth is outside its supported range.");
             if (ReaderThumbnailWidth is < ReaderThumbnailWidthMinimum or > ReaderThumbnailWidthMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderThumbnailWidth), "ReaderThumbnailWidth is outside its supported range.");
+            if (ArchiveThreadPreviewSize is < ArchiveThreadPreviewSizeMinimum or > ArchiveThreadPreviewSizeMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ArchiveThreadPreviewSize));
             if (ReaderFoldLines is < ReaderFoldLinesMinimum or > ReaderFoldLinesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderFoldLines), "ReaderFoldLines is outside its supported range.");
             if (ReaderPreviewLines is < ReaderPreviewLinesMinimum or > ReaderPreviewLinesMaximum)
@@ -1993,6 +2990,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ReaderHoverEnlargeSize), "ReaderHoverEnlargeSize is outside its supported range.");
             if (ReaderHoverEnlargeDelayMs is < ReaderHoverEnlargeDelayMsMinimum or > ReaderHoverEnlargeDelayMsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderHoverEnlargeDelayMs), "ReaderHoverEnlargeDelayMs is outside its supported range.");
+            ValidateReaderHoverVideo();
             if (ReaderFocusedMediaScalePercent is < ReaderFocusedMediaScalePercentMinimum or > ReaderFocusedMediaScalePercentMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderFocusedMediaScalePercent), "ReaderFocusedMediaScalePercent is outside its supported range.");
             if (ReaderFocusedPostTopPaddingPercent is < ReaderFocusedPostTopPaddingPercentMinimum or > ReaderFocusedPostTopPaddingPercentMaximum)
@@ -2001,6 +2999,9 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ReaderMediaSidebarWidth), "ReaderMediaSidebarWidth is outside its supported range.");
             if (ReaderMediaSidebarMinimumWidth is < ReaderMediaSidebarMinimumWidthMinimum or > ReaderMediaSidebarMinimumWidthMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderMediaSidebarMinimumWidth), "ReaderMediaSidebarMinimumWidth is outside its supported range.");
+            ValidateAdaptiveMediaDockSettings();
+            if (ReaderContentMinimumWidth is < ReaderDisplayPreferences.ContentWidthMinimum or > ReaderDisplayPreferences.ContentWidthMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ReaderContentMinimumWidth), "ReaderContentMinimumWidth is outside its supported range.");
             if (ReaderInlineVideoMaxPlayers is < ReaderInlineVideoMaxPlayersMinimum or > ReaderInlineVideoMaxPlayersMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderInlineVideoMaxPlayers), "ReaderInlineVideoMaxPlayers is outside its supported range.");
             if (ReaderInlineVideoMaxFileMiB is < ReaderInlineVideoMaxFileMiBMinimum or > ReaderInlineVideoMaxFileMiBMaximum)
@@ -2021,6 +3022,10 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(PostFilterRuleLimit), "PostFilterRuleLimit is outside its supported range.");
             if (HiddenPostLimit is < HiddenPostLimitMinimum or > HiddenPostLimitMaximum)
                 throw new ArgumentOutOfRangeException(nameof(HiddenPostLimit), "HiddenPostLimit is outside its supported range.");
+            if (DeletionMarkLimit is < DeletionMarkLimitMinimum or > DeletionMarkLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DeletionMarkLimit), "DeletionMarkLimit is outside its supported range.");
+            if (DeletionMarkFileLimitMiB is < DeletionMarkFileLimitMiBMinimum or > DeletionMarkFileLimitMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DeletionMarkFileLimitMiB), "DeletionMarkFileLimitMiB is outside its supported range.");
             if (QuickTagSuggestionCount is < QuickTagSuggestionCountMinimum or > QuickTagSuggestionCountMaximum)
                 throw new ArgumentOutOfRangeException(nameof(QuickTagSuggestionCount), "QuickTagSuggestionCount is outside its supported range (" + QuickTagSuggestionCountMinimum + " to " + QuickTagSuggestionCountMaximum + ").");
             if (QuickTagPanelSuggestionLimit is < QuickTagPanelSuggestionLimitMinimum or > QuickTagPanelSuggestionLimitMaximum)
@@ -2043,6 +3048,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ImportMaxBatchGiB), "ImportMaxBatchGiB is outside its supported range (" + ImportMaxBatchGiBMinimum + " to " + ImportMaxBatchGiBMaximum + ").");
             if (ImportMaxFileMiB is < ImportMaxFileMiBMinimum or > ImportMaxFileMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ImportMaxFileMiB), "ImportMaxFileMiB is outside its supported range (" + ImportMaxFileMiBMinimum + " to " + ImportMaxFileMiBMaximum + ").");
+            if (GtkCssImportLimitKiB is < Desktop.Theming.GtkCssColorExtractor.MinimumKiB or > Desktop.Theming.GtkCssColorExtractor.MaximumKiB)
+                throw new ArgumentOutOfRangeException(nameof(GtkCssImportLimitKiB));
             if (ImportMaxTotalFiles is < ImportMaxTotalFilesMinimum or > ImportMaxTotalFilesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ImportMaxTotalFiles), "ImportMaxTotalFiles is outside its supported range (" + ImportMaxTotalFilesMinimum + " to " + ImportMaxTotalFilesMaximum + ").");
             if (ImportMaxTagsPerBatch is < ImportMaxTagsPerBatchMinimum or > ImportMaxTagsPerBatchMaximum)
@@ -2061,6 +3068,37 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(FolderSourceMaxRoots), "FolderSourceMaxRoots is outside its supported range (" + FolderSourceMaxRootsMinimum + " to " + FolderSourceMaxRootsMaximum + ").");
             if (FolderSourceHashParallelism is < FolderSourceHashParallelismMinimum or > FolderSourceHashParallelismMaximum)
                 throw new ArgumentOutOfRangeException(nameof(FolderSourceHashParallelism), "FolderSourceHashParallelism is outside its supported range (" + FolderSourceHashParallelismMinimum + " to " + FolderSourceHashParallelismMaximum + ").");
+            if (FolderSourceHashReadMiBPerMinute is < FolderSourceHashReadMiBPerMinuteMinimum or > FolderSourceHashReadMiBPerMinuteMaximum)
+                throw new ArgumentOutOfRangeException(nameof(FolderSourceHashReadMiBPerMinute), $"The background folder hashing budget must be between {FolderSourceHashReadMiBPerMinuteMinimum} and {FolderSourceHashReadMiBPerMinuteMaximum} MiB per minute.");
+            PhotoHashOptions photoHash = GetPhotoHashOptions();
+            if (photoHash != photoHash.Clamped())
+                throw new ArgumentOutOfRangeException(nameof(photoHash));
+            MediaDecoderOptions decoderLimits = GetMediaDecoderOptions();
+            if (decoderLimits != decoderLimits.Clamped())
+                throw new ArgumentOutOfRangeException(nameof(decoderLimits));
+            if (ReaderProjectionMiB is < ReaderProjectionMiBMinimum or > ReaderProjectionMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ReaderProjectionMiB));
+            if (PerfHistoryMiB is < PerfHistoryMiBMinimum or > PerfHistoryMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfHistoryMiB));
+            if (ToastPopupMiB is < ToastPopupMiBMinimum or > ToastPopupMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ToastPopupMiB));
+            var booruSearchMemoryLimits = GetBooruSearchMemoryLimits();
+            if (booruSearchMemoryLimits != ClampBooruSearchMemoryLimits(booruSearchMemoryLimits))
+                throw new ArgumentOutOfRangeException(nameof(booruSearchMemoryLimits));
+            if (DroppedLinkFileMaxKiB is < DroppedLinkFileMaxKiBMinimum or > DroppedLinkFileMaxKiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DroppedLinkFileMaxKiB),
+                    "DroppedLinkFileMaxKiB is outside its supported range (" + DroppedLinkFileMaxKiBMinimum + " to " + DroppedLinkFileMaxKiBMaximum + ").");
+            ValidateMediaContactSheetLimits();
+            ValidateMediaTrashSettings();
+            ArchiveLimitsOptions archiveLimits = GetArchiveLimitsOptions();
+            if (archiveLimits != archiveLimits.Clamped())
+                throw new ArgumentOutOfRangeException(nameof(archiveLimits));
+            IntakeLimitOptions intake = GetIntakeLimitOptions();
+            if (intake != intake.Clamped())
+                throw new ArgumentOutOfRangeException(nameof(intake));
+            TargetGateLimitOptions targetGate = GetTargetGateLimitOptions();
+            if (targetGate != targetGate.Clamped())
+                throw new ArgumentOutOfRangeException(nameof(targetGate));
             if (FolderSourceHashMaxFileGiB is < FolderSourceHashMaxFileGiBMinimum or > FolderSourceHashMaxFileGiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(FolderSourceHashMaxFileGiB), "FolderSourceHashMaxFileGiB is outside its supported range (" + FolderSourceHashMaxFileGiBMinimum + " to " + FolderSourceHashMaxFileGiBMaximum + ").");
             if (FolderSourceRescanMinutes is < FolderSourceRescanMinutesMinimum or > FolderSourceRescanMinutesMaximum)
@@ -2073,6 +3111,7 @@ namespace MeowChan
                 || PluginEditorArguments == null || PluginEditorArguments.Length > 32
                 || PluginEditorArguments.Any(value => value == null || value.Length > 4096 || value.Any(char.IsControl)))
                 throw new ArgumentException("The plugin editor command is invalid.", nameof(PluginEditorExecutable));
+            ValidateYtDlp();
             if (string.IsNullOrWhiteSpace(DownloadPath))
                 throw new ArgumentException("A download directory is required.", nameof(DownloadPath));
 
@@ -2106,21 +3145,39 @@ namespace MeowChan
             return new Config
             {
                 SchemaVersion = SchemaVersion,
+                UnrecognizedSettings = UnrecognizedSettings == null ? null : new(UnrecognizedSettings, StringComparer.Ordinal),
                 PreferenceDefaultsRevision = PreferenceDefaultsRevision,
                 FirstRunSetupPending = FirstRunSetupPending, FirstRunSetupVersion = FirstRunSetupVersion,
                 SourceMediaIntegrityPermissions = SourceMediaIntegrityPermissions.ToDictionary(pair => pair.Key, pair => pair.Value with { }, StringComparer.Ordinal),
                 DownloadPath = DownloadPath,
+                StoredDownloadRoot = StoredDownloadRoot,
+                SettingsBaselineDownloadPath = DownloadPath,
                 ExportFilenameTemplate = ExportFilenameTemplate,
                 RecheckTimer = RecheckTimer,
+                AdaptiveRecheckEnabled = AdaptiveRecheckEnabled,
+                AdaptiveRecheckStartSeconds = AdaptiveRecheckStartSeconds,
+                AdaptiveRecheckMinimumSeconds = AdaptiveRecheckMinimumSeconds,
+                AdaptiveRecheckMaximumSeconds = AdaptiveRecheckMaximumSeconds,
+                CheckInactiveMediaOnlyOnChange = CheckInactiveMediaOnlyOnChange,
+                SaveArchiveThumbnailsWhenOriginalMissing = SaveArchiveThumbnailsWhenOriginalMissing,
+                CompletedMediaVerificationHours = CompletedMediaVerificationHours,
+                CompletedMediaVerificationsPerMinute = CompletedMediaVerificationsPerMinute,
+                MediaVerificationHistoryLimit = MediaVerificationHistoryLimit,
                 SaveUrlsOnExit = SaveUrlsOnExit,
                 ShowBoardAdmissionWizard = ShowBoardAdmissionWizard,
                 WorkViewNoticePending = WorkViewNoticePending,
                 WorkViewSwitchNoticeSeconds = WorkViewSwitchNoticeSeconds,
+                ReaderFindHistoryLimit = ReaderFindHistoryLimit,
+                ReaderTagQuickSuggestionLimit = ReaderTagQuickSuggestionLimit,
                 ShowBooruTools = ShowBooruTools,
                 FooterPages = (string[])FooterPages.Clone(),
-                ShowFooterNetwork = ShowFooterNetwork,
-                ShowFooterDisk = ShowFooterDisk,
-                ShowFooterStatus = ShowFooterStatus,
+                ShowTitleBarStatus = ShowTitleBarStatus,
+                ShowTitleBarGraph = ShowTitleBarGraph,
+                ShowTitleBarNetwork = ShowTitleBarNetwork,
+                ShowTitleBarDisk = ShowTitleBarDisk,
+                ShowTitleBarDownloads = ShowTitleBarDownloads,
+                ShowTitleBarProblems = ShowTitleBarProblems,
+                FooterIconsOnly = FooterIconsOnly,
                 // Capture a profile's live values on the first clone and retain them when the draft is frozen.
                 // An unbound settings snapshot or an explicit reset applies its complete footer selection.
                 _footerDisplayDraft = true,
@@ -2128,23 +3185,87 @@ namespace MeowChan
                     ? FooterDisplayPreferences.FromConfig(this) : SettingsBaselineFooterDisplays,
                 RememberReadingPosition = RememberReadingPosition,
                 MonitorClipboardUrls = MonitorClipboardUrls,
+                SubmitUrlsOnPaste = SubmitUrlsOnPaste,
+                InspectorTileCount = InspectorTileCount,
+                InspectorStageRightPercent = InspectorStageRightPercent,
+                InspectorPostsStageStackedPercent = InspectorPostsStageStackedPercent,
+                InspectorStageStackedPercent = InspectorStageStackedPercent,
+                InspectorStageBottomPercent = InspectorStageBottomPercent,
+                InspectorTileSize = InspectorTileSize,
+                InspectorTileMinimumEdge = InspectorTileMinimumEdge,
+                InspectorTileMaximumEdge = InspectorTileMaximumEdge,
+                InspectorPostLimit = InspectorPostLimit,
+                InspectorStartupTab = InspectorStartupTab,
+                LastInspectorTab = LastInspectorTab,
+                DownloadsOpeningPostExpanded = DownloadsOpeningPostExpanded,
+                DownloadsOpeningPostChoice = DownloadsOpeningPostChoice,
+                DownloadsInfoLayout = DownloadsInfoLayout,
+                DownloadsPostsLayout = DownloadsPostsLayout,
+                InspectorPostsWithMedia = InspectorPostsWithMedia,
+                LastWatcherInspectorTab = LastWatcherInspectorTab,
+                InspectorSplitMode = InspectorSplitMode,
+                InspectorSplitPostsPercent = InspectorSplitPostsPercent,
+                InspectorSplitFacts = InspectorSplitFacts,
+                InspectorExcerptLines = InspectorExcerptLines,
+                InspectorMediaHeightPercent = InspectorMediaHeightPercent,
+                InspectorMediaInfoWidth = InspectorMediaInfoWidth,
+                InspectorCompactThumbnailBelow = InspectorCompactThumbnailBelow,
+                MediaPanelAutoWidthPercent = MediaPanelAutoWidthPercent,
+                InspectorMediaStrip = InspectorMediaStrip,
+                InspectorQuoteLines = InspectorQuoteLines,
+                InspectorReplyRefs = InspectorReplyRefs,
                 DownloadsPaused = DownloadsPaused,
                 MinimizeToTray = MinimizeToTray,
                 CloseToTray = CloseToTray,
+                StartInTray = StartInTray,
                 ShutdownTimeLimitSeconds = ShutdownTimeLimitSeconds,
+                BulkRetryConfirmTargets = BulkRetryConfirmTargets,
                 BandwidthLimiter = BandwidthLimiter,
                 MaxParallelDownloads = MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = ParallelDownloadsSafetyLimit,
+                ParallelDownloadsPerSource = ParallelDownloadsPerSource,
+                DownloadAttemptsPerFile = DownloadAttemptsPerFile,
+                DownloadFirstRetryMinutes = DownloadFirstRetryMinutes,
+                DownloadLaterRetryMinutes = DownloadLaterRetryMinutes,
+                DownloadNotFoundRetries = DownloadNotFoundRetries,
                 AutomaticUpdateChecks = AutomaticUpdateChecks,
                 ShowInformationNotifications = ShowInformationNotifications,
                 ShowWarningNotifications = ShowWarningNotifications,
                 ShowErrorNotifications = ShowErrorNotifications,
+                SystemNotifyDownloads = SystemNotifyDownloads,
+                SystemNotifyImports = SystemNotifyImports,
+                SystemNotifyExports = SystemNotifyExports,
+                SystemNotificationsOnlyWhenInBackground = SystemNotificationsOnlyWhenInBackground,
+                SystemNotificationDefaultsVersion = SystemNotificationDefaultsVersion,
+                ToastPosition = ToastPosition,
+                DownloadToastLevel = DownloadToastLevel,
+                LibraryToastLevel = LibraryToastLevel,
+                SourceToastLevel = SourceToastLevel,
+                ApplicationToastLevel = ApplicationToastLevel,
+                ToastVisibleCount = ToastVisibleCount,
+                ToastMinimumWidth = ToastMinimumWidth,
+                ToastMaximumWidth = ToastMaximumWidth,
+                SystemNotificationQuietHoursEnabled = SystemNotificationQuietHoursEnabled,
+                SystemNotificationQuietHoursStart = SystemNotificationQuietHoursStart,
+                SystemNotificationQuietHoursEnd = SystemNotificationQuietHoursEnd,
+                SystemNotificationsMinIntervalMinutes = SystemNotificationsMinIntervalMinutes,
                 IncludePrereleaseUpdates = IncludePrereleaseUpdates,
+                UpdateIntervalHours = UpdateIntervalHours,
+                UpdateRetryMinutes = UpdateRetryMinutes,
                 MinimumFreeSpaceGiB = MinimumFreeSpaceGiB,
                 PluginMaximumProductionWorkers = PluginMaximumProductionWorkers,
                 PluginWorkerIdleMinutes = PluginWorkerIdleMinutes,
                 PluginSourceHeapMiB = PluginSourceHeapMiB,
                 PluginFilterHeapMiB = PluginFilterHeapMiB,
+                PluginSourcesPerWorker = PluginSourcesPerWorker,
+                PluginSharedCrashIsolationThreshold = PluginSharedCrashIsolationThreshold,
+                PluginConsecutiveFailedStartLimit = PluginConsecutiveFailedStartLimit,
+                PluginExitDrainGraceSeconds = PluginExitDrainGraceSeconds,
+                TagSuggestionConfidencePercent = TagSuggestionConfidencePercent,
+                TagSuggestionStoreMiB = TagSuggestionStoreMiB,
+                LocalTaggerManifestKiB = LocalTaggerManifestKiB,
+                LocalTaggerWeightsMiB = LocalTaggerWeightsMiB,
+                LocalTaggerInputTensorMiB = LocalTaggerInputTensorMiB,
                 BooruCatalogLimitMiB = BooruCatalogLimitMiB,
                 BooruRetryAfterCooldownHours = BooruRetryAfterCooldownHours,
                 ArchiveTagFilterTagsPerList = ArchiveTagFilterTagsPerList,
@@ -2158,11 +3279,56 @@ namespace MeowChan
                 BoardSuggestionScanThreads = BoardSuggestionScanThreads,
                 BoardArchiveCacheLimit = BoardArchiveCacheLimit,
                 BooruHiddenTagTooltipLimit = BooruHiddenTagTooltipLimit,
+                BooruWatcherIntervalMinutes = BooruWatcherIntervalMinutes,
+                FilenameSearchPageSize = FilenameSearchPageSize,
+                MediaHashSearchPageSize = MediaHashSearchPageSize,
+                MediaConflictsPageSize = MediaConflictsPageSize,
+                ArchiveLocalFileCheckPageSize = ArchiveLocalFileCheckPageSize,
+                BackgroundProfileEnabled = BackgroundProfileEnabled,
+                FollowUpJitterSeconds = FollowUpJitterSeconds,
+                HostRecoverySeconds = HostRecoverySeconds,
+                HttpHeaderDeadlineSeconds = HttpHeaderDeadlineSeconds,
+                HttpOverallDeadlineSeconds = HttpOverallDeadlineSeconds,
+                HttpBodyIdleDeadlineSeconds = HttpBodyIdleDeadlineSeconds,
+                HostBackoffStartSeconds = HostBackoffStartSeconds,
+                HostBackoffCapSeconds = HostBackoffCapSeconds,
+                HostBackoffQuietMinutes = HostBackoffQuietMinutes,
+                DirtyResourceBudget = DirtyResourceBudget,
+                CompletedMediaVerificationBacklog = CompletedMediaVerificationBacklog,
+                SessionVerifiedMediaHours = SessionVerifiedMediaHours,
+                PluginWorkerGen0BudgetMiB = PluginWorkerGen0BudgetMiB,
+                RestoreStartWindowSeconds = RestoreStartWindowSeconds,
+                CompletedMediaVerificationStartDelaySeconds = CompletedMediaVerificationStartDelaySeconds,
+                CompletedMediaVerificationReadMiBPerMinute = CompletedMediaVerificationReadMiBPerMinute,
+                TrayHostProbeMinutes = TrayHostProbeMinutes,
+                ProfileActivationTimeoutMilliseconds = ProfileActivationTimeoutMilliseconds,
+                CompletionScanVisibleMilliseconds = CompletionScanVisibleMilliseconds,
+                CompletionScanTrayMilliseconds = CompletionScanTrayMilliseconds,
+                DownloadTrimAfterJobs = DownloadTrimAfterJobs,
+                DownloadWaveTrimThresholdMiB = DownloadWaveTrimThresholdMiB,
+                DownloadWaveTrimDelaySeconds = DownloadWaveTrimDelaySeconds,
+                SkiaResourceCacheMiB = SkiaResourceCacheMiB,
+                SkiaFontCacheMiB = SkiaFontCacheMiB,
+                ForeignThemeFileKiB = ForeignThemeFileKiB,
+                SqliteArchiveCacheMiB = SqliteArchiveCacheMiB,
+                SqliteWorkCacheMiB = SqliteWorkCacheMiB,
+                SqliteMmapMiB = SqliteMmapMiB,
+                SqliteWalCheckpointMiB = SqliteWalCheckpointMiB,
                 SlashTagSuggestionCount = SlashTagSuggestionCount,
                 ShrinkWindowForBarebones = ShrinkWindowForBarebones,
                 PrivateTagLimit = PrivateTagLimit,
                 PrivateTagFileLimitMiB = PrivateTagFileLimitMiB,
+                PrivateTagCustomKindLimit = PrivateTagCustomKindLimit,
+                PrivateTagParentLimit = PrivateTagParentLimit,
+                SavedMediaFilterLimit = SavedMediaFilterLimit,
                 MediaIndexCacheLimitMiB = MediaIndexCacheLimitMiB,
+                ArchiveIndexRetryMaxSeconds = ArchiveIndexRetryMaxSeconds,
+                ArchiveInventoryCacheKiB = ArchiveInventoryCacheKiB,
+                WriterManifestCacheMiB = WriterManifestCacheMiB,
+                JournalStartupCacheMiB = JournalStartupCacheMiB,
+                WarmstartCacheLimitMiB = WarmstartCacheLimitMiB,
+                WarmstartSectionLimitKiB = WarmstartSectionLimitKiB,
+                WarmstartMemoryLimitMiB = WarmstartMemoryLimitMiB,
                 FavoriteEntryLimit = FavoriteEntryLimit,
                 FavoriteFileLimitMiB = FavoriteFileLimitMiB,
                 PostBookmarkLimit = PostBookmarkLimit,
@@ -2180,16 +3346,54 @@ namespace MeowChan
                 BooruNewSearchTarget = BooruNewSearchTarget,
                 BooruSearchTabs = BooruSearchTabs,
                 RestoreBooruSearchTabs = RestoreBooruSearchTabs,
+                BooruLocalTagSuggestionCount = BooruLocalTagSuggestionCount,
                 BooruSearchPages = BooruSearchPages,
                 BooruSearchPostsPerPage = BooruSearchPostsPerPage,
+                BooruPreviewRetries = BooruPreviewRetries,
+                BooruPreviewBackoffSeconds = BooruPreviewBackoffSeconds,
+                BooruTabTitleFormat = BooruTabTitleFormat,
+                BooruTabSourcePrefixes = new(BooruTabSourcePrefixes, StringComparer.Ordinal),
+                WhatsNewSeenVersion = WhatsNewSeenVersion,
+                BooruClosedTabsDepth = BooruClosedTabsDepth,
+                BooruTabMinWidth = BooruTabMinWidth,
+                BooruTabMaxWidth = BooruTabMaxWidth,
                 BooruSavedTabs = BooruSavedTabs,
+                BooruMd5BatchEnabled = BooruMd5BatchEnabled,
                 BooruSavedResultsPerTab = BooruSavedResultsPerTab,
+                BooruActiveTabPreviewKiB = BooruActiveTabPreviewKiB,
+                BooruOtherTabPreviewKiB = BooruOtherTabPreviewKiB,
                 BooruGallerySampleMiB = BooruGallerySampleMiB,
+                BooruVideoAutoplayMaxMiB = BooruVideoAutoplayMaxMiB,
                 BooruGalleryCacheMiB = BooruGalleryCacheMiB,
+                BooruPreviewCacheMiB = BooruPreviewCacheMiB,
+                BooruDetailTagColumnsMinimumWidth = BooruDetailTagColumnsMinimumWidth,
+                BooruDetailGroupCountThreshold = BooruDetailGroupCountThreshold,
+                BooruDetailFilterThreshold = BooruDetailFilterThreshold,
+                BooruDetailFilterInlineWidth = BooruDetailFilterInlineWidth,
+                BooruDetailFilterMinimumWidth = BooruDetailFilterMinimumWidth,
+                BooruDetailFilterDelayMs = BooruDetailFilterDelayMs,
+                BooruDetailMainTagLimit = BooruDetailMainTagLimit,
+                BooruDetailSecondaryTagLimit = BooruDetailSecondaryTagLimit,
+                BooruDetailCreditTagLimit = BooruDetailCreditTagLimit,
+                BooruDetailTagLimitTolerance = BooruDetailTagLimitTolerance,
+                BooruDetailFactStackWidth = BooruDetailFactStackWidth,
+                BooruDetailFactPairWidth = BooruDetailFactPairWidth,
+                BooruDetailVisibleTagRows = BooruDetailVisibleTagRows,
+                BooruDetailHorizontalTagMinimumWidth = BooruDetailHorizontalTagMinimumWidth,
+                BooruDetailInfoColumnWidth = BooruDetailInfoColumnWidth,
+                BooruDetailHorizontalDetailsMinimumWidth = BooruDetailHorizontalDetailsMinimumWidth,
                 BooruGalleryMaximumPixels = BooruGalleryMaximumPixels,
                 BooruGalleryMaximumWidth = BooruGalleryMaximumWidth,
                 BooruGalleryTimeoutSeconds = BooruGalleryTimeoutSeconds,
+                BooruGalleryDockHeight = BooruGalleryDockHeight,
+                BooruGalleryDockOpen = BooruGalleryDockOpen,
+                BooruGalleryDockView = BooruGalleryDockView,
+                BooruGalleryTileSize = BooruGalleryTileSize,
+                BooruGalleryTileFit = BooruGalleryTileFit,
+                BooruGalleryTileInfo = BooruGalleryTileInfo,
+                BooruDetailSections = BooruDetailSections,
                 MediaPanelMinimumPageWidth = MediaPanelMinimumPageWidth,
+                MediaPanelThumbnailWaitMs = MediaPanelThumbnailWaitMs,
                 ProfileRegistryLimit = ProfileRegistryLimit,
                 TagQueueWalkWindow = TagQueueWalkWindow,
                 TagQueueUndoDepth = TagQueueUndoDepth,
@@ -2210,9 +3414,27 @@ namespace MeowChan
                 ReaderNavigationMode = ReaderNavigationMode,
                 ReaderNavigationShowPosition = ReaderNavigationShowPosition,
                 GalleryWheelMode = GalleryWheelMode,
+                GalleryFitMode = GalleryFitMode,
                 GalleryBackground = GalleryBackground,
+                ViewerBackdropMode = ViewerBackdropMode,
+                ViewerBackdropIntensityPercent = ViewerBackdropIntensityPercent,
+                ViewerBackdropCacheEntries = ViewerBackdropCacheEntries,
+                MascotMode = MascotMode,
+                MascotFileLimitKiB = MascotFileLimitKiB,
+                MascotSourceEdgePx = MascotSourceEdgePx,
+                MascotLicense = MascotLicense,
+                WindowMaterial = WindowMaterial,
+                WindowMaterialZones = WindowMaterialZones,
+                WindowMaterialOpacity = WindowMaterialOpacity,
+                WindowMaterialGrain = WindowMaterialGrain,
+                WindowMaterialPauseDuringActivity = WindowMaterialPauseDuringActivity,
+                WindowMaterialRestoreDelayMs = WindowMaterialRestoreDelayMs,
+                UseSystemAccent = UseSystemAccent,
+                UseSystemFont = UseSystemFont,
                 GalleryStatusDwellMs = GalleryStatusDwellMs,
+                MediaUnavailableDelayMs = MediaUnavailableDelayMs,
                 GalleryPostTagChipLimit = GalleryPostTagChipLimit,
+                GalleryThreadDockHeight = GalleryThreadDockHeight,
                 GalleryFilmstrip = GalleryFilmstrip,
                 GalleryLayout = GalleryLayout,
                 GalleryFilmstripHeight = GalleryFilmstripHeight,
@@ -2222,6 +3444,9 @@ namespace MeowChan
                 GalleryFilmstripFlagUntagged = GalleryFilmstripFlagUntagged,
                 GalleryFilmstripPreload = GalleryFilmstripPreload,
                 GalleryVideoSeekStepSeconds = GalleryVideoSeekStepSeconds,
+                GalleryVideoSeekShortSeconds = GalleryVideoSeekShortSeconds,
+                GalleryVideoSeekFarSeconds = GalleryVideoSeekFarSeconds,
+                GalleryVideoVolumeWheelStep = GalleryVideoVolumeWheelStep,
                 MediaBadgeCollapseBelow = MediaBadgeCollapseBelow,
                 MediaBadgeHideBelow = MediaBadgeHideBelow,
                 MediaBadgeMaxPerCorner = MediaBadgeMaxPerCorner,
@@ -2233,18 +3458,35 @@ namespace MeowChan
                 StatsRetentionDays = StatsRetentionDays,
                 StatsPersistIntervalMinutes = StatsPersistIntervalMinutes,
                 StatsMaxSources = StatsMaxSources,
+                StatsErrorHistoryEntries = StatsErrorHistoryEntries,
+                PerfSampleIntervalMs = PerfSampleIntervalMs,
+                PerfBackgroundIntervalSeconds = PerfBackgroundIntervalSeconds,
+                PerfRecordInBackground = PerfRecordInBackground,
+                PerfHistorySamples = PerfHistorySamples,
+                ReaderProjectionMiB = ReaderProjectionMiB,
+                PerfHistoryMiB = PerfHistoryMiB,
+                ToastPopupMiB = ToastPopupMiB,
+                PerfGraphMinutes = PerfGraphMinutes,
+                PerfCpuSingleCore = PerfCpuSingleCore,
+                PerfExportMinutes = PerfExportMinutes,
+                PerfUnattributedReadThresholdMiB = PerfUnattributedReadThresholdMiB,
+                PerfUnattributedReadMinutes = PerfUnattributedReadMinutes,
                 StatsHeaderGraph = StatsHeaderGraph,
                 StatsHeaderIcons = StatsHeaderIcons,
                 HeaderTagline = HeaderTagline,
                 HeaderTaglineFixedId = HeaderTaglineFixedId,
                 HeaderTaglineIntervalMinutes = HeaderTaglineIntervalMinutes,
                 LastTaglineVersion = LastTaglineVersion,
+                HeaderTaglineHistory = HeaderTaglineHistory,
                 GalleryImageCacheMiB = GalleryImageCacheMiB,
                 GalleryPreloadAhead = GalleryPreloadAhead,
                 GalleryPreloadBehind = GalleryPreloadBehind,
+                ImageTileDiskCacheMiB = ImageTileDiskCacheMiB,
+                PixelBufferReleaseSeconds = PixelBufferReleaseSeconds,
                 ImportMaxFilesPerBatch = ImportMaxFilesPerBatch,
                 ImportMaxBatchGiB = ImportMaxBatchGiB,
                 ImportMaxFileMiB = ImportMaxFileMiB,
+                GtkCssImportLimitKiB = GtkCssImportLimitKiB,
                 ImportMaxTotalFiles = ImportMaxTotalFiles,
                 ImportMaxTagsPerBatch = ImportMaxTagsPerBatch,
                 ImportMaxBatches = ImportMaxBatches,
@@ -2254,24 +3496,84 @@ namespace MeowChan
                 FolderSourceMaxFiles = FolderSourceMaxFiles,
                 FolderSourceMaxRoots = FolderSourceMaxRoots,
                 FolderSourceHashParallelism = FolderSourceHashParallelism,
+                FolderSourceHashReadMiBPerMinute = FolderSourceHashReadMiBPerMinute,
+                TargetGateRecheckSeconds = TargetGateRecheckSeconds,
+                TargetGateMaximumTargets = TargetGateMaximumTargets,
+                PhotoHashEnabled = PhotoHashEnabled,
+                PhotoHashVideoPostersEnabled = PhotoHashVideoPostersEnabled,
+                GalleryImageFileMiB = GalleryImageFileMiB,
+                BackgroundOriginalMiB = BackgroundOriginalMiB,
+                BackgroundDecodeMiB = BackgroundDecodeMiB,
+                ThumbnailCacheMiB = ThumbnailCacheMiB,
+                InspectorPosterCacheMiB = InspectorPosterCacheMiB,
+                ActivePreviewMiB = ActivePreviewMiB,
+                PosterPreviewInputMiB = PosterPreviewInputMiB,
+                GalleryImageMegapixels = GalleryImageMegapixels,
+                GalleryAnimationFileMiB = GalleryAnimationFileMiB,
+                GalleryAnimationMegapixels = GalleryAnimationMegapixels,
+                GalleryAnimationFrames = GalleryAnimationFrames,
+                VideoPreviewFileMiB = VideoPreviewFileMiB,
+                PhotoHashDistance = PhotoHashDistance,
+                PhotoHashMaxResults = PhotoHashMaxResults,
+                PhotoHashCpuPercent = PhotoHashCpuPercent,
+                PhotoHashParallelism = PhotoHashParallelism,
+                PhotoHashFileMiB = PhotoHashFileMiB,
+                PhotoHashMegapixels = PhotoHashMegapixels,
+                PhotoHashDecodeMiB = PhotoHashDecodeMiB,
+                PhotoHashCacheMiB = PhotoHashCacheMiB,
+                _booruSearchMemoryLimits = GetBooruSearchMemoryLimits(),
+                PhotoHashStartupSeconds = PhotoHashStartupSeconds,
+                PageHeaderTitleMinWidth = PageHeaderTitleMinWidth,
+                PhotoHashBatchSize = PhotoHashBatchSize,
+                PhotoHashManifestCacheMiB = PhotoHashManifestCacheMiB,
+                PhotoHashWarmCacheMiB = PhotoHashWarmCacheMiB,
+                PhotoHashPosterBufferMiB = PhotoHashPosterBufferMiB,
+                PhotoHashPosterMemoEntries = PhotoHashPosterMemoEntries,
+                PhotoHashManifestCacheViews = PhotoHashManifestCacheViews,
+                PhotoHashMemoEntries = PhotoHashMemoEntries,
+                PhotoHashPassIntervalSeconds = PhotoHashPassIntervalSeconds,
+                PhotoHashCandidateBatchSize = PhotoHashCandidateBatchSize,
+                PhotoHashPreviewParallelism = PhotoHashPreviewParallelism,
+                PhotoHashFailureEntries = PhotoHashFailureEntries,
+                DroppedLinkFileMaxKiB = DroppedLinkFileMaxKiB,
+                ContactSheetMaxTiles = ContactSheetMaxTiles,
+                MediaTrashDays = MediaTrashDays,
+                MediaTrashGiB = MediaTrashGiB,
+                MediaTrashWarning = MediaTrashWarning,
+                ArchivePageSize = ArchivePageSize,
+                ReaderFindMaxPosts = ReaderFindMaxPosts,
+                ReaderFindMaxHits = ReaderFindMaxHits,
+                ReaderFindMaxTextMiB = ReaderFindMaxTextMiB,
+                ClipboardPollIntervalSeconds = ClipboardPollIntervalSeconds,
+                AdmissionDuplicateLinkLimit = AdmissionDuplicateLinkLimit,
+                AdmissionRevealMilliseconds = AdmissionRevealMilliseconds,
                 FolderSourceHashMaxFileGiB = FolderSourceHashMaxFileGiB,
                 FolderSourceRescanMinutes = FolderSourceRescanMinutes,
                 FolderSourceCatalogLimitMiB = FolderSourceCatalogLimitMiB,
                 FolderSourceGalleryHashWindow = FolderSourceGalleryHashWindow,
                 FolderSourceBackgroundHashing = FolderSourceBackgroundHashing,
                 ReaderThumbnailWidth = ReaderThumbnailWidth,
+                ReaderOpeningMediaWidth = ReaderOpeningMediaWidth,
+                ArchiveThreadPreviewSize = ArchiveThreadPreviewSize,
                 ReaderFoldLines = ReaderFoldLines,
                 ReaderPreviewLines = ReaderPreviewLines,
                 ReaderPreviewDelayMs = ReaderPreviewDelayMs,
                 ReaderReplyStep = ReaderReplyStep,
                 ReaderReplyLines = ReaderReplyLines,
-                ReaderExpandReplies = ReaderExpandReplies,
+                ReaderReplyExpansion = ReaderReplyExpansion,
+                ReaderAutomaticReplyLimit = ReaderAutomaticReplyLimit,
                 ReaderThreadingDepth = ReaderThreadingDepth,
                 ReadingHistoryLimit = ReadingHistoryLimit,
                 ReadingHistoryMenuEntries = ReadingHistoryMenuEntries,
                 ReaderTextlessMediaWidth = ReaderTextlessMediaWidth,
                 ReaderHoverEnlargeSize = ReaderHoverEnlargeSize,
                 ReaderHoverEnlargeDelayMs = ReaderHoverEnlargeDelayMs,
+                ReaderHoverVideoAutoplay = ReaderHoverVideoAutoplay,
+                ReaderHoverVideoDelayMs = ReaderHoverVideoDelayMs,
+                ReaderHoverVideoMaxFileMiB = ReaderHoverVideoMaxFileMiB,
+                ReaderHoverVideoMaxMegapixels = ReaderHoverVideoMaxMegapixels,
+                ReaderHoverVideoInterval = ReaderHoverVideoInterval,
+                ReaderHoverVideoIntervalMode = ReaderHoverVideoIntervalMode,
                 ReaderFocusedMediaScalePercent = ReaderFocusedMediaScalePercent,
                 ReaderFocusedPostTopPaddingPercent = ReaderFocusedPostTopPaddingPercent,
                 ReaderTextlessLargeImages = ReaderTextlessLargeImages,
@@ -2281,12 +3583,24 @@ namespace MeowChan
                 ReaderMediaSidebarSide = ReaderMediaSidebarSide,
                 ReaderMediaSidebarScope = ReaderMediaSidebarScope,
                 MediaSidebarAutoHide = MediaSidebarAutoHide,
+                MediaControls = MediaControls,
+                MediaControlsHideMs = MediaControlsHideMs,
+                MediaSidebarPostExpanded = MediaSidebarPostExpanded,
+                TagDock = TagDock,
+                MediaSections = MediaSections,
+                ArchiveSections = ArchiveSections,
+                ReaderSections = ReaderSections,
+                DownloadPostSections = DownloadPostSections,
+                DownloadMediaSections = DownloadMediaSections,
+                TaggingSections = TaggingSections,
+                GallerySections = GallerySections,
                 MediaSidebarFacts = MediaSidebarFacts,
                 MediaSidebarPinned = MediaSidebarPinned,
                 MediaSidebarInfo = MediaSidebarInfo,
                 MediaSidebarInfoMaximumShare = MediaSidebarInfoMaximumShare,
                 ReaderMediaSidebarWidth = ReaderMediaSidebarWidth,
                 ReaderMediaSidebarMinimumWidth = ReaderMediaSidebarMinimumWidth,
+                ReaderContentMinimumWidth = ReaderContentMinimumWidth,
                 ReaderInlineVideo = ReaderInlineVideo,
                 ReaderMediaClick = ReaderMediaClick,
                 ReaderInlineVideoAutoplayMuted = ReaderInlineVideoAutoplayMuted,
@@ -2308,6 +3622,8 @@ namespace MeowChan
                 GalleryMaxZoomPercent = GalleryMaxZoomPercent,
                 PostFilterRuleLimit = PostFilterRuleLimit,
                 HiddenPostLimit = HiddenPostLimit,
+                DeletionMarkLimit = DeletionMarkLimit,
+                DeletionMarkFileLimitMiB = DeletionMarkFileLimitMiB,
                 QuickTagSuggestionCount = QuickTagSuggestionCount,
                 QuickTagPanelSuggestionLimit = QuickTagPanelSuggestionLimit,
                 QuickTagRecentCount = QuickTagRecentCount,
@@ -2317,17 +3633,32 @@ namespace MeowChan
                 QuickTagSourceTagsPerMedium = QuickTagSourceTagsPerMedium,
                 QuickTagMarkedMediaLimit = QuickTagMarkedMediaLimit,
                 ReaderDateStyle = ReaderDateStyle,
+                ReaderColorScheme = ReaderColorScheme,
                 ReaderSpoilers = ReaderSpoilers,
                 MediaSort = MediaSort,
                 MediaSortDirection = MediaSortDirection,
                 MediaBooruMode = MediaBooruMode,
                 MediaTagListSort = MediaTagListSort,
                 MediaLayout = MediaLayout,
+                ToolbarLayouts = ToolbarLayouts,
+                MediaTileCrop = MediaTileCrop,
                 ArchiveMediaTileSize = ArchiveMediaTileSize,
                 TaggingPageView = TaggingPageView,
                 BooruPageView = BooruPageView,
                 BooruMediaSidebar = BooruMediaSidebar,
+                BooruMediaInfoExpanded = BooruMediaInfoExpanded,
                 BooruTileSize = BooruTileSize,
+                BooruTileFit = BooruTileFit,
+                BooruTileInfo = BooruTileInfo,
+                BooruPreviewPrivacy = BooruPreviewPrivacy,
+                LocalMediaPreviewPrivacyEnabled = LocalMediaPreviewPrivacyEnabled,
+                LocalMediaPreviewPrivacyDownloads = LocalMediaPreviewPrivacyDownloads,
+                LocalMediaPreviewPrivacyArchive = LocalMediaPreviewPrivacyArchive,
+                LocalMediaPreviewPrivacyMedia = LocalMediaPreviewPrivacyMedia,
+                LocalMediaPreviewPrivacyTagging = LocalMediaPreviewPrivacyTagging,
+                LocalMediaPreviewPrivacyFilmstrip = LocalMediaPreviewPrivacyFilmstrip,
+                BooruSourceTagsExpanded = BooruSourceTagsExpanded,
+                ImportedSettings = ImportedSettings,
                 TaggingPreviewColumn = TaggingPreviewColumn,
                 TaggingPagePanel = TaggingPagePanel,
                 TaggingStampBlock = TaggingStampBlock,
@@ -2336,23 +3667,56 @@ namespace MeowChan
                 ShortcutBindings = ShortcutBindings.Clone(),
                 PluginEditorExecutable = PluginEditorExecutable,
                 PluginEditorArguments = (string[])PluginEditorArguments.Clone(),
+                YtDlpExecutablePath = YtDlpExecutablePath,
+                YtDlpSocketTimeoutSeconds = YtDlpSocketTimeoutSeconds,
                 TagStamp = (string[])TagStamp.Clone(),
                 TaggingCardsDefault = TaggingCardsDefault,
                 TaggingCards = (string[])TaggingCards.Clone(),
                 TaggingCardCount = TaggingCardCount,
                 Theme = Theme,
+                FollowSystemAccent = FollowSystemAccent,
+                WindowBorderColor = WindowBorderColor,
+                UserThemes = UserThemes,
                 ThemeOverrides = ThemeOverrides,
+                PersonalAppearance = PersonalAppearance,
+                ThemeManifestKiB = ThemeManifestKiB,
+                ThemeTokenEntries = ThemeTokenEntries,
+                ThemePackMiB = ThemePackMiB,
+                ThemeFontsMiB = ThemeFontsMiB,
+                ThemeFontFileKiB = ThemeFontFileKiB,
+                ThemeFontFiles = ThemeFontFiles,
+                IconMaskMaxDimensionPx = IconMaskMaxDimensionPx,
+                IconCacheBudgetMiB = IconCacheBudgetMiB,
+                SystemFontFamilyLimit = SystemFontFamilyLimit,
+                SystemFontConfigKiB = SystemFontConfigKiB,
+                IconPreference = IconPreference,
+                SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides, FollowSystemAccent) { IconPreference = IconPreference },
                 Animations = Animations,
+                AccentColorMode = AccentColorMode,
+                MediaAccentTransitionMs = MediaAccentTransitionMs,
+                MediaAccentCacheEntries = MediaAccentCacheEntries,
+                ElevationAndFocusGlow = ElevationAndFocusGlow,
+                DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
+                UiTextPercent = UiTextPercent,
+                MotionDurationPercent = MotionDurationPercent,
+                MotionEasing = MotionEasing,
+                MotionCategories = MotionCategories,
+                OverlayDepth = OverlayDepth,
+                LanguagePackEntries = LanguagePackEntries,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,
                 CompactDensity = CompactDensity,
                 SettingsBaselineCompactDensity = CompactDensity,
                 SettingsBaselineReadingFontSize = ReadingFontSize,
+                SettingsBaselinePersonalAppearance = SettingsBaselinePersonalAppearance ?? PersonalAppearance,
+                SettingsBaselineReaderColorScheme = ReaderColorScheme,
                 SettingsBaselineWorkspaceMode = WorkspaceMode,
                 SettingsBaselineVideoVolume = VideoVolume,
                 SettingsBaselineGalleryFilmstrip = GalleryFilmstrip,
                 SettingsBaselineMediaTagListWidth = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).TagListWidth,
+                SettingsBaselineMediaTagListHeight = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).TagListHeight,
                 SettingsBaselineMediaPanelWidth = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).PanelWidth,
+                SettingsBaselineMediaTileGap = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).TileGap,
                 // A fresh draft captures the current normalized state. Session admission
                 // restores the editor's original baseline after freezing via Clone().
                 SettingsBaselineGalleryPlayback = GalleryPlaybackPreferences.FromConfig(this),
@@ -2365,21 +3729,57 @@ namespace MeowChan
                 VideoAutoplay = VideoAutoplay,
                 VideoStartMuted = VideoStartMuted,
                 VideoVolume = VideoVolume,
+                VideoHardwareDecoding = VideoHardwareDecoding,
                 GalleryPlaybackMode = GalleryPlaybackMode,
                 GallerySlideshowSeconds = GallerySlideshowSeconds,
                 GalleryVideoRepeat = GalleryVideoRepeat,
+                GalleryKeepVideoSpeed = GalleryKeepVideoSpeed,
                 GallerySlideshowVideoRule = GallerySlideshowVideoRule,
                 GallerySlideshowVideoSeconds = GallerySlideshowVideoSeconds,
                 GallerySlideshowVideoRepeats = GallerySlideshowVideoRepeats,
                 GalleryPauseOnFocusLoss = GalleryPauseOnFocusLoss,
+                GallerySlideshowPictureOnly = GallerySlideshowPictureOnly,
+                GallerySlideshowOrder = GallerySlideshowOrder,
                 GalleryMediaFocus = GalleryMediaFocus,
                 GalleryOverlayControls = GalleryOverlayControls,
                 GalleryAutoHideControls = GalleryOverlayControls,
                 GalleryOverlayPostContext = GalleryOverlayPostContext,
                 ShowShortcutHelp = ShowShortcutHelp,
                 MediaFocusHidesHeader = MediaFocusHidesHeader,
+                FullscreenHeaderHideDelayMs = FullscreenHeaderHideDelayMs,
+                TileHoverPreview = TileHoverPreview,
+                ToastActionSeconds = ToastActionSeconds,
+                ToastWarningSeconds = ToastWarningSeconds,
+                ToastMinimumSeconds = ToastMinimumSeconds,
+                ToastMaximumSeconds = ToastMaximumSeconds,
+                TileHoverDelayMilliseconds = TileHoverDelayMilliseconds,
+                TileHoverMaximumEdgePixels = TileHoverMaximumEdgePixels,
+                GridArrowDebounceMilliseconds = GridArrowDebounceMilliseconds,
                 GalleryContextOpen = GalleryContextOpen,
+                GalleryThreadDockExpanded = GalleryThreadDockExpanded,
                 ArchiveSplitWidth = ArchiveSplitWidth,
+                DownloadsInspectorDockWidth = DownloadsInspectorDockWidth,
+                DownloadsDetailsDockSize = DownloadsDetailsDockSize,
+                DownloadsDetailsDockHeight = DownloadsDetailsDockHeight,
+                DownloadsDetailsListRows = DownloadsDetailsListRows,
+                ThreadPreviewPlacement = ThreadPreviewPlacement,
+                DownloadsLayoutLocked = DownloadsLayoutLocked,
+                DownloadsPanelDrag = DownloadsPanelDrag,
+                MediaLayoutLocked = MediaLayoutLocked,
+                MediaPanelDrag = MediaPanelDrag,
+                MediaPanelPlacement = MediaPanelPlacement,
+                MediaPanelDockHeight = MediaPanelDockHeight,
+                ReaderMediaSidebarPlacement = ReaderMediaSidebarPlacement,
+                ReaderMediaSidebarDockHeight = ReaderMediaSidebarDockHeight,
+                TaggingPanelPlacement = TaggingPanelPlacement,
+                TaggingPanelDockHeight = TaggingPanelDockHeight,
+                TaggingPanelStageWidth = TaggingPanelStageWidth,
+                BooruMediaSidebarPlacement = BooruMediaSidebarPlacement,
+                BooruMediaSidebarDockHeight = BooruMediaSidebarDockHeight,
+                BooruMediaStageWidth = BooruMediaStageWidth,
+                ReaderMediaSidebarLayoutLocked = ReaderMediaSidebarLayoutLocked,
+                TaggingPanelLayoutLocked = TaggingPanelLayoutLocked,
+                BooruMediaSidebarLayoutLocked = BooruMediaSidebarLayoutLocked,
                 WindowWidth = WindowWidth,
                 WindowHeight = WindowHeight,
                 WindowPositionX = WindowPositionX,
@@ -2392,7 +3792,13 @@ namespace MeowChan
                 GalleryFrameDirectory = GalleryFrameDirectory,
                 ArchiveBridgeHintSeen = ArchiveBridgeHintSeen,
                 ArchiveThreadListHidden = ArchiveThreadListHidden,
+                ReaderLargeThreadListShown = ReaderLargeThreadListShown,
+                ArchiveThreadListEdge = ArchiveThreadListEdge,
+                ReaderDayCalendarWidth = ReaderDayCalendarWidth,
+                ArchiveThreadStripHeight = ArchiveThreadStripHeight,
+                ArchiveThreadStripCardMinWidth = ArchiveThreadStripCardMinWidth,
                 StatusPageSegment = StatusPageSegment,
+                LastWorkspacePage = LastWorkspacePage,
                 LoadWarning = LoadWarning,
                 LoadProblem = LoadProblem,
                 LoadDisabledSourceGrants = LoadDisabledSourceGrants,
@@ -2419,6 +3825,7 @@ namespace MeowChan
             string absoluteDownloadPath = Path.GetFullPath(source.DownloadPath, source._relativePathBaseDirectory);
 
             SchemaVersion = source.SchemaVersion;
+            UnrecognizedSettings = source.UnrecognizedSettings == null ? null : new(source.UnrecognizedSettings, StringComparer.Ordinal);
             PreferenceDefaultsRevision = source.PreferenceDefaultsRevision;
             FirstRunSetupPending = source.FirstRunSetupPending; FirstRunSetupVersion = source.FirstRunSetupVersion;
             // Consent is portable within this profile's clones, never across profile-bound instances.
@@ -2426,36 +3833,97 @@ namespace MeowChan
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
                 SourceMediaIntegrityPermissions = source.SourceMediaIntegrityPermissions.ToDictionary(pair => pair.Key, pair => pair.Value with { }, StringComparer.Ordinal);
             DownloadPath = absoluteDownloadPath;
+            StoredDownloadRoot = source.ConfirmedDownloadRoot;
             ExportFilenameTemplate = source.ExportFilenameTemplate;
             RecheckTimer = source.RecheckTimer;
+            AdaptiveRecheckEnabled = source.AdaptiveRecheckEnabled;
+            AdaptiveRecheckStartSeconds = source.AdaptiveRecheckStartSeconds;
+            AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds;
+            AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
+            CheckInactiveMediaOnlyOnChange = source.CheckInactiveMediaOnlyOnChange;
+            SaveArchiveThumbnailsWhenOriginalMissing = source.SaveArchiveThumbnailsWhenOriginalMissing;
+            CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
+            CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute;
+            MediaVerificationHistoryLimit = source.MediaVerificationHistoryLimit;
             SaveUrlsOnExit = source.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewNoticePending = source.WorkViewNoticePending;
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds;
+            ReaderFindHistoryLimit = source.ReaderFindHistoryLimit;
+            ReaderTagQuickSuggestionLimit = source.ReaderTagQuickSuggestionLimit;
             ShowBooruTools = source.ShowBooruTools;
             FooterPages = (string[])source.FooterPages.Clone();
-            ShowFooterNetwork = source.ShowFooterNetwork;
-            ShowFooterDisk = source.ShowFooterDisk;
-            ShowFooterStatus = source.ShowFooterStatus;
+            ShowTitleBarStatus = source.ShowTitleBarStatus;
+            ShowTitleBarGraph = source.ShowTitleBarGraph;
+            ShowTitleBarNetwork = source.ShowTitleBarNetwork;
+            ShowTitleBarDisk = source.ShowTitleBarDisk;
+            ShowTitleBarDownloads = source.ShowTitleBarDownloads;
+            ShowTitleBarProblems = source.ShowTitleBarProblems;
+            FooterIconsOnly = source.FooterIconsOnly;
+            PageHeaderTitleMinWidth = source.PageHeaderTitleMinWidth;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
+            SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
+            InspectorTileCount = source.InspectorTileCount;
+            InspectorStageRightPercent = source.InspectorStageRightPercent;
+            InspectorPostsStageStackedPercent = source.InspectorPostsStageStackedPercent;
+            InspectorStageStackedPercent = source.InspectorStageStackedPercent;
+            InspectorStageBottomPercent = source.InspectorStageBottomPercent;
+            InspectorTileSize = source.InspectorTileSize;
+            InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
+            InspectorTileMaximumEdge = source.InspectorTileMaximumEdge;
+            InspectorPostLimit = source.InspectorPostLimit;
+            InspectorStartupTab = source.InspectorStartupTab;
+            LastInspectorTab = source.LastInspectorTab;
+            DownloadsOpeningPostExpanded = source.DownloadsOpeningPostExpanded;
+            DownloadsOpeningPostChoice = source.DownloadsOpeningPostChoice;
+            DownloadsInfoLayout = source.DownloadsInfoLayout;
+            DownloadsPostsLayout = source.DownloadsPostsLayout;
+            InspectorPostsWithMedia = source.InspectorPostsWithMedia;
+            LastWatcherInspectorTab = source.LastWatcherInspectorTab;
+            InspectorSplitMode = source.InspectorSplitMode;
+            InspectorSplitPostsPercent = source.InspectorSplitPostsPercent;
+            InspectorSplitFacts = source.InspectorSplitFacts;
+            InspectorExcerptLines = source.InspectorExcerptLines;
+            InspectorMediaHeightPercent = source.InspectorMediaHeightPercent;
+            InspectorMediaInfoWidth = source.InspectorMediaInfoWidth;
+            InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
+            MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
+            InspectorMediaStrip = source.InspectorMediaStrip;
+            InspectorQuoteLines = source.InspectorQuoteLines;
+            InspectorReplyRefs = source.InspectorReplyRefs;
             DownloadsPaused = source.DownloadsPaused;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
+            StartInTray = source.StartInTray;
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds;
+            BulkRetryConfirmTargets = source.BulkRetryConfirmTargets;
             BandwidthLimiter = source.BandwidthLimiter;
             MaxParallelDownloads = source.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = source.ParallelDownloadsPerSource;
+            CopyDownloadRetrySettings(source);
             AutomaticUpdateChecks = source.AutomaticUpdateChecks;
             ShowInformationNotifications = source.ShowInformationNotifications;
             ShowWarningNotifications = source.ShowWarningNotifications;
             ShowErrorNotifications = source.ShowErrorNotifications;
+            CopySystemNotificationSettingsFrom(source);
+            CopyToastSettingsFrom(source);
             IncludePrereleaseUpdates = source.IncludePrereleaseUpdates;
+            SetUpdateSchedule(source.GetUpdateSchedule());
             MinimumFreeSpaceGiB = source.MinimumFreeSpaceGiB;
             PluginMaximumProductionWorkers = source.PluginMaximumProductionWorkers;
             PluginWorkerIdleMinutes = source.PluginWorkerIdleMinutes;
             PluginSourceHeapMiB = source.PluginSourceHeapMiB;
             PluginFilterHeapMiB = source.PluginFilterHeapMiB;
+            PluginSourcesPerWorker = source.PluginSourcesPerWorker;
+            PluginSharedCrashIsolationThreshold = source.PluginSharedCrashIsolationThreshold;
+            SetPluginLimitOptions(source.GetPluginLimitOptions());
+            TagSuggestionConfidencePercent = source.TagSuggestionConfidencePercent;
+            TagSuggestionStoreMiB = source.TagSuggestionStoreMiB;
+            LocalTaggerManifestKiB = source.LocalTaggerManifestKiB;
+            LocalTaggerWeightsMiB = source.LocalTaggerWeightsMiB;
+            LocalTaggerInputTensorMiB = source.LocalTaggerInputTensorMiB;
             BooruCatalogLimitMiB = source.BooruCatalogLimitMiB;
             BooruRetryAfterCooldownHours = source.BooruRetryAfterCooldownHours;
             ArchiveTagFilterTagsPerList = source.ArchiveTagFilterTagsPerList;
@@ -2469,11 +3937,51 @@ namespace MeowChan
             BoardSuggestionScanThreads = source.BoardSuggestionScanThreads;
             BoardArchiveCacheLimit = source.BoardArchiveCacheLimit;
             BooruHiddenTagTooltipLimit = source.BooruHiddenTagTooltipLimit;
+            BooruWatcherIntervalMinutes = source.BooruWatcherIntervalMinutes;
+            SetDialogPageLimitOptions(source.GetDialogPageLimitOptions());
+            BackgroundProfileEnabled = source.BackgroundProfileEnabled;
+            FollowUpJitterSeconds = source.FollowUpJitterSeconds;
+            HostRecoverySeconds = source.HostRecoverySeconds;
+            CopyHttpDeadlinesFrom(source);
+            HostBackoffStartSeconds = source.HostBackoffStartSeconds;
+            HostBackoffCapSeconds = source.HostBackoffCapSeconds;
+            HostBackoffQuietMinutes = source.HostBackoffQuietMinutes;
+            DirtyResourceBudget = source.DirtyResourceBudget;
+            CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog;
+            SessionVerifiedMediaHours = source.SessionVerifiedMediaHours;
+            PluginWorkerGen0BudgetMiB = source.PluginWorkerGen0BudgetMiB;
+            RestoreStartWindowSeconds = source.RestoreStartWindowSeconds;
+            CompletedMediaVerificationStartDelaySeconds = source.CompletedMediaVerificationStartDelaySeconds;
+            CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
+            TrayHostProbeMinutes = source.TrayHostProbeMinutes;
+            ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds;
+            CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
+            CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
+            DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
+            DownloadWaveTrimThresholdMiB = source.DownloadWaveTrimThresholdMiB;
+            DownloadWaveTrimDelaySeconds = source.DownloadWaveTrimDelaySeconds;
+            SkiaResourceCacheMiB = source.SkiaResourceCacheMiB;
+            SkiaFontCacheMiB = source.SkiaFontCacheMiB;
+            ForeignThemeFileKiB = source.ForeignThemeFileKiB;
+            SqliteArchiveCacheMiB = source.SqliteArchiveCacheMiB;
+            SqliteWorkCacheMiB = source.SqliteWorkCacheMiB;
+            SqliteMmapMiB = source.SqliteMmapMiB;
+            SqliteWalCheckpointMiB = source.SqliteWalCheckpointMiB;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
             PrivateTagFileLimitMiB = source.PrivateTagFileLimitMiB;
+            PrivateTagCustomKindLimit = source.PrivateTagCustomKindLimit;
+            PrivateTagParentLimit = source.PrivateTagParentLimit;
+            SavedMediaFilterLimit = source.SavedMediaFilterLimit;
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
+            ArchiveIndexRetryMaxSeconds = source.ArchiveIndexRetryMaxSeconds;
+            ArchiveInventoryCacheKiB = source.ArchiveInventoryCacheKiB;
+            WriterManifestCacheMiB = source.WriterManifestCacheMiB;
+            JournalStartupCacheMiB = source.JournalStartupCacheMiB;
+            WarmstartCacheLimitMiB = source.WarmstartCacheLimitMiB;
+            WarmstartSectionLimitKiB = source.WarmstartSectionLimitKiB;
+            WarmstartMemoryLimitMiB = source.WarmstartMemoryLimitMiB;
             FavoriteEntryLimit = source.FavoriteEntryLimit;
             FavoriteFileLimitMiB = source.FavoriteFileLimitMiB;
             PostBookmarkLimit = source.PostBookmarkLimit;
@@ -2491,14 +3999,39 @@ namespace MeowChan
             BooruNewSearchTarget = source.BooruNewSearchTarget;
             BooruSearchTabs = source.BooruSearchTabs;
             RestoreBooruSearchTabs = source.RestoreBooruSearchTabs;
+            BooruLocalTagSuggestionCount = source.BooruLocalTagSuggestionCount;
             BooruSearchPages = source.BooruSearchPages;
             BooruSearchPostsPerPage = source.BooruSearchPostsPerPage;
+            BooruPreviewRetries = source.BooruPreviewRetries;
+            BooruPreviewBackoffSeconds = source.BooruPreviewBackoffSeconds;
+            CopyBooruTabTitlesFrom(source);
+            CopyWhatsNewFrom(source);
+            CopyBooruTabsFrom(source);
             BooruSavedTabs = source.BooruSavedTabs;
+            BooruMd5BatchEnabled = source.BooruMd5BatchEnabled;
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab;
             BooruGallerySampleMiB = source.BooruGallerySampleMiB;
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB;
+            BooruPreviewCacheMiB = source.BooruPreviewCacheMiB;
+            BooruDetailTagColumnsMinimumWidth = source.BooruDetailTagColumnsMinimumWidth;
+            BooruDetailGroupCountThreshold = source.BooruDetailGroupCountThreshold;
+            BooruDetailFilterThreshold = source.BooruDetailFilterThreshold;
+            BooruDetailFilterInlineWidth = source.BooruDetailFilterInlineWidth;
+            BooruDetailFilterMinimumWidth = source.BooruDetailFilterMinimumWidth;
+            BooruDetailFilterDelayMs = source.BooruDetailFilterDelayMs;
+            BooruDetailMainTagLimit = source.BooruDetailMainTagLimit;
+            BooruDetailSecondaryTagLimit = source.BooruDetailSecondaryTagLimit;
+            BooruDetailCreditTagLimit = source.BooruDetailCreditTagLimit;
+            BooruDetailTagLimitTolerance = source.BooruDetailTagLimitTolerance;
+            BooruDetailFactStackWidth = source.BooruDetailFactStackWidth;
+            BooruDetailFactPairWidth = source.BooruDetailFactPairWidth;
+            BooruDetailVisibleTagRows = source.BooruDetailVisibleTagRows;
+            BooruDetailHorizontalTagMinimumWidth = source.BooruDetailHorizontalTagMinimumWidth;
+            BooruDetailInfoColumnWidth = source.BooruDetailInfoColumnWidth;
+            BooruDetailHorizontalDetailsMinimumWidth = source.BooruDetailHorizontalDetailsMinimumWidth;
             CopyBooruGalleryLimitsFrom(source);
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth;
+            MediaPanelThumbnailWaitMs = source.MediaPanelThumbnailWaitMs;
             ProfileRegistryLimit = source.ProfileRegistryLimit;
             TagQueueWalkWindow = source.TagQueueWalkWindow;
             TagQueueUndoDepth = source.TagQueueUndoDepth;
@@ -2519,9 +4052,27 @@ namespace MeowChan
             ReaderNavigationMode = source.ReaderNavigationMode;
             ReaderNavigationShowPosition = source.ReaderNavigationShowPosition;
             GalleryWheelMode = source.GalleryWheelMode;
+            GalleryFitMode = source.GalleryFitMode;
             GalleryBackground = source.GalleryBackground;
+            ViewerBackdropMode = source.ViewerBackdropMode;
+            ViewerBackdropIntensityPercent = source.ViewerBackdropIntensityPercent;
+            ViewerBackdropCacheEntries = source.ViewerBackdropCacheEntries;
+            MascotMode = source.MascotMode;
+            MascotFileLimitKiB = source.MascotFileLimitKiB;
+            MascotSourceEdgePx = source.MascotSourceEdgePx;
+            MascotLicense = source.MascotLicense;
+            WindowMaterial = source.WindowMaterial;
+            WindowMaterialZones = source.WindowMaterialZones;
+            WindowMaterialOpacity = source.WindowMaterialOpacity;
+            WindowMaterialGrain = source.WindowMaterialGrain;
+            WindowMaterialPauseDuringActivity = source.WindowMaterialPauseDuringActivity;
+            WindowMaterialRestoreDelayMs = source.WindowMaterialRestoreDelayMs;
+            UseSystemAccent = source.UseSystemAccent;
+            UseSystemFont = source.UseSystemFont;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
+            MediaUnavailableDelayMs = source.MediaUnavailableDelayMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
+            GalleryThreadDockHeight = source.GalleryThreadDockHeight;
             GalleryFilmstrip = source.GalleryFilmstrip;
             GalleryLayout = source.GalleryLayoutResetRequested ? null : source.GalleryLayout; // (a draft that asked for the reset: nothing chosen)
             GalleryFilmstripHeight = source.GalleryFilmstripHeight;
@@ -2531,6 +4082,7 @@ namespace MeowChan
             GalleryFilmstripFlagUntagged = source.GalleryFilmstripFlagUntagged;
             GalleryFilmstripPreload = source.GalleryFilmstripPreload;
             GalleryVideoSeekStepSeconds = source.GalleryVideoSeekStepSeconds;
+            CopyVideoStepLimitsFrom(source);
             MediaBadgeCollapseBelow = source.MediaBadgeCollapseBelow;
             MediaBadgeHideBelow = source.MediaBadgeHideBelow;
             MediaBadgeMaxPerCorner = source.MediaBadgeMaxPerCorner;
@@ -2542,45 +4094,77 @@ namespace MeowChan
             StatsRetentionDays = source.StatsRetentionDays;
             StatsPersistIntervalMinutes = source.StatsPersistIntervalMinutes;
             StatsMaxSources = source.StatsMaxSources;
+            StatsErrorHistoryEntries = source.StatsErrorHistoryEntries;
+            PerfSampleIntervalMs = source.PerfSampleIntervalMs;
+            PerfBackgroundIntervalSeconds = source.PerfBackgroundIntervalSeconds;
+            PerfRecordInBackground = source.PerfRecordInBackground;
+            PerfHistorySamples = source.PerfHistorySamples;
+            ReaderProjectionMiB = source.ReaderProjectionMiB;
+            PerfHistoryMiB = source.PerfHistoryMiB;
+            ToastPopupMiB = source.ToastPopupMiB;
+            PerfGraphMinutes = source.PerfGraphMinutes;
+            PerfCpuSingleCore = source.PerfCpuSingleCore;
+            PerfExportMinutes = source.PerfExportMinutes;
+            PerfUnattributedReadThresholdMiB = source.PerfUnattributedReadThresholdMiB;
+            PerfUnattributedReadMinutes = source.PerfUnattributedReadMinutes;
             StatsHeaderGraph = source.StatsHeaderGraph;
             StatsHeaderIcons = source.StatsHeaderIcons;
             HeaderTagline = source.HeaderTagline;
             HeaderTaglineFixedId = source.HeaderTaglineFixedId;
             HeaderTaglineIntervalMinutes = source.HeaderTaglineIntervalMinutes;
             LastTaglineVersion = source.LastTaglineVersion;
+            HeaderTaglineHistory = source.HeaderTaglineHistory;
             GalleryImageCacheMiB = source.GalleryImageCacheMiB;
             GalleryPreloadAhead = source.GalleryPreloadAhead;
             GalleryPreloadBehind = source.GalleryPreloadBehind;
+            ImageTileDiskCacheMiB = source.ImageTileDiskCacheMiB;
+            PixelBufferReleaseSeconds = source.PixelBufferReleaseSeconds;
             ImportMaxFilesPerBatch = source.ImportMaxFilesPerBatch;
             ImportMaxBatchGiB = source.ImportMaxBatchGiB;
             ImportMaxFileMiB = source.ImportMaxFileMiB;
+            GtkCssImportLimitKiB = source.GtkCssImportLimitKiB;
             ImportMaxTotalFiles = source.ImportMaxTotalFiles;
             ImportMaxTagsPerBatch = source.ImportMaxTagsPerBatch;
             ImportMaxBatches = source.ImportMaxBatches;
             MediaIndexMaxEntries = source.MediaIndexMaxEntries;
             MediaIndexMaxThreads = source.MediaIndexMaxThreads;
             ImportCatalogLimitMiB = source.ImportCatalogLimitMiB;
+            CopyYtDlpFrom(source);
             FolderSourceMaxFiles = source.FolderSourceMaxFiles;
             FolderSourceMaxRoots = source.FolderSourceMaxRoots;
             FolderSourceHashParallelism = source.FolderSourceHashParallelism;
+            FolderSourceHashReadMiBPerMinute = source.FolderSourceHashReadMiBPerMinute;
+            SetPhotoHashOptions(source.GetPhotoHashOptions());
+            SetMediaDecoderOptions(source.GetMediaDecoderOptions());
+            SetBooruSearchMemoryLimits(source.GetBooruSearchMemoryLimits());
+            DroppedLinkFileMaxKiB = source.DroppedLinkFileMaxKiB;
+            ContactSheetMaxTiles = source.ContactSheetMaxTiles;
+            CopyMediaTrashSettings(source);
+            SetArchiveLimitsOptions(source.GetArchiveLimitsOptions());
+            SetIntakeLimitOptions(source.GetIntakeLimitOptions());
+            SetTargetGateLimitOptions(source.GetTargetGateLimitOptions());
             FolderSourceHashMaxFileGiB = source.FolderSourceHashMaxFileGiB;
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes;
             FolderSourceCatalogLimitMiB = source.FolderSourceCatalogLimitMiB;
             FolderSourceGalleryHashWindow = source.FolderSourceGalleryHashWindow;
             FolderSourceBackgroundHashing = source.FolderSourceBackgroundHashing;
             ReaderThumbnailWidth = source.ReaderThumbnailWidth;
+            ReaderOpeningMediaWidth = source.ReaderOpeningMediaWidth;
+            ArchiveThreadPreviewSize = source.ArchiveThreadPreviewSize;
             ReaderFoldLines = source.ReaderFoldLines;
             ReaderPreviewLines = source.ReaderPreviewLines;
             ReaderPreviewDelayMs = source.ReaderPreviewDelayMs;
             ReaderReplyStep = source.ReaderReplyStep;
             ReaderReplyLines = source.ReaderReplyLines;
-            ReaderExpandReplies = source.ReaderExpandReplies;
+            ReaderReplyExpansion = source.ReaderReplyExpansion;
+            ReaderAutomaticReplyLimit = source.ReaderAutomaticReplyLimit;
             ReaderThreadingDepth = source.ReaderThreadingDepth;
             ReadingHistoryLimit = source.ReadingHistoryLimit;
             ReadingHistoryMenuEntries = source.ReadingHistoryMenuEntries;
             ReaderTextlessMediaWidth = source.ReaderTextlessMediaWidth;
             ReaderHoverEnlargeSize = source.ReaderHoverEnlargeSize;
             ReaderHoverEnlargeDelayMs = source.ReaderHoverEnlargeDelayMs;
+            CopyReaderHoverVideoFrom(source);
             ReaderFocusedMediaScalePercent = source.ReaderFocusedMediaScalePercent;
             ReaderFocusedPostTopPaddingPercent = source.ReaderFocusedPostTopPaddingPercent;
             ReaderTextlessLargeImages = source.ReaderTextlessLargeImages;
@@ -2590,12 +4174,24 @@ namespace MeowChan
             ReaderMediaSidebarSide = source.ReaderMediaSidebarSide;
             ReaderMediaSidebarScope = source.ReaderMediaSidebarScope;
             MediaSidebarAutoHide = source.MediaSidebarAutoHide;
+            MediaControls = source.MediaControls;
+            MediaControlsHideMs = source.MediaControlsHideMs;
+            MediaSidebarPostExpanded = source.MediaSidebarPostExpanded;
+            TagDock = source.TagDock;
+            MediaSections = source.MediaSections;
+            ArchiveSections = source.ArchiveSections;
+            ReaderSections = source.ReaderSections;
+            DownloadPostSections = source.DownloadPostSections;
+            DownloadMediaSections = source.DownloadMediaSections;
+            TaggingSections = source.TaggingSections;
+            GallerySections = source.GallerySections;
             MediaSidebarFacts = source.MediaSidebarFacts;
             MediaSidebarPinned = source.MediaSidebarPinned;
             MediaSidebarInfo = source.MediaSidebarInfo;
             MediaSidebarInfoMaximumShare = source.MediaSidebarInfoMaximumShare;
             ReaderMediaSidebarWidth = source.ReaderMediaSidebarWidth;
             ReaderMediaSidebarMinimumWidth = source.ReaderMediaSidebarMinimumWidth;
+            ReaderContentMinimumWidth = source.ReaderContentMinimumWidth;
             ReaderInlineVideo = source.ReaderInlineVideo;
             ReaderMediaClick = source.ReaderMediaClick;
             ReaderInlineVideoAutoplayMuted = source.ReaderInlineVideoAutoplayMuted;
@@ -2617,6 +4213,8 @@ namespace MeowChan
             GalleryMaxZoomPercent = source.GalleryMaxZoomPercent;
             PostFilterRuleLimit = source.PostFilterRuleLimit;
             HiddenPostLimit = source.HiddenPostLimit;
+            DeletionMarkLimit = source.DeletionMarkLimit;
+            DeletionMarkFileLimitMiB = source.DeletionMarkFileLimitMiB;
             QuickTagSuggestionCount = source.QuickTagSuggestionCount;
             QuickTagPanelSuggestionLimit = source.QuickTagPanelSuggestionLimit;
             QuickTagRecentCount = source.QuickTagRecentCount;
@@ -2626,17 +4224,31 @@ namespace MeowChan
             QuickTagSourceTagsPerMedium = source.QuickTagSourceTagsPerMedium;
             QuickTagMarkedMediaLimit = source.QuickTagMarkedMediaLimit;
             ReaderDateStyle = source.ReaderDateStyle;
+            ReaderColorScheme = source.ReaderColorScheme;
             ReaderSpoilers = source.ReaderSpoilers;
             MediaSort = source.MediaSort;
             MediaSortDirection = source.MediaSortDirection;
             MediaBooruMode = source.MediaBooruMode;
             MediaTagListSort = source.MediaTagListSort;
             MediaLayout = source.MediaLayout;
+            ToolbarLayouts = source.ToolbarLayouts;
+            MediaTileCrop = source.MediaTileCrop;
             ArchiveMediaTileSize = source.ArchiveMediaTileSize;
             TaggingPageView = source.TaggingPageView;
             BooruPageView = source.BooruPageView;
             BooruMediaSidebar = source.BooruMediaSidebar;
+            BooruMediaInfoExpanded = source.BooruMediaInfoExpanded;
             BooruTileSize = source.BooruTileSize;
+            BooruTileFit = source.BooruTileFit;
+            BooruTileInfo = source.BooruTileInfo;
+            BooruPreviewPrivacy = source.BooruPreviewPrivacy;
+            LocalMediaPreviewPrivacyEnabled = source.LocalMediaPreviewPrivacyEnabled;
+            LocalMediaPreviewPrivacyDownloads = source.LocalMediaPreviewPrivacyDownloads;
+            LocalMediaPreviewPrivacyArchive = source.LocalMediaPreviewPrivacyArchive;
+            LocalMediaPreviewPrivacyMedia = source.LocalMediaPreviewPrivacyMedia;
+            LocalMediaPreviewPrivacyTagging = source.LocalMediaPreviewPrivacyTagging;
+            LocalMediaPreviewPrivacyFilmstrip = source.LocalMediaPreviewPrivacyFilmstrip;
+            BooruSourceTagsExpanded = source.BooruSourceTagsExpanded;
             TaggingPreviewColumn = source.TaggingPreviewColumn;
             TaggingPagePanel = source.TaggingPagePanel;
             TaggingStampBlock = source.TaggingStampBlock;
@@ -2644,23 +4256,80 @@ namespace MeowChan
 
             ShortcutBindings = source.ShortcutBindings.Clone();
             Theme = source.Theme;
+            FollowSystemAccent = source.FollowSystemAccent;
+            WindowBorderColor = source.WindowBorderColor;
+            UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
+            ThemeManifestKiB = source.ThemeManifestKiB;
+            ThemeTokenEntries = source.ThemeTokenEntries;
+            ThemePackMiB = source.ThemePackMiB;
+            ThemeFontsMiB = source.ThemeFontsMiB;
+            ThemeFontFileKiB = source.ThemeFontFileKiB;
+            ThemeFontFiles = source.ThemeFontFiles;
+            IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx;
+            IconCacheBudgetMiB = source.IconCacheBudgetMiB;
+            SystemFontFamilyLimit = source.SystemFontFamilyLimit;
+            SystemFontConfigKiB = source.SystemFontConfigKiB;
+            IconPreference = source.IconPreference;
             Animations = source.Animations;
+            CopyAccentEffectsFrom(source);
+            ElevationAndFocusGlow = source.ElevationAndFocusGlow;
+            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
+            UiTextPercent = source.UiTextPercent;
+            MotionDurationPercent = source.MotionDurationPercent;
+            MotionEasing = source.MotionEasing;
+            MotionCategories = source.MotionCategories;
+            OverlayDepth = source.OverlayDepth;
+            LanguagePackEntries = source.LanguagePackEntries;
             Language = source.Language;
             WorkspaceMode = source.WorkspaceMode;
             CompactDensity = source.CompactDensity;
             ArchiveMediaTiles = source.ArchiveMediaTiles;
             ArchiveThreadLayout = source.ArchiveThreadLayout;
             ReadingFontSize = source.ReadingFontSize;
+            PersonalAppearance = source.PersonalAppearance;
             ReaderPostWidth = source.ReaderPostWidth;
             VideoAutoplay = source.VideoAutoplay;
             VideoStartMuted = source.VideoStartMuted;
             VideoVolume = source.VideoVolume;
+            VideoHardwareDecoding = source.VideoHardwareDecoding;
             GalleryPlaybackPreferences.FromConfig(source).ApplyTo(this);
             ShowShortcutHelp = source.ShowShortcutHelp;
             MediaFocusHidesHeader = source.MediaFocusHidesHeader;
+            FullscreenHeaderHideDelayMs = source.FullscreenHeaderHideDelayMs;
+            TileHoverPreview = source.TileHoverPreview;
+            ToastActionSeconds = source.ToastActionSeconds;
+            ToastWarningSeconds = source.ToastWarningSeconds;
+            ToastMinimumSeconds = source.ToastMinimumSeconds;
+            ToastMaximumSeconds = source.ToastMaximumSeconds;
+            TileHoverDelayMilliseconds = source.TileHoverDelayMilliseconds;
+            TileHoverMaximumEdgePixels = source.TileHoverMaximumEdgePixels;
+            GridArrowDebounceMilliseconds = source.GridArrowDebounceMilliseconds;
             GalleryContextOpen = source.GalleryContextOpen;
+            GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
             ArchiveSplitWidth = source.ArchiveSplitWidth;
+            DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth;
+            DownloadsDetailsDockSize = source.DownloadsDetailsDockSize;
+            DownloadsDetailsDockHeight = source.DownloadsDetailsDockHeight;
+            DownloadsDetailsListRows = source.DownloadsDetailsListRows;
+            ThreadPreviewPlacement = source.ThreadPreviewPlacement;
+            DownloadsLayoutLocked = source.DownloadsLayoutLocked;
+            DownloadsPanelDrag = source.DownloadsPanelDrag;
+            MediaLayoutLocked = source.MediaLayoutLocked;
+            MediaPanelDrag = source.MediaPanelDrag;
+            MediaPanelPlacement = source.MediaPanelPlacement;
+            MediaPanelDockHeight = source.MediaPanelDockHeight;
+            ReaderMediaSidebarPlacement = source.ReaderMediaSidebarPlacement;
+            ReaderMediaSidebarDockHeight = source.ReaderMediaSidebarDockHeight;
+            TaggingPanelPlacement = source.TaggingPanelPlacement;
+            TaggingPanelDockHeight = source.TaggingPanelDockHeight;
+            TaggingPanelStageWidth = source.TaggingPanelStageWidth;
+            BooruMediaSidebarPlacement = source.BooruMediaSidebarPlacement;
+            BooruMediaSidebarDockHeight = source.BooruMediaSidebarDockHeight;
+            BooruMediaStageWidth = source.BooruMediaStageWidth;
+            ReaderMediaSidebarLayoutLocked = source.ReaderMediaSidebarLayoutLocked;
+            TaggingPanelLayoutLocked = source.TaggingPanelLayoutLocked;
+            BooruMediaSidebarLayoutLocked = source.BooruMediaSidebarLayoutLocked;
             WindowWidth = source.WindowWidth;
             WindowHeight = source.WindowHeight;
             WindowPositionX = source.WindowPositionX;
@@ -2673,7 +4342,13 @@ namespace MeowChan
             GalleryFrameDirectory = source.GalleryFrameDirectory;
             ArchiveBridgeHintSeen = source.ArchiveBridgeHintSeen;
             ArchiveThreadListHidden = source.ArchiveThreadListHidden;
+            ReaderLargeThreadListShown = source.ReaderLargeThreadListShown;
+            ArchiveThreadListEdge = source.ArchiveThreadListEdge;
+            ReaderDayCalendarWidth = source.ReaderDayCalendarWidth;
+            ArchiveThreadStripHeight = source.ArchiveThreadStripHeight;
+            ArchiveThreadStripCardMinWidth = source.ArchiveThreadStripCardMinWidth;
             StatusPageSegment = source.StatusPageSegment;
+            LastWorkspacePage = source.LastWorkspacePage;
             PluginEditorExecutable = source.PluginEditorExecutable;
             PluginEditorArguments = (string[])source.PluginEditorArguments.Clone();
             TagStamp = (string[])source.TagStamp.Clone();
@@ -2690,33 +4365,88 @@ namespace MeowChan
         {
             ArgumentNullException.ThrowIfNull(source);
             source.Validate();
-            DownloadPath = Path.GetFullPath(source.DownloadPath, source._relativePathBaseDirectory);
+            if (source.PendingDownloadRootBinding != null || source.SettingsBaselineDownloadPath is not { } downloadPathBaseline ||
+                !ProfileSnapshot.PathComparer.Equals(source.NormalizeDownloadPath(downloadPathBaseline), source.CanonicalDownloadPath))
+                DownloadPath = Path.GetFullPath(source.DownloadPath, source._relativePathBaseDirectory);
+            StoredDownloadRoot = ConfirmedDownloadRoot;
             ExportFilenameTemplate = source.ExportFilenameTemplate;
             RecheckTimer = source.RecheckTimer;
+            AdaptiveRecheckEnabled = source.AdaptiveRecheckEnabled;
+            AdaptiveRecheckStartSeconds = source.AdaptiveRecheckStartSeconds;
+            AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds;
+            AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
+            CheckInactiveMediaOnlyOnChange = source.CheckInactiveMediaOnlyOnChange;
+            SaveArchiveThumbnailsWhenOriginalMissing = source.SaveArchiveThumbnailsWhenOriginalMissing;
+            CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
+            CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute;
+            MediaVerificationHistoryLimit = source.MediaVerificationHistoryLimit;
             SaveUrlsOnExit = source.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds;
+            ReaderFindHistoryLimit = source.ReaderFindHistoryLimit;
+            ReaderTagQuickSuggestionLimit = source.ReaderTagQuickSuggestionLimit;
             ShowBooruTools = source.ShowBooruTools;
             FooterPages = (string[])source.FooterPages.Clone();
             FooterDisplayPreferences.FromConfig(source).ApplyChangesTo(this, source.SettingsBaselineFooterDisplays);
+            PageHeaderTitleMinWidth = source.PageHeaderTitleMinWidth;
+            LocalMediaPreviewPrivacyEnabled = source.LocalMediaPreviewPrivacyEnabled;
+            LocalMediaPreviewPrivacyDownloads = source.LocalMediaPreviewPrivacyDownloads;
+            LocalMediaPreviewPrivacyArchive = source.LocalMediaPreviewPrivacyArchive;
+            LocalMediaPreviewPrivacyMedia = source.LocalMediaPreviewPrivacyMedia;
+            LocalMediaPreviewPrivacyTagging = source.LocalMediaPreviewPrivacyTagging;
+            LocalMediaPreviewPrivacyFilmstrip = source.LocalMediaPreviewPrivacyFilmstrip;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
+            SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
+            InspectorTileCount = source.InspectorTileCount;
+            InspectorTileSize = source.InspectorTileSize;
+            InspectorTileMinimumEdge = source.InspectorTileMinimumEdge;
+            InspectorTileMaximumEdge = source.InspectorTileMaximumEdge;
+            InspectorMediaInfoWidth = source.InspectorMediaInfoWidth;
+            InspectorCompactThumbnailBelow = source.InspectorCompactThumbnailBelow;
+            MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
+            DownloadsInfoLayout = source.DownloadsInfoLayout;
+            DownloadsPostsLayout = source.DownloadsPostsLayout;
+            TagDock = TagDock with
+            {
+                FlyoutWidth = source.TagDock.FlyoutWidth,
+                InlineHeight = source.TagDock.InlineHeight,
+                MinimumStage = source.TagDock.MinimumStage,
+                MaximumStage = source.TagDock.MaximumStage
+            };
+            ReaderDayCalendarWidth = source.ReaderDayCalendarWidth;
+            ArchiveThreadStripCardMinWidth = source.ArchiveThreadStripCardMinWidth;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
+            StartInTray = source.StartInTray;
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds;
+            BulkRetryConfirmTargets = source.BulkRetryConfirmTargets;
             BandwidthLimiter = source.BandwidthLimiter;
             MaxParallelDownloads = source.MaxParallelDownloads;
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit;
+            ParallelDownloadsPerSource = source.ParallelDownloadsPerSource;
+            CopyDownloadRetrySettings(source);
             AutomaticUpdateChecks = source.AutomaticUpdateChecks;
             ShowInformationNotifications = source.ShowInformationNotifications;
             ShowWarningNotifications = source.ShowWarningNotifications;
             ShowErrorNotifications = source.ShowErrorNotifications;
+            CopySystemNotificationSettingsFrom(source);
+            CopyToastSettingsFrom(source);
             IncludePrereleaseUpdates = source.IncludePrereleaseUpdates;
+            SetUpdateSchedule(source.GetUpdateSchedule());
             MinimumFreeSpaceGiB = source.MinimumFreeSpaceGiB;
             PluginMaximumProductionWorkers = source.PluginMaximumProductionWorkers;
             PluginWorkerIdleMinutes = source.PluginWorkerIdleMinutes;
             PluginSourceHeapMiB = source.PluginSourceHeapMiB;
             PluginFilterHeapMiB = source.PluginFilterHeapMiB;
+            PluginSourcesPerWorker = source.PluginSourcesPerWorker;
+            PluginSharedCrashIsolationThreshold = source.PluginSharedCrashIsolationThreshold;
+            SetPluginLimitOptions(source.GetPluginLimitOptions());
+            TagSuggestionConfidencePercent = source.TagSuggestionConfidencePercent;
+            TagSuggestionStoreMiB = source.TagSuggestionStoreMiB;
+            LocalTaggerManifestKiB = source.LocalTaggerManifestKiB;
+            LocalTaggerWeightsMiB = source.LocalTaggerWeightsMiB;
+            LocalTaggerInputTensorMiB = source.LocalTaggerInputTensorMiB;
             BooruCatalogLimitMiB = source.BooruCatalogLimitMiB;
             BooruRetryAfterCooldownHours = source.BooruRetryAfterCooldownHours;
             ArchiveTagFilterTagsPerList = source.ArchiveTagFilterTagsPerList;
@@ -2730,11 +4460,51 @@ namespace MeowChan
             BoardSuggestionScanThreads = source.BoardSuggestionScanThreads;
             BoardArchiveCacheLimit = source.BoardArchiveCacheLimit;
             BooruHiddenTagTooltipLimit = source.BooruHiddenTagTooltipLimit;
+            BooruWatcherIntervalMinutes = source.BooruWatcherIntervalMinutes;
+            SetDialogPageLimitOptions(source.GetDialogPageLimitOptions());
+            BackgroundProfileEnabled = source.BackgroundProfileEnabled;
+            FollowUpJitterSeconds = source.FollowUpJitterSeconds;
+            HostRecoverySeconds = source.HostRecoverySeconds;
+            CopyHttpDeadlinesFrom(source);
+            HostBackoffStartSeconds = source.HostBackoffStartSeconds;
+            HostBackoffCapSeconds = source.HostBackoffCapSeconds;
+            HostBackoffQuietMinutes = source.HostBackoffQuietMinutes;
+            DirtyResourceBudget = source.DirtyResourceBudget;
+            CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog;
+            SessionVerifiedMediaHours = source.SessionVerifiedMediaHours;
+            PluginWorkerGen0BudgetMiB = source.PluginWorkerGen0BudgetMiB;
+            RestoreStartWindowSeconds = source.RestoreStartWindowSeconds;
+            CompletedMediaVerificationStartDelaySeconds = source.CompletedMediaVerificationStartDelaySeconds;
+            CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
+            TrayHostProbeMinutes = source.TrayHostProbeMinutes;
+            ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds;
+            CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
+            CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
+            DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
+            DownloadWaveTrimThresholdMiB = source.DownloadWaveTrimThresholdMiB;
+            DownloadWaveTrimDelaySeconds = source.DownloadWaveTrimDelaySeconds;
+            SkiaResourceCacheMiB = source.SkiaResourceCacheMiB;
+            SkiaFontCacheMiB = source.SkiaFontCacheMiB;
+            ForeignThemeFileKiB = source.ForeignThemeFileKiB;
+            SqliteArchiveCacheMiB = source.SqliteArchiveCacheMiB;
+            SqliteWorkCacheMiB = source.SqliteWorkCacheMiB;
+            SqliteMmapMiB = source.SqliteMmapMiB;
+            SqliteWalCheckpointMiB = source.SqliteWalCheckpointMiB;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
             PrivateTagFileLimitMiB = source.PrivateTagFileLimitMiB;
+            PrivateTagCustomKindLimit = source.PrivateTagCustomKindLimit;
+            PrivateTagParentLimit = source.PrivateTagParentLimit;
+            SavedMediaFilterLimit = source.SavedMediaFilterLimit;
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
+            ArchiveIndexRetryMaxSeconds = source.ArchiveIndexRetryMaxSeconds;
+            ArchiveInventoryCacheKiB = source.ArchiveInventoryCacheKiB;
+            WriterManifestCacheMiB = source.WriterManifestCacheMiB;
+            JournalStartupCacheMiB = source.JournalStartupCacheMiB;
+            WarmstartCacheLimitMiB = source.WarmstartCacheLimitMiB;
+            WarmstartSectionLimitKiB = source.WarmstartSectionLimitKiB;
+            WarmstartMemoryLimitMiB = source.WarmstartMemoryLimitMiB;
             FavoriteEntryLimit = source.FavoriteEntryLimit;
             FavoriteFileLimitMiB = source.FavoriteFileLimitMiB;
             PostBookmarkLimit = source.PostBookmarkLimit;
@@ -2752,14 +4522,39 @@ namespace MeowChan
             BooruNewSearchTarget = source.BooruNewSearchTarget;
             BooruSearchTabs = source.BooruSearchTabs;
             RestoreBooruSearchTabs = source.RestoreBooruSearchTabs;
+            BooruLocalTagSuggestionCount = source.BooruLocalTagSuggestionCount;
             BooruSearchPages = source.BooruSearchPages;
             BooruSearchPostsPerPage = source.BooruSearchPostsPerPage;
+            BooruPreviewRetries = source.BooruPreviewRetries;
+            BooruPreviewBackoffSeconds = source.BooruPreviewBackoffSeconds;
+            CopyBooruTabTitlesFrom(source);
+            CopyWhatsNewFrom(source);
+            CopyBooruTabsFrom(source);
             BooruSavedTabs = source.BooruSavedTabs;
+            BooruMd5BatchEnabled = source.BooruMd5BatchEnabled;
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab;
             BooruGallerySampleMiB = source.BooruGallerySampleMiB;
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB;
+            BooruPreviewCacheMiB = source.BooruPreviewCacheMiB;
+            BooruDetailTagColumnsMinimumWidth = source.BooruDetailTagColumnsMinimumWidth;
+            BooruDetailGroupCountThreshold = source.BooruDetailGroupCountThreshold;
+            BooruDetailFilterThreshold = source.BooruDetailFilterThreshold;
+            BooruDetailFilterInlineWidth = source.BooruDetailFilterInlineWidth;
+            BooruDetailFilterMinimumWidth = source.BooruDetailFilterMinimumWidth;
+            BooruDetailFilterDelayMs = source.BooruDetailFilterDelayMs;
+            BooruDetailMainTagLimit = source.BooruDetailMainTagLimit;
+            BooruDetailSecondaryTagLimit = source.BooruDetailSecondaryTagLimit;
+            BooruDetailCreditTagLimit = source.BooruDetailCreditTagLimit;
+            BooruDetailTagLimitTolerance = source.BooruDetailTagLimitTolerance;
+            BooruDetailFactStackWidth = source.BooruDetailFactStackWidth;
+            BooruDetailFactPairWidth = source.BooruDetailFactPairWidth;
+            BooruDetailVisibleTagRows = source.BooruDetailVisibleTagRows;
+            BooruDetailHorizontalTagMinimumWidth = source.BooruDetailHorizontalTagMinimumWidth;
+            BooruDetailInfoColumnWidth = source.BooruDetailInfoColumnWidth;
+            BooruDetailHorizontalDetailsMinimumWidth = source.BooruDetailHorizontalDetailsMinimumWidth;
             CopyBooruGalleryLimitsFrom(source);
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth;
+            MediaPanelThumbnailWaitMs = source.MediaPanelThumbnailWaitMs;
             ProfileRegistryLimit = source.ProfileRegistryLimit;
             TagQueueWalkWindow = source.TagQueueWalkWindow;
             TagQueueUndoDepth = source.TagQueueUndoDepth;
@@ -2785,8 +4580,25 @@ namespace MeowChan
             ReaderNavigationShowPosition = source.ReaderNavigationShowPosition;
             GalleryWheelMode = source.GalleryWheelMode;
             GalleryBackground = source.GalleryBackground;
+            ViewerBackdropMode = source.ViewerBackdropMode;
+            ViewerBackdropIntensityPercent = source.ViewerBackdropIntensityPercent;
+            ViewerBackdropCacheEntries = source.ViewerBackdropCacheEntries;
+            MascotMode = source.MascotMode;
+            MascotFileLimitKiB = source.MascotFileLimitKiB;
+            MascotSourceEdgePx = source.MascotSourceEdgePx;
+            MascotLicense = source.MascotLicense;
+            WindowMaterial = source.WindowMaterial;
+            WindowMaterialZones = source.WindowMaterialZones;
+            WindowMaterialOpacity = source.WindowMaterialOpacity;
+            WindowMaterialGrain = source.WindowMaterialGrain;
+            WindowMaterialPauseDuringActivity = source.WindowMaterialPauseDuringActivity;
+            WindowMaterialRestoreDelayMs = source.WindowMaterialRestoreDelayMs;
+            UseSystemAccent = source.UseSystemAccent;
+            UseSystemFont = source.UseSystemFont;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
+            MediaUnavailableDelayMs = source.MediaUnavailableDelayMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
+            GalleryThreadDockHeight = source.GalleryThreadDockHeight;
             // GL4: the layout is a direct preference of the gallery and is not taken from a draft, except its reset. The filmstrip box of the
             // settings page is the old setting: only a box the person changed sets the filmstrip choice of both modes. Changed means against
             // the layout after the reset when the draft asked for one, otherwise against the box as the draft loaded it (its baseline); the
@@ -2803,17 +4615,29 @@ namespace MeowChan
             GalleryFilmstripFlagUntagged = source.GalleryFilmstripFlagUntagged;
             GalleryFilmstripPreload = source.GalleryFilmstripPreload;
             GalleryVideoSeekStepSeconds = source.GalleryVideoSeekStepSeconds;
-            // M1: only the tag list width of the draft's media layout, and only when the box was changed against its baseline. The media page changes the
-            // rest of the layout (and the width, by its handle) directly; copying the layout as a whole would roll a dragged width back to a stale draft (H1).
-            int draftTagListWidth = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode).TagListWidth;
+            GalleryFrameDirectory = source.GalleryFrameDirectory;
+            CopyVideoStepLimitsFrom(source);
+            // Keep a splitter change made while Settings was open unless the corresponding draft value changed.
+            Desktop.MediaPageLayout draftLayout = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode);
             Desktop.MediaPageLayout liveLayout = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);
-            if (draftTagListWidth != (source.SettingsBaselineMediaTagListWidth ?? liveLayout.TagListWidth) && draftTagListWidth != liveLayout.TagListWidth)
-                MediaLayout = (liveLayout with { TagListWidth = draftTagListWidth }).Format();
+            Desktop.MediaPageLayout tagLayout = liveLayout with
+            {
+                TagListWidth = draftLayout.TagListWidth != (source.SettingsBaselineMediaTagListWidth ?? liveLayout.TagListWidth)
+                    ? draftLayout.TagListWidth : liveLayout.TagListWidth,
+                TagListHeight = draftLayout.TagListHeight != (source.SettingsBaselineMediaTagListHeight ?? liveLayout.TagListHeight)
+                    ? draftLayout.TagListHeight : liveLayout.TagListHeight
+            };
+            if (tagLayout != liveLayout) MediaLayout = tagLayout.Format();
             // The media panel's width follows the same rule (only a box the person changed against its baseline takes over).
             int draftPanelWidth = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode).PanelWidth;
             Desktop.MediaPageLayout panelLayout = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);
             if (draftPanelWidth != (source.SettingsBaselineMediaPanelWidth ?? panelLayout.PanelWidth) && draftPanelWidth != panelLayout.PanelWidth)
-                MediaLayout = (panelLayout with { PanelWidth = draftPanelWidth }).Format();
+                MediaLayout = (panelLayout with { PanelWidth = draftPanelWidth, ManualPanelWidth = draftPanelWidth == MediaPanelWidthDefault }).Format();
+            // The tile gap follows the same draft rule: an unchanged older Settings draft must not undo a newer Layout choice.
+            int draftTileGap = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode).TileGap;
+            Desktop.MediaPageLayout gapLayout = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);
+            if (draftTileGap != (source.SettingsBaselineMediaTileGap ?? gapLayout.TileGap) && draftTileGap != gapLayout.TileGap)
+                MediaLayout = (gapLayout with { TileGap = draftTileGap }).Format();
             MediaBadgeCollapseBelow = source.MediaBadgeCollapseBelow;
             MediaBadgeHideBelow = source.MediaBadgeHideBelow;
             MediaBadgeMaxPerCorner = source.MediaBadgeMaxPerCorner;
@@ -2825,45 +4649,76 @@ namespace MeowChan
             StatsRetentionDays = source.StatsRetentionDays;
             StatsPersistIntervalMinutes = source.StatsPersistIntervalMinutes;
             StatsMaxSources = source.StatsMaxSources;
+            StatsErrorHistoryEntries = source.StatsErrorHistoryEntries;
+            PerfSampleIntervalMs = source.PerfSampleIntervalMs;
+            PerfBackgroundIntervalSeconds = source.PerfBackgroundIntervalSeconds;
+            PerfRecordInBackground = source.PerfRecordInBackground;
+            PerfHistorySamples = source.PerfHistorySamples;
+            ReaderProjectionMiB = source.ReaderProjectionMiB;
+            PerfHistoryMiB = source.PerfHistoryMiB;
+            ToastPopupMiB = source.ToastPopupMiB;
+            PerfGraphMinutes = source.PerfGraphMinutes;
+            PerfCpuSingleCore = source.PerfCpuSingleCore;
+            PerfExportMinutes = source.PerfExportMinutes;
+            PerfUnattributedReadThresholdMiB = source.PerfUnattributedReadThresholdMiB;
+            PerfUnattributedReadMinutes = source.PerfUnattributedReadMinutes;
             StatsHeaderGraph = source.StatsHeaderGraph;
             StatsHeaderIcons = source.StatsHeaderIcons;
             HeaderTagline = source.HeaderTagline;
             HeaderTaglineFixedId = source.HeaderTaglineFixedId;
             HeaderTaglineIntervalMinutes = source.HeaderTaglineIntervalMinutes;
-            // LastTaglineVersion is a direct view preference (the window writes it), not edited in Settings.
+            // The window owns the tagline history and release notice state.
             GalleryImageCacheMiB = source.GalleryImageCacheMiB;
             GalleryPreloadAhead = source.GalleryPreloadAhead;
             GalleryPreloadBehind = source.GalleryPreloadBehind;
+            ImageTileDiskCacheMiB = source.ImageTileDiskCacheMiB;
+            PixelBufferReleaseSeconds = source.PixelBufferReleaseSeconds;
             ImportMaxFilesPerBatch = source.ImportMaxFilesPerBatch;
             ImportMaxBatchGiB = source.ImportMaxBatchGiB;
             ImportMaxFileMiB = source.ImportMaxFileMiB;
+            GtkCssImportLimitKiB = source.GtkCssImportLimitKiB;
             ImportMaxTotalFiles = source.ImportMaxTotalFiles;
             ImportMaxTagsPerBatch = source.ImportMaxTagsPerBatch;
             ImportMaxBatches = source.ImportMaxBatches;
             MediaIndexMaxEntries = source.MediaIndexMaxEntries;
             MediaIndexMaxThreads = source.MediaIndexMaxThreads;
             ImportCatalogLimitMiB = source.ImportCatalogLimitMiB;
+            CopyYtDlpFrom(source);
             FolderSourceMaxFiles = source.FolderSourceMaxFiles;
             FolderSourceMaxRoots = source.FolderSourceMaxRoots;
             FolderSourceHashParallelism = source.FolderSourceHashParallelism;
+            FolderSourceHashReadMiBPerMinute = source.FolderSourceHashReadMiBPerMinute;
+            SetPhotoHashOptions(source.GetPhotoHashOptions());
+            SetMediaDecoderOptions(source.GetMediaDecoderOptions());
+            SetBooruSearchMemoryLimits(source.GetBooruSearchMemoryLimits());
+            DroppedLinkFileMaxKiB = source.DroppedLinkFileMaxKiB;
+            ContactSheetMaxTiles = source.ContactSheetMaxTiles;
+            CopyMediaTrashSettings(source);
+            SetArchiveLimitsOptions(source.GetArchiveLimitsOptions());
+            SetIntakeLimitOptions(source.GetIntakeLimitOptions());
+            SetTargetGateLimitOptions(source.GetTargetGateLimitOptions());
             FolderSourceHashMaxFileGiB = source.FolderSourceHashMaxFileGiB;
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes;
             FolderSourceCatalogLimitMiB = source.FolderSourceCatalogLimitMiB;
             FolderSourceGalleryHashWindow = source.FolderSourceGalleryHashWindow;
             FolderSourceBackgroundHashing = source.FolderSourceBackgroundHashing;
             ReaderThumbnailWidth = source.ReaderThumbnailWidth;
+            ReaderOpeningMediaWidth = source.ReaderOpeningMediaWidth;
+            ArchiveThreadPreviewSize = source.ArchiveThreadPreviewSize;
             ReaderFoldLines = source.ReaderFoldLines;
             ReaderPreviewLines = source.ReaderPreviewLines;
             ReaderPreviewDelayMs = source.ReaderPreviewDelayMs;
             ReaderReplyStep = source.ReaderReplyStep;
             ReaderReplyLines = source.ReaderReplyLines;
-            ReaderExpandReplies = source.ReaderExpandReplies;
+            ReaderReplyExpansion = source.ReaderReplyExpansion;
+            ReaderAutomaticReplyLimit = source.ReaderAutomaticReplyLimit;
             ReaderThreadingDepth = source.ReaderThreadingDepth;
             ReadingHistoryLimit = source.ReadingHistoryLimit;
             ReadingHistoryMenuEntries = source.ReadingHistoryMenuEntries;
             ReaderTextlessMediaWidth = source.ReaderTextlessMediaWidth;
             ReaderHoverEnlargeSize = source.ReaderHoverEnlargeSize;
             ReaderHoverEnlargeDelayMs = source.ReaderHoverEnlargeDelayMs;
+            CopyReaderHoverVideoFrom(source);
             ReaderFocusedMediaScalePercent = source.ReaderFocusedMediaScalePercent;
             ReaderFocusedPostTopPaddingPercent = source.ReaderFocusedPostTopPaddingPercent;
             ReaderTextlessLargeImages = source.ReaderTextlessLargeImages;
@@ -2873,12 +4728,15 @@ namespace MeowChan
             ReaderMediaSidebarSide = source.ReaderMediaSidebarSide;
             ReaderMediaSidebarScope = source.ReaderMediaSidebarScope;
             MediaSidebarAutoHide = source.MediaSidebarAutoHide;
+            MediaControls = source.MediaControls;
+            MediaControlsHideMs = source.MediaControlsHideMs;
             MediaSidebarFacts = source.MediaSidebarFacts;
             MediaSidebarPinned = source.MediaSidebarPinned;
             MediaSidebarInfo = source.MediaSidebarInfo;
             MediaSidebarInfoMaximumShare = source.MediaSidebarInfoMaximumShare;
             ReaderMediaSidebarWidth = source.ReaderMediaSidebarWidth;
             ReaderMediaSidebarMinimumWidth = source.ReaderMediaSidebarMinimumWidth;
+            ReaderContentMinimumWidth = source.ReaderContentMinimumWidth;
             ReaderInlineVideo = source.ReaderInlineVideo;
             ReaderMediaClick = source.ReaderMediaClick;
             ReaderInlineVideoAutoplayMuted = source.ReaderInlineVideoAutoplayMuted;
@@ -2900,6 +4758,8 @@ namespace MeowChan
             GalleryMaxZoomPercent = source.GalleryMaxZoomPercent;
             PostFilterRuleLimit = source.PostFilterRuleLimit;
             HiddenPostLimit = source.HiddenPostLimit;
+            DeletionMarkLimit = source.DeletionMarkLimit;
+            DeletionMarkFileLimitMiB = source.DeletionMarkFileLimitMiB;
             QuickTagSuggestionCount = source.QuickTagSuggestionCount;
             QuickTagPanelSuggestionLimit = source.QuickTagPanelSuggestionLimit;
             QuickTagRecentCount = source.QuickTagRecentCount;
@@ -2909,13 +4769,56 @@ namespace MeowChan
             QuickTagSourceTagsPerMedium = source.QuickTagSourceTagsPerMedium;
             QuickTagMarkedMediaLimit = source.QuickTagMarkedMediaLimit;
             ReaderDateStyle = source.ReaderDateStyle;
+            if (source.ReaderColorScheme != source.SettingsBaselineReaderColorScheme)
+                ReaderColorScheme = source.ReaderColorScheme;
             ReaderSpoilers = source.ReaderSpoilers;
             GalleryFitUpscaleLimited = source.GalleryFitUpscaleLimited;
 
             ShortcutBindings = source.ShortcutBindings.Clone();
             Theme = source.Theme;
+            FollowSystemAccent = source.FollowSystemAccent;
+            WindowBorderColor = source.WindowBorderColor;
+            UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
+            if (source.SettingsBaselinePersonalAppearance is { } baselineAppearance)
+            {
+                Desktop.Theming.PersonalAppearance edited = source.PersonalAppearance;
+                PersonalAppearance = new Desktop.Theming.PersonalAppearance
+                {
+                    ShapePercent = edited.ShapePercent != baselineAppearance.ShapePercent ? edited.ShapePercent : PersonalAppearance.ShapePercent,
+                    DensityPercent = edited.DensityPercent != baselineAppearance.DensityPercent ? edited.DensityPercent : PersonalAppearance.DensityPercent,
+                    UiFontFamily = edited.UiFontFamily != baselineAppearance.UiFontFamily ? edited.UiFontFamily : PersonalAppearance.UiFontFamily,
+                    ReadingFontFamily = edited.ReadingFontFamily != baselineAppearance.ReadingFontFamily ? edited.ReadingFontFamily : PersonalAppearance.ReadingFontFamily,
+                    MonoFontFamily = edited.MonoFontFamily != baselineAppearance.MonoFontFamily ? edited.MonoFontFamily : PersonalAppearance.MonoFontFamily,
+                    ReaderFontDip = edited.ReaderFontDip != baselineAppearance.ReaderFontDip ? edited.ReaderFontDip : PersonalAppearance.ReaderFontDip,
+                    ReaderLineHeightPercent = edited.ReaderLineHeightPercent != baselineAppearance.ReaderLineHeightPercent ? edited.ReaderLineHeightPercent : PersonalAppearance.ReaderLineHeightPercent,
+                };
+            }
+            else
+            {
+                PersonalAppearance = source.PersonalAppearance;
+            }
+            ThemeManifestKiB = source.ThemeManifestKiB;
+            ThemeTokenEntries = source.ThemeTokenEntries;
+            ThemePackMiB = source.ThemePackMiB;
+            ThemeFontsMiB = source.ThemeFontsMiB;
+            ThemeFontFileKiB = source.ThemeFontFileKiB;
+            ThemeFontFiles = source.ThemeFontFiles;
+            IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx;
+            IconCacheBudgetMiB = source.IconCacheBudgetMiB;
+            SystemFontFamilyLimit = source.SystemFontFamilyLimit;
+            SystemFontConfigKiB = source.SystemFontConfigKiB;
+            IconPreference = source.IconPreference;
             Animations = source.Animations;
+            CopyAccentEffectsFrom(source);
+            ElevationAndFocusGlow = source.ElevationAndFocusGlow;
+            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
+            UiTextPercent = source.UiTextPercent;
+            MotionDurationPercent = source.MotionDurationPercent;
+            MotionEasing = source.MotionEasing;
+            MotionCategories = source.MotionCategories;
+            OverlayDepth = source.OverlayDepth;
+            LanguagePackEntries = source.LanguagePackEntries;
             Language = source.Language;
             foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })
             {
@@ -2933,6 +4836,7 @@ namespace MeowChan
             ReaderPostWidth = source.ReaderPostWidth;
             VideoAutoplay = source.VideoAutoplay;
             VideoStartMuted = source.VideoStartMuted;
+            VideoHardwareDecoding = source.VideoHardwareDecoding;
             // Gallery volume is also a direct preference. An unchanged settings
             // draft must not roll back a newer gallery adjustment.
             if (!source.SettingsBaselineVideoVolume.HasValue || source.VideoVolume != source.SettingsBaselineVideoVolume.Value)
@@ -2944,6 +4848,17 @@ namespace MeowChan
                 galleryDraft.ApplyTo(this);
             ShowShortcutHelp = source.ShowShortcutHelp;
             MediaFocusHidesHeader = source.MediaFocusHidesHeader;
+            FullscreenHeaderHideDelayMs = source.FullscreenHeaderHideDelayMs;
+            TileHoverPreview = source.TileHoverPreview;
+            ToastActionSeconds = source.ToastActionSeconds;
+            ToastWarningSeconds = source.ToastWarningSeconds;
+            ToastMinimumSeconds = source.ToastMinimumSeconds;
+            ToastMaximumSeconds = source.ToastMaximumSeconds;
+            TileHoverDelayMilliseconds = source.TileHoverDelayMilliseconds;
+            TileHoverMaximumEdgePixels = source.TileHoverMaximumEdgePixels;
+            GridArrowDebounceMilliseconds = source.GridArrowDebounceMilliseconds;
+
+            source.ImportedSettings?.Apply(source, this, includeDownloadPath: false);
         }
 
         internal void ForgetReadingPositionFile()
@@ -3008,6 +4923,7 @@ namespace MeowChan
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
             string filePath = Path.Combine(directory, "settings.json");
             DownloadPath = Path.GetFullPath(DownloadPath, _relativePathBaseDirectory);
+            StoredDownloadRoot = ConfirmedDownloadRoot;
             if (Origin == ProfileOrigin.ConfirmedNew && FirstRunSetupVersion == 0) FirstRunSetupPending = true;
             if (ShortcutBindings.HasRetiredOverrides) ShortcutBindings = ShortcutBindings.WithoutRetired(); // dead bindings of removed commands leave with the next save
             string json = JsonSerializer.Serialize(this, ConfigJsonContext.Default.Config);
@@ -3015,9 +4931,9 @@ namespace MeowChan
             if (System.Text.Encoding.UTF8.GetByteCount(json) > SettingsFileCeilingBytes)
                 throw new InvalidDataException($"The settings are larger than their fixed {SettingsFileCeilingBytes / (1024 * 1024)} MiB file ceiling; nothing was written.");
 
-            LoadStatus currentStatus = TryRead(filePath, _relativePathBaseDirectory, out _, out _);
+            LoadStatus currentStatus = TryRead(filePath, _relativePathBaseDirectory, out Config? previous, out _);
             string backupPath = filePath + ".bak";
-            LoadStatus backupStatus = TryRead(backupPath, _relativePathBaseDirectory, out _, out _);
+            LoadStatus backupStatus = TryRead(backupPath, _relativePathBaseDirectory, out Config? backup, out _);
             // Recheck destination too: a freshly constructed Config is not a recovery bypass.
             if (currentStatus is LoadStatus.Invalid or LoadStatus.Unsupported || backupStatus == LoadStatus.Unsupported
                 || currentStatus == LoadStatus.Missing && backupStatus != LoadStatus.Missing
@@ -3029,7 +4945,31 @@ namespace MeowChan
             if (currentStatus == LoadStatus.Valid && backupStatus == LoadStatus.Invalid)
                 AtomicJsonFile.PreserveFile(backupPath);
 
-            AtomicJsonFile.WriteAllText(filePath, json, backupCurrentFile: currentStatus == LoadStatus.Valid);
+            if (previous?._numericRepair is { IsCorrupt: true })
+                AtomicJsonFile.PreserveFile(filePath);
+
+            PendingThemePack? installed = PendingThemePack;
+            if (installed != null)
+            {
+                UserTheme theme = UserThemes.Themes.Single(theme => theme.PackageId == installed.Id);
+                ThemePackStore.Install(directory, installed, theme, ThemeLimits);
+            }
+            try
+            {
+                AtomicJsonFile.WriteAllText(filePath, json, backupCurrentFile: currentStatus == LoadStatus.Valid,
+                    allowEquivalentWindowsAcl: _writeLease != null);
+            }
+            catch
+            {
+                if (installed != null) ThemePackStore.Retire(directory, installed.Id);
+                throw;
+            }
+            PendingThemePack = null;
+            // The previous primary just became the backup. Keep assets reachable from either snapshot.
+            if (currentStatus == LoadStatus.Valid && previous != null && backup != null)
+                foreach (UserTheme old in backup.UserThemes.Themes)
+                    if (old.PackageId is { } id && !previous.UserThemes.ReferencesPackage(id) && !UserThemes.ReferencesPackage(id))
+                        ThemePackStore.Retire(directory, id);
             _profileDirectory = directory;
             Origin = ProfileOrigin.ExistingValid;
             LoadWarning = null;
@@ -3114,30 +5054,35 @@ namespace MeowChan
         internal const int SettingsFileCeilingBytes = 4 * 1024 * 1024;
 
         /// <summary>Reads at most <see cref="SettingsFileCeilingBytes"/>, decoded as <see cref="File.ReadAllText(string)"/> decodes.</summary>
-        private static string ReadSettingsText(string filePath)
+        private static string ReadSettingsText(string filePath, bool foreignRead = false)
         {
-            using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using FileStream stream = foreignRead ? RegularProfileFile.OpenForeignProfileRead(filePath)
+                : new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
             long length = stream.Length;
             if (length > SettingsFileCeilingBytes)
                 throw new InvalidDataException($"The settings file is larger than its fixed {SettingsFileCeilingBytes / (1024 * 1024)} MiB ceiling.");
             byte[] bytes = new byte[length];
-            try { stream.ReadExactly(bytes); }
+            try
+            {
+                stream.ReadExactly(bytes);
+                // Never judge a prefix: a file that grew meanwhile is read again on the next start.
+                if (stream.ReadByte() != -1)
+                    throw new InvalidDataException("The settings file changed while it was read.");
+            }
             catch (EndOfStreamException) { throw new InvalidDataException("The settings file changed while it was read."); }
-            // Never judge a prefix: a file that grew meanwhile is read again on the next start.
-            if (stream.ReadByte() != -1)
-                throw new InvalidDataException("The settings file changed while it was read.");
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
             using StreamReader reader = new(new MemoryStream(bytes, writable: false), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             return reader.ReadToEnd();
         }
 
-        private static LoadStatus TryRead(string filePath, string relativePathBaseDirectory, out Config? config, out string? error)
+        private static LoadStatus TryRead(string filePath, string relativePathBaseDirectory, out Config? config, out string? error, bool foreignRead = false)
         {
             config = null;
             error = null;
             string json;
             try
             {
-                json = ReadSettingsText(filePath);
+                json = ReadSettingsText(filePath, foreignRead);
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
@@ -3162,11 +5107,13 @@ namespace MeowChan
             // or allow SaveConfig to replace a file it could not inspect.
             try
             {
-                config = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config);
+                using JsonDocument document = JsonDocument.Parse(json);
+                SettingsNumericRepair? repair = RepairNumericSettings(json, document.RootElement);
+                config = JsonSerializer.Deserialize(repair?.Corrected ?? json, ConfigJsonContext.Default.Config);
                 if (config == null)
                     throw new InvalidDataException("The settings document contains null.");
+                config._numericRepair = repair;
 
-                using (JsonDocument document = JsonDocument.Parse(json))
                 {
                     // The old MinimizeToTray preference controlled close only.
                     // An explicit CloseToTray field marks the independent preferences.
@@ -3177,22 +5124,24 @@ namespace MeowChan
                     }
                     if (!document.RootElement.TryGetProperty(nameof(DownloadPath), out _))
                         config.DownloadPath = GetDefaultDownloadPath("oChan");
+                    config.MigrateMissingBandwidthLimiter(document.RootElement);
+                    config.MigrateMediaTrashDays(document.RootElement);
                     // A profile saved before the field existed predates the reduced work views: tell it once.
                     if (!document.RootElement.TryGetProperty(nameof(WorkViewNoticePending), out _))
                         config.WorkViewNoticePending = true;
+                    // Profiles saved before system notifications became opt-in carry the old default (on) rather than a choice.
+                    config.MigrateLoadedSystemNotificationDefaults(
+                        document.RootElement.TryGetProperty(nameof(SystemNotificationDefaultsVersion), out _));
+                    // A profile saved before the field existed predates the What's new upgrade notice: offer it once.
+                    if (!document.RootElement.TryGetProperty(nameof(WhatsNewSeenVersion), out _))
+                        config.WhatsNewSeenVersion = string.Empty;
+                    // Profiles saved before the adjustable dock also serialize the old 60 percent default.
+                    if (!document.RootElement.TryGetProperty(nameof(DownloadsDetailsDockSize), out _)
+                        && config.InspectorMediaHeightPercent == PreviousInspectorMediaHeightPercentDefault)
+                        config.InspectorMediaHeightPercent = InspectorMediaHeightPercentDefault;
                 }
-                // These three limits had no maximum before 1.1.0. A larger value an older version saved keeps the
-                // file loadable and is reduced to today's maximum, which is also what was effective for parallel downloads.
-                if (config.MaxParallelDownloads > MaxParallelDownloadsMaximum) config.MaxParallelDownloads = MaxParallelDownloadsMaximum;
-                if (config.BandwidthLimiter > BandwidthLimiterMaximumBytes) config.BandwidthLimiter = BandwidthLimiterMaximumBytes;
-                if (config.MinimumFreeSpaceGiB > MinimumFreeSpaceGiBMaximum) config.MinimumFreeSpaceGiB = MinimumFreeSpaceGiBMaximum;
-
-                // Coerce stored preferences only; edited candidates must pass Validate without coercion.
-                config.WorkViewSwitchNoticeSeconds = Math.Clamp(config.WorkViewSwitchNoticeSeconds,
-                    WorkViewSwitchNoticeSecondsMinimum, WorkViewSwitchNoticeSecondsMaximum);
-                config.ShutdownTimeLimitSeconds = Math.Clamp(config.ShutdownTimeLimitSeconds,
-                    ShutdownTimeLimitSecondsMinimum, ShutdownTimeLimitSecondsMaximum);
-
+                config.NormalizeLoadedSystemNotificationSettings();
+                config.NormalizeLoadedToastSettings();
                 config._relativePathBaseDirectory = relativePathBaseDirectory;
                 if (config.SchemaVersion != 1)
                 { error = $"Unsupported settings schema version: {config.SchemaVersion}."; config = null; return LoadStatus.Unsupported; }
@@ -3305,6 +5254,20 @@ namespace MeowChan
             reader.Skip();
             return 70;
         }
+        public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
+    }
+
+    internal sealed class DesktopPreferenceFullscreenHeaderHideDelayMsConverter : JsonConverter<int>
+    {
+        public override bool HandleNull => true;
+        public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value))
+                return value;
+            reader.Skip();
+            return Config.FullscreenHeaderHideDelayMsDefault;
+        }
+
         public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
     }
 

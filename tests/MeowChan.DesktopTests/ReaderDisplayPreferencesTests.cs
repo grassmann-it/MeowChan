@@ -11,19 +11,20 @@ namespace MeowChan.DesktopTests;
 public sealed class ReaderDisplayPreferencesTests
 {
     [Fact]
-    public void DefaultsPreserveTheExistingReaderGeometryAndSystemDate()
+    public void DefaultsUseCompactThumbnailsAndRetainTheDecoderBudgets()
     {
         ReaderDisplayPreferences preferences = new();
 
-        Assert.Equal(240, preferences.ReaderThumbnailWidth);
+        Assert.Equal(96, preferences.ReaderThumbnailWidth);
+        Assert.Equal(200, preferences.OpeningMediaWidth);
         Assert.Equal(ReaderDateStyle.System, preferences.ReaderDateStyle);
-        Assert.Equal(268, ReaderDisplayPreferences.EffectiveThumbnailWidth(preferences.ReaderThumbnailWidth, false) + 28);
+        Assert.Equal(124, ReaderDisplayPreferences.EffectiveThumbnailWidth(preferences.ReaderThumbnailWidth, false) + 28);
         Assert.Equal(new(240, 180), ReaderDisplayPreferences.DecodeBounds(preferences.ReaderThumbnailWidth, false));
         Assert.Equal(new(1040, 720), ReaderDisplayPreferences.DecodeBounds(preferences.ReaderThumbnailWidth, true));
     }
 
     [Theory]
-    [InlineData(int.MinValue, 120)]
+    [InlineData(int.MinValue, 64)]
     [InlineData(120, 120)]
     [InlineData(300, 300)]
     [InlineData(480, 480)]
@@ -46,31 +47,40 @@ public sealed class ReaderDisplayPreferencesTests
     }
 
     [Theory]
-    [InlineData(120, false, 480)]
-    [InlineData(240, false, 600)]
-    [InlineData(480, false, 840)]
-    [InlineData(120, true, 580)]
-    [InlineData(240, true, 760)]
-    [InlineData(480, true, 1120)]
-    public void ConfiguredPreviewWidthsGrowTheSlotAndKeepTheLegacyBesideThreshold(int configured, bool large, int threshold)
+    [InlineData(96, false, false, 456)]
+    [InlineData(96, false, true, 496)]
+    [InlineData(200, true, false, 560)]
+    [InlineData(200, true, true, 600)]
+    [InlineData(480, false, true, 880)]
+    public void PostLayoutReservesTextRoomBeforeUsingTheConfiguredImageEdge(int configured, bool opening, bool large, int threshold)
     {
-        int width = ReaderDisplayPreferences.EffectiveThumbnailWidth(configured, large);
-        foreach (bool beside in new[] { false, true })
+        foreach (bool fullSize in new[] { false, true })
         {
-            ReaderPostLayout layout = new();
-            layout.SetValue(ReaderPostLayout.ThumbnailWidthProperty, configured);
+            ReaderPostLayout layout = new() { IsOpeningPost = opening, MediaWidth = opening ? configured : 0 };
+            layout.SetValue(ReaderPostLayout.ThumbnailWidthProperty, opening ? 96 : configured);
             layout.SetValue(ReaderPostLayout.LargeReaderProperty, large);
-            Control media = new MeasuredControl(width, 100);
+            Control media = new MeasuredControl(configured, 100);
             Control body = new MeasuredControl(150, 50);
             layout.Children.Add(media);
             layout.Children.Add(body);
-            Size available = new(threshold - (beside ? 0 : 1), 1000);
+            Size available = new(threshold - (fullSize ? 0 : 1), 1000);
             layout.Measure(available);
             layout.Arrange(new Rect(available));
-            Assert.Equal(width, media.Bounds.Width);
-            Assert.Equal(beside ? 0d : 108d, body.Bounds.Y);
-            Assert.Equal(beside ? width + 12d : 0d, body.Bounds.X);
+            double image = fullSize ? configured : WorkspaceMetrics.PostThumbnailEdge + (large ? 16 : 28);
+            Assert.Equal(Math.Min(configured, image), media.Bounds.Width);
+            Assert.Equal(0d, body.Bounds.Y);
+            Assert.Equal(media.Bounds.Width + 12d, body.Bounds.X);
         }
+    }
+
+    [Theory]
+    [InlineData(330, 64, 64)]
+    [InlineData(410, 96, 64)]
+    [InlineData(720, 96, 200)]
+    public void DownloadsPostListKeepsItsTextRoom(double width, int reply, int opening)
+    {
+        Assert.Equal(reply, ReaderDisplayPreferences.PostPreviewEdge(Config.ReaderThumbnailWidthDefault, width, 220));
+        Assert.Equal(opening, ReaderDisplayPreferences.PostPreviewEdge(Config.ReaderOpeningMediaWidthDefault, width, 220));
     }
 
     // No fonts, native host or fixed Width/Height alignment: only the real panel's measure/arrange math.

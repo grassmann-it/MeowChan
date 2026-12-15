@@ -1,7 +1,11 @@
 """Native inventory/sharding/gate contracts; no full .NET suite or GUI needed."""
+from contextlib import redirect_stderr, redirect_stdout
 import copy
+from datetime import datetime
 import importlib.util
+import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -20,6 +24,16 @@ def inventory():
     # Each class stays on one worker, including all theory rows/methods.
     return [dict(id=f'{i}-{j}', method=f'Example.C{i:02}.Theory', deferred=False)
             for i in range(16) for j in range(1 + i % 3)]
+
+
+def stability_cases():
+    cls = 'MeowChan.DesktopTests.StabilityRunnerHostTests'
+    methods = [('HappyPathRunsThreeBoardsWithNineGetsAndSurvivesTheOfflinePhase', 2),
+               ('AnUnexpectedCatalogResponseStopsTheChanAfterOneRequestAndLaterBoardsAreNotRun', 4),
+               ('AnIntegrityMismatchIsAFailureWithoutAnExceptionAndOtherBoardsStillRun', 2)]
+    methods.extend((f'Fact{i}', 1) for i in range(15))
+    return [dict(id=f'{method}-{i}', method=f'{cls}.{method}', deferred=False)
+            for method, count in methods for i in range(count)]
 
 
 def write_trx(path, cases):
@@ -58,6 +72,31 @@ class ShardTests(unittest.TestCase):
         self.assertEqual(bins, runner.partition(list(reversed(cases))))
         self.assertEqual(next(i for i, b in enumerate(bins) if 'Example.C01.Theory' in b),
                          next(i for i, b in enumerate(bins) if 'Example.C01.Another' in b))
+
+    def test_native_sixteen_reserves_the_complete_stability_class_and_balances_the_rest(self):
+        stability = stability_cases()
+        other = inventory() + [dict(id='similar', method='MeowChan.DesktopTests.OtherStabilityRunnerHostTests.Fact',
+                                    deferred=False)]
+        cases = other + stability
+        bins = runner.partition(cases, shard_count=16, native=True)
+        expected = sorted({case['method'] for case in stability})
+        self.assertEqual(expected, bins[-1])
+        self.assertEqual(runner.partition(other, shard_count=15), bins[:-1])
+        self.assertEqual(bins, runner.partition(cases[::-1], shard_count=16, native=True))
+        allocated = [case['id'] for shard in bins for case in cases if case['method'] in shard]
+        self.assertEqual(sorted(case['id'] for case in cases), sorted(allocated))
+        self.assertEqual(23, sum(case['method'] in bins[-1] for case in cases))
+        path = self.root / 'stability.runsettings'
+        runner.write_settings(path, bins[-1])
+        self.assertEqual('|'.join(f'FullyQualifiedName={method}' for method in expected),
+                         ET.parse(path).findtext('./RunConfiguration/TestCaseFilter'))
+        self.assertEqual(runner.partition(cases, shard_count=12),
+                         runner.partition(cases, shard_count=12, native=True))
+        self.assertEqual(runner.partition(other, shard_count=16),
+                         runner.partition(other, shard_count=16, native=True))
+        shape = runner.inventory_shape(cases)
+        self.assertNotEqual(runner.plan_digest(shape, 16), runner.plan_digest(shape, 16, native=True))
+        self.assertEqual(runner.plan_digest(shape, 12), runner.plan_digest(shape, 12, native=True))
 
     def test_measured_low_row_costs_are_separated_and_growth_has_fallback(self):
         profile = dict(fallback_case_ms=10, classes={
@@ -102,21 +141,33 @@ class ShardTests(unittest.TestCase):
         cases = [dict(id=f'{name}-{i}', method=name + '.Measured', deferred=False)
                  for name, entry in profile['classes'].items() for i in range(entry['cases'])]
         weights = runner.class_weights(cases, profile)
-        bins = runner.partition(cases)
+        bins = runner.partition(cases, profile)
         flat = [method for shard in bins for method in shard]
         self.assertEqual(len(profile['classes']), len(flat))
         self.assertEqual(len(flat), len(set(flat)))
         self.assertEqual({c['method'] for c in cases}, set(flat))
         loads = [sum(weights[m.rsplit('.', 1)[0]] for m in shard) for shard in bins]
-        self.assertLess(max(loads) - min(loads), 1000)
-        # Reconstruct the retired case-count algorithm on the same measured data.
-        old_bins, counts = [[] for _ in range(8)], [0] * 8
-        for name in sorted(weights, key=lambda n: (-profile['classes'][n]['cases'], n)):
-            shard = min(range(8), key=lambda i: (counts[i], i))
-            old_bins[shard].append(name)
-            counts[shard] += profile['classes'][name]['cases']
-        old_loads = [sum(weights[name] for name in shard) for shard in old_bins]
-        self.assertGreater(max(old_loads), max(loads) * 1.3)
+        peak = max(loads)
+        self.assertLess(peak - min(loads), 1000)
+        # The last (lightest) class on the busiest shard went to a least-loaded
+        # shard. Its weight bounds how far that final load can exceed the mean.
+        last_weight = min(weights[method.rsplit('.', 1)[0]] for method in bins[loads.index(peak)])
+        self.assertLessEqual(len(bins) * peak, sum(weights.values()) + (len(bins) - 1) * last_weight)
+
+    def test_measured_partition_avoids_equal_case_count_weight_trap(self):
+        weights = {'Example.A': 8000, 'Example.B': 2000, 'Example.C': 8000, 'Example.D': 2000}
+        profile = dict(fallback_case_ms=1, classes={name: dict(milliseconds=weight, cases=1)
+                                                    for name, weight in weights.items()})
+        cases = [dict(id=name, method=name + '.Measured', deferred=False) for name in weights]
+        bins = runner.partition(cases, profile, shard_count=2)
+        self.assertCountEqual([case['method'] for case in cases], [method for shard in bins for method in shard])
+        loads = [sum(weights[method.rsplit('.', 1)[0]] for method in shard) for shard in bins]
+        # Equal case counts give the retired planner alphabetical round robin.
+        # That puts A and C together for a 16 s peak while LPT reaches 10 s.
+        alphabetical = sorted(weights)
+        count_peak = max(sum(weights[name] for name in alphabetical[lane::2]) for lane in range(2))
+        self.assertEqual([10000, 10000], loads)
+        self.assertLess(10 * max(loads), 7 * count_peak)
 
     def test_empty_or_invalid_inventory_fails_instead_of_running_unfiltered(self):
         for cases in ([], inventory()[:1], inventory() + inventory()[:1],
@@ -263,22 +314,26 @@ class ShardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.trx_coverage(self.root, cases, [c['method'] for c in cases])
 
-    def matrix(self, platforms=('macos-15',)):
-        cases = runner.validate_inventory(inventory())
-        bins = runner.partition(cases)
+    def matrix(self, platforms=('macos-15',), count=8, desktop_cases=None):
+        core = runner.validate_inventory(inventory())
+        desktop = runner.validate_inventory(desktop_cases) if desktop_cases is not None else core
+        plans = {name: (cases, runner.partition(cases, shard_count=count, native=True))
+                 for name, cases in (('core', core), ('desktop', desktop))}
         for platform in platforms:
-            for shard, assigned in enumerate(bins, 1):
+            for shard in range(1, count + 1):
                 directory = self.root / platform / f'shard-{shard:02}'
                 suites = []
                 for name, _ in runner.watchdog.PROJECTS:
+                    cases, bins = plans[name]
+                    assigned = bins[shard - 1]
                     target = directory / name / 'run/results'
                     write_trx(target / 'tests.trx', [c for c in cases if c['method'] in assigned])
                     suites.append(dict(name=name, passed=True, budget_seconds=300 if name == 'core' else 600,
                                        discovery=dict(OK, budget_seconds=60), run=dict(OK, budget_seconds=250),
                                        inventory=cases, inventory_sha256=runner.digest(cases), assigned=assigned,
-                                       plan_sha256=runner.plan_digest(runner.inventory_shape(cases)),
+                                       plan_sha256=runner.plan_digest(runner.inventory_shape(cases), count, native=True),
                                        coverage=runner.trx_coverage(target, cases, assigned)))
-                runner.write_json(directory / 'manifest.json', dict(schema=1, shard=shard, shard_count=8,
+                runner.write_json(directory / 'manifest.json', dict(schema=1, shard=shard, shard_count=count,
                     platform=platform, architecture=runner.ARCHITECTURES[platform], source=SOURCE, candidate=False, suites=suites, passed=True))
 
     def test_aggregate_requires_both_suites_and_all_eight_native_workers_per_platform(self):
@@ -289,6 +344,48 @@ class ShardTests(unittest.TestCase):
         (self.root / 'macos-15/shard-08/manifest.json').unlink()
         with self.assertRaises(ValueError):
             runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE)
+
+    def test_gate_requires_identical_inventory_and_plan_across_native_architectures(self):
+        arm, intel = runner.PLATFORMS
+        self.matrix((arm,))
+        self.matrix((intel,), desktop_cases=inventory() + stability_cases())
+        self.assertTrue(runner.aggregate(self.root / arm, [arm], SOURCE)['passed'])
+        self.assertTrue(runner.aggregate(self.root / intel, [intel], SOURCE)['passed'])
+        with self.assertRaisesRegex(ValueError, 'Workers disagree on native inventory: macos-15-intel/desktop'):
+            runner.aggregate(self.root, [arm, intel], SOURCE)
+
+    def test_ninth_worker_is_required_with_new_shard_count(self):
+        self.matrix(count=9)
+        self.assertTrue(runner.aggregate(self.root, ['macos-15'], SOURCE, 9, candidate=False)['passed'])
+        with self.assertRaisesRegex(ValueError, 'Wrong timeout profile'):
+            runner.aggregate(self.root, ['macos-15'], SOURCE, 9, candidate=True)
+        (self.root / 'macos-15/shard-09/manifest.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'Missing/extra workers'):
+            runner.aggregate(self.root, ['macos-15'], SOURCE, 9)
+
+    def test_extended_native_gate_requires_worker_sixteen_and_preserves_candidate_bound(self):
+        stability = stability_cases()
+        self.matrix(runner.PLATFORMS, count=16, desktop_cases=inventory() + stability)
+        result = runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE, 16, candidate=False)
+        self.assertTrue(result['passed'])
+        self.assertEqual(4, len(result['coverage']))
+        worker = self.root / 'macos-15-intel/shard-16'
+        path = worker / 'manifest.json'
+        manifest = json.loads(path.read_text())
+        desktop = manifest['suites'][1]
+        self.assertEqual(sorted({case['method'] for case in stability}), desktop['assigned'])
+        self.assertEqual(23, desktop['coverage']['discovered_cases'])
+        trx = worker / 'desktop/run/results/tests.trx'
+        original = trx.read_bytes()
+        write_trx(trx, stability[1:])
+        with self.assertRaisesRegex(ValueError, 'TRX definition inventory differs'):
+            runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE, 16, candidate=False)
+        trx.write_bytes(original)
+        with self.assertRaisesRegex(ValueError, 'Invalid shard count'):
+            runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE, 16, candidate=True)
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, 'Missing/extra workers'):
+            runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE, 16, candidate=False)
 
     def test_aggregate_rejects_source_inventory_assignment_status_and_suite_tampering(self):
         mutations = [lambda m: m.update(source='b'*40), lambda m: m.update(passed=False),
@@ -365,8 +462,139 @@ class ShardTests(unittest.TestCase):
         self.assertEqual(288, invoke.call_args_list[1].args[-1])
         self.assertIn('--settings', invoke.call_args_list[1].args[1])
 
+    def test_desktop_execution_timeout_reports_last_transitions_and_pre_cleanup_processes(self):
+        project = self.root / 'Probe.csproj'
+        assembly = self.root / 'bin/Release/net10.0/Probe.dll'
+        assembly.parent.mkdir(parents=True)
+        assembly.touch()
+        cases = [dict(id=f'00000000-0000-0000-0000-{i:012}', method=f'Example.{name}.Test', deferred=deferred)
+                 for i, (name, deferred) in enumerate((('Finished', False), ('Theory', True), ('Open', False)))]
+        finished, theory, pending = (case['id'] for case in cases)
+
+        def run(name, command, target, timeout):
+            target.mkdir(parents=True)
+            if name == 'discovery':
+                return dict(OK, seconds=9)
+            snapshot = target / 'processes.txt'
+            snapshot.write_text('50 1 50 S 09:48 dotnet test\n51 50 50 R 09:47 testhost\n'
+                                '52 50 50 Z+ 00:01 defunct\n53 1 53 R 00:03 unrelated\n', encoding='utf-8')
+            cutoff = datetime(2026, 12, 8, 12, 26, 30).timestamp()
+            os.utime(snapshot, (cutoff, cutoff))
+            transitions = [(0, finished, 'started.'), (1, finished, 'completed'),
+                           (2, theory, 'started.'), (3, theory, 'completed'),
+                           (4, pending, 'started.'), (31, pending, 'completed')]
+            trace = target / 'vstest-diag.datacollector.26-12-08.log'
+            trace.write_text(''.join(f'TpTrace Information: 0 : 51, 4, 2026/12/08, 12:26:{second:02}.000, '
+                                     f"123, datacollector.dll, DataCollectionTestCaseEventHandler: Test case "
+                                     f"'Display(arg: private-data) - {identity}' {event}\n"
+                                     for second, identity, event in transitions), encoding='utf-8')
+            return dict(OK, timeout=True, pid=50)
+
+        with mock.patch.object(runner.watchdog, 'run_one', side_effect=run), \
+             mock.patch.object(runner, 'discovery_inventory', return_value=cases), \
+             mock.patch.object(runner.time, 'monotonic', side_effect=[0, 12, 613]):
+            report = runner.run_suite('desktop', project, self.root / 'out', 1, 600, shard_count=1)
+        self.assertFalse(report['passed'], report)
+        self.assertEqual('Test process failed/timed out/left children', report['error'])
+        self.assertEqual(9, report['discovery']['seconds'])
+        self.assertEqual(588, report['remaining_seconds_after_discovery'])
+        diagnostics = report['failure_diagnostics']
+        self.assertEqual('execution', diagnostics['phase'])
+        live = diagnostics['live_processes_at_timeout']
+        self.assertEqual('2026/12/08, 12:26:30.000', live['at'])
+        self.assertEqual(2, live['count'])
+        self.assertEqual([50, 51], [p['pid'] for p in live['processes']])
+        progress = diagnostics['test_progress']
+        self.assertEqual('Example.Open', progress['last_started_class'])
+        self.assertEqual('Example.Finished', progress['last_completed_class'])
+        self.assertEqual('Example.Theory.Test', progress['last_completed_test']['method'])
+        self.assertEqual(1, progress['open_test_count'])
+        self.assertEqual([dict(method='Example.Open.Test', case_id=pending, at='2026/12/08, 12:26:04.000')],
+                         progress['open_tests'])
+        self.assertNotIn('private-data', json.dumps(diagnostics))
+
+    def test_timeout_distinguishes_empty_process_snapshot_from_missing_inventory(self):
+        result = dict(OK, timeout=True, pid=50)
+        diagnostics = runner.desktop_failure_diagnostics('discovery', self.root, result)
+        self.assertIsNone(diagnostics['live_processes_at_timeout'])
+        (self.root / 'processes.txt').write_text('\n', encoding='utf-8')
+        diagnostics = runner.desktop_failure_diagnostics('discovery', self.root, result)
+        self.assertEqual(0, diagnostics['live_processes_at_timeout']['count'])
+        self.assertEqual([], diagnostics['live_processes_at_timeout']['processes'])
+        self.assertIsNone(diagnostics['test_progress'])
+
+    def test_worker_logs_deduplicated_failures_and_missing_trx_without_private_output(self):
+        project = self.root / 'Probe.csproj'
+        assembly = self.root / 'bin/Release/net10.0/Probe.dll'
+        assembly.parent.mkdir(parents=True)
+        assembly.touch()
+        cases = [dict(id=str(i), method=f'Example.Tests.Test{i:02}', deferred=i == 0) for i in range(12)]
+        other_cases = [dict(id=f'other-{i}', method=f'Example.Other{i}.Test', deferred=False) for i in range(7)]
+        source = 'tests/MeowChan.Tests/ProfileDatabaseDrainTests.cs'
+        private = 'private-assertion-data'
+        output = self.root / 'out'
+        original_trx = None
+
+        def run(name, command, target, timeout):
+            nonlocal original_trx
+            target.mkdir(parents=True)
+            if name == 'discovery':
+                return dict(OK, command=command)
+            if name == 'core':
+                path = target / 'results/tests.trx'
+                root = write_trx(path, cases)
+                for row in root.findall('./Results/UnitTestResult'):
+                    row.set('outcome', 'Failed')
+                    row.set('testName', private)
+                    error_info = ET.SubElement(ET.SubElement(row, 'Output'), 'ErrorInfo')
+                    ET.SubElement(error_info, 'Message').text = private
+                    if row.get('executionId') == '0-1':
+                        ET.SubElement(error_info, 'StackTrace').text = (
+                            f'/private/{private}.cs(40,0): at Example.Dependency.Load()\n'
+                            f'/_/{source}(41,0): at Example.Tests.Test00({private})')
+                ET.ElementTree(root).write(path)
+                original_trx = path.read_bytes()
+            return dict(OK, exit_code=7, command=command, error=private)
+
+        projects = (('core', project), ('desktop', project))
+        with mock.patch.object(runner.sys, 'platform', 'darwin'), \
+             mock.patch.object(runner.host_platform, 'machine', return_value='arm64'), \
+             mock.patch.object(runner.subprocess, 'check_output', return_value=SOURCE), \
+             mock.patch.object(runner.watchdog, 'PROJECTS', projects), \
+             mock.patch.object(runner.watchdog, 'run_one', side_effect=run), \
+             mock.patch.object(runner, 'discovery_inventory', return_value=cases + other_cases), \
+             redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
+            self.assertFalse(runner.run_worker(1, 'macos-15', SOURCE, output))
+
+        job_log = stdout.getvalue() + stderr.getvalue()
+        self.assertIn('"exit_code": 7', job_log)
+        self.assertIn('core: failed methods=12 cases=13 unmapped_cases=0', job_log)
+        self.assertEqual(1, job_log.count('Example.Tests.Test00'))
+        self.assertIn(f'Test00 case=2 outcome=Failed failed_cases=2 frame={source}:41', job_log)
+        self.assertIn('Example.Tests.Test11 case=1 outcome=Failed failed_cases=1 frame=unavailable', job_log)
+        self.assertIn('desktop: TRX unavailable', job_log)
+        for forbidden in (str(self.root), private, 'Runtime-random', 'execution=0-1'):
+            self.assertNotIn(forbidden, job_log)
+        manifest = json.loads((output / 'shard-01/manifest.json').read_text())
+        self.assertEqual(private, manifest['suites'][0]['run']['error'])
+        self.assertEqual(original_trx, (output / 'shard-01/core/run/results/tests.trx').read_bytes())
+
+    def test_failure_log_text_budget_counts_every_omitted_method(self):
+        root = ET.Element('TestRun')
+        results = ET.SubElement(root, 'Results')
+        methods = {str(i): f'Example.Tests.{"LongName" * 28}{i:02}' for i in range(80)}
+        for identity in methods:
+            ET.SubElement(results, 'UnitTestResult', testId=identity, outcome='Failed')
+        details = runner.trx_failure_details(root, methods, self.root)
+        lines = runner.failure_log_lines('desktop', details)
+        shown = len(lines) - 2
+        self.assertGreater(shown, 10)
+        self.assertLess(shown, len(methods))
+        self.assertEqual(f'desktop: ... omitted_methods={len(methods) - shown}', lines[-1])
+        self.assertLessEqual(len('\n'.join(lines) + '\n'), runner.MAX_FAILURE_LOG_CHARS)
+
     def test_worker_continues_after_core_failure_and_refuses_stale_result_reuse(self):
-        def run(name, project, directory, shard, budget):
+        def run(name, project, directory, shard, budget, shard_count):
             return dict(name=name, passed=name == 'desktop')
         with mock.patch.object(runner.sys, 'platform', 'darwin'), \
              mock.patch.object(runner.host_platform, 'machine', return_value='arm64'), \
@@ -374,7 +602,8 @@ class ShardTests(unittest.TestCase):
              mock.patch.object(runner, 'run_suite', side_effect=run) as suites:
             self.assertFalse(runner.run_worker(1, 'macos-15', SOURCE, self.root))
             self.assertEqual(['core', 'desktop'], [call.args[0] for call in suites.call_args_list])
-            self.assertEqual([300, 600], [call.args[-1] for call in suites.call_args_list])
+            self.assertEqual([300, 600], [call.args[-2] for call in suites.call_args_list])
+            self.assertEqual([8, 8], [call.args[-1] for call in suites.call_args_list])
             with self.assertRaises(FileExistsError):
                 runner.run_worker(1, 'macos-15', SOURCE, self.root)
         manifest = json.loads((self.root / 'shard-01/manifest.json').read_text())

@@ -14,3 +14,8 @@ registry, media queue or archive and cannot substitute for those E2E checks.
 Uboachan site of the vichan family the same per-site thread/catalog fixture pair as
 the other family sites; they exercise its MD5/SHA-1 digest field, empty original
 names and the `ext: "deleted"` slot marker.
+
+`dobrochan-thread.json` and `dobrochan-catalog.json` (synthetic, 2026-12-02)
+cover the `/vichan/` deployment, zero-based catalog pages, multiple originals
+and a deleted middle slot. The desktop delivered-worker test reuses the thread
+fixture. [Site evidence](../../../plugins/Examples/VichanFamily/Sites/Dobrochan/README.md)

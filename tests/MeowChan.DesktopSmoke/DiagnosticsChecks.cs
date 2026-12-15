@@ -8,9 +8,11 @@ using Avalonia.Interactivity;
 using Avalonia.Automation;
 using Avalonia.Styling;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Http;
 using MeowChan.Interfaces;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -39,7 +41,7 @@ internal static class DiagnosticsChecks
         // Keep the isolated fixture as a retained page without introducing another native window.
         DiagnosticTarget? requested = null;
         Func<DiagnosticTarget, Task<CheckRequestStatus>> retryOperation = _ => Task.FromResult(CheckRequestStatus.Stale);
-        DiagnosticsPage page = new DiagnosticsPage(_ => false, _ => Task.CompletedTask, target =>
+        using DiagnosticsPage page = new DiagnosticsPage(_ => false, _ => Task.CompletedTask, target =>
         {
             requested = target;
             return retryOperation(target);
@@ -185,8 +187,9 @@ internal static class DiagnosticsChecks
                         foreach (string removedAction in new[] { "RetryDiagnosticButton", "OpenDiagnosticWatchButton", "RetryDiagnosticSelectionButton" })
                             Require(!page.FindControl<Button>(removedAction)!.IsEnabled,
                                 removedAction + " stayed enabled for a watch the host reported as removed.");
-                        Require(ToolTip.GetTip(page.FindControl<Button>("RetryDiagnosticButton")!) as string == Texts.T("diagnostics.removed"),
-                            "The disabled check action does not say that the watch was removed.");
+                        Require(ToolTip.GetTip(page.FindControl<Button>("RetryDiagnosticButton")!) as string
+                            == CommandBindings.Tooltip("watch.check", Texts.T("diagnostics.removed"), Texts.T("check.action"), "diagnostics"),
+                            "The disabled check action does not keep its shortcut and say that the watch was removed.");
                         Program.CaptureWindow(window, $"smoke-diagnostics-removed-{theme.ToLowerInvariant()}-{mode.ToLowerInvariant()}-{language}.png");
                         await Program.WaitUntilAsync(() => VisibleHeight(window.StatusPage.DiagnosticsHost, page.FindControl<TextBlock>("DiagnosticsActionError")!) >= 16);
                         Require(FitsDiagnosticsSegment(window, page, page.FindControl<Button>("RetryDiagnosticButton")!),
@@ -248,9 +251,7 @@ internal static class DiagnosticsChecks
 
     private static void RequireIconLabel(Button button, string expected)
     {
-        Require(button.Content is StackPanel panel && panel.Children.Count == 2
-            && panel.Children[0] is Control
-            && panel.Children[1] is TextBlock label && label.Text == expected,
+        Require(button.Content is IconLabel { Icon: not null } content && content.Text == expected,
             $"{button.Name} lost its icon or translated action label.");
     }
 
@@ -282,7 +283,7 @@ internal static class DiagnosticsChecks
                 "The healthy diagnostics fixture should list only the platform information rows, in the platform group.");
             Require(!(grid.ItemsSource?.Cast<DiagnosticEntry>().Any() ?? false),
                 "The healthy diagnostics table must hold no platform fact: those belong to the platform group.");
-            Require(platform.IsVisible && Equals(platform.Header, Texts.T("diagnostics.platform") + " (" + rows.Length + ")"),
+            Require(platform.IsVisible && Equals(platform.Header, Texts.T("diagnostics.platform") + " · " + Texts.Count("diagnostics.groupEntries", rows.Length)),
                 "The platform group lost its count header.");
             await Program.WaitUntilAsync(() =>
             {

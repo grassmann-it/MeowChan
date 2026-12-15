@@ -22,7 +22,7 @@ internal static class PluginNativeRepairHelper
         IDisposable scope = AvaloniaLocator.EnterScope();
         try
         {
-            AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(new RepairClipboard());
+            ClipboardChecks.BindFixture(new RepairClipboard());
             return scope;
         }
         catch { scope.Dispose(); throw; }

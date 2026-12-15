@@ -9,6 +9,8 @@ using Avalonia.LogicalTree;
 using Avalonia.Controls;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Layout;
 using Avalonia.Controls.Primitives;
 using MeowChan.Desktop.Commands;
@@ -20,14 +22,18 @@ public partial class SettingsEditor
 {
     private SectionNavigationController? _sectionNavigation;
     private string _selectedCategoryId = "settings.interface";
+    private Control? _mountedCategory;
+    private (string Id, string Title)[] _lastSectionSignature = Array.Empty<(string, string)>();
+    private string? _lastSectionLanguage;
 
     // Pages keep their editors and draft for this editor's entire lifetime.
-    private IEnumerable<(string Id, Control Page)> CategoryPages()
+    private IEnumerable<(string Id, Control Page)> CategoryPages(bool includeUnavailable = false)
     {
         yield return ("settings.interface", SettingsInterfacePage);
         yield return ("settings.reading-media", SettingsReadingMediaPage);
         yield return ("settings.downloads", SettingsDownloadsPage);
         yield return ("settings.worker-budgets", SettingsWorkerBudgetsPage);
+        if (includeUnavailable || _booruAccountSource != null) yield return ("settings.booru-accounts", SettingsBooruAccountsPage);
         yield return ("settings.updates", SettingsUpdatesPage);
         yield return ("settings.notifications", SettingsNotificationsSection);
         yield return ("settings.behavior", SettingsBehaviorPage);
@@ -35,22 +41,59 @@ public partial class SettingsEditor
         yield return ("settings.shortcuts", ShortcutsEditor);
     }
 
-    private void SelectCategory(string id, bool resetWorkViewOverview = true)
+    private void DetachInactiveCategories()
     {
-        if (!CategoryPages().Any(item => item.Id == id)) return;
+        foreach (var (id, page) in CategoryPages(includeUnavailable: true))
+        {
+            // Draft bindings and search labels stay current while the page is outside the tree.
+            page.DataContext = this;
+            if (id == _selectedCategoryId) _mountedCategory = page;
+            else if (page == SettingsWorkViewsPage) SettingsContentLayout.Children.Remove(page);
+            else SettingsContent.Children.Remove(page);
+        }
+    }
+
+    internal void SelectCategory(string id, bool resetWorkViewOverview = true)
+    {
+        Control? page = CategoryPages().FirstOrDefault(item => item.Id == id).Page;
+        if (page is null) return;
         bool changed = _selectedCategoryId != id;
         _selectedCategoryId = id;
-        foreach (var item in CategoryPages()) item.Page.IsVisible = item.Id == id;
-        foreach (ToggleButton button in SettingsCategoryLinks.Children.OfType<ToggleButton>())
+        // The overview's table scrolls internally and needs the finite height of the page.
+        bool showOverview = id == "settings.workviews";
+        SettingsContentLayout.RowDefinitions[0].Height = showOverview ? GridLength.Star : GridLength.Auto;
+        SettingsScrollViewer.VerticalScrollBarVisibility = showOverview ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        if (!ReferenceEquals(page, _mountedCategory))
         {
-            bool selected = Equals(button.Tag, id);
-            button.IsChecked = selected;
+            if (_mountedCategory is { } previous)
+            {
+                previous.IsVisible = false;
+                if (previous == SettingsWorkViewsPage) SettingsContentLayout.Children.Remove(previous);
+                else SettingsContent.Children.Remove(previous);
+            }
+            page.IsVisible = true;
+            if (showOverview) SettingsContentLayout.Children.Insert(0, page);
+            else SettingsContent.Children.Insert(0, page);
+            _mountedCategory = page;
         }
+        foreach (Grid header in SettingsSectionHeaders.Children.OfType<Grid>()) header.IsVisible = Equals(header.Tag, id);
+        SyncCategorySelection();
         if (id == "settings.workviews") EnsureWorkViewOverview();
-        if (id == "settings.worker-budgets") EnsureMediaFolders();
+        if (id == "settings.worker-budgets")
+        {
+            EnsureMediaFolders();
+        }
+        if (id == "settings.booru-accounts") RefreshBooruAccounts();
         // A regular category entry is not WV12 Details: leave no stale diff, page or text restriction behind.
         if (id == "settings.workviews" && resetWorkViewOverview) _workViewOverview?.SetDifferenceFilter(null);
-        if (changed) SettingsScrollViewer.Offset = default;
+        if (changed)
+        {
+            _searchJumpRevision++;
+            _errorRevealRevision++;
+            SettingsScrollViewer.Offset = default;
+        }
+        ApplyActiveCategoryLayoutIfNeeded();
+        RefreshModifiedFilterOnCategoryChanged();
     }
 
     private void SelectCategoryContaining(Control input)
@@ -166,7 +209,7 @@ public partial class SettingsEditor
 
     private void InitializeSectionNavigation()
     {
-        Desktop.Controls.PopupToggle.Prepare(SettingsMoreButton);
+        Desktop.WorkViews.WorkViewMoreSurface.PrepareKeyboardToggle(SettingsMoreButton);
         CommandBindings.BindExisting(SettingsMoreButton, MoreActionsCommandId);
         AutomationProperties.SetAutomationId(SettingsSections, SettingsSections.Name);
         SettingsSections.AddHandler(KeyDownEvent, (_, e) =>
@@ -186,11 +229,104 @@ public partial class SettingsEditor
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
         _sectionNavigation = new SectionNavigationController(SettingsScrollViewer, () => !_isClosed && IsEditable);
-        _sectionNavigation.Navigating += () => { _suppressPassiveErrorReveal = true; _errorRevealRevision++; };
+        _sectionNavigation.Navigating += () =>
+        {
+            _suppressPassiveErrorReveal = true;
+            _errorRevealRevision++;
+            _searchJumpRevision++;
+        };
         SettingsSections.Connect(_sectionNavigation);
         RefreshSectionNavigation();
         AttachedToVisualTree += (_, _) => RefreshSectionNavigation();
         DetachedFromVisualTree += (_, _) => { _sectionFocusTransferRevision++; _pendingSectionFocusTransfer = null; };
+    }
+
+    private void ActivateCategory(string id)
+    {
+        if (!IsEditable) return;
+        EnterSection(id);
+        SettingsSections.Navigate(id);
+        SyncCategorySelection();
+    }
+
+    private void SyncCategorySelection()
+    {
+        foreach (ToggleButton button in SettingsCategoryLinks.Children.OfType<ToggleButton>())
+        {
+            if (button is SettingsCategoryButton category) category.SyncSelection();
+            else button.IsChecked = Equals(button.Tag, _selectedCategoryId);
+        }
+    }
+
+    private sealed class SettingsCategoryButton : ToggleButton
+    {
+        private readonly Func<bool> _isSelected;
+        private readonly Action _activate;
+        private bool _syncingSelection;
+        private bool _inClick;
+
+        internal SettingsCategoryButton(string id, string title, Func<bool> isSelected, Action activate)
+        {
+            _isSelected = isSelected;
+            _activate = activate;
+            Tag = id;
+            HorizontalAlignment = HorizontalAlignment.Stretch;
+            HorizontalContentAlignment = HorizontalAlignment.Left;
+            Content = new TextBlock { Text = title, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+            Classes.Add("settings-category");
+            AutomationProperties.SetName(this, title);
+            CommandBindings.BindExisting(this, "sections.go-to");
+            SyncSelection();
+        }
+
+        protected override Type StyleKeyOverride => typeof(ToggleButton);
+        protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+        internal void SyncSelection()
+        {
+            if (_isSelected is null) return;
+            bool selected = _isSelected();
+            if (IsChecked == selected) return;
+            _syncingSelection = true;
+            try { IsChecked = selected; }
+            finally { _syncingSelection = false; }
+        }
+
+        // SettingsEditor owns which category is selected; never flip IsChecked locally on click or Toggle().
+        protected override void Toggle()
+        {
+            if (!_inClick) ActivateFromToggle();
+            else SyncSelection();
+        }
+
+        protected override void OnClick()
+        {
+            _inClick = true;
+            try { base.OnClick(); }
+            finally { _inClick = false; }
+            SyncSelection();
+        }
+
+        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+        {
+            base.OnPropertyChanged(change);
+            if (!_syncingSelection && change.Property == IsCheckedProperty) SyncSelection();
+        }
+
+        private void ActivateFromToggle()
+        {
+            _activate();
+            SyncSelection();
+        }
+
+        private sealed class Peer(SettingsCategoryButton owner) : ToggleButtonAutomationPeer(owner), IToggleProvider
+        {
+            void IToggleProvider.Toggle()
+            {
+                EnsureEnabled();
+                owner.ActivateFromToggle();
+            }
+        }
     }
 
     private void RefreshCategoryLinks(IReadOnlyList<SectionDescriptor> sections)
@@ -202,16 +338,16 @@ public partial class SettingsEditor
         SettingsCategoryLinks.Children.Clear();
         foreach (SectionDescriptor section in sections)
         {
-            var button = new ToggleButton { Tag = section.Id, HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                Content = new TextBlock { Text = section.Title, TextWrapping = Avalonia.Media.TextWrapping.Wrap } };
-            button.Classes.Add("settings-category");
-            AutomationProperties.SetName(button, section.Title);
-            CommandBindings.BindExisting(button, "sections.go-to");
+            string sectionId = section.Id;
+            var button = new SettingsCategoryButton(
+                sectionId,
+                section.Title,
+                () => string.Equals(_selectedCategoryId, sectionId, StringComparison.Ordinal),
+                () => ActivateCategory(sectionId));
             // A later Tab/focus back into navigation supersedes an older queued
             // section-target reveal. Normal activation focuses before Click.
             button.GotFocus += (_, _) => _sectionNavigation?.CancelPendingNavigation();
-            button.Click += (_, _) => SettingsSections.Navigate(section.Id);
+            button.Click += (_, _) => ActivateCategory(sectionId);
             SettingsCategoryLinks.Children.Add(button);
         }
         // Rebuilding labels must not turn an already-open WV12 Details visit into a normal entry.
@@ -220,60 +356,47 @@ public partial class SettingsEditor
             SettingsCategoryLinks.Children.OfType<Button>().FirstOrDefault(button => Equals(button.Tag, focused))?.Focus();
     }
 
-    // Scroll to the complete section header, not the title TextBlock. This keeps
-    // adjacent actions (especially Reset) visible after a category jump.
-    private static Control SectionHeaderTarget(Control target)
-    {
-        Grid? visualHeader = target.GetVisualAncestors().OfType<Grid>()
-            .FirstOrDefault(grid => grid.Classes.Contains("settings-section-header"));
-        if (visualHeader != null) return visualHeader;
-
-        Grid? logicalHeader = target.GetLogicalAncestors().OfType<Grid>()
-            .FirstOrDefault(grid => grid.Classes.Contains("settings-section-header"));
-        return logicalHeader ?? target;
-    }
-
     private void RefreshSectionNavigation()
     {
         if (_sectionNavigation == null || _isClosed) return;
         var sections = new List<SectionDescriptor>
         {
-            new("settings.interface", InterfaceTitle, () => SectionHeaderTarget(SettingsInterfaceHeading), () => SelectCategory("settings.interface"), () => SettingsInterfaceHeading),
-            new("settings.reading-media", ReadingMediaTitle, () => SectionHeaderTarget(SettingsReadingMediaHeading), () => SelectCategory("settings.reading-media"), () => SettingsReadingMediaHeading),
-            new("settings.downloads", DownloadsTitle, () => SectionHeaderTarget(SettingsDownloadsHeading), () => SelectCategory("settings.downloads"), () => SettingsDownloadsHeading),
-            new("settings.worker-budgets", StorageLimitsLabel, () => SectionHeaderTarget(SettingsWorkerBudgetsPageTitle),
-                () => { SelectCategory("settings.worker-budgets"); SettingsLimitsGroup.IsExpanded = true; SettingsWorkerBudgetsHeading.IsExpanded = true; }, () => SettingsWorkerBudgetsPageTitle),
-            new("settings.updates", UpdatesTitle, () => SectionHeaderTarget(SettingsUpdatesHeading), () => SelectCategory("settings.updates"), () => SettingsUpdatesHeading)
+            PinnedSection("settings.interface", InterfaceTitle, SettingsInterfaceHeading),
+            PinnedSection("settings.reading-media", ReadingMediaTitle, SettingsReadingMediaHeading),
+            PinnedSection("settings.downloads", DownloadsTitle, SettingsDownloadsHeading),
+            PinnedSection("settings.worker-budgets", StorageLimitsLabel, SettingsWorkerBudgetsPageTitle),
+            PinnedSection("settings.updates", UpdatesTitle, SettingsUpdatesHeading)
         };
-        AddOptional("settings.notifications", "SettingsNotificationsHeading");
-        sections.Add(new("settings.behavior", BehaviorTitle, () => SectionHeaderTarget(SettingsBehaviorHeading), () => SelectCategory("settings.behavior"), () => SettingsBehaviorHeading));
-        sections.Add(new("settings.workviews", WorkViewsTitle, () => SectionHeaderTarget(SettingsWorkViewsHeading), () => SelectCategory("settings.workviews"), () => SettingsWorkViewsHeading));
-        AddOptional("settings.shortcuts", "ShortcutsEditor");
+        if (_booruAccountSource != null)
+            sections.Insert(4, PinnedSection("settings.booru-accounts", BooruAccountsLabel, SettingsBooruAccountsHeading));
+        sections.Add(PinnedSection("settings.notifications", NotificationsTitle, SettingsNotificationsHeading));
+        sections.Add(PinnedSection("settings.behavior", BehaviorTitle, SettingsBehaviorHeading));
+        sections.Add(new("settings.workviews", WorkViewsTitle, () => SettingsContentLayout,
+            () => SelectCategory("settings.workviews"), () => SettingsWorkViewsHeading));
+        sections.Add(new("settings.shortcuts", MeowChan.Desktop.Localization.Texts.T("shortcuts.title"),
+            () => ShortcutsEditor.SectionHeading, () => SelectCategory("settings.shortcuts")));
         _sectionNavigation.SetSections(sections);
         SettingsSections.Refresh();
         SettingsSections.IsVisible = !SettingsCategories.IsVisible;
-        RefreshCategoryLinks(sections);
-        SearchLanguageRefreshed();
-
-        void AddOptional(string id, string name)
+        string language = MeowChan.Desktop.Localization.Texts.Language;
+        bool signatureChanged = !string.Equals(_lastSectionLanguage, language, StringComparison.Ordinal)
+            || _lastSectionSignature.Length != sections.Count
+            || sections.Where((section, index) => section.Id != _lastSectionSignature[index].Id
+                || !string.Equals(section.Title, _lastSectionSignature[index].Title, StringComparison.Ordinal)).Any();
+        if (signatureChanged || SettingsCategoryLinks.Children.Count != sections.Count)
         {
-            Control? target = this.FindControl<Control>(name);
-            if (target == null) return;
-            string title = target is TextBlock text ? text.Text ?? id
-                : MeowChan.Desktop.Localization.Texts.T("shortcuts.title");
-            sections.Add(new SectionDescriptor(id, title, () =>
-            {
-                Control? current = this.FindControl<Control>(name);
-                return name == "ShortcutsEditor"
-                    ? SectionHeaderTarget((current as MeowChan.Desktop.Commands.ShortcutEditor)?.SectionHeading ?? current)
-                    : SectionHeaderTarget(current);
-            }, () => SelectCategory(id), () =>
-            {
-                Control? current = this.FindControl<Control>(name);
-                return name == "ShortcutsEditor"
-                    ? (current as MeowChan.Desktop.Commands.ShortcutEditor)?.SectionHeading ?? current
-                    : current;
-            }));
+            _lastSectionLanguage = language;
+            _lastSectionSignature = sections.Select(section => (section.Id, section.Title)).ToArray();
+            RefreshCategoryLinks(sections);
+            if (signatureChanged) SearchLanguageRefreshed();
         }
+        else
+        {
+            SyncCategorySelection();
+        }
+
+        // The form starts at the scroll target while focus goes to the heading above the viewport.
+        SectionDescriptor PinnedSection(string id, string title, Control heading) =>
+            new(id, title, () => SettingsContent, () => EnterSection(id), () => heading);
     }
 }

@@ -12,7 +12,7 @@ internal static class RuleExtensionsLifetimeChecks
 {
     internal static async Task RunAsync(MainWindow window)
     {
-        ContentControl host = window.FindControl<ContentControl>("RulesPageHost")!;
+        ContentControl host = MergedSourcesSmoke.EnsureRulesHost(window);
         object? retained = host.Content;
         RuleExtensionsInput probe = new() { IsVisible = false };
         ExtensionTagDraft initial = new() { Rest = "image/jpeg" }; // Explicit fixture setup.

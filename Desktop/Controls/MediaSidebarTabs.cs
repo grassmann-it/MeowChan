@@ -20,6 +20,8 @@ internal sealed class MediaSidebarTabs
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
             Children = { Post, Tags }
         };
+        SegmentOperation.Describe(Row);
+        SelectTags(false);
     }
 
     internal ShrinkRowPanel Row { get; }
@@ -28,8 +30,7 @@ internal sealed class MediaSidebarTabs
 
     internal void SelectTags(bool selected)
     {
-        Post.IsChecked = !selected;
-        Tags.IsChecked = selected;
+        SegmentOperation.ApplySelection([Post, Tags], selected ? 1 : 0);
     }
 
     internal void Localize(string? tagsUnavailableReason = null, string? postCommandId = "gallery.context-toggle")
@@ -42,7 +43,7 @@ internal sealed class MediaSidebarTabs
 
     private static ToggleButton Tab(string name) => new()
     {
-        Name = name, Classes = { "media-control" }, HorizontalAlignment = HorizontalAlignment.Stretch, Height = WorkspaceMetrics.InputHeight,
+        Name = name, Classes = { "segment", "segment-single" }, HorizontalAlignment = HorizontalAlignment.Stretch,
         Content = new TextBlock { Classes = { "panel-action-label" }, TextTrimming = TextTrimming.CharacterEllipsis }
     };
 

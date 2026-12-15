@@ -7,9 +7,14 @@
     <ProjectReference Include="../../MeowChan.PluginHost/MeowChan.PluginHost.csproj" />
     <ProjectReference Include="../../MeowChan.PluginWorker/MeowChan.PluginWorker.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../plugins/Official/Danbooru/MeowChan.Plugin.Danbooru.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../plugins/Official/FourChan/MeowChan.Plugin.FourChan.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../plugins/Official/Philomena/MeowChan.Plugin.Philomena.csproj" />
     <ProjectReference Include="../MeowChan.PluginRuntime.Fixture/MeowChan.PluginRuntime.Fixture.csproj" />
     <ProjectReference Include="../PluginReauthorizationProbe/PluginReauthorizationProbe.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="../Shared/BuiltTestBinaries.cs" Link="BuiltTestBinaries.cs" />
+    <Compile Include="../../plugins/Official/Szurubooru/Szurubooru.cs" Link="Szurubooru.cs" />
+    <None Update="Fixtures/szurubooru/*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Fixtures/gallery-playback-vp8.webm" Link="Fixtures/gallery-playback-vp8.webm" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

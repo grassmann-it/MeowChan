@@ -56,7 +56,9 @@ When opening data written by an earlier release, stop all older applications and
 
 Removing a board stops catalog discovery while admitted threads continue. Removing a thread stops its work and suppresses automatic rediscovery; explicitly adding its URL clears that suppression. `SessionOptions` with `ApplyOptionsAsync` updates queue limits and future polling delays. Existing watches retain their assigned output roots. New directly added watches use the new root; threads discovered by an existing board inherit that board's assigned root. Persistence and settings-write errors are observable by the host.
 
-Files are stored under `{root}/{source}/{board}/{thread}/{mediaId}.{ext}`. The store verifies available size/hash evidence, publishes the complete file, then commits its manifest. Existing foreign files are preserved. A new store verifies saved media before reuse. Within a store, unchanged file fingerprints can reuse verification for up to ten minutes; preserving every fingerprint during an external edit can defer detection until that deadline.
+Files are stored under `{root}/{source}/{board}/{thread}/{mediaId}.{ext}`. The store verifies available size/hash evidence, publishes the complete file, then commits its manifest. Existing foreign files are preserved. At the store level, a new store verifies saved media before reuse, and a running store can reuse verification of unchanged file fingerprints for up to ten minutes.
+
+For journal-backed media work the download queue can also reuse a verification receipt across restarts. The receipt in the work journal must be fresh (default 72 hours, range 1–720), and the file stamp and manifest must still match, to skip reading and hashing the original again. A later media observation can schedule a background recheck for an expired receipt; expiry alone does not schedule one. Background checks start when the queue is idle and not paused (default cap 60 files/minute, range 1–600). A detected missing original or changed file stamp takes the regular repair path. An external edit that preserves the stamp can stay unnoticed until the contents are actually checked again. See [Downloader](../docs/Downloader.md) for details.
 
 ### Migrating a durable 1.0.2 library consumer
 
@@ -110,6 +112,8 @@ await session.StopAsync();
 ```
 
 The active profile and its SQLite catalog, `archive.db`, belong on local storage. Media directories may be on a NAS or network share; this does not make the catalog a shared network database. Keep the entire profile and the referenced media when backing up. Stop the writer before taking a simple file-copy backup.
+
+The primary profile databases, `archive.db` and `work-state.sqlite`, open in WAL mode on local volumes, including removable drives and volumes whose storage bus is unknown. Every writer uses `synchronous=FULL`, which syncs the WAL on each commit. Durability depends on the filesystem and device honoring flushes. Detected network filesystems and volumes where SQLite cannot use WAL fall back to `DELETE` with `FULL` after SQLite confirms the rollback journal. Before a profile backup or move, MeowChan drains database access and requires a complete checkpoint and `DELETE` mode for the files it copies.
 
 Both built-in providers capture post metadata from the same successful response used to discover media. New thread registrations enable capture; previously persisted watches without a capture preference start media-only. Existing preferences survive registration and restart. New threads discovered by an existing board use the new-thread default. For a live built-in watch, explicitly change capture with `BaseThread.SetCaptureEnabledAsync(bool)`; an offline registration can be changed through `ArchiveCatalog.SetCaptureEnabledAsync`. Turning capture off or removing a watch preserves previously stored posts and files.
 
@@ -256,10 +260,10 @@ not provide an atomic snapshot spanning selection, session state and export cont
 
 Query/argument validation can throw before a task is returned. Cancellation throws
 `OperationCanceledException` without publishing a partial result. `DisposeAsync`
-closes admission without waiting for already-running reads, which own their own
-connections and may finish; later reads fail with `ObjectDisposedException`.
-Dispose a reader after dependent exports have finished. The library never acquires
-a writer lease for these reads or creates a missing archive.
+closes admission and waits for admitted catalog and manifest reads to finish.
+Later reads fail with `ObjectDisposedException`. Dispose a reader after dependent
+exports have finished. The library never acquires a writer lease for these reads
+or creates a missing archive.
 
 Archive schema 2 indexes decoded inert text with bundled SQLite FTS5/trigram.
 One/two-character terms use a cancellable scan so short terms do not become false
@@ -280,12 +284,12 @@ last observed references; an observed HTML change replaces that post's old
 references transactionally. Resolution never fetches a remote target.
 `ArchiveText.PlainText` provides the same inert readable text used by indexing.
 
-Post attachments describe what the provider reported. To read actually saved bytes, obtain the thread's `MediaDirectories` and open each with `MediaAssetReader.OpenAsync`. This yields an immutable manifest view, including retained previous media versions, without scanning unrecorded files into the archive. `MediaManifestStatus` distinguishes missing, available and corrupt manifests; unsupported versions and I/O errors throw. Media paths may be temporarily unavailable even while local posts remain readable. Here `threadDirectory` is one of those recorded directories:
+Post attachments describe what the provider reported. To read actually saved bytes, obtain the thread's `MediaDirectories` and open each with `reader.OpenMediaManifestAsync` on its archive reader. This yields an immutable manifest view, including retained previous media versions, without scanning unrecorded files into the archive. A parked original stays in the manifest. A verified read reports its unavailability until a successful restore. A purge keeps the old download name reserved. `MediaManifestStatus` distinguishes missing, available and corrupt manifests; unsupported versions and I/O errors throw. Media paths may be temporarily unavailable even while local posts remain readable. Here `threadDirectory` is one of those recorded directories:
 
 ```csharp
 using MeowChan.Storage;
 
-MediaAssetSnapshot assets = await MediaAssetReader.OpenAsync(threadDirectory);
+MediaAssetSnapshot assets = await reader.OpenMediaManifestAsync(threadDirectory);
 foreach (MediaAssetReference asset in assets.GetPage(offset: 0, limit: 100))
 {
     Console.WriteLine($"{asset.AssetId}: {asset.OriginalFileName} ({asset.Length} bytes)");

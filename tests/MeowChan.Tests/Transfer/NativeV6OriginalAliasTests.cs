@@ -200,6 +200,7 @@ public sealed class NativeV6OriginalAliasTests
             await File.WriteAllBytesAsync(Path.Combine(directory, DerivedName), IncomingBytes);
         JsonObject manifest = await ReadManifestAsync(directory);
         manifest["Version"] = 6;
+        manifest["AttachmentBindings"]![existing.Reference.RevisionKey] = JsonSerializer.SerializeToNode(existing);
         manifest["OriginalEvidence"] = JsonSerializer.SerializeToNode(evidence);
         manifest["DerivedRepresentations"] = JsonSerializer.SerializeToNode(derived);
         await File.WriteAllTextAsync(Path.Combine(directory, ManifestName), manifest.ToJsonString());

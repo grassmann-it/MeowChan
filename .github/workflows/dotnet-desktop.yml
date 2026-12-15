@@ -43,7 +43,7 @@ on:
           - macos-15
           - macos-15-intel
       offline_lane:
-        description: Lane for offline-retest only (ubuntu/windows, scenario all; no GUI, packaging or candidate work)
+        description: Lane in the selected portable shard count for offline-retest (ubuntu/windows, scenario all)
         type: choice
         required: false
         default: lane-c
@@ -52,8 +52,29 @@ on:
           - lane-b
           - lane-c
           - lane-d
+          - lane-e
+          - lane-f
+          - lane-g
+          - lane-h
+          - lane-i
+          - lane-j
+          - lane-k
+          - lane-l
+      portable_shards:
+        description: Portable workers per platform for full validation or GUI-only (4–12)
+        type: number
+        default: 5
+      macos_shards:
+        description: Native workers per macOS architecture (8–12, up to 16 for manual validate all or GUI-only)
+        type: number
+        default: 9
+      macos_playback:
+        description: Run playback on the non-shipping Debug DMGs during full manual validation
+        type: boolean
+        required: false
+        default: false
       scenario:
-        description: Native GUI scenarios (Focused gallery/GIF/media-input/tray diagnostics; candidates require all)
+        description: Focused scenarios (legacy-trash and media-cache-ab require macos-diagnose and macos-15-intel; candidates require all)
         type: choice
         required: false
         default: all
@@ -65,7 +86,9 @@ on:
           - gallery-features
           - gif-playback
           - media-input
+          - media-cache-ab
           - tray-lifecycle
+          - legacy-trash
 
 permissions:
   contents: read
@@ -75,18 +98,64 @@ env:
   MEOWCHAN_DISABLE_UPDATE_CHECK: '1'
 
 concurrency:
-  group: desktop-${{ github.workflow }}-${{ github.ref }}-${{ inputs.mode || 'validate' }}-${{ inputs.mode == 'validate' && inputs.platform || 'all' }}-${{ inputs.mode == 'validate' && inputs.scenario || 'all' }}-${{ inputs.mode == 'offline-retest' && inputs.offline_lane || 'none' }}-${{ inputs.mode == 'smoke-retest' && inputs.smoke || 'none' }}
+  group: ${{ inputs.scenario == 'legacy-trash' && (inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && 'legacy-trash-' || 'invalid-legacy-trash-') || '' }}desktop-${{ github.workflow }}-${{ github.ref }}-${{ inputs.mode || 'validate' }}-${{ inputs.mode == 'validate' && inputs.platform || 'all' }}-${{ inputs.mode == 'validate' && inputs.scenario || 'all' }}-${{ inputs.mode == 'offline-retest' && inputs.offline_lane || 'none' }}-${{ inputs.mode == 'smoke-retest' && inputs.smoke || 'none' }}${{ inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && inputs.scenario == 'media-input' && '-intel-poster' || '' }}${{ inputs.scenario == 'media-cache-ab' && '-intel-poster-cache' || '' }}
   cancel-in-progress: true
 
 jobs:
+  reject-legacy-trash-dispatch:
+    name: Reject invalid Intel diagnosis dispatch
+    if: github.event_name == 'workflow_dispatch' && (inputs.scenario == 'legacy-trash' || inputs.scenario == 'media-cache-ab') && (inputs.mode != 'macos-diagnose' || inputs.platform != 'macos-15-intel')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo '::error::Invalid Intel diagnosis dispatch: requires mode=macos-diagnose and platform=macos-15-intel'
+          exit 1
+
+  validate-plan:
+    if: github.event_name != 'workflow_dispatch' || (inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'validate' || inputs.mode == 'offline-retest' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      portable_shards: ${{ steps.plan.outputs.portable_shards }}
+      macos_shards: ${{ steps.plan.outputs.macos_shards }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        shell: bash
+        env:
+          VALIDATE_MODE: ${{ inputs.mode || 'validate' }}
+          VALIDATE_SCENARIO: ${{ inputs.scenario || 'all' }}
+          VALIDATE_PLATFORM: ${{ inputs.platform || 'all' }}
+          OFFLINE_LANE: ${{ inputs.offline_lane || 'lane-c' }}
+          PORTABLE_SHARDS: ${{ inputs.portable_shards }}
+          MACOS_SHARDS: ${{ inputs.macos_shards }}
+        run: |
+          count_args=()
+          if [[ -n "$PORTABLE_SHARDS" ]]; then count_args+=(--portable-shards "$PORTABLE_SHARDS"); fi
+          if [[ -n "$MACOS_SHARDS" ]]; then count_args+=(--macos-shards "$MACOS_SHARDS"); fi
+          python3 scripts/balance-validation.py matrix --event "$GITHUB_EVENT_NAME" \
+            --mode "$VALIDATE_MODE" --scenario "$VALIDATE_SCENARIO" --platform "$VALIDATE_PLATFORM" \
+            --offline-lane "$OFFLINE_LANE" "${count_args[@]}" --github-output "$GITHUB_OUTPUT" \
+            --report artifacts/validate-plan.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: validate-plan
+          path: artifacts/validate-plan.json
+          if-no-files-found: error
+          retention-days: 14
   validate:
-    if: github.event_name != 'workflow_dispatch' || inputs.mode == 'validate' || inputs.mode == 'offline-retest' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'
+    name: validate (${{ matrix.os }}, ${{ matrix.lane }}, ${{ matrix.full }}${{ matrix.mac_shard && format(', {0}', matrix.mac_shard) || '' }})
+    needs: validate-plan
+    if: github.event_name != 'workflow_dispatch' || (inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'validate' || inputs.mode == 'offline-retest' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.mode == 'offline-retest') && ((!inputs.platform || inputs.platform == 'all') && format('{{"include":[{{"os":"ubuntu-24.04","lane":"{0}","full":false}},{{"os":"ubuntu-24.04-arm","lane":"{0}","full":false}},{{"os":"windows-2022","lane":"{0}","full":false}}]}}', inputs.offline_lane) || format('{{"include":[{{"os":"{0}","lane":"{1}","full":false}}]}}', inputs.platform, inputs.offline_lane)) || (github.event_name != 'workflow_dispatch' || !inputs.platform || inputs.platform == 'all') && ((github.event_name != 'workflow_dispatch' || !inputs.scenario || inputs.scenario == 'all' || inputs.scenario == 'gui-only') && '{"include":[{"os":"ubuntu-24.04","lane":"lane-a","full":true},{"os":"ubuntu-24.04","lane":"lane-b","full":false},{"os":"ubuntu-24.04","lane":"lane-c","full":false},{"os":"ubuntu-24.04","lane":"lane-d","full":false},{"os":"ubuntu-24.04-arm","lane":"lane-a","full":true},{"os":"ubuntu-24.04-arm","lane":"lane-b","full":false},{"os":"ubuntu-24.04-arm","lane":"lane-c","full":false},{"os":"ubuntu-24.04-arm","lane":"lane-d","full":false},{"os":"windows-2022","lane":"lane-a","full":true},{"os":"windows-2022","lane":"lane-b","full":false},{"os":"windows-2022","lane":"lane-c","full":false},{"os":"windows-2022","lane":"lane-d","full":false},{"os":"macos-15","lane":"native","full":true,"mac_shard":1},{"os":"macos-15","lane":"native-02","full":false,"mac_shard":2},{"os":"macos-15","lane":"native-03","full":false,"mac_shard":3},{"os":"macos-15","lane":"native-04","full":false,"mac_shard":4},{"os":"macos-15","lane":"native-05","full":false,"mac_shard":5},{"os":"macos-15","lane":"native-06","full":false,"mac_shard":6},{"os":"macos-15","lane":"native-07","full":false,"mac_shard":7},{"os":"macos-15","lane":"native-08","full":false,"mac_shard":8},{"os":"macos-15-intel","lane":"native","full":true,"mac_shard":1},{"os":"macos-15-intel","lane":"native-02","full":false,"mac_shard":2},{"os":"macos-15-intel","lane":"native-03","full":false,"mac_shard":3},{"os":"macos-15-intel","lane":"native-04","full":false,"mac_shard":4},{"os":"macos-15-intel","lane":"native-05","full":false,"mac_shard":5},{"os":"macos-15-intel","lane":"native-06","full":false,"mac_shard":6},{"os":"macos-15-intel","lane":"native-07","full":false,"mac_shard":7},{"os":"macos-15-intel","lane":"native-08","full":false,"mac_shard":8}]}' || '{"include":[{"os":"ubuntu-24.04","lane":"lane-a","full":true},{"os":"ubuntu-24.04","lane":"lane-b","full":false},{"os":"ubuntu-24.04","lane":"lane-c","full":false},{"os":"ubuntu-24.04","lane":"lane-d","full":false},{"os":"ubuntu-24.04-arm","lane":"lane-a","full":true},{"os":"ubuntu-24.04-arm","lane":"lane-b","full":false},{"os":"ubuntu-24.04-arm","lane":"lane-c","full":false},{"os":"ubuntu-24.04-arm","lane":"lane-d","full":false},{"os":"windows-2022","lane":"lane-a","full":true},{"os":"windows-2022","lane":"lane-b","full":false},{"os":"windows-2022","lane":"lane-c","full":false},{"os":"windows-2022","lane":"lane-d","full":false},{"os":"macos-15","lane":"native","full":true,"mac_shard":1},{"os":"macos-15-intel","lane":"native","full":true,"mac_shard":1}]}') || (inputs.platform == 'macos-15' || inputs.platform == 'macos-15-intel') && ((github.event_name != 'workflow_dispatch' || !inputs.scenario || inputs.scenario == 'all' || inputs.scenario == 'gui-only') && format('{{"include":[{{"os":"{0}","lane":"native","full":true,"mac_shard":1}},{{"os":"{0}","lane":"native-02","full":false,"mac_shard":2}},{{"os":"{0}","lane":"native-03","full":false,"mac_shard":3}},{{"os":"{0}","lane":"native-04","full":false,"mac_shard":4}},{{"os":"{0}","lane":"native-05","full":false,"mac_shard":5}},{{"os":"{0}","lane":"native-06","full":false,"mac_shard":6}},{{"os":"{0}","lane":"native-07","full":false,"mac_shard":7}},{{"os":"{0}","lane":"native-08","full":false,"mac_shard":8}}]}}', inputs.platform) || format('{{"include":[{{"os":"{0}","lane":"native","full":true,"mac_shard":1}}]}}', inputs.platform)) || format('{{"include":[{{"os":"{0}","lane":"lane-a","full":true}},{{"os":"{0}","lane":"lane-b","full":false}},{{"os":"{0}","lane":"lane-c","full":false}},{{"os":"{0}","lane":"lane-d","full":false}}]}}', inputs.platform)) }}
+      matrix: ${{ fromJSON(needs.validate-plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    # Existing checks, scoped native regressions and two genuine old-release replays.
-    timeout-minutes: 75
+    # INT-R28 Intel reached 75 minutes before tray evidence finalized. Reserve
+    # another 22 minutes for the full native offline step and 8 for finalization.
+    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 105 || 75 }}
     steps:
       - uses: actions/checkout@v7
         id: checkout_source
@@ -102,7 +171,7 @@ jobs:
           RETEST_PLATFORM: ${{ inputs.platform }}
           RETEST_SCENARIO: ${{ inputs.scenario }}
         run: |
-          case "$RETEST_LANE" in lane-a|lane-b|lane-c|lane-d) ;; *) echo "invalid offline_lane: $RETEST_LANE" >&2; exit 1;; esac
+          case "$RETEST_LANE" in lane-[a-l]) ;; *) echo "invalid offline_lane: $RETEST_LANE" >&2; exit 1;; esac
           case "$RETEST_PLATFORM" in macos-*) echo "offline-retest does not support macOS" >&2; exit 1;; esac
           test "$RUNNER_OS" != macOS
           test "$RETEST_SCENARIO" = all
@@ -119,6 +188,8 @@ jobs:
         id: setup_dotnet
         with:
           global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages*.lock.json'
       - name: Record SDK and source commit
         id: record_source
         # Keep independent checks running so one failure yields a complete evidence set.
@@ -179,6 +250,18 @@ jobs:
         continue-on-error: true
         if: github.event_name != 'workflow_dispatch' || inputs.scenario == 'all'
         run: dotnet build MeowChan.sln --configuration Release --no-restore
+      - name: Verify native Booru keyring persistence across test processes
+        id: native_booru_keyring
+        continue-on-error: true # Required by the final validation gate in the selected cells.
+        if: steps.build_all.outcome == 'success' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all') && ((matrix.os == 'windows-2022' && matrix.lane == 'lane-c') || (matrix.mac_shard == 1 && ((matrix.os == 'macos-15' && inputs.platform != 'macos-15-intel') || (matrix.os == 'macos-15-intel' && inputs.platform == 'macos-15-intel'))))
+        timeout-minutes: ${{ matrix.os == 'macos-15' && 16 || 8 }}
+        shell: bash
+        run: |
+          python scripts/run-native-booru-keyring.py
+          if [[ "${{ matrix.os }}" == macos-15 ]]; then
+            test "$RUNNER_ARCH" = ARM64
+            python scripts/run-native-booru-keyring.py --mac-cleanup
+          fi
       - name: Build process-test probe in the test configuration
         id: process_probe
         # The probe is a non-solution project referenced without an assembly
@@ -187,6 +270,34 @@ jobs:
         continue-on-error: true
         if: runner.os != 'macOS' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all')
         run: dotnet build tests/PluginReauthorizationProbe/PluginReauthorizationProbe.csproj --configuration Release --no-restore
+      - name: Install Linux media runtime and virtual display
+        id: linux_setup
+        # Keep independent checks running so one failure yields a complete evidence set.
+        continue-on-error: true
+        # Offline Desktop tests also decode video posters through the system VLC runtime.
+        if: runner.os == 'Linux' && (matrix.full || github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')
+        run: |
+          # The hosted x64 Azure mirror can make GUI setup exceed the job deadline.
+          # Keep Ubuntu signature verification and ARM's ports mirror unchanged.
+          if [[ "$RUNNER_ARCH" == X64 ]]; then
+            sudo python3 - <<'PY'
+          from pathlib import Path
+          paths = [Path('/etc/apt/sources.list')]
+          paths += list(Path('/etc/apt/sources.list.d').glob('*.list'))
+          paths += list(Path('/etc/apt/sources.list.d').glob('*.sources'))
+          paths += list(Path('/etc/apt').glob('apt-mirrors*.txt'))
+          for path in paths:
+              if path.is_file():
+                  before = path.read_text()
+                  after = before.replace('http://azure.archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu')
+                  after = after.replace('https://azure.archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu')
+                  if after != before:
+                      path.write_text(after)
+          PY
+            sudo python3 -I scripts/configure-ubuntu-ci-mirrors.py
+          fi
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends vlc libvlc5 libvlccore9 xvfb xauth openbox x11-utils dbus-daemon python3-dbus python3-gi libdbus-1-3 libx11-6 libice6 libsm6 libfontconfig1 fonts-dejavu-core pulseaudio pulseaudio-utils bubblewrap
       - name: Run core and desktop offline test shards
         id: core_tests
         # Keep independent checks running so one failure yields a complete evidence set.
@@ -198,17 +309,15 @@ jobs:
         timeout-minutes: 35
         shell: bash
         run: |
-          # A focused offline-retest executes only this lane's cell + unchanged
-          # project owners. It is NOT a four-lane/platform coverage proof.
           python scripts/run-dotnet-shards.py --lane "${{ matrix.lane }}" \
-            --desktop-platform "${{ matrix.os }}" --source "$(git rev-parse HEAD)" \
+            --desktop-shard-count "${{ matrix.workers }}" --desktop-platform "${{ matrix.os }}" --source "$(git rev-parse HEAD)" \
             --results-root test-results/offline-shards
       - name: Run native macOS offline test shard with bounded diagnostics
         id: mac_tests
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
         if: runner.os == 'macOS' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all')
-        # Eight native machines partition each compiled inventory; no suite replay.
+        # Native workers partition each compiled inventory.
         # Discovery is INCLUDED in the unchanged 300/600s (candidate 390/810s)
         # bounds. Leave two minutes for diagnostic sampling and group cleanup.
         timeout-minutes: 22
@@ -218,7 +327,8 @@ jobs:
             watchdog_args=(--candidate-validation)
           fi
           python3 scripts/run-macos-test-shards.py run --shard "${{ matrix.mac_shard }}" \
-            --platform "${{ matrix.os }}" --source "$(git rev-parse HEAD)" "${watchdog_args[@]}"
+            --shard-count "${{ matrix.workers }}" --platform "${{ matrix.os }}" \
+            --source "$(git rev-parse HEAD)" "${watchdog_args[@]}"
       - name: Check package layout fixtures
         id: package_fixtures
         # Keep independent checks running so one failure yields a complete evidence set.
@@ -241,6 +351,7 @@ jobs:
           python -m unittest discover -s tests -p test_public_api_policy.py -v || fixture_status=$?
           python -m unittest discover -s tests -p test_ci_desktop_preparation.py -v || fixture_status=$?
           python -m unittest discover -s tests -p test_validation_gate.py -v || fixture_status=$?
+          python -m unittest discover -s tests -p test_native_booru_keyring.py -v || fixture_status=$?
           python -m unittest discover -s tests -p test_tray_lifecycle_selector.py -v || fixture_status=$?
           python -m unittest discover -s tests -p test_macos_test_watchdog.py -v || fixture_status=$?
           python -m unittest discover -s tests -p test_macos_test_shards.py -v || fixture_status=$?
@@ -278,12 +389,32 @@ jobs:
         continue-on-error: true
         shell: bash
         run: cp tests/MeowChan.DesktopSmoke/obj/project.assets.json artifacts/build-evidence/desktop-smoke-assets.json
+      - name: Record runner image for graphical harness cache
+        id: smoke_cache_image
+        if: matrix.balanced && steps.build_all.outcome == 'success' && steps.smoke_restore.outcome == 'success'
+        shell: bash
+        run: printf 'version=%s\n' "${ImageVersion:-}" >> "$GITHUB_OUTPUT"
+      - name: Restore exact-source graphical harness output
+        id: smoke_cache
+        if: steps.smoke_cache_image.outputs.version != ''
+        uses: actions/cache/restore@v5
+        with:
+          path: tests/MeowChan.DesktopSmoke/bin/Release/net10.0
+          key: validate-smoke-v1-${{ matrix.os }}-${{ runner.arch }}-${{ steps.smoke_cache_image.outputs.version }}-${{ github.sha }}-${{ hashFiles('global.json') }}
       - name: Build graphical harness
         id: smoke_build
         if: (matrix.full || (inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')))
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        run: dotnet build tests/MeowChan.DesktopSmoke/MeowChan.DesktopSmoke.csproj --configuration Release --no-restore
+        shell: bash
+        env:
+          SMOKE_CACHE_HIT: ${{ steps.smoke_cache.outputs.cache-hit }}
+        run: |
+          if [[ "$SMOKE_CACHE_HIT" == true ]]; then
+            test -f tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll
+          else
+            dotnet build tests/MeowChan.DesktopSmoke/MeowChan.DesktopSmoke.csproj --configuration Release --no-restore
+          fi
       - name: Verify plugin delivery in desktop and transitive harness outputs
         id: plugin_delivery
         if: (matrix.full || (inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')))
@@ -301,50 +432,33 @@ jobs:
           esac
           python scripts/package-plugins.py --verify bin/Release/net10.0 --runtime "$plugin_rid" --development --report artifacts/build-evidence/desktop-plugins.json
           python scripts/package-plugins.py --verify tests/MeowChan.DesktopSmoke/bin/Release/net10.0 --runtime "$plugin_rid" --development --report artifacts/build-evidence/smoke-plugins.json
-      - name: Install Linux virtual display and private session bus
-        id: linux_setup
-        # Keep independent checks running so one failure yields a complete evidence set.
+      - name: Save verified graphical harness output
+        if: steps.smoke_cache.outcome == 'success' && steps.smoke_cache.outputs.cache-hit != 'true' && steps.smoke_build.outcome == 'success' && steps.plugin_delivery.outcome == 'success'
         continue-on-error: true
-        if: (matrix.full || (inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only'))) && (runner.os == 'Linux')
-        run: |
-          # The hosted x64 Azure mirror can make GUI setup exceed the job deadline.
-          # Keep Ubuntu signature verification and ARM's ports mirror unchanged.
-          if [[ "$RUNNER_ARCH" == X64 ]]; then
-            sudo python3 - <<'PY'
-          from pathlib import Path
-          paths = [Path('/etc/apt/sources.list')]
-          paths += list(Path('/etc/apt/sources.list.d').glob('*.list'))
-          paths += list(Path('/etc/apt/sources.list.d').glob('*.sources'))
-          paths += list(Path('/etc/apt').glob('apt-mirrors*.txt'))
-          for path in paths:
-              if path.is_file():
-                  before = path.read_text()
-                  after = before.replace('http://azure.archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu')
-                  after = after.replace('https://azure.archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu')
-                  if after != before:
-                      path.write_text(after)
-          PY
-          fi
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends vlc libvlc5 libvlccore9 xvfb xauth openbox x11-utils dbus-daemon python3-dbus python3-gi libdbus-1-3 libx11-6 libice6 libsm6 libfontconfig1 fonts-dejavu-core pulseaudio pulseaudio-utils bubblewrap
+        uses: actions/cache/save@v5
+        with:
+          path: tests/MeowChan.DesktopSmoke/bin/Release/net10.0
+          key: ${{ steps.smoke_cache.outputs.cache-primary-key }}
       - name: Exercise native graphical startup and fallback paths
         id: smoke_normal
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: (matrix.full || (inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only'))) && (github.event_name != 'workflow_dispatch' || (inputs.scenario != 'gallery-errors' && inputs.scenario != 'gallery-features' && inputs.scenario != 'gif-playback' && inputs.scenario != 'media-input' && inputs.scenario != 'tray-lifecycle'))
+        if: (matrix.balanced && matrix.scenes != '' || !matrix.balanced && matrix.full) && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only' || inputs.scenario == 'selection')
         # Each normal scope has a fresh process/profile and its own bounded evidence.
         shell: bash
         env:
-          GUI_CI_SCENARIO: ${{ inputs.scenario || 'all' }}
+          GUI_CI_SCENES: ${{ matrix.scenes }}
           # Optional compositor evidence is uploaded with each scene's regular captures.
           MEOWCHAN_MAC_SCREENSHOTS: ${{ runner.os == 'macOS' && '1' || '0' }}
         run: |
+          scene_args=()
+          if [[ -n "$GUI_CI_SCENES" ]]; then scene_args=(--scenes "$GUI_CI_SCENES"); fi
           python scripts/run-gui-ci-scenes.py \
             --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll \
             --timeout "${{ runner.os == 'macOS' && '300' || '180' }}" \
             ${{ runner.os != 'Linux' && '--allow-native-desktop' || '' }} \
             ${{ inputs.scenario == 'selection' && '--selection-only' || '' }} \
-            ${{ inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only') && format('--shard {0} --workers {1}', matrix.mac_shard || (matrix.lane == 'lane-a' && 1 || matrix.lane == 'lane-b' && 2 || matrix.lane == 'lane-c' && 3 || 4), runner.os == 'macOS' && 8 || 4) || '' }} \
+            "${scene_args[@]}" \
             --output artifacts/desktop-smoke
 
       # Dedicated Program.cs branches return before the ordinary normal/reader-ux
@@ -357,7 +471,7 @@ jobs:
         id: smoke_plugins
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: matrix.full && ((github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only') && runner.os == 'Linux')
+        if: contains(matrix.tasks, 'smoke_plugins')
         shell: bash
         env:
           MEOWCHAN_PLUGIN_RESELECTION_ONLY: '1'
@@ -369,7 +483,7 @@ jobs:
         # The registry runner isolates entries and continues after individual failures;
         # the candidate gate below still rejects this step unless every entry passes.
         continue-on-error: true
-        if: matrix.full && (github.event_name == 'workflow_dispatch' && (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') && runner.os == 'Linux' && runner.arch == 'X64')
+        if: contains(matrix.tasks, 'smoke_1_1_registry') && github.event_name == 'workflow_dispatch' && (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') && runner.os == 'Linux' && runner.arch == 'X64'
         run: |
           python scripts/gui-ci-safety.py
           python scripts/run-desktop-smoke.py \
@@ -383,13 +497,14 @@ jobs:
             --only media-page-booru-captures \
             --only media-menu-surfaces \
             --only settings-reader-display \
+            --require-passed \
             --timeout 300 \
             --output artifacts/desktop-smoke-1.1-registry
       - name: Replay genuine 1.0.0 and 1.0.1 profiles with confirmed new selections
         id: upgrade_replay
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: matrix.full && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all')
+        if: contains(matrix.tasks, 'upgrade_replay')
         shell: bash
         run: |
           python scripts/gui-ci-safety.py
@@ -405,7 +520,7 @@ jobs:
         id: upgrade_102_replay
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: matrix.full && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all')
+        if: contains(matrix.tasks, 'upgrade_102_replay')
         shell: bash
         run: |
           python scripts/gui-ci-safety.py
@@ -554,7 +669,7 @@ jobs:
         id: first_run
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: (((inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')) && ((runner.os == 'macOS' && matrix.mac_shard == 2) || (runner.os != 'macOS' && matrix.lane == 'lane-b'))) || (matrix.full && !(inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')))) && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')
+        if: contains(matrix.tasks, 'first_run')
         shell: bash
         env:
           MEOWCHAN_FIRST_RUN_SETUP_ONLY: '1'
@@ -565,7 +680,7 @@ jobs:
         id: preference_startup
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: (((inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')) && ((runner.os == 'macOS' && matrix.mac_shard == 3) || (runner.os != 'macOS' && matrix.lane == 'lane-a'))) || (matrix.full && !(inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')))) && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')
+        if: contains(matrix.tasks, 'preference_startup')
         shell: bash
         env:
           MEOWCHAN_PREFERENCE_STARTUP_ONLY: '1'
@@ -576,7 +691,7 @@ jobs:
         id: scoped_diagnostics
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: (((inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')) && ((runner.os == 'macOS' && matrix.mac_shard == 4) || (runner.os != 'macOS' && matrix.lane == 'lane-d'))) || (matrix.full && !(inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')))) && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')
+        if: contains(matrix.tasks, 'scoped_diagnostics')
         shell: bash
         env:
           MEOWCHAN_COMPACT_DIAGNOSTICS_ONLY: '1'
@@ -622,7 +737,7 @@ jobs:
         id: reader_media
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: (((inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')) && ((runner.os == 'macOS' && matrix.mac_shard == 7) || (runner.os != 'macOS' && matrix.lane == 'lane-d'))) || (matrix.full && !(inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')))) && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')
+        if: contains(matrix.tasks, 'reader_media')
         shell: bash
         env:
           MEOWCHAN_READER_MEDIA_INPUT_ONLY: '1'
@@ -634,7 +749,7 @@ jobs:
         id: gallery_features
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: (((inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')) && ((runner.os == 'macOS' && matrix.mac_shard == 8) || (runner.os != 'macOS' && matrix.lane == 'lane-b'))) || (matrix.full && !(inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')))) && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only' || inputs.scenario == 'gallery-features')
+        if: contains(matrix.tasks, 'gallery_features') || (!matrix.balanced && matrix.full && github.event_name == 'workflow_dispatch' && inputs.scenario == 'gallery-features')
         shell: bash
         env:
           MEOWCHAN_GALLERY_PLAYBACK_FEATURES_ONLY: '1'
@@ -654,30 +769,39 @@ jobs:
         id: media_input
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: (((inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')) && ((runner.os == 'macOS' && matrix.mac_shard == 2) || (runner.os != 'macOS' && matrix.lane == 'lane-c'))) || (matrix.full && !(inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')))) && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'media-input')
+        if: contains(matrix.tasks, 'media_input') || (!matrix.balanced && matrix.full && github.event_name == 'workflow_dispatch' && inputs.scenario == 'media-input')
         shell: bash
         run: |
           python scripts/gui-ci-safety.py
+          media_status=0
           if [[ "$RUNNER_OS" == Linux ]]; then
             python scripts/with-private-null-audio.py --report artifacts/private-audio/media-native-input.json -- \
-              python scripts/test-media-interaction-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll --timeout 240 --require-audio-output --output artifacts/media-native-input
+              python scripts/test-media-interaction-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll --timeout 240 --require-audio-output --output artifacts/media-native-input || media_status=$?
+            drop_options=(--output artifacts/media-original-drop-xvfb)
           else
-            python scripts/test-media-interaction-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll --allow-native-desktop --timeout 240 --output artifacts/media-native-input
+            python scripts/test-media-interaction-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll --allow-native-desktop --timeout 240 --output artifacts/media-native-input || media_status=$?
+            drop_options=(--allow-native-desktop --output artifacts/media-original-drop-native)
           fi
+          MEOWCHAN_MEDIA_ORIGINAL_DROP_ONLY=1 python scripts/run-desktop-smoke.py \
+            --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll \
+            --mode normal --expect-scenario normal+MEOWCHAN_MEDIA_ORIGINAL_DROP_ONLY --timeout 100 "${drop_options[@]}" || media_status=$?
+          exit "$media_status"
       - name: Exercise tray lifecycle separately on the disposable runner
         id: tray_lifecycle
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: (((inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')) && ((runner.os == 'macOS' && matrix.mac_shard == 3) || (runner.os != 'macOS' && matrix.lane == 'lane-a'))) || (matrix.full && !(inputs.mode != 'offline-retest' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'gui-only')))) && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all' || inputs.scenario == 'tray-lifecycle')
+        if: contains(matrix.tasks, 'tray_lifecycle') || (!matrix.balanced && matrix.full && github.event_name == 'workflow_dispatch' && inputs.scenario == 'tray-lifecycle')
+        timeout-minutes: 5
         shell: bash
         run: |
           python scripts/gui-ci-safety.py
-          python scripts/run-desktop-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll --allow-native-desktop --timeout 180 --mode tray-lifecycle --output artifacts/desktop-tray-stress
+          python scripts/run-desktop-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll \
+            --allow-native-desktop --timeout 180 --mode tray-lifecycle --expect-scenario tray-lifecycle --output artifacts/desktop-tray-stress
       - name: Check native Linux tray host lifecycle on private DBus
         id: tray_host
         # Keep independent checks running so one failure yields a complete evidence set.
         continue-on-error: true
-        if: matrix.full && (runner.os == 'Linux' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all'))
+        if: contains(matrix.tasks, 'tray_host')
         shell: bash
         run: |
           python scripts/gui-ci-safety.py
@@ -758,27 +882,16 @@ jobs:
         if: always()
         shell: bash
         env:
+          REQUIRED_STEPS: ${{ matrix.required }}
           VALIDATION_STEPS: ${{ toJSON(steps) }}
+          VALIDATION_CELL: ${{ toJSON(matrix) }}
         run: |
-          # Preserve the offline/release planner. The GUI-only overlay assigns
-          # required scene receipts and dedicated GUI steps to existing workers;
-          # every worker must pass its own gate. Focused input scenarios retain
-          # their original single-primary requirements. Push/PR are full.
-          required_csv="$(python3 scripts/compute-validation-required.py \
-            --event-name "${{ github.event_name }}" \
-            --mode "${{ inputs.mode }}" \
-            --scenario "${{ inputs.scenario }}" \
-            --lane "${{ matrix.lane }}" \
-            --runner-os "$RUNNER_OS" \
-            --runner-arch "$RUNNER_ARCH")"
-          if [[ "${{ inputs.mode }}" != offline-retest && ( "${{ github.event_name }}" != workflow_dispatch || ( "${{ inputs.scenario }}" == all || "${{ inputs.scenario }}" == gui-only ) ) ]]; then
-            required_csv="$(python3 scripts/gui-ci-plan.py --required "$required_csv" \
-              --shard "${{ matrix.mac_shard || (matrix.lane == 'lane-a' && 1 || matrix.lane == 'lane-b' && 2 || matrix.lane == 'lane-c' && 3 || 4) }}" --runner-os "$RUNNER_OS" --scenario "${{ inputs.scenario || 'all' }}")"
-          fi
+          test -n "$REQUIRED_STEPS"
           python3 scripts/aggregate-release-gates.py steps \
             --json-env VALIDATION_STEPS \
-            --required "$required_csv" \
+            --required "$REQUIRED_STEPS" \
             --report artifacts/build-evidence/release-validation-gate.json
+          python3 scripts/balance-validation.py verify-cell --smoke-output artifacts/desktop-smoke
       - name: Upload portable Desktop shard coverage
         if: always() && runner.os != 'macOS' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all')
         uses: actions/upload-artifact@v7
@@ -823,6 +936,7 @@ jobs:
             artifacts/closure-gallery-errors/**
             artifacts/closure-reader-media-input/**
             artifacts/media-native-input/**
+            artifacts/media-original-drop-*/**
             artifacts/private-audio/**
             artifacts/desktop-tray-host/**
             artifacts/desktop-tray-stress/**
@@ -833,11 +947,11 @@ jobs:
           retention-days: ${{ github.event_name == 'workflow_dispatch' && inputs.scenario == 'selection' && 2 || 14 }}
 
   # Matrix success alone is insufficient: verify matching source/inventory,
-  # all eight workers per selected native platform, and every actual TRX row.
+  # all planned workers per selected native platform, and every actual TRX row.
   macos-offline-gate:
     name: Native macOS offline coverage (fail-closed)
     if: ${{ always() && (github.event_name != 'workflow_dispatch' || ((inputs.mode == 'validate' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') && inputs.scenario == 'all' && (!inputs.platform || inputs.platform == 'all' || inputs.platform == 'macos-15' || inputs.platform == 'macos-15-intel'))) }}
-    needs: validate
+    needs: [validate, validate-plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -854,7 +968,11 @@ jobs:
           if [[ "${{ inputs.platform }}" == macos-* ]]; then
             platforms=(--platform "${{ inputs.platform }}")
           fi
-          python3 scripts/run-macos-test-shards.py aggregate \
+          profile=--no-candidate-validation
+          if [[ "${{ inputs.mode }}" == prerelease-candidate || "${{ inputs.mode }}" == stable-candidate ]]; then
+            profile=--candidate-validation
+          fi
+          python3 scripts/run-macos-test-shards.py aggregate --shard-count "${{ needs.validate-plan.outputs.macos_shards }}" "$profile" \
             --input artifacts/macos-offline-inputs --source "$(git rev-parse HEAD)" \
             "${platforms[@]}" --report artifacts/macos-offline-gate.json
       - uses: actions/upload-artifact@v7
@@ -869,7 +987,7 @@ jobs:
     name: Portable Desktop four-lane coverage (fail-closed)
     # A one-lane offline-retest deliberately cannot satisfy full coverage.
     if: ${{ always() && (github.event_name != 'workflow_dispatch' || ((inputs.mode == 'validate' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') && inputs.scenario == 'all' && (!inputs.platform || inputs.platform == 'all' || inputs.platform == 'ubuntu-24.04' || inputs.platform == 'ubuntu-24.04-arm' || inputs.platform == 'windows-2022'))) }}
-    needs: validate
+    needs: [validate, validate-plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -886,7 +1004,7 @@ jobs:
           if [[ -n "${{ inputs.platform }}" && "${{ inputs.platform }}" != all ]]; then
             platforms=(--platform "${{ inputs.platform }}")
           fi
-          python3 scripts/desktop-test-shards.py \
+          python3 scripts/desktop-test-shards.py --shard-count "${{ needs.validate-plan.outputs.portable_shards }}" \
             --input artifacts/desktop-offline-inputs --source "$(git rev-parse HEAD)" \
             "${platforms[@]}" --report artifacts/desktop-offline-gate.json
       - uses: actions/upload-artifact@v7
@@ -992,7 +1110,7 @@ jobs:
       - name: Restore selected runtime
         run: dotnet restore MeowChan.csproj -p:RuntimeIdentifier=${{ matrix.runtime }} -p:Configuration=Release --locked-mode -p:SelfContained=true -p:PublishSingleFile=true -warnaserror:NU1900
       - name: Publish self-contained application
-        run: dotnet publish MeowChan.csproj --configuration Release --runtime ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true --output publish-output/${{ matrix.runtime }}
+        run: dotnet publish MeowChan.csproj --configuration Release --runtime ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output publish-output/${{ matrix.runtime }}
       - name: Validate slim distribution and selected external video runtime
         run: |
           python scripts/check-desktop-package.py publish-output/${{ matrix.runtime }} ${{ matrix.runtime }}
@@ -1041,7 +1159,7 @@ jobs:
           retention-days: 7
 
   macos-package:
-    if: github.event_name != 'workflow_dispatch' || (inputs.mode == 'validate' && inputs.scenario == 'all' && (!inputs.platform || inputs.platform == 'all')) || inputs.mode == 'macos-package' || inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate')
+    if: github.event_name != 'workflow_dispatch' || (inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && ((inputs.mode == 'validate' && inputs.scenario == 'all' && (!inputs.platform || inputs.platform == 'all')) || inputs.mode == 'macos-package' || inputs.mode == 'package-media' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
     strategy:
       fail-fast: false
       matrix:
@@ -1053,7 +1171,7 @@ jobs:
             os: macos-15-intel
             cpu: x86_64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.runtime == 'osx-x64' && 60 || 30 }}
+    timeout-minutes: ${{ matrix.runtime == 'osx-x64' && 90 || 60 }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -1105,7 +1223,7 @@ jobs:
       - name: Sign app inside-out and verify ZIP round trip
         run: python3 scripts/package-macos.py --publish-dir artifacts/macos-publish --output-dir artifacts/macos-bundle --version ${{ steps.metadata.outputs.version }} --runtime ${{ matrix.runtime }} --sign-adhoc --archive artifacts/macos-packages/MeowChan-${{ steps.metadata.outputs.version }}-${{ matrix.runtime }}.zip
       - name: Create DMG and verify mounted, copied app and Applications shortcut
-        run: python3 scripts/package-macos-dmg.py --bundle artifacts/macos-bundle/MeowChan.app --dmg artifacts/macos-packages/MeowChan-${{ steps.metadata.outputs.version }}-${{ matrix.runtime }}.dmg --copied-root artifacts/macos-extracted --runtime ${{ matrix.runtime }} > artifacts/macos-evidence/dmg.json
+        run: python3 scripts/package-macos-dmg.py --bundle artifacts/macos-bundle/MeowChan.app --dmg artifacts/macos-packages/MeowChan-${{ steps.metadata.outputs.version }}-${{ matrix.runtime }}.dmg --copied-root artifacts/macos-extracted --runtime ${{ matrix.runtime }} > "$RUNNER_TEMP/meowchan-release-dmg.json"
       - name: Retain signature and closure evidence from DMG-installed app
         shell: bash
         run: |
@@ -1116,6 +1234,7 @@ jobs:
           python3 scripts/package-plugins.py --verify artifacts/macos-extracted/MeowChan.app/Contents/Resources/application --runtime ${{ matrix.runtime }} --report artifacts/macos-evidence/plugins.json
           shasum -a 256 "$archive" > "$archive.sha256"
           cp "$archive.sha256" artifacts/macos-evidence/archive.sha256
+          mv "$RUNNER_TEMP/meowchan-release-dmg.json" artifacts/macos-evidence/dmg.json
           echo "Native self-contained ad-hoc DMG; mounted and copied app verified. No Developer ID, notarization or Gatekeeper acceptance claim. Real VLC playback remains a separate acceptance check." >> "$GITHUB_STEP_SUMMARY"
       - name: Record Release versus Debug acceptance boundary
         shell: bash
@@ -1159,7 +1278,7 @@ jobs:
       - name: Start and gracefully stop the non-shipping Debug DMG-installed apphost
         run: python3 scripts/macos-apphost-smoke.py artifacts/acceptance-macos-extracted/MeowChan.app/Contents/MacOS/MeowChan --evidence-dir artifacts/acceptance-macos-evidence
       - name: Exercise native gallery playback from the non-shipping Debug DMG-installed apphost
-        if: inputs.mode == 'macos-package' || inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate')
+        if: inputs.mode == 'macos-package' || inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'validate' && inputs.macos_playback)
         run: python3 scripts/apphost-playback-smoke.py artifacts/acceptance-macos-extracted/MeowChan.app/Contents/MacOS/MeowChan --allow-native-desktop --evidence-dir artifacts/acceptance-macos-evidence/playback
       - name: Exercise the non-shipping Debug DMG-installed apphost download, restore, export and desktop workflow
         if: inputs.mode == 'macos-package' || inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate')
@@ -1189,7 +1308,7 @@ jobs:
           retention-days: 7
 
   package-media:
-    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
+    if: github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
     strategy:
       fail-fast: false
       matrix:
@@ -1198,7 +1317,7 @@ jobs:
             os: windows-2022
             cpu: X64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -1224,7 +1343,7 @@ jobs:
       - name: Restore the actual release package contract
         run: dotnet restore MeowChan.csproj --artifacts-path artifacts/media-build -p:RuntimeIdentifier=${{ matrix.runtime }} -p:Configuration=Release --locked-mode -p:SelfContained=true -p:PublishSingleFile=true -warnaserror:NU1900
       - name: Publish self-contained single-file application
-        run: dotnet publish MeowChan.csproj --artifacts-path artifacts/media-build -c Release -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true --output artifacts/media-publish
+        run: dotnet publish MeowChan.csproj --artifacts-path artifacts/media-build -c Release -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output artifacts/media-publish
       - name: Verify media assembly smoke boundary
         run: python scripts/apphost-acceptance-boundary.py artifacts/media-publish/MeowChan.exe --configuration Release
       - name: Validate slim distribution and selected native video runtime
@@ -1256,7 +1375,7 @@ jobs:
       - name: Debug acceptance - Restore the non-shipping acceptance contract
         run: dotnet restore MeowChan.csproj --artifacts-path artifacts/acceptance-media-build -p:RuntimeIdentifier=${{ matrix.runtime }} -p:Configuration=Debug -p:MeowChanAcceptancePublish=true --locked-mode -p:SelfContained=true -p:PublishSingleFile=true -warnaserror:NU1900
       - name: Debug acceptance - Publish self-contained single-file application
-        run: dotnet publish MeowChan.csproj --artifacts-path artifacts/acceptance-media-build -c Debug -p:MeowChanAcceptancePublish=true -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true --output artifacts/acceptance-media-publish
+        run: dotnet publish MeowChan.csproj --artifacts-path artifacts/acceptance-media-build -c Debug -p:MeowChanAcceptancePublish=true -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output artifacts/acceptance-media-publish
       - name: Verify acceptance-media assembly smoke boundary
         run: python scripts/apphost-acceptance-boundary.py artifacts/acceptance-media-publish/MeowChan.exe --configuration Debug
       - name: Debug acceptance - Validate slim distribution and selected native video runtime
@@ -1309,7 +1428,7 @@ jobs:
           retention-days: 7
 
   linux-distribution:
-    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'package-media' || inputs.mode == 'linux-distribution' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
+    if: github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'package-media' || inputs.mode == 'linux-distribution' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
     strategy:
       fail-fast: false
       matrix:
@@ -1381,6 +1500,8 @@ jobs:
           sudo apt-get install --yes libvlc5 libvlccore9 vlc-plugin-base vlc-plugin-video-output vlc-data patchelf binutils gcc dpkg-dev squashfs-tools
           dpkg-query -W > artifacts/linux-evidence/host-packages.txt
       - name: Test Debug acceptance routing contracts
+        env:
+          MEOWCHAN_BOUNDARY_FIXTURE_RID: ${{ matrix.runtime }}
         run: python3 scripts/test-apphost-acceptance-boundary.py -v
       - name: Check Linux packaging, provenance and isolated runner contracts
         shell: bash
@@ -1408,7 +1529,7 @@ jobs:
         shell: bash
         run: |
           dotnet restore MeowChan.csproj --artifacts-path artifacts/linux-build -p:RuntimeIdentifier=${{ matrix.runtime }} -p:Configuration=Release --locked-mode -p:SelfContained=true -p:PublishSingleFile=true -warnaserror:NU1900
-          dotnet publish MeowChan.csproj --artifacts-path artifacts/linux-build -c Release -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true --output artifacts/linux-publish
+          dotnet publish MeowChan.csproj --artifacts-path artifacts/linux-build -c Release -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output artifacts/linux-publish
           # Single-file bundles embed the .NET native runtime, but custom DllImport("System.Native")
           # calls cannot resolve an embedded library. Deliver the exact RID runtime copy next to
           # the apphost so profile safety checks stay available in the release package.
@@ -1432,7 +1553,7 @@ jobs:
         shell: bash
         run: |
           dotnet restore MeowChan.csproj --artifacts-path artifacts/acceptance-linux-build -p:RuntimeIdentifier=${{ matrix.runtime }} -p:Configuration=Debug -p:MeowChanAcceptancePublish=true --locked-mode -p:SelfContained=true -p:PublishSingleFile=true -warnaserror:NU1900
-          dotnet publish MeowChan.csproj --artifacts-path artifacts/acceptance-linux-build -c Debug -p:MeowChanAcceptancePublish=true -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true --output artifacts/acceptance-linux-publish
+          dotnet publish MeowChan.csproj --artifacts-path artifacts/acceptance-linux-build -c Debug -p:MeowChanAcceptancePublish=true -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output artifacts/acceptance-linux-publish
           # Single-file bundles embed the .NET native runtime, but custom DllImport("System.Native")
           # calls cannot resolve an embedded library. Deliver the exact RID runtime copy next to
           # the apphost so profile safety checks stay available in the release package.
@@ -1446,7 +1567,7 @@ jobs:
         run: python3 scripts/apphost-acceptance-boundary.py artifacts/acceptance-linux-publish/MeowChan --configuration Debug
       - name: Debug acceptance - Build bundled VLC, system VLC and AppImage distributions
         run: python3 scripts/package-linux.py package --publish-dir artifacts/acceptance-linux-publish --runtime ${{ matrix.runtime }} --version ${{ steps.metadata.outputs.version }} --source-commit ${{ github.sha }} --runtime-dir artifacts/linux-runtime/${{ matrix.runtime }}/runtime --runtime-manifest artifacts/linux-runtime/${{ matrix.runtime }}/runtime-manifest.json --tools-dir artifacts/appimage-tools/${{ matrix.runtime }} --output-dir artifacts/acceptance-linux-packages
-      - name: Gather exact corresponding Linux and AppImage runtime sources
+      - name: Gather exact Linux and AppImage runtime source inputs
         run: python3 scripts/package-linux-sources.py --manifest ${{ matrix.runtime }}=artifacts/linux-runtime/${{ matrix.runtime }}/runtime-manifest.json --source-commit ${{ github.sha }} --output artifacts/linux-packages/MeowChan-${{ steps.metadata.outputs.version }}-${{ matrix.runtime }}-video-sources.tar.gz --download-dir artifacts/linux-source-inputs
       - name: Build separate disposable desktops with and without system VLC
         shell: bash
@@ -1458,7 +1579,7 @@ jobs:
         run: python3 scripts/linux-distribution-gates.py --layout-only --package-dir artifacts/linux-packages --manifest artifacts/linux-packages/${{ matrix.runtime }}-package-manifest.json --no-vlc-image meowchan-gates:no-vlc --system-vlc-image meowchan-gates:system-vlc --source-commit ${{ github.sha }} --runtime ${{ matrix.runtime }} --evidence-dir artifacts/linux-evidence/release-layouts
       - name: Accept all three non-shipping Debug distributions on native CPU without network or host desktop
         run: python3 scripts/linux-distribution-gates.py --package-dir artifacts/acceptance-linux-packages --manifest artifacts/acceptance-linux-packages/${{ matrix.runtime }}-package-manifest.json --no-vlc-image meowchan-gates:no-vlc --system-vlc-image meowchan-gates:system-vlc --source-commit ${{ github.sha }} --runtime ${{ matrix.runtime }} --evidence-dir artifacts/linux-evidence/distributions
-      - name: Retain accepted Linux archives, AppImage and corresponding sources
+      - name: Retain accepted Linux packages and internal source inputs
         uses: actions/upload-artifact@v7
         with:
           name: linux-distribution-candidate-${{ matrix.runtime }}
@@ -1479,7 +1600,7 @@ jobs:
           retention-days: 7
 
   macos-source-candidate:
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate')) }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate')) }}
     needs: [macos-package, package-media, linux-distribution]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1592,13 +1713,13 @@ jobs:
           curl --fail --location --retry 3 --max-time 300 --output "$base" https://github.com/grassmann-it/MeowChan/releases/download/v0.9.0/10-MeowChan-0.9.0-video-sources.tar.gz
           test "$(stat -c %s "$base")" = 725131331
           echo "bf556da3dd1fb511dafb81f684a0bb6fc38e7cb7b91081e9ac0c307bd0771bfa  $base" | sha256sum --check --strict
-      - name: Generate source overlay bound to both final native DMGs
+      - name: Collect macOS source inputs bound to both final native DMGs
         shell: bash
         run: |
           candidate=artifacts/macos-candidate
           version="$(cat "$candidate/version.txt")"
           python3 scripts/package-macos-sources.py \
-            --source-commit "$GITHUB_SHA" --version "$version" \
+            --source-commit "$GITHUB_SHA" --version "$version" --assembly-input \
             --base artifacts/source-base/MeowChan-0.9.0-video-sources.tar.gz \
             --binary-zip "osx-arm64=$candidate/evidence/osx-arm64/MeowChan-$version-osx-arm64.zip" \
             --binary-zip "osx-x64=$candidate/evidence/osx-x64/MeowChan-$version-osx-x64.zip" \
@@ -1623,7 +1744,7 @@ jobs:
           base = manifest['source_base']
           base['url'] = 'https://github.com/grassmann-it/MeowChan/releases/download/v0.9.0/10-' + base['file']
           (candidate / 'source-base.json').write_text(json.dumps(base, indent=2) + '\n')
-          (candidate / 'README.txt').write_text('CI candidates only; no public release. Both DMGs and the source overlay bind to source.txt. ZIPs are retained only for inventory verification.\nUse the unchanged public source base identified in source-base.json together with the overlay.\nThe base is not duplicated in this CI artifact. A future release must offer both source assets.\nNative signatures are ad-hoc; no Developer ID, notarization, Gatekeeper or physical audio acceptance claim.\n')
+          (candidate / 'README.txt').write_text('CI candidates only; no public release. Both DMGs and the macOS source inputs bind to source.txt. ZIPs are retained for inventory verification.\nThe release source assembler consumes these inputs and the pinned shared sources.\nNative signatures are ad-hoc; no Developer ID, notarization, Gatekeeper or physical audio acceptance claim.\n')
           lines = []
           for path in sorted(candidate.rglob('*')):
               if path.is_file() and path.name != 'SHA256SUMS':
@@ -1632,7 +1753,7 @@ jobs:
           (candidate / 'SHA256SUMS').write_text(''.join(lines))
           PY
           (cd "$candidate" && sha256sum --check --strict SHA256SUMS)
-      - name: Retain paired native DMG and source-overlay candidates
+      - name: Retain paired native DMGs and internal source inputs
         uses: actions/upload-artifact@v7
         with:
           name: macos-paired-candidate-${{ github.sha }}
@@ -1643,7 +1764,7 @@ jobs:
   # Explicit opt-in: same-run full validation plus all five native package jobs.
   # Actions artifacts only. The retained v0.9 upload workflow is deliberately separate.
   current-source-inventory:
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') }}
     needs: [validate, library-package, linux-distribution, macos-source-candidate]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1682,9 +1803,13 @@ jobs:
           curl --fail --location --retry 3 --max-time 300 --output "$base" https://github.com/grassmann-it/MeowChan/releases/download/v0.9.0/10-MeowChan-0.9.0-video-sources.tar.gz
           test "$(stat -c %s "$base")" = 725131331
           echo "bf556da3dd1fb511dafb81f684a0bb6fc38e7cb7b91081e9ac0c307bd0771bfa  $base" | sha256sum --check --strict
-      - name: Verify actual managed identities, source pairing, legal files and asset inventory
+      - name: Verify package identities and assemble the current video sources
         shell: bash
         run: |
+          if ! command -v 7z >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y 7zip
+          fi
           version="$(python3 -c "import xml.etree.ElementTree as E; print(E.parse('Directory.Build.props').findtext('.//Version'))")"
           channel=prerelease
           if [[ "${{ inputs.mode }}" == stable-candidate ]]; then channel=stable; fi
@@ -1851,7 +1976,7 @@ jobs:
   # all be diagnosed; this job is the only candidate admission signal.
   release-candidate-gate:
     name: Release candidate gate (fail-closed)
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') }}
     needs: [validate, macos-offline-gate, desktop-offline-gate, library-package, macos-package, package-media, linux-distribution, macos-source-candidate, current-source-inventory, ap04-upgrade]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1878,7 +2003,7 @@ jobs:
   # Dispatch through the registered desktop workflow even when the registry
   # workflow does not exist on the repository's default branch yet.
   smoke-retest:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'smoke-retest'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'smoke-retest' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab'
     uses: ./.github/workflows/desktop-smoke-registry.yml
     with:
       only: ${{ inputs.smoke }}
@@ -1889,8 +2014,8 @@ jobs:
   # remain strict and their failure/cancellation can never be hidden here.
   full-sweep-aggregate:
     name: Desktop full-sweep aggregate
-    if: always()
-    needs: [validate, macos-offline-gate, desktop-offline-gate, library-package, package, macos-package, package-media, linux-distribution, macos-source-candidate, current-source-inventory, ap04-upgrade, release-candidate-gate, macos-diagnose, homebrew-macos, smoke-retest]
+    if: ${{ always() && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' }}
+    needs: [validate, validate-plan, macos-offline-gate, desktop-offline-gate, library-package, package, macos-package, package-media, linux-distribution, macos-source-candidate, current-source-inventory, ap04-upgrade, release-candidate-gate, macos-diagnose, homebrew-macos, smoke-retest]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1899,10 +2024,27 @@ jobs:
         if: always()
         env:
           SWEEP_NEEDS: ${{ toJSON(needs) }}
+          VALIDATE_MODE: ${{ inputs.mode || 'validate' }}
+          VALIDATE_SCENARIO: ${{ inputs.scenario || 'all' }}
+          VALIDATE_PLATFORM: ${{ inputs.platform || 'all' }}
         run: |
+          strict=''
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$VALIDATE_MODE" == validate ||
+                "$VALIDATE_MODE" == offline-retest || "$VALIDATE_MODE" == prerelease-candidate ||
+                "$VALIDATE_MODE" == stable-candidate ]]; then
+            strict=validate-plan,validate
+            if [[ "$VALIDATE_MODE" != offline-retest && "$VALIDATE_SCENARIO" == all ]]; then
+              if [[ "$VALIDATE_PLATFORM" == all || "$VALIDATE_PLATFORM" == macos-* ]]; then
+                strict+=,macos-offline-gate
+              fi
+              if [[ "$VALIDATE_PLATFORM" != macos-* ]]; then
+                strict+=,desktop-offline-gate
+              fi
+            fi
+          fi
           python3 scripts/aggregate-release-gates.py needs --json-env SWEEP_NEEDS \
-            --required validate,macos-offline-gate,desktop-offline-gate,library-package,package,macos-package,package-media,linux-distribution,macos-source-candidate,current-source-inventory,ap04-upgrade,release-candidate-gate,macos-diagnose,homebrew-macos,smoke-retest \
-            --allow-skipped --report artifacts/full-sweep-aggregate.json
+            --required validate,validate-plan,macos-offline-gate,desktop-offline-gate,library-package,package,macos-package,package-media,linux-distribution,macos-source-candidate,current-source-inventory,ap04-upgrade,release-candidate-gate,macos-diagnose,homebrew-macos,smoke-retest \
+            --allow-skipped --require-success "$strict" --report artifacts/full-sweep-aggregate.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -1913,7 +2055,7 @@ jobs:
 
   # Diagnostic evidence only: this mode does not run or satisfy release validation.
   macos-diagnose:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && !(inputs.platform == 'macos-15-intel' && inputs.scenario == 'media-input')
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -1945,9 +2087,195 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Independent diagnosis, not a matrix worker or release gate.
+  macos-intel-poster-diagnose:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && (inputs.scenario == 'media-input' || inputs.scenario == 'media-cache-ab')
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      POSTER_PROJECT: tests/MeowChan.DesktopTests/MeowChan.DesktopTests.csproj
+      DOTNET_CLI_UI_LANGUAGE: en-US
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prove exact source and native Intel runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/intel-poster-diagnosis"
+          cpu="$(sysctl -n machdep.cpu.vendor)"
+          machine="$(uname -m)"
+          commit="$(git rev-parse HEAD)"
+          printf 'dispatch=%s\nworkflow=%s\ncheckout=%s\nrunner=%s/%s\nmachine=%s\ncpu=%s\n' \
+            "$GITHUB_SHA" "$GITHUB_WORKFLOW_SHA" "$commit" "$RUNNER_OS" "$RUNNER_ARCH" "$machine" "$cpu" \
+            | tee "$RUNNER_TEMP/intel-poster-diagnosis/source-and-host.txt"
+          test "$commit" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$commit"
+          status="$(git status --porcelain --untracked-files=no)"
+          test -z "$status"
+          test "$RUNNER_OS/$RUNNER_ARCH/$machine/$cpu" = macOS/X64/x86_64/GenuineIntel
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages*.lock.json'
+      - name: Prove the pinned SDK runs as osx-x64
+        run: |
+          dotnet --info | tee "$RUNNER_TEMP/intel-poster-diagnosis/sdk.txt"
+          grep -Eq '^[[:space:]]*RID:[[:space:]]+osx-x64[[:space:]]*$' "$RUNNER_TEMP/intel-poster-diagnosis/sdk.txt"
+          test "$(dotnet --version)" = "$(python3 -c 'import json; print(json.load(open("global.json"))["sdk"]["version"])')"
+      - name: Restore DesktopTests Release with the existing locks and audit
+        timeout-minutes: 4
+        run: |
+          dotnet restore "$POSTER_PROJECT" -p:Configuration=Release --locked-mode -warnaserror:NU1900 \
+            2>&1 | tee "$RUNNER_TEMP/intel-poster-diagnosis/restore.log"
+      - name: Build only the Release DesktopTests project graph
+        env:
+          # Only the A/B control needs an initially uncached output.
+          MeowChanIntelVlcCache: ${{ inputs.scenario == 'media-cache-ab' && 'false' || '' }}
+        run: |
+          dotnet build "$POSTER_PROJECT" --configuration Release --no-restore \
+            2>&1 | tee "$RUNNER_TEMP/intel-poster-diagnosis/build.log"
+      - name: Read the installed DesktopTests plugin index with native scanning disabled
+        if: inputs.scenario == 'media-input'
+        run: python3 -I scripts/intel-vlc-cache.py "${POSTER_PROJECT%/*}/bin/Release/net10.0" --verify
+      - name: Record the native-03 runtime and checked-in inputs from the DesktopTests build
+        run: |
+          # No RID override: the Release project reference copies the same pinned
+          # VideoLAN.LibVLC.Mac tree that NativeVideoRuntime selects on Intel.
+          vlc="${POSTER_PROJECT%/*}/bin/Release/net10.0/libvlc/osx-x64/lib"
+          {
+            for library in "$vlc"/{libvlc,libvlccore}.dylib \
+                "$vlc"/vlc/plugins/lib{avcodec,mp4,mkv,vmem,vpx}_plugin.dylib; do
+              arches="$(/usr/bin/lipo -archs "$library")"
+              if [[ " $arches " != *" x86_64 "* ]]; then
+                printf 'Expected an x86_64 slice in %s, found %s\n' "$library" "$arches" >&2
+                exit 1
+              fi
+              file "$library"
+              shasum -a 256 "$library"
+            done
+            shasum -a 256 tests/Fixtures/{reader-portrait-poster.mp4,reader-portrait-poster.png,gallery-playback-vp8.webm,gallery-playback-vp9.webm}
+          } > "$RUNNER_TEMP/intel-poster-diagnosis/runtime-and-fixtures.txt"
+          cat "$RUNNER_TEMP/intel-poster-diagnosis/runtime-and-fixtures.txt"
+      - name: Diagnose only the reader MP4 and VP8/VP9 control
+        id: poster_cases
+        timeout-minutes: 8
+        env:
+          POSTER_DIAGNOSIS_SCENARIO: ${{ inputs.scenario }}
+        run: |
+          options=()
+          if [[ "$POSTER_DIAGNOSIS_SCENARIO" == media-cache-ab ]]; then options+=(--cache-ab); fi
+          python3 scripts/run-intel-poster-diagnosis.py "${options[@]}"
+      - name: Report infrastructure failures before either case could start
+        if: ${{ failure() && steps.poster_cases.outcome == 'skipped' }}
+        run: |
+          evidence="$RUNNER_TEMP/intel-poster-diagnosis"
+          mkdir -p "$evidence"
+          printf '%s\n' 'Infrastructure failure before the poster tests; neither case ran. See the failed setup step.' \
+            | tee "$evidence/setup-failure.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload original case results and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-intel-poster-diagnosis-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/intel-poster-diagnosis/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Standalone exact-source gate; no matrix, packaging, or release dependencies.
+  macos-intel-legacy-trash-diagnose:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && inputs.scenario == 'legacy-trash'
+    runs-on: macos-15-intel
+    timeout-minutes: 25 # Whole diagnostic budget including build, tests and evidence.
+    defaults:
+      run:
+        shell: bash
+    env:
+      TRASH_PROJECT: tests/MeowChan.Tests/MeowChan.Tests.csproj
+      DOTNET_CLI_UI_LANGUAGE: en-US
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prove exact source and native Intel macOS with real APFS test temp
+        run: |
+          evidence="$RUNNER_TEMP/intel-legacy-trash-diagnosis"
+          mkdir "$evidence"
+          commit="$(git rev-parse HEAD)"
+          machine="$(uname -m)"
+          cpu="$(sysctl -n machdep.cpu.vendor)"
+          {
+            printf 'dispatch=%s\nworkflow=%s\ncheckout=%s\nrun=%s/%s\nrunner=%s/%s/%s\nmachine=%s\ncpu=%s\nimage=%s/%s\n' \
+              "$GITHUB_SHA" "$GITHUB_WORKFLOW_SHA" "$commit" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+              "$RUNNER_NAME" "$RUNNER_OS" "$RUNNER_ARCH" "$machine" "$cpu" "${ImageOS:-}" "${ImageVersion:-}"
+            sw_vers
+          } | tee "$evidence/source-and-host.txt"
+          test "$commit" = "$GITHUB_SHA"
+          test "$commit" = "$GITHUB_WORKFLOW_SHA"
+          status="$(git status --porcelain --untracked-files=no)"
+          test -z "$status"
+          test "$RUNNER_OS/$RUNNER_ARCH/$machine/$cpu" = macOS/X64/x86_64/GenuineIntel
+          [[ "$(sw_vers -productVersion)" == 15.* ]]
+          work="$(mktemp -d "$RUNNER_TEMP/legacy-trash-tests.XXXXXX")"
+          work="$(cd "$work" && pwd -P)"
+          df -P "$work" | tee "$evidence/filesystem.txt"
+          device="$(awk 'NR == 2 {print $1}' "$evidence/filesystem.txt")"
+          [[ "$device" == /dev/disk* ]]
+          diskutil info -plist "$device" > "$evidence/volume.plist"
+          test "$(plutil -extract FilesystemType raw -o - "$evidence/volume.plist")" = apfs
+          stat -f 'test-temp=%N device=%d inode=%i' "$work" | tee -a "$evidence/filesystem.txt"
+          printf 'LEGACY_TRASH_TEST_TEMP=%s\n' "$work" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages*.lock.json'
+      - name: Prove the pinned SDK and host run natively as osx-x64
+        run: |
+          sdk="$RUNNER_TEMP/intel-legacy-trash-diagnosis/sdk.txt"
+          dotnet --info | tee "$sdk"
+          grep -Eq '^[[:space:]]*RID:[[:space:]]+osx-x64[[:space:]]*$' "$sdk"
+          grep -Eq '^[[:space:]]*Architecture:[[:space:]]+x64[[:space:]]*$' "$sdk"
+          test "$(dotnet --version)" = "$(python3 -c 'import json; print(json.load(open("global.json"))["sdk"]["version"])')"
+      - name: Restore only the Core test project graph under the Release locks
+        timeout-minutes: 4
+        run: |
+          dotnet restore "$TRASH_PROJECT" -p:Configuration=Release --locked-mode -warnaserror:NU1900 \
+            2>&1 | tee "$RUNNER_TEMP/intel-legacy-trash-diagnosis/restore.log"
+      - name: Build the Release Core test graph with analyzers enabled
+        # The job deadline bounds the build. Run 47068194853 hit the former step cap
+        # after building libmeowchan and before finishing the Core test assembly.
+        run: |
+          dotnet build "$TRASH_PROJECT" --configuration Release --no-restore \
+            -p:EnableNETAnalyzers=true -p:RunAnalyzersDuringBuild=true \
+            2>&1 | tee "$RUNNER_TEMP/intel-legacy-trash-diagnosis/build.log"
+      - name: Run and require all nine real Legacy Trash POSIX cases
+        timeout-minutes: 6
+        run: TMPDIR="$LEGACY_TRASH_TEST_TEMP" python3 scripts/run-intel-legacy-trash-diagnosis.py
+      - name: Bound diagnostic logs without modifying original TRX
+        if: always()
+        run: |
+          evidence="$RUNNER_TEMP/intel-legacy-trash-diagnosis"
+          if [[ -d "$evidence" ]]; then
+            python3 -c 'import runpy, sys; from pathlib import Path; runpy.run_path("scripts/macos-test-watchdog.py")["bound_evidence"](Path(sys.argv[1]))' "$evidence"
+          fi
+      - name: Upload source, host and original case evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-intel-legacy-trash-diagnosis-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/intel-legacy-trash-diagnosis/
+          if-no-files-found: error
+          retention-days: 14
+
   # Native source-build/structure evidence; GUI, playback and audio are separate gates.
   homebrew-macos:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'homebrew-macos'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'homebrew-macos' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab'
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -2004,4 +2332,35 @@ jobs:
           name: homebrew-macos-${{ github.run_id }}
           path: ${{ runner.temp }}/meowchan-homebrew/evidence/**
           if-no-files-found: warn
+          retention-days: 14
+
+  validation-selection-shadow:
+    name: Desktop validation selection (shadow)
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the selection contract
+        run: python3 -m unittest discover -s scripts -p test_validation_selection.py -v
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages*.lock.json'
+      - name: Record the proposed validation scope
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/plan-validation-selection.py --discover \
+            --output "$RUNNER_TEMP/validation-selection-shadow"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: validation-selection-shadow
+          path: ${{ runner.temp }}/validation-selection-shadow
+          if-no-files-found: error
           retention-days: 14

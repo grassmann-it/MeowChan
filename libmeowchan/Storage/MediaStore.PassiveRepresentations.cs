@@ -8,6 +8,8 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Transfer;
 
@@ -99,7 +101,7 @@ public sealed partial class MediaStore
         plan.ValidateSelection(selection);
         NativeMediaCandidateInventory inventory = decoded.Inventory;
         MediaManifest manifest = CreateRepresentationCandidateManifest(inventory, cancellationToken);
-        byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, JsonOptions);
+        byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, RepresentationJsonOptions);
         if (manifestBytes.Length > MaximumManifestBytes)
             throw new InvalidDataException("The candidate manifest exceeds its limit.");
         _ = EncodeRepresentationCandidateJournal(journal);
@@ -128,15 +130,8 @@ public sealed partial class MediaStore
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string temporary = Path.Combine(directory, ".meowchan-payload-" + Guid.NewGuid().ToString("N") + ".part");
-                await using (FileStream output = OpenCandidateNewFile(temporary))
-                {
-                    TransferMeasuredBlob measured = await plan.Stage.CopyPayloadToAsync(payload.Measured.Sha256,
-                        output, cancellationToken).ConfigureAwait(false);
-                    if (measured != payload.Measured) throw new InvalidDataException("The staged payload changed.");
-                    await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-                    output.Flush(flushToDisk: true);
-                    checkpoint?.Invoke(PassiveMediaCandidatePhase.PayloadFlushed, directory);
-                }
+                await WriteRepresentationCandidatePayloadAsync(plan.Stage, payload.Measured, directory, temporary,
+                    checkpoint, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 string destination = Path.Combine(directory, payload.FileName);
                 ValidateCandidateRegularFile(temporary);
@@ -149,7 +144,7 @@ public sealed partial class MediaStore
             checkpoint?.Invoke(PassiveMediaCandidatePhase.ManifestSaved, directory);
             cancellationToken.ThrowIfCancellationRequested();
             ValidateCandidateRegularFile(Path.Combine(directory, ManifestFileName));
-            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken).ConfigureAwait(false);
+            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken, throttle: true).ConfigureAwait(false);
             journal = journal with { Phase = "ready", ManifestGeneration = snapshot.Generation, InventorySha256 = inventory.Sha256 };
             _ = ValidateRepresentationCandidateJournal(journal);
             await VerifyRepresentationCandidateSnapshotAsync(journal, inventory, directory, snapshot,
@@ -170,6 +165,18 @@ public sealed partial class MediaStore
         // Unknown/incomplete children, including partial files, deliberately remain INACTIVE.
     }
 
+    private static async Task WriteRepresentationCandidatePayloadAsync(NativeTransferImportStage stage,
+        TransferMeasuredBlob expected, string directory, string temporary, Action<PassiveMediaCandidatePhase, string>? checkpoint,
+        CancellationToken token)
+    {
+        await using FileStream output = OpenCandidateNewFile(temporary);
+        TransferMeasuredBlob measured = await stage.CopyPayloadToAsync(expected.Sha256, output, token).ConfigureAwait(false);
+        if (measured != expected) throw new InvalidDataException("The staged payload changed.");
+        await output.FlushAsync(token).ConfigureAwait(false);
+        output.Flush(flushToDisk: true);
+        checkpoint?.Invoke(PassiveMediaCandidatePhase.PayloadFlushed, directory);
+    }
+
     // Called only after the existing inspection method has acquired the existing child lock.
     private async Task<PassiveMediaCandidateInspection> InspectPassiveImportCandidateV2Async(string directory, CancellationToken token)
     {
@@ -187,7 +194,7 @@ public sealed partial class MediaStore
             return new(PassiveMediaCandidateStatus.Incomplete);
         }
         ValidateCandidateRegularFile(Path.Combine(directory, ManifestFileName));
-        MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, token).ConfigureAwait(false);
+        MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, token, throttle: true).ConfigureAwait(false);
         await VerifyRepresentationCandidateSnapshotAsync(journal, decoded.Inventory, directory, snapshot, token).ConfigureAwait(false);
         return new(PassiveMediaCandidateStatus.Ready,
             RepresentationCandidateFrom(journal, decoded.Selection, decoded.Inventory, directory, snapshot));
@@ -310,7 +317,7 @@ public sealed partial class MediaStore
         byte[] actual = await ReadManifestBytesAsync(Path.Combine(directory, ManifestFileName), token).ConfigureAwait(false);
         if (Convert.ToHexString(SHA256.HashData(actual)).ToLowerInvariant() != generation)
             throw new InvalidDataException("The candidate manifest changed during inspection.");
-        byte[] expected = JsonSerializer.SerializeToUtf8Bytes(CreateRepresentationCandidateManifest(inventory, token), JsonOptions);
+        byte[] expected = JsonSerializer.SerializeToUtf8Bytes(CreateRepresentationCandidateManifest(inventory, token), RepresentationJsonOptions);
         using JsonDocument actualJson = JsonDocument.Parse(actual, new JsonDocumentOptions { MaxDepth = 16 });
         using JsonDocument expectedJson = JsonDocument.Parse(expected, new JsonDocumentOptions { MaxDepth = 16 });
         ValidateUniqueJson(actualJson.RootElement);
@@ -339,7 +346,7 @@ public sealed partial class MediaStore
         }
         if (hasManifest)
         {
-            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, token).ConfigureAwait(false);
+            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, token, throttle: true).ConfigureAwait(false);
             // No invented Ready generation/hash; a copying marker remains Incomplete even
             // if all expected files and a complete Manifest6 have already been published.
             await VerifyRepresentationCandidateSnapshotAsync(journal, inventory, directory, snapshot,
@@ -388,11 +395,16 @@ public sealed partial class MediaStore
         using IncrementalHash md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         using IncrementalHash sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
         NativeTransferDerivedPayloadValidator.PngStructure? png = requirePng ? new(expected.Length) : null;
-        byte[] buffer = new byte[81920];
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        BandwidthLimiter? readLimit = IntegrityReadMeter.ReadLimit;
+        byte[] buffer = new byte[MediaBufferSize];
         long total = 0;
         int count;
         while ((count = await stream.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
         {
+            Interlocked.Add(ref counters.DiskRead, count);
+            IntegrityReadMeter.Add(count);
+            if (readLimit != null) await readLimit.ThrottleAsync(count, token).ConfigureAwait(false);
             total = checked(total + count);
             if (total > expected.Length)
                 throw new InvalidDataException("The candidate payload changed length.");

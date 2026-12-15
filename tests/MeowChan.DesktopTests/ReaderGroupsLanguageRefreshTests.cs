@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using MeowChan;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 
@@ -30,8 +31,7 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
         foreach (string language in new[] { "es", "fr", "ru" })
         {
             Assert.Contains("(Untested)", Texts.Languages.Single(item => item.Code == language).NativeName);
-            using var stream = typeof(Texts).Assembly.GetManifestResourceStream(
-                "MeowChan.Desktop.Localization.Packs." + language + ".json");
+            using var stream = Texts.OpenBundledPack(language);
             Assert.NotNull(stream);
             using var document = JsonDocument.Parse(stream!);
             JsonElement strings = document.RootElement.GetProperty("strings");
@@ -60,7 +60,7 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
         // Bound TextBlock assertions run on the real UI thread in
         // ReaderGroupsBindingLanguageChecks, not xUnit's arbitrary worker thread.
         int notifications = 0;
-        row.PropertyChanged += (_, e) => { Assert.Equal("Display", e.PropertyName); notifications++; };
+        row.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ReaderGroupsDialog.DisplayRow.Display)) notifications++; };
         string english = row.Display;
         foreach (string language in Languages)
         {
@@ -69,6 +69,8 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
             Assert.Same(item, row.Item);
             Assert.Equal($"raw-source/b/123 · {item.Title} · {Texts.T(key)}", row.Display);
             Assert.Equal(row.Display, row.ToString());
+            Assert.Equal(Texts.T(key), row.Status);
+            Assert.Equal(Texts.T("readerGroups.candidate.add"), row.AddLabel);
             if (language != "en") Assert.NotEqual(english, row.Display);
         }
         Assert.Equal(Languages.Length, notifications);
@@ -190,14 +192,12 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
         }
     }
 
-    [Theory]
-    [InlineData("readerGroups.loadFailed")]
-    [InlineData("readerGroups.saveFailed")]
-    [InlineData("readerGroups.noReadable")]
-    public void HostWrappersDoNotFormatOrTranslateRawDiagnostics(string key)
+    [Fact]
+    public void NoReadablePostsListsExactMemberIdentities()
     {
         const string raw = "readerGroups.saved {0}\r\n/raw/файл.json";
-        var message = ReaderGroupsDialog.PresentationText.Localized(key, raw);
+        const string key = "readerGroups.noReadable";
+        var message = ReaderGroupsDialog.PresentationText.Error(key, raw);
         foreach (string language in Languages)
         {
             Texts.SetLanguage(language);
@@ -207,18 +207,38 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
     }
 
     [Theory]
-    [InlineData("readerGroups.futureVersion")]
-    [InlineData("readerGroups.recoveryAvailable")]
-    [InlineData("readerGroups.unavailable")]
-    public void LoadFailureRetainsRawPathAndDiagnostic(string key)
+    [InlineData("FutureVersion", "readerGroups.futureVersion")]
+    [InlineData("RecoveryAvailable", "readerGroups.recoveryAvailable")]
+    [InlineData("Invalid", "readerGroups.unavailable")]
+    public void LoadFailureRetainsRawPathAndDiagnosticOnlyInDetails(string state, string key)
     {
         const string path = "/fixture/readerGroups.hint {1}.json", error = "readerGroups.saved {0}";
-        var message = ReaderGroupsDialog.PresentationText.Localized(key, path, error);
+        var message = ReaderGroupsDialog.LoadError(new(null, Enum.Parse<ReaderGroupsLoadState>(state), path, error));
         foreach (string language in Languages)
         {
             Texts.SetLanguage(language);
-            Assert.Equal(Texts.T(key, path, error), message.Render());
-            Assert.EndsWith("\n" + path + "\n" + error, message.Render());
+            Assert.Equal(Texts.T(key), message.Render());
+            Assert.DoesNotContain(path, message.Render());
+            Assert.DoesNotContain(error, message.Render());
+            Assert.Equal(path + "\n" + error, message.Details);
+        }
+    }
+
+    [Theory]
+    [InlineData("readerGroups.loadFailed")]
+    [InlineData("readerGroups.saveFailed")]
+    [InlineData("readerGroups.membersFailed")]
+    public void BusyCommandRelocalizesWithoutExposingTheMethod(string key)
+    {
+        const string method = "ResolveReaderGroupMembersAsync";
+        var error = new DesktopSessionBusyException(method);
+        var message = ReaderGroupsDialog.PresentationText.Failure(DialogErrorText.FromException(key, error));
+        foreach (string language in Languages)
+        {
+            Texts.SetLanguage(language);
+            Assert.Equal(Texts.T(key) + " " + Texts.T("queue.error.busy"), message.Render());
+            Assert.DoesNotContain(method, message.Render());
+            Assert.Equal(nameof(DesktopSessionBusyException) + ": " + error.Message, message.Details);
         }
     }
 
@@ -288,7 +308,10 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
             Assert.DoesNotContain(forbidden, refresh);
         Assert.DoesNotContain("private static string L(", source);
         Assert.Contains("Texts.Changed -= LanguageChanged;", source);
-        Assert.Contains("new Binding(nameof(DisplayRow.Display)) { Source = row }", source);
+        string rows = File.ReadAllText(SourcePath("Desktop/Views/Collections/ReaderGroupsDialog.Rows.cs"));
+        Assert.Contains("BindDescription(thread, row, nameof(DisplayRow.Display))", rows);
+        Assert.Contains("RowLabel(row, nameof(MemberRow.Status)", rows);
+        Assert.Contains("control.Bind(AutomationProperties.NameProperty, name)", rows);
     }
 
     [Fact]
@@ -296,11 +319,10 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
     {
         string source = ReadSource();
         string prompt = source[source.IndexOf("internal static class ReaderGroupsPrompt", StringComparison.Ordinal)..];
+        Assert.Contains("DialogPrompt.Build(", prompt);
         Assert.Contains("using LanguageLifetime language = new", prompt);
         Assert.Contains("if (!closed) prompt.Close(false)", prompt);
-        Assert.Contains("prompt.Close(language.IsCurrent)", prompt);
         Assert.Contains("return accepted && language.IsCurrent", prompt);
-        Assert.Contains("prompt.Opened += (_, _) => no.Focus();", prompt);
         Assert.Contains("Texts.Changed += Changed;", prompt);
         Assert.Contains("Texts.Changed -= Changed;", prompt);
         Assert.Contains("Interlocked.Exchange(ref _invalidated, 1);", prompt);
@@ -319,6 +341,8 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
         return source[first..last];
     }
 
-    private static string ReadSource([CallerFilePath] string path = "") => File.ReadAllText(Path.GetFullPath(
-        Path.Combine(Path.GetDirectoryName(path)!, "../../Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs")));
+    private static string ReadSource() => File.ReadAllText(SourcePath("Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs"));
+
+    private static string SourcePath(string relative, [CallerFilePath] string path = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "../..", relative));
 }

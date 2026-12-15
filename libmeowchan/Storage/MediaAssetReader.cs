@@ -1,13 +1,16 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Storage;
 
@@ -23,9 +26,15 @@ public sealed record MediaAssetReference(string AssetId, string MediaIdentifier,
     string RequestedFileName, string Path, long Length, string Sha256, string SourceUrl,
     string? OriginalFileName, bool IsCurrent)
 {
+    internal string PreviewFileName => PreviewOnly ? Path : OriginalFileName ?? Path;
+
     /// <summary>The checksum of the published bytes; permits matching a captured provider attachment.</summary>
     public string Md5 { get; init; } = string.Empty;
     public string? Sha1 { get; init; }
+    /// <summary>True when this asset is a clearly marked preview-only fallback thumbnail, never an original.</summary>
+    internal bool PreviewOnly { get; init; }
+    /// <summary>Newline-delimited original attachment revision keys this preview fallback stands in for.</summary>
+    internal string? PreviewForRevisionKeys { get; init; }
 }
 
 /// <summary>
@@ -34,8 +43,12 @@ public sealed record MediaAssetReference(string AssetId, string MediaIdentifier,
 /// </summary>
 public sealed class MediaAssetSnapshot
 {
-    private readonly MediaAssetReference[] _assets;
-    private readonly Dictionary<string, MediaAssetReference> _byId;
+    private MediaAssetReference[] _assets;
+    internal string? ProfileDirectory { get; private set; }
+    internal bool HasReservedAssets { get; private set; }
+    // A folder-source item has one real file outside its virtual manifest directory.
+    internal string OriginalDirectory => _assets.Length == 0 ? Directory : Path.GetDirectoryName(_assets[0].Path)!;
+    private Dictionary<string, MediaAssetReference> _byId;
     private readonly IReadOnlyDictionary<string, MediaAttachmentBinding> _attachmentBindings;
 
     internal MediaAssetSnapshot(string directory, MediaManifestStatus status, int? manifestVersion,
@@ -61,6 +74,32 @@ public sealed class MediaAssetSnapshot
             ? new Dictionary<string, MediaAttachmentBinding>(StringComparer.Ordinal)
             : attachmentBindings.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
     }
+
+    // Metadata-only inventory and mutation proofs retain all declared assets. Presentation also omits
+    // reserved originals. Both profile-aware views consult the current journal before handing out bytes.
+    internal MediaAssetSnapshot ForProfile(string? profileDirectory, IReadOnlySet<string>? reserved = null)
+    {
+        if (profileDirectory == null) return this;
+        var view = (MediaAssetSnapshot)MemberwiseClone();
+        view.ProfileDirectory = profileDirectory;
+        if (reserved is { Count: > 0 } && _assets.Any(asset => reserved.Contains(asset.Path)))
+        {
+            view.HasReservedAssets = true;
+            view._assets = _assets.Where(asset => !reserved.Contains(asset.Path)).ToArray();
+            view._byId = view._assets.ToDictionary(asset => asset.AssetId, StringComparer.Ordinal);
+        }
+        return view;
+    }
+
+    internal void RequireReadableOriginal(string path) =>
+        LegacyTrashMediaAccess.RequireAvailable(ProfileDirectory, path);
+
+    /// <summary>
+    /// A rough upper estimate of the managed memory this view keeps alive (records, strings, dictionaries), used
+    /// to budget caches of views. It grows with every asset, binding and evidence entry.
+    /// </summary>
+    internal long EstimatedBytes => 1024 + 768L * (_assets.Length + _attachmentBindings.Count
+        + OriginalEvidence.Length + DerivedRepresentations.Length + Supersedes.Length);
 
     public string Directory { get; }
     public MediaManifestStatus Status { get; }
@@ -121,6 +160,15 @@ public sealed class MediaAssetSnapshot
     public Task<Stream> OpenVerifiedReadAsync(string assetId, CancellationToken cancellationToken = default) =>
         OpenVerifiedReadCoreAsync(assetId, null, cancellationToken);
 
+    internal Task<Stream> OpenVerifiedReadGuardedAsync(string assetId, Func<Func<FileStream>, FileStream>? guardedOpen,
+        CancellationToken token) => OpenVerifiedReadCoreAsync(assetId, null, token, guardedOpen: guardedOpen);
+
+    internal Task<Stream> OpenVerifiedReadInDirectoryAsync(string assetId, ProfileDirectoryIdentity identity,
+        CancellationToken token) => OpenVerifiedReadCoreAsync(assetId, null, token, identity);
+
+    internal Task<Stream> OpenVerifiedReadObservedAsync(string assetId, Action<string>? hashed, CancellationToken token) =>
+        OpenVerifiedReadCoreAsync(assetId, null, token, hashed: hashed);
+
     /// <summary>
     /// Like <see cref="OpenVerifiedReadAsync"/>, but a file that <paramref name="memo"/> remembers as fully verified with the same file identity
     /// (inode or file id, length, last write and status-change time) is not hashed again. For derived previews only; opening a file for the user keeps the full check.
@@ -128,47 +176,231 @@ public sealed class MediaAssetSnapshot
     internal Task<Stream> OpenSessionVerifiedReadAsync(string assetId, VerifiedFileMemo? memo, CancellationToken cancellationToken = default) =>
         OpenVerifiedReadCoreAsync(assetId, memo, cancellationToken);
 
-    private async Task<Stream> OpenVerifiedReadCoreAsync(string assetId, VerifiedFileMemo? memo, CancellationToken cancellationToken)
+    internal Task<Stream> OpenSessionVerifiedReadAsync(string assetId, VerifiedFileMemo? memo,
+        Func<bool>? allowsOpen, CancellationToken token) =>
+        OpenVerifiedReadCoreAsync(assetId, memo, token, allowsOpen: allowsOpen);
+
+    internal Task<Stream> OpenSessionVerifiedReadAsync(string assetId, VerifiedFileMemo memo,
+        Func<int, CancellationToken, Task> reserveRead, Func<Func<FileStream>, FileStream> guardedOpen, CancellationToken token) =>
+        OpenVerifiedReadCoreAsync(assetId, memo, token, reserveRead: reserveRead, guardedOpen: guardedOpen);
+
+    internal async Task<Stream> OpenBufferedVerifiedReadAsync(string assetId, long maximumBytes, CancellationToken token,
+        VerifiedFileMemo? memo = null)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        using var verification = Diagnostics.PerformanceDiagnostics.Measure("media.original.verify", asset: assetId);
-        MediaAssetReference asset = FindById(assetId)
-            ?? throw new ArgumentException("The asset does not belong to this manifest snapshot.", nameof(assetId));
-        if ((File.GetAttributes(asset.Path) & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidDataException("A recorded media asset must not be a symbolic link.");
-        // The identity is read before the bytes and again after them: a file that changes while it is hashed is not remembered, and a file
-        // whose identity cannot be read (null) never counts as verified. Windows change times are not a safe cache fence for rapid
-        // same-size rewrites: the filesystem can expose the old change time immediately after the write. Derived-preview callers
-        // therefore keep the full hash path on Windows rather than trusting the session memo shortcut.
-        bool useIdentityMemo = memo != null && !OperatingSystem.IsWindows();
-        RegularProfileFileIdentity? identity = useIdentityMemo ? RegularProfileFile.TryGetIdentity(asset.Path) : null;
-        FileStream stream = new FileStream(asset.Path, FileMode.Open, FileAccess.Read, FileShare.Read,
-            81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var buffered = new PooledMediaSource();
         try
         {
-            if (stream.Length != asset.Length)
-                throw new InvalidDataException("The recorded media asset has changed length.");
-            // The identity is confirmed once more after the open, so a file swapped in between is hashed like any other.
-            if (useIdentityMemo && memo!.IsVerified(asset.Path, identity, asset.Sha256) && RegularProfileFile.TryGetIdentity(asset.Path) == identity)
-            {
-                Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "remembered", asset: assetId, value: asset.Length);
-                return stream;
-            }
-            byte[] digest = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
-            if (!string.Equals(Convert.ToHexString(digest), asset.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The recorded media asset no longer matches its committed checksum.");
-            cancellationToken.ThrowIfCancellationRequested();
-            if (useIdentityMemo && identity is { } before && before.Size == asset.Length && RegularProfileFile.TryGetIdentity(asset.Path) == before)
-                memo!.Remember(asset.Path, before, asset.Sha256);
-            stream.Position = 0;
-            Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "verified", asset: assetId, value: asset.Length);
-            return stream;
+            await using (await OpenVerifiedReadCoreAsync(assetId, memo, token, buffered: buffered, maximumBytes: maximumBytes)
+                .ConfigureAwait(false)) { }
+            return buffered;
         }
         catch
         {
-            await stream.DisposeAsync().ConfigureAwait(false);
+            buffered.Dispose();
             throw;
         }
+    }
+
+    internal readonly record struct PreloadVerifiedRead(Stream Source, bool IsBuffered);
+
+    /// <summary>
+    /// Opens a preload source under the same verification fence as a normal read. A remembered stable handle is enough when the caller only
+    /// needs to reuse a decoded cache entry; otherwise the exact bytes are buffered once, without hashing again on a remembered handle.
+    /// </summary>
+    internal async Task<PreloadVerifiedRead> OpenPreloadVerifiedReadAsync(string assetId, long maximumBytes,
+        VerifiedFileMemo memo, bool requireBuffered, CancellationToken token)
+    {
+        var buffered = new PooledMediaSource();
+        FileStream? opened = null;
+        try
+        {
+            var proof = await OpenVerifiedReadCoreWithProofAsync(assetId, memo, token, buffered: buffered,
+                maximumBytes: maximumBytes, allowRememberedHandle: !requireBuffered).ConfigureAwait(false);
+            opened = proof.Stream;
+            if (proof.Remembered && !requireBuffered)
+            {
+                buffered.Dispose();
+                return new(opened, IsBuffered: false);
+            }
+            await opened.DisposeAsync().ConfigureAwait(false);
+            opened = null;
+            return new(buffered, IsBuffered: true);
+        }
+        catch
+        {
+            buffered.Dispose();
+            opened?.Dispose();
+            throw;
+        }
+    }
+
+    private async Task<Stream> OpenVerifiedReadCoreAsync(string assetId, VerifiedFileMemo? memo,
+        CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null, Action<string>? hashed = null,
+        Func<int, CancellationToken, Task>? reserveRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null,
+        PooledMediaSource? buffered = null, long maximumBytes = 0, Func<bool>? allowsOpen = null) =>
+        (await OpenVerifiedReadCoreWithProofAsync(assetId, memo, cancellationToken, directoryIdentity, hashed,
+            reserveRead, guardedOpen, buffered, maximumBytes, allowsOpen: allowsOpen).ConfigureAwait(false)).Stream;
+
+    private async Task<(FileStream Stream, bool Remembered)> OpenVerifiedReadCoreWithProofAsync(string assetId, VerifiedFileMemo? memo,
+        CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null, Action<string>? hashed = null,
+        Func<int, CancellationToken, Task>? reserveRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null,
+        PooledMediaSource? buffered = null, long maximumBytes = 0, bool allowRememberedHandle = false, Func<bool>? allowsOpen = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        FileStream? ownedStream = null;
+        FileStream verifiedStream;
+        bool remembered = false;
+        try
+        {
+            using (Diagnostics.PerformanceDiagnostics.Measure("media.original.verify", asset: assetId))
+            {
+                MediaAssetReference asset = FindById(assetId)
+                    ?? throw new ArgumentException("The asset does not belong to this manifest snapshot.", nameof(assetId));
+                if (buffered != null && (asset.Length < 0 || asset.Length > maximumBytes))
+                    throw new InvalidDataException();
+                RequireReadableOriginal(asset.Path);
+                if (directoryIdentity == null && (File.GetAttributes(asset.Path) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("A recorded media asset must not be a symbolic link.");
+                cancellationToken.ThrowIfCancellationRequested();
+                if (allowsOpen?.Invoke() == false)
+                    throw new UnauthorizedAccessException("The media occurrence is no longer authorized.");
+#pragma warning disable CA2000 // The finally closes the handle until successful verification transfers it to the caller.
+                ownedStream = OpenAssetForVerification(asset.Path, directoryIdentity, reserveRead != null, buffered != null, guardedOpen);
+#pragma warning restore CA2000
+                remembered = await VerifyOpenAssetAsync(asset, ownedStream, memo, directoryIdentity, reserveRead, buffered, hashed,
+                    allowRememberedHandle, cancellationToken)
+                    .ConfigureAwait(false);
+                verifiedStream = ownedStream;
+            }
+            ownedStream = null; // The caller owns the stream only once verification and its scope have completed.
+        }
+        finally
+        {
+            ownedStream?.Dispose();
+        }
+        return (verifiedStream, remembered);
+    }
+
+    private FileStream OpenAssetForVerification(string path, ProfileDirectoryIdentity? directoryIdentity, bool relative,
+        bool buffered, Func<Func<FileStream>, FileStream>? guardedOpen)
+    {
+        if (relative)
+        {
+            using var parent = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(path)!);
+            return guardedOpen!(() => RegularProfileFile.OpenReadRelative(parent, Path.GetFileName(path),
+                allowRecall: false, bufferSize: 1));
+        }
+        if (guardedOpen != null)
+            return guardedOpen(() => OpenAssetStream(path, directoryIdentity, buffered));
+
+#pragma warning disable CA2000 // The returned handle is owned by OpenVerifiedReadCoreAsync and passed on only after verification.
+        return OpenAssetStream(path, directoryIdentity, buffered);
+#pragma warning restore CA2000
+    }
+
+    private async Task<bool> VerifyOpenAssetAsync(MediaAssetReference asset, FileStream stream, VerifiedFileMemo? memo,
+        ProfileDirectoryIdentity? directoryIdentity, Func<int, CancellationToken, Task>? reserveRead,
+        PooledMediaSource? buffered, Action<string>? hashed, bool allowRememberedHandle, CancellationToken cancellationToken)
+    {
+        // The identity is read before the bytes and again after them: a file that changes while it is hashed is not remembered, and a file
+        // whose identity cannot be read (null) never counts as verified. On Windows a path identity is not a safe cache fence for rapid
+        // same-size rewrites (the filesystem can expose the old change time while the writer's handle is still open), so there the
+        // memo only uses the identity of this very handle (P-041): volume serial number and file id read from a handle that denies
+        // write sharing. Its open proves that no writer handle exists, and none can appear while it is held; the path must still name
+        // that handle. Without such an identity (another file system, refused query) the file is hashed as before.
+        bool windows = OperatingSystem.IsWindows();
+        bool useIdentityMemo = memo != null && (!windows || directoryIdentity == null);
+        RegularProfileFileIdentity? identity = null;
+        long? changeSequence = null;
+        if (useIdentityMemo)
+        {
+            if (!windows) identity = RegularProfileFile.TryGetIdentity(stream);
+            else if (RegularProfileFile.TryGetStableWindowsHandleIdentity(stream, deniesWriters: true) is { } stable)
+                (identity, changeSequence) = (stable.Identity, stable.ChangeSequence);
+        }
+        RequireReadableOriginal(asset.Path);
+        if (stream.Length != asset.Length)
+            throw new InvalidDataException("The recorded media asset has changed length.");
+        // The identity is confirmed once more after the open, so a file swapped in between is hashed like any other.
+        bool remembered = useIdentityMemo && memo!.IsVerified(asset.Path, identity, asset.Sha256, changeSequence)
+            && RegularProfileFile.TryGetIdentity(asset.Path) == identity;
+        if (remembered)
+        {
+            if (buffered != null && !allowRememberedHandle)
+            {
+                await buffered.LoadAsync(stream, asset.Length, cancellationToken).ConfigureAwait(false);
+                if (RegularProfileFile.TryGetIdentity(stream) != identity || RegularProfileFile.TryGetIdentity(asset.Path) != identity)
+                    throw new IOException("The recorded media file changed while it was being opened.");
+            }
+            Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "remembered", asset: asset.AssetId, value: asset.Length);
+        }
+        else
+        {
+            using var budgeted = reserveRead == null ? null : new BudgetedMediaReadStream(stream, reserveRead, cancellationToken,
+                lane: MediaReadLane.FolderAndPhotoHash);
+            byte[] digest = buffered != null
+                ? await buffered.LoadAndHashAsync(stream, asset.Length, cancellationToken).ConfigureAwait(false)
+                : await HashAssetAsync(asset.Path, budgeted ?? (Stream)stream, cancellationToken, hashed).ConfigureAwait(false);
+            if (!string.Equals(Convert.ToHexString(digest), asset.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The recorded media asset no longer matches its committed checksum.");
+            cancellationToken.ThrowIfCancellationRequested();
+            if (useIdentityMemo && identity is { } before && before.Size == asset.Length
+                && RegularProfileFile.TryGetIdentity(stream) == before && RegularProfileFile.TryGetIdentity(asset.Path) == before)
+                memo!.Remember(asset.Path, before, asset.Sha256, changeSequence);
+            if (buffered == null) stream.Position = 0;
+            Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "verified", asset: asset.AssetId, value: asset.Length);
+        }
+        RequireReadableOriginal(asset.Path);
+        // A park and restore may both finish while bytes are being verified. The handle must
+        // still name the restored original, including when a displaced file had identical bytes.
+        if (ProfileDirectory != null && RegularProfileFile.TryGetIdentity(stream) is { } opened
+            && RegularProfileFile.TryGetIdentity(asset.Path) != opened)
+            throw new IOException("The recorded media file changed while it was being opened.");
+        return remembered;
+    }
+
+    internal static async Task<byte[]> HashAssetAsync(string path, Stream stream, CancellationToken token, Action<string>? hashed)
+    {
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var meter = new AssetReadMeter(stream);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        try
+        {
+            int read;
+            while ((read = await meter.ReadAsync(buffer.AsMemory(0, 64 * 1024), token).ConfigureAwait(false)) != 0)
+                hash.AppendData(buffer, 0, read);
+            token.ThrowIfCancellationRequested();
+            byte[] digest = hash.GetHashAndReset();
+            hashed?.Invoke(path);
+            return digest;
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
+    internal readonly struct AssetReadMeter(Stream stream, MediaReadLane lane = MediaReadLane.OriginalSha)
+    {
+        private readonly SourceCounters? _counters = stream is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
+        private readonly Downloader.BandwidthLimiter? _limit = stream is FileStream ? IntegrityReadMeter.ReadLimit : null;
+
+        internal async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token)
+        {
+            int read = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
+            if (_counters != null)
+            {
+                Interlocked.Add(ref _counters.DiskRead, read);
+                IntegrityReadMeter.Add(read, lane);
+            }
+            if (read > 0 && _limit != null) await _limit.ThrottleAsync(read, token).ConfigureAwait(false);
+            return read;
+        }
+    }
+
+    private FileStream OpenAssetStream(string path, ProfileDirectoryIdentity? directoryIdentity, bool buffered)
+    {
+        if (directoryIdentity != null) return directoryIdentity.OpenRegularFile(Directory, Path.GetFileName(path));
+        if (ProfileDirectory != null || buffered) return RegularProfileFile.OpenRead(path);
+        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
 }
 
@@ -183,43 +415,107 @@ public static class MediaAssetReader
     public static Task<MediaAssetSnapshot> OpenAsync(string threadDirectory, CancellationToken cancellationToken = default) =>
         Open(threadDirectory, preview: false, cancellationToken);
 
+    internal static Task<MediaAssetSnapshot> OpenBudgetedAsync(string directory, CancellationToken token) =>
+        Open(directory, preview: false, token, throttle: true);
+
+    internal static async Task<MediaAssetSnapshot> OpenAsync(string directory, string? profileDirectory,
+        CancellationToken token, bool presentation = true, bool throttle = false)
+    {
+        MediaAssetSnapshot snapshot = await Open(directory, preview: false, token, throttle).ConfigureAwait(false);
+        var reserved = presentation && profileDirectory != null
+            ? LegacyTrashService.ReadReservedPaths(profileDirectory, snapshot.OriginalDirectory) : null;
+        return snapshot.ForProfile(profileDirectory, reserved);
+    }
+
+    // The exclusive export fallback is evidence about physical files, never a virtual provider.
+    internal static Task<MediaAssetSnapshot> OpenInDirectoryAsync(string threadDirectory, SafeFileHandle directory,
+        CancellationToken token, bool allowRecall = true, bool includeLegacy = true,
+        Action<string, RegularProfileFileIdentity>? onManifestRead = null, bool throttle = false) =>
+        MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, directory, allowRecall, includeLegacy, onManifestRead,
+            throttle: throttle);
+
     /// <summary>
-    /// <see cref="OpenAsync"/> for a preview (media tiles, the sound check): a folder source file whose bytes were not read yet is
+    /// <see cref="OpenAsync(string, CancellationToken)"/> for a preview (media tiles, the sound check): a folder source file whose bytes were not read yet is
     /// missing here instead of being read in full to learn its identity, so scrolling past a folder of videos reads none of them.
-    /// Every other manifest reads exactly as with <see cref="OpenAsync"/>.
+    /// Every other manifest reads exactly as with <see cref="OpenAsync(string, CancellationToken)"/>.
     /// </summary>
     internal static Task<MediaAssetSnapshot> OpenForPreviewAsync(string threadDirectory, CancellationToken cancellationToken = default) =>
         Open(threadDirectory, preview: true, cancellationToken);
 
-    private static Task<MediaAssetSnapshot> Open(string threadDirectory, bool preview, CancellationToken cancellationToken)
+    internal static Task<MediaAssetSnapshot> OpenForBudgetedPreviewAsync(string directory, CancellationToken token) =>
+        Open(directory, preview: true, token, throttle: true);
+
+    internal static async Task<MediaAssetSnapshot> OpenLocalForPhotoHashAsync(string directory, string profile, CancellationToken token,
+        Func<Func<FileStream>, FileStream> guardedOpen, bool includeReservations = true,
+        Action<string, RegularProfileFileIdentity>? onManifestRead = null, Func<int, CancellationToken, Task>? chargeRead = null)
+    {
+        string full = Path.GetFullPath(directory);
+        MediaAssetSnapshot snapshot;
+        if (VirtualMediaManifests.TryOpen(full, token, out Task<MediaAssetSnapshot> virtualManifest, preview: true))
+            snapshot = await virtualManifest.ConfigureAwait(false);
+        else
+        {
+            token.ThrowIfCancellationRequested();
+            if (!System.IO.Directory.Exists(full))
+                return new(full, MediaManifestStatus.Missing, null, null, Array.Empty<MediaAssetReference>());
+            using var root = ProfileDirectoryIdentity.OpenDirectory(full);
+            snapshot = await MediaStore.ReadAssetSnapshotAsync(full, token, root, allowRecall: false,
+                onManifestRead: onManifestRead, guardedOpen: guardedOpen, chargeRead: chargeRead).ConfigureAwait(false);
+        }
+        return snapshot.ForProfile(profile, includeReservations ? LegacyTrashService.ReadReservedPaths(profile, snapshot.OriginalDirectory) : null);
+    }
+
+    private static Task<MediaAssetSnapshot> Open(string threadDirectory, bool preview, CancellationToken cancellationToken, bool throttle = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(threadDirectory);
         string directory = Path.GetFullPath(threadDirectory);
         // A folder source item has no manifest file: its catalog answers (and nothing is read from or written to a folder).
         if (VirtualMediaManifests.TryOpen(directory, cancellationToken, out Task<MediaAssetSnapshot> virtualManifest, preview)) return virtualManifest;
-        return MediaStore.ReadAssetSnapshotAsync(directory, cancellationToken);
+        return MediaStore.ReadAssetSnapshotAsync(directory, cancellationToken, throttle: throttle);
     }
 }
 
 public sealed partial class MediaStore
 {
-    internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken)
+    // The generation is the digest of the pinned, already parsed manifest. Recheck the
+    // bytes directly when an operation only needs to reject a stale generation.
+    internal static async Task<bool> IsAssetSnapshotCurrentAsync(string directory, SafeFileHandle root,
+        string generation, CancellationToken token, bool allowRecall = true, bool throttle = false)
     {
-        ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, cancellationToken).ConfigureAwait(false);
-        if (read.Missing)
-            read = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken).ConfigureAwait(false);
+        string current;
+        try { current = await ReadManifestGenerationAsync(Path.Combine(directory, ManifestFileName), token, root, allowRecall, throttle).ConfigureAwait(false); }
+        catch (FileNotFoundException)
+        {
+            try { current = await ReadManifestGenerationAsync(Path.Combine(directory, LegacyManifestFileName), token, root, allowRecall, throttle).ConfigureAwait(false); }
+            catch (FileNotFoundException) { return false; }
+        }
+        return string.Equals(current, generation, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken,
+        SafeFileHandle? root = null, bool allowRecall = true, bool includeLegacy = true,
+        Action<string, RegularProfileFileIdentity>? onManifestRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null,
+        bool throttle = false, Func<int, CancellationToken, Task>? chargeRead = null)
+    {
+        string fileName = ManifestFileName;
+        ManifestRead read = await ReadManifestAsync(directory, fileName, cancellationToken, root, allowRecall,
+            throttle: throttle, guardedOpen: guardedOpen, chargeRead: chargeRead).ConfigureAwait(false);
+        if (read.Missing && includeLegacy)
+        {
+            fileName = LegacyManifestFileName;
+            read = await ReadManifestAsync(directory, fileName, cancellationToken, root, allowRecall,
+                throttle: throttle, guardedOpen: guardedOpen, chargeRead: chargeRead).ConfigureAwait(false);
+        }
         if (read.Missing)
             return new MediaAssetSnapshot(directory, MediaManifestStatus.Missing, null, null,
                 Array.Empty<MediaAssetReference>());
         if (read.Corrupt)
             return CorruptAssetSnapshot(directory);
 
-        Dictionary<string, string> currentAssets = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (KeyValuePair<string, MediaManifestEntry> current in read.Manifest.Entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsValidAssetEntry(directory, current.Key, current.Value)) return CorruptAssetSnapshot(directory);
-            currentAssets.Add(current.Key, GetAssetId(current.Key, current.Value));
         }
         List<MediaAssetReference> assets = new List<MediaAssetReference>(read.Manifest.Assets.Count);
         foreach (KeyValuePair<string, MediaManifestAsset> pair in read.Manifest.Assets)
@@ -230,29 +526,37 @@ public sealed partial class MediaStore
                 || pair.Key != GetAssetId(asset.RequestedFileName, asset.Entry))
                 return CorruptAssetSnapshot(directory);
             MediaManifestEntry entry = asset.Entry;
-            bool current = currentAssets.TryGetValue(asset.RequestedFileName, out string? currentId)
-                && currentId == pair.Key;
+            // ReadManifestAsync projects each current entry into Assets with AddAsset, retaining
+            // this exact object. Historical wire entries are independent, even for the same name.
+            bool current = ReferenceEquals(entry, read.Manifest.Entries.GetValueOrDefault(asset.RequestedFileName));
             assets.Add(new MediaAssetReference(pair.Key, entry.MediaIdentifier, entry.Variant, asset.RequestedFileName,
                 Path.Combine(directory, entry.FileName), entry.Length, entry.Sha256.ToLowerInvariant(),
-                entry.SourceUrl, entry.OriginalFileName, current) { Md5 = entry.Md5, Sha1 = entry.Sha1 });
+                entry.SourceUrl, entry.OriginalFileName, current)
+            {
+                Md5 = entry.Md5,
+                Sha1 = entry.Sha1,
+                PreviewOnly = entry.PreviewOnly || ArchivePreviewMedia.IsPreviewVariant(entry.Variant),
+                PreviewForRevisionKeys = entry.PreviewForRevisionKeys
+            });
         }
+        MediaAssetSnapshot snapshot = new(directory, MediaManifestStatus.Available, read.SourceVersion,
+            read.Generation, assets, attachmentBindings: read.Manifest.AttachmentBindings,
+            originalEvidence: read.Manifest.OriginalEvidence, derivedRepresentations: read.Manifest.DerivedRepresentations,
+            supersedes: read.Manifest.Supersedes);
         try
         {
-            Dictionary<string, MediaAssetReference> byId = assets.ToDictionary(asset => asset.AssetId, StringComparer.Ordinal);
             foreach (var pair in read.Manifest.AttachmentBindings)
             {
                 MediaIntegrityValidation.ValidateBinding(pair.Key, pair.Value);
                 MediaAttachmentBinding binding = pair.Value;
-                if (!byId.TryGetValue(binding.AssetId, out MediaAssetReference? asset)
+                if (snapshot.FindById(binding.AssetId) is not { } asset
                     || !MediaAttachmentResolver.BindingMatchesAsset(binding, asset)) return CorruptAssetSnapshot(directory);
             }
         }
         catch (Exception error) when (error is InvalidDataException or ArgumentException or FormatException or NullReferenceException)
         { return CorruptAssetSnapshot(directory); }
-        return new MediaAssetSnapshot(directory, MediaManifestStatus.Available, read.SourceVersion,
-            read.Generation, assets, attachmentBindings: read.Manifest.AttachmentBindings,
-            originalEvidence: read.Manifest.OriginalEvidence, derivedRepresentations: read.Manifest.DerivedRepresentations,
-            supersedes: read.Manifest.Supersedes);
+        if (read.Identity is { } identity) onManifestRead?.Invoke(fileName, identity);
+        return snapshot;
     }
 
     private static MediaAssetSnapshot CorruptAssetSnapshot(string directory)
@@ -263,6 +567,7 @@ public sealed partial class MediaStore
     {
         if (!TryGetEntryPath(directory, requestedName, out _) || entry == null
             || !TryGetEntryPath(directory, entry.FileName, out _) || string.IsNullOrWhiteSpace(entry.MediaIdentifier) || string.IsNullOrWhiteSpace(entry.Variant)
+            || (entry.PreviewOnly && entry.Variant == "original")
             || entry.Length < 0 || entry.Sha256 == null || entry.Sha256.Length != 64
             || !Uri.TryCreate(entry.SourceUrl, UriKind.Absolute, out _)) return false;
         try { MediaIntegrityValidation.ValidateSha1(entry.Sha1); }

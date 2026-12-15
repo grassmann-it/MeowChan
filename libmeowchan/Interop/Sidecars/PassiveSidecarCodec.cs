@@ -13,7 +13,7 @@ internal enum SidecarError
 {
     None, UnsupportedProfile, UnsupportedDirection, PayloadTooLarge, InvalidUtf8,
     InvalidUnicode, BomNotAllowed, InvalidJson, DuplicateProperty, InvalidSchema,
-    TooManyTags, TagTooLarge
+    TooManyTags, TagTooLarge, InvalidXml
 }
 
 // No raw input, exception messages, paths or foreign property names in diagnostics.

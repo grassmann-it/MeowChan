@@ -88,7 +88,7 @@ internal static class ArchiveCollectionExportChecks
         Click("ArchiveExportClose"); Check(closed == 2, "Collection callback was lost or called twice.");
         // Singleton selection returns to the established single-thread workflow.
         await page.OpenExportForThreadsAsync(new[] { first, first }, null);
-        Check(page.FindControl<Expander>("ArchiveExportLegacySection")!.IsVisible && page.LastCollectionExport == null,
+        Check(page.FindControl<Expander>("ArchiveExportLegacySection") is { IsVisible: true, IsExpanded: false } && page.LastCollectionExport == null,
             "Singleton export retained collection state.");
         Click("ArchiveExportClose");
         Console.WriteLine("SMOKE collection export: frozen selection, duplicate guard, explicit generation/fingerprint/backup update, new folder, exact result path and cancellation passed.");

@@ -20,6 +20,7 @@ using MeowChan.Tags;
 //   write-local-tag  tag one real manifest asset as a loose file at STORE level (version 1 -> 2, v1 backup). The
 //                    synthetic profile has no loose file, so host revalidation does not apply; reported as such.
 //   readback         read-only open that also reports the tag state (an offline restart after the writes).
+//   opt-in-dobrochan confirm the disabled Dobrochan URL through the host's experimental-source activation.
 //   media-index      builds the media page index the way MediaPage does and saves the cache file
 //                    (profile/cache/media-index-v1.json), then reads it back. A 1.0.2 profile has no cache file,
 //                    so this is the cold first build, not a v3 -> v4 migration.
@@ -27,10 +28,11 @@ if (args.Length is not (2 or 3)) throw new ArgumentException("Expected existing 
 string profile = Path.GetFullPath(args[0]);
 string result = Path.GetFullPath(args[1]);
 string mode = args.Length == 3 ? args[2] : "observe";
-if (mode is not ("observe" or "write-host" or "write-local-tag" or "readback" or "media-index"))
+if (mode is not ("observe" or "write-host" or "write-local-tag" or "readback" or "opt-in-dobrochan" or "media-index"))
     throw new ArgumentException("Unknown mode: " + mode);
 const string ThreadTagName = "ap04-thread-tag";
 const string LocalTagName = "ap04-local-tag";
+const string DobrochanThreadUrl = "https://rf.dobrochan.net/vichan/d/res/1307.html";
 if (!Directory.Exists(profile) || File.Exists(result) || File.Exists(result + ".pending"))
     throw new InvalidOperationException("Requires an existing profile and unused result paths.");
 using Timer watchdog = new(_ =>
@@ -101,6 +103,7 @@ try
             Threads = threads
         };
     }
+    if (mode == "opt-in-dobrochan") writes = await OptInDobrochanAsync(host, deadline);
     plugins = await PluginsAsync(host, deadline);
     if (mode == "write-host") writes = await WriteHostAsync(host, threadIds, deadline);
     if (mode == "media-index") writes = await MediaIndexAsync(host, profile, deadline);
@@ -180,11 +183,23 @@ static async Task<object> PluginsAsync(DesktopSessionHost host, TimeSpan deadlin
     // The same plugin session the application uses; the consumer directory carries the delivered plugins/ tree.
     var session = host.Plugins ?? throw new InvalidOperationException("The plugin session is not available.");
     var snapshot = await session.ProfileStore.ReadAsync().WaitAsync(deadline);
+    var dobrochan = await host.ProjectExperimentalSourceActivationAsync(DobrochanThreadUrl)
+        .WaitAsync(deadline);
     return new
     {
         snapshot.Revision,
         Warnings = session.Warnings.ToArray(),
         Sources = session.Sources.Select(source => source.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray(),
+        FamilySites = session.GetBundledSources().Where(site => site.Kind == BundledSourceKind.Chan && site.HasSiteSwitch)
+            .Select(site => new { site.SourceId, site.PluginId, site.IsEnabledNow }).ToArray(),
+        DobrochanOptIn = new
+        {
+            Status = dobrochan.Status.ToString(),
+            PluginOwnerId = dobrochan.Target?.PluginOwnerId,
+            SourceId = dobrochan.Target?.SourceId,
+            RequestsMismatchPermission = dobrochan.Target?.RequestsMismatchPermission,
+            IsGranted = dobrochan.Target?.IsGranted
+        },
         Plugins = snapshot.Plugins.OrderBy(plugin => plugin.PluginId, StringComparer.Ordinal).Select(plugin => new
         {
             plugin.PluginId, plugin.Enabled, Active = plugin.Active != null, ActiveExecutionRevision = plugin.Active?.ExecutionRevision,
@@ -192,6 +207,20 @@ static async Task<object> PluginsAsync(DesktopSessionHost host, TimeSpan deadlin
             SdkTransition = plugin.AutomaticSdkTransition is { } transition ? transition.FromSdkVersion + "->" + transition.ToSdkVersion : null
         }).ToArray()
     };
+}
+
+static async Task<object> OptInDobrochanAsync(DesktopSessionHost host, TimeSpan deadline)
+{
+    var projection = await host.ProjectExperimentalSourceActivationAsync(DobrochanThreadUrl).WaitAsync(deadline);
+    if (projection.Status != ExperimentalSourceActivationProjectionStatus.ConfirmationRequired ||
+        projection.Target is not { PluginOwnerId: ChanSourceFamilies.Vichan, SourceId: "dobrochan",
+            IsEnabled: false, RequestsMismatchPermission: false, IsGranted: false } target)
+        throw new InvalidOperationException("The migrated profile did not require a strict Dobrochan opt-in.");
+    var activation = await host.ActivateAndAllowExperimentalSourceAsync(target).WaitAsync(deadline);
+    if (activation.Status != ExperimentalSourceActivationStatus.Succeeded ||
+        activation.ActualState is not { IsEnabled: true, IsActive: true, IsGranted: false, IsEffective: false })
+        throw new InvalidOperationException($"Dobrochan opt-in failed: {activation.Status} ({activation.Error}).");
+    return new { Activation = activation.Status.ToString() };
 }
 
 static async Task<object> WriteHostAsync(DesktopSessionHost host, IReadOnlyList<ResourceId> threadIds, TimeSpan deadline)

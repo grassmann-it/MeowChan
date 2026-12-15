@@ -13,7 +13,9 @@ public sealed class VariantSource : ISourcePlugin
         Task.FromResult<ThreadReadResult>(new ThreadSnapshot(new SourceThreadSnapshot(request.Thread,
             new Uri("https://variants.test/b/thread/1"), "variant identity fixture", SourceThreadState.Archived,
             new[] { new SourcePost("1", 0, SourceFieldPresence.Text | SourceFieldPresence.Attachments, Text: "two independent variants",
-                Attachments: new[] { new SourceAttachment(0, "x--preview", "original", new Uri("https://variants.test/original.png"), "original.png", ".png", 4),
-                    new SourceAttachment(1, "x", "preview", new Uri("https://variants.test/preview.png"), "preview.png", ".png", 4) }) })));
+                Attachments: new[] { new SourceAttachment(0, "x--preview", "original", new Uri("https://variants.test/original.png"), "original.png", ".png",
+                        MeowChan.Tests.ChanImageFixture.PngLandscape.Length),
+                    new SourceAttachment(1, "x", "preview", new Uri("https://variants.test/preview.png"), "preview.png", ".png",
+                        MeowChan.Tests.ChanImageFixture.PngPortrait.Length) }) })));
     public Task<CatalogReadResult> ReadCatalogAsync(CatalogReadRequest request, PluginCallContext context, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }

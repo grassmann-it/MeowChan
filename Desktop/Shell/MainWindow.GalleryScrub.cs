@@ -17,7 +17,7 @@ internal sealed class GalleryScrubPreviewHost : IAsyncDisposable
     private readonly Func<VideoScrubPreviewOptions, CancellationToken, Task> _configure;
     private readonly object _gate = new();
     private readonly CancellationTokenSource _lifetime = new();
-    private CancellationTokenSource? _latestCancellation;
+    private Action? _cancelLatestConfiguration;
     private Task _configuration = Task.CompletedTask;
     private long _revision;
     private bool _disposed;
@@ -73,19 +73,19 @@ internal sealed class GalleryScrubPreviewHost : IAsyncDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             long revision = ++_revision;
-            TryCancel(_latestCancellation);
-            CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            _latestCancellation = cancellation;
-            Task previous = _configuration;
-            Task next = ApplyLatestAsync(previous, revision, options, cancellation);
+            _cancelLatestConfiguration?.Invoke();
+            Task next = ApplyLatestAsync(_configuration, revision, options);
             _configuration = next;
             return next;
         }
     }
 
-    private async Task ApplyLatestAsync(Task previous, long revision, VideoScrubPreviewOptions options,
-        CancellationTokenSource cancellation)
+    private async Task ApplyLatestAsync(Task previous, long revision, VideoScrubPreviewOptions options)
     {
+        // ConfigureAsync calls this under _gate; publish the cancellation before the first await.
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        Action cancel = () => TryCancel(cancellation);
+        _cancelLatestConfiguration = cancel;
         try
         {
             await previous.ConfigureAwait(false);
@@ -112,9 +112,8 @@ internal sealed class GalleryScrubPreviewHost : IAsyncDisposable
         {
             lock (_gate)
             {
-                if (ReferenceEquals(_latestCancellation, cancellation)) _latestCancellation = null;
+                if (ReferenceEquals(_cancelLatestConfiguration, cancel)) _cancelLatestConfiguration = null;
             }
-            cancellation.Dispose();
         }
     }
 
@@ -129,7 +128,7 @@ internal sealed class GalleryScrubPreviewHost : IAsyncDisposable
             {
                 _disposed = true;
                 ++_revision;
-                TryCancel(_latestCancellation);
+                _cancelLatestConfiguration?.Invoke();
                 _lifetime.Cancel();
             }
             pending = _configuration;
@@ -159,8 +158,8 @@ public partial class MainWindow
         if (_isClosing) return;
         if (_galleryScrubHost == null)
         {
-            // The cache is the profile's one: the gallery and the videos of the reader and the Media page's panel (their timelines) share it and its budget.
-            if (_gallery == null && _archivePage == null && _mediaPage == null) return;
+            // The cache is the profile's one: the gallery and the videos of the reader, Media and Tagging sidebars share it and its budget.
+            if (_gallery == null && _archivePage == null && _mediaPage == null && _taggingPage == null && InspectorSplitMedia == null) return;
             _galleryScrubHost = new GalleryScrubPreviewHost(_session.ProfileDirectory);
         }
 
@@ -168,6 +167,8 @@ public partial class MainWindow
         _gallery?.ConfigureScrubPreview(host.Cache);
         if (_archivePage != null) _archivePage.ScrubPreviewCache = host.Cache;
         _mediaPage?.ConfigureScrubPreviewCache(host.Cache);
+        _taggingPage?.ConfigureScrubPreviewCache(host.Cache);
+        _inspectorVideoController.ScrubCache = host.Cache;
         host.Configure(GalleryScrubPreviewHost.OptionsFor(_config));
     }
 

@@ -81,6 +81,8 @@ public sealed class BooruListTagTooltipLimitTests
         Click(ButtonById(window, "SettingsNavigationButton"));
         Assert.True(window.SettingsPageVisible);
         SettingsEditor settings = window.SettingsEditor;
+        settings.SelectCategory("settings.worker-budgets");
+        settings.FindControl<Expander>("SettingsLimitsGroup")!.IsExpanded = true;
         NumericUpDown limit = Assert.Single(settings.GetLogicalDescendants().OfType<NumericUpDown>(),
             input => AutomationProperties.GetAutomationId(input) == "BooruHiddenTagTooltipLimitInput");
         limit.Value = 1;

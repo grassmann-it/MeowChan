@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Text.Json;
 using MeowChan.Desktop;
 using MeowChan.Interfaces;
+using MeowChan.Testing;
 
 namespace MeowChan.DesktopTests;
 
@@ -22,7 +24,8 @@ public sealed class GalleryPlaybackPreferenceTests
     {
         using Profile profile = new();
         Config config = Config.LoadConfig(profile.Path);
-        var preferences = new GalleryPlaybackPreferences(GalleryPlaybackMode.Slideshow, 17, true, true, false, true);
+        var preferences = new GalleryPlaybackPreferences(GalleryPlaybackMode.Slideshow, 17, true, true, false, true,
+            PictureOnly: true, Order: GallerySlideshowOrder.Shuffle);
         preferences.ApplyTo(config);
         Config copy = new();
         copy.CopyFrom(config.Clone());
@@ -96,10 +99,13 @@ public sealed class GalleryPlaybackPreferenceTests
     public void DirectModeChangeDoesNotOverwriteUnrelatedNewerSettings()
     {
         var shown = new GalleryPlaybackPreferences();
-        var edited = shown with { Mode = GalleryPlaybackMode.Slideshow, VideoRepeat = true };
+        var edited = shown with { Mode = GalleryPlaybackMode.Slideshow, VideoRepeat = true,
+            PictureOnly = true, Order = GallerySlideshowOrder.Reverse };
         Config current = new() { GallerySlideshowSeconds = 19, GalleryOverlayControls = true };
         edited.ApplyChangesTo(current, shown);
         Assert.Equal("Slideshow", current.GalleryPlaybackMode);
+        Assert.True(current.GallerySlideshowPictureOnly);
+        Assert.Equal("Reverse", current.GallerySlideshowOrder);
         Assert.True(current.GalleryVideoRepeat);
         Assert.Equal(19, current.GallerySlideshowSeconds);
         Assert.True(current.GalleryOverlayControls);
@@ -113,15 +119,28 @@ public sealed class GalleryPlaybackPreferenceTests
         await using (var host = new DesktopSessionHost(profile.Path, Array.Empty<IImageBoard>()))
         {
             await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
             Config draft = host.Config.Clone();
             draft.GallerySlideshowSeconds = 21;
-            var direct = new GalleryPlaybackPreferences(GalleryPlaybackMode.Manual, 8, true, true, true, false, VideoRepeat: true);
+            var direct = new GalleryPlaybackPreferences(GalleryPlaybackMode.Manual, 8, true, true, true, false,
+                VideoRepeat: true, PictureOnly: true, Order: GallerySlideshowOrder.Reverse);
             await host.SaveViewPreferencesAsync(direct.ApplyTo).WaitAsync(TimeSpan.FromSeconds(15));
             await host.ApplySettingsAsync(draft).WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal(direct with { ImageSeconds = 21 }, GalleryPlaybackPreferences.FromConfig(host.Config));
         }
-        Assert.Equal(new GalleryPlaybackPreferences(GalleryPlaybackMode.Manual, 21, true, true, true, false, VideoRepeat: true),
+        Assert.Equal(new GalleryPlaybackPreferences(GalleryPlaybackMode.Manual, 21, true, true, true, false,
+            VideoRepeat: true, PictureOnly: true, Order: GallerySlideshowOrder.Reverse),
             GalleryPlaybackPreferences.FromConfig(Config.LoadConfig(profile.Path)));
+    }
+
+    private static async Task<TimeSpan> WaitPhaseAsync(Task task, TimeSpan timeout, string phase, Func<string> describe)
+    {
+        Stopwatch sw = Stopwatch.StartNew();
+        try { await task.WaitAsync(timeout); return sw.Elapsed; }
+        catch (TimeoutException error)
+        {
+            throw new TimeoutException($"Timed out after {sw.Elapsed.TotalMilliseconds:F0} ms (budget {timeout.TotalSeconds:F0} s) in {phase}: {describe()}", error);
+        }
     }
 
     [Theory]
@@ -137,9 +156,17 @@ public sealed class GalleryPlaybackPreferenceTests
         initial.SaveConfig(profile.Path);
         var expected = new GalleryPlaybackPreferences(GalleryPlaybackMode.Manual, 21, true,
             !initiallyEnabled, !initiallyEnabled, true, VideoRepeat: true);
+        TimeSpan timeout = TimeSpan.FromSeconds(15);
         await using (var host = new DesktopSessionHost(profile.Path, Array.Empty<IImageBoard>()))
         {
-            await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            TimeSpan startElapsed = default, saveViewElapsed = default, applyElapsed = default;
+            string Describe() =>
+                $"initiallyEnabled={initiallyEnabled}, editPair={editPair}, "
+                + $"phases(start={startElapsed.TotalMilliseconds:F0}ms, saveView={saveViewElapsed.TotalMilliseconds:F0}ms, apply={applyElapsed.TotalMilliseconds:F0}ms), "
+                + host.DescribeFinalWriteFlushState();
+
+            startElapsed = await WaitPhaseAsync(host.StartAsync(), timeout, "start", Describe);
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
             Config draft = host.Config.Clone();
             draft.GallerySlideshowSeconds = 21;
             if (editPair)
@@ -151,13 +178,13 @@ public sealed class GalleryPlaybackPreferenceTests
                 draft.GalleryOverlayPostContext = true;
             }
             // Newer direct choices land after the settings draft has captured its baseline.
-            await host.SaveViewPreferencesAsync(config =>
+            saveViewElapsed = await WaitPhaseAsync(host.SaveViewPreferencesAsync(config =>
             {
                 new GalleryPlaybackPreferences(GalleryPlaybackMode.Manual, 8, editPair, OverlayPostContext: editPair, VideoRepeat: true)
                     .WithControlsOverlay(editPair ? initiallyEnabled : !initiallyEnabled).ApplyTo(config);
                 if (editPair) config.VideoVolume = 29;
-            }).WaitAsync(TimeSpan.FromSeconds(15));
-            await host.ApplySettingsAsync(draft).WaitAsync(TimeSpan.FromSeconds(15));
+            }), timeout, "save-view-preferences", Describe);
+            applyElapsed = await WaitPhaseAsync(host.ApplySettingsAsync(draft), timeout, "apply-settings", Describe);
             Assert.Equal(expected, GalleryPlaybackPreferences.FromConfig(host.Config));
             AssertPair(host.Config, !initiallyEnabled);
             Assert.Equal(29, host.Config.VideoVolume);
@@ -341,7 +368,7 @@ public sealed class GalleryPlaybackPreferenceTests
 
     private sealed class Profile : IDisposable
     {
-        public string Path { get; } = Directory.CreateTempSubdirectory("meowchan-gallery-prefs-").FullName;
+        public string Path { get; } = TemporaryWorkspacePaths.CreateDirectory("meowchan-gallery-prefs-");
         public void Dispose() => Directory.Delete(Path, true);
     }
 }

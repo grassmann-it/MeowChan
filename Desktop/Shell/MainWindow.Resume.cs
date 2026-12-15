@@ -89,6 +89,11 @@ public partial class MainWindow
         {
             _readingResumeOptIn = _config.RememberReadingPosition;
             InvalidateReadingResumeState();
+            if (_readingResumeOptIn == false)
+            {
+                ++_readingHistorySnapshotRevision;
+                _readingHistorySnapshot = Array.Empty<LocalReadingHistoryEntry>();
+            }
         }
         if (!_config.RememberReadingPosition) _readingResumeState = ReadingResumeState.Absent;
         else if (_restoreCompleted && !_isClosing && _session.State == DesktopSessionState.Ready
@@ -116,6 +121,9 @@ public partial class MainWindow
     {
         // The button joins the policy in InitializeReadingResume; before that nothing can be shown anyway.
         if (this.FindControl<Button>("ContinueReadingButton") is not Button button || WorkViewElement.GetId(button) == null) return;
+        bool showReadingPlaces = _config.RememberReadingPosition && !_readingPositionForgetPending;
+        _archivePage?.SetArchiveReadingPlaces(_config.RememberReadingPosition,
+            showReadingPlaces ? _readingHistorySnapshot : Array.Empty<LocalReadingHistoryEntry>());
         // Shown whenever the history has an entry: in every work view, on every page, with a thread open (ReadingResumeRouting.Visible).
         bool visible = !_readingPositionForgetPending && ReadingResumeRouting.Visible(_config.RememberReadingPosition,
             _readingHistorySnapshot.Count, _readingResumeState == ReadingResumeState.Present);
@@ -154,29 +162,46 @@ public partial class MainWindow
         if (!_isClosing && target is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }) target.Focus(NavigationMethod.Tab);
     }
 
+    private bool _archiveReadingResumeAttached;
+
     private void InitializeReadingResume()
     {
-        ArchivePage.ReadingPositionCaptureAllowed = () => !_isClosing && !_readingPositionForgetPending
-            && _config.RememberReadingPosition;
-        ArchivePage.ConsciousReadingPositionChanged += SaveConsciousReadingPosition;
-        // The archive list's thread menu offers "Continue reading at post No. n" for a thread that has a saved place (RH1).
-        ArchivePage.ReadingPlaceFor = thread =>
-        {
-            if (!_config.RememberReadingPosition) return null;
-            _ = RefreshReadingHistorySnapshotAsync(); // Current for the next opening of a menu.
-            return _readingHistorySnapshot.FirstOrDefault(entry => entry.Position.ThreadId == thread)?.Position;
-        };
-        ArchivePage.ResumeReadingPlace = place => ResumeReadingPlaceAsync(place);
+        if (_archivePage != null) AttachArchiveReadingResume();
         WorkViewElement.SetId(ContinueReadingButton, "shell.header.continue-reading");
         _resumeReadingMenu = new MenuItem();
         _resumeReadingMenu.Click += (_, _) => ActivateReadingResume(keyboard: false);
         // First entry of the menu, in front of Import files (MenuToolsAnchor).
         WorkspaceMenuItem.Items.Insert(MenuToolsAnchor + 1, _resumeReadingMenu);
         ContinueReadingButton.Click += (_, _) => OpenActions.Start(ResumeLastReadingAsync, "navigation.continue-reading");
-        // The header display makes room for the book icon and its arrow (HeaderMonitorShown).
-        ContinueReadingGroup.PropertyChanged += (_, change) => { if (change.Property == IsVisibleProperty) ApplyHeaderMonitorVisibility(); };
+        // The display and header tools make room for the book icon and its arrow.
+        ContinueReadingGroup.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != IsVisibleProperty) return;
+            if (_workspaceInitialized) ApplyHeaderWorkView(ConfiguredWorkView);
+            ApplyHeaderMonitorVisibility();
+        };
         InitializeReadingHistoryMenus();
         RefreshReadingResumeLabels();
+    }
+
+    private void AttachArchiveReadingResume()
+    {
+        if (_archiveReadingResumeAttached || _archivePage == null) return;
+        _archiveReadingResumeAttached = true;
+        ArchivePage.ReadingPositionCaptureAllowed = () => !_isClosing && !_readingPositionForgetPending
+            && _config.RememberReadingPosition;
+        ArchivePage.ConsciousReadingPositionChanged += SaveConsciousReadingPosition;
+        // The archive list's thread menu offers "Continue reading at post No. n" for a thread that has a saved place (RH1).
+        ArchivePage.ReadingPlaceFor = thread =>
+        {
+            if (!_config.RememberReadingPosition || _readingPositionForgetPending) return null;
+            _ = RefreshReadingHistorySnapshotAsync(); // Current for the next opening of a menu.
+            return _readingHistorySnapshot.FirstOrDefault(entry => entry.Position.ThreadId == thread)?.Position;
+        };
+        ArchivePage.ResumeReadingPlace = place => ResumeReadingPlaceAsync(place);
+        bool showReadingPlaces = _config.RememberReadingPosition && !_readingPositionForgetPending;
+        ArchivePage.SetArchiveReadingPlaces(_config.RememberReadingPosition,
+            showReadingPlaces ? _readingHistorySnapshot : Array.Empty<LocalReadingHistoryEntry>());
     }
 
     private void RefreshReadingResumeLabels()
@@ -217,6 +242,7 @@ public partial class MainWindow
         _readingHistoryMenu = new MenuItem
         {
             Header = Texts.T("resume.history.menu"), Icon = CommandBindings.Icon(ReadingHistoryMenu.ContinueCommandId),
+            Classes = { "menu-choice-icon" },
             ToggleType = MenuItemToggleType.CheckBox
         };
         _readingHistoryMenu.Click += (_, _) => Dispatcher.UIThread.Post(() => ShowReadingHistoryList(keyboard: false), DispatcherPriority.Input);

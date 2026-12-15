@@ -11,12 +11,24 @@ namespace MeowChan.PluginHost.Sources.Booru;
 /// </summary>
 internal static class BooruClaimMapper
 {
-    internal static BooruPostClaim Map(BooruPost post)
+    internal static BooruPostClaim Map(BooruPost post, string sourceId = DanbooruPostReference.ProviderId,
+        string instanceId = BooruPostKey.DefaultInstance) => Map(post, sourceId, instanceId, 4096);
+
+    internal static BooruPostClaim MapContentProjection(BooruPost post, string sourceId, string instanceId) =>
+        Map(post, sourceId, instanceId, BooruCatalogStore.MaximumTags);
+
+    private static BooruPostClaim Map(BooruPost post, string sourceId, string instanceId, int maximumTags)
     {
         ArgumentNullException.ThrowIfNull(post);
-        ValidatePost(post);
+        if (post.Id is null || post.Id.SourceId != sourceId)
+            throw Invalid("The post does not belong to the bound Booru source.");
+        BooruPostKey identity = new(sourceId, instanceId, post.Id.PostId);
+        if (!identity.IsValid) throw Invalid("The Booru post identity is invalid.");
+        ValidatePost(post, identity, maximumTags);
 
         BooruFieldPresence fields = post.Fields;
+        // Keep score presence so a negative observation clears a previously stored score.
+        int? score = post.Score is < 0 ? null : post.Score;
         return new BooruPostClaim(
             post.Id.SourceId,
             post.Id.PostId,
@@ -25,24 +37,18 @@ internal static class BooruClaimMapper
             Has(fields, BooruFieldPresence.CreatedAt) ? post.CreatedAt : null,
             Has(fields, BooruFieldPresence.Rating) ? MapRating(post.Rating) : BooruPostClaimRating.Unknown,
             Has(fields, BooruFieldPresence.Rating) ? post.RawRating : null,
-            Has(fields, BooruFieldPresence.Score) ? post.Score : null,
+            score,
             Has(fields, BooruFieldPresence.FavoriteCount) ? post.FavoriteCount : null,
             Has(fields, BooruFieldPresence.Tags) ? MapTags(post.Tags) : Array.Empty<BooruPostClaimTag>(),
             Has(fields, BooruFieldPresence.Media) ? MapMedia(post.Media) : Array.Empty<BooruPostClaimMedia>(),
             Has(fields, BooruFieldPresence.SourceClaim) ? post.SourceClaim : null,
             Has(fields, BooruFieldPresence.IsDeleted) && post.IsDeleted,
-            Has(fields, BooruFieldPresence.IsBanned) && post.IsBanned);
+            Has(fields, BooruFieldPresence.IsBanned) && post.IsBanned,
+            instanceId == BooruPostKey.DefaultInstance ? null : instanceId) { TagsIncomplete = post.TagsIncomplete };
     }
 
-    private static void ValidatePost(BooruPost post)
+    private static void ValidatePost(BooruPost post, BooruPostKey identity, int maximumTags)
     {
-        if (post.Id is null)
-            throw Invalid("Post identity is required.");
-        if (!string.Equals(post.Id.SourceId, DanbooruPostReference.ProviderId, StringComparison.Ordinal))
-            throw Invalid("Only Danbooru posts can be mapped to the current core catalog.");
-        if (!DanbooruPostReference.IsValidPostId(post.Id.PostId))
-            throw Invalid("The Danbooru post identity is invalid.");
-
         BooruFieldPresence fields = post.Fields;
         if ((fields & ~BooruFieldPresence.All) != 0)
             throw Invalid("The booru post contains unknown field-presence flags.");
@@ -52,7 +58,7 @@ internal static class BooruClaimMapper
                 && (post.Rating != BooruRating.Unknown || post.RawRating is not null)
             || !Has(fields, BooruFieldPresence.Score) && post.Score is not null
             || !Has(fields, BooruFieldPresence.FavoriteCount) && post.FavoriteCount is not null
-            || !Has(fields, BooruFieldPresence.Tags) && post.Tags is not null
+            || !Has(fields, BooruFieldPresence.Tags) && (post.Tags is not null || post.TagsIncomplete)
             || !Has(fields, BooruFieldPresence.Media) && post.Media is not null
             || !Has(fields, BooruFieldPresence.SourceClaim) && post.SourceClaim is not null
             || !Has(fields, BooruFieldPresence.IsDeleted) && post.IsDeleted
@@ -64,19 +70,18 @@ internal static class BooruClaimMapper
             if (!post.PostUrl.IsAbsoluteUri || post.PostUrl.Scheme != Uri.UriSchemeHttps
                 || post.PostUrl.UserInfo.Length != 0 || !post.PostUrl.IsDefaultPort
                 || post.PostUrl.Fragment.Length != 0
-                || !DanbooruPostReference.TryParse(post.PostUrl.AbsoluteUri,
-                    out DanbooruPostReference? reference, out _)
-                || reference is null || reference.PostId != post.Id.PostId)
-                throw Invalid("The booru post URL is not a matching canonical Danbooru post URL.");
+                || identity.IsLegacyDanbooru && (!DanbooruPostReference.TryParse(post.PostUrl.AbsoluteUri,
+                    out DanbooruPostReference? reference, out _) || reference is null || reference.PostId != identity.PostId))
+                throw Invalid("The booru post URL is invalid for the bound source.");
         }
 
         _ = MapRating(post.Rating);
         ValidateText(post.RawRating, "RawRating", 16);
         ValidateText(post.SourceClaim, "SourceClaim", 4096);
-        if (post.Score is < 0 || post.FavoriteCount is < 0)
+        if (post.FavoriteCount is < 0)
             throw Invalid("Booru counters cannot be negative.");
 
-        if (Has(fields, BooruFieldPresence.Tags)) ValidateTags(post.Tags);
+        if (Has(fields, BooruFieldPresence.Tags)) ValidateTags(post.Tags, maximumTags);
         if (Has(fields, BooruFieldPresence.Media)) ValidateMedia(post.Media);
     }
 
@@ -156,7 +161,7 @@ internal static class BooruClaimMapper
         return Array.AsReadOnly(mapped);
     }
 
-    private static BooruPostClaimMediaRole MapMediaRole(BooruMediaRole value) => value switch
+    internal static BooruPostClaimMediaRole MapMediaRole(BooruMediaRole value) => value switch
     {
         BooruMediaRole.Original => BooruPostClaimMediaRole.Original,
         BooruMediaRole.Sample => BooruPostClaimMediaRole.Sample,
@@ -164,10 +169,10 @@ internal static class BooruClaimMapper
         _ => throw Invalid("The booru media role enum value is unknown.")
     };
 
-    private static void ValidateTags(IReadOnlyList<BooruTag>? tags)
+    private static void ValidateTags(IReadOnlyList<BooruTag>? tags, int maximumTags)
     {
         if (tags is null) return;
-        if (tags.Count > 4096) throw Invalid("The booru post contains too many provider tags.");
+        if (tags.Count > maximumTags) throw Invalid("The booru post contains too many provider tags.");
         HashSet<string> names = new(StringComparer.Ordinal);
         foreach (BooruTag? tag in tags)
         {

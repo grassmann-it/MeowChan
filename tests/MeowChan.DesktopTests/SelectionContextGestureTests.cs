@@ -141,7 +141,12 @@ public sealed class SelectionContextGestureTests
         if (usePanel)
         {
             page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
-            await BooruTestSupport.WaitAsync(() => ReferenceEquals(page.PanelRow, row), "the panel to show the selected medium");
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                window.UpdateLayout();
+                return ReferenceEquals(page.PanelRow, row) && page.Panel is { Title.IsEffectivelyVisible: true } panel
+                    && ReferenceEquals(TopLevel.GetTopLevel(panel.Title), window);
+            }, "the selected medium's panel to be attached and visible");
             target = Assert.IsType<ReaderMediaSidebar>(page.Panel).Title;
         }
 
@@ -188,9 +193,12 @@ public sealed class SelectionContextGestureTests
                 window.Show();
                 await page.ActivateAsync();
                 await page.OpenThreadTagsAsync(thread.Summary.Id);
+                ContextGestures.Settle(window);
                 WrapPanel chips = Assert.IsType<WrapPanel>(page.FindControl<WrapPanel>("ReaderTagChips"));
-                Button chip = Assert.Single(chips.Children.OfType<Button>(),
-                    button => Equals(ToolTip.GetTip(button), MeowChan.Desktop.Localization.Texts.T("tags.remove", "remove")));
+                // The joined pill: the text half filters (its menu is the chip's), the cross half removes.
+                Button chip = Assert.Single(chips.GetVisualDescendants().OfType<Button>(),
+                    button => Equals(ToolTip.GetTip(button), MeowChan.Desktop.Localization.Texts.T("tags.chipFilterHint", "remove")));
+                Assert.True(chip.IsEffectivelyVisible);
                 ContextGestures.RightClick(chip);
                 ContextMenu menu = Assert.IsType<ContextMenu>(chip.ContextMenu);
                 Assert.True(menu.IsOpen);
@@ -330,12 +338,14 @@ public sealed class SelectionContextGestureTests
                 if (macControlClick) ContextGestures.ControlClick(grid, empty); else ContextGestures.RightClick(grid, empty);
                 Assert.Equal(watches.Select(row => row.WatchId), grid.SelectedItems.Cast<ThreadRow>().Select(row => row.WatchId));
                 Assert.False(grid.ContextMenu?.IsOpen == true);
+                Assert.False(window.DownloadsView.IsOpen);
 
                 DataGridColumnHeader header = grid.GetVisualDescendants().OfType<DataGridColumnHeader>()
                     .First(item => item.IsEffectivelyVisible && item.Bounds.Width > 4);
                 ContextGestures.RightClick(header);
                 Assert.Equal(2, grid.SelectedItems.Count);
-                Assert.True(header.ContextMenu?.IsOpen);
+                Assert.True(window.DownloadsView.IsOpen);
+                Assert.NotNull(window.DownloadsView.Flyout.Target);
                 Assert.False(grid.ContextMenu?.IsOpen == true);
             }
             finally { ContextClick.MacOSForTests = null; }

@@ -1,11 +1,16 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopSmoke;
@@ -17,15 +22,21 @@ internal static class ClipboardChecks
     // Null without the isolated fixture (non-Linux); drop checks compare it before and after.
     internal static int? FixtureReadCount => _clipboard?.ReadCount;
 
-    // Avalonia X11 resolves the window clipboard through this platform service.
-    // Install after platform services, before App creates any windows.
+    // Install in the X11 platform feature that TopLevel uses, before the app creates Windows.
     public static void Install()
     {
         if (!OperatingSystem.IsLinux())
             return;
 
         _clipboard = new FixtureClipboard();
-        AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(_clipboard);
+        BindFixture(_clipboard);
+    }
+
+    internal static void BindFixture(IClipboard clipboard)
+    {
+        AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(clipboard);
+        AvaloniaLocator.CurrentMutable.Bind<IPlatformClipboardManagerImpl>()
+            .ToConstant(new FixtureClipboardManager(clipboard));
     }
 
     internal static async Task<bool> PasteFixtureTextAsync(TextBox input, string text)
@@ -40,6 +51,25 @@ internal static class ClipboardChecks
             int reads = clipboard.ReadCount;
             input.RaiseEvent(new RoutedEventArgs(TextBox.PastingFromClipboardEvent));
             await WaitUntilAsync(() => clipboard.ReadCount > reads);
+        }
+        finally { clipboard.Read = previous; }
+        return true;
+    }
+
+    internal static async Task<bool> ReadFixtureTextAsync(Window window, string text, Func<Task> triggerRead)
+    {
+        if (_clipboard is not { } clipboard) return false;
+        if (!ReferenceEquals(window.Clipboard, clipboard))
+            throw new InvalidOperationException("The read is not isolated from the native desktop clipboard.");
+        var previous = clipboard.Read;
+        int reads = clipboard.ReadCount;
+        clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(TextData(text));
+        try
+        {
+            await triggerRead();
+            await WaitUntilAsync(() => clipboard.ReadCount > reads);
+            if (clipboard.ReadCount != reads + 1)
+                throw new InvalidOperationException("The clipboard action must read the prepared fixture exactly once.");
         }
         finally { clipboard.Read = previous; }
         return true;
@@ -104,16 +134,23 @@ internal static class ClipboardChecks
             throw new InvalidOperationException("Board copy did not use the selected watch's canonical URL.");
         boards.ContextMenu!.Close();
 
-        string allUrls = string.Join(Environment.NewLine, window.UrlList.Select(row => row.Url)
-            .Concat(window.BoardsList.Select(row => row.Url)).Distinct(StringComparer.Ordinal));
-        Click(window.FindControl<Button>("CopyAllUrlsButton")!);
-        await WaitUntilAsync(() => clipboard.WriteCount == writes + 3);
-        if (clipboard.WrittenText != allUrls)
-            throw new InvalidOperationException("Copy all omitted or changed a tracked thread or board URL.");
-        Console.WriteLine("SMOKE isolated clipboard: selected thread/board and all tracked URLs copied without reading the desktop clipboard.");
+        Button copy = window.FindControl<Button>("CopyListUrlsButton")!;
+        int expectedWrites = writes + 2;
+        foreach (int tab in new[] { 0, 1 })
+        {
+            tabs.SelectedIndex = tab;
+            var urls = tab == 1 ? window.VisibleBoards.Select(row => row.Url) : window.VisibleThreads.Select(row => row.Url);
+            string expected = string.Join(Environment.NewLine, urls.Where(url => !string.IsNullOrWhiteSpace(url)).Distinct(StringComparer.Ordinal));
+            SmokeActionClick.Execute(copy);
+            expectedWrites++;
+            await WaitUntilAsync(() => clipboard.WriteCount == expectedWrites);
+            if (clipboard.WrittenText != expected)
+                throw new InvalidOperationException("Copy list URLs did not copy exactly the active tab's URLs.");
+        }
+        Console.WriteLine("SMOKE isolated clipboard: selected thread/board and both active lists copied without reading the desktop clipboard.");
     }
 
-    public static async Task RunAsync(MainWindow window)
+    public static async Task RunAsync(MainWindow window, bool captureIntakeMenu = false)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -130,48 +167,43 @@ internal static class ClipboardChecks
             ?? throw new InvalidOperationException("The Add button is missing.");
         TextBox input = window.FindControl<TextBox>("UrlInput")
             ?? throw new InvalidOperationException("The URL input is missing.");
+        if (!Equals(ToolTip.GetTip(add), Texts.T("downloads.addHint")))
+            throw new InvalidOperationException("Add did not explain its empty-input clipboard behavior.");
 
         // Unsupported hosts are rejected during Registry admission, before any provider request.
         const string explicitUrl = "  https://unsupported.invalid/explicit  ";
         clipboard.Read = () => throw new InvalidOperationException("Explicit Add unexpectedly read the clipboard.");
         input.Text = explicitUrl;
         Click(add);
-        Expander reportExpander = (Expander)window.FindControl<Border>("AdmissionResultsPanel")!.Child!;
-        reportExpander.IsExpanded = true;
-        await WaitUntilAsync(() => add.IsEnabled && ReportLines(window).Length == 1);
+        await RequireReportAsync(window, ("https://unsupported.invalid/explicit", "admission.unsupported"));
         if (clipboard.ReadCount != 0 || input.Text != explicitUrl)
             throw new InvalidOperationException("Explicit Add read the clipboard or discarded a rejected URL.");
-        RequireReport(window, ("https://unsupported.invalid/explicit", "admission.unsupported"));
 
         const string directBatch = "https://unsupported.invalid/one,not a URL\r\nhttps://unsupported.invalid/two";
         input.Text = directBatch;
         Click(add);
-        await WaitUntilAsync(() => add.IsEnabled && ReportLines(window).Length == 3);
-        RequireReport(window, ("https://unsupported.invalid/one", "admission.unsupported"),
+        await RequireReportAsync(window, ("https://unsupported.invalid/one", "admission.unsupported"),
             ("not a URL", "admission.invalid"), ("https://unsupported.invalid/two", "admission.unsupported"));
         if (clipboard.ReadCount != 0 || input.Text != directBatch)
             throw new InvalidOperationException("Direct batch intake read the clipboard or discarded rejected entries.");
 
         input.Text = "https://unsupported.invalid/entered";
         input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-        await WaitUntilAsync(() => add.IsEnabled && ReportLines(window).Length == 1);
-        RequireReport(window, ("https://unsupported.invalid/entered", "admission.unsupported"));
+        await RequireReportAsync(window, ("https://unsupported.invalid/entered", "admission.unsupported"));
         if (clipboard.ReadCount != 0 || input.Text != "https://unsupported.invalid/entered")
             throw new InvalidOperationException("Enter submission did not retain the rejected URL or read the clipboard.");
 
-        TaskCompletionSource<IAsyncDataTransfer?> clipboardRead = new TaskCompletionSource<IAsyncDataTransfer?>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        clipboard.Read = () => clipboardRead.Task;
+        TaskCompletionSource<string> clipboardRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        clipboard.Read = async () => TextData(await clipboardRead.Task);
         input.Text = " ";
-        Click(add);
+        await GalleryPointerFocusChecks.ClickAsync(window, add);
         if (add.IsEnabled || clipboard.ReadCount != 1)
             throw new InvalidOperationException("Empty Add did not wait for exactly one clipboard read.");
         Click(add);
         if (clipboard.ReadCount != 1)
             throw new InvalidOperationException("An Add action overlapped the pending clipboard import.");
-        clipboardRead.SetResult(TextData("https://unsupported.invalid/first\r\nnot a URL\n https://unsupported.invalid/second "));
-        await WaitUntilAsync(() => add.IsEnabled && ReportLines(window).Length == 3);
-        RequireReport(window, ("https://unsupported.invalid/first", "admission.unsupported"),
+        clipboardRead.SetResult("https://unsupported.invalid/first\r\nnot a URL\n https://unsupported.invalid/second ");
+        await RequireReportAsync(window, ("https://unsupported.invalid/first", "admission.unsupported"),
             ("not a URL", "admission.invalid"), ("https://unsupported.invalid/second", "admission.unsupported"));
         if (clipboard.ReadCount != 1)
             throw new InvalidOperationException("Multiline import read the clipboard more than once.");
@@ -179,10 +211,17 @@ internal static class ClipboardChecks
         clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(TextData("  \r\n "));
         input.Text = string.Empty;
         Click(add);
-        await WaitUntilAsync(() => add.IsEnabled && Notifications(window, Texts.T("clipboard.title"))
-            .Any(notification => notification.Message == Texts.T("clipboard.empty")));
+        await WaitUntilAsync(() => add.IsEnabled && HasEmptyClipboardError(window));
         if (clipboard.ReadCount != 2)
             throw new InvalidOperationException("Empty clipboard import did not read once.");
+        CloseNotifications(window);
+
+        clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(TextData("not a URL"));
+        Click(add);
+        await RequireReportAsync(window, ("not a URL", "admission.invalid"));
+        await WaitUntilAsync(() => HasEmptyClipboardError(window));
+        if (clipboard.ReadCount != 3)
+            throw new InvalidOperationException("Invalid clipboard import did not read once.");
         CloseNotifications(window);
 
         clipboard.Read = () => Task.FromException<IAsyncDataTransfer?>(
@@ -190,22 +229,157 @@ internal static class ClipboardChecks
         Click(add);
         await WaitUntilAsync(() => add.IsEnabled && Notifications(window, Texts.T("notification.error"))
             .Any(notification => notification.Message == Texts.T("clipboard.readFailed")));
-        if (clipboard.ReadCount != 3 || !input.IsEnabled || window.UrlList.Count != 0 || window.BoardsList.Count != 0)
+        if (clipboard.ReadCount != 4 || !input.IsEnabled || window.UrlList.Count != 0 || window.BoardsList.Count != 0)
             throw new InvalidOperationException("Clipboard failure did not leave the empty session usable.");
         CloseNotifications(window);
+        Click(window.FindControl<Button>("ShellFeedbackDismissButton")!);
         clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(null);
-        reportExpander.IsExpanded = false;
+        await CheckSubmitOnPasteAsync(window, input, clipboard, captureIntakeMenu);
 
         Console.WriteLine("SMOKE isolated clipboard: explicit/batch Add bypassed clipboard; every valid-shaped and invalid token got an ordered result; empty Add imported once; overlapping Add ignored; empty/error feedback restored controls.");
     }
 
-    private static string[] ReportLines(MainWindow window) => window.GetVisualDescendants().OfType<TextBox>()
-        .SingleOrDefault(box => box.Name == "AdmissionReport")?.Text?.Split(
-            new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
-
-    private static void RequireReport(MainWindow window, params (string Url, string StatusKey)[] expected)
+    private static async Task CheckSubmitOnPasteAsync(MainWindow window, TextBox input, FixtureClipboard clipboard,
+        bool captureIntakeMenu)
     {
-        string[] actual = ReportLines(window);
+        Config config = window.SessionHost.Config;
+        Button status = DownloadsFeedbackChecks.Status(window);
+        SettingsEditor settings = window.SettingsEditor;
+        ToggleSwitch settingsToggle = settings.FindControl<ToggleSwitch>("SubmitUrlsOnPasteInput")!;
+        Button anchor = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
+        var menu = (MenuFlyout)anchor.Flyout!;
+        MenuItem option = menu.Items.OfType<MenuItem>().First();
+        const string single = "https://unsupported.invalid/paste";
+        bool original = config.SubmitUrlsOnPaste;
+        try
+        {
+            async Task PasteAsync(string text, string expected, bool usingKey = false)
+            {
+                int reads = clipboard.ReadCount;
+                clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(TextData(text));
+                input.Focus();
+                if (usingKey) RawKeyboardInput.Press(window, Key.V, RawInputModifiers.Control);
+                else input.Paste(); // The platform TextBox context command calls the same method.
+                await WaitUntilAsync(() => input.Text == expected);
+                if (clipboard.ReadCount != reads + 1)
+                    throw new InvalidOperationException("Paste did not read the fixture clipboard exactly once.");
+            }
+
+            if (original || option.IsChecked || option.Icon is not null || settingsToggle.IsChecked != false
+                || window.FindControl<CheckBox>("SubmitUrlsOnPasteCheckBox") is not null
+                || option.ToggleType != MenuItemToggleType.CheckBox || !option.Focusable
+                || AutomationProperties.GetName(option) != Texts.T("downloads.pasteSubmits"))
+                throw new InvalidOperationException("Submit-on-paste did not start unchecked in the Downloads menu and Settings.");
+            input.Text = "";
+            await PasteAsync(single, single, usingKey: true);
+            if (status.IsEffectivelyVisible) throw new InvalidOperationException("Paste submitted with the setting off.");
+
+            async Task SetFromMenuAsync(bool enabled)
+            {
+                menu.ShowAt(anchor);
+                await WaitUntilAsync(() => option.IsEffectivelyVisible && option.IsEnabled);
+                if (option.IsChecked == enabled) throw new InvalidOperationException("The Downloads menu already showed the requested state.");
+                option.IsChecked = enabled;
+                SmokeActionClick.Execute(option);
+                menu.Hide();
+                await WaitUntilAsync(() => config.SubmitUrlsOnPaste == enabled && option.IsChecked == enabled
+                    && option.IsEnabled && settingsToggle.IsChecked == enabled);
+                menu.ShowAt(anchor);
+                try
+                {
+                    await WaitUntilAsync(() => menu.IsOpen && option.IsEffectivelyVisible && option.Bounds.Width > 0);
+                    Border mark = option.GetVisualDescendants().OfType<Border>().Single(part => part.Name == "PART_CheckBar");
+                    if (mark.IsEffectivelyVisible != enabled || enabled && mark.Bounds.Width <= 0)
+                        throw new InvalidOperationException("The Downloads menu did not render its check indicator for the confirmed paste setting.");
+                }
+                finally { menu.Hide(); }
+            }
+
+            await SetFromMenuAsync(true);
+            if (input.PlaceholderText != Texts.T("downloads.pasteSubmits.placeholder")
+                || !Config.LoadConfig(Config.GetConfigDirectory()).SubmitUrlsOnPaste)
+                throw new InvalidOperationException("The Downloads menu did not persist the setting.");
+            if (captureIntakeMenu)
+                await CaptureIntakeMenuThemesAsync(window, anchor, menu, option);
+
+            input.Text = "";
+            await PasteAsync(single + "\n" + single + "/second", single + "\n" + single + "/second");
+            await RequireReportAsync(window, (single, "admission.unsupported"), (single + "/second", "admission.unsupported"));
+            input.Text = "";
+            await PasteAsync(single + "\nnot a URL", single + "\nnot a URL");
+            if (status.IsEffectivelyVisible) throw new InvalidOperationException("Mixed multiline paste submitted.");
+            input.Text = "";
+            await PasteAsync("not a URL", "not a URL");
+            if (status.IsEffectivelyVisible) throw new InvalidOperationException("Invalid paste submitted.");
+            input.Text = "draft ";
+            input.CaretIndex = input.Text.Length;
+            await PasteAsync(single, "draft " + single);
+            if (status.IsEffectivelyVisible) throw new InvalidOperationException("Paste submitted into a populated field.");
+
+            input.Text = "";
+            await PasteAsync(single, single);
+            await RequireReportAsync(window, (single, "admission.unsupported"));
+
+            Click(window.FindControl<Button>("SettingsNavigationButton")!);
+            await WaitUntilAsync(() => window.SettingsPageVisible && !settings.IsBusy);
+            settingsToggle.IsChecked = false;
+            Click(settings.FindControl<Button>("SaveSettingsButton")!);
+            await WaitUntilAsync(() => !settings.IsBusy && !config.SubmitUrlsOnPaste && !option.IsChecked);
+            Click(window.FindControl<Button>("DownloadsNavigationButton")!);
+            await WaitUntilAsync(() => anchor.IsEffectivelyVisible && option.IsEnabled);
+            if (!Equals(ToolTip.GetTip(window.FindControl<Button>("AddUrlButton")!), Texts.T("downloads.addHint")))
+                throw new InvalidOperationException("Applying settings replaced the Add clipboard hint.");
+
+            await SetFromMenuAsync(true);
+            input.Text = "";
+            await PasteAsync(single + "/shortcut", single + "/shortcut", usingKey: true);
+            await RequireReportAsync(window, (single + "/shortcut", "admission.unsupported"));
+            await SetFromMenuAsync(false);
+        }
+        finally
+        {
+            menu.Hide();
+            clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(null);
+            if (config.SubmitUrlsOnPaste != original)
+                await window.SessionHost.SaveViewPreferencesAsync(current => current.SubmitUrlsOnPaste = original);
+            input.Text = "";
+        }
+    }
+
+    private static async Task CaptureIntakeMenuThemesAsync(MainWindow window, Button anchor, MenuFlyout menu, MenuItem option)
+    {
+        string originalTheme = window.SessionHost.Config.Theme;
+        try
+        {
+            foreach (string theme in new[] { "Light", "Dark" })
+            {
+                await WorkViewCaptures.SetThemeAsync(window, theme);
+                ThemeVariant variant = theme == "Light" ? ThemeVariant.Light : ThemeVariant.Dark;
+                await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant);
+                await WorkViewCaptures.SettleAsync(window, "downloads");
+                menu.ShowAt(anchor);
+                await Program.WaitUntilAsync(() => menu.IsOpen && option.IsEffectivelyVisible && option.Bounds.Width > 0);
+                await WorkViewCaptures.SettleAsync(window, "downloads");
+                if (!ReferenceEquals(TopLevel.GetTopLevel(option), window))
+                    throw new InvalidOperationException("The Downloads menu must be in the window capture.");
+                Program.CaptureWindow(window, $"smoke-downloads-intake-menu-{theme.ToLowerInvariant()}.png");
+                menu.Hide();
+            }
+        }
+        finally
+        {
+            menu.Hide();
+            await WorkViewCaptures.SetThemeAsync(window, originalTheme);
+        }
+    }
+
+    private static async Task RequireReportAsync(MainWindow window, params (string Url, string StatusKey)[] expected)
+    {
+        var add = window.FindControl<Button>("AddUrlButton")!;
+        await WaitUntilAsync(() => add.IsEnabled && DownloadsFeedbackChecks.Status(window).IsEffectivelyVisible);
+        ScrollViewer scroll = await DownloadsFeedbackChecks.OpenReportAsync(window);
+        string[] actual = DownloadsFeedbackChecks.Report(scroll).Text!.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        window.AdmissionFlyoutForTests.Hide();
         string[] expectedLines = expected.Select(item => Texts.T(item.StatusKey) + " · " + item.Url).ToArray();
         if (!actual.SequenceEqual(expectedLines, StringComparer.Ordinal))
             throw new InvalidOperationException("Intake did not retain one ordered outcome for every entry: " + string.Join(" | ", actual));
@@ -219,6 +393,10 @@ internal static class ClipboardChecks
     }
 
     private static void Click(Button button) => SmokeActionClick.Execute(button);
+
+    private static bool HasEmptyClipboardError(Window window) => window.GetVisualDescendants().OfType<NotificationCard>()
+        .Any(card => !card.IsClosing && !card.IsClosed && card.Content is FeedbackToastContent toast
+            && toast.Entry?.Category == FeedbackCategory.Error && toast.Message == Texts.T("clipboard.empty"));
 
     private static INotification[] Notifications(Window window, string title) => window.GetVisualDescendants()
         .OfType<NotificationCard>()
@@ -247,6 +425,18 @@ internal static class ClipboardChecks
     }
 
     // This fixture never delegates to a native clipboard, including for write operations.
+    private sealed class FixtureClipboardManager(IClipboard clipboard) : IPlatformClipboardManagerImpl
+    {
+        private readonly FixtureClipboard _primarySelection = new();
+
+        public IClipboard? TryGetClipboard(ClipboardType type) => type switch
+        {
+            ClipboardType.Default => clipboard,
+            ClipboardType.PrimarySelection => _primarySelection,
+            _ => null
+        };
+    }
+
     private sealed class FixtureClipboard : IClipboard
     {
         public int ReadCount { get; private set; }

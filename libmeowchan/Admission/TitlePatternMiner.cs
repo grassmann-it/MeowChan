@@ -14,7 +14,7 @@ internal sealed record BoardTitleSuggestions(int Scanned, DateTimeOffset AsOf, I
 
 internal static partial class TitlePatternMiner
 {
-    private sealed record Title(BoardTitleHistory Row, string Clean);
+    private sealed record Title(BoardTitleHistory Row, string Clean, int? AsciiPrefixLength);
     private sealed record Candidate(string RuleText, List<Title> Members, bool IsSingleWord = false);
 
     [GeneratedRegex(@"\s+")]
@@ -40,34 +40,42 @@ internal static partial class TitlePatternMiner
         foreach (var row in rows)
         {
             token.ThrowIfCancellationRequested();
-            string clean = Whitespace().Replace(row.Title.Normalize(NormalizationForm.FormKC), " ").Trim().ToLowerInvariant();
+            string clean = NormalizeTitle(row.Title, out int? asciiPrefixLength);
             if (clean.Length < 3 || clean.Equals(row.Thread, StringComparison.OrdinalIgnoreCase)) continue;
             if (!titles.TryGetValue(row.Thread, out var old) || row.FirstSeenAt > old.Row.FirstSeenAt
                 || row.FirstSeenAt == old.Row.FirstSeenAt && string.CompareOrdinal(row.Title, old.Row.Title) < 0)
-                titles[row.Thread] = new(row, clean);
+                titles[row.Thread] = new(row, clean, asciiPrefixLength);
         }
         foreach (Title title in titles.Values)
         {
             token.ThrowIfCancellationRequested();
             string clean = title.Clean;
-            // Adjacent codes can share a slash, including repeated occurrences of the current board.
-            string slashTitle = ownCodes.Replace(clean, "/");
-            Match code = SlashCode().Match(slashTitle);
-            if (code.Success) Group(slash, code.Value, title);
-            else
+            if (title.AsciiPrefixLength.HasValue)
             {
+                Group(stripped, clean, title);
+                continue;
+            }
+            if (clean.Contains('/'))
+            {
+                // Adjacent codes can share a slash, including repeated occurrences of the current board.
+                string slashTitle = ownCodes.Replace(clean, "/");
+                Match code = SlashCode().Match(slashTitle);
+                if (code.Success)
+                {
+                    Group(slash, code.Value, title);
+                    continue;
+                }
                 if (slashTitle.Length != clean.Length)
                     clean = Whitespace().Replace(ownCodes.Replace(clean, " "), " ").Trim();
-                string key = Edges().Replace(Whitespace().Replace(Counters().Replace(clean, "${thread} "), " "), string.Empty);
-                if (key.Length > 0) Group(stripped, key, title with { Clean = clean });
             }
+            string key = Edges().Replace(Whitespace().Replace(Counters().Replace(clean, "${thread} "), " "), string.Empty);
+            if (key.Length > 0) Group(stripped, key, clean == title.Clean ? title : title with { Clean = clean });
         }
         foreach ((string key, List<Title> group) in stripped)
         {
             token.ThrowIfCancellationRequested();
-            if (group.Count != 1) continue;
-            string[] words = Words().Matches(key).Take(3).Select(word => word.Value).ToArray();
-            if (words.Length == 3) Group(prefixes, string.Join(' ', words), group[0]);
+            if (group.Count == 1 && ThreeWordPrefix(key, group[0].AsciiPrefixLength) is { } prefix)
+                Group(prefixes, prefix, group[0]);
         }
 
         Candidate[] candidates = slash.Where(group => group.Value.Count >= minThreads).Select(group => new Candidate(group.Key, group.Value))
@@ -76,13 +84,31 @@ internal static partial class TitlePatternMiner
             .ToArray();
         if (candidates.Length == 0) return new(rows.Count, now, []);
 
-        // Count literal matches in a shared pass, including overlaps between different rules.
-        var index = new LiteralIndex(candidates.Select(candidate => candidate.RuleText));
+        string[] rules = candidates.Select(candidate => candidate.RuleText).Distinct(StringComparer.Ordinal).ToArray();
         var totals = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (Title title in titles.Values)
+        if (rules.Length <= 4)
         {
-            token.ThrowIfCancellationRequested();
-            foreach (string rule in index.Find(title.Row.Title, token)) totals[rule] = totals.GetValueOrDefault(rule) + 1;
+            // A few ordinal searches avoid a state-machine traversal and a match set for every title.
+            foreach (string rule in rules)
+            {
+                int count = 0;
+                foreach (Title title in titles.Values)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (Matches(title.Row.Title, rule)) count++;
+                }
+                totals.Add(rule, count);
+            }
+        }
+        else
+        {
+            // Count literal matches in a shared pass, including overlaps between different rules.
+            var index = new LiteralIndex(rules);
+            foreach (Title title in titles.Values)
+            {
+                token.ThrowIfCancellationRequested();
+                foreach (string rule in index.Find(title.Row.Title, token)) totals[rule] = totals.GetValueOrDefault(rule) + 1;
+            }
         }
 
         var suggestions = new List<BoardTitleSuggestion>();
@@ -105,6 +131,59 @@ internal static partial class TitlePatternMiner
     {
         if (!groups.TryGetValue(key, out var members)) groups[key] = members = [];
         members.Add(title);
+    }
+
+    private static string NormalizeTitle(string title, out int? asciiPrefixLength)
+    {
+        int spaces = 0;
+        int prefixEnd = title.Length;
+        bool afterSpace = true;
+        bool hasUppercase = false;
+        int index = 0;
+        for (; index < title.Length; index++)
+        {
+            char character = title[index];
+            if (char.IsAsciiLetter(character))
+            {
+                afterSpace = false;
+                hasUppercase |= char.IsAsciiLetterUpper(character);
+            }
+            else if (character == ' ' && !afterSpace)
+            {
+                afterSpace = true;
+                if (++spaces == 3) prefixEnd = index;
+            }
+            else break;
+        }
+
+        if (index != title.Length || afterSpace)
+        {
+            asciiPrefixLength = null;
+            return Whitespace().Replace(title.Normalize(NormalizationForm.FormKC), " ").Trim().ToLowerInvariant();
+        }
+
+        // Plain ASCII words and their single spaces already have the required normalization and boundaries.
+        asciiPrefixLength = spaces >= 2 ? prefixEnd : 0;
+        return hasUppercase ? title.ToLowerInvariant() : title;
+    }
+
+    private static string? ThreeWordPrefix(string text, int? asciiPrefixLength)
+    {
+        if (asciiPrefixLength is int length) return length == 0 ? null : text[..length];
+        var matches = Words().EnumerateMatches(text);
+        if (!matches.MoveNext()) return null;
+        var first = matches.Current;
+        if (!matches.MoveNext()) return null;
+        var second = matches.Current;
+        if (!matches.MoveNext()) return null;
+        var third = matches.Current;
+        int firstEnd = first.Index + first.Length;
+        int secondEnd = second.Index + second.Length;
+        if (second.Index == firstEnd + 1 && text[firstEnd] == ' '
+            && third.Index == secondEnd + 1 && text[secondEnd] == ' ')
+            return text[first.Index..(third.Index + third.Length)];
+        return string.Join(' ', text.Substring(first.Index, first.Length), text.Substring(second.Index, second.Length),
+            text.Substring(third.Index, third.Length));
     }
 
     private static Candidate? CommonPhrase(List<Title> members, CancellationToken token)
@@ -272,7 +351,7 @@ internal static partial class TitlePatternMiner
 
         public LiteralIndex(IEnumerable<string> rules)
         {
-            foreach (string rule in rules.Distinct(StringComparer.Ordinal))
+            foreach (string rule in rules)
             {
                 Node node = _root;
                 foreach (Rune rune in rule.EnumerateRunes())

@@ -4,9 +4,12 @@
         x:Class="MeowChan.SettingsWindow" x:DataType="local:SettingsEditor"
         Title="{Binding SettingsTitle}"
         WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}"
-        Background="{DynamicResource Workspace.Background}" Foreground="{DynamicResource Workspace.Text}">
-    <Grid RowDefinitions="Auto,*" Background="{DynamicResource Workspace.Background}">
+        Background="{DynamicResource Workspace.Background}" Foreground="{DynamicResource Workspace.Text}"
+        TransparencyBackgroundFallback="{DynamicResource Workspace.Background}">
+    <Grid x:Name="SettingsWindowRoot" RowDefinitions="Auto,*" Background="{DynamicResource Workspace.Background}">
         <desktop:WindowChromeBar x:Name="AppCaption" />
-        <ContentControl x:Name="EditorHost" Grid.Row="1" />
+        <Grid x:Name="SettingsWindowBody" Grid.Row="1" Background="{DynamicResource Workspace.Background}">
+            <ContentControl x:Name="EditorHost" />
+        </Grid>
     </Grid>
 </Window>

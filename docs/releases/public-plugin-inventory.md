@@ -1,10 +1,10 @@
 # Public desktop plugin inventory
 
-This is the public desktop package contract for the 1.1 line. It is a build-time
-allowlist, not a scan of the repository or of a user's profile. The package
-contains exactly the 20 bundle identities below, their generated manifests and
-assemblies, and the 17 editable example/filter source files listed afterwards.
-Danbooru is included as an official post-search bundle.
+The MeowChan 1.2.0 build uses an explicit allowlist for the public desktop package.
+The package contains exactly the 22 bundle identities below, their generated
+manifests and assemblies, and 16 editable source files.
+The official post-search bundles provide Danbooru and AIBooru (Danbooru), e621 and e926,
+Safebooru.org and Gelbooru.com (Gelbooru 0.2), Konachan and yande.re (Moebooru), and Derpibooru (Philomena).
 
 ## Bundled plugin identities
 
@@ -16,10 +16,14 @@ Every row produces `plugins/<identity>.plugin.json` and
 | Official | `MeowChan.Plugin.FourChan` |
 | Official | `MeowChan.Plugin.EightKun` |
 | Official | `MeowChan.Plugin.Danbooru` |
+| Official | `MeowChan.Plugin.E621` |
+| Official | `MeowChan.Plugin.Gelbooru02` |
+| Official | `MeowChan.Plugin.Moebooru` |
+| Official | `MeowChan.Plugin.Philomena` |
 | Examples / filters | `MeowChan.Plugin.VichanFamily` |
 | Examples / filters | `MeowChan.Plugin.Kohlchan` |
 | Examples / filters | `MeowChan.ImageDimensionsFilter` |
-| Examples / filters | `MeowChan.Plugin.Endchan` |
+| Examples / filters | `MeowChan.Plugin.Endchan` (serves `endchan.net` and `magrathea.endchan.net`) |
 | Examples / filters | `MeowChan.FileRulesFilter` |
 | Examples / filters | `MeowChan.HashBlocklistFilter` |
 | Examples / filters | `MeowChan.AnimationFormatFilter` |
@@ -28,11 +32,9 @@ Every row produces `plugins/<identity>.plugin.json` and
 | Examples / filters | `MeowChan.Plugin.JschanFamily` |
 | Examples / filters | `MeowChan.Plugin.SevenChan` |
 | Examples / filters | `MeowChan.Plugin.BbwChan` |
-| Examples / filters | `MeowChan.Plugin.AnonImageboards` |
 | Examples / filters | `MeowChan.Plugin.CapybaraChan` |
 | Examples / filters | `MeowChan.Plugin.EightchanMoe` |
 | Examples / filters | `MeowChan.Plugin.Fchan` |
-| Examples / filters | `MeowChan.Plugin.GuroCx` |
 
 For each bundle, the verifier requires the manifest schema, assembly path,
 assembly SHA-256, SDK/compiler fingerprints and empty resource list to match.
@@ -41,22 +43,28 @@ symlinked, special or build-output files.
 
 ## Editable source files
 
-These files are copied to `plugins/sources/` for the delivered compiler:
+The package copies 15 editable example/filter source files and one instance
+template (`Szurubooru.cs`) to `plugins/sources/` for the delivered compiler.
 
 `VichanFamily.cs`, `Kohlchan.cs`, `ImageDimensionsFilter.cs`, `Endchan.cs`,
 `FileRulesFilter.cs`, `HashBlocklistFilter.cs`, `AnimationFormatFilter.cs`,
 `PngMetadataFilter.cs`, `Dvach.cs`, `JschanFamily.cs`, `SevenChan.cs`,
-`BbwChan.cs`, `AnonImageboards.cs`, `CapybaraChan.cs`, `EightchanMoe.cs`,
-`Fchan.cs`, `GuroCx.cs`.
+`BbwChan.cs`, `CapybaraChan.cs`, `EightchanMoe.cs`,
+`Fchan.cs`.
 
 The vichan family bundle replaces the single-site bundles of Lainchan, Leftypol,
 SushiChan, Uboachan and Wizchan, and the jschan family bundle the ZZZchan bundle
 (1.0.x); each site keeps its source ID.
+The same vichan family bundle also provides the
+[Dobrochan Refuge source](../../plugins/Examples/VichanFamily/Sites/Dobrochan/README.md)
+(declared experimental in the plugin manifest, shown as **Beta** in the verified 1.2.0 UI)
+with strict media verification. Existing profiles must explicitly enable it;
+new profiles using bundled defaults start with it on.
 
-Official source files are not copied into the application package. A user can
-still install a trusted local source file through the unchanged active-profile
-`plugins` directory; that local candidate is separate from this bundled
-inventory and is not a release input.
+Use **Plugins → Add plugin…** to install an edited copy of `Szurubooru.cs` in the active profile.
+The [Szurubooru setup guide](../../plugins/Official/Szurubooru/README.md) explains how to select an instance.
+Without an instance the template declares zero sources. The other official implementations are
+delivered as prebuilt bundles.
 
 ## Enforcement and final gates
 

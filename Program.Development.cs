@@ -1,5 +1,6 @@
 #if DEBUG
 using System;
+using System.Diagnostics;
 using System.Threading;
 using Avalonia;
 using MeowChan.Desktop;
@@ -42,25 +43,39 @@ internal static partial class Program
         App.SmokeMainWindowFactory = () => smoke.IntegrityProcess is { } policy ? new MainWindow(policy.CreateSession())
             : smoke.Workflow is { } workflow ? new MainWindow(workflow.CreateSession())
             : smoke.PluginWorkflow is { } plugins ? new MainWindow(plugins.CreateSession()) : new MainWindow();
-        App.StartupWindowReady = smoke.Attach;
-        using Timer deadline = new(_ =>
+        long watchdogStarted = Stopwatch.GetTimestamp();
+        void Expire()
         {
-            Console.Error.WriteLine("APPHOST STARTUP FAIL: lifecycle watchdog expired.");
+            double elapsed = Stopwatch.GetElapsedTime(watchdogStarted).TotalSeconds;
+            Console.Error.WriteLine(FormattableString.Invariant(
+                $"APPHOST STARTUP FAIL: lifecycle watchdog expired. milestone={smoke.LifecycleMilestone} elapsed={elapsed:F3}s"));
             Environment.Exit(124);
-        }, null, TimeSpan.FromSeconds(smoke.Seconds + 30), Timeout.InfiniteTimeSpan);
-        Log.Logger = DesktopLog.Configure(new LoggerConfiguration().MinimumLevel.Information().WriteTo.Console(DesktopLog.ConsoleFormatter),
+        }
+        using ApphostStartupWatchdog? startupWatchdog = smoke.IsShortStartup || smoke.PlaybackFixture != null
+            ? new(TimeSpan.FromSeconds(smoke.Seconds), Expire)
+            : null;
+        using Timer? deadline = startupWatchdog == null
+            ? new Timer(_ => Expire(), null, TimeSpan.FromSeconds(smoke.Seconds + 30), Timeout.InfiniteTimeSpan)
+            : null;
+        App.StartupWindowReady = (desktop, window, video) => smoke.Attach(desktop, window, video, startupWatchdog);
+        Log.Logger = DesktopLog.Configure(new LoggerConfiguration().MinimumLevel.Is(DesktopLog.ResolveMinimumLevel()).WriteTo.Console(DesktopLog.ConsoleFormatter),
             DesktopLog.ResolveDirectory()).CreateLogger();
+        EventHandler processExit = (_, _) => { DesktopLog.Flush(); Log.CloseAndFlush(); };
+        AppDomain.CurrentDomain.ProcessExit += processExit;
         UnhandledErrors.Install(failHard: true);
         try
         {
-            exitCode = smoke.Complete(BuildAvaloniaApp().AfterSetup(_ => UnhandledErrors.AttachDispatcher())
-                .StartWithClassicDesktopLifetime(Array.Empty<string>()));
+            int lifetimeExit = BuildAvaloniaApp().AfterSetup(_ => UnhandledErrors.AttachDispatcher())
+                .StartWithClassicDesktopLifetime(Array.Empty<string>());
+            exitCode = startupWatchdog?.StopBeforeDeadline() == false ? 124 : smoke.Complete(lifetimeExit);
         }
         finally
         {
             App.SmokeMainWindowFactory = previousFactory;
             App.StartupWindowReady = previousReady;
             ShutdownExit.ProcessExitAllowed = previousExitAllowed;
+            AppDomain.CurrentDomain.ProcessExit -= processExit;
+            DesktopLog.Flush();
             Log.CloseAndFlush();
         }
     }

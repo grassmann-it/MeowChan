@@ -4,7 +4,6 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -36,7 +35,7 @@ public sealed record SearchCarryAction(string Name, string Label, bool IsEnabled
 }
 
 /// <summary>
-/// The scope chip in front of a <see cref="SearchBox"/>: shows the current scope ("Text ▾") and opens a menu with
+/// The scope chip in front of a <see cref="SearchBox"/>: shows the current scope ("Text") and opens a menu with
 /// the scopes as radio entries (none when there is only one) and the carry-over entries. It sits inside the field
 /// (SearchBox.ScopeChip); a click, or Alt+Down / F4 in the field, opens the menu; the accessible name says
 /// "Search scope: Text". The owner swaps the field behind it and decides what Enter does.
@@ -48,29 +47,81 @@ public sealed class SearchScopeChip : Button
     private static readonly SearchScope[] AllScopes = { SearchScope.Text, SearchScope.FileName, SearchScope.Sha256 };
     private SearchScope[] _scopes = AllScopes;
 
-    private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly Path _chevron = new() { Width = 10, Height = 6, Stretch = Stretch.None, StrokeThickness = 1.5,
-        StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+    private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
+    private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(compact: true);
+    private readonly Border _divider;
+    private readonly StackPanel _content;
     private SearchScope _scope = SearchScope.Text;
-    private bool _geometryApplied;
+    private bool _standalone;
 
     public SearchScopeChip()
     {
         Classes.Add("search-scope");
-        _chevron[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
-        _label[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
-        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _label, _chevron } };
+        _divider = new Border
+        {
+            Width = 1,
+            Height = WorkspaceMetrics.Space16,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0),
+            IsHitTestVisible = false,
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong")
+        };
+        AutomationProperties.SetAccessibilityView(_divider, AccessibilityView.Raw);
+        _content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Children = { _label, _chevron, _divider },
+            [!StackPanel.SpacingProperty] = new DynamicResourceExtension(WorkspaceTokens.IconTextGapCompact)
+        };
+        Content = _content;
         HorizontalContentAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Center;
         // Inside the SearchBox (InnerLeftContent): no own frame or Tab stop; the field opens the menu with Alt+Down / F4.
         Background = Brushes.Transparent;
         BorderThickness = new Thickness(0);
-        Padding = new Thickness(2, 0, 4, 0);
-        Margin = new Thickness(0, 0, 4, 0);
+        Padding = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space2, 0, WorkspaceMetrics.Space2);
+        Margin = new Thickness(0);
         MinHeight = 0; MinWidth = 0;
         PopupToggle.Prepare(this);
         IsTabStop = false;
         Refresh();
+        UpdateVisualState();
+    }
+
+    /// <summary>When true, renders as a standalone flat tool button outside the search field (archive thread strip).</summary>
+    internal bool Standalone
+    {
+        get => _standalone;
+        set
+        {
+            if (_standalone == value) return;
+            _standalone = value;
+            _divider.IsVisible = !value;
+            Classes.Set("strip-scope-button", value);
+            IsTabStop = value;
+            _label.FontWeight = value ? FontWeight.Normal : FontWeight.SemiBold;
+            if (value)
+            {
+                ClearValue(BackgroundProperty);
+                ClearValue(BorderThicknessProperty);
+                ClearValue(PaddingProperty);
+                ClearValue(HorizontalContentAlignmentProperty);
+                ClearValue(VerticalAlignmentProperty);
+                ClearValue(MinWidthProperty);
+                ClearValue(MinHeightProperty);
+            }
+            else
+            {
+                ClearValue(HeightProperty);
+                Background = Brushes.Transparent;
+                BorderThickness = new Thickness(0);
+                Padding = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space2, 0, WorkspaceMetrics.Space2);
+                HorizontalContentAlignment = HorizontalAlignment.Left;
+                VerticalAlignment = VerticalAlignment.Center;
+                MinHeight = 0;
+                MinWidth = 0;
+            }
+            UpdateVisualState();
+        }
     }
 
     /// <summary>The current scope. Setting it updates the label and raises <see cref="ScopeChanged"/> when it differs.</summary>
@@ -142,12 +193,34 @@ public sealed class SearchScopeChip : Button
         ShowMenu();
     }
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsPointerOverProperty || change.Property == IsPressedProperty || change.Property == IsEffectivelyEnabledProperty)
+            UpdateVisualState();
+    }
+
+    private void UpdateVisualState()
+    {
+        bool enabled = IsEffectivelyEnabled;
+        bool open = enabled && OpenMenu?.IsOpen == true;
+        string labelBrush = open ? "Workspace.Accent"
+            : _standalone ? (enabled ? "Workspace.Text" : "Workspace.Muted")
+            : enabled && (IsPointerOver || IsPressed) ? "Workspace.Text" : "Workspace.Muted";
+        string chevronBrush = open ? "Workspace.Accent"
+            : enabled && (IsPointerOver || IsPressed) ? "Workspace.Text" : "Workspace.Muted";
+        _label[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(labelBrush);
+        _chevron[!IconGlyph.ForegroundProperty] = new DynamicResourceExtension(chevronBrush);
+        _chevron.Role = open ? WorkspaceIcons.ChevronUp : WorkspaceIcons.ChevronDown;
+        Opacity = enabled ? 1 : 0.75;
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (!e.Handled && IsMenuShortcut(e))
         {
             e.Handled = true;
-            ShowMenu();
+            ShowMenu(NavigationMethod.Tab);
             return;
         }
         base.OnKeyDown(e);
@@ -157,7 +230,9 @@ public sealed class SearchScopeChip : Button
         && (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt || e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None);
 
     /// <summary>Toggles the scope menu, focusing the current scope when opened.</summary>
-    public void ShowMenu()
+    public void ShowMenu() => ShowMenu(WorkspaceFocusInput.Current);
+
+    internal void ShowMenu(NavigationMethod method)
     {
         if (PopupToggle.ConsumeActivation(this) || !IsEffectivelyEnabled) return;
         ContextMenuBuilder builder = new ContextMenuBuilder();
@@ -165,7 +240,12 @@ public sealed class SearchScopeChip : Button
         {
             SearchScope frozen = scope;
             builder.Radio("search-scope", "search.scope." + scope, Label(scope), scope == _scope,
-                () => { Scope = frozen; Dispatcher.UIThread.Post(() => Owner?.Focus(NavigationMethod.Tab)); });
+                () =>
+                {
+                    NavigationMethod selectionMethod = WorkspaceFocusInput.Current;
+                    Scope = frozen;
+                    Dispatcher.UIThread.Post(() => Owner?.Focus(selectionMethod));
+                });
         }
         SearchCarryAction[] carry = CarryActions?.Invoke().ToArray() ?? Array.Empty<SearchCarryAction>();
         if (carry.Length > 0 && _scopes.Length > 1) builder.Section();
@@ -194,6 +274,12 @@ public sealed class SearchScopeChip : Button
         PopupToggle.Track(this, menu);
         menu.AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+            {
+                e.Handled = PopupToggle.Close(this);
+                if (e.Handled) Owner?.Focus(NavigationMethod.Tab);
+                return;
+            }
             if (!PopupToggle.CanToggleMenuFromKey(menu, e) || !IsMenuShortcut(e)) return;
             e.Handled = PopupToggle.Close(this);
             if (e.Handled) Owner?.Focus(NavigationMethod.Tab);
@@ -203,23 +289,19 @@ public sealed class SearchScopeChip : Button
             if (ReferenceEquals(OpenMenu, menu)) OpenMenu = null;
             // The checked scope and the carry entries are values of this open: not kept for a later right-click, every open composes anew (ShowMenu).
             if (ReferenceEquals(ContextMenu, menu)) ContextMenu = null;
+            UpdateVisualState();
         };
         ContextMenu = menu;
         OpenMenu = menu;
         // A work view may have taken the chip off the field (it is hidden while the scope is Text): the menu then opens at the field.
         menu.Open(IsEffectivelyVisible || Owner == null ? this : Owner);
-        if (current != null) Dispatcher.UIThread.Post(() => { if (menu.IsOpen) current.Focus(NavigationMethod.Tab); });
+        UpdateVisualState();
+        if (current != null) Dispatcher.UIThread.Post(() => { if (menu.IsOpen) current.Focus(method); });
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (!_geometryApplied)
-        {
-            // Geometry needs the rendering platform: build it when the chip is shown, not when it is constructed.
-            _chevron.Data = Geometry.Parse("M 1,1 L 5,5 L 9,1");
-            _geometryApplied = true;
-        }
         Texts.Changed += OnTextsChanged;
         if (Name is { } name) AutomationProperties.SetAutomationId(this, name);
         Refresh();

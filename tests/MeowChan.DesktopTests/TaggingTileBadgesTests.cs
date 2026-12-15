@@ -123,9 +123,9 @@ public sealed class TaggingTileBadgesTests : IDisposable
     }
 
     [Fact]
-    public void TheGridAnchorsItsBadgesToTheSlotSoPortraitAndLandscapeTilesCarryThemAtTheSameHeight()
+    public void GridBadgesUseTheSlotAndThePlayMarkStaysOnThePicture()
     {
-        Assert.Equal(MediaBadgeAnchor.Slot, MediaBadgeOptions.TaggingGrid.Anchor);
+        Assert.Equal(MediaBadgeAnchor.Picture, MediaBadgeOptions.TaggingGrid.Anchor);
         Size slot = new(160, 124);
         Size portrait = TaggingThumbnail.FittedSize(new Size(400, 600), slot), landscape = TaggingThumbnail.FittedSize(new Size(640, 360), slot), wide = TaggingThumbnail.FittedSize(new Size(800, 200), slot);
         PlacedBadge[] Chips(Size picture)
@@ -134,8 +134,11 @@ public sealed class TaggingTileBadgesTests : IDisposable
             badges.Show(Row(1, TagQueueState.Done, SavedMediaKind.Video, "991"), 3, picture, slot);
             Assert.Equal((slot.Width, slot.Height), (badges.View.Width, badges.View.Height));   // the view lies on the whole slot
             PlacedBadge mark = badges.View.Plan.Badges.Single(placed => placed.Badge.Id == MediaBadgeId.PlayMark);
-            Assert.Equal(slot.Width / 2, mark.Bounds.Center.X, 6);   // the mark is the picture's: centred on it, and the picture is centred in the slot
+            Assert.Equal(slot.Width / 2, mark.Bounds.Center.X, 6);
             Assert.Equal(slot.Height / 2, mark.Bounds.Center.Y, 6);
+            Rect frame = MediaBadgeLayout.PictureIn(slot, picture);
+            Assert.True(frame.Contains(mark.Bounds));
+            Assert.All(badges.View.Plan.Badges, badge => Assert.True(new Rect(slot).Contains(badge.Bounds)));
             return badges.View.Plan.Badges.Where(placed => placed.Badge.Id != MediaBadgeId.PlayMark).ToArray();
         }
         PlacedBadge[] expected = Chips(landscape);

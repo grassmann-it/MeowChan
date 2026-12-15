@@ -14,6 +14,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
@@ -30,8 +31,12 @@ public sealed class ReaderToolbarAppearanceTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
         Window window = TestWindow(page);
+        ToolbarLayoutSet original = ToolbarCustomization.Current;
         try
         {
+            ToolbarCustomization.Load(null);
+            page.ApplyToolbarLayouts();
+            page.ArchiveLayoutPreference = "Table";
             page.ArchiveSplitPreference = 840;
             window.Show();
             var tabs = ByAutomationId<TabControl>(page, "ArchiveContentTabs");
@@ -42,7 +47,19 @@ public sealed class ReaderToolbarAppearanceTests
             Assert.Equal(tiles, page.MediaTilesPreference);
 
             var find = ByAutomationId<ToggleButton>(page, "ReaderFindOpen");
-            var tags = ByAutomationId<ToggleButton>(page, "ReaderTagsOpen");
+            var tags = Assert.IsType<ToggleButton>(page.FindControl<Button>("ReaderTagsOpen"));
+            var export = Assert.IsType<Button>(page.FindControl<Button>("ExportArchiveButton"));
+            Assert.True(ActionToolBar.IsOmitted(tags));
+            Assert.True(ActionToolBar.IsOmitted(export));
+            Assert.Contains(page.BuildReaderThreadMenu().Items.OfType<MenuItem>(), item => Equals(item.Tag, "thread.tags"));
+            Assert.Contains(page.BuildReaderThreadMenu().Items.OfType<MenuItem>(), item => Equals(item.Tag, "export.open-html-dialog"));
+
+            var inline = ToolbarLayout.Default with
+            {
+                Items = [new("reader.toolbar.tags", ToolbarPlacement.Bar, true), new("reader.toolbar.export", ToolbarPlacement.Bar, true)]
+            };
+            ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With("ReaderToolbar", inline).Format());
+            page.ApplyToolbarLayouts();
             foreach (WorkView view in WorkViewSetting.All)
             {
                 page.ArchiveColumnModePreference = view.ToSetting();
@@ -50,24 +67,21 @@ public sealed class ReaderToolbarAppearanceTests
                 find.IsEnabled = tags.IsEnabled = true;
                 tags.Content = Texts.T("tags.openCount", 1);
                 Settle(window);
-                AssertBarActions(page, "ArchiveHeaderActions", mayBeEmpty: view == WorkView.Barebones);
                 AssertBarActions(page, "ArchiveResultActions");
                 AssertBarActions(page, "ReaderToolbar");
                 Button[] mediaTools = AssertBarActions(page, "ReaderMediaTools", mayBeEmpty: view == WorkView.Barebones);
-                // AP5 §1.5 (WV3) puts the favorite filter directly in Simple and Advanced.
-                // F01 puts Columns on the table layout, and WV3 puts it on the bar only in Advanced.
-                Assert.Equal(view != WorkView.Barebones,
-                    mediaTools.Any(action => AutomationProperties.GetAutomationId(action) == "ArchiveFavoritesFilter"));
-                Assert.Equal(!tiles && view == WorkView.Advanced,
+                // Core icons keep filtering and the table's column picker directly available at this width.
+                Assert.Contains(mediaTools, action => AutomationProperties.GetAutomationId(action) == "ArchiveFavoritesFilter");
+                Assert.Equal(!tiles,
                     mediaTools.Any(action => AutomationProperties.GetAutomationId(action) == "ArchiveMediaColumnsButton"));
-                AssertBarActions(page, "ReaderMediaActions", mayBeEmpty: view == WorkView.Barebones);
+                Assert.False(page.FindControl<Grid>("ArchiveMediaSelectionStrip")!.IsVisible);
 
-                Assert.Equal(view == WorkView.Barebones, find.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass));
-                Assert.Equal(view == WorkView.Barebones, tags.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass));
+                Assert.True(find.IsEffectivelyVisible && !ActionToolBar.IsOmitted(find));
+                Assert.True(tags.IsEffectivelyVisible && export.IsEffectivelyVisible);
                 if (view == WorkView.Barebones) continue;
                 AssertGap(ByAutomationId<Button>(page, "ArchiveOpenGallery"), find, ActionToolBarPanel.ItemGap);
                 AssertGap(find, tags, ActionToolBarPanel.GroupGap);
-                AssertGap(tags, ByAutomationId<Button>(page, "ExportArchiveButton"), ActionToolBarPanel.ItemGap);
+                AssertGap(tags, export, ActionToolBarPanel.ItemGap);
                 AssertInlineToggle(window, find, ByAutomationId<StackPanel>(page, "ReaderFindBar"));
                 AssertInlineToggle(window, tags, ByAutomationId<StackPanel>(page, "ReaderTagBar"));
             }
@@ -75,7 +89,11 @@ public sealed class ReaderToolbarAppearanceTests
         finally
         {
             try { window.Close(); }
-            finally { page.EndLifetime(); }
+            finally
+            {
+                page.EndLifetime();
+                ToolbarCustomization.Load(original.Format());
+            }
         }
     });
 
@@ -115,9 +133,10 @@ public sealed class ReaderToolbarAppearanceTests
             var heart = Assert.IsType<Border>(favorite.Content);
             Assert.Equal(new Size(16, 16), heart.Bounds.Size);
             Assert.Equal(new Point(8, 8), heart.TranslatePoint(default, favorite));
-            var outline = Assert.IsType<Avalonia.Controls.Shapes.Path>(heart.Child);
+            var glyph = Assert.IsType<IconGlyph>(heart.Child);
+            var outline = Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Child);
             Assert.Null(outline.Fill);
-            Assert.Equal(Token("Workspace.Text", theme), ColorOf(outline.Stroke));
+            Assert.Equal(ColorOf(glyph.Foreground), ColorOf(outline.Stroke));
             AssertChrome(Colors.Transparent, Colors.Transparent);
 
             Assert.True(favorite.Focus(NavigationMethod.Tab));
@@ -135,7 +154,7 @@ public sealed class ReaderToolbarAppearanceTests
 
             row.SetThreadFavorite(true, available: true, error: null);
             Settle(window);
-            var filled = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<Border>(favorite.Content).Child);
+            var filled = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<IconGlyph>(Assert.IsType<Border>(favorite.Content).Child).Child);
             Assert.Equal(Token("Workspace.Favorite", theme), ColorOf(filled.Fill));
             AssertChrome(Colors.Transparent, Colors.Transparent);
 
@@ -149,7 +168,7 @@ public sealed class ReaderToolbarAppearanceTests
     });
 
     [Fact]
-    public void MediaLayoutMenuKeepsTheAppearanceOfItsNeighbourActionsWhenOpen() => BooruComponentDispatcher.Run(() =>
+    public void MediaLayoutMenuHighlightsTheTriggerOnlyWhileOpen() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaPage page = new(_ => throw new InvalidOperationException("This test does not read the media library."));
@@ -158,22 +177,28 @@ public sealed class ReaderToolbarAppearanceTests
         {
             window.Show();
             Settle(window);
-            var groups = page.ToolbarRow.Children.OfType<StackPanel>().ToArray();
+            var groups = page.ToolbarRow.GetVisualDescendants().OfType<StackPanel>()
+                .Where(item => item.Name is "MediaToolbarSort" or "MediaToolbarEnd").ToArray();
             var end = Assert.Single(groups, item => item.Name == "MediaToolbarEnd");
             Assert.Equal(ActionToolBarPanel.ItemGap, end.Spacing);
-            var actions = groups.SelectMany(group => group.Children.OfType<Button>())
+            var actions = groups.SelectMany(group => group.GetVisualDescendants().OfType<Button>())
                 .Where(button => button is not ToggleButton && button.IsEffectivelyVisible).ToArray();
             Assert.Contains(page.LayoutButton, actions);
-            Assert.Contains(actions, button => button.Name == "MediaRefresh");
+            Assert.Contains(actions, button => button.Name == "MediaSortDirection");
             foreach (Button action in actions)
                 AssertFlatAction(action, action.Classes.Contains("icon-square") ? default : ActionPadding);
 
             page.LayoutFlyout.ShowAt(page.LayoutButton);
             Settle(window);
             Assert.True(page.LayoutFlyout.IsOpen);
+            Assert.Contains("popup-open", page.LayoutButton.Classes);
+            Assert.Equal(Token("Workspace.AccentSurface", ThemeVariant.Dark), ColorOf(Presenter(page.LayoutButton).Background));
+            Assert.Equal(Token("Workspace.Accent", ThemeVariant.Dark), ColorOf(Presenter(page.LayoutButton).BorderBrush));
+            page.LayoutFlyout.Hide();
+            Settle(window);
+            Assert.DoesNotContain("popup-open", page.LayoutButton.Classes);
             Assert.Equal(Colors.Transparent, ColorOf(Presenter(page.LayoutButton).Background));
             Assert.Equal(Colors.Transparent, ColorOf(Presenter(page.LayoutButton).BorderBrush));
-            page.LayoutFlyout.Hide();
         }
         finally
         {
@@ -203,7 +228,13 @@ public sealed class ReaderToolbarAppearanceTests
             && (button is not ToggleButton || AutomationProperties.GetAutomationId(button) is "ReaderFindOpen" or "ReaderTagsOpen" or "ArchiveFavoritesFilter")).ToArray();
         if (!mayBeEmpty) Assert.True(actions.Length > 0, $"No visible flat actions in {name} for {page.ReaderWorkView}.");
         foreach (Button action in actions)
-            AssertFlatAction(action, ActionPadding);
+        {
+            bool square = action.Classes.Contains("icon-square") || action.Classes.Contains("icon-only");
+            if (square) Assert.Equal(32, action.Bounds.Width);
+            bool compact = action.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass) || action.Classes.Contains("bar-label-compact");
+            if (compact) Assert.True(action.Bounds.Width >= 32, action.Name);
+            AssertFlatAction(action, square || compact ? default : ActionPadding);
+        }
         return actions;
     }
 
@@ -222,16 +253,16 @@ public sealed class ReaderToolbarAppearanceTests
         Assert.NotNull(action.FocusAdorner);
 
         if (!action.IsEffectivelyEnabled) return;
-        // TOGGLE-2 review: “Den Öffner unfokussierbar lassen”; these openers have their own commands.
         string? id = AutomationProperties.GetAutomationId(action);
-        if (id is "ReaderFindOpen" or "ReaderTagsOpen" or "ReaderThreadOpen" or "ReaderSettingsOpen"
-            or "ArchiveThreadColumnsButton" or "ArchiveMediaColumnsButton")
+        if (id is "ArchiveThreadColumnsButton" or "ArchiveMediaColumnsButton")
         {
             Assert.False(action.Focusable);
             Assert.False(action.Focus(NavigationMethod.Tab), id);
         }
         else
         {
+            if (id is "ReaderFindOpen" or "ReaderTagsOpen")
+                Assert.True(action.IsTabStop, id);
             Assert.True(action.Focus(NavigationMethod.Tab), action.Name);
             Assert.Contains(":focus-visible", action.Classes);
             Assert.Equal(Colors.Transparent, ColorOf(presenter.BorderBrush));

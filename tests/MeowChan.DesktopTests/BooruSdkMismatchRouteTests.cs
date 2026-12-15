@@ -40,17 +40,6 @@ public sealed class BooruSdkMismatchRouteTests : IDisposable
     // ---- the derived stage ---------------------------------------------------------------------------------
 
     [Fact]
-    public void AnUnavailableStartupSelectionHasARepairRouteEvenWithoutABooruPage()
-    {
-        var missing = Plugin(active: null) with { Candidates = [Candidate(Old) with { IsPresent = false }] };
-        Assert.True(PluginSession.NeedsDanbooruStartupRepair(missing));
-        Assert.False(PluginSession.NeedsDanbooruStartupRepair(missing with { Enabled = false }));
-        Assert.False(PluginSession.NeedsDanbooruStartupRepair(missing with { Active = Release(Current) }));
-        Assert.True(PluginSession.NeedsDanbooruStartupRepair(Plugin(active: null, problem: PluginActivationProblems.ExecutableChanged)));
-        Assert.False(PluginSession.NeedsDanbooruStartupRepair(Plugin(active: null) with { SelectedCandidateId = "other" }));
-    }
-
-    [Fact]
     public void APinnedSameBundleRebuildIsReviewableAndSaysThatConfirmingReleasesThePin()
     {
         PluginActivationSnapshot plugin = Plugin(active: Release(Old), pinned: Release(Old));
@@ -197,7 +186,7 @@ public sealed class BooruSdkMismatchRouteTests : IDisposable
         string name = Texts.T("plugins.repair.review");
         Assert.NotEqual("plugins.repair.review", name);
         // The Booru route sentence and the Plugins hint quote exactly that name.
-        Assert.Contains(name, Texts.T("booru.ui.status.pluginMismatch", name));
+        Assert.Contains(name, Texts.T("booru.ui.status.pluginMismatch", name, "Danbooru"));
         Assert.Contains(name, PluginContentPresentation.SdkMismatchHint());
         foreach (string key in new[] { "booru.ui.repair.releasesPin", "booru.ui.repair.confirmed", "booru.ui.repair.blocked",
             "plugins.reselection.releasesPin", "plugins.state.sdkMismatch", "plugins.state.confirmedNextStart", "plugins.step.next.sdkMismatch" })

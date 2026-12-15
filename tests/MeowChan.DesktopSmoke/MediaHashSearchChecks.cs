@@ -95,9 +95,9 @@ internal static class MediaHashSearchChecks
             Require(dialog.Operation.Current.Status == Status.Ready && dialog.Operation.Current.Request == 0
                 && Rows(dialog).Length == 0 && !returned.IsCompleted, "Opening automatically searched/selected.");
             Require(dialog.WindowDecorations == WindowDecorations.BorderOnly
-                && dialog.ExtendClientAreaToDecorationsHint && Math.Abs(dialog.ExtendClientAreaTitleBarHeightHint - 48) < 0.01,
+                && dialog.ExtendClientAreaToDecorationsHint && Math.Abs(dialog.ExtendClientAreaTitleBarHeightHint - 40) < 0.01,
                 "Production window chrome policy differs.");
-            Require(Named<WindowChromeBar>(dialog, "MediaHashSearchChrome").Bounds.Height == 48,
+            Require(Named<WindowChromeBar>(dialog, "MediaHashSearchChrome").Bounds.Height == 40,
                 "Real WindowChromeBar is absent or not laid out.");
 
             if (keyboard)
@@ -476,9 +476,7 @@ internal static class MediaHashSearchChecks
     }
     private static readonly Lazy<IReadOnlyDictionary<string, string>> SpanishHashTemplates = new(() =>
     {
-        const string resource = "MeowChan.Desktop.Localization.Packs.es.json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException(Marker + "ASSERT_FAILED shipped ES pack missing");
+        using Stream stream = Texts.OpenBundledPack("es");
         using JsonDocument document = JsonDocument.Parse(stream);
         Require(document.RootElement.GetProperty("code").GetString() == "es", "Shipped ES pack code mismatch.");
         return document.RootElement.GetProperty("strings").EnumerateObject()

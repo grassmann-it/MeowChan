@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -10,12 +12,16 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.VisualTree;
 using Avalonia.Input;
+using Avalonia.Threading;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -24,7 +30,7 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private readonly PlaybackArbitrationGate _playbackGate = new();
+    private readonly PlaybackArbitrationGate _playbackGate;
     private GalleryViewer? _gallery;
     private Task _galleryCleanupTask = Task.CompletedTask;
     // Only actual stop/detach drains own native input/drawable lifetime; preference failures do not.
@@ -40,7 +46,7 @@ public partial class MainWindow
         ? task : Task.WhenAll(_galleryCleanupTask, task);
     private CancellationTokenSource? _galleryCancellation;
     private IReadOnlyList<ResourceId> _galleryThreads = Array.Empty<ResourceId>();
-    private readonly List<GalleryEntry> _galleryEntries = new();
+    private List<GalleryEntry> _galleryEntries = new();
     private ThreadGalleryPositions? _galleryThreadPositions;
     private long _galleryAssociationsRevision;
     private int _galleryThreadIndex;
@@ -53,7 +59,7 @@ public partial class MainWindow
     private bool _galleryStartMissing;
     private bool _galleryAllVersions;
     private int _galleryResolvingRequest = -1;
-    private bool _galleryResultsScope;
+    private bool _galleryResultsScope, _galleryProviderScope;
     private readonly List<string> _galleryWarnings = new();
     private bool _gallerySuspended;
     // True while the gallery overlay actually covers the shell content (open, visible, not suspended for the reader).
@@ -78,10 +84,11 @@ public partial class MainWindow
     private Func<bool>? ArchiveReaderMediaActivationGuard() => _selectedPage == WorkspacePage.Archive || _largeReaderOpen
         ? _archivePage?.ReaderMediaActivationGuard : null;
 
-    internal async Task OpenGalleryAsync(ResourceId id, GalleryEntryKey? start = null, Control? origin = null)
+    internal async Task OpenGalleryAsync(ResourceId id, GalleryEntryKey? start = null, Control? origin = null,
+        Func<bool>? stillRequested = null)
     {
         Func<bool>? activationRequest = ArchiveReaderMediaActivationGuard();
-        Func<bool>? readerRequest = activationRequest ?? ArchiveGalleryHandoffGuard();
+        Func<bool>? readerRequest = stillRequested ?? activationRequest ?? ArchiveGalleryHandoffGuard();
         if (readerRequest?.Invoke() == false) return;
         if (activationRequest == null && _gallerySuspended && _largeReaderOpen && start != null)
         {
@@ -100,22 +107,36 @@ public partial class MainWindow
         await StartGalleryAsync(Array.AsReadOnly(new[] { id }), origin, stillRequested: readerRequest);
     }
 
-    internal async Task OpenMediaGalleryAsync(IReadOnlyList<GalleryEntry> entries, GalleryEntryKey start, Control? origin = null,
-        Func<bool>? stillRequested = null, ThreadMediaPositions? threadMedia = null, ThreadGalleryPositions? threadPositions = null)
+    internal async Task<IReadOnlyList<GalleryEntry>?> OpenMediaGalleryAsync(IReadOnlyList<GalleryEntry> entries, GalleryEntryKey start, Control? origin = null,
+        Func<bool>? stillRequested = null, ThreadMediaPositions? threadMedia = null, ThreadGalleryPositions? threadPositions = null,
+        bool startAtFirstAllowed = false, int? stampScopeTotal = null, bool protectWatcherPreviews = false)
     {
         stillRequested ??= _archivePage?.GallerySelectionGuard ?? ArchiveGalleryHandoffGuard();
-        if (stillRequested?.Invoke() == false) return;
+        if (stillRequested?.Invoke() == false) return null;
+        bool checkLocalContent = entries.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Key.Thread));
+        GalleryContentSnapshot? content = checkLocalContent ? await LoadGalleryContentAsync(stillRequested) : null;
+        if (checkLocalContent && (content is null || stillRequested?.Invoke() == false)) return null;
+        IReadOnlyList<GalleryEntry> visible = MediaLibraryView.VisibleGalleryEntries(entries, content?.Boundary);
+        if (checkLocalContent && !visible.Any(entry => entry.EntryKey == start))
+        {
+            if (!startAtFirstAllowed || visible.Count == 0) return null;
+            start = visible[0].EntryKey;
+        }
         _galleryStart = null;
         _galleryAllVersions = true;
         // StartGalleryAsync rechecks this after retiring native media, alongside its own request revision.
-        await StartGalleryAsync(Array.Empty<ResourceId>(), origin, entries, start, stillRequested: stillRequested,
-            threadPositions: threadPositions ?? (threadMedia == null ? null : ThreadGalleryPositions.Create(threadMedia, entries, capturedOrder: false)));
+        GalleryViewer? opened = await StartGalleryAsync(Array.Empty<ResourceId>(), origin, visible, start, stillRequested: stillRequested,
+            threadPositions: visible.Count != entries.Count ? null
+                : threadPositions ?? (threadMedia == null ? null : ThreadGalleryPositions.Create(threadMedia, visible, capturedOrder: false)),
+            content: content, stampOmittedEntries: entries.Count - visible.Count, stampScopeTotal: stampScopeTotal,
+            protectWatcherPreviews: protectWatcherPreviews);
+        if (opened == null || !ReferenceEquals(_gallery, opened)) return null;
+        return _galleryEntries.Count == visible.Count ? visible : _galleryEntries.ToArray();
     }
 
     private async Task OpenFavoritesGalleryAsync(IReadOnlyList<GalleryEntry> entries, GalleryEntryKey start, Action completed)
     {
-        await OpenMediaGalleryAsync(entries, start);
-        if (_gallery != null) _galleryCompleted = completed;
+        if (await OpenMediaGalleryAsync(entries, start) != null) _galleryCompleted = completed;
         else if (!_isClosing) completed();
     }
 
@@ -152,17 +173,41 @@ public partial class MainWindow
             _ => GalleryReturnTarget.None
         };
 
-    private async Task StartGalleryAsync(IReadOnlyList<ResourceId> ids, Control? origin,
+    private async Task<GalleryViewer?> StartGalleryAsync(IReadOnlyList<ResourceId> ids, Control? origin,
         IReadOnlyList<GalleryEntry>? frozenEntries = null, GalleryEntryKey? entryStart = null,
         Func<CancellationToken, Task<IReadOnlyList<ResourceId>>>? selectThreads = null, Func<bool>? stillRequested = null,
-        ThreadGalleryPositions? threadPositions = null)
+        ThreadGalleryPositions? threadPositions = null, GalleryContentSnapshot? content = null, int stampOmittedEntries = 0,
+        int? stampScopeTotal = null, bool protectWatcherPreviews = false)
     {
-        if (stillRequested?.Invoke() == false || _archivePage?.IsArchiveCleanupOpen == true) return;
-        await _playbackGate.EnterGalleryAsync(() => Task.WhenAll(
-            _archivePage?.ReleaseInlineVideos() ?? Task.CompletedTask,
-            _mediaPage?.ReleasePanelVideos() ?? Task.CompletedTask,
-            _taggingPage?.ReleasePanelVideos() ?? Task.CompletedTask));
-        if (stillRequested?.Invoke() == false || _archivePage?.IsArchiveCleanupOpen == true) return;
+        if (stillRequested?.Invoke() == false || _archivePage?.IsArchiveCleanupOpen == true) return null;
+        long claim = 0;
+        try
+        {
+            await _playbackGate.EnterGalleryAsync(() => Task.WhenAll(
+                ReleaseInspectorVideosAsync(),
+                _archivePage?.ReleaseInlineVideos() ?? Task.CompletedTask,
+                _mediaPage?.ReleasePanelVideos() ?? Task.CompletedTask,
+                _taggingPage?.ReleasePanelVideos() ?? Task.CompletedTask,
+                _booruPage?.View.ReleasePlaybackForGalleryAsync() ?? Task.CompletedTask), out claim);
+            return await StartClaimedGalleryAsync(claim, ids, origin, frozenEntries, entryStart, selectThreads,
+                stillRequested, threadPositions, content, stampOmittedEntries, stampScopeTotal, protectWatcherPreviews);
+        }
+        finally
+        {
+            // An existing viewer keeps playback. A superseding start has its own claim.
+            if (_gallery == null && claim != 0) _playbackGate.ExitGallery(claim);
+        }
+    }
+
+    private async Task<GalleryViewer?> StartClaimedGalleryAsync(long claim, IReadOnlyList<ResourceId> ids, Control? origin,
+        IReadOnlyList<GalleryEntry>? frozenEntries, GalleryEntryKey? entryStart,
+        Func<CancellationToken, Task<IReadOnlyList<ResourceId>>>? selectThreads, Func<bool>? stillRequested,
+        ThreadGalleryPositions? threadPositions, GalleryContentSnapshot? content, int stampOmittedEntries, int? stampScopeTotal,
+        bool protectWatcherPreviews)
+    {
+        bool Current() => !_isClosing && _playbackGate.IsCurrentGalleryClaim(claim)
+            && _archivePage?.IsArchiveCleanupOpen != true && stillRequested?.Invoke() != false;
+        if (!Current()) return null;
         bool largeReaderOrigin = _largeReaderOpen;
         bool readerOrigin = largeReaderOrigin && ArchivePage.ReaderShowsPosts;
         WorkspacePage originPage = _selectedPage;
@@ -173,8 +218,15 @@ public partial class MainWindow
         // Keep a retiring video's native drawable attached until VLC has
         // stopped. A new viewer must not replace that host prematurely.
         await _galleryCleanupTask;
-        if (_isClosing || request != _galleryRequest || _archivePage?.IsArchiveCleanupOpen == true
-            || stillRequested?.Invoke() == false) return;
+        if (request != _galleryRequest || !Current()) return null;
+        bool checkLocalContent = content is not null;
+        if (content is not null && content.Generation != GalleryContentGeneration())
+        {
+            content = await LoadGalleryContentAsync(() => request == _galleryRequest && Current());
+            if (request != _galleryRequest || !Current() || content is null
+                || frozenEntries?.All(content.Allows) == false) return null;
+        }
+        Volatile.Write(ref _galleryContent, content);
         _galleryOrigin = origin;
         _galleryOriginPage = originPage;
         _galleryMediaReturn = CaptureGalleryMediaReturn(GalleryReturnTargetFor(origin, readerOrigin, originPage));
@@ -200,16 +252,56 @@ public partial class MainWindow
             _galleryIndex = Math.Max(0, start);
         }
         _galleryCancellation = new CancellationTokenSource();
+        // The new viewer reads these sources on first selection. A session publication
+        // with the same snapshots must not start another read for it.
+        _galleryMetadataSources = CurrentFilmstripFlagSources();
         // The gallery's way back names where closing returns to: the Medien grid (CloseGallery focuses the tile), the thread
         // in the reader, or the Archive/Downloads list it was opened from.
         _gallery = new GalleryViewer
         {
             ReturnTarget = GalleryReturnTargetFor(origin, readerOrigin, originPage),
-            ProviderContext = BooruGalleryContext,
+            OpenViewSettings = () =>
+            {
+                CloseGallery(restoreOrigin: false);
+                ShowSettingsAt(nameof(Config.GalleryPlaybackMode));
+            },
+            PosterCacheDirectory = Path.Combine(_session.ProfileDirectory, "cache", "video-posters-v1"),
+            FileMetadata = _session.GalleryFileMetadata,
+            VideoDecoding = _session.VideoDecoding,
+            ReadMediaDetails = ReadGalleryMediaDetailsAsync,
+            RatingWriteState = GalleryRatingWriteState,
+            FavoriteState = entry => (_session.IsFavorite(entry),
+                _favoriteChanges.IsPending(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset))),
             ReadMediaMenuBooruCatalog = _session.ReadBooruCatalog,
             ReadMediaMenuOwnTags = entry => MediaSourceMenu.OwnTags(_session.GetPublishedPrivateTagSnapshot().Snapshot, MediaTagSubjects.Of(entry)),
-            ThreadPositions = threadPositions
+            ThreadPositions = threadPositions,
+            AllowsMedia = checkLocalContent ? AllowsLocalGalleryEntry : null,
+            AllowsStampWrite = checkLocalContent ? AllowsLocalGalleryStampWrite : null,
+            StampOmittedEntries = stampOmittedEntries,
+            StampScopeTotal = stampScopeTotal,
+            ProtectWatcherPreviews = protectWatcherPreviews,
+            SuppressBackdropForMedia = entry => _session.LocalMediaContent.PreviewPrivacyEnabled
+                && MeowChan.Gallery.BooruMediaIdentity.IsProviderNamespace(entry.Key.Thread),
+            PostSectionPreferences = _config.GallerySections ?? new(),
+            SavePostSectionPreferences = preferences => OpenActions.Start(
+                () => _session.SaveViewPreferencesAsync(config => config.GallerySections = preferences), "gallery.media.sections"),
+            ReadPostSectionSpoilers = () => ReaderSettingsPreferences.Spoilers(_config),
+            GalleryPostReader = new(_session.OpenArchiveReaderAsync, _session.OpenMediaManifestAsync, AllowsInspectorThread),
+            GalleryPostReadingOptions = CurrentMediaPostReadingOptions,
+            GalleryPostPrivacy = LocalMediaPreviewPrivacy.For(LocalPreviewArea.GalleryFilmstrip),
+            GalleryPostPixelsAllowed = AllowsInspectorPixels,
+            GalleryReplyReadRequested = capture => OpenActions.Start(() => ReadGalleryReplyAsync(capture), "gallery.readReply"),
+            GalleryReplyMediaRequested = entry => OpenActions.Start(() => ShowGalleryReplyMediaAsync(entry), "gallery.replyMedia")
         };
+        _gallery.Filmstrip.AllowsMedia = _gallery.AllowsMedia;
+        _gallery.ConfigureFilmstripLocalPreview(LocalMediaPreviewPrivacy.For(LocalPreviewArea.GalleryFilmstrip));
+        if (_selectedPage != WorkspacePage.Booru)
+        {
+            GalleryViewer albumOwner = _gallery;
+            albumOwner.AddGalleryEntryToAlbum = entry => OpenAlbumForGalleryDragAsync(albumOwner, entry);
+            albumOwner.CheckGalleryEntryInCollection = entry => OpenCollectionForGalleryDragAsync(albumOwner, entry);
+        }
+        SetBooruFilmstripPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         ConfigureGalleryScrubPreview();
         _gallery.ApplyWorkView(ConfiguredWorkView); // WV4: the toolbar and "More" of the gallery follow the window's work view
         UpdateMediaReturn(); // the gallery owns the way back while it is open
@@ -226,6 +318,7 @@ public partial class MainWindow
         };
         _gallery.SetPosition(string.Empty, false, false);
         ApplyGalleryPreferences();
+        AttachGalleryMediaAccent(_gallery);
         WireGalleryActions();
         _gallery.FullscreenRequested += ToggleFullscreen;
         _gallery.ShortcutHelpRequested += context => { if (!_isClosing) ShowShellHelp(context); };
@@ -235,10 +328,18 @@ public partial class MainWindow
         { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) QueueGalleryPreference(open, null); };
         _gallery.PanelWidthChanged += width =>
         { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) QueueGalleryPanelWidth(width); };
+        _gallery.ThreadDockExpandedChanged += expanded =>
+        { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) QueueGalleryThreadDock(expanded); };
         _gallery.VideoVolumeChanged += volume =>
         { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) QueueGalleryPreference(null, volume); };
+        _gallery.SlideshowPresentationChanged += () =>
+        { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) UpdateMediaFocusChrome(); };
         _gallery.PlaybackPreferencesChanged += preferences =>
         { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) QueueGalleryPlaybackPreference(preferences); };
+        _gallery.FitModeChanged += mode =>
+        { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) QueueGalleryFitMode(mode); };
+        _gallery.FitEnlargementChanged += (limited, percent) =>
+        { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) QueueGalleryFitEnlargement(limited, percent); };
         _gallery.WheelModeChanged += mode => OnGalleryWheelModeChanged(preferenceOwner, mode);
         _gallery.BackgroundChanged += mode => OnGalleryBackgroundChanged(preferenceOwner, mode);
         _gallery.LayoutChoiceChanged += (mode, choice) => OnGalleryLayoutChoiceChanged(preferenceOwner, mode, choice);
@@ -248,6 +349,8 @@ public partial class MainWindow
         // Open actions nobody awaits (interaction audit): a failure is logged and shown, never an unobserved task (OpenActions).
         _gallery.ReadPostsRequested += () => OpenActions.Start(ReadEmptyGalleryPostsAsync, "gallery.readPosts");
         _gallery.MoveRequested += delta => OpenActions.Start(() => MoveGalleryAsync(delta), "gallery.move");
+        _gallery.BoundaryMoveRequested += last => OpenActions.Start(() => MoveGalleryToBoundaryAsync(last), "gallery.boundary");
+        _gallery.RetryMediaRequested += () => OpenActions.Start(ShowGalleryEntryAsync, "gallery.retry");
         _gallery.LoadMoreRequested += () => OpenActions.Start(
             () => ResolveNextGalleryEntryAsync(_galleryRequest, _galleryEntries.Count), "gallery.loadMore");
         _gallery.ReadPostRequested += entry => OpenActions.Start(() => ReadGalleryPostAsync(entry), "gallery.readPost");
@@ -255,15 +358,28 @@ public partial class MainWindow
         _gallery.AssociationRequested += entry =>
         {
             int position = _galleryEntries.FindIndex(item => item.EntryKey == entry.EntryKey);
-            if (position >= 0) { _galleryIndex = position; UpdateGalleryPosition(); RefreshGalleryMediaTags(); }
+            if (position < 0 || _gallery is not { } gallery) return;
+            _galleryIndex = position;
+            UpdateGalleryPosition();
+            PresentGalleryEntryScope(gallery, entry);
+        };
+        _gallery.SavedVersionRequested += (previous, version) =>
+        {
+            if (!ReferenceEquals(_gallery, preferenceOwner) || _gallerySuspended
+                || _galleryIndex >= _galleryEntries.Count || _galleryEntries[_galleryIndex].EntryKey != previous.EntryKey
+                || !AllowsLocalGalleryEntry(version)) return;
+            _galleryEntries[_galleryIndex] = version;
+            ++_galleryAssociationsRevision;
+            OpenActions.Start(ShowGalleryEntryAsync, "gallery.saved-version");
         };
         ContentControl host = GalleryHost;
+        IInputElement? originFocus = FocusManager?.GetFocusedElement();
         host.Content = _gallery;
         host.IsVisible = true;
         HideFeedbackForGallery();
         UpdateGalleryPresentation();
-        _gallery.Focus();
         UpdateGalleryInteractionAvailability();
+        preferenceOwner.RequestEntryFocus(originFocus, waitForSelection: true);
         UpdateGalleryScope();
         if (selectThreads != null)
         {
@@ -275,11 +391,11 @@ public partial class MainWindow
             {
                 IReadOnlyList<ResourceId> selected = await Task.Run(() => selectThreads(token), token);
                 if (request != _galleryRequest || token.IsCancellationRequested || _gallery == null
-                    || _archivePage?.IsArchiveCleanupOpen == true) return;
+                    || _archivePage?.IsArchiveCleanupOpen == true) return null;
                 _galleryThreads = selected;
                 UpdateGalleryScope();
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return null; }
             catch (Exception exception)
             {
                 if (request == _galleryRequest && ReferenceEquals(_gallery, resolvingViewer))
@@ -288,12 +404,13 @@ public partial class MainWindow
                     TrackNativeGalleryCleanup(failure);
                     await failure;
                 }
-                return;
+                return null;
             }
         }
         if (_galleryStartMissing) _gallery.SetNotice(Texts.T("gallery.selectedUnavailable"));
         else if (_galleryEntries.Count > 0) await ShowGalleryEntryAsync();
         else await ResolveNextGalleryEntryAsync(request, _galleryIndex);
+        return preferenceOwner;
     }
 
     private async Task ResolveNextGalleryEntryAsync(int request, int requestedIndex)
@@ -336,7 +453,7 @@ public partial class MainWindow
                     foreach (string directory in thread.MediaDirectories)
                     {
                         token.ThrowIfCancellationRequested();
-                        try { manifests.Add(await MediaAssetReader.OpenAsync(directory, token)); }
+                        try { manifests.Add(await _session.OpenMediaManifestAsync(directory, token)); }
                         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                         catch (Exception exception)
                         {
@@ -344,7 +461,8 @@ public partial class MainWindow
                             errors.Add(directory + ": " + exception.Message);
                         }
                     }
-                    GalleryThreadResult built = GallerySelection.Build(thread, manifests, allVersions, includeOtherMedia: true);
+                    GalleryThreadResult built = GallerySelection.BuildCancellable(thread, manifests, allVersions,
+                        includeOtherMedia: true, token, displaySavedVersions: true);
                     List<GalleryEntry> verified = new();
                     foreach (GalleryEntry entry in built.Entries)
                     {
@@ -354,7 +472,7 @@ public partial class MainWindow
                         if (KnownImageSuffix(entry.Asset.OriginalFileName ?? entry.Asset.Path)) { verified.Add(entry); continue; }
                         try
                         {
-                            if (entry.Asset.Length > GalleryImageDecoder.MaximumBytes) continue;
+                            if (entry.Asset.Length > Config.MediaDecoderOptions.Current.ImageBytes) continue;
                             await using Stream stream = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token);
                             GalleryImageDecoder.Inspect(stream);
                             verified.Add(entry);
@@ -369,11 +487,20 @@ public partial class MainWindow
                         singleThread ? ThreadGalleryPositions.Create(thread.MediaPositions, verified) : null);
                 }, token);
                 if (!Current()) return;
-                if (_galleryStart != null)
+                if (_galleryStart is { } requestedStart)
                 {
                     int start = -1;
                     for (int i = 0; i < result.Entries.Count; i++)
-                        if (result.Entries[i].EntryKey == _galleryStart) { start = i; break; }
+                    {
+                        GalleryEntry entry = result.Entries[i];
+                        if (entry.EntryKey == requestedStart) { start = i; break; }
+                        if (entry.SavedVersionFor(requestedStart) is not { } selectedVersion) continue;
+                        GalleryEntry[] updated = result.Entries.ToArray();
+                        updated[i] = entry.WithSavedVersion(selectedVersion);
+                        result = result with { Entries = updated };
+                        start = i;
+                        break;
+                    }
                     if (start >= 0) requestedIndex = _galleryEntries.Count + start;
                     else _galleryStartMissing = true;
                     _galleryStart = null;
@@ -438,20 +565,43 @@ public partial class MainWindow
 
     private void UpdateGalleryScope()
     {
-        ResourceId? thread = _galleryThreads.FirstOrDefault() ?? _galleryEntries.FirstOrDefault()?.Key.Thread;
-        int providerPosts = _galleryEntries.Select(entry => entry.Key.Thread).Where(BooruMediaIdentity.IsBooruThread).Distinct().Count();
+        GalleryEntry? first = _galleryEntries.FirstOrDefault();
+        ResourceId? thread = first?.Key.Thread ?? _galleryThreads.FirstOrDefault();
+        HashSet<BooruPostKey> providerPosts = new();
+        if (!_galleryResultsScope)
+            foreach (GalleryEntry entry in _galleryEntries)
+                if (BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var post)) providerPosts.Add(post);
+        _galleryProviderScope = providerPosts.Count > 0;
+        int threadCount = providerPosts.Count == 0 ? 0 : _galleryEntries.Select(entry => entry.Key.Thread).Distinct().Count();
         // Downloaded provider posts are no chan thread: a window of them is named by its source, a mixed one is a result list.
-        string scope = providerPosts > 0 && !_galleryResultsScope
-            ? providerPosts == _galleryEntries.Select(entry => entry.Key.Thread).Distinct().Count()
-                ? Texts.Count("booru.media.gallery.scope", providerPosts)
-                : Texts.T("gallery.results") + " · " + _galleryEntries.Select(entry => entry.Key.Thread).Distinct().Count() + " " + Texts.T("gallery.threads")
+        string scope = providerPosts.Count > 0
+            ? providerPosts.Count == threadCount
+                ? BooruText.SavedGalleryScope(providerPosts)
+                : Texts.T("gallery.results") + " · " + threadCount + " " + Texts.T("gallery.threads")
             : _galleryResultsScope
             ? Texts.T("gallery.results") + " · " + _galleryThreads.Count + " " + Texts.T("gallery.threads")
-            : Texts.T("gallery.thread") + " · " + (thread == null ? string.Empty
-                : thread.Source + " /" + thread.Board + "/ · " + thread.Thread);
-        if (_galleryThreadPositions is { Unavailable: > 0 } media)
-            scope += " · " + Texts.T("thread.media.unavailable", media.Unavailable);
-        _gallery?.SetScope(scope);
+            : GallerySourceScope(thread, first?.SourceTitle);
+        _gallery?.SetScope(scope + GalleryUnavailableScopeSuffix());
+    }
+
+    private void PresentGalleryEntryScope(GalleryViewer viewer, GalleryEntry entry)
+    {
+        if (!_galleryResultsScope && !_galleryProviderScope && !BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
+            viewer.SetScope(GallerySourceScope(entry.Key.Thread, entry.SourceTitle) + GalleryUnavailableScopeSuffix());
+    }
+
+    private string GalleryUnavailableScopeSuffix() => _galleryThreadPositions is { Unavailable: > 0 } media
+        ? " · " + Texts.T("thread.media.unavailable", media.Unavailable) : string.Empty;
+
+    internal static string GallerySourceScope(ResourceId? thread, string? title)
+    {
+        if (thread == null) return string.Empty;
+        if (MeowChan.FolderSources.FolderSourceIdentity.IsFolderThread(thread))
+            return string.IsNullOrWhiteSpace(title) ? Texts.T("folderSource.media.unknown") : Texts.T("folderSource.media.board", title);
+        if (MeowChan.Import.ManualImportIdentity.IsImportThread(thread))
+            return string.IsNullOrWhiteSpace(title) ? string.Empty : Texts.T("import.media.tile", title);
+        return Texts.T("gallery.thread") + " · " + ThreadTitlePresentation.WithBoard(thread,
+            ThreadTitlePresentation.Display(thread, title));
     }
 
     private async Task ReadEmptyGalleryPostsAsync()
@@ -469,7 +619,7 @@ public partial class MainWindow
     }
 
     private static bool KnownImageSuffix(string path) => Path.GetExtension(path).ToLowerInvariant() is
-        ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".bmp";
+        ".jpg" or ".jpeg" or ".png" or ".apng" or ".gif" or ".webp" or ".bmp";
 
     private async Task MoveGalleryAsync(int delta)
     {
@@ -485,16 +635,42 @@ public partial class MainWindow
         }
     }
 
+    private async Task MoveGalleryToBoundaryAsync(bool last)
+    {
+        if (_gallery == null || _galleryCancellation == null || _galleryResolvingRequest == _galleryRequest) return;
+        if (!last)
+        {
+            if (_galleryIndex <= 0) return;
+            _galleryIndex = 0;
+            await ShowGalleryEntryAsync();
+            return;
+        }
+        // Resolve the remaining threads first, so the last entry actually is the last known one.
+        if (_galleryThreadIndex < _galleryThreads.Count)
+        {
+            await ResolveNextGalleryEntryAsync(_galleryRequest, int.MaxValue - 1);
+            if (_gallery == null || _galleryEntries.Count == 0) return;
+        }
+        if (_galleryIndex != _galleryEntries.Count - 1)
+        {
+            _galleryIndex = _galleryEntries.Count - 1;
+            await ShowGalleryEntryAsync();
+        }
+    }
+
     private async Task ShowGalleryEntryAsync()
     {
         GalleryViewer? viewer = _gallery;
         if (viewer == null || _galleryCancellation == null || _galleryIndex >= _galleryEntries.Count) return;
+        // Discard moves calculated against the previous list when filtering changes its indices.
+        if (await RefreshLocalGalleryContentBoundaryAsync() || !ReferenceEquals(_gallery, viewer)
+            || _galleryCancellation == null || _galleryIndex >= _galleryEntries.Count) return;
         UpdateGalleryPosition();
         CancelGalleryPreload(); // the user moved on: whatever was decoding around the previous image stops
         GalleryEntry entry = _galleryEntries[_galleryIndex];
+        PresentGalleryEntryScope(viewer, entry);
         Task showing = viewer.ShowAsync(entry, _galleryEntries, _galleryAssociationsRevision, _galleryCancellation.Token);
-        // Selection is admitted synchronously; read its saved favorite before slow decoding
-        // yields. Do not show the previous entry or an invented unmarked state while loading.
+        // Stage the published favorite state with the rest of the selected medium’s metadata.
         if (ReferenceEquals(_gallery, viewer) && _galleryIndex < _galleryEntries.Count && _galleryEntries[_galleryIndex].EntryKey == entry.EntryKey)
             RefreshGalleryFavorite();
         await showing;
@@ -521,9 +697,9 @@ public partial class MainWindow
         // expose enabled arrows before that guard is released after decoding.
         // The tagging mode names the place in the whole queue ("Queue 12 of 200") instead of the place in the walk's list (PT3).
         string label = position.Queue ? MediaPositionText.Long(position)! : _galleryThreadPositions == null
-            ? position.Number + " / " + position.Count
-            : position.Number > 0 ? Texts.T("reader.sidebar.position", position.Number, position.Count)
-            : Texts.T("thread.media.total", position.Count);
+            ? Texts.Number(position.Number) + " / " + Texts.Number(position.Count)
+            : position.Number > 0 ? Texts.T("reader.sidebar.position", Texts.Number(position.Number), Texts.Number(position.Count))
+            : Texts.T("thread.media.total", Texts.Number(position.Count));
         _gallery.SetPosition(label,
             ready && _galleryIndex > 0,
             ready && (_galleryIndex + 1 < _galleryEntries.Count || moreThreads), position,
@@ -540,6 +716,33 @@ public partial class MainWindow
         if (current == null) return null;
         return TaggingPosition(_galleryEntries[_galleryIndex]) ?? (_galleryThreadPositions is { } media
             ? new(media.NumberAt(_galleryIndex) ?? 0, media.Count, false) : current);
+    }
+
+    private async Task ReadGalleryReplyAsync(MediaPostCapture capture)
+    {
+        if (_isClosing || _gallery == null || _gallerySuspended || !AllowsInspectorThread(capture.Thread.Summary.Id)) return;
+        if (!NavigateWorkspace(WorkspacePage.Archive, activateArchive: false)) return;
+        OpenGalleryReader();
+        if (!_largeReaderOpen) return;
+        SuspendGallery();
+        int request = _galleryRequest;
+        await ArchivePage.LoadThreadAsync(capture.Thread.Summary.Id);
+        if (request == _galleryRequest && _gallerySuspended && _gallery != null)
+            await ArchivePage.FocusPostAsync(capture.Post.PostId);
+    }
+
+    private async Task ShowGalleryReplyMediaAsync(GalleryEntry entry)
+    {
+        if (_gallery == null || _gallerySuspended || _isClosing || _gallery.AllowsMedia?.Invoke(entry) == false) return;
+        int index = _galleryEntries.FindIndex(item => item.EntryKey == entry.EntryKey);
+        if (index < 0)
+        {
+            index = _galleryEntries.Count;
+            _galleryEntries.Add(entry);
+            ++_galleryAssociationsRevision;
+        }
+        _galleryIndex = index;
+        await ShowGalleryEntryAsync();
     }
 
     private async Task ReadGalleryPostAsync(GalleryEntry entry)
@@ -578,9 +781,12 @@ public partial class MainWindow
 
     private void SuspendGallery()
     {
-        if (_gallery == null) return;
+        if (_gallery == null || _gallerySuspended) return;
+        _gallery.CancelEntryFocus();
         _galleryReturnState = _gallery.CaptureState();
+        _gallery.RememberVideoPlaybackForReader();
         _gallery.SetInteractionAvailable(false);
+        ClearGalleryMediaAccent(immediate: false);
         TrackNativeGalleryCleanup(_gallery.SuspendMediaAsync());
         _gallerySuspended = true;
         _galleryVisitedReader = true;
@@ -595,16 +801,18 @@ public partial class MainWindow
     {
         if (_archivePage?.IsArchiveCleanupOpen == true) return;
         if (!_gallerySuspended || _gallery == null) return;
+        IInputElement? originFocus = FocusManager?.GetFocusedElement();
         _gallerySuspended = false;
         ArchivePage.ShowGalleryReturn(false);
         GalleryHost.IsVisible = true;
         HideFeedbackForGallery();
         UpdateGalleryPresentation();
         if (_galleryReturnState != null) _gallery.RestoreState(_galleryReturnState);
-        TrackGalleryCleanup(_gallery.ResumeMediaAsync());
+        TrackGalleryCleanup(_gallery.ResumeMediaAfterReaderAsync());
+        ResumeGalleryMediaAccent();
         UpdateGalleryInteractionAvailability();
         RefreshGalleryFavorite();
-        _gallery.Focus();
+        _gallery.RequestEntryFocus(originFocus);
     }
 
     private void CloseGallery(bool restoreOrigin = true) => CloseGalleryCore(restoreOrigin, cancelPendingOpen: true);
@@ -612,6 +820,8 @@ public partial class MainWindow
     private void CloseGalleryCore(bool restoreOrigin, bool cancelPendingOpen)
     {
         GalleryReturnTarget closingTarget = _gallery?.ReturnTarget ?? GalleryReturnTarget.None;
+        Action? focusWalkReturn = _galleryFocusWalkReturn;
+        _galleryFocusWalkReturn = null;
         TagQueueKey? lastTagged = EndGalleryTagging(persist: true); // the tagging mode ends with its gallery and keeps the resume point (PT3)
         if (cancelPendingOpen) _archivePage?.CancelPendingGalleryOpen();
         TrackGalleryCleanup(FlushGalleryPreferencesAsync());
@@ -630,8 +840,10 @@ public partial class MainWindow
         ++_galleryRequest;
         _galleryCancellation?.Cancel(); _galleryCancellation?.Dispose(); _galleryCancellation = null;
         GalleryViewer? retiring = _gallery;
+        ClearGalleryMediaAccent(immediate: _isClosing);
         CloseGalleryLayoutToast(); // GL3: the undo of "Reset layout" belongs to the gallery that closes
         _gallery = null;
+        Volatile.Write(ref _galleryContent, null);
         ContentControl? host = this.FindControl<ContentControl>("GalleryHost");
         if (host != null) host.IsVisible = false;
         UpdateGalleryPresentation();
@@ -668,7 +880,11 @@ public partial class MainWindow
         }
         if (restoreOrigin && !_isClosing) completed?.Invoke();
         UpdateMediaReturn();
-        if (restoreOrigin && closingTarget == GalleryReturnTarget.Tagging) ReturnToTaggingPage(lastTagged);
+        if (restoreOrigin && closingTarget == GalleryReturnTarget.Tagging)
+        {
+            if (focusWalkReturn != null) focusWalkReturn();
+            else ReturnToTaggingPage(lastTagged);
+        }
     }
 
     private MediaLibraryReturnPoint? CaptureGalleryMediaReturn(GalleryReturnTarget target)
@@ -704,37 +920,47 @@ public partial class MainWindow
     {
         if (_galleryCoversWorkspace == covers) return;
         _galleryCoversWorkspace = covers;
+        TileLoadingSkeleton.SetPulseSuspended(WorkspacePages, covers);
+        TileLoadingSkeleton.SetPulseSuspended(ReaderHost, covers);
+        UpdateMediaPerformancePhase();
+        if (covers)
+        {
+            if (!IsDownloadsWatcherTab) PresentDownloadsHeaderLinks(null);
+            PauseInspectorPreviews();
+            if (IsDownloadsWatcherTab)
+            {
+                DownloadsWatcherFindingGrid.SetDecodePaused(true);
+                CancelWatcherPreviewRead();
+            }
+        }
+        else if (IsDownloadsWatcherTab && DownloadsWatcherTabShowing)
+        {
+            RenderDownloadsWatcherInspector();
+            OnDownloadsWatcherChanged();
+        }
+        else if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
         SidebarGifPlayback.SetSuspended(this, covers);
         if (covers)
         {
-            LayoutUpdated += OnGalleryCoveredLayoutUpdated;
-            UpdateGalleryCoveredAdorners();
+            // Ursa pagination adorners live in the window's AdornerLayer, not in
+            // ReaderHost. Keeping the covered reader in the tree must not leave its
+            // disabled-button masks above the gallery, intercepting native clicks.
+            // Observe the relevant AdornerLayer(s) directly so ordinary layouts run
+            // zero full-window visual-tree walks.
+            _galleryReaderAdorners.Attach(ReaderHost, _archivePage);
         }
         else
         {
-            LayoutUpdated -= OnGalleryCoveredLayoutUpdated;
             _galleryReaderAdorners.Clear();
         }
         _archivePage?.SetObscuredByGallery(covers);
         _mediaPage?.SetObscuredByGallery(covers);
+        _booruPage?.View.RefreshVideoPlaybackSettings();
         if (!covers && _sessionDirtyWhileCovered && !_isClosing)
         {
             _sessionDirtyWhileCovered = false;
             _sessionRefresh.RequestImmediate();
         }
-    }
-
-    private void OnGalleryCoveredLayoutUpdated(object? sender, EventArgs e) => UpdateGalleryCoveredAdorners();
-
-    private void UpdateGalleryCoveredAdorners()
-    {
-        // Ursa pagination adorners live in the window's AdornerLayer, not in
-        // ReaderHost. Keeping the covered reader in the tree must not leave its
-        // disabled-button masks above the gallery, intercepting native clicks.
-        // Include late-created adorners without touching gallery/notification UI.
-        Control reader = ReaderHost;
-        _galleryReaderAdorners.Update(reader, _archivePage,
-            this.GetVisualDescendants().OfType<AdornerLayer>().SelectMany(layer => layer.Children));
     }
 
     private static async Task StopAndDetachGalleryAsync(GalleryViewer retiring, ContentControl? host)
@@ -760,28 +986,365 @@ public partial class MainWindow
 /// <summary>Temporarily covers only adorners owned by the retained reader/archive.</summary>
 internal sealed class ReaderGalleryAdornerCoverage
 {
+    private static readonly ConditionalWeakTable<Dispatcher, List<WeakReference<ReaderGalleryAdornerCoverage>>> ActiveCoverages = new();
+
     private readonly Dictionary<Control, IDisposable> _hidden = new();
+    private readonly HashSet<AdornerLayer> _watchedLayers = new();
+    private readonly HashSet<TopLevel> _watchedTopLevels = new();
+    private Control? _reader;
+    private Control? _archive;
+    private Dispatcher? _registeredDispatcher;
+    private bool _attached;
+
+    static ReaderGalleryAdornerCoverage()
+    {
+        AdornerLayer.AdornedElementProperty.Changed.AddClassHandler<Control>((adorner, _) => OnAnyAdornedElementChanged(adorner));
+    }
+
+    internal int SyncLayerCount { get; private set; }
+    internal int AdornerEvaluationCount { get; private set; }
+    internal int WatchedLayerCount => _watchedLayers.Count;
+    internal int HiddenAdornerCount => _hidden.Count;
+
+    internal void Attach(Control reader, Control? archive)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        if (_attached && ReferenceEquals(_reader, reader) && ReferenceEquals(_archive, archive))
+        {
+            SyncLayers();
+            return;
+        }
+        Clear();
+        _reader = reader;
+        _archive = archive;
+        _attached = true;
+        _registeredDispatcher = reader.Dispatcher;
+        RegisterActive(_registeredDispatcher, this);
+        SubscribeTarget(_reader);
+        if (_archive != null && !ReferenceEquals(_archive, _reader))
+            SubscribeTarget(_archive);
+        SyncLayers();
+    }
 
     internal void Update(Control reader, Control? archive, IEnumerable<Control> adorners)
     {
+        HashSet<Control>? present = null;
         foreach (Control adorner in adorners)
         {
-            if (_hidden.ContainsKey(adorner)) continue;
-            Visual? adorned = adorner.GetValue(AdornerLayer.AdornedElementProperty);
-            if (adorned == null || !adorned.GetSelfAndVisualAncestors().Any(ancestor =>
-                ReferenceEquals(ancestor, reader) || ReferenceEquals(ancestor, archive))) continue;
-            // A disposable priority override preserves bindings/styles/local values,
-            // including an adorner that was already hidden before gallery entry.
-            // SetValue's nullable result also covers non-reversible local values;
-            // retain each actual override until Clear, never just for this update.
-            if (adorner.SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation) is { } visibility)
-                _hidden.Add(adorner, visibility);
+            present ??= new();
+            present.Add(adorner);
+            EvaluateAdorner(adorner, reader, archive);
         }
+        PruneAbsentHidden(present);
     }
 
     internal void Clear()
     {
-        foreach (IDisposable visibility in _hidden.Values) visibility.Dispose();
+        if (_registeredDispatcher != null)
+        {
+            UnregisterActive(_registeredDispatcher, this);
+            _registeredDispatcher = null;
+        }
+        if (_reader != null)
+            UnsubscribeTarget(_reader);
+        if (_archive != null && !ReferenceEquals(_archive, _reader))
+            UnsubscribeTarget(_archive);
+        _reader = null;
+        _archive = null;
+        _attached = false;
+        foreach (AdornerLayer layer in _watchedLayers)
+        {
+            layer.Children.CollectionChanged -= OnLayerChildrenChanged;
+            layer.DetachedFromVisualTree -= OnLayerDetached;
+        }
+        _watchedLayers.Clear();
+        foreach (TopLevel top in _watchedTopLevels)
+            top.TemplateApplied -= OnTopLevelTemplateApplied;
+        _watchedTopLevels.Clear();
+        foreach (IDisposable visibility in _hidden.Values)
+            visibility.Dispose();
         _hidden.Clear();
+    }
+
+    private void SubscribeTarget(Control target)
+    {
+        target.AttachedToVisualTree += OnTargetAttached;
+        target.DetachedFromVisualTree += OnTargetDetached;
+    }
+
+    private void UnsubscribeTarget(Control target)
+    {
+        target.AttachedToVisualTree -= OnTargetAttached;
+        target.DetachedFromVisualTree -= OnTargetDetached;
+    }
+
+    private void OnTargetAttached(object? sender, VisualTreeAttachmentEventArgs e) => SyncLayers();
+
+    private void OnTargetDetached(object? sender, VisualTreeAttachmentEventArgs e) =>
+        SyncLayers(detachedTarget: sender as Control);
+
+    private void OnTopLevelTemplateApplied(object? sender, TemplateAppliedEventArgs e) => SyncLayers();
+
+    private void OnLayerDetached(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (!_attached) return;
+        if (sender is AdornerLayer layer)
+        {
+            UnwatchLayer(layer);
+            SyncLayers(detachedLayer: layer);
+        }
+    }
+
+    private void SyncLayers(Control? detachedTarget = null, AdornerLayer? detachedLayer = null)
+    {
+        if (!_attached || _reader == null) return;
+        SyncLayerCount++;
+
+        HashSet<AdornerLayer> currentLayers = new();
+        HashSet<TopLevel> currentTopLevels = new();
+        if (!ReferenceEquals(_reader, detachedTarget))
+            AddTargetLayers(_reader, detachedLayer, currentLayers, currentTopLevels);
+        if (_archive != null && !ReferenceEquals(_archive, _reader) && !ReferenceEquals(_archive, detachedTarget))
+            AddTargetLayers(_archive, detachedLayer, currentLayers, currentTopLevels);
+
+        List<AdornerLayer>? removedLayers = null;
+        foreach (AdornerLayer layer in _watchedLayers)
+        {
+            if (!currentLayers.Contains(layer))
+            {
+                removedLayers ??= new();
+                removedLayers.Add(layer);
+            }
+        }
+        if (removedLayers != null)
+        {
+            foreach (AdornerLayer layer in removedLayers)
+                UnwatchLayer(layer);
+        }
+        foreach (AdornerLayer layer in currentLayers)
+            WatchLayer(layer);
+
+        List<TopLevel>? removedTops = null;
+        foreach (TopLevel top in _watchedTopLevels)
+        {
+            if (!currentTopLevels.Contains(top))
+            {
+                removedTops ??= new();
+                removedTops.Add(top);
+            }
+        }
+        if (removedTops != null)
+        {
+            foreach (TopLevel top in removedTops)
+            {
+                top.TemplateApplied -= OnTopLevelTemplateApplied;
+                _watchedTopLevels.Remove(top);
+            }
+        }
+        foreach (TopLevel top in currentTopLevels)
+        {
+            if (_watchedTopLevels.Add(top))
+                top.TemplateApplied += OnTopLevelTemplateApplied;
+        }
+
+        ReconcileWatchedLayers();
+    }
+
+    private static void AddTargetLayers(Control target, AdornerLayer? detachedLayer, HashSet<AdornerLayer> layers, HashSet<TopLevel> topLevels)
+    {
+        if (AdornerLayer.GetAdornerLayer(target) is { } direct && !ReferenceEquals(direct, detachedLayer))
+            layers.Add(direct);
+        for (Visual? ancestor = target.GetVisualParent(); ancestor != null; ancestor = ancestor.GetVisualParent())
+        {
+            if (ancestor is VisualLayerManager && ancestor.GetVisualParent() is { } outerParent
+                && AdornerLayer.GetAdornerLayer(outerParent) is { } outerLayer
+                && !ReferenceEquals(outerLayer, detachedLayer))
+            {
+                layers.Add(outerLayer);
+            }
+            if (ancestor is TopLevel top)
+                topLevels.Add(top);
+        }
+        if (target is TopLevel targetTop)
+            topLevels.Add(targetTop);
+    }
+
+    private void WatchLayer(AdornerLayer layer)
+    {
+        if (!_watchedLayers.Add(layer)) return;
+        layer.Children.CollectionChanged += OnLayerChildrenChanged;
+        layer.DetachedFromVisualTree += OnLayerDetached;
+    }
+
+    private void UnwatchLayer(AdornerLayer layer)
+    {
+        if (!_watchedLayers.Remove(layer)) return;
+        layer.Children.CollectionChanged -= OnLayerChildrenChanged;
+        layer.DetachedFromVisualTree -= OnLayerDetached;
+    }
+
+    private void OnLayerChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (!_attached || _reader == null) return;
+        switch (e.Action)
+        {
+            case NotifyCollectionChangedAction.Add:
+                if (e.NewItems != null)
+                {
+                    foreach (object? item in e.NewItems)
+                        if (item is Control adorner)
+                            EvaluateAdorner(adorner, _reader, _archive);
+                }
+                break;
+            case NotifyCollectionChangedAction.Remove:
+                if (e.OldItems != null)
+                {
+                    foreach (object? item in e.OldItems)
+                        if (item is Control adorner && _hidden.ContainsKey(adorner) && !IsInAnyWatchedLayer(adorner))
+                            ReleaseAdorner(adorner);
+                }
+                break;
+            case NotifyCollectionChangedAction.Replace:
+                if (e.OldItems != null)
+                {
+                    foreach (object? item in e.OldItems)
+                        if (item is Control oldAdorner && _hidden.ContainsKey(oldAdorner) && !IsInAnyWatchedLayer(oldAdorner))
+                            ReleaseAdorner(oldAdorner);
+                }
+                if (e.NewItems != null)
+                {
+                    foreach (object? item in e.NewItems)
+                        if (item is Control newAdorner)
+                            EvaluateAdorner(newAdorner, _reader, _archive);
+                }
+                break;
+            case NotifyCollectionChangedAction.Reset:
+                ReconcileWatchedLayers();
+                break;
+        }
+    }
+
+    private void ReconcileWatchedLayers()
+    {
+        if (!_attached || _reader == null) return;
+        HashSet<Control>? present = null;
+        foreach (AdornerLayer layer in _watchedLayers)
+        {
+            foreach (Control child in layer.Children)
+            {
+                present ??= new();
+                present.Add(child);
+                EvaluateAdorner(child, _reader, _archive);
+            }
+        }
+        PruneAbsentHidden(present);
+    }
+
+    private void PruneAbsentHidden(HashSet<Control>? present)
+    {
+        if (_hidden.Count == 0) return;
+        List<Control>? stale = null;
+        foreach (Control adorner in _hidden.Keys)
+        {
+            if (present == null || !present.Contains(adorner))
+            {
+                stale ??= new();
+                stale.Add(adorner);
+            }
+        }
+        if (stale != null)
+        {
+            foreach (Control adorner in stale)
+                ReleaseAdorner(adorner);
+        }
+    }
+
+    private void EvaluateAdorner(Control adorner, Control reader, Control? archive)
+    {
+        AdornerEvaluationCount++;
+        if (!IsOwnedByTargets(adorner, reader, archive))
+        {
+            ReleaseAdorner(adorner);
+            return;
+        }
+        if (_hidden.ContainsKey(adorner)) return;
+        // A disposable priority override preserves bindings/styles/local values,
+        // including an adorner that was already hidden before gallery entry.
+        // SetValue's nullable result also covers non-reversible local values;
+        // retain each actual override until the adorner leaves or Clear runs.
+        if (adorner.SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation) is { } visibility)
+            _hidden.Add(adorner, visibility);
+    }
+
+    private void ReleaseAdorner(Control adorner)
+    {
+        if (_hidden.Remove(adorner, out IDisposable? visibility))
+            visibility.Dispose();
+    }
+
+    private bool IsInAnyWatchedLayer(Control adorner)
+    {
+        foreach (AdornerLayer layer in _watchedLayers)
+            if (layer.Children.Contains(adorner)) return true;
+        return false;
+    }
+
+    private static bool IsOwnedByTargets(Control adorner, Control reader, Control? archive)
+    {
+        Visual? adorned = adorner.GetValue(AdornerLayer.AdornedElementProperty);
+        if (adorned == null) return false;
+        for (Visual? ancestor = adorned; ancestor != null; ancestor = ancestor.GetVisualParent())
+        {
+            if (ReferenceEquals(ancestor, reader) || ReferenceEquals(ancestor, archive))
+                return true;
+        }
+        return false;
+    }
+
+    private void OnAdornedElementChanged(Control adorner)
+    {
+        if (!_attached || _reader == null) return;
+        if (IsInAnyWatchedLayer(adorner))
+        {
+            EvaluateAdorner(adorner, _reader, _archive);
+            return;
+        }
+        if (adorner.GetVisualParent() is AdornerLayer parentLayer && IsOwnedByTargets(adorner, _reader, _archive))
+        {
+            WatchLayer(parentLayer);
+            EvaluateAdorner(adorner, _reader, _archive);
+            return;
+        }
+        if (_hidden.ContainsKey(adorner))
+            ReleaseAdorner(adorner);
+    }
+
+    private static void RegisterActive(Dispatcher dispatcher, ReaderGalleryAdornerCoverage coverage)
+    {
+        List<WeakReference<ReaderGalleryAdornerCoverage>> list = ActiveCoverages.GetOrCreateValue(dispatcher);
+        list.RemoveAll(entry => !entry.TryGetTarget(out ReaderGalleryAdornerCoverage? target) || ReferenceEquals(target, coverage));
+        list.Add(new WeakReference<ReaderGalleryAdornerCoverage>(coverage));
+    }
+
+    private static void UnregisterActive(Dispatcher dispatcher, ReaderGalleryAdornerCoverage coverage)
+    {
+        if (!ActiveCoverages.TryGetValue(dispatcher, out List<WeakReference<ReaderGalleryAdornerCoverage>>? list)) return;
+        list.RemoveAll(entry => !entry.TryGetTarget(out ReaderGalleryAdornerCoverage? target) || ReferenceEquals(target, coverage));
+    }
+
+    private static void OnAnyAdornedElementChanged(Control adorner)
+    {
+        if (!ActiveCoverages.TryGetValue(adorner.Dispatcher, out List<WeakReference<ReaderGalleryAdornerCoverage>>? list)
+            || list.Count == 0)
+            return;
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            if (!list[i].TryGetTarget(out ReaderGalleryAdornerCoverage? coverage))
+            {
+                list.RemoveAt(i);
+                continue;
+            }
+            coverage.OnAdornedElementChanged(adorner);
+        }
     }
 }

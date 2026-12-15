@@ -16,25 +16,44 @@ public partial class MainWindow
     internal bool CanOpenReaderGroups => _archivePage?.IsFilenameSearchOpen != true && !_isClosing && !_largeReaderOpen && _gallery == null
         && _readerGroupsDialog == null && _session.State == DesktopSessionState.Ready;
 
+    private bool _archiveReaderGroupsAttached;
+    private bool _archiveReaderGroupCommandRegistered;
+
     private void InitializeReaderGroups()
     {
         MenuItem item = ReaderGroupsMenuItem;
         CommandBindings.Apply(item, "reader-groups.open-manager");
         item.Click += async (_, _) => await OpenReaderGroupsAsync(item);
+        if (_archivePage != null) AttachArchiveReaderGroups();
+        RefreshReaderGroupsEntry();
+    }
+
+    private void AttachArchiveReaderGroups()
+    {
+        if (_archiveReaderGroupsAttached || _archivePage == null) return;
+        _archiveReaderGroupsAttached = true;
         ArchivePage.OpenReaderGroupsRequested = async origin => await OpenReaderGroupsAsync(origin);
         ArchivePage.SearchStateChanged += RefreshReaderGroupsEntry;
         RefreshReaderGroupsEntry();
+        RegisterArchiveReaderGroupCommands();
     }
 
     // Installed once after both workspace pages and the central router exist.
     private void RegisterReaderGroupCommands()
     {
-        if (_shortcutRouter == null || _archivePage == null) return;
-        _shortcutRouter.Register(new CommandRegistration("reader-groups.open-manager", this,
+        if (_shortcutRouter == null) return;
+        _shortcutRouter.RegisterOwned(new CommandRegistration("reader-groups.open-manager", this,
             () => !_largeReaderOpen && _gallery == null,
             () => CanOpenReaderGroups, () => OpenActions.Start(() => OpenReaderGroupsAsync(), "readerGroups.open"), Priority: 0));
+        RegisterArchiveReaderGroupCommands();
+    }
+
+    private void RegisterArchiveReaderGroupCommands()
+    {
+        if (_shortcutRouter == null || _archivePage == null || _archiveReaderGroupCommandRegistered) return;
+        _archiveReaderGroupCommandRegistered = true;
         Control pane = _archivePage.FindControl<Control>("ArchiveReaderPane")!;
-        _shortcutRouter.Register(new CommandRegistration("reader.skip-unavailable-group-member", pane,
+        _shortcutRouter.RegisterOwned(new CommandRegistration("reader.skip-unavailable-group-member", pane,
             () => _largeReaderOpen && (_gallery == null || _gallerySuspended),
             () => _archivePage.CanSkipUnavailableGroupMember,
             () => _ = _archivePage.SkipUnavailableGroupMemberAsync(), Priority: 200));
@@ -48,7 +67,7 @@ public partial class MainWindow
             menu.IsEnabled = CanOpenReaderGroups;
         }
         if (_archivePage?.FindControl<Button>("ArchiveReaderGroups") is Button button)
-        { CommandBindings.Apply(button, "reader-groups.open-manager"); button.IsEnabled = CanOpenReaderGroups; }
+        { CommandBindings.Apply(button, "reader-groups.open-manager", iconWithLabel: true); button.IsEnabled = CanOpenReaderGroups; }
     }
 
     internal async Task OpenReaderGroupsAsync(Control? origin = null)

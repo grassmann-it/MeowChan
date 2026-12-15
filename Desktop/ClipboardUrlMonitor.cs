@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -34,15 +35,19 @@ internal sealed class ClipboardUrlMonitor
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private readonly Queue<string> _seenOrder = new();
-    private bool _enabled, _polling, _startupBaselinePending;
+    private bool _enabled, _reading, _startupBaselinePending;
     private long _generation;
+    private long? _pollGeneration;
+    private int _ownWritesInProgress;
+    private (int Length, string Digest)? _ownText;
     private string? _lastTextHash, _pendingHash, _supportedHostsHash, _startupBaselineTextHash;
+    private (string TextAndHostsHash, int UrlLimit)? _dismissedOffer;
     internal IReadOnlyList<string> Pending { get; private set; } = Array.Empty<string>();
     /// <summary>Most URLs of one text that are checked (the "Clipboard: URLs checked per read" setting).</summary>
     internal int UrlLimit { get; private set; } = MaximumUrls;
     /// <summary>Largest text, in UTF-8 bytes, that is searched at all (the "Clipboard: text searched (KiB)" setting).</summary>
     internal int TextLimit { get; private set; } = MaximumTextLength;
-    /// <summary>What the last poll had to leave out, until the clipboard changes or the user dismisses the suggestion.</summary>
+    /// <summary>What the last poll had to leave out, until the clipboard or limits change or the user dismisses the suggestion.</summary>
     internal ClipboardNotice Notice { get; private set; }
     private bool _oversized;
 
@@ -51,8 +56,17 @@ internal sealed class ClipboardUrlMonitor
     {
         if (urlLimit is < MinimumUrlLimit or > MaximumUrlLimit) throw new ArgumentOutOfRangeException(nameof(urlLimit));
         if (textLimitBytes < MinimumTextLimitKiB * 1024 || textLimitBytes > MaximumTextLimitKiB * 1024) throw new ArgumentOutOfRangeException(nameof(textLimitBytes));
+        if (urlLimit == UrlLimit && textLimitBytes == TextLimit) return;
         UrlLimit = urlLimit;
         TextLimit = textLimitBytes;
+        ++_generation;
+        _pollGeneration = null; // The next poll need not wait for stale classification, but native reads still cannot overlap.
+        Pending = Array.Empty<string>();
+        _pendingHash = _lastTextHash = null;
+        // Recompute a visible size notice, but do not revive a dismissed oversized episode.
+        if (Notice == ClipboardNotice.TextTooLong) _oversized = false;
+        Notice = ClipboardNotice.None;
+        // Startup and own-write digests and dismissed offers survive a limits change.
     }
 
     /// <summary>The localized sentence for <see cref="Notice"/>, naming the setting and its page; null when nothing was left out.</summary>
@@ -74,7 +88,30 @@ internal sealed class ClipboardUrlMonitor
         Pending = Array.Empty<string>();
         Notice = ClipboardNotice.None; _oversized = false;
         _pendingHash = _lastTextHash = _startupBaselineTextHash = null;
+        _dismissedOffer = null;
+        _ownText = null;
         _seen.Clear(); _seenOrder.Clear();
+    }
+
+    internal async Task WriteOwnTextAsync(string text, Func<string, Task> writeClipboard)
+    {
+        ++_ownWritesInProgress;
+        ++_generation; // A read already in flight no longer describes the clipboard being written.
+        try
+        {
+            await writeClipboard(text);
+            if (!_enabled) return;
+            // The configured scan limit still governs external text. Only a read with the
+            // exact length of this bounded, successful write can use the separate digest.
+            _ownText = text.Length <= MaximumTextLimitKiB * 1024 ? (text.Length, OwnTextDigest(text)) : null;
+            _startupBaselinePending = false;
+            _startupBaselineTextHash = _lastTextHash = _pendingHash = null;
+            _dismissedOffer = null;
+            Pending = Array.Empty<string>();
+            Notice = ClipboardNotice.None;
+            _oversized = false;
+        }
+        finally { --_ownWritesInProgress; }
     }
 
     internal void SetSupportedHosts(IReadOnlyCollection<string> supportedHosts)
@@ -95,10 +132,15 @@ internal sealed class ClipboardUrlMonitor
     internal void Dismiss()
     {
         ++_generation;
-        if (_pendingHash is string hash && _seen.Add(hash))
+        if (_pendingHash is string hash)
         {
-            _seenOrder.Enqueue(hash);
-            if (_seenOrder.Count > 64) _seen.Remove(_seenOrder.Dequeue());
+            // A pending batch belongs to the last completed poll's text and host set.
+            if (_lastTextHash is string textAndHostsHash) _dismissedOffer = (textAndHostsHash, UrlLimit);
+            if (_seen.Add(hash))
+            {
+                _seenOrder.Enqueue(hash);
+                if (_seenOrder.Count > 64) _seen.Remove(_seenOrder.Dequeue());
+            }
         }
         // A dismissed notice stays away until the clipboard changes (an oversized text stays "seen" while it stays oversized).
         Pending = Array.Empty<string>(); _pendingHash = null; Notice = ClipboardNotice.None;
@@ -118,17 +160,25 @@ internal sealed class ClipboardUrlMonitor
         // Snapshot the declared hosts before awaiting; host refreshes can invalidate even a busy poll.
         HashSet<string> hosts = new(supportedHosts, StringComparer.OrdinalIgnoreCase);
         SetSupportedHosts(hosts);
-        if (_polling) return;
+        if (_reading || _pollGeneration.HasValue || _ownWritesInProgress != 0) return;
         long generation = _generation;
         if (!canScan() || !_enabled || generation != _generation) return;
-        _polling = true;
+        _pollGeneration = generation;
         bool baselineOnly = _startupBaselinePending;
         // The controller also refreshes hosts in canScan. Check the generation afterwards.
-        bool Current() => _enabled && canScan() && generation == _generation;
+        bool Current() => generation == _generation && _enabled && canScan() && generation == _generation;
         try
         {
-            string? text = await readClipboard();
+            string? text;
+            _reading = true;
+            try { text = await readClipboard(); }
+            finally { _reading = false; }
             if (!Current()) return;
+            if (_ownText is { } own)
+            {
+                if (text is not null && text.Length == own.Length && OwnTextDigest(text) == own.Digest) return;
+                _ownText = null;
+            }
             // Check the UTF-8 byte budget before hashing, whitespace scanning or candidate extraction.
             if (text != null && !FitsTextLimit(text, TextLimit))
             {
@@ -164,12 +214,23 @@ internal sealed class ClipboardUrlMonitor
             if (string.IsNullOrWhiteSpace(text))
             {
                 Pending = Array.Empty<string>(); _pendingHash = _lastTextHash = null; Notice = ClipboardNotice.None;
+                _dismissedOffer = null;
                 return;
             }
             string hash = Hash(text + "\n" + _supportedHostsHash);
             if (hash == _lastTextHash) return;
             // A newer clipboard never leaves an older suggestion actionable during classification.
             Pending = Array.Empty<string>(); _pendingHash = null; Notice = ClipboardNotice.None;
+            if (_dismissedOffer is { } dismissed)
+            {
+                if (hash != dismissed.TextAndHostsHash) _dismissedOffer = null;
+                else if (UrlLimit < dismissed.UrlLimit)
+                {
+                    // A lower limit must not revive the offer (or its notice) with a different batch hash.
+                    _lastTextHash = hash;
+                    return;
+                }
+            }
             List<string> accepted = new();
             IReadOnlyList<string> candidates = ExtractCandidates(text, hosts, UrlLimit, TextLimit, out bool truncated);
             foreach (string url in candidates)
@@ -202,7 +263,10 @@ internal sealed class ClipboardUrlMonitor
             // A failed baseline remains pending. The controller handles access errors without logging contents.
             throw;
         }
-        finally { _polling = false; }
+        finally
+        {
+            if (_pollGeneration == generation) _pollGeneration = null;
+        }
     }
 
     internal static IReadOnlyList<string> ExtractCandidates(string text, IReadOnlyCollection<string> supportedHosts) =>
@@ -256,4 +320,6 @@ internal sealed class ClipboardUrlMonitor
     }
 
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    private static string OwnTextDigest(string text) => Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(text.AsSpan())));
 }

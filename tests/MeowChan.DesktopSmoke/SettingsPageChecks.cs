@@ -1,7 +1,8 @@
-using MeowChan.Testing;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
@@ -11,6 +12,8 @@ using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Desktop.Controls;
+using MeowChan.Testing;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -21,6 +24,7 @@ internal static class SettingsPageChecks
         await SettingsAccessibilityChecks.RunAsync(owner);
         await CheckSmallLayoutAsync(owner);
         await CheckDraftAndFooterAsync(owner);
+        await CheckUiH5LayoutAsync(owner);
         await CheckPendingSaveAsync(owner);
         await CheckPickerCloseAsync(owner);
         Console.WriteLine("SMOKE settings page: retained invalid draft, navigation/focus, field-specific footer commits and failures, Save/Cancel, pending save/picker gates and shutdown passed.");
@@ -33,19 +37,26 @@ internal static class SettingsPageChecks
         TextBox urls = window.FindControl<TextBox>("UrlInput")!;
         string? initialUrls = urls.Text;
         DataGrid grid = window.FindControl<DataGrid>("ThreadsDataGrid")!;
-        object? selected = grid.SelectedItem;
         string file = Path.Combine(Config.GetConfigDirectory(), "settings.json");
-        string original = File.ReadAllText(file);
         string draftPath = Path.Combine(Config.GetConfigDirectory(), "draft-downloads");
+        const string urlDraft = "https://unsupported.invalid/retained-page-input";
+        const long watchId = 306;
+        await using SyntheticShellRows rows = await SyntheticShellRows.CreateAsync(window,
+            [SnapshotFixtures.Thread(watchId, "306", "Settings selection fixture", completed: 0)]);
         Exception? failureBeforeCleanup = null;
         try
         {
             // Always cover the wrapped->flat Downloads transition, even if another scene
             // left the shell in Advanced (where the old regression never reparented it).
             await PresentationChecks.SwitchModeAsync(window, "Barebones");
+            Navigate(window, false);
+            ThreadRow selected = rows.Threads[0];
+            await Program.WaitUntilAsync(() => grid.CollectionView.Cast<ThreadRow>().Contains(selected));
+            grid.SelectedItem = selected;
+            await Program.WaitUntilAsync(() => (grid.SelectedItem as ThreadRow)?.WatchId == watchId);
             await FlushShellPreferencesAsync(window);
-            original = File.ReadAllText(file);
-            urls.Text = "https://unsupported.invalid/retained-page-input";
+            string downloadsBaseline = File.ReadAllText(file);
+            urls.Text = urlDraft;
             Navigate(window, true);
             await Program.WaitUntilAsync(() => editor.IsEffectivelyVisible && editor.Bounds.Width > 0);
             editor.FindControl<ScrollViewer>("SettingsScrollViewer")!.Offset = new Vector(0, 0);
@@ -56,22 +67,36 @@ internal static class SettingsPageChecks
             NumericUpDown timer = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
             TextBox nativeTimer = SettingsSectionChecks.NumericEditingSurface(editor, timer);
             Require(nativeTimer.Focus(), "Could not focus the native numeric editor.");
-            nativeTimer.Text = "invalid draft";
-            Require(timer.Text == "invalid draft", "Native text input did not reach the numeric draft.");
+            const string raw = "invalid draft";
+            nativeTimer.Text = raw;
             editor.DownloadPath = draftPath;
             editor.SelectedWorkspaceMode = editor.WorkspaceChoices.Single(choice => choice.Value == "Barebones");
-            string raw = timer.Text!;
+            RequireRetainedDraft("Before navigation");
+            // Navigation records LastWorkspacePage. Assert that specific preference change and compare
+            // every other field against the fixture baseline captured after the geometry write.
+            await window.SessionHost.FlushPreferencesAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            string settingsBaseline = File.ReadAllText(file);
+            RequireSettingsFields(downloadsBaseline, settingsBaseline, "Opening Settings", Config.LastWorkspacePageSettings);
+
             Navigate(window, false);
+            Require(!window.SettingsPageVisible, "The Downloads button did not leave Settings.");
+            RequireDownloadState("After returning to Downloads");
+            await window.SessionHost.FlushPreferencesAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            string returnedDownloads = File.ReadAllText(file);
+            RequireSettingsFields(settingsBaseline, returnedDownloads, "Returning to Downloads", Config.LastWorkspacePageDownloads);
             Navigate(window, true);
-            Require(ReferenceEquals(window.SettingsEditor, editor) && timer.Text == raw && editor.DownloadPath == draftPath,
-                "Navigation reconstructed or discarded the settings draft.");
-            Require(urls.Text == "https://unsupported.invalid/retained-page-input" && ReferenceEquals(grid.SelectedItem, selected)
-                && File.ReadAllText(file) == original, "Navigation changed download state or persisted a draft.");
+            Require(window.SettingsPageVisible && ReferenceEquals(window.SettingsEditor, editor), "Navigation did not return to the same Settings editor.");
+            RequireRetainedDraft("After returning to Settings");
+            await window.SessionHost.FlushPreferencesAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            string beforeRejectedSave = File.ReadAllText(file);
+            RequireSettingsFields(returnedDownloads, beforeRejectedSave, "Returning to Settings", Config.LastWorkspacePageSettings);
             Click(editor.FindControl<Button>("SaveSettingsButton")!);
             await Program.WaitUntilAsync(() => !editor.IsBusy && editor.HasError);
-            Require(File.ReadAllText(file) == original && timer.Text == raw, "Invalid raw number was saved or discarded.");
+            RequireRetainedDraft("After rejected save");
             await RequireErrorVisibleAsync(editor, "RecheckTimerInput");
-            Require(timer.Text == raw, "Revealing the field error replaced the invalid numeric draft.");
+            RequireRetainedDraft("After revealing the field error");
+            await window.SessionHost.FlushPreferencesAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            RequireSettingsFields(beforeRejectedSave, File.ReadAllText(file), "Rejected save");
             Program.CaptureWindow(window, "smoke-settings-page-dark.png");
             Texts.SetLanguage("de");
             window.UpdateLayout();
@@ -130,22 +155,62 @@ internal static class SettingsPageChecks
                 Directory.Delete(file);
                 File.Move(backup, file);
             }
+            string beforeCancel = File.ReadAllText(file);
             Click(editor.FindControl<Button>("CancelSettingsButton")!);
             Require(window.SettingsPageVisible && !editor.HasError && editor.DownloadPath == initial.DownloadPath
                 && editor.SelectedTheme?.Value == nextTheme && editor.SelectedWorkspaceMode?.Value == nextMode,
                 "Cancel closed the page or rolled back a confirmed footer action.");
+            Require(timer.Value == initial.RecheckTimer && editor.RecheckTimer == initial.RecheckTimer && timer.Text != raw,
+                "Cancel did not restore the validated numeric value.");
+            RequireSettingsFields(beforeCancel, File.ReadAllText(file), "Discarding the draft");
             editor.FindControl<ScrollViewer>("SettingsScrollViewer")!.Offset = new Vector(0, 0);
             window.UpdateLayout();
             Program.CaptureWindow(window, "smoke-settings-page-top-light.png");
-            timer.Text = "120";
-            Click(editor.FindControl<Button>("SaveSettingsButton")!);
-            await Program.WaitUntilAsync(() => editor.IsAvailable && !editor.IsBusy && Config.LoadConfig().RecheckTimer == 120);
-            Require(window.SettingsPageVisible && !editor.HasError && Config.LoadConfig().Theme == nextTheme
-                && Config.LoadConfig().WorkspaceMode == nextMode, "Save closed the page or rolled back footer preferences.");
+            // Save drains pending preference writes before merging the form. Now that the path is writable,
+            // the failed toggle is retried and an unedited Theme field must retain that newly confirmed choice.
+            string retriedTheme = nextTheme == "Dark" ? "Light" : "Dark";
+            bool saved = false;
+            void OnSaved(object? sender, EventArgs args) => saved = true;
+            editor.Saved += OnSaved;
+            try
+            {
+                timer.Text = "120";
+                Click(editor.FindControl<Button>("SaveSettingsButton")!);
+                await Program.WaitUntilAsync(() => editor.IsAvailable && !editor.IsBusy && (saved || editor.HasError));
+                Require(saved && window.SettingsPageVisible && !editor.HasError, $"Save did not complete on the Settings page. Error: {editor.ErrorMessage}");
+            }
+            finally { editor.Saved -= OnSaved; }
+            Config persisted = Config.LoadConfig();
+            Require(persisted.RecheckTimer == 120 && persisted.Theme == retriedTheme && editor.SelectedTheme?.Value == retriedTheme
+                && Application.Current?.RequestedThemeVariant == (retriedTheme == "Light" ? ThemeVariant.Light : ThemeVariant.Dark)
+                && persisted.WorkspaceMode == nextMode && editor.SelectedWorkspaceMode?.Value == nextMode
+                && persisted.Language == initial.Language && editor.SelectedLanguage?.Code == initial.Language && Texts.Language == initial.Language,
+                $"Save changed the wrong settings. Interval={persisted.RecheckTimer}, theme={persisted.Theme} (expected {retriedTheme}), "
+                + $"theme field={editor.SelectedTheme?.Value}, live theme={Application.Current?.RequestedThemeVariant}, "
+                + $"mode={persisted.WorkspaceMode}/{editor.SelectedWorkspaceMode?.Value} (expected {nextMode}), "
+                + $"language={persisted.Language}/{editor.SelectedLanguage?.Code}/{Texts.Language} (expected {initial.Language}).");
             window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.L,
                 KeyModifiers = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control });
-            Require(!window.SettingsPageVisible && urls.IsFocused && urls.Text == "https://unsupported.invalid/retained-page-input",
+            Require(!window.SettingsPageVisible && urls.IsFocused && urls.Text == urlDraft,
                 "The URL shortcut failed to navigate and retain the pending input.");
+
+            void RequireRetainedDraft(string checkpoint)
+            {
+                RequireDownloadState(checkpoint);
+                Require(timer.Text == raw, $"{checkpoint}: numeric text was '{timer.Text}', expected '{raw}'.");
+                TextBox currentInput = timer.GetVisualDescendants().OfType<TextBox>().Single(input => input.Name == "PART_TextBox");
+                Require(currentInput.Text == raw, $"{checkpoint}: native numeric text was '{currentInput.Text}', expected '{raw}'.");
+                Require(editor.RecheckTimer == initial.RecheckTimer && timer.Value == initial.RecheckTimer,
+                    $"{checkpoint}: validated interval was {editor.RecheckTimer}, control value was {timer.Value}, expected {initial.RecheckTimer}.");
+                Require(editor.DownloadPath == draftPath, $"{checkpoint}: download path draft was '{editor.DownloadPath}', expected '{draftPath}'.");
+            }
+
+            void RequireDownloadState(string checkpoint)
+            {
+                Require(urls.Text == urlDraft, $"{checkpoint}: Downloads URL draft was '{urls.Text}', expected '{urlDraft}'.");
+                long? actualWatchId = (grid.SelectedItem as ThreadRow)?.WatchId;
+                Require(actualWatchId == watchId, $"{checkpoint}: selected watch was {actualWatchId}, expected {watchId}.");
+            }
         }
         catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
         finally
@@ -164,6 +229,74 @@ internal static class SettingsPageChecks
                 urls.Text = initialUrls;
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsPageChecks: " + exception));
         }
+    }
+
+    private static void RequireSettingsFields(string baseline, string persisted, string checkpoint, string? expectedPage = null)
+    {
+        if (expectedPage == null && string.Equals(baseline, persisted, StringComparison.Ordinal)) return;
+        JsonObject expected = JsonNode.Parse(baseline)!.AsObject();
+        JsonObject actual = JsonNode.Parse(persisted)!.AsObject();
+        if (expectedPage != null) expected[nameof(Config.LastWorkspacePage)] = expectedPage;
+        string[] changed = expected.Select(field => field.Key).Union(actual.Select(field => field.Key), StringComparer.Ordinal)
+            .Where(name => expected.ContainsKey(name) != actual.ContainsKey(name) || !JsonNode.DeepEquals(expected[name], actual[name]))
+            .Order(StringComparer.Ordinal).ToArray();
+        Require(changed.Length == 0, $"{checkpoint}: unexpected settings fields: {string.Join(", ", changed)}.");
+        if (expectedPage == null)
+            throw new InvalidOperationException($"{checkpoint}: settings.json changed without a field value changing.");
+    }
+
+    // UI-H5: uniform 280 dip control column, no wrap on theme action buttons, first footer up button disabled for pinned Downloads.
+    private static async Task CheckUiH5LayoutAsync(MainWindow window)
+    {
+        SettingsEditor editor = window.SettingsEditor;
+        Navigate(window, true);
+        await Program.WaitUntilAsync(() => editor.IsEffectivelyVisible);
+        window.Width = 1100;
+        window.Height = 800;
+        await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, 1100, 800));
+        await SettingsSectionChecks.OpenAsync(editor, "settings.interface");
+        window.UpdateLayout();
+
+        // Both library actions fill the colour editor's column and keep the import label on one line.
+        Button create = editor.FindControl<Button>("CreateThemeButton")!;
+        Button import = editor.FindControl<Button>("ImportThemeButton")!;
+        ScrollContentPresenter viewport = create.FindAncestorOfType<ScrollContentPresenter>()!;
+        editor.FindControl<Border>("UserThemes")!.BringIntoView();
+        await Program.WaitUntilAsync(() => FitsViewport(create) && FitsViewport(import),
+            () => $"section={editor.SelectedSectionId}, viewport={viewport.Viewport}, "
+                + $"create={create.TranslatePoint(default, viewport)}/{create.Bounds.Size}, "
+                + $"import={import.TranslatePoint(default, viewport)}/{import.Bounds.Size}");
+        Rect createBox = Box(create, window), importBox = Box(import, window);
+        Rect colorBox = Box(editor.FindControl<Button>("ThemeColorsButton")!, window);
+        Require(Math.Abs(colorBox.Width - 280) <= 1
+            && new[] { createBox, importBox }.All(action => Math.Abs(action.Left - colorBox.Left) <= 1
+                && Math.Abs(action.Right - colorBox.Right) <= 1) && Math.Abs(importBox.Top - createBox.Bottom - 8) <= 1,
+            "Theme action buttons do not fill the shared column on separate rows.");
+
+        // Import label is fully inside the button (no wrap).
+        TextBlock importLabel = import.GetVisualDescendants().OfType<TextBlock>()
+            .Single(text => text.IsEffectivelyVisible && text.Text == editor.ImportThemeLabel);
+        Point importOrigin = importLabel.TranslatePoint(default, import)!.Value;
+        Require(importLabel.TextLayout.TextLines is [{ HasCollapsed: false }]
+            && importOrigin.X + importLabel.TextLayout.Width <= import.Bounds.Width + 1,
+            "The import theme label wraps or is truncated.");
+
+        // Footer: the first up button (Downloads, pinned) is disabled.
+        FooterLayoutEditor footer = editor.FooterEditor;
+        string firstPage = footer.ShownNumbering[0];
+        Button firstUp = footer.MoveButtonOf(firstPage, up: true)!;
+        Require(!firstUp.IsEnabled, "The first footer up button must be disabled for the pinned Downloads page.");
+
+        bool FitsViewport(Button button) => button.IsEffectivelyVisible && button.Bounds.Width > 0 && button.Bounds.Height > 0
+            && button.TranslatePoint(default, viewport) is Point point && point.X >= -1 && point.Y >= -1
+            && point.X + button.Bounds.Width <= viewport.Viewport.Width + 1
+            && point.Y + button.Bounds.Height <= viewport.Viewport.Height + 1;
+    }
+
+    private static Rect Box(Control control, Window window)
+    {
+        Point origin = control.TranslatePoint(default, window)!.Value;
+        return new Rect(origin, control.Bounds.Size);
     }
 
     private static async Task CheckRawDraftTransitionsAsync(MainWindow window, SettingsEditor editor,
@@ -331,16 +464,16 @@ internal static class SettingsPageChecks
                 body.Offset = new Vector(0, 0);
                 Border footer = editor.FindControl<Grid>("SettingsFooter")!.Parent as Border
                     ?? throw new InvalidOperationException("The settings footer lost its border.");
-                Border status = (Border)window.FindControl<TextBlock>("WorkspaceStatus")!.Parent!.Parent!;
+                Border navigation = window.FindControl<Border>("WorkspaceNavigation")!;
                 await Program.WaitUntilAsync(() => InViewport(window, editor.FindControl<Button>("SaveSettingsButton")!)
                     && InViewport(window, editor.FindControl<Button>("CancelSettingsButton")!));
                 window.UpdateLayout();
                 double Bottom(Control control) => control.TranslatePoint(new Point(0, control.Bounds.Height), window)!.Value.Y;
                 double Top(Control control) => control.TranslatePoint(default, window)!.Value.Y;
                 Program.CaptureWindow(window, $"smoke-settings-page-advanced-minimum-banner-{language}.png");
-                Require(Bottom(body) <= Top(footer) + 1 && Bottom(footer) <= Top(status) + 1 && Bottom(editor) <= Top(status) + 1,
+                Require(Bottom(body) <= Top(footer) + 1 && Bottom(footer) <= Top(navigation) + 1 && Bottom(editor) <= Top(navigation) + 1,
                     $"Settings page overflowed at 760x500: body bottom {Bottom(body)}, footer {Top(footer)}-{Bottom(footer)}, "
-                    + $"editor bottom {Bottom(editor)}, status top {Top(status)}.");
+                    + $"editor bottom {Bottom(editor)}, navigation top {Top(navigation)}.");
                 Require(body.Extent.Height > body.Viewport.Height, "The minimum-size Downloads section did not need the body to scroll.");
             }
         }
@@ -354,9 +487,9 @@ internal static class SettingsPageChecks
     private static async Task CheckFooterReturnAndWideAsync(MainWindow window)
     {
         foreach (var scene in new[] {
-            (Language: "en", Width: 640d, Height: 480d, Stage: "en-after-de", FullLabels: true),
+            (Language: "en", Width: 640d, Height: 480d, Stage: "en-after-de", FullLabels: false),
             (Language: "de", Width: 640d, Height: 480d, Stage: "de-return", FullLabels: false),
-            (Language: "en", Width: 640d, Height: 480d, Stage: "en-return", FullLabels: true),
+            (Language: "en", Width: 640d, Height: 480d, Stage: "en-return", FullLabels: false),
             (Language: "en", Width: 1400d, Height: 600d, Stage: "en-wide", FullLabels: true) })
         {
             Texts.SetLanguage(scene.Language);
@@ -369,16 +502,15 @@ internal static class SettingsPageChecks
                     .Where(control => control.IsEffectivelyVisible)
                     .All(control => control.IsMeasureValid && control.IsArrangeValid));
             // Passive oracle after natural layout: no test repair or UpdateLayout.
+            // In the integrated status/navigation band the narrow English fixture needs an icon-only Downloads.
             SettingsFooterOverlapChecks.AssertCurrentScene(window, scene.Stage, scene.Language,
-                scene.Width, scene.Height, scene.FullLabels);
+                scene.Width, scene.Height, scene.FullLabels, requireDownloadsLabel: !scene.FullLabels && scene.Language == "en");
         }
     }
 
     private static void RequireIconLabel(Button button, string expected)
     {
-        Require(button.Content is StackPanel panel && panel.Children.Count == 2
-            && panel.Children[0] is Control
-            && panel.Children[1] is TextBlock label && label.Text == expected,
+        Require(button.Content is IconLabel { Icon: Border { OpacityMask: not null } } content && content.Text == expected,
             $"{button.Name} lost its icon or translated action label.");
     }
 

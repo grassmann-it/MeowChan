@@ -222,13 +222,10 @@ public sealed class GallerySlideshowFocusTests
     [Fact]
     public void TheSettingIsARowOfTheSlideshowSettingsPanelAndThatPanelIsTheFlyoutsContent()
     {
-        string playback = ReadSource("Desktop/GalleryViewer.Playback.cs");
-        Assert.Contains("AddOverflowItem(_pauseOnFocusLossToggle, \"gallery.slideshow-pause-on-focus-loss\", check: true, keepOpen: true,", playback);
-        Assert.Contains("host: _slideshowHome", Between(playback, "AddOverflowItem(_pauseOnFocusLossToggle", ");"));
-        Assert.Contains("PauseOnFocusLoss = !_playbackPreferences.PauseOnFocusLoss", playback);
-        Assert.Contains("_slideshowLoan = new PanelLoan(_overflowPanel, _slideshowHome, _slideshowFlyoutHost)", ReadSource("Desktop/GalleryViewer.SlideshowMenu.cs"));
-        // The layout menu, the dock, the filmstrip and the tool row are not involved.
-        Assert.DoesNotContain("PauseOnFocusLoss", ReadSource("Desktop/GalleryViewer.LayoutMenu.cs"));
+        string view = ReadSource("Desktop/GalleryViewer.ViewFlyout.cs");
+        Assert.Contains("Toggle(PauseOnFocusLossInViewId", view);
+        Assert.Contains("PauseOnFocusLoss = !prefs.PauseOnFocusLoss", view);
+        Assert.Contains("_galleryView.BindTrigger(_slideshowMenuButton)", ReadSource("Desktop/GalleryViewer.SlideshowMenu.cs"));
         Assert.DoesNotContain("PauseOnFocusLoss", ReadSource("Desktop/GalleryViewer.Filmstrip.cs"));
         Assert.DoesNotContain("PauseOnFocusLoss", ReadSource("Desktop/GalleryViewer.WorkView.cs"));
     }

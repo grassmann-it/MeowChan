@@ -2,17 +2,20 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
 using MeowChan.Desktop.Views.Shortcuts;
 
 namespace MeowChan.DesktopTests;
 
 // Mouse and keyboard quick wins (audit V4, V5, V6, V7, V13, V15, V16). The decisions are plain objects (steps, type-ahead, the middle-click press, the strip's
-// notch, the footer move, the table menu's composition); the wiring on the pages is a GUI control, so its source is the contract, as in the other page tests.
+// notch, the footer move, the table menu's composition). The shared post filmstrip is also exercised through its wheel handler.
 [Collection("Localization")]
 public sealed class MouseKeyboardQuickWinsTests : IDisposable
 {
@@ -37,7 +40,7 @@ public sealed class MouseKeyboardQuickWinsTests : IDisposable
         Assert.Equal("Normal", ReaderFontSizeSteps.Step("Normal", 0));
         // A value that is none of the three counts as the default, like the configuration reads it.
         Assert.Equal("Large", ReaderFontSizeSteps.Step("huge", 1));
-        Assert.Equal("Large", ReaderFontSizeSteps.Step(null, 1));
+        Assert.Equal("Large", ReaderFontSizeSteps.Step((string?)null, 1));
         Assert.Equal("Normal", ReaderFontSizeSteps.Default);
         Assert.Equal(new Config().ReadingFontSize, ReaderFontSizeSteps.Default);
     }
@@ -188,21 +191,87 @@ public sealed class MouseKeyboardQuickWinsTests : IDisposable
         // Wheel down (negative) scrolls forward by two tiles of 68; wheel up goes back.
         Assert.Equal(100 + 2 * 68, StripWheel.NextOffset(100, new Vector(0, -1), 68));
         Assert.Equal(100 - 2 * 68, StripWheel.NextOffset(100, new Vector(0, 1), 68));
-        Assert.Equal(StripWheel.NotchTiles, 2);
+        Assert.Equal(2, StripWheel.NotchTiles);
     }
 
     [Fact]
     public void TheSidebarStripAndTheFilmstripShareTheNotch()
     {
-        Assert.Contains("StripWheel.Attach(_strip, ReaderMediaMultiRules.ThumbnailWidth + ReaderMediaMultiRules.ThumbnailSpacing);", Read("Desktop/Views/Archive/ReaderMediaSidebar.cs"));
+        string sidebar = Read("Desktop/Views/Archive/ReaderMediaSidebar.cs");
+        Assert.Contains("private readonly PostMediaFilmstrip _strip = new()", sidebar);
+        Assert.Contains("_strip.Show(count, current, nameOf, samePost,", sidebar);
         string filmstrip = Read("Desktop/Controls/GalleryFilmstrip.cs");
         Assert.Contains("StripWheel.NextOffset(_offset, e.Delta, GalleryFilmstripPlan.Pitch(_tile, _gap))", filmstrip);
         Assert.DoesNotContain("ScrollNotchTiles", filmstrip);
-        // A strip with nothing to scroll leaves the wheel to the posts behind it; Ctrl+wheel is not a scroll.
-        string wheel = Read("Desktop/Controls/StripWheel.cs");
-        Assert.Contains("e.KeyModifiers != KeyModifiers.None", wheel);
-        Assert.Contains("viewer.Extent.Width <= viewer.Viewport.Width + 0.5", wheel);
     }
+
+    [Theory]
+    [InlineData(48, 72)]
+    [InlineData(72, 104)]
+    public void ThePostFilmstripScrollsByTwoCurrentTilePitchesAndLeavesUnusedWheelEventsToItsParent(
+        double tileHeight, double tilePitch) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        PostMediaFilmstrip strip = new() { TileHeight = tileHeight, Width = 260 };
+        strip.Show(10, 0, index => $"{index}.png", samePost: false);
+        Window window = new() { Width = 300, Height = 200, Content = strip };
+        try
+        {
+            window.Show();
+            Layout();
+            ScrollViewer viewer = Assert.Single(strip.GetVisualDescendants().OfType<ScrollViewer>());
+            Assert.Equal(tilePitch, strip.TilePitch);
+            double maximum = viewer.Extent.Width - viewer.Viewport.Width;
+            Assert.True(maximum > 2 * tilePitch);
+            Assert.Equal(default, viewer.Offset);
+
+            using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            Vector? bubbledDelta = null;
+            window.PointerWheelChanged += (_, e) => bubbledDelta = e.Delta;
+
+            Control thumbnail = Assert.IsType<ListBoxItem>(strip.ItemAt(0));
+            Assert.True(Wheel(new Vector(0, -1), target: thumbnail));
+            Assert.Equal(new Vector(2 * tilePitch, 0), viewer.Offset);
+            Assert.Null(bubbledDelta);
+            Assert.False(Wheel(new Vector(0, -1), KeyModifiers.Control));
+            Assert.False(Wheel(new Vector(0, -1), KeyModifiers.Shift));
+            Assert.Equal(new Vector(2 * tilePitch, 0), viewer.Offset);
+            Assert.True(Wheel(new Vector(0, 1)));
+            Assert.Equal(default, viewer.Offset);
+
+            Assert.True(Wheel(new Vector(-1, 0)));
+            Assert.Equal(new Vector(2 * tilePitch, 0), viewer.Offset);
+            Assert.True(Wheel(new Vector(0, -20)));
+            Assert.Equal(new Vector(maximum, 0), viewer.Offset);
+            Assert.True(Wheel(new Vector(0, 20)));
+            Assert.Equal(default, viewer.Offset);
+
+            strip.Show(2, 0, index => $"{index}.png", samePost: false);
+            Layout();
+            Assert.True(viewer.Extent.Width <= viewer.Viewport.Width);
+            bubbledDelta = null;
+            Vector down = new(0, -1);
+            Assert.False(Wheel(down));
+            Assert.Equal<Vector?>(down, bubbledDelta);
+            Assert.Equal(default, viewer.Offset);
+
+            void Layout()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            bool Wheel(Vector delta, KeyModifiers modifiers = KeyModifiers.None, Control? target = null)
+            {
+                Control source = target ?? strip;
+                PointerWheelEventArgs wheel = new(source, pointer, window, default, 0, PointerPointProperties.None, modifiers, delta);
+                source.RaiseEvent(wheel);
+                return wheel.Handled;
+            }
+        }
+        finally { window.Close(); }
+    });
 
     // ---- V7: type-ahead -----------------------------------------------------------------------------------------------------------
 
@@ -279,16 +348,81 @@ public sealed class MouseKeyboardQuickWinsTests : IDisposable
     }
 
     [Fact]
+    public void PluginTypeAheadKeepsItsPrefixAcrossRowsAndClearsItWhenFocusLeavesTheList() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        PluginListRow beta = Row("beta", "Beta");
+        PluginListRow bravo = Row("bravo", "Bravo");
+        PluginListRow romeo = Row("romeo", "Romeo");
+        PluginSelectionList list = new();
+        list.Present([beta, bravo, romeo], searching: false);
+        list.AttachTypeAhead();
+        Button outside = new() { Content = "Outside" };
+        DockPanel.SetDock(outside, Dock.Bottom);
+        Window window = new() { Width = 480, Height = 400, Content = new DockPanel { Children = { outside, list } } };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            window.UpdateLayout();
+            ListBoxItem betaItem = Assert.IsType<ListBoxItem>(list.Realized(beta.Id));
+            ListBoxItem bravoItem = Assert.IsType<ListBoxItem>(list.Realized(bravo.Id));
+            ListBoxItem romeoItem = Assert.IsType<ListBoxItem>(list.Realized(romeo.Id));
+            list.SelectId(romeo.Id);
+            Assert.True(romeoItem.Focus());
+
+            Type("b");
+            Assert.Same(beta, list.Current);
+            Assert.Same(betaItem, window.FocusManager!.GetFocusedElement());
+            Type("r");
+            Assert.Same(bravo, list.Current);
+            Assert.Same(bravoItem, window.FocusManager.GetFocusedElement());
+
+            Assert.True(outside.Focus());
+            Assert.True(bravoItem.Focus());
+            Type("r");
+            Assert.Same(romeo, list.Current);
+            Assert.Same(romeoItem, window.FocusManager.GetFocusedElement());
+        }
+        finally { window.Close(); }
+
+        void Type(string text)
+        {
+            InputElement focused = Assert.IsAssignableFrom<InputElement>(window.FocusManager!.GetFocusedElement());
+            TextInputEventArgs input = new() { RoutedEvent = InputElement.TextInputEvent, Text = text };
+            focused.RaiseEvent(input);
+            Assert.True(input.Handled);
+        }
+
+        static PluginListRow Row(string id, string name) =>
+            new(id, id, PluginListGroup.Other, name, name, "", Active: true, Problem: false, AccountRequired: false, Enabled: null);
+    });
+
+    [Fact]
     public void TypeAheadIsWiredOnTheThreeSurfacesWithTheirOwnGuards()
     {
-        Assert.Contains("TypeAheadSearch.AttachDataGrid(grid, DownloadRowLabel,", Read("Desktop/Shell/MainWindow.MouseKeyboard.cs"));
         Assert.Contains("InitializeDownloadTypeAhead();", Read("Desktop/Shell/MainWindow.Selection.cs"));
-        Assert.Contains("TypeAheadSearch.AttachDataGrid(ArchiveThreadTable,", Read("Desktop/Views/Archive/ArchivePage.MouseKeyboard.cs"));
-        string plugins = Read("Desktop/Views/Plugins/PluginsPage.TypeAhead.cs");
-        Assert.Contains("TypeAheadSearch.Attach(list,", plugins);
-        Assert.Contains("!_busy && !IsDiscardConfirmationOpen", plugins);
-        Assert.Contains("AttachTypeAhead();", Read("Desktop/Views/Plugins/PluginsPage.axaml.cs"));
+        Assert.Contains("TypeAheadSearch.AttachDataGrid(grid, DownloadRowLabel, source => IsListCommandSource(source, grid), DownloadListAcceptsQuickInput);",
+            Read("Desktop/Shell/MainWindow.MouseKeyboard.cs"));
         Assert.Null(MainWindow.DownloadRowLabel(new FakeRowMarker()));
+
+        Assert.Contains("AttachMouseKeyboardQuickWins();", Read("Desktop/Views/Archive/ArchivePage.axaml.cs"));
+        string archive = Read("Desktop/Views/Archive/ArchivePage.MouseKeyboard.cs");
+        Assert.Contains("TypeAheadSearch.AttachDataGrid(ArchiveThreadTable, row => (row as ArchiveThreadRow)?.SortTitle,", archive);
+        Assert.Contains("source => MainWindow.IsListCommandSource(source, ArchiveThreadTable), ArchiveListAcceptsQuickInput);", archive);
+
+        string page = Read("Desktop/Views/Plugins/PluginsPage.axaml.cs");
+        Assert.Contains("InitializeLists();", page);
+        Assert.Contains("AttachTypeAhead();", page);
+        Assert.Contains("AttachTypeAhead() => PluginList.AttachTypeAhead();", Read("Desktop/Views/Plugins/PluginsPage.TypeAhead.cs"));
+        string lists = Read("Desktop/Views/Plugins/PluginsPage.Lists.cs");
+        Assert.Contains("ConfigureList(PluginList);", lists);
+        Assert.Contains("list.CanInteract = CanUseLists;", lists);
+        Assert.Contains("CanUseLists() => !_ended && !_busy && !_sourceOperationBusy && !IsDiscardConfirmationOpen;", lists);
+        string pluginList = Read("Desktop/Plugins/PluginSelectionList.cs");
+        Assert.Contains("TypeAheadSearch.Attach(this,", pluginList);
+        Assert.Contains("source => MainWindow.IsListCommandSource(source, this),", pluginList);
+        Assert.Contains("() => IsEffectivelyVisible && CanInteract?.Invoke() != false);", pluginList);
     }
 
     private sealed class FakeRowMarker { }

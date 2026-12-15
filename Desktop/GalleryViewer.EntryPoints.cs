@@ -34,15 +34,25 @@ internal sealed partial class GalleryViewer
         MenuExplanationRequested?.Invoke(string.IsNullOrWhiteSpace(reason) ? MediaMenuReasons.Unavailable : reason);
     }
 
+    private bool _focusThreadSectionOnTagPanelOpen;
+
     // Ctrl+Shift+T: the tag panel, or why the shown medium has none (the reason the Tags row and segment show).
-    private void RequestTagsByKey()
+    private void RequestTagsByKey(bool expandThreadDock = false)
     {
-        if (!_tagPanelOpen && _entry != null && !(_tagNames != null && CanRequestFavorite))
+        if (_detailsPending) return;
+        if (!_tagPanelOpen && !CanOpenTagInputNow && _entry != null && !(_tagNames != null && CanRequestFavorite))
         {
             ExplainBlocked(_tagsUnavailableReason ?? MediaMenuReasons.TagsUnknown);
             return;
         }
-        RequestTags();
+        if (expandThreadDock && !_tagPanelOpen)
+        {
+            ThreadDockExpanded = true;
+            ThreadDockExpandedChanged?.Invoke(true);
+            _focusThreadSectionOnTagPanelOpen = true;
+        }
+        try { RequestTags(); }
+        finally { _focusThreadSectionOnTagPanelOpen = false; }
     }
 
     // "Back to image" (gallery.context-close, unbound by default): the side panel's ×, by key. The focus returns to the picture.
@@ -61,7 +71,7 @@ internal sealed partial class GalleryViewer
         if (source is not Visual visual || _terminalRetirement) return false;
         Visual[] chain = visual.GetSelfAndVisualAncestors().ToArray();
         if (chain.Contains(_filmstrip) || _video?.TransportControl is { } transport && chain.Contains(transport)) return false;
-        return chain.Contains(_chrome) || chain.Contains(_infoOverlay);
+        return chain.Contains(_modeTools) || chain.Contains(_chrome) || chain.Contains(_infoOverlay);
     }
 
     // ---- the Menu key and Shift+F10 (sweep S2 F4, 16.11.2026) ----
@@ -85,7 +95,7 @@ internal sealed partial class GalleryViewer
             if (ReferenceEquals(node, this) || ReferenceEquals(node, _nativeVideoOverlay)) break;
             if (node is not Control control) continue;
             if (ReferenceEquals(control, _slideshowToggle)) return control;
-            if (control.ContextMenu is { } menu && !ReferenceEquals(menu, _mediaMenuPresenter.Menu) && !ReferenceEquals(menu, LayoutContextMenu))
+            if (control.ContextMenu is { } menu && !ReferenceEquals(menu, _mediaMenuPresenter.Menu))
                 return control;
         }
         return null;

@@ -82,8 +82,16 @@ public sealed class AnimationFormatFilter : IImageFilterPlugin, IPluginSettingsV
     private sealed class PixelLimitException : Exception { }
     private sealed class Inspector(IImageAssetReader reader, string token, long size, CancellationToken cancellation)
     {
+        // Sequential byte-level scans (GIF sub-blocks, JPEG markers) read ahead in one
+        // bounded window per host call instead of one call per length byte. Scans that
+        // skip large payloads by offset (PNG IDAT/fdAT, WebP frames) keep exact reads.
+        internal const int GifReadAheadBytes = 16 * 1024;
+        internal const int JpegReadAheadBytes = 4 * 1024;
         private int _blocks;
         private long _bytesRead;
+        private int _readAhead;
+        private long _windowOffset;
+        private byte[] _window = Array.Empty<byte>();
         private static readonly byte[] PngSignature = { 137, 80, 78, 71, 13, 10, 26, 10 };
         private void Block()
         {
@@ -99,12 +107,21 @@ public sealed class AnimationFormatFilter : IImageFilterPlugin, IPluginSettingsV
             cancellation.ThrowIfCancellationRequested();
             Range(offset, count);
             if (count == 0) return Array.Empty<byte>();
-            if (count > SdkLimits.MaximumImageChunkBytes || _bytesRead > SdkLimits.MaximumImageBytes - count) throw new ScanLimitException();
-            _bytesRead += count;
-            ImageAssetChunk chunk = await reader.ReadImageAsync(token, offset, count, cancellation).ConfigureAwait(false);
+            if (count > SdkLimits.MaximumImageChunkBytes) throw new ScanLimitException();
+            if (offset >= _windowOffset && offset - _windowOffset <= _window.Length - count)
+                return _window.AsSpan((int)(offset - _windowOffset), count).ToArray();
+            // Every byte the host transfers counts against the SDK byte budget, including
+            // read-ahead; read-ahead itself never makes a scan exceed that budget.
+            long budget = SdkLimits.MaximumImageBytes - _bytesRead;
+            if (count > budget) throw new ScanLimitException();
+            int fetch = (int)Math.Min(Math.Min(Math.Max(count, _readAhead), size - offset), Math.Min(budget, SdkLimits.MaximumImageChunkBytes));
+            _bytesRead += fetch;
+            ImageAssetChunk chunk = await reader.ReadImageAsync(token, offset, fetch, cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
-            if (chunk.Offset != offset || chunk.Bytes.Length != count || chunk.IsEnd != (offset + count == size)) throw new InvalidDataException();
-            return chunk.Bytes;
+            if (chunk.Offset != offset || chunk.Bytes.Length != fetch || chunk.IsEnd != (offset + fetch == size)) throw new InvalidDataException();
+            if (fetch == count) return chunk.Bytes;
+            _window = chunk.Bytes; _windowOffset = offset;
+            return chunk.Bytes.AsSpan(0, count).ToArray();
         }
         private static uint Big(byte[] bytes, int at = 0) => BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(at, 4));
         private static uint Little(byte[] bytes, int at = 0) => BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at, 4));
@@ -153,6 +170,7 @@ public sealed class AnimationFormatFilter : IImageFilterPlugin, IPluginSettingsV
         }
         private async Task<(int Width, int Height)> JpegHeader()
         {
+            _readAhead = JpegReadAheadBytes;
             long at = 2;
             while (at < size)
             {
@@ -317,6 +335,7 @@ public sealed class AnimationFormatFilter : IImageFilterPlugin, IPluginSettingsV
         }
         private async Task<bool> GifAnimation()
         {
+            _readAhead = GifReadAheadBytes;
             byte[] header = await GifHeader().ConfigureAwait(false);
             int width = Short(header, 6), height = Short(header, 8), frames = 0;
             long at = 13 + ((header[10] & 128) != 0 ? 3 * (2 << (header[10] & 7)) : 0);

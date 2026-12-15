@@ -16,10 +16,12 @@ public sealed class FirstRunWindowChromeTests
         Assert.Equal("BorderOnly", (string?)window.Attribute("WindowDecorations"));
         Assert.Equal("True", (string?)window.Attribute("ExtendClientAreaToDecorationsHint"));
         Assert.Equal("{x:Static desktop:WorkspaceMetrics.TitleBarHeight}", (string?)window.Attribute("ExtendClientAreaTitleBarHeightHint"));
-        // Modals plan MD3: the size comes from the dialog factory's L step, not from XAML literals.
+        // The size comes from the shared dialog steps, with XL for the source chooser.
         foreach (string literal in new[] { "WindowStartupLocation", "Width", "Height", "MinWidth", "MinHeight" })
             Assert.Null(window.Attribute(literal));
-        Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: true);", File.ReadAllText(Source("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs")));
+        string code = File.ReadAllText(Source("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs"));
+        Assert.Contains("bundledSources is { Count: > 0 } ? DialogSize.XL : DialogSize.L", code);
+        Assert.Contains("DialogWindow.Configure(this, size, modal: true, maximize: false);", code);
 
         XElement root = window.Elements().Single(e => e.Name.LocalName == "Grid");
         Assert.Equal("Auto,*", (string?)root.Attribute("RowDefinitions"));
@@ -32,7 +34,7 @@ public sealed class FirstRunWindowChromeTests
         // The 20 px content inset moved from the frame grid onto header and body.
         Assert.Equal("Auto,Auto,*,Auto", (string?)content.Attribute("RowDefinitions"));
         Assert.Null(content.Attribute("Margin"));
-        Assert.Equal("16,16,16,8", (string?)content.Elements().Single(e => (string?)e.Attribute(x + "Name") == "DialogFrameHeader").Attribute("Padding"));
+        Assert.Equal("{DynamicResource Workspace.Inset.DialogHeader}", (string?)content.Elements().Single(e => (string?)e.Attribute(x + "Name") == "DialogFrameHeader").Attribute("Padding"));
     }
 
     [Fact]
@@ -43,7 +45,8 @@ public sealed class FirstRunWindowChromeTests
         Assert.Contains("if (_committing && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true;", source);
         Assert.Contains("private void OnLaterClick(object? sender, RoutedEventArgs e) { if (!_committing) Close(); }", source);
         Assert.Contains("if (_closed) return;", source);
-        Assert.Contains("_commitTask = _accept(values!);", source);
+        Assert.Matches(@"_commitTask\s*=\s*_accept\(values!?\);", source);
+        Assert.Contains("FirstRunSetupCommitResult completion = await _commitTask;", source);
         Assert.DoesNotContain("+ 1", source);
         Assert.DoesNotContain("+1", source);
     }

@@ -1,3 +1,4 @@
+using Avalonia.LogicalTree;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
@@ -50,10 +51,10 @@ internal static class PostBookmarkGalleryReturnChecks
             SmokeNavigation.GoTo(shell, MainWindow.WorkspacePage.Archive);
             ArchivePage page = shell.ArchivePage;
             await Program.WaitUntilAsync(() => !page.IsBusy);
-            Button manager = page.FindControl<ActionToolBar>("ArchiveResultActions")!.Items
-                .OfType<Button>().Single(button => button.Name == "ArchivePostBookmarks");
+            MenuItem manager = shell.GetLogicalDescendants().OfType<MenuItem>()
+                .Single(item => MeowChan.Desktop.Commands.CommandBindings.ActionId(item) == "post-bookmarks.open-manager");
             await Program.WaitUntilAsync(() => manager.Command?.CanExecute(manager.CommandParameter) == true);
-            Execute(manager);
+            SmokeActionClick.Execute(manager);
             await Program.WaitUntilAsync(() => shell.OwnedWindows.OfType<PostBookmarksDialog>().Any());
             PostBookmarksDialog overview = shell.OwnedWindows.OfType<PostBookmarksDialog>().Single();
             ListBox bookmarks = overview.FindControl<ListBox>("Bookmarks")!;

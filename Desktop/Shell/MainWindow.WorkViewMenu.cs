@@ -2,10 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -18,6 +23,8 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private const string ThemeCommandId = "appearance.theme";
+    private const double FullHeaderMinimumWidth = 500;
+    private const double CompactHeaderWithReadingToolsMinimumWidth = 280;
     private MenuItem? _themeMenu, _fullscreenMenu, _viewCycleMenu, _workViewGroupMenu;
     private readonly Dictionary<WorkView, MenuItem> _workViewRadios = new();
     private string? _lastThemeIconState;
@@ -104,7 +111,7 @@ public partial class MainWindow
     internal static WorkView NextWorkView(WorkView view) =>
         WorkViewSetting.All[(WorkViewSetting.All.ToList().IndexOf(view) + 1) % WorkViewSetting.All.Count];
 
-    private (string IconState, string LabelKey) ThemeActionTarget => ActualThemeVariant == ThemeVariant.Dark
+    private (string IconState, string LabelKey) ThemeActionTarget => MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant)
         ? ("choose_light", "shell.switchToLight") : ("choose_dark", "shell.switchToDark");
 
     private string ThemeActionLabel() => Texts.T(ThemeActionTarget.LabelKey);
@@ -151,17 +158,62 @@ public partial class MainWindow
         _workViewGroupMenu.IsEnabled = ready;
     }
 
-    /// <summary>The header buttons whose presence the policy owns. All rows are neutral today, so every view shows them.</summary>
-    private void ApplyHeaderWorkView(WorkView view)
+    private void OnWorkspaceHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        WorkViewGate.Apply(FullscreenButton, view);
-        WorkViewGate.Apply(ThemeToggleButton, view);
+        bool hadWordmark = WorkspaceWordmark.IsVisible;
+        ApplyHeaderWorkView(ConfiguredWorkView);
+        if (hadWordmark != WorkspaceWordmark.IsVisible)
+        {
+            // A compactness change affects the width available to both header displays.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_workspaceInitialized) ApplyHeaderMonitorVisibility();
+            }, DispatcherPriority.Background);
+        }
     }
 
-    /// <summary>R13: on entering a view the Downloads sections return to the policy's state (collapsed); the user's later choice stays.</summary>
-    private void ApplyDownloadsSections(WorkView view, bool viewChanged)
+    private void OnReaderFullscreenHostVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        WorkViewPresenter.ApplyExpander(AdmissionResultsExpander, view, viewChanged);
-        WorkViewPresenter.ApplyExpander(InspectorSourceDetails, view, viewChanged);
+        if (e.Property == IsVisibleProperty) RefreshHeaderForReader();
     }
+
+    private void RefreshHeaderForReader()
+    {
+        if (!_workspaceInitialized) return;
+        bool wasVisible = FullscreenButton.IsVisible;
+        ApplyHeaderWorkView(ConfiguredWorkView);
+        if (wasVisible != FullscreenButton.IsVisible) ApplyHeaderMonitorVisibility();
+    }
+
+    private void ApplyHeaderWorkView(WorkView view)
+    {
+        // The layout slot excludes both custom captions and the inset for native captions.
+        // Include the margins so switching to compact spacing does not change the breakpoint.
+        double width = WorkspaceHeader.Bounds.Width + WorkspaceHeader.Margin.Left + WorkspaceHeader.Margin.Right;
+        bool compact = WorkspaceHeader.Bounds.Width > 0 && width < FullHeaderMinimumWidth;
+        double readingRoom = ContinueReadingGroup.IsVisible ? 0 : ReadingControlsWidth + WorkspaceMetrics.Space4;
+        bool useMenu = compact && width + readingRoom < CompactHeaderWithReadingToolsMinimumWidth;
+        // Both buttons invoke the same window command. The reader toolbar keeps it within reach even with the title bar hidden.
+        bool readerOwnsFullscreen = !GalleryHost.IsVisible && (ReaderHost.IsVisible
+            || ReaderHost.Content == null && ArchivePageHost.IsVisible && _archivePage?.ReaderPane.IsVisible == true);
+        bool showFullscreen = !useMenu && !readerOwnsFullscreen;
+        bool themeMenuOpen = useMenu && _headerThemeMenu?.OpenMenu != null;
+        bool moveFocus = !showFullscreen && FullscreenButton.IsKeyboardFocusWithin
+            || useMenu && (themeMenuOpen || ThemeToggleButton.IsKeyboardFocusWithin);
+        double inset = WorkViewDensity.Compact(view) ? 12 : 16;
+        WorkspaceHeader.Margin = new Thickness(compact ? 4 : inset, 0);
+        WorkspaceHeader.ColumnSpacing = compact ? 4 : 12;
+        WorkspaceHeaderTools.Spacing = compact ? 4 : 8;
+        WorkspaceWordmark.IsVisible = !compact;
+
+        // Theme and fullscreen already have entries in the app menu. Keep the saved-reading pair,
+        // Pause and the drag area in the title bar even at the 340 DIP window minimum.
+        WorkViewGate.Apply(FullscreenButton, view, stateVisible: showFullscreen);
+        WorkViewGate.Apply(ThemeToggleButton, view, stateVisible: !useMenu);
+        if (compact) WorkspaceMenuItem.Padding = new Thickness(8, 0);
+        else WorkspaceMenuItem.ClearValue(TemplatedControl.PaddingProperty);
+        if (themeMenuOpen) _headerThemeMenu?.Close();
+        if (moveFocus) WorkspaceMenuItem.Focus(NavigationMethod.Tab);
+    }
+
 }

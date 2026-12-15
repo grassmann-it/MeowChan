@@ -4,6 +4,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Layout;
+using Avalonia.VisualTree;
+using Semi.Avalonia.DataGrid;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -253,9 +255,13 @@ public sealed class NarrowShellLayoutTests : IDisposable
     [Fact]
     public void TheReservedRateIsTheWidestRateText()
     {
-        Assert.Equal("9.99 MiB/s", HeaderMonitorFit.WidestRateText());
-        Assert.True(DialogFooterBudgetTests.Em(HeaderMonitorFit.WidestRateText()) >= DialogFooterBudgetTests.Em(ByteUnits.Rate(512 * 1024)));
+        Assert.Contains("999.99 MiB/s", ByteUnits.RateWidthSamples(fixedDecimals: true, "."));
+        Assert.Contains("999,99 MiB/s", ByteUnits.RateWidthSamples(fixedDecimals: true, ","));
+        Assert.True(RateWidthEm() >= DialogFooterBudgetTests.Em(ByteUnits.LiveRate(512 * 1024)));
     }
+
+    private static double RateWidthEm() =>
+        ByteUnits.RateWidthSamples(fixedDecimals: true, Texts.Culture.NumberFormat.NumberDecimalSeparator).Max(DialogFooterBudgetTests.Em);
 
     // The header XAML (WorkspaceHeader, Workspace.Size.HeaderIcon, Workspace.Size.Caption) with the per-glyph model: brand, three header icons, the
     // menu and the three caption buttons; the words in the caption step (11 dip), the brand in 19 dip semibold, the version in 12 dip.
@@ -266,7 +272,7 @@ public sealed class NarrowShellLayoutTests : IDisposable
     private static double Display(IoStatsDisplay.HeaderLayout layout) => HeaderMonitorFit.Width(layout,
         DialogFooterBudgetTests.Em(Texts.T("stats.header.down")) * 11, DialogFooterBudgetTests.Em(Texts.T("stats.header.up")) * 11,
         DialogFooterBudgetTests.Em(Texts.T("stats.header.read")) * 11, DialogFooterBudgetTests.Em(Texts.T("stats.header.write")) * 11,
-        DialogFooterBudgetTests.Em(HeaderMonitorFit.WidestRateText()) * 11);
+        RateWidthEm() * 11);
 
     [Fact]
     public void EnglishKeepsTheDisplayAtTheSimpleMinimumWidth()
@@ -305,35 +311,71 @@ public sealed class NarrowShellLayoutTests : IDisposable
     public void TheWindowCombinesTheBreakpointWithTheMeasuredFit()
     {
         string transfer = Source("Desktop/Shell/MainWindow.Transfer.cs");
-        Assert.Contains("&& HeaderMonitorFitsMeasured();", transfer);
+        Assert.Contains("&& HeaderMonitorFitsMeasured(room, fixedParts, gap);", transfer);
+        Assert.Contains("fixedParts += statusWidth + TitleBarMonitor.Spacing", transfer);
         Assert.Contains("ApplyHeaderMonitorVisibility(); // the words of another language", transfer);
         XDocument main = XDocument.Parse(Source("Desktop/Shell/MainWindow.axaml"));
         XElement header = Named(main, "WorkspaceHeader");
         Assert.Equal("True", (string?)header.Attribute("ClipToBounds")); // nothing paints over the window controls
-        foreach (string part in new[] { "WorkspaceBrand", "WorkspaceHeaderTools", "WorkspaceMenuBar" })
+        foreach (string part in new[] { "WorkspaceBrand", "WorkspaceHeaderTools" })
             Assert.Same(header, Named(main, part).Parent);
+        XElement title = Named(main, "WorkspaceTitleBar");
+        Assert.Same(title, Named(main, "WorkspaceMenuBar").Parent);
+        Assert.Same(title, Named(main, "WindowCaptionButtons").Parent);
     }
 
     // ---- the shell rows in the XAML -------------------------------------------------------------------------------
 
     [Fact]
-    public void TheSourceBoardCellShortensTheHostAndTheHeadsEndInAnEllipsis()
+    public void TheSourceAndBoardBothFitAt960Dip() => DownloadWindowFixture.Run(fixture =>
     {
-        string main = Source("Desktop/Shell/MainWindow.axaml");
-        Assert.Contains("<TextBlock Text=\"{Binding HostName}\" VerticalAlignment=\"Center\" TextTrimming=\"CharacterEllipsis\" ToolTip.Tip=\"{Binding HostName}\" />", main);
-        Assert.DoesNotContain("<Grid ColumnDefinitions=\"Auto,*\" ColumnSpacing=\"{StaticResource Workspace.Space.8}\" VerticalAlignment=\"Center\">", main);
+        const string host = "boards.4channel.org";
+        BooruReviewTestPlatform.Resize(fixture.Window, 960);
+        fixture.ShowThreads([ThreadStatusPresenterTests.Entry(3) with { HostName = host }]);
+        ContextGestures.Settle(fixture.Window);
+        Assert.Equal(960, fixture.Window.ClientSize.Width);
+        var thread = Assert.Single(fixture.Window.VisibleThreads);
+        var column = fixture.Threads.Columns.Single(c => c.SortMemberPath == "SourceBoard");
+        var cell = Assert.IsAssignableFrom<Control>(column.GetCellContent(thread));
+        var labels = cell.GetVisualDescendants().OfType<TextBlock>().ToArray();
+        var source = Assert.Single(labels, label => label.Text == host);
+        var board = Assert.Single(labels, label => label.Text == thread.BoardLabel);
+        foreach (var label in new[] { source, board })
+        {
+            Assert.True(label.IsEffectivelyVisible);
+            Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+            var bounds = new Rect(label.TranslatePoint(default, fixture.Threads)!.Value, label.Bounds.Size);
+            Assert.True(new Rect(fixture.Threads.Bounds.Size).Contains(bounds));
+        }
+        Assert.True(source.Bounds.Right <= board.Bounds.Left);
+        return Task.CompletedTask;
+    }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
+
+    [Fact]
+    public void TheColumnHeadingsEndInAnEllipsis()
+    {
         Assert.Contains("<Style Selector=\"DataGridColumnHeader TextBlock\"><Setter Property=\"TextTrimming\" Value=\"CharacterEllipsis\" /></Style>",
             Source("Desktop/WorkspaceStyles.axaml"));
     }
 
-    [Fact]
-    public void TheFixedWidthViewSelectorTrimsItsName()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheViewSelectorUsesTheFullNameOrAnIcon(bool compact)
     {
         ComboBox modes = new();
+        modes.Classes.Set("view-icon-only", compact);
         MainWindow.RefreshWorkspaceModeSelectionPresentation(modes);
         ContentPresenter box = new() { Content = new ComboBoxItem { Tag = "Advanced", Content = "Advanced" }, ContentTemplate = modes.SelectionBoxItemTemplate };
         box.UpdateChild();
-        Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, Assert.IsType<TextBlock>(box.Child).TextTrimming);
+        if (compact)
+            Assert.Equal("columns", MenuIcons.KeyOf(Assert.IsType<Border>(box.Child)));
+        else
+        {
+            TextBlock label = Assert.IsType<TextBlock>(box.Child);
+            Assert.Equal(Texts.T("mode.advanced"), label.Text);
+            Assert.Equal(Avalonia.Media.TextTrimming.None, label.TextTrimming);
+        }
     }
 
     [Fact]
@@ -342,12 +384,15 @@ public sealed class NarrowShellLayoutTests : IDisposable
         // The caption title carries its full text while it is shortened; the reading history rows wrap inside the list.
         Assert.Contains("_title = new MeowChan.Desktop.Controls.TrimTipTextBlock", Source("Desktop/WindowChromeBar.cs"));
         string history = Source("Desktop/Shell/ReadingHistoryWindow.cs");
-        Assert.Contains("Grid row = new() { ColumnDefinitions = new ColumnDefinitions(\"Auto,*\")", history);
+        Assert.Matches(@"Grid row = new\(\)\s*\{\s*ColumnDefinitions = new ColumnDefinitions\(""Auto,\*""\)", history);
         Assert.DoesNotContain("Orientation = Orientation.Horizontal", history);
         string shortcuts = Source("Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs");
         Assert.Contains("var title = new TrimTipTextBlock { VerticalAlignment = VerticalAlignment.Center };", shortcuts);
         Assert.DoesNotContain("new ColumnDefinitions(\"Auto,Auto,*,Auto\")", shortcuts);
-        Assert.Contains("TextTrimming = TextTrimming.CharacterEllipsis });", Source("Desktop/Views/Collections/TagManagerDialog.cs"));
+        // The merge target selector shortens only its closed field (with the full name as its tooltip); the opened list wraps whole names.
+        // TagManagerDialogMergeTargetTests proves both on the shown dialog.
+        string tags = Source("Desktop/Views/Collections/TagManagerDialog.cs");
+        Assert.Contains("SelectionBoxItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TrimTipTextBlock", tags);
     }
 
     [Fact]

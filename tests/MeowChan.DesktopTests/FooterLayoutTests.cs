@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
@@ -177,10 +179,11 @@ public sealed class FooterLayoutTests
     [Fact]
     public void TheOverflowOrderOfTheMoreMenuStaysTheStaticBaseOrder()
     {
-        Assert.Equal(Pages.Where(id => id != "navigation.downloads").Order(), MainPageOrder.OverflowOrder.Order());
-        FooterLayout reordered = FooterLayout.Default.Move("navigation.status", -3);
-        Assert.NotEqual(Pages, reordered.Order);
-        Assert.Equal(MainPageOrder.OverflowOrder, MainPageOrder.OverflowOrder); // More and the ⋯ menu list the groups of the base order, not the footer order
+        Assert.Equal(new[]
+        {
+            "navigation.status", "navigation.sources", "navigation.rules", "navigation.booru",
+            "navigation.tagging", "navigation.media", "navigation.archive"
+        }, MainPageOrder.OverflowOrder);
     }
 
     // ---- profile setting -------------------------------------------------------------------------------------------------------------
@@ -572,6 +575,87 @@ public sealed class FooterLayoutTests
                 Assert.False(editor.SwitchOf("navigation.media")!.IsChecked);
             });
         }
+
+        [Fact]
+        public void ResetShowsDraftConfirmationOnlyOnActualChangeWithoutRequestingFocus()
+        {
+            OwnedUiDispatcher.Run(() =>
+            {
+                var editor = new FooterLayoutEditor();
+                // Already at the default: Reset does not change the draft or announce a reset.
+                editor.ResetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(string.IsNullOrEmpty(editor.StatusText.Text));
+                Assert.Null(editor.FocusTarget);
+
+                // After a real edit, Reset restores the default, shows settings.reset.done and leaves FocusTarget null.
+                editor.MoveButtonOf("navigation.status", up: true)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.False(editor.Layout.IsDefault);
+                editor.ResetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(editor.Layout.IsDefault);
+                Assert.Equal(Texts.T("settings.reset.done"), editor.StatusText.Text);
+                Assert.Null(editor.FocusTarget);
+
+                // Load clears the status silently.
+                editor.Load(FooterLayout.Default);
+                Assert.Equal(string.Empty, editor.StatusText.Text);
+            });
+        }
+
+        [Fact]
+        public void MoveButtonsShowTooltipsWhenDisabledAndShortcutColumnShrinksWithoutFixedMinimum() => BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            var editor = new FooterLayoutEditor();
+            Window window = new() { Content = editor, Width = 800, Height = 800 };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                Grid[] rows = editor.Rows.Children.OfType<Grid>().ToArray();
+                Assert.Equal(Pages.Length, rows.Length);
+                double[] wideColumns = rows.Select(row => row.ColumnDefinitions[1].ActualWidth).ToArray();
+                BooruReviewTestPlatform.Resize(window, 320);
+                for (int index = 0; index < rows.Length; index++)
+                {
+                    Grid row = rows[index];
+                    Assert.Equal(5, row.ColumnDefinitions.Count);
+                    Assert.True(row.ColumnDefinitions[0].Width.IsStar);
+                    Assert.True(row.ColumnDefinitions[1].Width.IsStar);
+                    Assert.Equal(220, row.ColumnDefinitions[1].MaxWidth);
+                    Assert.Equal(0, row.ColumnDefinitions[1].MinWidth);
+
+                    TextBlock title = Assert.IsType<TextBlock>(row.Children[0]);
+                    TextBlock shortcut = Assert.IsType<TextBlock>(row.Children[1]);
+                    Assert.Equal(0, title.MinWidth);
+                    Assert.Equal(0, shortcut.MinWidth);
+                    Assert.True(row.ColumnDefinitions[1].ActualWidth > 0 && row.ColumnDefinitions[1].ActualWidth < wideColumns[index],
+                        $"{shortcut.Name}: column {row.ColumnDefinitions[1].ActualWidth} vs {wideColumns[index]} DIP, row {row.Bounds}, {window.ActualThemeVariant}");
+
+                    Button up = Assert.IsType<Button>(row.Children[2]);
+                    Button down = Assert.IsType<Button>(row.Children[3]);
+                    Assert.True(ToolTip.GetShowOnDisabled(up));
+                    Assert.True(ToolTip.GetShowOnDisabled(down));
+                    Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(up) as string));
+                    Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(down) as string));
+                    string label = CommandCatalog.Label(Assert.IsType<string>(row.Tag));
+                    foreach (Button button in new[] { up, down })
+                    {
+                        string name = Texts.T(ReferenceEquals(button, up) ? "settings.footer.moveUp" : "settings.footer.moveDown", label);
+                        Assert.Equal(name, AutomationProperties.GetName(button));
+                        Assert.Equal(ToolTip.GetTip(button), AutomationProperties.GetHelpText(button));
+                        Assert.True(button.Bounds.Width > 0 && new Rect(row.Bounds.Size).Contains(button.Bounds),
+                            $"{row.Tag}/{button.Name}: {button.Bounds}, row {row.Bounds}, clip {row.ClipToBounds}, {window.ActualThemeVariant}");
+                    }
+                }
+                Button firstUp = editor.MoveButtonOf(Pages[0], up: true)!;
+                Button lastDown = editor.MoveButtonOf(Pages[^1], up: false)!;
+                Assert.False(firstUp.IsEnabled);
+                Assert.False(lastDown.IsEnabled);
+                Assert.True(ToolTip.GetShowOnDisabled(firstUp));
+                Assert.True(ToolTip.GetShowOnDisabled(lastDown));
+            }
+            finally { window.Close(); }
+        });
     }
 
     // ---- texts -----------------------------------------------------------------------------------------------------------------------
@@ -580,35 +664,46 @@ public sealed class FooterLayoutTests
     public void EveryFooterTextExistsInAllTwelveLanguagesWithTheSamePlaceholders()
     {
         const string prefix = "settings.footer.";
-        // 74b4de840 added accessible help for the network, disk and status-line display switches.
         string[] expectedSuffixes =
         [
-            "title", "displays", "statusLines", "network.hint", "disk.hint", "statusLines.hint", "help", "booruHint",
-            "booruActions", "booruActions.hint", "show", "always", "moveUp", "moveDown", "reset", "reset.hint", "position", "shortcut"
+            "title", "displays", "help", "booruHint", "booruActions", "booruActions.hint", "show", "always",
+            "moveUp", "moveDown", "reset", "reset.hint", "position", "shortcut", "shortcutsHelp", "iconsOnly", "iconsOnly.hint"
         ];
         string[] keys = FooterSettingsCatalog.Entries.Select(entry => entry.Key).ToArray();
-        Assert.Equal(expectedSuffixes.Select(suffix => prefix + suffix).Order(StringComparer.Ordinal), keys.Order(StringComparer.Ordinal));
-        Assert.All(keys, key => Assert.StartsWith(prefix, key, StringComparison.Ordinal));
+        // The title bar activity texts (footer.statistics.*) live in the same catalog but outside the settings.footer namespace.
+        Assert.Equal(expectedSuffixes.Select(suffix => prefix + suffix).Order(StringComparer.Ordinal),
+            keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+        Assert.Contains(keys, key => key.StartsWith("footer.statistics.", StringComparison.Ordinal));
         Assert.Equal(keys.Length, keys.Distinct().Count());
         foreach (var entry in FooterSettingsCatalog.Entries)
         {
             Assert.Equal(entry.English, BuiltInCatalog.English[entry.Key]);
             Assert.Equal(entry.German, BuiltInCatalog.German[entry.Key]);
-            Assert.NotEqual(entry.English, entry.German);
+            // The progress format is identical in English and German by design; every other text is translated.
+            if (entry.Key != "footer.statistics.progress")
+                Assert.NotEqual(entry.English, entry.German);
         }
         string[] codes = Texts.BundledPackCodes().ToArray();
         Assert.Equal(10, codes.Length);
         foreach (string code in codes)
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument pack = JsonDocument.Parse(stream);
             JsonElement strings = pack.RootElement.GetProperty("strings");
             foreach (var entry in FooterSettingsCatalog.Entries)
             {
+                if (entry.Key.EndsWith(".one", StringComparison.Ordinal) && PluralRules.Category(code, 1) != "one")
+                {
+                    Assert.False(strings.TryGetProperty(entry.Key, out _), code + " cannot select " + entry.Key);
+                    continue;
+                }
                 Assert.True(strings.TryGetProperty(entry.Key, out JsonElement value), code + " lacks " + entry.Key);
                 string text = value.GetString() ?? "";
                 Assert.False(string.IsNullOrWhiteSpace(text), code + " " + entry.Key);
-                Assert.NotEqual(entry.English, text); // a real translation, not the English text
+                if (entry.Key == "footer.statistics.progress" || (code, entry.Key) == ("pl", "footer.statistics.problems.count.one"))
+                    Assert.Equal(entry.English, text); // Shared progress format or the audited Polish singular.
+                else
+                    Assert.NotEqual(entry.English, text);
                 foreach (string placeholder in new[] { "{0}", "{1}", "{2}" })
                     Assert.Equal(entry.English.Contains(placeholder, StringComparison.Ordinal), text.Contains(placeholder, StringComparison.Ordinal));
             }

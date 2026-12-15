@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -8,12 +9,18 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
@@ -102,8 +109,23 @@ public sealed class MediaTileEnterTests
         fixture.Grid.SelectedIndex = 1;
         fixture.Opened.Clear();
         Control tile = fixture.Container(1);
-        ToggleButton star = tile.GetLogicalDescendants().OfType<ToggleButton>().Single(button => button.Name == "MediaTileFavoriteToggle");
-        Button chip = tile.GetLogicalDescendants().OfType<Button>().First(button => button.Name == "MediaTileTag");
+        MediaLibraryTileView view = Assert.Single(tile.GetVisualDescendants().OfType<MediaLibraryTileView>());
+        Assert.True(PrivateTagName.TryCreate("fixture-tag", out PrivateTagName? tagName, out _));
+        PrivateTagDefinition tag = new(new TagId(Guid.NewGuid()), tagName!);
+        view.Appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.Default | MediaTileCaption.Details);
+        view.DataContext = fixture.Rows[1] with
+        {
+            StateOf = _ => new MediaLibraryEntryState(MediaLibraryFlag.No, true, null, true, [tag.Name.Display], [], null)
+            {
+                CarriedTags = [tag]
+            }
+        };
+        ToggleButton star = Assert.Single(view.GetVisualDescendants().OfType<ToggleButton>(),
+            button => button.Name == "MediaTileFavoriteToggle");
+        Button chip = Assert.Single(view.GetVisualDescendants().OfType<Button>(),
+            button => button.Name == "MediaTileTag" && ReferenceEquals(button.Tag, tag));
+        Assert.True(chip.IsEffectivelyVisible);
+        Assert.Contains(fixture.Grid, chip.GetVisualAncestors());
 
         fixture.Press(star, Key.Enter);
         fixture.Press(chip, Key.Enter);
@@ -158,6 +180,44 @@ public sealed class MediaTileEnterTests
     });
 
     [Fact]
+    public void TheMediaPanelWithoutSelectionShowsTheQuietSharedStateUntilATileIsSelected() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using Fixture fixture = new();
+        MediaPage page = new(_ => throw new InvalidOperationException("The tile Enter fixture must not open archive data."))
+        {
+            IsAvailable = true,
+            TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null)
+        };
+        page.RestoreLayout(page.PageLayout with { Panel = true });
+        Window window = new() { Content = page, Width = 1600, Height = 800 };
+        try
+        {
+            window.Show();
+            page.ShowSnapshotForTests(new MediaLibrarySnapshot(fixture.Entries, [], [], complete: true));
+            page.Grid.SelectedIndex = -1;
+            ContextGestures.Settle(window);
+            Assert.Equal(-1, page.Grid.SelectedIndex);
+            ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+            WorkspaceEmptyState empty = Assert.Single(panel.GetVisualDescendants().OfType<WorkspaceEmptyState>());
+            Assert.True(empty.IsEffectivelyVisible);
+            Border icon = Assert.Single(empty.Children.OfType<Border>(), element => element.Classes.Contains("workspace-empty-icon"));
+            Assert.True(icon.IsEffectivelyVisible || empty.Mascot is { IsEffectivelyVisible: true, Source: not null });
+            if (icon.IsEffectivelyVisible) Assert.Equal(new Size(40, 40), icon.Bounds.Size);
+            Assert.Equal(Texts.T("emptyState.media.noPicture"), empty.Title);
+            Assert.Equal(Texts.T("emptyState.media.description"), empty.Sentence!.Text);
+            Button first = Assert.IsType<Button>(empty.Action);
+            Assert.True(first.IsEffectivelyVisible && first.IsEffectivelyEnabled);
+            Assert.Equal(Texts.T("emptyState.media.selectFirst"), first.Content);
+            ContextGestures.Click(first);
+            ContextGestures.Settle(window);
+            Assert.Equal(0, page.Grid.SelectedIndex);
+            Assert.False(empty.IsEffectivelyVisible);
+        }
+        finally { page.EndLifetime(); window.Close(); }
+    });
+
+    [Fact]
     public void TheFocusedPanelFrameOnlyOpensItsMediumThroughTheGalleryBinding() => Run(fixture =>
     {
         fixture.ShowPanelOn(Fixture.LocalIndex);
@@ -174,6 +234,24 @@ public sealed class MediaTileEnterTests
             Assert.Same(fixture.Entries[Fixture.LocalIndex], entries[start]);
         }
         finally { ShortcutService.Publish(original); }
+    });
+
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(1, 3)]
+    public void TheStageArrowsStepFromItsDisplayedTileAfterClearingSelection(int delta, int expected) => Run(fixture =>
+    {
+        fixture.Grid.SelectedIndex = Fixture.LocalIndex;
+        fixture.ShowPanelOn(Fixture.LocalIndex);
+        fixture.Page.ClearSelection();
+        Assert.Equal(-1, fixture.Grid.SelectedIndex);
+        Assert.Same(fixture.Rows[Fixture.LocalIndex], fixture.Page.PanelRow);
+
+        var bar = fixture.Page.PostDock!.StageBar;
+        Button arrow = delta < 0 ? bar.Previous : bar.Next;
+        Assert.True(arrow.IsEffectivelyEnabled);
+        arrow.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Same(fixture.Rows[expected], fixture.Grid.SelectedItem);
     });
 
     [Fact]
@@ -200,13 +278,49 @@ public sealed class MediaTileEnterTests
         Assert.Equal(MeowChan.Desktop.MediaActions.MediaMenuReasons.NotSaved, fixture.SelectionNote);
     });
 
-    internal static void Run(Action<Fixture> test) => BooruComponentDispatcher.Run(() =>
+    [Fact]
+    public void ReleaseHiddenStateKeepsPublishedRowsSelectionAndPresentationCaches() => Run(fixture =>
     {
+        Type presentBaseType = typeof(MediaPage).GetNestedType("PresentBase", BindingFlags.NonPublic)!;
+        object fakePresentBase = RuntimeHelpers.GetUninitializedObject(presentBaseType);
+        typeof(MediaPage).GetField("_lastPresent", InstanceNonPublic)!.SetValue(fixture.Page, fakePresentBase);
+        MediaTagCountIndex tagIndex = MediaTagCountIndex.Create(fixture.Entries, null, null, _ => null, null, null, null);
+        typeof(MediaPage).GetField("_tagCountIndex", InstanceNonPublic)!.SetValue(fixture.Page, tagIndex);
+        typeof(MediaPage).GetProperty(nameof(MediaPage.TagCounts), InstanceNonPublic | BindingFlags.Public)!
+            .SetValue(fixture.Page, MediaTagCountResult.Empty);
+        MediaSourceTagIndexCache sourceCache = (MediaSourceTagIndexCache)typeof(MediaPage)
+            .GetField("_sourceTagCache", InstanceNonPublic)!.GetValue(fixture.Page)!;
+        _ = sourceCache.For(BooruCatalogSnapshot.Empty);
+        var snapshot = new MediaLibrarySnapshot(fixture.Entries, [], [], complete: true);
+        typeof(MediaPage).GetField("_snapshot", InstanceNonPublic)!.SetValue(fixture.Page, snapshot);
+        fixture.Grid.SelectedIndex = Fixture.LocalIndex;
+        object? rows = fixture.Grid.ItemsSource;
+
+        fixture.Page.ReleaseHiddenState(deferAudioProbe: false);
+
+        Assert.Same(snapshot, fixture.Page.Snapshot);
+        Assert.Same(rows, fixture.Grid.ItemsSource);
+        Assert.Equal(Fixture.LocalIndex, fixture.Grid.SelectedIndex);
+        Assert.Same(fakePresentBase, typeof(MediaPage).GetField("_lastPresent", InstanceNonPublic)!.GetValue(fixture.Page));
+        Assert.Same(tagIndex, typeof(MediaPage).GetField("_tagCountIndex", InstanceNonPublic)!.GetValue(fixture.Page));
+        Assert.Same(MediaTagCountResult.Empty, fixture.Page.TagCounts);
+        Assert.True(sourceCache.HasCachedIndex);
+    });
+
+    internal static void Run(Action<Fixture> test, bool showWindow = false) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable? platform = showWindow ? BooruReviewTestPlatform.Enter() : null;
         // The media panel the selection opens creates inline video slots, which ask the platform for a cursor.
         using IDisposable scope = AvaloniaLocator.EnterScope();
         AvaloniaLocator.CurrentMutable.Bind<Avalonia.Platform.ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
         using Fixture fixture = new();
-        test(fixture);
+        Window? window = showWindow ? new() { Content = fixture.RootControl, Width = 1920, Height = 900 } : null;
+        try
+        {
+            window?.Show();
+            test(fixture);
+        }
+        finally { window?.Close(); }
     });
 
     internal sealed class Fixture : IDisposable
@@ -222,6 +336,7 @@ public sealed class MediaTileEnterTests
 
         private readonly MediaPage _page;
         private readonly Root _root = new();
+        private WriteableBitmap? _panelPicture;
 
         internal bool LastHandled { get; private set; }
         internal MediaLibraryEntry[] Entries { get; }
@@ -237,11 +352,17 @@ public sealed class MediaTileEnterTests
         internal List<(IReadOnlyList<MediaLibraryEntry> Window, int Start)> Opened { get; } = new();
         internal ListBox Grid => _page.Grid;
 
-        internal Fixture()
+        internal Fixture(bool archiveVideo = false)
         {
             _page = new MediaPage(_ => throw new InvalidOperationException("The tile Enter fixture must not open archive data."));
             // Tile 1 belongs to a post of a thread (show in thread), tile 3 is a missing file (nothing to open).
             Entries = Enumerable.Range(0, 4).Select(index => index == 1 ? Entry("1") with { PostId = "101" } : index == LocalIndex ? Entry("2") with { BooruPostId = null } : Entry(index.ToString(), index == MissingIndex ? MediaLibraryPresence.Missing : MediaLibraryPresence.Present)).ToArray();
+            if (archiveVideo)
+                Entries[1] = Entries[1] with
+                {
+                    Thread = new("offline", "media", "100"), BooruPostId = null, Unassigned = false,
+                    MediaId = "video-101", Kind = SavedMediaKind.Video, Name = "video.webm", Position = 0, PostOrdinal = 1
+                };
             MediaLibraryTile[] tiles = Entries.Select(entry => new MediaLibraryTile(entry, [entry])).ToArray();
             MediaLibraryTileRow[] rows = Rows = tiles.Select((tile, index) => new MediaLibraryTileRow(tile, index)).ToArray();
             _page.OpenGallery = (window, start) => { Opened.Add((window, start)); return Task.CompletedTask; };
@@ -291,7 +412,7 @@ public sealed class MediaTileEnterTests
         }
 
         /// <summary>Presents the given panel row independently of grid selection and returns its visible "Open in gallery" button.</summary>
-        internal Control ShowPanelOn(int index)
+        internal Control ShowPanelOn(int index, bool withPicture = false)
         {
             MediaLibraryTileRow row = Rows[index];
             // Seed the shown row so the layout can attach the panel without starting an image load.
@@ -300,20 +421,29 @@ public sealed class MediaTileEnterTests
             Set("_panelWanted", row);
             _page.ApplySavedPanelWidth(_page.PageLayout.PanelWidth);
             ReaderMediaSidebar panel = PanelView = Assert.IsType<ReaderMediaSidebar>(_page.Panel);
-            typeof(MediaPage).GetMethod("DescribePanel", InstanceNonPublic)!.Invoke(_page, [panel, row]);
-            // Without the image load, stand in for its result: the shown file was checked (73-2: actions wait for that check).
+            typeof(MediaPage).GetMethod("DescribePanel", InstanceNonPublic)!.Invoke(_page, [panel, row, false]);
+            if (withPicture)
+            {
+                // The panel borrows the fixture's picture until the page releases it.
+                _panelPicture ??= new WriteableBitmap(new PixelSize(8, 8), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+                panel.ShowPicture(_panelPicture, static _ => { }, playable: false, double.PositiveInfinity, double.PositiveInfinity);
+            }
+            // Stand in for a verified decode. Editing the dock's tags also requires that its picture is exposed.
             panel.SetImageVerification(true);
 
-            // Attach the header to the page so the real key event bubbles through both.
+            // Attach the stage to the page so key events bubble through the panel and page.
             _page.ApplyTemplate();
             _page.Presenter!.UpdateChild();
-            Assert.Contains(panel, panel.Open.GetVisualAncestors());
-            Assert.Contains(_page, panel.Open.GetVisualAncestors());
-            // Kürzelschema §Vorrang: “Panelknöpfe nehmen in 1.1.2 keinen Fokus.”
-            Assert.True(panel.Open.IsEffectivelyVisible && panel.Open.IsEffectivelyEnabled);
-            Assert.False(panel.Open.Focusable);
+            _page.RestorePanelPost(expanded: false);
+            MediaStageBar bar = Assert.IsType<MediaStageBar>(panel.StageBar);
+            Button enlarge = Assert.IsType<Button>(bar[MediaStageSlot.Enlarge]);
+            Assert.Contains(enlarge, bar.VisibleControls());
+            Assert.Contains(panel, enlarge.GetVisualAncestors());
+            Assert.Contains(_page, enlarge.GetVisualAncestors());
+            Assert.True(enlarge.IsEffectivelyVisible && enlarge.IsEffectivelyEnabled);
+            Assert.True(enlarge.Focusable);
             Assert.True(panel.Frame.Focusable);
-            return SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarOpen");
+            return enlarge;
         }
 
         internal Control Container(int index) => Grid.ContainerFromIndex(index)
@@ -332,8 +462,16 @@ public sealed class MediaTileEnterTests
 
         public void Dispose()
         {
-            _root.Child = null;
-            _page.EndLifetime();
+            try
+            {
+                _root.Child = null;
+                _page.EndLifetime();
+            }
+            finally
+            {
+                _panelPicture?.Dispose();
+                _panelPicture = null;
+            }
         }
 
         private static MediaLibraryEntry Entry(string post, MediaLibraryPresence presence = MediaLibraryPresence.Present) => new(BooruMediaIdentity.Thread(post), "Post " + post, 0,

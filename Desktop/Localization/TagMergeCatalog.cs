@@ -6,7 +6,7 @@ internal static class TagMergeCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("tags.merge.open", "Merge…", "Zusammenführen…"),
-        ("tags.merge.selectHint", "To merge, select two or more tags with Ctrl+click or Shift+click.", "Zum Zusammenführen zwei oder mehr Tags mit Strg+Klick oder Umschalt+Klick wählen."),
+        ("tags.merge.selectHint", "To merge, select two or more tags with {0}+click or Shift+click.", "Zum Zusammenführen zwei oder mehr Tags mit {0}+Klick oder Umschalt+Klick wählen."),
         ("tags.merge.target", "Merge into", "Zusammenführen zu"),
         ("tags.merge.quoted", "“{0}”", "„{0}“"),
         ("tags.merge.preview", "Media ({0}) and threads ({1}) will get “{2}”; {3} will be removed.", "Medien ({0}) und Threads ({1}) bekommen „{2}“; {3} wird entfernt."),
@@ -40,6 +40,26 @@ internal static class TagMergeCatalog
         ("tags.entry.notAdded", "Not added, the stamp is full (limit: {0}): {1}", "Nicht hinzugefügt, der Stempel ist voll (Grenze: {0}): {1}"),
         ("tags.input.several", "Tags (space or comma separated)", "Tags (mit Leerzeichen oder Komma)"),
         ("tags.suggest.alias", "{0} → {1}", "{0} → {1}"),
-        ("tags.suggest.aliasName", "{0} is another name of {1}. Choosing it adds {1}.", "{0} ist ein weiterer Name von {1}. Die Auswahl fügt {1} hinzu.")
+        ("tags.suggest.aliasName", "{0} is another name of {1}. Choosing it adds {1}.", "{0} ist ein weiterer Name von {1}. Die Auswahl fügt {1} hinzu."),
+        ("tags.parents.title", "Parents of {0}", "Übergeordnete Tags für {0}"),
+        ("tags.parents.titleNone", "{0} has no parent tags yet.", "{0} hat noch keine übergeordneten Tags."),
+        ("tags.parents.list", "Parent tags", "Übergeordnete Tags"),
+        ("tags.parents.picker", "Select a parent tag", "Übergeordneten Tag auswählen"),
+        ("tags.parents.add", "Add parent tag", "Übergeordneten Tag hinzufügen"),
+        ("tags.parents.remove", "Remove parent link", "Übergeordnete Verknüpfung entfernen"),
+        ("tags.parents.added", "Parent link added.", "Übergeordnete Verknüpfung hinzugefügt."),
+        ("tags.parents.removed", "Parent link removed.", "Übergeordnete Verknüpfung entfernt."),
+        ("tags.parents.error.cycle", "This change would create a cycle in the tag hierarchy.", "Diese Änderung würde einen Zyklus in der Tag-Hierarchie erzeugen."),
+        ("tags.parents.error.limit", "This tag would exceed the parent limit.", "Dieser Tag würde die Grenze für übergeordnete Tags überschreiten."),
+        ("tags.manage.artistOverview", "Artist overview…", "Urheber-Übersicht…"),
+        ("tags.artist.title", "Artists", "Urheber"),
+        ("tags.artist.intro", "Select an artist to show their media.", "Wähle einen Urheber aus, um die zugehörigen Medien anzuzeigen."),
+        ("tags.artist.empty", "No artists to show.", "Keine Urheber vorhanden."),
+        ("tags.artist.loading", "Loading artists…", "Urheber werden geladen…"),
+        ("tags.artist.loadFailed", "The artist overview could not be loaded.", "Die Urheber-Übersicht konnte nicht geladen werden."),
+        ("tags.artist.openFilter", "Show media", "Medien anzeigen"),
+        ("tags.artist.origin.private", "Private", "Privat"),
+        ("tags.artist.origin.source", "Reported by source", "Von Quelle gemeldet"),
+        ("tags.artist.row", "{0} · Media: {1} · {2}", "{0} · Medien: {1} · {2}")
     };
 }

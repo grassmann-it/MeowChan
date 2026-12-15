@@ -33,7 +33,7 @@ public sealed class BooruTabDraftMarkerTests
         view.Model.Search.SetInput("dog");
         Dispatcher.CurrentDispatcher.RunJobs();
         Assert.True(marker.IsVisible);
-        Assert.Equal("cat", AutomationProperties.GetName(original));
+        Assert.Equal("Danb: cat", AutomationProperties.GetName(original));
         string help = AutomationProperties.GetHelpText(original)!;
         Assert.Contains("cat", help);
         Assert.Contains("dog", help);

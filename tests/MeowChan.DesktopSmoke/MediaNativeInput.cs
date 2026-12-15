@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Avalonia;
@@ -173,6 +174,317 @@ internal sealed class MediaNativeInput : IDisposable
             await Task.Delay(70);
         }, InputElement.PointerMovedEvent);
         return pixel;
+    }
+
+    internal async Task MoveInMacFullscreenAsync(Control target, Point? point = null, bool requireHitTest = true)
+    {
+        if (!OperatingSystem.IsMacOS() || _owner.WindowState != WindowState.FullScreen
+            || !ReferenceEquals(TopLevel.GetTopLevel(target), _owner) || _heldButton != 0)
+            throw new InvalidOperationException("The fullscreen motion probe requires the macOS fullscreen owner and a free pointer.");
+
+        await Program.WaitUntilAsync(() => IsNativeGeometryReady(target, requireEnabled: true)
+            && HasInputFocus(_owner), TimeSpan.FromSeconds(2),
+            () => $"fullscreen target={target.Name}; bounds={target.Bounds}; ownerActive={_owner.IsActive}");
+
+        Point targetPoint = point ?? new Point(target.Bounds.Width / 2, target.Bounds.Height / 2);
+        Point windowPoint = target.TranslatePoint(targetPoint, _owner)
+            ?? throw new InvalidOperationException("The fullscreen pointer target has no window coordinate.");
+        // A preflight hit cannot tell whether Cocoa delivers the move at this point.
+        // Record both hit tests and require the routed target at the submitted coordinate.
+        PixelPoint pixel = PointerPixel(target, targetPoint, requireEnabled: true, requireHitTest: false);
+        string? windowHit = DescribeVisual(_owner.InputHitTest(windowPoint));
+        string? targetHit = DescribeVisual(target.InputHitTest(targetPoint));
+        var screen = _owner.Screens.All.Single();
+        PixelPoint windowOrigin = _owner.PointToScreen(default);
+        double scaling = _owner.RenderScaling;
+        double tolerance = 1 / scaling;
+        bool activeAtPost = _owner.IsActive;
+        PixelPoint? cursorBefore = CursorPixel();
+        DateTimeOffset submitted = DateTimeOffset.UtcNow;
+        Stopwatch elapsed = new();
+        TaskCompletionSource<bool> arrival = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        object? lastMove = null;
+        object? matchingMove = null;
+        int moveCount = 0;
+
+        void Observe(object? sender, PointerEventArgs e)
+        {
+            if (!elapsed.IsRunning || e.Pointer.Type != PointerType.Mouse) return;
+            Point actual = e.GetPosition(_owner);
+            Visual[] path = (e.Source as Visual)?.GetSelfAndVisualAncestors().ToArray() ?? [];
+            bool matches = Math.Abs(actual.X - windowPoint.X) <= tolerance
+                && Math.Abs(actual.Y - windowPoint.Y) <= tolerance;
+            lastMove = new
+            {
+                elapsedMs = elapsed.Elapsed.TotalMilliseconds,
+                e.Timestamp,
+                windowPoint = actual.ToString(),
+                screenPixel = PointerEventPixel(_owner, e),
+                source = DescribeVisual(e.Source),
+                path = path.Select(DescribeVisual).ToArray(),
+                capture = DescribeVisual(e.Pointer.Captured),
+                ownerActive = _owner.IsActive
+            };
+            moveCount++;
+            if (matches && !arrival.Task.IsCompleted)
+            {
+                matchingMove = lastMove;
+                arrival.TrySetResult(!requireHitTest || path.Contains(target));
+            }
+        }
+
+        _owner.AddHandler(InputElement.PointerMovedEvent, Observe, RoutingStrategies.Tunnel, handledEventsToo: true);
+        try
+        {
+            EnsureOwnActiveWindow();
+            elapsed.Start();
+            PostMacMotion(pixel);
+            _pointerTarget = target;
+            _lastMacPointerRoot = _owner;
+            if (!await arrival.Task.WaitAsync(TimeSpan.FromSeconds(2)))
+                throw new InvalidOperationException($"Native fullscreen motion reached a different control at {target.Name}.");
+        }
+        catch (TimeoutException error)
+        {
+            throw new TimeoutException($"No native fullscreen motion reached the window coordinate for {target.Name}.", error);
+        }
+        finally
+        {
+            _owner.RemoveHandler(InputElement.PointerMovedEvent, Observe);
+            Console.WriteLine("SMOKE macOS fullscreen motion " + JsonSerializer.Serialize(new
+            {
+                target = DescribeVisual(target),
+                targetPoint = targetPoint.ToString(),
+                windowPoint = windowPoint.ToString(),
+                screenPixel = pixel.ToString(),
+                windowOrigin = windowOrigin.ToString(),
+                screenBounds = screen.Bounds.ToString(),
+                workingArea = screen.WorkingArea.ToString(),
+                scale = scaling,
+                screenScale = screen.Scaling,
+                quartzPoint = _macPoint,
+                windowHit,
+                targetHit,
+                submitted,
+                elapsedMs = elapsed.Elapsed.TotalMilliseconds,
+                activeAtPost,
+                activeAtEnd = _owner.IsActive,
+                cursorBefore = cursorBefore?.ToString(),
+                cursorAfter = CursorPixel()?.ToString(),
+                target.IsPointerOver,
+                moveCount,
+                matchingMove,
+                lastMove
+            }));
+        }
+    }
+
+    internal async Task DragToReceiverAsync(Control source, PixelPoint destination, System.Diagnostics.Process receiver, long receiverHandle, Func<bool> receiverSawCopy)
+    {
+        if (_heldButton != 0 || receiver.HasExited || receiver.Id == Environment.ProcessId)
+            throw new InvalidOperationException("AJ requires a live, independent receiver and no existing button hold.");
+        using NestedDragInput? nested = NestedDragInput.Open(_display, _owner, source);
+        if (nested == null) await MoveAsync(source);
+        EnsureOwnActiveWindow();
+        PixelPoint origin = PointerPixel(source, null, true, true);
+        int delta = (int)Math.Ceiling(16 * _owner.RenderScaling);
+        PixelPoint threshold = new(origin.X + delta, origin.Y);
+        var screen = _owner.Screens.ScreenFromPoint(origin)
+            ?? throw new InvalidOperationException("AJ sender has no screen.");
+        if (!screen.Bounds.Contains(destination) || !screen.Bounds.Contains(threshold)
+            || Math.Abs(destination.X - origin.X) < 2 * delta)
+            throw new InvalidOperationException("AJ receiver must be separated horizontally from the sender on the same screen.");
+        if (OperatingSystem.IsWindows())
+        {
+            nint hit = WindowFromPoint(new WinPoint { X = destination.X, Y = destination.Y });
+            if (hit != (nint)receiverHandle
+                || GetWindowThreadProcessId(hit, out uint pid) == 0 || pid != receiver.Id)
+                throw new InvalidOperationException("AJ drop point does not belong to the separate receiver window.");
+        }
+        if (nested != null)
+        {
+            await nested.PositionAsync((nint)receiverHandle, destination, "receiver");
+            await nested.PositionAsync(_owner.TryGetPlatformHandle()!.Handle, origin, "sender");
+            if (!OwnerHasInputFocus()) throw new InvalidOperationException("AJ sender lost XWayland focus before the drag.");
+        }
+        // Win32 OLE and Cocoa can run a modal native drag loop on the sender UI thread.
+        // Keep the remaining OS motion and the release independent of its dispatcher.
+        var bounds = OperatingSystem.IsMacOS() ? CGDisplayBounds(CGMainDisplayID()) : default;
+        if (OperatingSystem.IsMacOS() && (Math.Abs(screen.Bounds.Width - bounds.Width * screen.Scaling) > 2
+            || Math.Abs(screen.Bounds.Height - bounds.Height * screen.Scaling) > 2))
+            throw new PlatformNotSupportedException("Ambiguous Quartz/Avalonia display coordinate mapping.");
+        PixelRect screenBounds = screen.Bounds;
+        double scale = screen.Scaling;
+        nint inputDisplay = nested?.InputDisplay ?? _display;
+        int xScreen = inputDisplay == 0 ? 0 : XDefaultScreen(inputDisplay);
+        await Task.Run(async () =>
+        {
+            void Move(PixelPoint point)
+            {
+                if (inputDisplay != 0)
+                {
+                    Require(XTestFakeMotionEvent(inputDisplay, xScreen, point.X, point.Y, 0));
+                    XSync(inputDisplay, 0);
+                }
+                else if (OperatingSystem.IsWindows())
+                {
+                    if (!SetCursorPos(point.X, point.Y))
+                        throw new InvalidOperationException("Win32 rejected AJ pointer movement.");
+                }
+                else
+                {
+                    _macPoint = new(bounds.X + (point.X - screenBounds.X) / scale,
+                        bounds.Y + (point.Y - screenBounds.Y) / scale);
+                    PostMouse(6);
+                }
+            }
+
+            void Button(bool down)
+            {
+                if (inputDisplay != 0)
+                {
+                    Require(XTestFakeButtonEvent(inputDisplay, 1, down ? 1 : 0, 0));
+                    XSync(inputDisplay, 0);
+                }
+                else if (OperatingSystem.IsWindows())
+                    Send(new WinInput { Type = 0, Data = new WinInputUnion { Mouse = new WinMouse { Flags = down ? 0x0002u : 0x0004u } } });
+                else PostMouse(down ? 1u : 2u);
+            }
+
+            try
+            {
+                Button(true);
+                if (nested != null) await nested.WaitForSourcePressAsync();
+                await Task.Delay(100);
+                Move(threshold);
+                await Task.Delay(800);
+                if (receiver.HasExited) throw new InvalidOperationException("AJ receiver closed during native drag.");
+                // Enter the target and wait for its own native drag-over acknowledgement
+                // before releasing. The drop is separately checked after release.
+                for (int attempt = 0; attempt < 20 && !receiver.HasExited; attempt++)
+                {
+                    Move(new PixelPoint(destination.X + attempt % 2, destination.Y));
+                    await Task.Delay(150);
+                    if (receiverSawCopy()) return;
+                }
+                throw new InvalidOperationException("AJ receiver did not observe a native Copy drag-over.");
+            }
+            finally { Button(false); }
+        });
+    }
+
+    // The smoke runner nests one full-screen KWin output in its private Xvfb. XIDs
+    // belong to XWayland, while physical pointer input belongs to the enclosing Xvfb.
+    private sealed class NestedDragInput : IDisposable
+    {
+        private readonly nint _xwayland;
+        private readonly Control _source;
+        private volatile bool _sourcePressed;
+        internal nint InputDisplay { get; }
+
+        private NestedDragInput(nint xwayland, nint inputDisplay, Control source)
+        {
+            _xwayland = xwayland;
+            InputDisplay = inputDisplay;
+            _source = source;
+            source.AddHandler(InputElement.PointerPressedEvent, OnSourcePress, RoutingStrategies.Tunnel, handledEventsToo: true);
+        }
+
+        internal static NestedDragInput? Open(nint xwayland, Window owner, Control source)
+        {
+            if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_KWIN_NESTED") != "1")
+                return null;
+            string? name = Environment.GetEnvironmentVariable("MEOWCHAN_KWIN_INPUT_DISPLAY");
+            string? authority = Environment.GetEnvironmentVariable("MEOWCHAN_KWIN_INPUT_XAUTHORITY");
+            if (xwayland == 0 || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") != "1"
+                || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_KWIN") != "1"
+                || string.IsNullOrWhiteSpace(name) || name == Environment.GetEnvironmentVariable("DISPLAY")
+                || string.IsNullOrWhiteSpace(authority))
+                throw new InvalidOperationException("AJ requires the isolated runner's separate KWin input display.");
+            // XOpenDisplay reads libc's environment. The receiver has already started
+            // with its XWayland authority. Restore that authority before dispatching.
+            string? previousAuthority = Marshal.PtrToStringUTF8(getenv("XAUTHORITY"));
+            if (setenv("XAUTHORITY", authority, 1) != 0)
+                throw new InvalidOperationException("AJ could not select the private Xvfb authority.");
+            nint input;
+            int restored;
+            try
+            {
+                input = XOpenNestedDisplay(name);
+            }
+            finally
+            {
+                restored = previousAuthority == null ? unsetenv("XAUTHORITY") : setenv("XAUTHORITY", previousAuthority, 1);
+            }
+            if (restored != 0)
+            {
+                if (input != 0) XCloseDisplay(input);
+                throw new InvalidOperationException("AJ could not restore the XWayland authority.");
+            }
+            if (input == 0) throw new InvalidOperationException("AJ could not open the private nested Xvfb input display.");
+            try
+            {
+                if (XTestQueryExtension(input, out _, out _, out _, out _) == 0)
+                    throw new InvalidOperationException("AJ requires XTEST on the private nested Xvfb input display.");
+                var bounds = Bounds(xwayland);
+                if (owner.Screens.All.Count != 1 || owner.Screens.All.Single().Bounds != bounds || Bounds(input) != bounds)
+                    throw new InvalidOperationException("AJ could not map a single full-screen XWayland output to the enclosing Xvfb.");
+                return new NestedDragInput(xwayland, input, source);
+            }
+            catch { XCloseDisplay(input); throw; }
+        }
+
+        private static PixelRect Bounds(nint display)
+        {
+            int screen = XDefaultScreen(display);
+            return new PixelRect(0, 0, XDisplayWidth(display, screen), XDisplayHeight(display, screen));
+        }
+
+        internal async Task PositionAsync(nint expectedWindow, PixelPoint pixel, string role)
+        {
+            Require(XTestFakeMotionEvent(InputDisplay, XDefaultScreen(InputDisplay), pixel.X, pixel.Y, 0));
+            XSync(InputDisplay, 0);
+            int x = 0, y = 0;
+            nint window = 0;
+            bool ReachedWindow()
+            {
+                window = XDefaultRootWindow(_xwayland);
+                for (int depth = 0; depth < 32; depth++)
+                {
+                    if (XQueryPointer(_xwayland, window, out _, out nint child, out x, out y, out _, out _, out _) == 0
+                        || Math.Abs(x - pixel.X) > 1 || Math.Abs(y - pixel.Y) > 1) return false;
+                    if (window == expectedWindow) return true;
+                    if (child == 0) return false;
+                    window = child;
+                }
+                return false;
+            }
+            await Program.WaitUntilAsync(ReachedWindow,
+                () => $"AJ nested Xvfb pointer targeting {role} XID {expectedWindow:x} at {pixel}; XWayland reported {window:x} at ({x},{y}).");
+            Console.WriteLine($"SMOKE AJ nested Xvfb reached {role} XWayland XID {expectedWindow:x} at ({x},{y}).");
+        }
+
+        private void OnSourcePress(object? sender, PointerPressedEventArgs args)
+        {
+            if (!args.GetCurrentPoint(_source).Properties.IsLeftButtonPressed) return;
+            _sourcePressed = true;
+            Console.WriteLine("SMOKE AJ nested Xvfb delivered the left press to the source image.");
+        }
+
+        internal Task WaitForSourcePressAsync() => Program.WaitUntilAsync(() => _sourcePressed,
+            () => "AJ nested Xvfb sent button 1, but the XWayland source image has not received a left press.");
+
+        public void Dispose()
+        {
+            _source.RemoveHandler(InputElement.PointerPressedEvent, OnSourcePress);
+            XCloseDisplay(InputDisplay);
+        }
+
+        [DllImport("libX11.so.6", EntryPoint = "XOpenDisplay")]
+        private static extern nint XOpenNestedDisplay(string name);
+        [DllImport("libc")] private static extern nint getenv(string name);
+        [DllImport("libc")] private static extern int setenv(string name, string value, int overwrite);
+        [DllImport("libc")] private static extern int unsetenv(string name);
     }
 
     private static PixelPoint PointerPixel(Control target, Point? point, bool requireEnabled, bool requireHitTest)
@@ -490,11 +802,16 @@ internal sealed class MediaNativeInput : IDisposable
         void Observe(object? sender, TEventArgs args)
         {
             if (sender is not TopLevel root) return;
+            Visual[] ancestors = (args.Source as Visual)?.GetSelfAndVisualAncestors().ToArray() ?? [];
+            bool withinTarget = target != null && ancestors.Contains(target);
             delivered.Add(new
             {
                 route = args.RoutedEvent?.Name,
                 source = DescribeVisual(args.Source),
-                withinTarget = target != null && args.Source is Visual source && source.GetSelfAndVisualAncestors().Contains(target),
+                withinTarget,
+                outsideTargetPath = args is PointerEventArgs && !withinTarget
+                    ? ancestors.Select(item => new { type = item.GetType().Name, name = (item as Control)?.Name }).ToArray() : null,
+                pointerCapture = args is PointerEventArgs captured ? DescribeVisual(captured.Pointer.Captured) : null,
                 root = DescribeRoot(root),
                 pixel = args is PointerEventArgs pointer ? PointerEventPixel(root, pointer) : null,
                 key = args is KeyEventArgs key ? key.Key.ToString() : null
@@ -530,6 +847,18 @@ internal sealed class MediaNativeInput : IDisposable
 
     private Window? ActiveWindow() => _owner.IsActive ? _owner
         : _owner.OwnedWindows.FirstOrDefault(window => window.IsVisible && window.IsActive);
+
+    internal bool OwnerHasInputFocus() => HasInputFocus(_owner);
+
+    internal bool HasInputFocus(Window window)
+    {
+        if (!ReferenceEquals(window, _owner) && !_owner.OwnedWindows.Contains(window)) return false;
+        nint handle = window.TryGetPlatformHandle()?.Handle ?? 0;
+        if (!window.IsActive || handle == 0) return false;
+        if (_display != 0)
+            return XGetInputFocus(_display, out nint focus, out _) != 0 && focus == handle;
+        return !OperatingSystem.IsWindows() || GetForegroundWindow() == handle;
+    }
 
     private static string? DescribeVisual(object? source) => source is Control { Name: { } name }
         ? name : source?.GetType().Name;
@@ -653,6 +982,7 @@ internal sealed class MediaNativeInput : IDisposable
     [StructLayout(LayoutKind.Sequential)] private struct WinPoint { internal int X, Y; }
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetCursorPos(out WinPoint point);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(WinPoint point);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, WinInput[] inputs, int size);
     [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetCursorPos(int x, int y);
@@ -692,6 +1022,7 @@ internal sealed class MediaNativeInput : IDisposable
     [DllImport("libX11.so.6")] private static extern int XAutoRepeatOff(nint display);
     [DllImport("libX11.so.6")] private static extern int XAutoRepeatOn(nint display);
     [DllImport("libX11.so.6")] private static extern int XSetInputFocus(nint display, nint window, int revertTo, nuint time);
+    [DllImport("libX11.so.6")] private static extern int XGetInputFocus(nint display, out nint focus, out int revertTo);
     [DllImport("libXtst.so.6")] private static extern int XTestQueryExtension(nint display, out int eventBase, out int errorBase, out int major, out int minor);
     [DllImport("libXtst.so.6")] private static extern int XTestFakeMotionEvent(nint display, int screen, int x, int y, nuint delay);
     [DllImport("libXtst.so.6")] private static extern int XTestFakeButtonEvent(nint display, uint button, int down, nuint delay);

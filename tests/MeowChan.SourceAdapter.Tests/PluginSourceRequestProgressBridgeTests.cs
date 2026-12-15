@@ -60,7 +60,7 @@ public sealed class PluginSourceRequestProgressBridgeTests
         using PluginHostHttp host = new(transport, new RequestPolicyState(), description.Sources);
         PluginOperationContext? first = null;
         int workerCalls = 0;
-        SourceAdapterTests.TestWorker worker = Worker(description, async (cursor, page, operation, token) =>
+        await using SourceAdapterTests.TestWorker worker = Worker(description, async (cursor, page, operation, token) =>
         {
             if (Interlocked.Increment(ref workerCalls) == 1) first = operation;
             else Assert.Same(first, operation);
@@ -124,7 +124,7 @@ public sealed class PluginSourceRequestProgressBridgeTests
         Assert.IsType<HostHttpDeferred>(await host.SendAsync(Request()).WaitAsync(Deadline));
         Gate waiting = new();
         int workerCalls = 0;
-        SourceAdapterTests.TestWorker worker = Worker(description, async (_, _, _, token) =>
+        await using SourceAdapterTests.TestWorker worker = Worker(description, async (_, _, _, token) =>
         {
             Interlocked.Increment(ref workerCalls);
             HostHttpDeferred result = Assert.IsType<HostHttpDeferred>(await host.SendAsync(Request(), token));
@@ -173,7 +173,7 @@ public sealed class PluginSourceRequestProgressBridgeTests
         using HttpClient transport = new(probe);
         using PluginHostHttp host = new(transport, new RequestPolicyState(), description.Sources);
         int workerCalls = 0;
-        SourceAdapterTests.TestWorker worker = Worker(description, (_, _, _, token) =>
+        await using SourceAdapterTests.TestWorker worker = Worker(description, (_, _, _, token) =>
         {
             Interlocked.Increment(ref workerCalls);
             return host.SendAsync(Request(), token);
@@ -223,7 +223,7 @@ public sealed class PluginSourceRequestProgressBridgeTests
             { Content = new GatedContent(body) }));
         using HttpClient transport = new(probe);
         using PluginHostHttp host = new(transport, new RequestPolicyState(), description.Sources);
-        SourceAdapterTests.TestWorker worker = Worker(description, (_, _, _, token) => host.SendAsync(Request(), token));
+        await using SourceAdapterTests.TestWorker worker = Worker(description, (_, _, _, token) => host.SendAsync(Request(), token));
         await using SourceFixture fixture = new(catalog, worker);
         try
         {
@@ -261,7 +261,7 @@ public sealed class PluginSourceRequestProgressBridgeTests
         using HttpClient transport = new(probe);
         using PluginHostHttp host = new(transport, new RequestPolicyState(), description.Sources);
         Action<RequestPolicyProgress>? report = null;
-        SourceAdapterTests.TestWorker worker = Worker(description, async (_, _, _, token) =>
+        await using SourceAdapterTests.TestWorker worker = Worker(description, async (_, _, _, token) =>
         {
             report = CaptureReporter();
             HostHttpResult result = await host.SendAsync(Request(), token);
@@ -310,7 +310,7 @@ public sealed class PluginSourceRequestProgressBridgeTests
         Action<RequestPolicyProgress>? retiredReport = null;
         PluginOperationContext? retiredOperation = null, successorOperation = null;
         int calls = 0;
-        SourceAdapterTests.TestWorker worker = Worker(description, (_, _, operation, token) =>
+        await using SourceAdapterTests.TestWorker worker = Worker(description, (_, _, operation, token) =>
         {
             if (Interlocked.Increment(ref calls) == 1)
             {
@@ -375,7 +375,7 @@ public sealed class PluginSourceRequestProgressBridgeTests
         using Probe probe = new((_, _) => Task.FromResult(Ok()));
         using HttpClient transport = new(probe);
         using PluginHostHttp host = new(transport, new RequestPolicyState(), description.Sources);
-        SourceAdapterTests.TestWorker worker = new(async (request, _, token) =>
+        await using SourceAdapterTests.TestWorker worker = new(async (request, _, token) =>
         {
             await host.SendAsync(Request(), token);
             return new ThreadDeferred(request.Thread with { ThreadId = "999" }, DateTimeOffset.UtcNow.AddHours(1), "cooldown", 429);
@@ -415,7 +415,7 @@ public sealed class PluginSourceRequestProgressBridgeTests
             { Content = new StreamContent(new FailingStream(bodyError)) }));
         using HttpClient transport = new(probe);
         using PluginHostHttp host = new(transport, new RequestPolicyState(), description.Sources);
-        SourceAdapterTests.TestWorker worker = Worker(description, async (_, _, _, token) =>
+        await using SourceAdapterTests.TestWorker worker = Worker(description, async (_, _, _, token) =>
         {
             // The SDK failure still contains its original broad code/raw body failure text.
             return Assert.IsType<HostHttpFailure>(await host.SendAsync(Request("/body?token=" + Secret), token));
@@ -549,7 +549,7 @@ public sealed class PluginSourceRequestProgressBridgeTests
             try { await StopAsync().WaitAsync(Deadline); }
             finally
             {
-                try { await _queue.StopAllAsync().WaitAsync(Deadline); }
+                try { await _queue.DisposeAsync().AsTask().WaitAsync(Deadline); }
                 finally { _source.Dispose(); _media.Dispose(); _mediaHandler.Dispose(); _profile.Dispose(); }
             }
         }

@@ -35,6 +35,90 @@ public sealed class ArchivePreviewTests
         Assert.False(Directory.Exists(Path.GetDirectoryName(absentMediaPath)));
     }
 
+    [Theory]
+    [InlineData("custom", "op text")]
+    [InlineData("4chan", "")]
+    public async Task ProviderOpeningTitleUsesOrdinalOnlyForOpaqueIdentifiers(string source, string expected)
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        ResourceId thread = new(source, "b", "42");
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+        await catalog.CaptureAsync(new CapturedThreadSnapshot(thread, "https://example.test/b/thread/42", "",
+            ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory.Path,
+            [new CapturedPost("43", 0, PostFieldPresence.Html, Html: "op text")]));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
+        var title = await reader.ReadThreadTitleAsync(thread, false, default);
+        Assert.Equal(expected, title!.Value.OpeningText);
+        var preview = Assert.Single(await reader.ReadThreadPreviewsAsync([thread], new HashSet<ResourceId> { thread }, false, default)).Value;
+        Assert.Equal(expected, preview.VisibleOpeningTitle);
+    }
+
+    [Fact]
+    public async Task PartialArchiveWithoutOpeningPostKeepsPreviewTextButNoOpeningText()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+        await catalog.CaptureAsync(new CapturedThreadSnapshot(Id, "https://example.test/b/thread/42", "",
+            ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory.Path,
+            [new CapturedPost("43", 1, PostFieldPresence.Html, Html: "a reply")]));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
+        ArchiveThreadPreview preview = Assert.Single(await reader.ReadThreadPreviewsAsync([Id])).Value;
+
+        Assert.Equal("a reply", preview.FirstCapturedText);
+        Assert.Equal("", preview.OpeningText);
+        // The list title agrees with the reader even if only a reply was captured.
+        Assert.Equal("No. 42", ThreadTitleText.Display(Id, "", preview.OpeningText));
+        var title = await reader.ReadThreadTitleAsync(Id, showSpoilers: false, default);
+        Assert.Equal(string.Empty, title!.Value.OpeningText);
+    }
+
+    [Fact]
+    public async Task OpeningTextIsSetWhenTheFirstPostIsTheOpeningPost()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+        await catalog.CaptureAsync(new CapturedThreadSnapshot(Id, "https://example.test/b/thread/42", "",
+            ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory.Path,
+            [new CapturedPost("42", 0, PostFieldPresence.Html, Html: "op text"),
+             new CapturedPost("43", 1, PostFieldPresence.Html, Html: "reply")]));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
+        Assert.Equal("op text", Assert.Single(await reader.ReadThreadPreviewsAsync([Id])).Value.OpeningText);
+    }
+
+    [Fact]
+    public async Task TwoChOpeningPostSuppliesTheListPreviewWhenAReplySortsFirstByStoredOrdinalAndTextId()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+        ResourceId id = new("2ch", "gg", "649638");
+        DateTimeOffset captured = new(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
+        await catalog.CaptureAsync(new CapturedThreadSnapshot(id, "https://example.test/gg/res/649638.html", "",
+            ThreadSourceState.Archived, captured, directory.Path,
+            [
+                new CapturedPost("649638", 0, PostFieldPresence.PostedAt | PostFieldPresence.Html | PostFieldPresence.Attachments,
+                    PostedAt: new DateTimeOffset(2017, 1, 1, 0, 0, 0, TimeSpan.Zero), Html: "opening post",
+                    Attachments: [new CapturedAttachment(0, "op-image", OriginalFileName: "189223244.jpg")]),
+                new CapturedPost("2380017", 0, PostFieldPresence.Html, Html: "&gt;&gt;2380017"),
+                new CapturedPost("2380018", 0, PostFieldPresence.Attachments,
+                    Attachments: [new CapturedAttachment(0, "reply-image", OriginalFileName: "reply.jpg")])
+            ]) { DecimalPostOrder = true });
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
+        ArchiveThreadPreview preview = Assert.Single(await reader.ReadThreadPreviewsAsync([id])).Value;
+
+        var title = await reader.ReadThreadTitleAsync(id, false, default);
+        Assert.Equal("opening post", title!.Value.OpeningText);
+        Assert.Equal("649638", preview.FirstPostId);
+        Assert.Equal("opening post", preview.FirstCapturedText);
+        Assert.Equal("opening post", preview.OpeningText);
+        CapturedAttachment image = Assert.Single(preview.Attachments);
+        Assert.Equal("189223244.jpg", image.OriginalFileName);
+        Assert.Equal(image, preview.FirstAttachment);
+    }
+
     [Fact]
     public async Task MissingThreadsAndEmptyRegistrationsAreHandledWithoutFullThreadRead()
     {

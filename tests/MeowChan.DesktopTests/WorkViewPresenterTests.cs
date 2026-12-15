@@ -20,9 +20,10 @@ public sealed class WorkViewPresenterTests
         foreach (WorkView view in WorkViewSetting.All)
         {
             OverflowMode expected = view == WorkView.Barebones ? OverflowMode.Always : OverflowMode.AsNeeded;
-            // Columns… is under More in Barebones and Simple (plan §1.3), on the bar in Advanced.
+            // The Downloads row offers Columns directly in every work view. Physical width still governs an AsNeeded slot.
             Assert.True(WorkViewPresenter.ApplyToolBarItem(columns, view));
-            Assert.Equal(view == WorkView.Advanced ? OverflowMode.AsNeeded : OverflowMode.Always, ToolBar.GetOverflowMode(columns));
+            Assert.Equal(OverflowMode.AsNeeded, ToolBar.GetOverflowMode(columns));
+            Assert.False(columns.GetValue(ActionToolBar.PreferOverflowProperty));
             Assert.False(WorkViewPresenter.ApplyToolBarItem(plain, view));
             Assert.Equal(OverflowMode.Never, ToolBar.GetOverflowMode(plain));
             Assert.True(WorkViewPresenter.ApplyToolBarItem(later, view, "archive.results.other"));
@@ -30,8 +31,9 @@ public sealed class WorkViewPresenterTests
             Assert.False(ActionToolBar.GetOmitted(columns));
         }
         // R6: a non-default state brings an overflowed item back onto the bar.
-        WorkViewPresenter.ApplyToolBarItem(columns, WorkView.Barebones, nonDefaultState: true);
-        Assert.Equal(OverflowMode.AsNeeded, ToolBar.GetOverflowMode(columns));
+        WorkViewPresenter.ApplyToolBarItem(later, WorkView.Barebones, "archive.results.other", nonDefaultState: true);
+        Assert.Equal(OverflowMode.AsNeeded, ToolBar.GetOverflowMode(later));
+        Assert.False(later.GetValue(ActionToolBar.PreferOverflowProperty));
     }
 
     [Fact]
@@ -67,16 +69,16 @@ public sealed class WorkViewPresenterTests
     public void GateCombinesStateAndViewAndRemembersTheState()
     {
         TextBlock hint = new();
-        WorkViewElement.SetId(hint, "downloads.intake.url-hint"); // Hidden, Hidden, Direct
+        WorkViewElement.SetId(hint, "media.status.untagged"); // Hidden, Direct, Direct
         WorkViewGate.Apply(hint, WorkView.Advanced);
         Assert.True(hint.IsVisible);
-        WorkViewGate.Apply(hint, WorkView.Simple);
+        WorkViewGate.Apply(hint, WorkView.Barebones);
         Assert.False(hint.IsVisible);
         Assert.True(WorkViewGate.HiddenByView(hint)); // its state wants it: a shortcut on it stays reachable
         WorkViewGate.Apply(hint, WorkView.Advanced, stateVisible: false);
         Assert.False(hint.IsVisible);
         Assert.False(WorkViewGate.HiddenByView(hint)); // hidden by its own state, not by the view
-        WorkViewGate.Apply(hint, WorkView.Simple, nonDefaultState: true);
+        WorkViewGate.Apply(hint, WorkView.Barebones, nonDefaultState: true);
         Assert.True(hint.IsVisible);
         Assert.Throws<InvalidOperationException>(() => WorkViewGate.Visible(new TextBlock(), WorkView.Simple));
     }
@@ -98,7 +100,7 @@ public sealed class WorkViewPresenterTests
     public void ExpandersResetOnlyWhenTheViewChanges()
     {
         Expander section = new();
-        WorkViewElement.SetId(section, "downloads.header.heading"); // any row: Hidden counts as not collapsed
+        WorkViewElement.SetId(section, "media.status.untagged"); // any row: Hidden counts as not collapsed
         section.IsExpanded = false;
         WorkViewPresenter.ApplyExpander(section, WorkView.Simple, viewChanged: false);
         Assert.False(section.IsExpanded); // the user's choice stays for the session (R13)

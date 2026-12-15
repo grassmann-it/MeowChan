@@ -1,3 +1,4 @@
+using System;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop;
@@ -7,6 +8,24 @@ namespace MeowChan;
 
 public partial class ArchivePage
 {
+    private string? _presentedThreadTitle;
+
+    internal string ArchivePageName => Texts.T("nav.archive");
+    internal Control ThreadListFocusScope => ArchiveListPane;
+    internal Control ReaderPane => ArchiveReaderPane;
+    internal Control ReaderPaneOrderAnchor => ArchiveReaderContent;
+    internal TabItem? ReaderTabFocusTarget => ArchiveContentTabs.SelectedItem as TabItem;
+    internal string? ReaderWindowThreadTitle => ArchiveReaderPane.IsVisible && _thread is { } thread ? ReaderTitleOf(thread) : null;
+    internal event Action? ReaderWindowThreadTitleChanged;
+
+    private void RefreshReaderWindowThreadTitle()
+    {
+        string? title = ReaderWindowThreadTitle;
+        if (string.Equals(_presentedThreadTitle, title, StringComparison.Ordinal)) return;
+        _presentedThreadTitle = title;
+        ReaderWindowThreadTitleChanged?.Invoke();
+    }
+
     private void InitializeArchivePresentation()
     {
         SearchStateChanged += RefreshArchiveSearchContext;
@@ -22,7 +41,8 @@ public partial class ArchivePage
     {
         bool draft = _appliedSearch != null && HasUnappliedSearchDraft;
         int count = _appliedFilterCount;
-        string label = Texts.T("archive.filters") + (draft ? " · " + Texts.T("archive.unappliedShort") : string.Empty);
+        string label = _threadStripApplied ? Texts.T("media.filters")
+            : Texts.T("archive.filters") + (draft ? " · " + Texts.T("archive.unappliedShort") : string.Empty);
         string name = count > 0 ? Texts.Count("archive.filters.countName", count) : Texts.T("archive.filters");
         ArchiveFilterDraftNote.IsVisible = draft;
         ArchiveFilterDraftNote.Text = draft ? Texts.T("archive.filterDraftNote") : string.Empty;
@@ -34,10 +54,13 @@ public partial class ArchivePage
         TextBlock summary = ArchiveSelectionSummary;
         int count = FrozenArchiveSelection().Length;
         ArchiveThreadRow? lead = ArchiveLead;
-        summary.IsVisible = count > 0;
-        summary.Text = count > 0 ? Texts.T("archive.selectionPage", count, lead?.Summary.Id.Thread ?? "—") : string.Empty;
-        string? detail = lead == null ? null : summary.Text + " · " + lead.TitleOrId + " · " + lead.Identity;
+        summary.IsVisible = count > 1;
+        summary.Text = count > 1 ? Texts.T("archive.selectionCount", count) : string.Empty;
+        string? detail = count > 1 && lead != null ? Texts.T("archive.selectionPage", count, lead.Summary.Id.Thread)
+            + " · " + lead.TitleOrId : null;
         ToolTip.SetTip(summary, detail);
         AutomationProperties.SetHelpText(summary, detail ?? string.Empty);
+        UpdateStripHeaderContext();
+        UpdateArchiveResultsBar();
     }
 }

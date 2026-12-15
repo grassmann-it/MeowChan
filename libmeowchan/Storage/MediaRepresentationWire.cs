@@ -2,12 +2,13 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
+using MeowChan.Archive;
 
 namespace MeowChan.Storage;
 
 /// <summary>
-/// Checks only the passive inventory's JSON shape before typed deserialization.
-/// Existing manifest fields and all inventory semantics are validated by the caller.
+/// Projects the passive inventory from its JSON elements while checking their exact shape.
+/// All inventory semantics are validated by the caller.
 /// </summary>
 internal static class MediaRepresentationWire
 {
@@ -33,61 +34,64 @@ internal static class MediaRepresentationWire
     private static readonly string[] BlobFields = ["RelativeFileName", "Actual"];
     private static readonly string[] SupersessionFields = ["RevisionKey", "SupersededSha256"];
 
-    internal static void Validate(JsonElement root, int sourceVersion, CancellationToken ct)
+    internal static void Read(JsonElement evidence, JsonElement derived, JsonElement supersedes,
+        bool isRepresentation, CancellationToken ct, out MediaOriginalEvidence[]? originalRecords,
+        out MediaDerivedRepresentation[]? derivedRecords, out MediaSupersession[]? supersessionRecords)
     {
         ct.ThrowIfCancellationRequested();
-        if (root.ValueKind != JsonValueKind.Object) throw Invalid();
-        bool hasEvidence = root.TryGetProperty("OriginalEvidence", out JsonElement evidence);
-        bool hasDerived = root.TryGetProperty("DerivedRepresentations", out JsonElement derived);
-        if (root.TryGetProperty("Supersedes", out JsonElement supersedes))
+        originalRecords = null;
+        derivedRecords = null;
+        supersessionRecords = null;
+        if (supersedes.ValueKind != JsonValueKind.Undefined)
         {
-            // Only a representation manifest may supersede, and only with exact records.
-            if (sourceVersion != 6 || supersedes.ValueKind != JsonValueKind.Array
+            if (!isRepresentation || supersedes.ValueKind != JsonValueKind.Array
                 || supersedes.GetArrayLength() > MaximumRecords) throw Invalid();
+            supersessionRecords = new MediaSupersession[supersedes.GetArrayLength()];
+            int index = 0;
             foreach (JsonElement item in supersedes.EnumerateArray())
             {
                 Fields(item, SupersessionFields, ct);
-                Text(item.GetProperty("RevisionKey"));
-                Text(item.GetProperty("SupersededSha256"));
+                supersessionRecords[index++] = new(Text(item.GetProperty("RevisionKey")), Text(item.GetProperty("SupersededSha256")));
             }
         }
-        if (sourceVersion != 6)
+
+        if (!isRepresentation)
         {
             // Do not let legacy projection silently erase even empty/null inventories.
-            if (hasEvidence || hasDerived) throw Invalid();
+            if (evidence.ValueKind != JsonValueKind.Undefined || derived.ValueKind != JsonValueKind.Undefined) throw Invalid();
             return;
         }
-        // Unsupported future versions are rejected by the caller before this check.
-        if (!hasEvidence || !hasDerived || evidence.ValueKind != JsonValueKind.Array
-            || derived.ValueKind != JsonValueKind.Array) throw Invalid();
-        if ((long)evidence.GetArrayLength() + derived.GetArrayLength() > MaximumRecords) throw Invalid();
+
+        if (evidence.ValueKind != JsonValueKind.Array || derived.ValueKind != JsonValueKind.Array
+            || (long)evidence.GetArrayLength() + derived.GetArrayLength() > MaximumRecords) throw Invalid();
+        originalRecords = new MediaOriginalEvidence[evidence.GetArrayLength()];
+        int originalIndex = 0;
         foreach (JsonElement item in evidence.EnumerateArray())
         {
             Fields(item, EvidenceFields, ct);
-            Occurrence(item.GetProperty("Occurrence"), ct);
-            Metadata(item.GetProperty("Metadata"), ct);
-            Int(item.GetProperty("IncomingStatus"));
             JsonElement original = item.GetProperty("OriginalByteVersion");
-            if (original.ValueKind != JsonValueKind.Null) Integrity(original, ct);
-            Origin(item.GetProperty("Origin"), ct);
+            originalRecords[originalIndex++] = new(Occurrence(item.GetProperty("Occurrence"), ct),
+                Metadata(item.GetProperty("Metadata"), ct), (MediaObservedContentStatus)Int(item.GetProperty("IncomingStatus")),
+                original.ValueKind == JsonValueKind.Null ? null : Integrity(original, ct),
+                Origin(item.GetProperty("Origin"), ct));
         }
+
+        derivedRecords = new MediaDerivedRepresentation[derived.GetArrayLength()];
+        int derivedIndex = 0;
         foreach (JsonElement item in derived.EnumerateArray())
         {
             Fields(item, DerivedFields, ct);
-            Occurrence(item.GetProperty("Parent"), ct);
-            Integrity(item.GetProperty("SourceVersion"), ct);
-            Int(item.GetProperty("Kind"));
-            Int(item.GetProperty("IncomingStatus"));
             JsonElement blob = item.GetProperty("Blob");
+            MediaDerivedBlob? content = null;
             if (blob.ValueKind != JsonValueKind.Null)
             {
                 Fields(blob, BlobFields, ct);
-                Text(blob.GetProperty("RelativeFileName"));
-                Integrity(blob.GetProperty("Actual"), ct);
+                content = new(Text(blob.GetProperty("RelativeFileName")), Integrity(blob.GetProperty("Actual"), ct));
             }
-            Origin(item.GetProperty("Origin"), ct);
+            derivedRecords[derivedIndex++] = new(Occurrence(item.GetProperty("Parent"), ct), Integrity(item.GetProperty("SourceVersion"), ct),
+                (MediaDerivedKind)Int(item.GetProperty("Kind")), (MediaDerivedStatus)Int(item.GetProperty("IncomingStatus")),
+                content, Origin(item.GetProperty("Origin"), ct));
         }
-        ct.ThrowIfCancellationRequested();
     }
 
     internal static bool HasReadableProperty(ReadOnlySpan<byte> bytes, CancellationToken ct)
@@ -110,72 +114,64 @@ internal static class MediaRepresentationWire
         return false;
     }
 
-    private static void Occurrence(JsonElement value, CancellationToken ct)
+    private static MediaOccurrence Occurrence(JsonElement value, CancellationToken ct)
     {
         Fields(value, OccurrenceFields, ct);
         JsonElement resource = value.GetProperty("Resource");
         Fields(resource, ResourceFields, ct);
-        Text(resource.GetProperty("Source"));
-        Text(resource.GetProperty("Board"));
-        NullableText(resource.GetProperty("Thread"));
-        Text(value.GetProperty("PostId"));
-        Int(value.GetProperty("Position"));
-        NullableText(value.GetProperty("OriginalRevisionKey"));
+        return new MediaOccurrence(new ResourceId(Text(resource.GetProperty("Source")), Text(resource.GetProperty("Board")),
+            NullableText(resource.GetProperty("Thread"))), Text(value.GetProperty("PostId")), Int(value.GetProperty("Position")),
+            NullableText(value.GetProperty("OriginalRevisionKey")));
     }
 
-    private static void Metadata(JsonElement value, CancellationToken ct)
+    private static CapturedAttachment Metadata(JsonElement value, CancellationToken ct)
     {
         Fields(value, MetadataFields, ct, MetadataOptionalFields);
-        Int(value.GetProperty("Position"));
-        NullableText(value.GetProperty("MediaId"));
-        Text(value.GetProperty("Variant"));
-        NullableText(value.GetProperty("Url"));
-        NullableText(value.GetProperty("OriginalFileName"));
-        NullableText(value.GetProperty("PlannedPath"));
         JsonElement size = value.GetProperty("ExpectedSize");
-        if (size.ValueKind != JsonValueKind.Null) Long(size);
-        NullableText(value.GetProperty("ExpectedMd5"));
-        JsonValueKind deleted = value.GetProperty("IsDeleted").ValueKind;
-        if (deleted is not (JsonValueKind.True or JsonValueKind.False)) throw Invalid();
+        JsonElement deleted = value.GetProperty("IsDeleted");
+        if (deleted.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw Invalid();
         bool hasWidth = value.TryGetProperty("Width", out JsonElement width);
         bool hasHeight = value.TryGetProperty("Height", out JsonElement height);
-        // Pre-dimensions v6 manifests have neither field; current manifests write
-        // both fields (including explicit nulls). Never accept a half-upgraded pair.
+        // Pre-dimensions manifests omit both fields. Later writers record the pair.
         if (hasWidth != hasHeight) throw Invalid();
-        if (hasWidth)
+        JsonElement sizeHint = value.GetProperty("ProviderSizeHint");
+        MediaProviderSizeHint? hint = null;
+        if (sizeHint.ValueKind != JsonValueKind.Null)
         {
-            PositiveNullableInt(width);
-            PositiveNullableInt(height);
+            Fields(sizeHint, SizeHintFields, ct);
+            hint = new(Text(sizeHint.GetProperty("RawValue")), Text(sizeHint.GetProperty("UnitLabel")),
+                (MediaSizePrecision)Int(sizeHint.GetProperty("Precision")));
         }
-        NullableText(value.GetProperty("ExpectedSha256"));
-        NullableText(value.GetProperty("ExpectedSha1"));
-        NullableText(value.GetProperty("AttachmentRevisionKey"));
-        JsonElement hint = value.GetProperty("ProviderSizeHint");
-        if (hint.ValueKind != JsonValueKind.Null)
+
+        return new CapturedAttachment(Int(value.GetProperty("Position")), NullableText(value.GetProperty("MediaId")),
+            Text(value.GetProperty("Variant")), NullableText(value.GetProperty("Url")), NullableText(value.GetProperty("OriginalFileName")),
+            NullableText(value.GetProperty("PlannedPath")), size.ValueKind == JsonValueKind.Null ? null : Long(size),
+            NullableText(value.GetProperty("ExpectedMd5")), deleted.GetBoolean())
         {
-            Fields(hint, SizeHintFields, ct);
-            Text(hint.GetProperty("RawValue"));
-            Text(hint.GetProperty("UnitLabel"));
-            Int(hint.GetProperty("Precision"));
-        }
+            Width = hasWidth ? PositiveNullableInt(width) : null,
+            Height = hasHeight ? PositiveNullableInt(height) : null,
+            ExpectedSha256 = NullableText(value.GetProperty("ExpectedSha256")),
+            ExpectedSha1 = NullableText(value.GetProperty("ExpectedSha1")),
+            AttachmentRevisionKey = NullableText(value.GetProperty("AttachmentRevisionKey")),
+            ProviderSizeHint = hint
+        };
     }
 
-    private static void Integrity(JsonElement value, CancellationToken ct)
+    private static MediaActualIntegrity Integrity(JsonElement value, CancellationToken ct)
     {
         Fields(value, IntegrityFields, ct);
-        Long(value.GetProperty("Length"));
-        Text(value.GetProperty("Md5"));
-        Text(value.GetProperty("Sha256"));
-        NullableText(value.GetProperty("Sha1"));
+        return new MediaActualIntegrity(Long(value.GetProperty("Length")), Text(value.GetProperty("Md5")), Text(value.GetProperty("Sha256")))
+        {
+            Sha1 = NullableText(value.GetProperty("Sha1"))
+        };
     }
 
-    private static void Origin(JsonElement value, CancellationToken ct)
+    private static MediaPassiveObservation Origin(JsonElement value, CancellationToken ct)
     {
         Fields(value, OriginFields, ct);
-        Text(value.GetProperty("OperationId"));
-        Text(value.GetProperty("PackageFingerprint"));
         JsonElement time = value.GetProperty("ImportedAtUtc");
-        if (time.ValueKind != JsonValueKind.String || !time.TryGetDateTimeOffset(out _)) throw Invalid();
+        if (time.ValueKind != JsonValueKind.String || !time.TryGetDateTimeOffset(out DateTimeOffset importedAt)) throw Invalid();
+        return new(Text(value.GetProperty("OperationId")), Text(value.GetProperty("PackageFingerprint")), importedAt);
     }
 
     private static void Fields(JsonElement value, string[] names, CancellationToken ct,
@@ -203,31 +199,22 @@ internal static class MediaRepresentationWire
         if (seen != (1u << names.Length) - 1) throw Invalid();
     }
 
-    private static void Text(JsonElement value)
-    {
-        if (value.ValueKind != JsonValueKind.String) throw Invalid();
-    }
+    private static string Text(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String ? value.GetString()! : throw Invalid();
 
-    private static void NullableText(JsonElement value)
-    {
-        if (value.ValueKind != JsonValueKind.Null) Text(value);
-    }
+    private static string? NullableText(JsonElement value) => value.ValueKind == JsonValueKind.Null ? null : Text(value);
 
-    private static void Int(JsonElement value)
-    {
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out _)) throw Invalid();
-    }
+    private static int Int(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int result) ? result : throw Invalid();
 
-    private static void Long(JsonElement value)
-    {
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out _)) throw Invalid();
-    }
+    private static long Long(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long result) ? result : throw Invalid();
 
-    private static void PositiveNullableInt(JsonElement value)
+    private static int? PositiveNullableInt(JsonElement value)
     {
-        if (value.ValueKind == JsonValueKind.Null) return;
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int result) || result <= 0)
-            throw Invalid();
+        if (value.ValueKind == JsonValueKind.Null) return null;
+        int result = Int(value);
+        return result > 0 ? result : throw Invalid();
     }
 
     private static InvalidDataException Invalid() => new("Invalid passive media inventory shape.");

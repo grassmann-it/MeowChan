@@ -19,9 +19,11 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Tags;
 using MeowChan.Testing;
 using MeowChan.Tests.Shared;
 using SkiaSharp;
@@ -33,10 +35,11 @@ namespace MeowChan.DesktopSmoke;
 // details, provider tags (apart from private tags) and every finding, group by equal bytes, open in the gallery with the
 // provider context, share favorites with the gallery, and stay exactly the same after the watchers are removed and the
 // app is restarted without any provider. Managed input only; screenshots in Light and Dark.
-internal static class BooruMediaChecks
+internal static partial class BooruMediaChecks
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
     private static readonly ResourceId Chan = new("booru-media-fixture", "g", "900");
+    private static readonly ResourceId ComparisonChan = new("booru-media-fixture", "g", "901");
     private static readonly DateTimeOffset Observed = DateTimeOffset.Parse("2026-11-12T12:00:00Z");
     private static readonly Dictionary<string, byte[]> Files = new()
     {
@@ -66,7 +69,8 @@ internal static class BooruMediaChecks
                 + "source tags apart from an unavailable own-tag section, open and copy of the canonical post link, copy of source tags (all, per category, marked, "
                 + "explicitly as a two-tag query, refused over two tags, failing clipboard), unsent draft on the hosted Booru page, no search action when unavailable or hidden, "
                 + "no stale handoff after availability, presentation or composition changes, gallery provider context, a favorite shared by gallery and "
-                + "media page, nothing written to private tags; identical after watcher removal and a restart without a provider. Light and Dark screenshots.");
+                + "media page, and separate private tags and ratings checked with temporary writes. Source-tag actions never write private tags. "
+                + "The local media are identical after watcher removal and a restart without a provider. Light and Dark screenshots.");
         }
         finally
         {
@@ -97,9 +101,12 @@ internal static class BooruMediaChecks
         ],
         SourceClaim: "https://source.example/art/" + id);
 
-    private static async Task SeedAsync(string profile)
+    private static async Task SeedAsync(string profile, bool comparisonLocalPair = false)
     {
-        new Config { DownloadsPaused = true, SaveUrlsOnExit = false, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Simple" }.SaveConfig(profile);
+        // Each replacement composition must reserve a fresh in-memory draft. The media restart below retains
+        // the catalog and media, while dedicated Booru tab tests cover restoring searches from the profile.
+        new Config { DownloadsPaused = true, SaveUrlsOnExit = false, CloseToTray = false, MinimizeToTray = false,
+            WorkspaceMode = "Simple", RestoreBooruSearchTabs = false }.SaveConfig(profile);
         // A chan thread with one loose file: the source filter must tell it apart from the provider media.
         string chanDirectory = Path.Combine(profile, "media", "chan");
         await WriteOriginalAsync(chanDirectory, "chan.png", "m-chan", Files["900"]);
@@ -108,9 +115,19 @@ internal static class BooruMediaChecks
             await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
             await catalog.CaptureAsync(new CapturedThreadSnapshot(Chan, "https://offline.invalid/900", "Chan thread", ThreadSourceState.Archived,
                 DateTimeOffset.UnixEpoch, chanDirectory, [new CapturedPost("900", 0, PostFieldPresence.All, Html: "No attachments.")]));
+            if (comparisonLocalPair)
+            {
+                string second = Path.Combine(profile, "media", "chan-second");
+                await WriteOriginalAsync(second, "chan-second.png", "m-chan-second", Picture(SKColors.SlateBlue, SKColors.Orange));
+                await catalog.CaptureAsync(new CapturedThreadSnapshot(ComparisonChan, "https://offline.invalid/901", "Second chan thread",
+                    ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, second, [new CapturedPost("901", 0, PostFieldPresence.All, Html: "No attachments.")]));
+            }
         }
         // The Danbooru catalog exactly as finished original downloads leave it: files and manifests in post folders, a claim and a link per post.
         using ProfileLease booru = ProfileLease.Acquire(profile);
+        booru.Admission.CompleteStartup();
+        using (var writer = booru.Admission.EnterOrdinaryWriter())
+            new BooruContentProfileStore(booru).SaveAdmitted(new(BooruPostClaimRating.Explicit, "", []), 0, writer);
         BooruCatalogStore store = new(profile, booru);
         BooruPostClaimTag[] tags123 =
         [
@@ -141,7 +158,7 @@ internal static class BooruMediaChecks
         store.UpsertWatcher(new("w2", "danbooru", "blue_sky", "Active", Observed));
     }
 
-    private static async Task WriteOriginalAsync(string directory, string name, string mediaId, byte[] bytes)
+    internal static async Task WriteOriginalAsync(string directory, string name, string mediaId, byte[] bytes)
     {
         Directory.CreateDirectory(directory);
         await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes);
@@ -168,7 +185,6 @@ internal static class BooruMediaChecks
         await UntilAsync(() => host.State == DesktopSessionState.Ready && shell.FindControl<Button>("AddUrlButton")!.IsEnabled);
         await ShowMediaAsync(shell);
         MediaPage page = shell.MediaPageForTests ?? throw new InvalidOperationException("The shell has no media page.");
-        await page.BuildTask.WaitAsync(Deadline);
         return (host, shell, page);
     }
 
@@ -179,7 +195,20 @@ internal static class BooruMediaChecks
         navigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ContentControl host = shell.FindControl<ContentControl>("MediaPageHost")!;
         await UntilAsync(() => host.IsVisible && host.Content is MediaPage);
-        await shell.MediaPageForTests!.BuildTask.WaitAsync(Deadline);
+        await WaitForMediaPublicationAsync(shell.MediaPageForTests!);
+    }
+
+    private static async Task WaitForMediaPublicationAsync(MediaPage page)
+    {
+        Task build, presentation;
+        do
+        {
+            build = page.BuildTask;
+            await build.WaitAsync(Deadline);
+            presentation = page.PresentTask;
+            await presentation.WaitAsync(Deadline);
+        }
+        while (build != page.BuildTask || presentation != page.PresentTask);
     }
 
     private static async Task CloseAsync(DesktopSessionHost host, MainWindow shell)
@@ -311,7 +340,7 @@ internal static class BooruMediaChecks
         // The page drops an open menu whenever it presents its rows again (by design); a user simply opens it again.
         for (int attempt = 1; ; attempt++)
         {
-            await page.BuildTask.WaitAsync(Deadline);
+            await WaitForMediaPublicationAsync(page);
             await SelectAsync(page, row);
             details = await MenuItemAsync(page, "media.details");
             Require(details.IsEnabled && details.Command!.CanExecute(null), phase + ": details must be offered for a downloaded provider file.");
@@ -334,7 +363,7 @@ internal static class BooruMediaChecks
         Require(host.BooruServices is null && host.Config.ShowBooruTools, phase + ": local details start without a provider composition.");
         BooruMediaDetailsDialog dialog = await OpenDetailsAsync(shell, page, row, phase);
         string post = row.Entry.BooruPostId!;
-        Require(dialog.Title == Texts.T("booru.media.detail.title", post) && shell.OwnedWindows.Contains(dialog), phase + ": details dialog title or owner.");
+        Require(dialog.Title == Texts.T("booru.media.detail.title", post, Texts.T("booru.media.badge")) && shell.OwnedWindows.Contains(dialog), phase + ": details dialog title or owner.");
         // The dialog starts on its first action, not nowhere (1.1.0 audit M6); it has no Close button (modals plan MD2: × and Escape close it).
         await UntilAsync(() => dialog.FocusManager?.GetFocusedElement() is Button { Name: "BooruOpenPost" });
 
@@ -363,7 +392,10 @@ internal static class BooruMediaChecks
             && TagList(dialog, BooruPostClaimTagCategory.Meta).Items.OfType<ListBoxItem>().Select(item => (string)item.Tag!).SequenceEqual(new[] { "highres" }),
             phase + ": source tag lists: " + string.Join(" | ", general));
         Require(!dialog.GetVisualDescendants().OfType<TextBox>().Any(), phase + ": the details must not offer a field that could write private tags.");
-        Require(Lines("BooruOwnTagsNote").Single() == Texts.T("booru.media.ownTags.unavailable"), phase + ": own-tag explanation.");
+        Button promote = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "BooruPromoteTags");
+        Require(Lines("BooruOwnTagsNote").Single() == Texts.T("tags.promotion.sourceHint")
+            && promote.IsEffectivelyVisible && !promote.IsEnabled,
+            phase + ": source tags need an explicit selection and private-target preview.");
         Require(host.GetPrivateTagSnapshot().Snapshot!.Tags.Count == 0, phase + ": provider tags must never become private tags.");
         // Every finding of the post is listed: a search and two watchers.
         string[] findings = dialog.GetVisualDescendants().OfType<SelectableTextBlock>().Where(text => text.Name == "BooruFindingsLine").Select(text => text.Text!).ToArray();
@@ -630,7 +662,7 @@ internal static class BooruMediaChecks
         try
         {
             const string originalDraft = "origin_draft", replacementDraft = "replacement_draft";
-            Require(shell.UseAsBooruSearch(originalDraft), phase + ": the originating composition must have a reachable page.");
+            Require(await shell.UseAsBooruSearch(originalDraft), phase + ": the originating composition must have a reachable page.");
             BooruPage originalPage = shell.BooruPageForTests!;
             await originalPage.ActivateAsync().WaitAsync(Deadline);
             await ShowMediaAsync(shell);
@@ -657,7 +689,7 @@ internal static class BooruMediaChecks
                     break;
                 case SearchRevocation.Replaced:
                     host.BooruServices = replacement.Services;
-                    Require(shell.UseAsBooruSearch(replacementDraft), phase + ": the replacement composition must have a reachable page.");
+                    Require(await shell.UseAsBooruSearch(replacementDraft), phase + ": the replacement composition must have a reachable page.");
                     page = shell.BooruPageForTests!;
                     draft = replacementDraft;
                     await page.ActivateAsync().WaitAsync(Deadline);
@@ -775,7 +807,8 @@ internal static class BooruMediaChecks
         await ClickAsync("BooruCopySelectedTags", 4);
         Require(copied[^1] == query && dialog.TagStatus.Text == Texts.Count("booru.media.tags.copied", 2),
             phase + ": explicit copy of the two-tag query: '" + copied[^1] + "' / " + dialog.TagStatus.Text);
-        TagList(dialog, BooruPostClaimTagCategory.Artist).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.C, KeyModifiers = KeyModifiers.Control });
+        KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        TagList(dialog, BooruPostClaimTagCategory.Artist).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.C, KeyModifiers = primary });
         await UntilAsync(() => copied.Count >= 5);
         Require(copied[^1] == query, phase + ": the copy shortcut in a tag list must copy the marked tags: '" + copied[^1] + "'");
 
@@ -822,16 +855,51 @@ internal static class BooruMediaChecks
     {
         await SelectAsync(page, row);
         MenuItem tags = await MenuItemAsync(page, "media.rating.edit");
-        // TP3 (plan 1.4): the entry stays enabled and the popover states the reason as text; nothing is tagged.
-        Require(tags.IsEnabled && tags.Command!.CanExecute(null), phase + ": the tag entry of downloaded provider media must stay enabled and explain itself.");
-        tags.Command!.Execute(null);
-        page.MediaMenu!.Close();
-        await UntilAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface: null });
-        Require(QuickTagPopover.Current!.BlockedReason == Texts.T("booru.media.tags.unavailable"),
-            phase + ": the popover must say why provider media cannot be tagged: " + QuickTagPopover.Current.BlockedReason);
-        QuickTagPopover.Current.Close();
-        Require(host.GetPrivateTagSnapshot().Snapshot!.Tags.Count == 0, phase + ": a private tag appeared.");
-        await Task.CompletedTask;
+        Require(row.State?.CanEditMediaTags == true && tags.IsEnabled && tags.Command!.CanExecute(null),
+            phase + ": a saved provider original must offer private tags for its local media.");
+        tags.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await UntilAsync(() => page.SelectionTagPopover is { IsOpen: true });
+        QuickTagPopover popover = page.SelectionTagPopover!;
+        try
+        {
+            await UntilAsync(() => popover.DecisionRow?.View.Available == true);
+            Require(popover is { Surface: { Session.IsSelection: true, AssignedButtons.Count: 0 },
+                    DecisionRow.View: { Available: true, Count: 1 } },
+                phase + ": the grouped tile must open one rating target and a tag editor with no provider tags assigned as private tags.");
+            QuickTagSurface surface = popover.Surface!;
+            Require(surface.Session.Target.Coverage().Total == 2,
+                phase + ": the tag editor must cover both local copies of the displayed bytes.");
+            PrivateTagStoreSnapshot Snapshot() => host.GetPrivateTagSnapshot().Snapshot!;
+            PrivateTagStoreSnapshot before = Snapshot();
+            Require(before.Tags.Count == 0, phase + ": opening the editor created a private tag.");
+
+            MediaLibraryEntry[] occurrences = row.Tile.Occurrences.ToArray();
+            MediaTagSubject.Local[] subjects = occurrences.Select(entry => MediaTagSubjects.Of(entry) as MediaTagSubject.Local
+                ?? throw new InvalidOperationException(phase + ": the saved post has no local tag target.")).ToArray();
+            Require(subjects.Distinct().Count() == 2 && row.Entry.BooruPostId == "125",
+                phase + ": the equal-byte group must keep two private-tag identities and show post 125.");
+            FavoriteAssetKey displayed = MediaLibraryFilterEngine.AssetKey(row.Entry)!;
+            FavoriteAssetKey other = MediaLibraryFilterEngine.AssetKey(occurrences.Single(entry => entry.BooruPostId == "123"))!;
+            GalleryDecisionRow decisions = popover.DecisionRow!;
+            decisions.StarButtons[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => decisions.View.Rating == 3 && host.GetMediaRating(displayed) == 3);
+            Require(host.GetMediaRating(other) == null, phase + ": rating the displayed post also rated the other local copy.");
+            decisions.ClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => decisions.View.Rating == null && host.GetMediaRating(displayed) == null);
+
+            const string privateTag = "booru-local-smoke";
+            await surface.Session.AddAsync(privateTag, surface.WriteToken).WaitAsync(Deadline);
+            PrivateTagStoreSnapshot tagged = Snapshot();
+            Require(tagged.Revision == before.Revision + 1 && tagged.LocalAssignments.Count == 2
+                && tagged.MediaAssignments.Count == 0 && tagged.ThreadAssignments.Count == 0
+                && subjects.All(subject => tagged.TagsOf(subject).SingleOrDefault()?.Name.Display == privateTag),
+                phase + ": tagging the group must write only its two local post copies in one revision.");
+            await host.DeletePrivateTagAsync(tagged.Tags.Single().Id, tagged.Revision).WaitAsync(Deadline);
+            PrivateTagStoreSnapshot cleared = Snapshot();
+            Require(cleared.Tags.Count == 0 && cleared.LocalAssignments.Count == 0,
+                phase + ": the temporary private tag still exists after cleanup.");
+        }
+        finally { popover.Close(); }
     }
 
     private static async Task GalleryAsync(MainWindow shell, MediaPage page, MediaLibraryTileRow group, DesktopSessionHost host, string phase,

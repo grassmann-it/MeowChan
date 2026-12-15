@@ -1,6 +1,174 @@
 # Changelog
 
-## 1.1.3 — 2026-11-29 (planned)
+## 1.2.0
+
+### Highlights
+
+- **Downloads dock and mini reader**
+  Read saved posts and inline replies in **Downloads → Details → Posts**.
+  In **Media**, open a photo or video on the resizable stage beside the grid.
+- **OLED and soft dark themes**
+  Dark uses pure black. Dark (soft) preserves the softer gray palette. Both use
+  your saved or system accent, and the theme picker groups your own themes.
+- **Booru sources and search watchers**
+  Search Danbooru, AIBooru, e621, e926, Safebooru.org, Konachan, yande.re,
+  Derpibooru and Gelbooru.com in separate tabs. Use supported search watchers
+  from Downloads, or configure the experimental Szurubooru instance template.
+  Gelbooru.com search requires credentials and approval. Its watchers are
+  unavailable in 1.2.0.
+- **Offline photo similarity**
+  Choose **Find similar…** on a saved original photo in Media or Gallery.
+  Enable the local similarity index in Settings and compare matches side by side
+  in **Find similar**.
+- **Fewer checks of unchanged media**
+  Retain the archive index and verification receipts across restarts. Recheck
+  saved media from ended threads when changes are detected or an export needs
+  verification. **Check ended threads only when files change** is on by default
+  under **Settings → Downloads**. Restored watches stagger their first check.
+
+### Added
+
+- Dock the media panel on any edge in Downloads, Media, Archive, Reader,
+  Tagging and Booru. The top dock sits directly under the title bar and above the
+  page toolbars. **F6** and **Shift+F6** move focus between panes.
+- Use the **View** flyout for page-specific display controls. Show or hide
+  panels, choose their positions or adjust tiles where those options apply.
+  Lock or reset the layout. Archive and Reader can show the thread list in a
+  horizontal strip, and Media can show the tag list in columns above or below
+  the grid.
+- Use the shared media stage for previews and comparisons. In Downloads, Media,
+  Archive and Reader, compact stage controls overlay the full-height preview by
+  default and hide after an idle delay (configurable under **Settings → Reading
+  & media → Media controls**, with a **Fixed bars** option and single-section
+  drawers). On stages for local files, use the heart and stars to mark
+  favourites and rate files. Where available, use links to filter by board,
+  open the Reader or jump to a saved post. Edit tags at the stage.
+- Move eligible originals to **Trash**. Restore multiple files with progress
+  and cancellation, or confirm **Delete permanently** or **Empty trash…**.
+  The confirmation shows protected files and warns about other known profiles
+  that may use the folder. When emptying Trash, tick **Also delete protected
+  files (n)** to include protected files.
+- Set **Maximum trash size (GiB)** and **Trash size warning (%)** under
+  **Settings → Storage and limits**. Back up files in Trash separately from
+  your profile.
+- Choose **Add to album…** on selected media. Use **Albums…** to reorder or
+  remove items and open them in the Gallery in album order. Album membership
+  protects files in Trash.
+- Choose **Quote in reply draft** to collect several posts or text selections
+  in a local draft. Copy it to the clipboard from the Reader. Each thread’s
+  draft stays in memory for the session.
+- Choose **Archive → Clean up archive…** to review media from small archived
+  threads and move selected files to Trash while keeping the saved posts.
+- See defaults and allowed ranges on numeric settings. Use **Modified only**
+  to find changed settings in the current section. Reset a setting, a section
+  or all editable settings in the draft, then save to apply the defaults.
+- Choose **Import settings into draft…** to load all portable settings from
+  a settings JSON export, including shortcuts, themes, toolbars, columns and
+  sort orders. Review the draft and save to apply it.
+- Blur local media previews from **Settings → Reading & media** and reveal
+  an individual preview temporarily by hovering over it or holding **V**.
+  Compare duplicate or conflicting imports with linked zoom and pan.
+- Customize and pin toolbar actions in Reader, Archive, Downloads, Media and
+  Gallery. Search commands with **Ctrl/⌘+K**.
+- Import colour schemes, try theme changes live and share theme packages.
+  Gallery and media controls follow the active theme. Window materials and
+  additional visual effects are optional.
+- Choose bundled sources and see their maturity and limitations in Plugins.
+  Endchan Magrathea is an experimental source and Dobrochan Refuge is Beta.
+  Capture supported 2ch and Wizchan archive threads once.
+
+### Improved
+
+- Open the thread status in Reader or Downloads to see the last and next
+  checks and use **Check now**, **Retry missing media**, **Resume all downloads
+  and checks** or **Show in downloads**. See source and storage details in
+  **Info** and failed checks in **Problems**.
+- Search within a thread with filters or regular expressions. Use **Jump to
+  day…**, follow plain-text replies such as `>>123`, and preview supported
+  saved videos on hover. Threads without a subject can use the opening post
+  to form a readable title.
+- Add, exclude or inspect Booru source tags from Details. Browse across result
+  pages with the dock open and manage saving, cancellation or retry from the
+  same action. Open saved results in Media when available.
+- Use tag kinds and parent tags, keep filters for local media and review source
+  tags or local tagger suggestions before adopting them as your own tags.
+- Confirm the storage location for several threads at once. MeowChan uses
+  matching files it finds locally and queues only missing files.
+- Open the main pages while the profile loads. On a warm start Downloads can
+  show saved rows until the live list arrives. Background verification and
+  indexing use read budgets. **Status → Performance** records from session start.
+- Start new profiles with a shared download limit of 5 MiB/s. Set parallel
+  transfer limits per source and let hardware video decoding fall back to the
+  CPU if it encounters a problem.
+- Recover from plugin worker crashes with staggered retries, and see the next
+  available action in the plugin’s status card.
+- Follow actual startup progress and open **About MeowChan → What’s new** for
+  the installed version’s changes. The header has fresh localized taglines.
+
+### Fixed
+
+- Resume queued downloads when a server pause expires, including when the
+  queue is full.
+- Keep 4chan and 8kun watches active when a request redirects to an unexpected
+  endpoint. A 404 at the thread endpoint can still end the watch.
+- On macOS, **⌘W** closes the active Booru search tab when one can be closed.
+  Otherwise it closes the current window. Closing the main window keeps
+  downloads running and **⌘Q** quits MeowChan.
+
+### Platforms
+
+- Upgrading from 1.1.x creates a separate working profile and a verified
+  pre-upgrade snapshot. The working folder replaces the old entry in
+  **Switch profile… → Known profiles**. Keep the 1.1.3 folder because MeowChan
+  may still use media stored there. Use **Return to 1.1.3…** under
+  **Settings → Profile backups** to restore the snapshot to a new folder. New
+  sources that require a separate opt-in start off. Endchan Magrathea follows
+  the Endchan plugin switch.
+- See the [1.2.0 release notes](docs/releases/v1.2.0.md) for downloads,
+  platform requirements, upgrade details and the full changes.
+
+- **Deutsch**
+  Die Medienbühne in Downloads, Medien, Archiv und Reader nutzt standardmäßig
+  ein halbtransparentes Bedien-Overlay mit automatischem Ausblenden (unter
+  **Einstellungen → Lesen & Medien → Media-Controls** anpassbar oder auf
+  **Feste Leiste** umschaltbar). **Dunkel** verwendet reines Schwarz für OLED,
+  **Dunkel (weich)** behält die sanfteren Grautöne.
+
+  Öffne **Ähnliche finden…** für ein lokal gespeichertes Originalfoto.
+  Vergleiche Treffer nebeneinander im Fenster **Ähnliche finden**.
+
+  **Beendete Threads nur bei Dateiänderungen prüfen** ist unter
+  **Einstellungen → Downloads** standardmäßig an.
+
+  Im Thread-Status findest du **Jetzt prüfen**, **Fehlende Medien laden**,
+  **Alle Downloads und Prüfungen fortsetzen** und **In Downloads zeigen**.
+
+  Mit **Auch geschützte Dateien löschen (n)** schließt du beim Leeren des
+  Papierkorbs geschützte Dateien ein. **Maximale Papierkorbgröße (GiB)** und
+  **Warnschwelle für Papierkorbgröße (%)** stehen unter **Einstellungen →
+  Speicher und Grenzen**. Sichere Papierkorbdateien separat vom Profil.
+
+  Füge markierte Medien mit **Zu Album hinzufügen…** zu einem Album hinzu.
+  Unter **Alben…** kannst du Einträge umsortieren, entfernen und in
+  Albumreihenfolge in der Galerie öffnen. Die Albumzuordnung schützt Dateien
+  im Papierkorb.
+
+  Sammle mehrere Beiträge oder Textauswahlen mit **Im Antwortentwurf zitieren**
+  in einem lokalen Entwurf und kopiere ihn aus dem Reader. Jeder Thread behält
+  seinen Entwurf für die Sitzung im Arbeitsspeicher.
+
+  Beim Upgrade ersetzt der neue Arbeitsordner den alten Eintrag unter
+  **Profil wechseln… → Bekannte Profile**. Behalte den 1.1.3-Profilordner.
+  MeowChan kann weiterhin Medien daraus verwenden. Mit **Zu 1.1.3
+  zurückkehren…** unter **Einstellungen → Profilsicherungen** stellst du den
+  Upgrade-Snapshot in einem neuen Ordner wieder her. Neue Quellen, die du
+  eigens aktivieren musst, sind zunächst aus. Für Endchan Magrathea gilt der
+  Schalter des Endchan-Plugins.
+
+  Die [deutschen Release-Notes](docs/releases/v1.2.0.md#deutsch) enthalten die
+  vollständigen Änderungen, Downloads und Upgrade-Hinweise.
+
+## 1.1.3 — 2026-11-26
 
 - Play selected GIFs in the Reader, Media and Tagging sidebars when interface
   animations are enabled. Booru plays animated previews and samples from the source.

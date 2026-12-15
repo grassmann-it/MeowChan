@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Avalonia.Automation;
+using Avalonia.Controls;
 using MeowChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -57,11 +58,12 @@ public sealed class UpdateNotificationTests
     public async Task SkippedVersionIsSilentAndANewerVersionShowsAgain()
     {
         string profile = Path.Combine(Path.GetTempPath(), "meowchan-update-notify-" + Guid.NewGuid().ToString("N"));
-        Handler handler = new() { Body = Release("2.0.0") };
+        using Handler handler = new() { Body = Release("2.0.0") };
         try
         {
             UpdateNotifier notifier = new();
-            await using (UpdateSession first = new(profile, new Config(), new HttpClient(handler), new UpdateServiceTests.FakeTime(), () => null, SemanticVersion.Parse("1.0.0")))
+            using (HttpClient firstClient = new(handler, disposeHandler: false))
+            await using (UpdateSession first = new(profile, new Config(), firstClient, new UpdateServiceTests.FakeTime(), () => null, SemanticVersion.Parse("1.0.0")))
             {
                 await first.CheckAsync(UpdateCheckKind.Automatic);
                 Assert.Equal("2.0.0", notifier.Evaluate(first.View, true, true)?.Version.ToString());
@@ -74,7 +76,8 @@ public sealed class UpdateNotificationTests
             }
             // After a restart the skipped version stays silent: no toast, no indicator.
             handler.Body = Release("2.0.0");
-            await using (UpdateSession restarted = new(profile, new Config(), new HttpClient(handler), new UpdateServiceTests.FakeTime(), () => null, SemanticVersion.Parse("1.0.0")))
+            using (HttpClient restartClient = new(handler, disposeHandler: false))
+            await using (UpdateSession restarted = new(profile, new Config(), restartClient, new UpdateServiceTests.FakeTime(), () => null, SemanticVersion.Parse("1.0.0")))
             {
                 await restarted.CheckAsync(UpdateCheckKind.Automatic);
                 Assert.Null(restarted.View.Update);
@@ -95,14 +98,17 @@ public sealed class UpdateNotificationTests
         string profile = Path.Combine(Path.GetTempPath(), "meowchan-update-notify-" + Guid.NewGuid().ToString("N"));
         try
         {
-            await using UpdateSession disabled = new(profile, new Config(), new HttpClient(new Handler { Body = Release("2.0.0") }),
+            using Handler handler = new() { Body = Release("2.0.0") };
+            using HttpClient disabledClient = new(handler, disposeHandler: false);
+            await using UpdateSession disabled = new(profile, new Config(), disabledClient,
                 new UpdateServiceTests.FakeTime(), () => "1", SemanticVersion.Parse("1.0.0"));
             await disabled.CheckAsync(UpdateCheckKind.Automatic);
             Assert.True(disabled.View.EnvironmentDisabled);
             Assert.Null(disabled.View.Update);
             Assert.Null(new UpdateNotifier().Evaluate(disabled.View, true, true));
+            using HttpClient offClient = new(handler, disposeHandler: false);
             await using UpdateSession off = new(profile + "-off", new Config { AutomaticUpdateChecks = false },
-                new HttpClient(new Handler { Body = Release("2.0.0") }), new UpdateServiceTests.FakeTime(), () => null, SemanticVersion.Parse("1.0.0"));
+                offClient, new UpdateServiceTests.FakeTime(), () => null, SemanticVersion.Parse("1.0.0"));
             await off.CheckAsync(UpdateCheckKind.Automatic);
             Assert.Null(off.View.Update);
             Assert.Null(new UpdateNotifier().Evaluate(off.View, false, true));
@@ -116,8 +122,10 @@ public sealed class UpdateNotificationTests
     [Theory]
     [InlineData("en", "MeowChan 2.0.0 is available", "Release notes", "Later", "Skip this version")]
     [InlineData("de", "MeowChan 2.0.0 ist verfügbar", "Versionshinweise", "Später", "Diese Version überspringen")]
-    public async Task ToastHasTitleThreeNamedActionsAndRunsExactlyOne(string language, string title, string notes, string later, string skip)
+    public void ToastHasTitleThreeNamedActionsAndRunsExactlyOne(string language, string title, string notes, string later, string skip) =>
+        BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previous = Texts.Language;
         try
         {
@@ -132,18 +140,23 @@ public sealed class UpdateNotificationTests
                     new FeedbackToastAction(Texts.T("updates.toastLater"), () => { ran.Add("later"); return Task.CompletedTask; }),
                     new FeedbackToastAction(Texts.T("updates.skip"), () => { ran.Add("skip"); return Task.CompletedTask; })
                 });
-            Assert.Equal(new[] { notes, later, skip }, toast.ActionButtons.Select(button => (string)button.Content!).ToArray());
+            Assert.Equal(new[] { notes, later }, toast.ActionButtons.Select(button => (string)button.Content!).ToArray());
             Assert.All(toast.ActionButtons, button => Assert.Equal((string)button.Content!, AutomationProperties.GetName(button)));
             Assert.Equal(FeedbackToastContent.AccessibleName(title, Texts.T("updates.toastMessage")), AutomationProperties.GetName(toast));
-            Assert.Equal(3, toast.ActionButtons.Select(button => button.Name).Distinct().Count());
-            await toast.RunActionAsync(1);
-            await toast.RunActionAsync(2); // The toast is done after one choice.
-            Assert.Equal(new[] { "later" }, ran);
+            Assert.Equal(2, toast.ActionButtons.Select(button => button.Name).Distinct().Count());
+            Button overflow = Assert.IsType<Button>(toast.MoreActionsButton);
+            Assert.Equal(Texts.T("toast.moreActions"), AutomationProperties.GetName(overflow));
+            MenuItem skipItem = Assert.IsType<MenuItem>(Assert.Single(Assert.IsType<MenuFlyout>(overflow.Flyout).Items));
+            Assert.Equal(skip, skipItem.Header);
+            skipItem.Command!.Execute(null);
+            await toast.RunActionAsync(1); // The toast is done after one choice.
+            Assert.Equal(new[] { "skip" }, ran);
+            Assert.False(overflow.IsEnabled);
             Assert.Equal(1, closes);
             Assert.All(toast.ActionButtons, button => Assert.False(button.IsEnabled));
         }
         finally { Texts.SetLanguage(previous); }
-    }
+    });
 
     private static string Release(string version) => JsonSerializer.Serialize(new
     {

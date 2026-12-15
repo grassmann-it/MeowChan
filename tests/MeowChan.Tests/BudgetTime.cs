@@ -5,10 +5,13 @@ namespace MeowChan.Tests;
         private readonly object _sync = new object();
         private readonly List<ManualTimer> _timers = new List<ManualTimer>();
         private long _ticks;
+        private TimeSpan _utcOffset;
         private static readonly DateTimeOffset Start = new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() { lock (_sync) { return _ticks; } }
-        public override DateTimeOffset GetUtcNow() => Start + TimeSpan.FromTicks(GetTimestamp());
+        public override DateTimeOffset GetUtcNow() { lock (_sync) return Start + TimeSpan.FromTicks(_ticks) + _utcOffset; }
+
+        public void StepUtc(TimeSpan delta) { lock (_sync) _utcOffset += delta; }
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
@@ -34,10 +37,15 @@ namespace MeowChan.Tests;
             foreach (ManualTimer timer in due) timer.Callback(timer.State);
         }
 
-        public Task WaitForTimerAtAsync(TimeSpan elapsed) => TestWait.UntilAsync(() =>
+        public int TimerCount { get { lock (_sync) return _timers.Count; } }
+
+        public bool HasTimerAt(TimeSpan elapsed, int after = 0)
         {
-            lock (_sync) { return _timers.Any(timer => !timer.Disposed && timer.Due == elapsed.Ticks); }
-        }, $"No policy timer was scheduled for {elapsed}.");
+            lock (_sync) return _timers.Skip(after).Any(timer => !timer.Disposed && timer.Due == elapsed.Ticks);
+        }
+
+        public Task WaitForTimerAtAsync(TimeSpan elapsed, int after = 0) => TestWait.UntilAsync(() => HasTimerAt(elapsed, after),
+            $"No policy timer was scheduled for {elapsed}.");
 
         private sealed class ManualTimer(BudgetTime owner, TimerCallback callback, object? state) : ITimer
         {

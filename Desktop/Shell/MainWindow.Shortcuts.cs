@@ -3,7 +3,12 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
@@ -16,100 +21,156 @@ public partial class MainWindow
     private void InitializeShortcutRouting()
     {
         _shortcutRouter ??= new CommandRouter(this);
+        bool BooruPageActive() => !_isClosing && _selectedPage == WorkspacePage.Booru && _gallery == null && !_largeReaderOpen && CanOpenBooru
+            && _booruPage?.HasSources(_session.ActiveBooruServices) == true;
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.ReopenSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanReopenSearchTab == true, () => _booruPage?.View.ReopenSearchTab(),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.NewSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanOpenNewSearchTab == true, () => _booruPage?.View.OpenNewSearchTab(),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.CloseSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanCloseActiveTab == true, () => _ = _booruPage?.View.CloseActiveTab(),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.PreviousSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanSwitchSearchTab == true, () => _ = _booruPage?.View.SelectAdjacentTab(-1),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.NextSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanSwitchSearchTab == true, () => _ = _booruPage?.View.SelectAdjacentTab(1),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, BooruPageHost,
+            () => !_isClosing && _selectedPage == WorkspacePage.Booru && _gallery == null && !_largeReaderOpen && CanOpenBooru
+                && _booruPage?.HasSources(_session.ActiveBooruServices) == true,
+            () => _booruPage?.View.CanFindSimilarCursor() == true, () => _booruPage?.View.TryFindSimilarCursor(),
+            Priority: 100));
+        foreach (string id in MediaPanelKeys.PlacementCommandIds)
+        {
+            if (DownloadsPlacementFor(id) == null) continue;
+            _shortcutRouter.RegisterOwned(new CommandRegistration(id, WorkspaceInspector, () => CanUseDownloadsDockLayout,
+                () => CanRunDownloadsDockPlacement(id), () => TryRunDownloadsDockPlacement(id),
+                () => DownloadsDockPlacementDisabledReason(id), Priority: 100));
+        }
         ShortcutService.Changed += OnShortcutsChanged;
     }
-    // Settings and Plugins are built after the first frame, so their registrations are installed with them.
-    private void RegisterSectionCommands()
+
+    private void RegisterSettingsCommands()
+    {
+        if (_shortcutRouter == null || _settingsEditor is not { } settings) return;
+        bool SettingsActive() => _selectedPage == WorkspacePage.Settings && !_largeReaderOpen
+            && (_gallery == null || _readerSettingsVisit != null && _gallerySuspended);
+        _shortcutRouter.RegisterOwned(new CommandRegistration("sections.open-navigation", settings, SettingsActive,
+            () => settings.CanOpenSectionNavigation, settings.ToggleSectionNavigation, Priority: 100));
+        _shortcutRouter.RegisterOwned(new CommandRegistration("sections.go-to", settings, SettingsActive,
+            () => settings.SelectedSectionId is string id && settings.CanGoToSection(id),
+            () => { if (settings.SelectedSectionId is string id) settings.GoToSection(id); }, Priority: 100));
+        _shortcutRouter.RegisterOwned(new CommandRegistration("input.focus-settings-search", settings,
+            SettingsActive, () => true, settings.FocusSearch, Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(SettingsEditor.MoreActionsCommandId, settings,
+            SettingsActive, () => settings.IsEditable, settings.ToggleSettingsMore, Priority: 100));
+    }
+
+    private void RegisterPluginCommands()
     {
         if (_shortcutRouter == null) return;
-        void Register(Control owner, Func<bool> active, Func<bool> canOpen, Action open,
-            Func<string?> selected, Func<string, bool> canGo, Action<string> go)
-        {
-            _shortcutRouter.RegisterOwned(new CommandRegistration("sections.open-navigation", owner, active,
-                canOpen, open, Priority: 100));
-            _shortcutRouter.RegisterOwned(new CommandRegistration("sections.go-to", owner, active,
-                () => selected() is string id && canGo(id),
-                () => { if (selected() is string id) go(id); }, Priority: 100));
-        }
-        if (_settingsEditor is { } settings)
-        {
-            bool SettingsActive() => _selectedPage == WorkspacePage.Settings && !_largeReaderOpen && _gallery == null;
-            Register(settings, SettingsActive, () => settings.CanOpenSectionNavigation, settings.ToggleSectionNavigation,
-                () => settings.SelectedSectionId, settings.CanGoToSection, settings.GoToSection);
-            _shortcutRouter.RegisterOwned(new CommandRegistration("input.focus-settings-search", settings,
-                SettingsActive, () => true, settings.FocusSearch, Priority: 100, AllowInTextInput: true));
-            _shortcutRouter.RegisterOwned(new CommandRegistration(SettingsEditor.MoreActionsCommandId, settings,
-                SettingsActive, () => settings.IsEditable, settings.ToggleSettingsMore, Priority: 100));
-        }
-        if (_pluginsPage != null)
-        {
-            foreach (string id in PluginsPage.PluginActionCommandIds)
-                _shortcutRouter.RegisterOwned(new CommandRegistration(id, _pluginsPage,
-                    () => _selectedPage == WorkspacePage.Sources && !_largeReaderOpen && _gallery == null,
-                    () => _pluginsPage.CanExecutePluginAction(id),
-                    () => _ = _pluginsPage.ExecuteSelectedPluginActionAsync(id),
-                    () => _pluginsPage.PluginActionDisabledReason(id), Priority: 100));
-        }
+        PluginsPage? VisiblePlugins() => (SourcesPageHost.Content as SourcesPage)?.PluginManagement is { IsEffectivelyVisible: true } page
+            ? page : null;
+        foreach (string id in PluginsPage.PluginActionCommandIds)
+            _shortcutRouter.RegisterOwned(new CommandRegistration(id, SourcesPageHost,
+                () => _selectedPage == WorkspacePage.Sources && !_largeReaderOpen && _gallery == null && VisiblePlugins() != null,
+                () => VisiblePlugins()?.CanExecutePluginAction(id) == true,
+                () => _ = VisiblePlugins()?.ExecutePluginShortcutAsync(id),
+                () => VisiblePlugins()?.PluginActionDisabledReason(id), Priority: 100));
     }
+
+    private bool _archiveTagAndFilterCommandsRegistered;
 
     // Tags and the archive filter surface act on a target that exists several times (list rows, reader thread,
     // tiles, gallery): each is resolved when the key is pressed, not taken from a visible button.
     private void RegisterTagAndFilterCommands()
     {
         if (_shortcutRouter == null) return;
-        if (_archivePage is { } archive)
-        {
-            bool ArchiveActive() => _selectedPage == WorkspacePage.Archive && _gallery == null;
-            _shortcutRouter.RegisterOwned(new CommandRegistration("thread.tags", archive, ArchiveActive,
-                () => archive.ThreadTagsShortcutTarget != null, archive.OpenThreadTagsByShortcut, Priority: 100));
-            _shortcutRouter.RegisterOwned(new CommandRegistration("archive.filters-toggle", archive,
-                () => ArchiveActive() && !_largeReaderOpen, () => !archive.IsReaderDialogOpen,
-                archive.ToggleFilterSurfaceByShortcut, Priority: 100, AllowInTextInput: true));
-            // The reader toolbar's thread list switch has no default gesture; a gesture the user gives it runs here.
-            _archiveCommandRegistrations.Add(_shortcutRouter.Register(new CommandRegistration("archive.thread-list.toggle", archive,
-                () => ArchiveActive() && !_largeReaderOpen, () => !archive.IsReaderDialogOpen && archive.CanToggleThreadList,
-                archive.ToggleThreadListByShortcut, Priority: 100)));
-        }
+        RegisterArchiveTagAndFilterCommands();
+        RegisterMediaPageCommands();
+    }
+
+    private void RegisterArchiveTagAndFilterCommands()
+    {
+        if (_shortcutRouter == null || _archivePage is not { } archive || _archiveTagAndFilterCommandsRegistered) return;
+        _archiveTagAndFilterCommandsRegistered = true;
+        bool ArchiveActive() => _selectedPage == WorkspacePage.Archive && _gallery == null;
+        _shortcutRouter.RegisterOwned(new CommandRegistration("thread.tags", archive, ArchiveActive,
+            () => archive.ThreadTagsShortcutTarget != null, archive.OpenThreadTagsByShortcut, Priority: 100));
+        _shortcutRouter.RegisterOwned(new CommandRegistration("archive.filters-toggle", archive,
+            () => ArchiveActive() && !_largeReaderOpen, () => !archive.IsReaderDialogOpen,
+            archive.ToggleFilterSurfaceByShortcut, Priority: 100, AllowInTextInput: true));
+        // The reader toolbar's thread list switch has no default gesture; a gesture the user gives it runs here.
+        _archiveCommandRegistrations.Add(_shortcutRouter.Register(new CommandRegistration("archive.thread-list.toggle", archive,
+            () => ArchiveActive() && !_largeReaderOpen, () => !archive.IsReaderDialogOpen && archive.CanToggleThreadList,
+            archive.ToggleThreadListByShortcut, Priority: 100)));
         // Following live and showing the new posts belong to the open thread, in the embedded and in the large reader.
-        if (_archivePage is { } live && live.FindControl<Control>("ArchiveReaderPane") is { } readerPane)
+        if (archive.FindControl<Control>("ArchiveReaderPane") is { } readerPane)
         {
             bool ReaderShown() => _gallery == null && !HasBlockingPageDecision()
                 && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive);
+            _shortcutRouter.RegisterOwned(new CommandRegistration("archive.thread-list.toggle", readerPane,
+                () => ReaderShown() && _largeReaderOpen, () => !archive.IsReaderDialogOpen && archive.CanToggleThreadList,
+                archive.ToggleThreadListByShortcut, Priority: 100));
+            _shortcutRouter.RegisterOwned(new CommandRegistration("archive.filters-toggle", archive.ThreadListFocusScope,
+                () => ReaderShown() && _largeReaderOpen && archive.IsThreadListVisible, () => !archive.IsReaderDialogOpen,
+                archive.ToggleFilterSurfaceByShortcut, Priority: 100, AllowInTextInput: true));
             // The thread's tags (Primary+T) in the large reader: it can be open over any page (Downloads, Media, the gallery's thread), where the archive's
             // own registration above has an invisible owner and an inactive page; the pane is the owner that is always on the screen with it.
             _shortcutRouter.RegisterOwned(new CommandRegistration("thread.tags", readerPane, () => ReaderShown() && _largeReaderOpen,
-                () => live.ThreadTagsShortcutTarget != null, live.OpenThreadTagsByShortcut, Priority: 100));
+                () => archive.ThreadTagsShortcutTarget != null, archive.OpenThreadTagsByShortcut, Priority: 100));
             _shortcutRouter.RegisterOwned(new CommandRegistration("watch.follow-live", readerPane, ReaderShown,
-                () => live.CanToggleFollowLiveByShortcut, live.ToggleFollowLiveByShortcut, Priority: 100));
+                () => archive.CanToggleFollowLiveByShortcut, archive.ToggleFollowLiveByShortcut, Priority: 100));
             _shortcutRouter.RegisterOwned(new CommandRegistration("reader.show-new-posts", readerPane, ReaderShown,
-                () => live.CanShowNewPostsByShortcut, () => _ = live.ShowReaderUpdatesAsync(), Priority: 100));
+                () => archive.CanShowNewPostsByShortcut, () => _ = archive.ShowReaderUpdatesAsync(), Priority: 100));
             // R8: the media sidebar switch works in both readers and switches the sidebar of the view it is used in (the archive view shows it
             // with "Always"); its steps act wherever it is shown (CanStepMediaSidebar).
             _shortcutRouter.RegisterOwned(new CommandRegistration("reader.sidebar.toggle", readerPane, ReaderShown,
-                () => live.CanToggleMediaSidebar, live.ToggleMediaSidebar, Priority: 100));
+                () => archive.CanToggleMediaSidebar, archive.ToggleMediaSidebar, Priority: 100));
             _shortcutRouter.RegisterOwned(new CommandRegistration("reader.sidebar.previous-media", readerPane, ReaderShown,
-                () => live.CanStepMediaSidebar(-1), () => live.StepMediaSidebar(-1), Priority: 100));
+                () => archive.CanStepMediaSidebar(-1), () => archive.StepMediaSidebar(-1), Priority: 100));
             _shortcutRouter.RegisterOwned(new CommandRegistration("reader.sidebar.next-media", readerPane, ReaderShown,
-                () => live.CanStepMediaSidebar(1), () => live.StepMediaSidebar(1), Priority: 100));
+                () => archive.CanStepMediaSidebar(1), () => archive.StepMediaSidebar(1), Priority: 100));
+            _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, readerPane, ReaderShown,
+                () => archive.CanFindSimilarCurrentMedium(), archive.FindSimilarCurrentMedium, Priority: 100));
         }
-        // The saved-ratings manager is a dialog of the shell; it opens from the media page, the archive and the gallery (which routes it itself).
-        _shortcutRouter.RegisterOwned(new CommandRegistration("media.rating.manage", this,
-            () => _gallery == null && _selectedPage is WorkspacePage.Media or WorkspacePage.Archive,
-            () => !_isClosing && !_ratingManagerOpen, () => _ = ManageMediaRatingsAsync(), Priority: 100));
-        if (_mediaPage is { } media)
+    }
+
+    private void RegisterMediaPageCommands()
+    {
+        if (_shortcutRouter == null || _mediaPage is not { } media || _mediaCommandsRegistered) return;
+        _mediaCommandsRegistered = true;
+        bool MediaActive() => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null;
+        _shortcutRouter.RegisterOwned(new CommandRegistration("media.sort", media, MediaActive,
+            () => media.CanSort, media.OpenSortByShortcut, Priority: 100));
+        _shortcutRouter.RegisterOwned(new CommandRegistration("media.shuffle", media, MediaActive,
+            () => media.CanShuffle, media.ShuffleByShortcut, Priority: 100));
+        _shortcutRouter.RegisterOwned(new CommandRegistration("media.tags.edit", media,
+            () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+            () => media.SelectedTiles.Count > 0, () => _ = media.EditTagsByShortcutAsync(), Priority: 100));
+        // The focus mode (M4): Shift+F is a typed capital in a text field, so the router leaves it to the field (no AllowInTextInput).
+        _shortcutRouter.RegisterOwned(new CommandRegistration(MediaFocusMode.CommandId, media,
+            () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+            () => media.CanToggleFocusMode, media.ToggleFocusModeByShortcut, Priority: 100));
+        // The media panel's switch (S-4): Primary+Shift+M, as the reader's media sidebar; the choice is the Layout menu row's (saved).
+        _shortcutRouter.RegisterOwned(new CommandRegistration(MeowChan.Desktop.MediaPanelKeys.ToggleCommandId, media,
+            () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+            () => media.CanTogglePanel, media.TogglePanelByShortcut, Priority: 100));
+        foreach (string placementCommandId in MeowChan.Desktop.MediaPanelKeys.PlacementCommandIds)
         {
-            _shortcutRouter.RegisterOwned(new CommandRegistration("media.tags.edit", media,
+            string id = placementCommandId;
+            _shortcutRouter.RegisterOwned(new CommandRegistration(id, media,
                 () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
-                () => media.SelectedTiles.Count > 0, () => _ = media.EditTagsByShortcutAsync(), Priority: 100));
-            // The focus mode (M4): Shift+F is a typed capital in a text field, so the router leaves it to the field (no AllowInTextInput).
-            _shortcutRouter.RegisterOwned(new CommandRegistration(MediaFocusMode.CommandId, media,
-                () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
-                () => media.CanToggleFocusMode, media.ToggleFocusModeByShortcut, Priority: 100));
-            // The media panel's switch (S-4): Primary+Shift+M, as the reader's media sidebar; the choice is the Layout menu row's (saved).
-            _shortcutRouter.RegisterOwned(new CommandRegistration(MeowChan.Desktop.MediaPanelKeys.ToggleCommandId, media,
-                () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
-                () => media.CanTogglePanel, media.TogglePanelByShortcut, Priority: 100));
+                () => media.CanRunPanelPlacementCommand(id),
+                () => { media.TryRunPanelPlacementCommand(id); },
+                () => media.PanelPlacementDisabledReason(id), Priority: 100));
         }
+        _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, media,
+            () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+            () => media.CanFindSimilarByShortcut, media.TryFindSimilarByShortcut, Priority: 100));
     }
 
     private void RegisterRuleTemplateCommands()
@@ -135,7 +196,14 @@ public partial class MainWindow
     private bool TryRunUnroutedShellCommand(KeyEventArgs e)
     {
         if (CommandBindings.Matches(e, "window.maximize")) { e.Handled = true; ToggleWindowMaximized(); return true; }
-        if (CommandBindings.Matches(e, "window.close")) { e.Handled = true; Close(); return true; }
+        if (CommandBindings.Matches(e, "window.close"))
+        {
+            if (_selectedPage == WorkspacePage.Booru && _gallery == null && !_largeReaderOpen
+                && _booruPage?.View.TryCloseActiveTab(e) == true) return true;
+            e.Handled = true;
+            Close();
+            return true;
+        }
         if (CommandBindings.Matches(e, "app.show")) { e.Handled = true; RestoreWindow(); return true; }
         MenuItem[] hits = WorkspaceMenuItem.GetLogicalDescendants().OfType<MenuItem>()
             .Where(item => item.ItemCount == 0 && (item.IsVisible || WorkViewGate.HiddenByView(item))
@@ -157,7 +225,7 @@ public partial class MainWindow
     /// which close the gallery and the large reader first; their menu entry would open the page behind the overlay (S3 P1-1).
     /// </summary>
     internal static bool IsUnroutedShellCommand(string id) =>
-        id is not ("navigation.settings" or "input.focus-url")
+        id is not ("navigation.settings" or "input.focus-url" or CommandPaletteId)
         && EffectiveShortcutBindings.ExecutionContexts(id).Contains("shell", StringComparer.Ordinal);
 
     /// <summary>The main-page command the key is a gesture of (the footer order of <see cref="MainPageOrder.CommandIds"/>), or null. Danbooru counts
@@ -191,7 +259,12 @@ public partial class MainWindow
             WorkspacePage.Booru => "booru",
             WorkspacePage.Rules => "rules",
             WorkspacePage.Sources => "sources",
-            WorkspacePage.Status => segment == StatusSegment.Diagnostics ? "diagnostics" : "statistics",
+            WorkspacePage.Status => segment switch
+            {
+                StatusSegment.Diagnostics => "diagnostics",
+                StatusSegment.Performance => "performance",
+                _ => "statistics"
+            },
             WorkspacePage.Settings => "settings",
             _ => null
         };
@@ -206,6 +279,7 @@ public partial class MainWindow
     {
         LegacyCommandAdapters.Register(this);
         RefreshShellCommands();
+        RefreshInspectorSplitRateAndTag();
         if (_workspaceInitialized) UpdatePauseControls(_restoreCompleted && !WorkspaceEditorBusy);
         // Rebuild an already visible help panel from the same committed snapshot.
         if (ShellHelpOverlay.IsVisible)
@@ -227,6 +301,7 @@ public partial class MainWindow
         if (e.Handled || ShortcutService.IsCapturing || !IsEnabled || _isClosing || HasVisibleShellDialog()
             || HasBlockingPageDecision() || _archivePage?.IsReaderDialogOpen == true
             || ShellHelpOverlay.IsVisible) return false;
+        if (QuickTagPopover.Current is { } popover && (popover.HasKeyScope(this) || popover.OwnsKeySource(e.Source))) return false;
         if (!CommandRouter.IsRoutingContextActive(this, e.Source)) return false;
         // The routes below are synchronous: the scope covers them and ends with this call (the gallery enters its own context inside).
         if (ShellKeyContext(e) is not { } context) return RouteWorkspaceShortcutInContext(e);
@@ -245,6 +320,13 @@ public partial class MainWindow
         // here; focused controls and foreign native roots are never retried.
         if (_gallery != null && !_gallerySuspended) return _gallery.RouteUnfocusedHostShortcut(e);
         if (!CanExecuteShellPowerCommand(e.Source, e.Key)) return false;
+        if (_selectedPage == WorkspacePage.Downloads && CommandBindings.Matches(e, "watch.copy-all-links"))
+        {
+            if (!CanCopyListUrls || CopyListUrlsButton.Command?.CanExecute(CopyListUrlsButton.CommandParameter) != true) return false;
+            e.Handled = true;
+            CommandBindings.InvokeAction(CopyListUrlsButton);
+            return true;
+        }
         if (_largeReaderOpen && _archivePage?.FindControl<Control>("ArchiveReaderPane") is Control pane)
         {
             // The reader's tunnel handler exclusively owns these navigation

@@ -1,0 +1,10 @@
+{
+  "data": {
+    "pages": [
+      { "page": 1, "threads": [{ "no": 123, "threadid": 123, "com": "Redacted opening post", "reply_count": 1, "file_count": 1 }] },
+      { "page": 2, "threads": [{ "no": 120, "threadid": 120, "com": "Redacted second thread", "reply_count": 0, "file_count": 0 }] }
+    ],
+    "board": { "uri": "demo" }
+  },
+  "meta": { "code": 200 }
+}

@@ -1,18 +1,25 @@
 using System.Runtime.CompilerServices;
+using System.Xml.Linq;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
 // Modals plan MD3: the ad-hoc windows, the XAML dialogs and the tool windows on the dialog factory, the footer and the
-// Escape policy. A Window needs a platform backend, so these are footer-model and source-seam tests; the shown windows are
-// DesktopSmoke's dialog-frame, dialog-gallery and window-chrome runs.
+// Escape policy. The Settings behavior runs with the headless window platform.
+[Collection("Localization")]
 public sealed class DialogMd3Tests
 {
     [Fact]
     public void FillTakesTheXamlButtonsOutOfTheirPanelsAndOrdersThemPrimaryLast()
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         Button reload = new() { Name = "Reload" }, close = new() { Name = "Close" }, save = new() { Name = "Save" };
         TextBlock status = new() { Name = "Status" };
         ScrollViewer statusHost = new() { Name = "StatusHost", Content = status };
@@ -38,6 +45,7 @@ public sealed class DialogMd3Tests
     [Fact]
     public void FillWithoutAStatusLeavesOnlyTheActions()
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         Button close = new(), save = new();
         Border host = new() { Child = new WrapPanel { Children = { close, save } } };
         DialogFooter.Fill(host, save, new Control[] { close });
@@ -50,7 +58,7 @@ public sealed class DialogMd3Tests
     {
         string source = File.ReadAllText(Source("Desktop/Controls/DialogPrompt.cs"));
         Assert.Contains("DialogWindow.Create(title, DialogSize.S, modal: true, heightToContent: true)", source);
-        Assert.Contains("DialogFooter.Build(accept, new Control[] { cancel })", source);
+        Assert.Contains("DialogFooter.Build(accept, others, order: order)", source);
         Assert.Contains("DialogEscape.Attach(window, close: () => window.Close(false));", source);
         Assert.Contains("cancel.Focus()", source);
         Assert.DoesNotContain("Key.Escape", source);
@@ -58,7 +66,6 @@ public sealed class DialogMd3Tests
 
     // The ad-hoc windows: factory window, no repeated title heading in the body, footer through the factory.
     [Theory]
-    [InlineData("Desktop/Shell/MainWindow.ArchiveDeletion.cs", "DialogSize.M")]
     [InlineData("Desktop/Views/Archive/ArchivePage.Favorites.cs", "DialogSize.L")]
     [InlineData("Desktop/Views/Archive/ArchivePage.Favorites.cs", "DialogSize.M")]
     [InlineData("Desktop/Views/Plugins/PluginsPage.Migration.cs", "DialogSize.L")]
@@ -77,39 +84,46 @@ public sealed class DialogMd3Tests
     }
 
     [Fact]
-    public void ArchiveDeletionKeepsCancelBeforeTheDestructiveActionAndNeverClosesWhileDeleting()
+    public void ArchiveDeletionCompatibilityRouteStaysInert()
     {
         string source = File.ReadAllText(Source("Desktop/Shell/MainWindow.ArchiveDeletion.cs"));
-        Assert.Contains("DialogFooter.Build(delete, new Control[] { cancel, ratingRetry, tagRetry }, status, statusAbove: true)", source);
-        Assert.Contains("DialogEscape.Attach(dialog, isBusy: () => executing);", source);
-        Assert.Contains("dialog.Closing += (_, e) => { if (executing) e.Cancel = true; };", source);
+        Assert.Contains("DeleteArchivePermanentlyAsync(IReadOnlyList<ResourceId> selection, Control? origin) => Task.CompletedTask;", source);
+        Assert.Contains("_archiveDeletionDialog => null;", source);
+        Assert.Contains("IsArchiveDeletionRunning => false;", source);
+        Assert.DoesNotContain("DialogWindow.", source);
     }
 
     [Fact]
     public void OriginalExportHasItsPrimaryActionRightMostAndEscapeStopsARunningCopyFirst()
     {
         string source = File.ReadAllText(Source("Desktop/Views/Archive/ArchivePage.Favorites.cs"));
-        Assert.Contains("DialogFooter.Build(start, new Control[] { cancel, openFolder },", source);
+        Assert.Contains("DialogFooter.Build(start, new Control[] { cancel },", source);
+        Assert.Contains("leading: new Control[] { openFolder }", source);
         Assert.Contains("DialogEscape.Attach(dialog, tryCancelLocal: () =>", source);
         Assert.Contains("run.Cancel();", source);
     }
 
     // The XAML dialogs keep their named frame parts, but sizes, startup location and taskbar entry come from the factory.
     [Theory]
-    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml", "DialogSize.L", false)]
-    [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml", "DialogSize.L", true)]
-    [InlineData("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml", "DialogSize.L", true)]
-    [InlineData("Desktop/Views/Settings/FirstRunSetupWindow.axaml", "DialogSize.L", true)]
-    [InlineData("Desktop/Views/About/AboutWindow.axaml", "DialogSize.L", true)]
-    [InlineData("Desktop/Views/Settings/SettingsWindow.axaml", "DialogSize.XL", false)]
-    [InlineData("Desktop/Views/Admission/ExperimentalActivationDialog.axaml", "DialogSize.M", true)]
-    public void XamlDialogsHaveNoLiteralSizesAndTakeTheStepFromTheFactory(string path, string step, bool modal)
+    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml", "DialogSize.L", false, "")]
+    [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml", "DialogSize.L", true, "")]
+    [InlineData("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml", "DialogSize.L", true, "")]
+    [InlineData("Desktop/Views/Settings/FirstRunSetupWindow.axaml", "size", true, ", maximize: false")]
+    [InlineData("Desktop/Views/About/AboutWindow.axaml", "DialogSize.L", true, ", heightToContent: true, maximize: true")]
+    [InlineData("Desktop/Views/Settings/SettingsWindow.axaml", "DialogSize.XL", false, "")]
+    [InlineData("Desktop/Views/Admission/ExperimentalActivationDialog.axaml", "DialogSize.M", true, ", heightToContent: true")]
+    public void XamlDialogsHaveNoLiteralSizesAndTakeTheStepFromTheFactory(string path, string step, bool modal, string sizingOptions)
     {
-        string markup = File.ReadAllText(Source(path));
-        foreach (string literal in new[] { " Width=\"", " Height=\"", "MinWidth=\"", "MinHeight=\"", "WindowStartupLocation=", "ShowInTaskbar=" })
-            Assert.DoesNotContain(literal, markup.Split("<Window.Styles>")[0].Split("<!--")[0]);
+        XElement window = XDocument.Load(Source(path)).Root!;
+        foreach (string property in new[] { "Width", "Height", "MinWidth", "MinHeight", "WindowStartupLocation", "ShowInTaskbar" })
+        {
+            Assert.Null(window.Attribute(property));
+            Assert.DoesNotContain(window.Elements(), element => element.Name.LocalName == "Window." + property);
+        }
         string code = File.ReadAllText(Source(path + ".cs"));
-        Assert.Contains("DialogWindow.Configure(this, " + step + ", modal: " + (modal ? "true" : "false") + ");", code);
+        if (step == "size")
+            Assert.Contains("DialogSize size = bundledSources is { Count: > 0 } ? DialogSize.XL : DialogSize.L;", code);
+        Assert.Contains("DialogWindow.Configure(this, " + step + ", modal: " + (modal ? "true" : "false") + sizingOptions + ");", code);
         Assert.Contains("DialogEscape.Attach(this", code);
     }
 
@@ -125,16 +139,17 @@ public sealed class DialogMd3Tests
     }
 
     [Fact]
-    public void SavedSearchesKeepTheirOwnMinimumHeightAboveTheStepsMinimum()
+    public void SavedSearchesUseTheStepMinimumWithLeanFooterAndApplyPrimaryRightMost()
     {
-        double step = WorkspaceMetrics.DialogMinimumSize(DialogSize.L).Height;
-        Assert.True(SavedArchiveSearchesDialog.MinimumHeight >= step, "the footer's eight actions never need less than the step");
         string source = File.ReadAllText(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs"));
-        Assert.Contains("MinHeight = Math.Max(MinHeight, MinimumHeight);", source);
-        // Apply (primary) right-most, Close left of it.
-        int close = source.IndexOf("Button(\"SavedSearchClose\")", StringComparison.Ordinal);
-        Assert.True(close > source.IndexOf("DialogFooter.Fill(", StringComparison.Ordinal));
+        Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: true);", source);
+        Assert.DoesNotContain("MinHeight = Math.Max", source);
+        // Apply (primary) right-most, Close left of it; Reload/Recover lead on the left while list management sits by the list.
+        int fill = source.IndexOf("DialogFooter.Fill(", StringComparison.Ordinal);
+        int close = source.IndexOf("Button(\"SavedSearchClose\")", fill, StringComparison.Ordinal);
+        Assert.True(fill >= 0 && close > fill);
         Assert.Contains("DialogFooter.Fill(this.FindControl<Border>(\"DialogFrameFooter\")!, Button(\"SavedSearchApply\"),", source);
+        Assert.Contains("leading: [Button(\"SavedSearchReload\"), Button(\"SavedSearchRecover\")]", source);
     }
 
     [Fact]
@@ -149,20 +164,71 @@ public sealed class DialogMd3Tests
     }
 
     [Fact]
-    public void SettingsEscapeAsksBeforeDiscardingUnsavedChangesAndIsSwallowedWhileSaving()
+    public void SettingsEscapeAsksBeforeDiscardingUnsavedChangesAndIsSwallowedWhileSaving() => BooruComponentDispatcher.Run(async () =>
     {
-        string code = File.ReadAllText(Source("Desktop/Views/Settings/SettingsWindow.axaml.cs"));
-        Assert.Contains("DialogEscape.Attach(this, tryCancelLocal: AskBeforeDiscardingOnEscape, isBusy: () => Editor.IsBusy);", code);
-        Assert.Contains("if (_asking || !Editor.HasUnsavedChanges) return false;", code);
-        Assert.Contains("DialogPrompt.ConfirmAsync(", code);
-        Assert.Contains("\"settings.discardQuestion\"", code);
-        // Without a draft Escape closes, with one it is a local cancel (the question) and the window stays open.
-        bool asked = false;
-        Assert.Equal(DialogEscapeOutcome.Close, DialogEscape.Decide(Avalonia.Input.Key.Escape, Avalonia.Input.KeyModifiers.None, false, () => false, () => false));
-        Assert.Equal(DialogEscapeOutcome.CancelledLocal, DialogEscape.Decide(Avalonia.Input.Key.Escape, Avalonia.Input.KeyModifiers.None, false, () => asked = true, () => false));
-        Assert.True(asked);
-        Assert.Equal(DialogEscapeOutcome.Busy, DialogEscape.Decide(Avalonia.Input.Key.Escape, Avalonia.Input.KeyModifiers.None, false, () => false, () => true));
-        Assert.Contains("internal bool HasUnsavedChanges", File.ReadAllText(Source("Desktop/Views/Settings/SettingsEditor.WorkViews.cs")));
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory downloads = new();
+        Config config = new() { DownloadPath = downloads.Path };
+        SettingsWindow clean = new(config);
+        clean.Show();
+        try
+        {
+            Assert.False(clean.Editor.HasUnsavedChanges);
+            PressEscape(clean);
+            Assert.False(clean.IsVisible);
+        }
+        finally { if (clean.IsVisible) clean.CloseWithoutAsking(); }
+
+        TaskCompletionSource save = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Config> saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        SettingsWindow window = new(config, candidate => { saving.SetResult(candidate); return save.Task; });
+        window.Show();
+        try
+        {
+            int draft = config.RecheckTimer + 1;
+            window.Editor.RecheckTimer = draft;
+            Assert.True(window.Editor.HasUnsavedChanges);
+            PressEscape(window);
+            Assert.True(window.IsVisible);
+            await BooruTestSupport.WaitAsync(() => window.OwnedWindows.Any(candidate => candidate.IsVisible), "discard confirmation");
+            Window prompt = Assert.Single(window.OwnedWindows, candidate => candidate.IsVisible);
+            Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("settings.discardQuestion"));
+            Button keep = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, Texts.T("dialog.keepEditing")));
+            keep.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => window.IsEnabled && !prompt.IsVisible, "return to the Settings draft");
+            Assert.True(window.Editor.HasUnsavedChanges);
+            Assert.Equal(draft, window.Editor.RecheckTimer);
+
+            window.Editor.FindControl<Button>("SaveSettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => saving.Task.IsCompleted, "the in-flight Settings save");
+            Assert.Equal(draft, (await saving.Task).RecheckTimer);
+            Assert.True(window.Editor.IsBusy);
+            int closeRequests = 0;
+            window.Closing += (_, _) => closeRequests++;
+            PressEscape(window);
+            Assert.Equal(0, closeRequests);
+            Assert.True(window.IsVisible);
+            Assert.Empty(window.OwnedWindows);
+            Assert.True(window.Editor.IsBusy);
+            save.SetResult();
+            await BooruTestSupport.WaitAsync(() => !window.IsVisible, "Settings closing after save");
+            Assert.Equal(draft, config.RecheckTimer);
+        }
+        finally
+        {
+            save.TrySetResult();
+            if (window.Editor.IsBusy)
+                await BooruTestSupport.WaitAsync(() => !window.Editor.IsBusy, "the Settings save to finish");
+            if (window.IsVisible) window.CloseWithoutAsking();
+        }
+    });
+
+    private static void PressEscape(Window window)
+    {
+        KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+        window.RaiseEvent(escape);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(escape.Handled);
     }
 
     [Fact]
@@ -177,7 +243,7 @@ public sealed class DialogMd3Tests
 
         string admission = File.ReadAllText(Source("Desktop/Views/Admission/BoardAdmissionWindow.cs"));
         Assert.Contains("DialogWindow.Configure(this, DialogSize.XL, modal: true);", admission);
-        Assert.Contains("DialogFooter.Build(_apply, new Control[] { cancel }, footer, statusAbove: true)", admission);
+        Assert.Contains("DialogFooter.Build(_apply, new Control[] { cancel }, _total, statusAbove: true)", admission);
         // Escape is no longer a close shortcut of its own: the one remaining mention only keeps it away from the command router.
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(admission, "Key\\.Escape"));
         Assert.Contains("e.Key != Avalonia.Input.Key.Escape", admission);

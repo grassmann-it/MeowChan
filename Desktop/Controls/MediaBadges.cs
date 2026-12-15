@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Threading;
 using Avalonia;
 using Avalonia.Automation;
@@ -10,11 +9,12 @@ using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
-using SkiaSharp;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -33,7 +33,7 @@ internal enum MediaBadgeKind { Image, Video, Gif }
 internal enum MediaTaggingState { None, Done, Skipped }
 
 /// <summary>The badges, in the order that breaks a tie of priority.</summary>
-internal enum MediaBadgeId { Missing, Favorite, PlayMark, Video, Gif, Queued, Tagging, TagCount, Untagged, Rating, Booru, Label }
+internal enum MediaBadgeId { Missing, Favorite, PlayMark, Video, Gif, Queued, Tagging, TagCount, Untagged, Rating, Booru, Label, Preview, Rejected, Finding }
 
 internal enum MediaBadgeCorner { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
@@ -68,9 +68,13 @@ internal enum MediaBadgeMode { Hidden, Dots, Full }
 /// <param name="Missing">The file is not (or no longer) there.</param>
 /// <param name="Booru">The medium comes from a booru.</param>
 /// <param name="Label">The colour label (red, yellow, green, blue) or null; drawn as a coloured mark and always named in the sentence.</param>
+/// <param name="PreviewOnly">True when the saved file is only a preview thumbnail (original missing in archive).</param>
+/// <param name="Rejected">True when the saved original is persistently marked for deletion for later review (Q3).</param>
+/// <param name="Finding">The disposition of a watcher finding shown on its inspector tile.</param>
 internal readonly record struct MediaBadgeState(
     bool Favorite = false, int? Rating = null, MediaBadgeKind Kind = MediaBadgeKind.Image, TimeSpan? Duration = null,
-    int? TagCount = null, bool Queued = false, MediaTaggingState Tagging = MediaTaggingState.None, bool Missing = false, bool Booru = false, string? Label = null);
+    int? TagCount = null, bool Queued = false, MediaTaggingState Tagging = MediaTaggingState.None, bool Missing = false, bool Booru = false, string? Label = null,
+    bool PreviewOnly = false, bool Rejected = false, MediaBadge? Finding = null);
 
 /// <summary>What a surface shows of the badge set: two badges are opt-in per surface, the play mark and the density depend on the surface's picture.</summary>
 /// <param name="ShowUntagged">The "no tags yet" mark (media page and tagging grid only, F7).</param>
@@ -78,20 +82,24 @@ internal readonly record struct MediaBadgeState(
 /// <param name="PlayMark">Who draws the play mark.</param>
 /// <param name="Density">The size of the play mark.</param>
 /// <param name="Anchor">What the corner badges, the unit and the limits follow: the shown picture (default) or the tile's slot.</param>
+/// <param name="AlignPictureLeft">Whether the picture starts at the left of the slot.</param>
+/// <param name="Tile">Use tile metrics and express picture-relative corners in the full overlay's coordinates.</param>
 internal readonly record struct MediaBadgeOptions(
     bool ShowUntagged = false, bool ShowBooru = false, MediaPlayMarkMode PlayMark = MediaPlayMarkMode.Drawn, MediaBadgeDensity Density = MediaBadgeDensity.Normal,
-    MediaBadgeAnchor Anchor = MediaBadgeAnchor.Picture)
+    MediaBadgeAnchor Anchor = MediaBadgeAnchor.Picture, bool AlignPictureLeft = false, bool Tile = false)
 {
+    internal bool IsTile => Tile || Anchor == MediaBadgeAnchor.Slot || Density == MediaBadgeDensity.Dense;
+
     /// <summary>No opt-in badge, a drawn mark: the base of every surface.</summary>
     internal static MediaBadgeOptions Default => new();
-    /// <summary>The media page's tiles: with the untagged and booru marks; the corners follow the tile's slot, so a row of tiles carries its badges at one height.</summary>
-    internal static MediaBadgeOptions MediaPage => new(ShowUntagged: true, ShowBooru: true, Anchor: MediaBadgeAnchor.Slot);
-    /// <summary>The tagging page's grid tiles: with the untagged and booru marks; the corners follow the tile's slot, so a row of tiles carries its badges at one height.</summary>
-    internal static MediaBadgeOptions TaggingGrid => new(ShowUntagged: true, ShowBooru: true, Anchor: MediaBadgeAnchor.Slot);
+    /// <summary>The media page's tiles: with the untagged and booru marks on the fitted picture.</summary>
+    internal static MediaBadgeOptions MediaPage => new(ShowUntagged: true, ShowBooru: true, Tile: true);
+    /// <summary>The tagging page's grid tiles: with the untagged and booru marks on the fitted picture.</summary>
+    internal static MediaBadgeOptions TaggingGrid => new(ShowUntagged: true, ShowBooru: true, Tile: true);
     /// <summary>The archive's attachment tiles and the thread list's thumbnails.</summary>
     internal static MediaBadgeOptions Archive => new();
     /// <summary>The archive's saved-media grid tiles only: the archive badges with the corners on the tile's slot, so a row of tiles carries them at one height (rows and reader posts keep <see cref="Archive"/>).</summary>
-    internal static MediaBadgeOptions ArchiveTile => new(Anchor: MediaBadgeAnchor.Slot);
+    internal static MediaBadgeOptions ArchiveTile => new(Tile: true);
     /// <summary>The gallery filmstrip: small tiles, the dense play mark.</summary>
     internal static MediaBadgeOptions Filmstrip => new(Density: MediaBadgeDensity.Dense);
     /// <summary>The gallery filmstrip with the "no tags yet" mark switched on or off (the filmstrip flags, decision 123): the mark shows only where the person asked for it.</summary>
@@ -114,13 +122,13 @@ internal readonly record struct MediaBadge(MediaBadgeId Id, MediaBadgeCorner Cor
 internal static class MediaBadgeIcons
 {
     internal const string Missing = "x-circle", Favorite = "heart-filled", Play = "play", Queued = "clipboard", Done = "check",
-        Skipped = "skip-forward", Tag = "tag", Rating = "star-half", Booru = "globe";
+        Skipped = "skip-forward", Tag = "tag", Rating = "star-half", Booru = "globe", Rejected = "x";
     /// <summary>Not a mask: the existing drawn mark of the untagged state (<see cref="WorkspaceChips.MarkUntagged"/>).</summary>
     internal const string Untagged = "untagged";
     /// <summary>Not a mask: the colour label's mark, "label:" and the colour; drawn as a filled dot in the label's colour.</summary>
     internal const string LabelPrefix = "label:";
     /// <summary>The masks the badges can use (the lint of the assets in the tests).</summary>
-    internal static readonly string[] Masks = [Missing, Favorite, Play, Queued, Done, Skipped, Tag, Rating, Booru];
+    internal static readonly string[] Masks = [Missing, Favorite, Play, Queued, Done, Skipped, Tag, Rating, Booru, Rejected];
 }
 
 /// <summary>
@@ -192,8 +200,11 @@ internal static class MediaBadgeModel
         List<MediaBadge>? list = null;
         void Add(MediaBadge badge) => (list ??= new List<MediaBadge>(6)).Add(badge);
 
+        if (state.Finding is { } finding) Add(finding);
         if (state.Missing) Add(new(MediaBadgeId.Missing, MediaBadgeCorner.TopRight, 1, MediaBadgeIcons.Missing, null));
+        if (state.Rejected) Add(new(MediaBadgeId.Rejected, MediaBadgeCorner.TopRight, 2, MediaBadgeIcons.Rejected, null));
         if (state.Favorite) Add(new(MediaBadgeId.Favorite, MediaBadgeCorner.TopLeft, 2, MediaBadgeIcons.Favorite, null));
+        if (state.PreviewOnly) Add(new(MediaBadgeId.Preview, MediaBadgeCorner.BottomLeft, 2, null, Texts.T("media.badge.preview")));
         if (state.Kind == MediaBadgeKind.Video)
         {
             if (options.PlayMark == MediaPlayMarkMode.Drawn) Add(new(MediaBadgeId.PlayMark, MediaBadgeCorner.Center, 3, null, null));
@@ -244,7 +255,7 @@ internal static class MediaBadgeLayout
 {
     internal const double UnitRatio = 0.2, UnitMinimum = 12, UnitMaximum = 20;
     /// <summary>The diameter of the dot of a collapsed corner, and the space between two chips of a corner stack (dip).</summary>
-    internal const double DotSize = 8, Gap = 2;
+    internal const double DotSize = WorkspaceMetrics.Space8, Gap = WorkspaceMetrics.Space2;
     /// <summary>The share of the unit the rating's star has, the room beside an icon that has a text, and the font size's share of the unit.</summary>
     internal const double RatingIconShare = 0.6, IconTextGap = 2, FontShare = 0.75;
     /// <summary>
@@ -253,6 +264,7 @@ internal static class MediaBadgeLayout
     /// </summary>
     internal const double FavoriteIconShare = 0.65;
     internal const double FontMinimum = 9, FontMaximum = 12;
+    private static readonly ResolvedDesignTokens TileTokens = DesignTokenCatalog.BuiltIn(ThemeTokenTheme.Dark);
 
     /// <summary>The shorter side of the picture; 0 when there is no usable picture.</summary>
     internal static double ShortSide(Size picture)
@@ -276,6 +288,8 @@ internal static class MediaBadgeLayout
     internal static double Margin(double unit) => Math.Max(3, unit / 4);
 
     /// <summary>The side of an icon inside a chip: the unit less 4 (the rating's star and the favourite's heart are smaller).</summary>
+    internal static double TileIconSize(double unit) => Math.Min(unit - 4, TileTokens.Components.BadgeIconSize);
+
     internal static double IconSize(MediaBadgeId id, double unit) => id switch
     {
         MediaBadgeId.Rating => RatingIconShare * unit,
@@ -324,18 +338,18 @@ internal static class MediaBadgeLayout
     internal static double EstimateTextWidth(string text, double fontSize)
     {
         double em = 0;
-        foreach (char c in text) em += char.IsDigit(c) ? 0.62 : c is ':' or '.' ? 0.3 : c == '+' ? 0.6 : c == 'I' ? 0.32 : 0.7;
+        foreach (char c in text) em += char.IsDigit(c) ? 0.62 : c is ':' or '.' ? 0.3 : c == '+' ? 0.6 : c == 'I' ? 0.32 : c >= 0x3000 ? 1.0 : 0.7;
         return em * fontSize;
     }
 
     /// <summary>The width of a chip: the unit for an icon alone, otherwise padding, icon, space and text, never narrower than the unit.</summary>
-    internal static double ChipWidth(in MediaBadge badge, double unit, double fontSize)
+    internal static double ChipWidth(in MediaBadge badge, double unit, double fontSize, bool tile = false)
     {
         bool icon = badge.Icon != null, text = badge.Label != null;
         if (icon && !text) return unit;
         double padding = unit / 4;
         double width = 2 * padding + (text ? EstimateTextWidth(badge.Label!, fontSize) : 0)
-            + (icon ? IconSize(badge.Id, unit) + (text ? IconTextGap : 0) : 0);
+            + (icon ? (tile ? TileIconSize(unit) : IconSize(badge.Id, unit)) + (text ? IconTextGap : 0) : 0);
         return Math.Max(unit, width);
     }
 
@@ -352,16 +366,19 @@ internal static class MediaBadgeLayout
 
     /// <summary>
     /// The picture's rectangle in the coordinates of the area: the whole area when the anchor is the picture or the picture is not usable,
-    /// otherwise the picture centred in the slot (the letterbox centres it) and never larger than the slot.
+    /// otherwise the fitted picture in the slot, with the tile's horizontal alignment.
     /// </summary>
-    internal static Rect PictureIn(Size area, Size picture)
+    internal static Rect PictureIn(Size area, Size picture, bool alignLeft = false)
     {
         if (ShortSide(picture) <= 0) return new Rect(default, area);
         double width = Math.Min(picture.Width, area.Width), height = Math.Min(picture.Height, area.Height);
-        return new Rect((area.Width - width) / 2, (area.Height - height) / 2, width, height);
+        return new Rect(alignLeft ? 0 : (area.Width - width) / 2, (area.Height - height) / 2, width, height);
     }
 
-    /// <summary>The plan of a picture in a slot (the slot matters only with <see cref="MediaBadgeAnchor.Slot"/>) with the limits in force.</summary>
+    internal static Rect TileFrame(Size slot, Size picture) =>
+        ShortSide(slot) <= 0 ? new Rect(picture) : new Rect(slot);
+
+    /// <summary>The plan of a picture in a slot with the limits in force.</summary>
     internal static MediaBadgePlan Plan(in MediaBadgeState state, Size picture, Size slot, in MediaBadgeOptions options) =>
         Plan(state, picture, slot, options, MediaBadgeLimits.Current);
 
@@ -373,11 +390,14 @@ internal static class MediaBadgeLayout
     /// the most important first and next to the corner), the collapse to dots and the hiding of everything below the limits. When two stacks of
     /// one edge would meet, the least important badge of either drops out (an edge keeps at least one badge).
     /// </summary>
-    internal static MediaBadgePlan Plan(in MediaBadgeState state, Size picture, Size slotSize, in MediaBadgeOptions options, MediaBadgeLimits limits)
+    internal static MediaBadgePlan Plan(in MediaBadgeState state, Size picture, Size slotSize, in MediaBadgeOptions options,
+        MediaBadgeLimits limits, double? tileCaptionSize = null)
     {
         limits = limits.Normalize();
         // With the slot as anchor the unit, the limits and the corners follow the slot (the same for every picture of a tile row); the centred play mark follows the picture.
         Size area = Area(picture, slotSize, options.Anchor);
+        Rect frame = options.Tile ? TileFrame(slotSize, picture) : new Rect(area);
+        area = frame.Size;
         double shorter = ShortSide(area);
         MediaBadgeMode mode = ModeFor(shorter, limits);
         if (mode == MediaBadgeMode.Hidden) return MediaBadgePlan.Empty;
@@ -385,6 +405,21 @@ internal static class MediaBadgeLayout
         if (badges.Length == 0) return MediaBadgePlan.Empty;
 
         double unit = Unit(shorter), font = FontSize(unit), margin = Margin(unit);
+        if (options.IsTile)
+        {
+            double inset = TileTokens.Components.BadgeInset;
+            // Keep the existing adaptive fit for exceptionally small user-configured tiles.
+            // A dense filmstrip also needs room for the play mark in the centre.
+            double centre = options.Density == MediaBadgeDensity.Dense && state.Kind == MediaBadgeKind.Video
+                ? VideoPlayMark.Diameter(picture, VideoPlayMark.DenseRatio) : 0;
+            if (shorter >= TileTokens.Components.BadgeSize + 2 * inset
+                && (centre == 0 || area.Height >= 2 * (TileTokens.Components.BadgeSize + inset) + centre))
+            {
+                unit = TileTokens.Components.BadgeSize;
+                margin = inset;
+                font = tileCaptionSize ?? TileTokens.Typography.Caption.SizeDip;
+            }
+        }
         double width = area.Width, height = area.Height;
         int capacity = mode == MediaBadgeMode.Dots ? 1 : limits.MaxPerCorner;
         List<PlacedBadge> placed = new(badges.Length);
@@ -393,7 +428,7 @@ internal static class MediaBadgeLayout
             if (badge.Corner == MediaBadgeCorner.Center)
             {
                 double ratio = options.Density == MediaBadgeDensity.Dense ? VideoPlayMark.DenseRatio : VideoPlayMark.Ratio;
-                placed.Add(new(badge, VideoPlayMark.Place(PictureIn(area, picture), ratio), false));
+                placed.Add(new(badge, VideoPlayMark.Place(PictureIn(options.Tile && ShortSide(slotSize) > 0 ? slotSize : area, picture, options.AlignPictureLeft), ratio), false));
             }
 
         // The members of each corner, most important first, up to its capacity.
@@ -413,7 +448,7 @@ internal static class MediaBadgeLayout
                 if (counts[corner] == 0) continue;
                 double x = corner is (int)MediaBadgeCorner.TopLeft or (int)MediaBadgeCorner.BottomLeft ? margin : width - margin - DotSize;
                 double y = corner is (int)MediaBadgeCorner.TopLeft or (int)MediaBadgeCorner.TopRight ? margin : height - margin - DotSize;
-                placed.Add(new(badges[members[corner * 3]], new Rect(x, y, DotSize, DotSize), true));
+                placed.Add(new(badges[members[corner * 3]], new Rect(frame.X + x, frame.Y + y, DotSize, DotSize), true));
             }
             return new(mode, unit, font, placed.ToArray());
         }
@@ -421,7 +456,8 @@ internal static class MediaBadgeLayout
         Span<double> widths = stackalloc double[4 * 3];
         for (int corner = 0; corner < 4; corner++)
             for (int slot = 0; slot < counts[corner]; slot++)
-                widths[corner * 3 + slot] = ChipWidth(badges[members[corner * 3 + slot]], unit, font);
+                widths[corner * 3 + slot] = Math.Min(width - 2 * margin,
+                    ChipWidth(badges[members[corner * 3 + slot]], unit, font, options.IsTile));
 
         // Two stacks of one edge (left and right) must not meet.
         double available = width - 2 * margin - Gap;
@@ -437,7 +473,7 @@ internal static class MediaBadgeLayout
             {
                 double w = widths[corner * 3 + slot];
                 double x = left ? edge : edge - w;
-                placed.Add(new(badges[members[corner * 3 + slot]], new Rect(x, y, w, unit), false));
+                placed.Add(new(badges[members[corner * 3 + slot]], new Rect(frame.X + x, frame.Y + y, w, unit), false));
                 edge = left ? x + w + Gap : x - Gap;
             }
         }
@@ -482,7 +518,10 @@ internal static class MediaBadgeText
         List<string>? parts = null;
         void Add(string text) => (parts ??= new List<string>(6)).Add(text);
 
+        if (state.Finding is { Label: { Length: > 0 } finding }) Add(finding);
         if (state.Missing) Add(Texts.T("media.badge.missing"));
+        if (state.Rejected) Add(Texts.T("mediaTrash.inTrash"));
+        if (state.PreviewOnly) Add(Texts.T("media.badge.previewOnly"));
         if (state.Favorite) Add(Texts.T("media.badge.favorite"));
         if (state.Kind == MediaBadgeKind.Video)
             Add(state.Duration is { } duration && duration >= TimeSpan.Zero
@@ -539,37 +578,6 @@ internal static class MediaBadgeSentences
 }
 
 /// <summary>
-/// The coloured copies of the badge masks the view draws with (white; the heart red, the rating's star gold), made once per icon and colour from
-/// the catalog's masks (black with an alpha channel) and kept for the life of the process: a drawn bitmap is much cheaper than a mask layer on
-/// every tile. Needs the platform; the view calls it while it draws.
-/// </summary>
-internal static class MediaBadgeIconBitmaps
-{
-    private static readonly Dictionary<(string Icon, uint Color), Bitmap> Cache = new();
-
-    internal static Bitmap Get(string icon) => Get(icon, VideoPlayMark.GlyphColor);
-
-    internal static Bitmap Get(string icon, Color color)
-    {
-        lock (Cache)
-        {
-            if (Cache.TryGetValue((icon, color.ToUInt32()), out Bitmap? bitmap)) return bitmap;
-            using Stream source = AssetLoader.Open(new Uri(CommandBindings.IconUri(icon)));
-            using SKBitmap mask = SKBitmap.Decode(source);
-            for (int y = 0; y < mask.Height; y++)
-                for (int x = 0; x < mask.Width; x++)
-                    mask.SetPixel(x, y, new SKColor(color.R, color.G, color.B, mask.GetPixel(x, y).Alpha));
-            using SKImage image = SKImage.FromBitmap(mask);
-            using SKData png = image.Encode(SKEncodedImageFormat.Png, 100);
-            using Stream output = png.AsStream();
-            bitmap = new Bitmap(output);
-            Cache.Add((icon, color.ToUInt32()), bitmap);
-            return bitmap;
-        }
-    }
-}
-
-/// <summary>
 /// The badges of one thumbnail: a single control that draws its <see cref="MediaBadgePlan"/> (a dark disc or pill with a white ring, a white icon
 /// and text), so a grid of tens of thousands of virtualized tiles holds no child control per badge. It lies over the shown picture: the owner
 /// gives it the picture's size with <see cref="Apply(in MediaBadgeState, Size)"/> and its place with alignment and margin (centred on the slot by
@@ -583,18 +591,27 @@ internal sealed partial class MediaBadgeView : Control
     [ThreadStatic] private static Geometry? s_triangle;
     [ThreadStatic] private static Geometry? s_untagged;
     // The strokes of the "no tags" mark are shared by tiles on the same dispatcher.
-    [ThreadStatic] private static Dictionary<double, Pen>? s_untaggedPens;
-    private const int UntaggedPenLimit = 8;
+    [ThreadStatic] private static Dictionary<(double Width, uint Color), Pen>? s_untaggedPens;
+    private const int UntaggedPenLimit = 16;
 
     private MediaBadgeState _state;
     private Size _picture, _slot;
     private MediaBadgeOptions _options;
     private MediaBadgeLimits? _limits;
+    private string? _language;
     private bool _applied;
     private MediaBadgePlan _plan = MediaBadgePlan.Empty;
-    private FormattedText?[]? _texts;
+    private TextLayout?[]? _texts;
+    private Pen? _untaggedPen;
+    private IBrush _scrimBrush = VideoPlayMark.DiscBrush;
+    private IPen _borderPen = Ring;
+    private uint _borderColor = VideoPlayMark.RingColor.ToUInt32();
+    private IBrush _glyphBrush = VideoPlayMark.GlyphBrush;
+    private Color _glyphColor = VideoPlayMark.GlyphColor;
     private readonly Action _limitsChanged;
     private bool _following;
+    private double _tileBadgeRadius;
+    private double? _tileCaptionSize;
 
     internal MediaBadgeView()
     {
@@ -605,8 +622,10 @@ internal sealed partial class MediaBadgeView : Control
         VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
         _limitsChanged = OnLimitsChanged;
-        // Heart and star are drawn in the favourite and rating colour in use: a new palette (preset, own colour) repaints them.
-        Theming.ThemeRuntime.FollowApplied(this, InvalidateVisual);
+        // Heart, star and overlay scrims follow the active theme palette (Light, Dark, custom presets and High Contrast).
+        ActualThemeVariantChanged += (_, _) => RefreshOverlayTheme();
+        ThemeRuntime.FollowApplied(this, RefreshOverlayTheme);
+        IconRuntime.Follow(this, InvalidateVisual);
         InitializeHitZones();
     }
 
@@ -623,13 +642,31 @@ internal sealed partial class MediaBadgeView : Control
     {
         base.OnAttachedToVisualTree(e);
         if (!_following) { _following = true; MediaBadgeLimits.Changed += _limitsChanged; }
+        RefreshOverlayTheme(repaint: false);
         RefreshForLimits(); // limits that changed while this view was off screen
+        if (_texts is null) PrepareText();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
         if (_following) { _following = false; MediaBadgeLimits.Changed -= _limitsChanged; }
+        ReleaseText();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != TextElement.FontFamilyProperty) return;
+        ReleaseText();
+        if (_following || IsArrangeValid) PrepareText();
+        InvalidateVisual();
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (_texts is null) PrepareText();
+        return base.ArrangeOverride(finalSize);
     }
 
     // The limits are one process-wide value; the event may come from any thread (a settings apply), the drawing is the UI thread's.
@@ -649,6 +686,20 @@ internal sealed partial class MediaBadgeView : Control
     /// <summary>What this surface shows of the badges; used by the next <see cref="Apply(in MediaBadgeState, Size)"/>.</summary>
     internal MediaBadgeOptions Options { get => _options; set => _options = value; }
 
+    /// <summary>The parent gives the overlay the whole preview slot, including when its plan is empty.</summary>
+    internal bool FixedSlot
+    {
+        get;
+        init
+        {
+            field = value;
+            if (!value) return;
+            HorizontalAlignment = HorizontalAlignment.Stretch;
+            VerticalAlignment = VerticalAlignment.Stretch;
+            IsVisible = true;
+        }
+    }
+
     /// <summary>The plan that is drawn (tests and smokes).</summary>
     internal MediaBadgePlan Plan => _plan;
 
@@ -666,106 +717,237 @@ internal sealed partial class MediaBadgeView : Control
     /// Shows the badges of <paramref name="state"/> on a picture of this size. With <see cref="MediaBadgeAnchor.Slot"/> the corners follow
     /// <paramref name="slot"/> instead, and the view's own size is the slot's: the owner then arranges it on the whole slot, not on the picture.
     /// Nothing happens, and nothing is allocated, when state, sizes, options and the limits in force are the ones that are already drawn. A
-    /// picture that carries no badge hides the view.
+    /// picture that carries no badge leaves an empty drawing. A fixed slot keeps its layout size.
     /// </summary>
     internal void Apply(in MediaBadgeState state, Size picture, Size slot, in MediaBadgeOptions options)
     {
         MediaBadgeLimits limits = MediaBadgeLimits.Current;
-        Size effectiveSlot = options.Anchor == MediaBadgeAnchor.Slot ? slot : picture; // the slot is part of the state only when it is the anchor
-        if (_applied && state.Equals(_state) && picture == _picture && effectiveSlot == _slot && options == _options && ReferenceEquals(limits, _limits)) return;
+        string language = Texts.Language;
+        if (options.Tile && MediaBadgeLayout.ShortSide(slot) <= 0) slot = picture;
+        Size effectiveSlot = options.Tile || options.Anchor == MediaBadgeAnchor.Slot ? slot : picture;
+        // Once the slot is known, only an internal video play mark follows
+        // the bitmap's geometry. Cache the plan across image lease changes.
+        if (options.Anchor == MediaBadgeAnchor.Slot && MediaBadgeLayout.ShortSide(slot) > 0
+            && (state.Kind != MediaBadgeKind.Video || options.PlayMark != MediaPlayMarkMode.Drawn))
+            picture = slot;
+        if (_applied && state.Equals(_state) && picture == _picture && effectiveSlot == _slot && options == _options
+            && ReferenceEquals(limits, _limits) && (!state.PreviewOnly || string.Equals(language, _language, StringComparison.Ordinal))) return;
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.BadgePlan);
         _applied = true;
         _state = state;
         _picture = picture;
         _slot = effectiveSlot;
         _options = options;
         _limits = limits;
-        _plan = MediaBadgeLayout.Plan(state, picture, slot, options, limits);
-        _texts = null;
-        Size area = MediaBadgeLayout.Area(picture, slot, options.Anchor);
-        bool usable = double.IsFinite(area.Width) && double.IsFinite(area.Height) && area.Width > 0 && area.Height > 0;
-        Width = usable ? area.Width : 0;
-        Height = usable ? area.Height : 0;
-        IsVisible = _plan.Badges.Length > 0;
+        _language = language;
+        _plan = MediaBadgeLayout.Plan(state, picture, slot, options, limits, _tileCaptionSize);
+        ReleaseText();
+        if (_following || IsArrangeValid) PrepareText();
+        _untaggedPen = null;
+        foreach (PlacedBadge placed in _plan.Badges)
+        {
+            if (placed.Dot || placed.Badge.Id != MediaBadgeId.Untagged) continue;
+            _untaggedPen = UntaggedPen(BadgeIconSize(MediaBadgeId.Untagged), _glyphBrush, _glyphColor);
+            break;
+        }
+        if (!FixedSlot)
+        {
+            Size area = options.Tile ? slot : MediaBadgeLayout.Area(picture, slot, options.Anchor);
+            bool usable = double.IsFinite(area.Width) && double.IsFinite(area.Height) && area.Width > 0 && area.Height > 0;
+            Width = usable ? area.Width : 0;
+            Height = usable ? area.Height : 0;
+            IsVisible = _plan.Badges.Length > 0;
+        }
         InvalidateVisual();
         PlanChanged?.Invoke();
     }
 
     /// <summary>Takes the badges off (a recycled tile with no medium).</summary>
-    internal void Clear() => Apply(default, default, default, _options);
+    internal void Clear()
+    {
+        _pressed = null;
+        Apply(default, default, default, _options);
+    }
 
     /// <summary>The slot the plan was made for (the picture's size unless the anchor is the slot).</summary>
     internal Size Slot => _slot;
+    internal Size Picture => _picture;
+
+    private void RefreshOverlayTheme() => RefreshOverlayTheme(repaint: true);
+
+    private void RefreshOverlayTheme(bool repaint)
+    {
+        ResolvedDesignTokens tokens = DesignTokenRuntime.Current(ActualThemeVariant);
+        _tileBadgeRadius = tokens.Shape.MicroDip;
+        if (_tileCaptionSize != tokens.Typography.Caption.SizeDip)
+        {
+            _tileCaptionSize = tokens.Typography.Caption.SizeDip;
+            if (_applied && _options.IsTile)
+            {
+                _applied = false;
+                Apply(_state, _picture, _slot, _options);
+            }
+        }
+        _scrimBrush = VideoPlayMark.ResolveMediaOverlayScrim(this);
+        IBrush borderBrush = VideoPlayMark.ResolveMediaOverlayBorder(this);
+        if (borderBrush is ISolidColorBrush borderSolid)
+        {
+            uint encoded = borderSolid.Color.ToUInt32();
+            if (encoded != _borderColor)
+            {
+                _borderColor = encoded;
+                _borderPen = encoded == VideoPlayMark.RingColor.ToUInt32()
+                    ? Ring
+                    : new Avalonia.Media.Immutable.ImmutablePen(encoded, 1);
+            }
+        }
+        else
+        {
+            _borderColor = 0;
+            _borderPen = new Pen(borderBrush, 1);
+        }
+
+        IBrush nextGlyph = VideoPlayMark.ResolveOnMediaOverlayScrim(this);
+        Color nextColor = nextGlyph is ISolidColorBrush glyphSolid ? glyphSolid.Color : VideoPlayMark.GlyphColor;
+        bool glyphChanged = nextColor != _glyphColor || !ReferenceEquals(nextGlyph, _glyphBrush);
+        _glyphBrush = nextGlyph;
+        _glyphColor = nextColor;
+        if (glyphChanged)
+        {
+            if (_texts is not null)
+            {
+                ReleaseText();
+                if (_following || IsArrangeValid) PrepareText();
+            }
+            if (_untaggedPen is not null)
+                _untaggedPen = UntaggedPen(BadgeIconSize(MediaBadgeId.Untagged), _glyphBrush, _glyphColor);
+        }
+        if (repaint) InvalidateVisual();
+    }
+
+    private void PrepareText()
+    {
+        PlacedBadge[] badges = _plan.Badges;
+        for (int index = 0; index < badges.Length; index++)
+        {
+            if (badges[index].Dot || badges[index].Badge.Label is not { } label) continue;
+            _texts ??= new TextLayout?[badges.Length];
+            Typeface typeface = new(TextElement.GetFontFamily(this), FontStyle.Normal, _options.IsTile ? FontWeight.Normal : FontWeight.SemiBold);
+            PlacedBadge placed = badges[index];
+            double iconRoom = placed.Badge.Icon != null ? BadgeIconSize(placed.Badge.Id) + MediaBadgeLayout.IconTextGap : 0;
+            double labelWidth = Math.Max(0, placed.Bounds.Width - _plan.Unit / 2 - iconRoom);
+            if (placed.Badge.Id == MediaBadgeId.TagCount || _options.IsTile && placed.Badge.Id == MediaBadgeId.Rating)
+            {
+                var text = new TextLayout(label, typeface, _plan.FontSize, _glyphBrush);
+                if (text.Width > labelWidth && labelWidth > 0)
+                {
+                    double size = _plan.FontSize * labelWidth / text.Width;
+                    text.Dispose();
+                    text = new TextLayout(label, typeface, size, _glyphBrush);
+                }
+                _texts[index] = text;
+                continue;
+            }
+            _texts[index] = _options.IsTile
+                ? new TextLayout(label, typeface, _plan.FontSize, _glyphBrush,
+                    maxWidth: labelWidth, maxLines: 1, textTrimming: TextTrimming.CharacterEllipsis)
+                : new TextLayout(label, typeface, _plan.FontSize, _glyphBrush);
+        }
+    }
+
+    private void ReleaseText()
+    {
+        if (_texts is null) return;
+        foreach (TextLayout? text in _texts) text?.Dispose();
+        _texts = null;
+    }
 
     public override void Render(DrawingContext context)
     {
         PlacedBadge[] badges = _plan.Badges;
         if (badges.Length == 0) return;
-        Typeface typeface = new(TextElement.GetFontFamily(this), FontStyle.Normal, FontWeight.SemiBold); // a struct: nothing on the heap
+        using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.BadgeRender);
         for (int index = 0; index < badges.Length; index++)
         {
             PlacedBadge placed = badges[index];
             Rect bounds = placed.Bounds;
             if (placed.Badge.Id == MediaBadgeId.PlayMark) { DrawPlayMark(context, bounds); continue; }
-            context.DrawRectangle(VideoPlayMark.DiscBrush, Ring, bounds, bounds.Height / 2, bounds.Height / 2);
+            double radius = _options.IsTile && !placed.Dot ? _tileBadgeRadius : bounds.Height / 2;
+            context.DrawRectangle(_scrimBrush, _options.IsTile && !placed.Dot ? null : _borderPen, bounds, radius, radius);
             if (placed.Dot) continue;
-            DrawContent(context, placed.Badge, bounds, index, typeface);
+            DrawContent(context, placed.Badge, bounds, _texts?[index]);
         }
     }
 
-    private void DrawContent(DrawingContext context, in MediaBadge badge, Rect bounds, int index, Typeface typeface)
+    private double BadgeIconSize(MediaBadgeId id) => _options.IsTile
+        ? MediaBadgeLayout.TileIconSize(_plan.Unit)
+        : MediaBadgeLayout.IconSize(id, _plan.Unit);
+
+    private void DrawContent(DrawingContext context, in MediaBadge badge, Rect bounds, TextLayout? text)
     {
-        double unit = _plan.Unit;
-        double icon = badge.Icon != null ? MediaBadgeLayout.IconSize(badge.Id, unit) : 0;
-        FormattedText? text = null;
-        if (badge.Label != null)
-        {
-            _texts ??= new FormattedText?[_plan.Badges.Length];
-            text = _texts[index] ??= new FormattedText(badge.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, _plan.FontSize, VideoPlayMark.GlyphBrush);
-        }
+        double icon = badge.Icon != null ? BadgeIconSize(badge.Id) : 0;
         // Icon and text are centred as one group on the chip, so a text a little wider than the estimate still has equal room on both sides.
         double group = icon + (icon > 0 && text != null ? MediaBadgeLayout.IconTextGap : 0) + (text?.Width ?? 0);
         double x = bounds.X + (bounds.Width - group) / 2;
         if (badge.Icon != null)
         {
             Rect target = new(x, bounds.Y + (bounds.Height - icon) / 2, icon, icon);
-            if (badge.Icon == MediaBadgeIcons.Untagged) DrawUntagged(context, target);
+            if (badge.Icon == MediaBadgeIcons.Untagged) DrawUntagged(context, target, _untaggedPen);
             else if (badge.Icon.StartsWith(MediaBadgeIcons.LabelPrefix, StringComparison.Ordinal))
-                context.DrawEllipse(new SolidColorBrush(MeowChan.Desktop.MediaLabelText.Of(this, badge.Icon[MediaBadgeIcons.LabelPrefix.Length..])), null, target.Center, target.Width / 2, target.Height / 2);
+                context.DrawEllipse(MeowChan.Desktop.MediaLabelText.Brush(this, badge.Icon[MediaBadgeIcons.LabelPrefix.Length..]), null, target.Center, target.Width / 2, target.Height / 2);
             else
             {
-                Bitmap mask = MediaBadgeIconBitmaps.Get(badge.Icon, MediaBadgeLayout.CurrentIconColor(badge.Id));
+                Color iconColor = badge.Id is MediaBadgeId.Favorite or MediaBadgeId.Rating
+                    ? MediaBadgeLayout.CurrentIconColor(badge.Id)
+                    : _glyphColor;
+                Bitmap mask = IconRuntime.Badge(badge.Icon, iconColor);
                 using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality }))
                     context.DrawImage(mask, new Rect(mask.Size), target);
             }
             x += icon + MediaBadgeLayout.IconTextGap;
         }
-        if (text != null) context.DrawText(text, new Point(x, bounds.Y + (bounds.Height - text.Height) / 2));
+        text?.Draw(context, new Point(x, bounds.Y + (bounds.Height - text.Height) / 2));
     }
 
-    private static void DrawPlayMark(DrawingContext context, Rect circle)
+    private void DrawPlayMark(DrawingContext context, Rect circle)
     {
-        context.DrawEllipse(VideoPlayMark.DiscBrush, Ring, circle.Center, circle.Width / 2, circle.Height / 2);
+        context.DrawEllipse(_scrimBrush, _borderPen, circle.Center, circle.Width / 2, circle.Height / 2);
         Size glyph = VideoPlayMark.GlyphSize(circle.Width);
+        if (IconRuntime.ActivePack?.Masks.ContainsKey(MediaBadgeIcons.Play) == true)
+        {
+            Bitmap mask = IconRuntime.Badge(MediaBadgeIcons.Play, _glyphColor);
+            context.DrawImage(mask, new Rect(mask.Size), new Rect(circle.Center.X - glyph.Height / 2,
+                circle.Center.Y - glyph.Height / 2, glyph.Height, glyph.Height));
+            return;
+        }
         // The triangle is made once, in the unit of the 44 dip mark (14 x 18), and scaled and nudged like VideoPlayMarkView does.
-        s_triangle ??= Geometry.Parse("M 0,0 L 0,18 L 14,9 Z");
+        Geometry triangle = s_triangle ??= IconRole.GeometryFor("video-play");
         double scale = glyph.Width / 14;
         Matrix place = Matrix.CreateScale(scale, scale)
             * Matrix.CreateTranslation(circle.Center.X - glyph.Width / 2 + VideoPlayMark.GlyphOffset(circle.Width), circle.Center.Y - glyph.Height / 2);
-        using (context.PushTransform(place)) context.DrawGeometry(VideoPlayMark.GlyphBrush, null, s_triangle);
+        using (context.PushTransform(place)) context.DrawGeometry(_glyphBrush, null, triangle);
     }
 
-    private static void DrawUntagged(DrawingContext context, Rect target)
+    private static Pen UntaggedPen(double iconWidth, IBrush brush, Color color)
+    {
+        double width = Math.Max(1, 1.5 * (iconWidth / 12));
+        if (brush is not ISolidColorBrush)
+            return new Pen(brush, width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        Dictionary<(double Width, uint Color), Pen> pens = s_untaggedPens ??= new();
+        (double, uint) key = (width, color.ToUInt32());
+        if (!pens.TryGetValue(key, out Pen? pen))
+        {
+            pen = new Pen(brush, width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            if (pens.Count < UntaggedPenLimit) pens.Add(key, pen); // an unexpected size is drawn with a pen of its own, not kept
+        }
+        return pen;
+    }
+
+    private static void DrawUntagged(DrawingContext context, Rect target, Pen? pen)
     {
         // The existing drawn mark of an untagged medium (a tag outline with a slash, 12 x 12), stroked in white.
         s_untagged ??= Geometry.Parse(WorkspaceChips.MarkUntagged);
         double scale = target.Width / 12;
-        double width = Math.Max(1, 1.5 * scale);
-        Dictionary<double, Pen> pens = s_untaggedPens ??= new();
-        if (!pens.TryGetValue(width, out Pen? pen))
-        {
-            pen = new Pen(VideoPlayMark.GlyphBrush, width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
-            if (pens.Count < UntaggedPenLimit) pens.Add(width, pen); // an unexpected size is drawn with a pen of its own, not kept
-        }
         Matrix place = Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(target.X, target.Y);
         using (context.PushTransform(place)) context.DrawGeometry(null, pen, s_untagged);
     }

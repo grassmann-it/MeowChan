@@ -57,7 +57,7 @@ public sealed class TaggingPageTests : IDisposable
         Assert.Equal(new[] { 2 }, TaggingQueueView.Rows(queue, TaggingQueueFilter.Skipped).Select(row => row.Number));
         Assert.Equal("Entry 3: file-3.png, Open, the walk continues here", all[2].AccessibleName);
         Assert.Equal("Entry 1: file-1.png, Finished", all[0].AccessibleName);
-        Assert.Equal("4chan · /g/ · 123", all[0].SourceText);
+        Assert.Equal("4chan · /g/ · No. 123", all[0].SourceText);
         Assert.Equal("Image", all[0].KindText);
     }
 
@@ -168,7 +168,7 @@ public sealed class TaggingPageTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ShortcutPlatform.Linux, "tagging.continue-here", "Enter")]
+    [InlineData(ShortcutPlatform.Linux, "tagging.continue-here", "Ctrl+Enter")]
     [InlineData(ShortcutPlatform.Linux, "tagging.remove", "Delete")]
     [InlineData(ShortcutPlatform.Linux, "tagging.move-up", "Alt+Up")]
     [InlineData(ShortcutPlatform.Linux, "tagging.move-down", "Alt+Down")]
@@ -200,8 +200,8 @@ public sealed class TaggingPageTests : IDisposable
         Assert.Equal("Tagging", navigation.Label);
         foreach (string id in new[] { "tagging.start", "tagging.mark-done", "tagging.mark-open", "tagging.mark-skipped", "tagging.add", "tagging.clear-done", "tagging.clear" })
         {
-            // Revision 19 (decision #125): D marks done and S skipped in the queue list; the other page commands stay without a key.
-            string[] expected = id switch { "tagging.mark-done" => ["D"], "tagging.mark-skipped" => ["S"], _ => [] };
+            // Revision 19 (decision #125) / revision 38 (K1): Primary+P starts tagging; D, O and S mark done, open and skipped in the queue list; the remaining page commands stay without a key.
+            string[] expected = id switch { "tagging.start" => ["P"], "tagging.mark-done" => ["D"], "tagging.mark-open" => ["O"], "tagging.mark-skipped" => ["S"], _ => [] };
             Assert.Equal(expected, EffectiveShortcutBindings.Defaults(CommandCatalog.Get(id)).Select(g => g.Key));
             Assert.Equal(new[] { "tagging" }, CommandCatalog.Get(id).ExecutionContexts);
         }
@@ -216,8 +216,8 @@ public sealed class TaggingPageTests : IDisposable
         Assert.Contains("x:Name=\"TaggingNavigationButton\" Classes=\"nav localized\" Tag=\"nav.tagging\"", markup, StringComparison.Ordinal);
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(markup, "Tag=\"nav.tagging\"[^>]*Click=\"OnTaggingNavigationClick\"").Count);
         string navigation = File.ReadAllText(Path.Combine(root, "Desktop/Shell/MainWindow.Navigation.cs"));
-        Assert.Contains("ShowTaggingPage();", navigation[navigation.IndexOf("private void OnTaggingNavigationClick", StringComparison.Ordinal)..], StringComparison.Ordinal);
-        Assert.Contains("TaggingNavigationButton.Classes.Set(\"selected\", page == WorkspacePage.Tagging)", navigation, StringComparison.Ordinal);
+        Assert.Contains("if (!ShowTaggingPage()) return;", navigation[navigation.IndexOf("private void OnTaggingNavigationClick", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Contains("TaggingNavigationButton.IsSelected = page == WorkspacePage.Tagging;", navigation, StringComparison.Ordinal);
         // Tooltip and accessible name come from the command adapter; the icon is a catalog mask that exists as a file.
         Assert.True(File.Exists(Path.Combine(root, "Assets/icons/feather/masks/" + CommandCatalog.Get("navigation.tagging").Icon + ".png")));
         Assert.StartsWith("Tagging", CommandBindings.Tooltip("navigation.tagging"), StringComparison.Ordinal);
@@ -240,7 +240,7 @@ public sealed class TaggingPageTests : IDisposable
             Assert.Equal(Presence.Required, WorkViewPolicy.Resolve("tagging.help", view));
         }
         Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("tagging.toolbar.clear-done", WorkView.Barebones));
-        // TQ2: the destructive queue actions stand under "More" in every view, not beside "Add…".
+        // The work views prefer overflow. The header uses spare space for these actions.
         foreach (WorkView view in WorkViewSetting.All)
         {
             Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("tagging.toolbar.clear-done", view));
@@ -304,9 +304,9 @@ public sealed class TaggingPageTests : IDisposable
 
             // A change made elsewhere (the media page adds) reaches the page through the passive refresh.
             await host.EnqueueTagQueueAsync(new[] { Item(7) });
-            Assert.True(work.Refresh());
+            Assert.True(await work.RefreshAsync());
             Assert.Equal(2, work.Queue.Count);
-            Assert.False(work.Refresh());
+            Assert.False(await work.RefreshAsync());
         }
         // Everything above was written before it completed.
         await using DesktopSessionHost again = await StartAsync(temp.Path);
@@ -392,7 +392,7 @@ public sealed class TaggingPageTests : IDisposable
                 AskReset();
                 confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await BooruTestSupport.WaitAsync(() => !page.IsBusy && host.TagQueueError == null, "the confirmed queue reset");
-                Assert.True(damaged.Refresh());
+                Assert.True(await damaged.RefreshAsync());
                 Assert.Null(damaged.LoadError);
                 TagQueueSnapshot reset = await host.LoadTagQueueAsync();
                 Assert.Equal(0, reset.Count);
@@ -420,6 +420,61 @@ public sealed class TaggingPageTests : IDisposable
                 page.End();
                 window.Close();
             }
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MarkDoneRequiresExplicitChecklistBypassForSingleOrMixedGroupSelection(bool multiple) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruComponentDispatcher.Wait(ExerciseAsync());
+
+        async Task ExerciseAsync()
+        {
+            using TempDirectory temp = new();
+            await using DesktopSessionHost host = await StartAsync(temp.Path);
+            TagQueueItem first = Item(1), second = Item(2);
+            await host.EnqueueTagQueueAsync([first, second]);
+            TagQueueGroup group = Assert.Single((await host.CreateTagQueueGroupAsync("Review", [first.Key])).Groups);
+            await host.SetTagQueueChecklistAsync(group.Id, ["portrait"]);
+            TaggingPage page = new(host);
+            Window owner = new() { Content = page, Width = 760, Height = 640 };
+            try
+            {
+                owner.Show();
+                owner.PlatformImpl!.Activated?.Invoke();
+                await page.ActivateAsync();
+                ListBox list = page.GetVisualDescendants().OfType<ListBox>().Single(control => control.Name == "TaggingList");
+                list.Selection.Select(0);
+                if (multiple) list.Selection.Select(1);
+                Assert.Equal(multiple ? 2 : 1, page.SelectedCount);
+
+                Task cancelled = page.ExecuteRowCommandAsync(TaggingCommands.MarkDone);
+                await BooruTestSupport.WaitAsync(() => Prompt()?.IsVisible == true, "the checklist prompt");
+                Prompt()!.Close(false);
+                await cancelled;
+                Assert.All(host.GetTagQueue()!.Items, item => Assert.Equal(TagQueueState.Open, item.State));
+                Assert.Equal(multiple ? 2 : 1, page.SelectedCount);
+
+                Task accepted = page.ExecuteRowCommandAsync(TaggingCommands.MarkDone);
+                await BooruTestSupport.WaitAsync(() => Prompt()?.IsVisible == true, "the checklist prompt");
+                Prompt()!.GetVisualDescendants().OfType<Button>()
+                    .Single(button => AutomationProperties.GetAutomationId(button) == "tagging.checklist.batch.accept")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await accepted;
+                Assert.Equal(multiple ? 2 : 1, host.GetTagQueue()!.Done);
+                Assert.Equal(group.Id, host.GetTagQueue()!.Items.Single(item => item.Key == first.Key).GroupId);
+            }
+            finally
+            {
+                page.End();
+                owner.Close();
+            }
+
+            Window? Prompt() => owner.OwnedWindows.SingleOrDefault(window =>
+                AutomationProperties.GetAutomationId(window) == "tagging.checklist.batch");
         }
     });
 
@@ -482,6 +537,7 @@ public sealed class TaggingPageTests : IDisposable
     public void ConfirmingAClearAfterTheFileBecomesUnreadableRequiresASeparateReset() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using DockLayoutCycleProbe cycles = new();
         BooruComponentDispatcher.Wait(ExerciseAsync());
 
         async Task ExerciseAsync()
@@ -501,12 +557,13 @@ public sealed class TaggingPageTests : IDisposable
                 window.PlatformImpl!.Activated?.Invoke();
                 await page.ActivateAsync();
                 Dispatcher.UIThread.RunJobs();
+                Assert.False(page.ErrorPanel.IsEffectivelyVisible);
                 Assert.Equal(new[] { "reviewed" }, Assert.Single(page.Queue.Groups).Stamp);
                 Assert.Equal(new[] { "general" }, page.Queue.Stamp);
-                Button clear = page.Actions.Items.OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "tagging.clear");
+                Button clear = page.Actions.Children.OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "tagging.clear");
                 Assert.True(clear.Command!.CanExecute(null));
                 clear.Command.Execute(null);
-                window.UpdateLayout();
+                ContextGestures.Settle(window);
                 Button confirm = Find<Button>("tagging.clear-confirm-action");
                 Button cancel = Find<Button>("tagging.clear-cancel");
                 Assert.True(cancel.IsFocused);
@@ -519,6 +576,8 @@ public sealed class TaggingPageTests : IDisposable
                 await BooruTestSupport.WaitAsync(() => page.ClearQuestionOpen && Equals(confirm.Content, "Reset tagging queue"),
                     "a separate queue reset confirmation");
 
+                ContextGestures.Settle(window);
+                Assert.True(page.ErrorPanel.IsEffectivelyVisible);
                 Assert.True(cancel.IsFocused);
                 Assert.Contains("including its groups and stamps", Find<TextBlock>("tagging.clear-question").Text);
                 Assert.Equal(damaged, await File.ReadAllBytesAsync(path));
@@ -526,6 +585,10 @@ public sealed class TaggingPageTests : IDisposable
 
                 confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await BooruTestSupport.WaitAsync(() => !page.IsBusy && host.TagQueueError == null, "the explicitly confirmed queue reset");
+                ContextGestures.Settle(window);
+                Assert.False(page.ErrorPanel.IsEffectivelyVisible);
+                Assert.False(page.ClearQuestionOpen);
+                cycles.AssertNoCycles("Tagging confirmation and error changes at 760×640");
                 TagQueueSnapshot reset = await host.LoadTagQueueAsync();
                 Assert.Empty(reset.Items);
                 Assert.Empty(reset.Groups);
@@ -570,7 +633,7 @@ public sealed class TaggingPageTests : IDisposable
                 window.PlatformImpl!.Activated?.Invoke();
                 await page.ActivateAsync();
                 Dispatcher.UIThread.RunJobs();
-                Button clear = page.Actions.Items.OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "tagging.clear");
+                Button clear = page.Actions.Children.OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "tagging.clear");
                 Button confirm = FindByAutomationId<Button>(page, "tagging.clear-confirm-action");
                 Assert.True(clear.Command!.CanExecute(null));
                 clear.Command.Execute(null);
@@ -609,9 +672,10 @@ public sealed class TaggingPageTests : IDisposable
     });
 
     [Theory]
-    [InlineData("en", 1.0, "Cancel", "Clear tagging queue")]
-    [InlineData("de", 1.5, "Abbrechen", "Tagging-Warteschlange leeren")]
-    public void ClearConfirmationStartsOnCancelAndOnlyClearsTheQueue(string language, double scale, string safeLabel, string clearLabel) =>
+    [InlineData("en", 1.0, "Cancel", "Clear tagging queue", true)]
+    [InlineData("de", 1.5, "Abbrechen", "Tagging-Warteschlange leeren", true)]
+    [InlineData("en", 1.0, "Cancel", "Clear tagging queue", false)]
+    public void ClearConfirmationStartsOnCancelAndOnlyClearsTheQueue(string language, double scale, string safeLabel, string clearLabel, bool overflow) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -627,9 +691,16 @@ public sealed class TaggingPageTests : IDisposable
                 File.WriteAllText(media, "keep the media");
                 await host.EnqueueTagQueueAsync([item]);
                 TaggingPage page = new(host);
-                Window window = new() { Content = page, Width = 760, Height = 640 };
+                Window window = new() { Content = page, Width = overflow ? 760 : 1920, Height = 640 };
+                ToolbarLayoutSet originalLayouts = ToolbarCustomization.Current;
                 try
                 {
+                    // Exercise the overflow route even when the responsive header has room for Clear.
+                    ToolbarLayout layout = overflow ? ToolbarLayout.Default with
+                    {
+                        Items = [new("tagging.toolbar.clear", ToolbarPlacement.Menu, false)]
+                    } : ToolbarLayout.Default;
+                    ToolbarCustomization.Load(originalLayouts.With("TaggingActions", layout).Format());
                     window.Show();
                     window.PlatformImpl!.Activated?.Invoke();
                     window.SetRenderScaling(scale);
@@ -638,37 +709,60 @@ public sealed class TaggingPageTests : IDisposable
                     long revision = host.GetTagQueue()!.Revision;
                     Button cancel = FindByAutomationId<Button>(page, "tagging.clear-cancel");
                     Button clear = FindByAutomationId<Button>(page, "tagging.clear-confirm-action");
-                    ToggleButton more = FindByAutomationId<ToggleButton>(page, "tagging.actions.more");
+                    Button more = FindByAutomationId<Button>(page, "tagging.actions.more");
                     ComboBox filter = FindByAutomationId<ComboBox>(page, "tagging.filter");
                     ListBox list = FindByAutomationId<ListBox>(page, "tagging.list");
+                    Control feedback = page.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "TaggingFeedback");
+                    Border confirmation = page.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "TaggingClearConfirm");
                     foreach ((Key key, PhysicalKey physical) in new[] { (Key.Escape, PhysicalKey.Escape), (Key.Enter, PhysicalKey.Enter) })
                     {
                         await AskAsync();
                         Press(key, physical);
                         Assert.False(page.ClearQuestionOpen);
-                        Assert.True(list.IsKeyboardFocusWithin);
+                        Assert.True(overflow ? list.IsKeyboardFocusWithin : page.ClearButton.IsFocused);
                         Assert.Equal(revision, host.GetTagQueue()!.Revision);
                     }
                     await AskAsync();
                     Press(Key.Tab, PhysicalKey.Tab);
                     Assert.True(clear.IsFocused);
                     Press(Key.Enter, PhysicalKey.Enter);
-                    await BooruTestSupport.WaitAsync(() => page.Queue.Count == 0, "the queue is cleared");
+                    string cleared = Texts.T("tagging.page.cleared");
+                    await BooruTestSupport.WaitAsync(() => page.StatusText.Text == cleared, "the clear result is reported");
+                    window.UpdateLayout();
+                    Assert.Empty(page.Queue.Items);
+                    Assert.Empty(page.Rows);
                     Assert.Empty(host.GetTagQueue()!.Items);
+                    Assert.Equal(TaggingEmptyKind.QueueEmpty, page.EmptyKind);
+                    Assert.False(confirmation.IsEffectivelyVisible);
+                    Assert.True(feedback.IsEffectivelyVisible);
+                    Assert.Contains(page.StatusText, feedback.GetVisualDescendants());
+                    Assert.True(page.StatusText.IsEffectivelyVisible && page.StatusText.Bounds.Height > 0);
                     Assert.Equal("keep the media", File.ReadAllText(media));
                     Assert.True(filter.IsFocused);
 
                     async Task AskAsync()
                     {
-                        Assert.True(more.IsEffectivelyVisible);
-                        more.IsChecked = true;
-                        Button action = FindByAutomationId<Button>(page.Actions.OverflowHost!, "tagging.clear");
-                        await BooruTestSupport.WaitAsync(() => action.IsEffectivelyVisible && action.IsEffectivelyEnabled,
-                            "the clear action in More");
-                        ((IInvokeProvider)new ButtonAutomationPeer(action)).Invoke();
+                        Assert.Equal(overflow, more.IsEffectivelyVisible);
+                        if (overflow)
+                        {
+                            page.ShowSelectionMenu();
+                            ContextMenu menu = Assert.IsType<ContextMenu>(page.OpenSelectionMenu);
+                            MenuItem action = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "tagging.clear"));
+                            Assert.True(action.IsEffectivelyEnabled && action.Command!.CanExecute(null));
+                            ContextGestures.Click(action);
+                        }
+                        else
+                        {
+                            Assert.True(page.ClearButton.IsEffectivelyVisible && page.ClearButton.IsEffectivelyEnabled);
+                            ((IInvokeProvider)new ButtonAutomationPeer(page.ClearButton)).Invoke();
+                        }
                         window.UpdateLayout();
-                        Assert.False(more.IsChecked);
+                        Assert.Null(page.OpenSelectionMenu);
                         Assert.True(page.ClearQuestionOpen);
+                        Assert.True(confirmation.IsEffectivelyVisible);
+                        Assert.False(feedback.IsEffectivelyVisible);
+                        Point headerEnd = page.Header.TranslatePoint(new Point(0, page.Header.Bounds.Height), confirmation)!.Value;
+                        Assert.InRange(-headerEnd.Y, 7, 9); // Hidden feedback must not leave a gap before the inline response.
                         Assert.True(cancel.IsFocused);
                         Point endOfCancel = cancel.TranslatePoint(new Point(cancel.Bounds.Width, 0), clear)!.Value;
                         Assert.InRange(-endOfCancel.X, 7, 9);
@@ -688,6 +782,7 @@ public sealed class TaggingPageTests : IDisposable
                 {
                     page.End();
                     window.Close();
+                    ToolbarCustomization.Load(originalLayouts.Format());
                 }
             }
         });
@@ -730,7 +825,7 @@ public sealed class TaggingPageTests : IDisposable
         string progress = TaggingQueueView.ProgressText(work.Queue);
         watch.Stop();
         Assert.Equal(2_000, rows.Count);
-        Assert.Equal("Open: 2000 · Finished: 0 · Skipped: 0", progress);
+        Assert.Equal("Open: 2,000 · Finished: 0 · Skipped: 0", progress);
         // §1.8: the page opens in at most 100 ms; the list is virtualized, so reading and the rows are the cost. The test machine
         // shares its cores, so it allows ten times that.
         Assert.True(watch.ElapsedMilliseconds < 1_000, "Opening took " + watch.ElapsedMilliseconds + " ms.");

@@ -22,7 +22,7 @@ internal sealed record FolderVersionServices(Func<MediaLibraryEntry, FolderFileS
 /// so they stayed with the previous version. "Copy tags from the previous version" asks once, copies only what this version lacks and
 /// can be undone right away. It looks the file up in the background and stays invisible when there is nothing to say.
 /// </summary>
-internal sealed class FolderVersionNoticeControl : StackPanel
+internal sealed class FolderVersionNoticeControl : StackPanel, IDisposable
 {
     private readonly MediaLibraryEntry _entry;
     private readonly FolderVersionServices _services;
@@ -37,7 +37,8 @@ internal sealed class FolderVersionNoticeControl : StackPanel
     private readonly TextBlock _status = new() { Name = "FolderVersionStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
     private readonly Button _undo = new() { Name = "FolderVersionUndo", HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
     private FolderTagCopy? _done;
-    private bool _busy, _found;
+    private Action? _cancelOperation;
+    private bool _busy, _found, _disposed;
 
     internal FolderVersionNoticeControl(MediaLibraryEntry entry, FolderVersionServices services, Action? changed = null)
     {
@@ -50,15 +51,19 @@ internal sealed class FolderVersionNoticeControl : StackPanel
         foreach (TextBlock text in new[] { _note, _confirm, _status }) text.Classes.Add("workspace-meta");
         _copy.Classes.Add("subtle"); _undo.Classes.Add("subtle"); _no.Classes.Add("subtle"); _yes.Classes.Add("primary");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        _confirmRow.Children.Add(_yes); _confirmRow.Children.Add(_no);
+        _confirmRow.Children.Add(_no); _confirmRow.Children.Add(_yes);
         Children.Add(_note); Children.Add(_copy); Children.Add(_confirm); Children.Add(_confirmRow); Children.Add(_status); Children.Add(_undo);
         _copy.Click += (_, _) => Ask(true);
         _no.Click += (_, _) => Ask(false);
         _yes.Click += async (_, _) => await CopyAsync();
         _undo.Click += async (_, _) => await UndoAsync();
-        DetachedFromVisualTree += (_, _) => _lifetime.Cancel();
-        Texts.Changed += OnLanguageChanged;
-        DetachedFromVisualTree += (_, _) => Texts.Changed -= OnLanguageChanged;
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (_disposed) return;
+            Texts.Changed += OnLanguageChanged;
+            ApplyTexts();
+        };
+        DetachedFromVisualTree += (_, _) => Dispose();
         ApplyTexts();
         _ = LookUpAsync();
     }
@@ -76,7 +81,16 @@ internal sealed class FolderVersionNoticeControl : StackPanel
 
     private string? _statusKey;
 
-    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(ApplyTexts);
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Texts.Changed -= OnLanguageChanged;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => { if (!_disposed) ApplyTexts(); });
 
     private void ApplyTexts()
     {
@@ -109,7 +123,19 @@ internal sealed class FolderVersionNoticeControl : StackPanel
         if (_busy) return;
         _confirm.IsVisible = _confirmRow.IsVisible = asking;
         _copy.IsVisible = !asking;
-        if (asking) _yes.Focus(); else _copy.Focus();
+        if (asking) _no.Focus(); else _copy.Focus();
+    }
+
+    internal bool TryCancel()
+    {
+        if (_cancelOperation is { } cancel)
+        {
+            cancel();
+            return true;
+        }
+        if (!_confirmRow.IsVisible) return false;
+        Ask(false);
+        return true;
     }
 
     private void SetStatus(string? key)
@@ -129,10 +155,12 @@ internal sealed class FolderVersionNoticeControl : StackPanel
     internal async Task CopyAsync()
     {
         if (_busy || _lifetime.IsCancellationRequested || _entry.FolderItemId is not { } id || !FolderSourceIdentity.TryParseId(id, out Guid item)) return;
+        using CancellationTokenSource operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _cancelOperation = operation.Cancel;
         SetBusy(true);
         try
         {
-            FolderTagCopyResult result = await _services.Copy(item, _lifetime.Token);
+            FolderTagCopyResult result = await _services.Copy(item, operation.Token);
             if (_lifetime.IsCancellationRequested) return;
             _confirm.IsVisible = _confirmRow.IsVisible = false;
             switch (result.Outcome)
@@ -155,17 +183,30 @@ internal sealed class FolderVersionNoticeControl : StackPanel
             }
         }
         catch (OperationCanceledException) { }
-        finally { SetBusy(false); }
+        finally
+        {
+            _cancelOperation = null;
+            SetBusy(false);
+            if (!_lifetime.IsCancellationRequested)
+            {
+                if (_undo.IsVisible) _undo.Focus();
+                else if (_confirmRow.IsVisible) _no.Focus();
+                else if (_copy.IsVisible) _copy.Focus();
+                else if (Parent is Control row) row.Focus();
+            }
+        }
     }
 
     /// <summary>Removes exactly the tags the last copy added.</summary>
     internal async Task UndoAsync()
     {
         if (_busy || _done is not { } copy || _lifetime.IsCancellationRequested) return;
+        using CancellationTokenSource operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _cancelOperation = operation.Cancel;
         SetBusy(true);
         try
         {
-            bool undone = await _services.Undo(copy, _lifetime.Token);
+            bool undone = await _services.Undo(copy, operation.Token);
             if (_lifetime.IsCancellationRequested) return;
             if (undone)
             {
@@ -178,6 +219,11 @@ internal sealed class FolderVersionNoticeControl : StackPanel
             else SetStatus("folderSource.version.undoFailed");
         }
         catch (OperationCanceledException) { }
-        finally { SetBusy(false); }
+        finally
+        {
+            _cancelOperation = null;
+            SetBusy(false);
+            if (!_lifetime.IsCancellationRequested) (_undo.IsVisible ? _undo : _copy).Focus();
+        }
     }
 }

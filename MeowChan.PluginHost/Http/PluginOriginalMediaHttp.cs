@@ -12,14 +12,22 @@ public static class PluginOriginalMediaHttp
     /// <summary>
     /// The returned client owns its policy/redirect wrappers, never the borrowed transport.
     /// Transport must disable automatic redirects/retries and must not carry authentication headers.
-    /// All redirect headers share one 60-second network/cooldown deadline (excluding healthy initial admission); body deadlines remain with DownloadWorker.
+    /// All redirect headers share the policy's network/cooldown deadline (excluding healthy initial admission); body deadlines remain with DownloadWorker.
     /// </summary>
     public static HttpClient CreateClient(HttpClient transport, SourceDescription source, RequestPolicyState policy, ILogger? logger = null)
+        => CreateClient(transport, source, policy, logger, null);
+
+    internal static HttpClient CreateClient(HttpClient transport, SourceDescription source, RequestPolicyState policy,
+        ILogger? logger, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? sendWithBudget)
     {
         ArgumentNullException.ThrowIfNull(transport);
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(policy);
-        return new HttpClient(new RedirectHandler(transport, source, policy, logger)) { Timeout = Timeout.InfiniteTimeSpan };
+#pragma warning disable CA2000 // HttpClient owns the handler after construction.
+        RedirectHandler handler = new(transport, source, policy, logger, sendWithBudget);
+#pragma warning restore CA2000
+        try { return new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan }; }
+        catch { handler.Dispose(); throw; }
     }
 
     private sealed class RedirectHandler : HttpMessageHandler
@@ -30,20 +38,31 @@ public static class PluginOriginalMediaHttp
         private readonly HttpClient _checkedTransport;
         private readonly HttpClient _client;
         private readonly HashSet<string> _hosts;
+        private readonly string _sourceId;
+        private readonly string? _userAgent;
         private readonly TimeProvider _clock;
         private readonly ILogger _logger;
 
-        internal RedirectHandler(HttpClient transport, SourceDescription source, RequestPolicyState policy, ILogger? logger)
+        internal RedirectHandler(HttpClient transport, SourceDescription source, RequestPolicyState policy, ILogger? logger,
+            Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? sendWithBudget)
         {
             _transport = transport;
-            // RequestPolicyHandler replaces response.RequestMessage with its
-            // caller's message. Check the raw destination before that rewrite.
-            _checkedTransport = new HttpClient(new TransportGuard(transport)) { Timeout = Timeout.InfiniteTimeSpan };
-            _client = ProviderHttpClientFactory.CreatePolicyClient(_checkedTransport, source.SourceId, policy, logger);
+            _sourceId = source.SourceId;
+            if (source.Capabilities.HasFlag(SourceCapabilities.PostSearch))
+                _userAgent = BooruUserAgent.Build(BooruUserAgent.ProductVersion());
             _hosts = source.HttpHosts.Where(host => host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia))
                 .Select(host => host.Host).ToHashSet(StringComparer.OrdinalIgnoreCase);
             _clock = policy.TimeProvider;
             _logger = logger ?? Serilog.Core.Logger.None;
+            // RequestPolicyHandler replaces response.RequestMessage with its
+            // caller's message. Check the raw destination before that rewrite.
+#pragma warning disable CA2000 // The checked HttpClient owns the guard after construction.
+            TransportGuard guard = new(transport, sendWithBudget);
+#pragma warning restore CA2000
+            try { _checkedTransport = new HttpClient(guard, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan }; }
+            catch { guard.Dispose(); throw; }
+            try { _client = ProviderHttpClientFactory.CreatePolicyClient(_checkedTransport, source.SourceId, policy, logger); }
+            catch { _checkedTransport.Dispose(); throw; }
         }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -51,7 +70,9 @@ public static class PluginOriginalMediaHttp
             cancellationToken.ThrowIfCancellationRequested();
             if (request.Content != null || request.Method != HttpMethod.Get && request.Method != HttpMethod.Head)
                 throw new HttpRequestException("Original media supports only bodyless GET/HEAD requests.");
-            if (request.Headers.Any(header => !SafeHeaders.Contains(header.Key))
+            if (request.Headers.Any(header => !SafeHeaders.Contains(header.Key)
+                    && !string.Equals(header.Key, "Range", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(header.Key, "If-Range", StringComparison.OrdinalIgnoreCase))
                 || _transport.DefaultRequestHeaders.Any(header => !SafeHeaders.Contains(header.Key)))
                 throw new HttpRequestException("Original media request headers must not carry credentials or unsupported headers.");
             Uri uri = request.RequestUri ?? throw new HttpRequestException("An absolute original-media URI is required.");
@@ -65,10 +86,10 @@ public static class PluginOriginalMediaHttp
             }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
             int budgetStarted = 0;
-            void StartBudget()
+            void StartBudget(TimeSpan overallDeadline)
             {
                 if (Interlocked.Exchange(ref budgetStarted, 1) == 0)
-                    deadlineTimer.Change(RequestPolicyHandler.OverallTimeout, Timeout.InfiniteTimeSpan);
+                    deadlineTimer.Change(overallDeadline, Timeout.InfiniteTimeSpan);
             }
             try
             {
@@ -79,19 +100,27 @@ public static class PluginOriginalMediaHttp
                     using HttpRequestMessage hop = new(request.Method, uri)
                     { Version = request.Version, VersionPolicy = request.VersionPolicy };
                     foreach (var header in request.Headers) hop.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                    if (_userAgent is not null)
+                    {
+                        hop.Headers.UserAgent.Clear();
+                        hop.Headers.UserAgent.ParseAdd(_userAgent);
+                    }
                     hop.Headers.AcceptEncoding.Clear();
                     hop.Headers.AcceptEncoding.Add(new System.Net.Http.Headers.StringWithQualityHeaderValue("identity"));
                     foreach (var option in request.Options) hop.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
-                    hop.Options.Set(RequestPolicyHandler.BudgetStartedKey, (Action)StartBudget);
+                    hop.Options.Set(RequestPolicyHandler.BudgetStartedKey, (Action<TimeSpan>)StartBudget);
                     HttpResponseMessage response = await _client.SendAsync(hop, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
                     try
                     {
                         linked.Token.ThrowIfCancellationRequested();
                         if ((response.RequestMessage?.RequestUri ?? uri) != uri)
                             throw new HttpRequestException("Original-media transport followed an unvalidated redirect.");
+                        BrowserChallengeException.ThrowIfPresent(response);
                         if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308))
                         {
-                            if (response.Content.Headers.ContentEncoding.Any(encoding =>
+                            // Only a successful media body requires identity encoding. Preserve HTTP
+                            // failure status and headers so callers can handle 404, 416 and Retry-After.
+                            if (response.IsSuccessStatusCode && response.Content.Headers.ContentEncoding.Any(encoding =>
                                     !string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
                                 throw new HttpRequestException("Original-media responses must use identity content encoding.");
                             return response;
@@ -114,16 +143,15 @@ public static class PluginOriginalMediaHttp
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             { throw new OperationCanceledException(cancellationToken); }
             catch (OperationCanceledException exception) when (deadline.IsCancellationRequested)
-            { throw new TimeoutException("Original-media redirect headers exceeded their shared 60-second deadline.", exception); }
+            { throw new TimeoutException("Original-media redirect headers exceeded their shared deadline.", exception); }
             catch (UnvalidatedTransportRedirectException exception)
             { throw new HttpRequestException("Original-media transport followed an unvalidated redirect.", exception); }
         }
 
         private void Validate(Uri uri)
         {
-            if (!uri.IsAbsoluteUri || uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0
-                || uri.Fragment.Length != 0 || !uri.IsDefaultPort || !_hosts.Contains(uri.IdnHost))
-                throw new HttpRequestException("Original-media destination must use a declared original-media host without credentials, fragment or custom port.");
+            if (!OriginalMediaUri.IsAllowed(uri, _sourceId) || !_hosts.Contains(uri.IdnHost))
+                throw new HttpRequestException("Original-media destination is outside the source's allowed origin or URL policy.");
         }
 
         protected override void Dispose(bool disposing)
@@ -135,7 +163,8 @@ public static class PluginOriginalMediaHttp
 
     private sealed class UnvalidatedTransportRedirectException : Exception { }
 
-    private sealed class TransportGuard(HttpClient transport) : HttpMessageHandler
+    private sealed class TransportGuard(HttpClient transport,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? sendWithBudget) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -143,7 +172,9 @@ public static class PluginOriginalMediaHttp
             { Version = request.Version, VersionPolicy = request.VersionPolicy };
             foreach (var header in request.Headers) raw.Headers.TryAddWithoutValidation(header.Key, header.Value);
             foreach (var option in request.Options) raw.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
-            HttpResponseMessage response = await transport.SendAsync(raw, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            HttpResponseMessage response = await (sendWithBudget is null
+                ? transport.SendAsync(raw, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                : sendWithBudget(raw, cancellationToken)).ConfigureAwait(false);
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();

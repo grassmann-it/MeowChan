@@ -72,21 +72,34 @@ public sealed class ArchiveColumnFitTests : IDisposable
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
-    [InlineData("ja")]
+    [InlineData("es")]
+    [InlineData("fr")]
     [InlineData("ru")]
     [InlineData("zh-Hans")]
+    [InlineData("ja")]
     [InlineData("ko")]
-    public void DatePatternsAreTheLongestDateOfTheCulture(string language)
+    [InlineData("pt-BR")]
+    [InlineData("cs")]
+    [InlineData("it")]
+    [InlineData("pl")]
+    public void DatePatternsCoverAllTwelveMonthsAndBothHalvesOfTheDay(string language)
     {
         Texts.SetLanguage(language);
         string[] patterns = ColumnFit.DatePatterns(Texts.Culture);
-        Assert.Equal(2, patterns.Length);
-        Assert.Equal(new DateTime(2026, 12, 28, 23, 58, 0).ToString("g", Texts.Culture), patterns[0]);
+        Assert.Equal(24, patterns.Length);
         Assert.All(patterns, pattern => Assert.Contains("58", pattern));
-        // the real cells use "g" of the same culture, so the pattern is never shorter than a real value of the year
-        ArchiveThreadRow row = new(new ArchiveThreadSummary(new ResourceId("synthetic", "b", "1"), "", "", "",
-            ThreadSourceState.NotFound, true, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 3, 9, 8, 5, 0, TimeSpan.Zero), 1, 1));
-        Assert.True(row.LastCapture.Length <= patterns.Max(pattern => pattern.Length));
+        int longest = patterns.Max(pattern => pattern.Length);
+        for (int month = 1; month <= 12; month++)
+        {
+            Assert.Contains(TimestampText.Detail(new DateTime(2026, month, 28, 23, 58, 0), Texts.Culture), patterns);
+            Assert.Contains(TimestampText.Detail(new DateTime(2026, month, 28, 11, 58, 0), Texts.Culture), patterns);
+            // the real cells use the same TimestampText.Detail format of the culture, so the patterns cover every month of the year
+            ArchiveThreadRow row = new(new ArchiveThreadSummary(new ResourceId("synthetic", "b", "1"), "", "", "",
+                ThreadSourceState.NotFound, true, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, month, 28, 18, 45, 0, TimeSpan.Zero), 1, 1));
+            Assert.True(row.LastCapture.Length <= longest,
+                $"{language} month {month}: '{row.LastCapture}' ({row.LastCapture.Length}) exceeded longest pattern ({longest})");
+        }
     }
 
     [Fact]
@@ -209,10 +222,10 @@ public sealed class ArchiveColumnFitTests : IDisposable
         string table = ThreadTableXaml();
         Assert.DoesNotContain("<DataGridTextColumn", table);
         string posts = Column(table, "Header=\"Posts\"");
-        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding Posts}\" TextAlignment=\"Right\" />", posts);
+        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding Posts}\" Classes=\"tnum\" TextAlignment=\"Right\" />", posts);
         Assert.Contains("SortMemberPath=\"Posts\"", posts);
         string capture = Column(table, "Header=\"Last capture\"");
-        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding LastCapture}\" />", capture);
+        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding LastCapture}\" Classes=\"tnum\" />", capture);
         Assert.Contains("SortMemberPath=\"LastCapture\"", capture);
         string versions = Column(table, "Header=\"Saved versions\"");
         Assert.Contains("TextAlignment=\"Right\" TextWrapping=\"NoWrap\" TextTrimming=\"CharacterEllipsis\"", versions);
@@ -243,11 +256,11 @@ public sealed class ArchiveColumnFitTests : IDisposable
     }
 
     [Fact]
-    public void TheStarIsTheLastKeyAndThePinnedKeySoOlderIndexesStayValid()
+    public void TheStarRemainsPinnedAndAppendedKeysPreserveOlderIndexes()
     {
         string preferences = Source("Desktop/Views/Archive/ArchivePage.ViewPreferences.cs");
-        // "foundIn" (Relevance) is appended after "favorite" the same way: the indexes 0..8 of saved layouts keep their meaning.
-        Assert.Contains("\"lastCapture\", \"tags\", \"favorite\", \"foundIn\"];", preferences);
+        // New columns are appended so the indexes of saved layouts keep their meaning.
+        Assert.Contains("\"lastCapture\", \"tags\", \"favorite\", \"foundIn\", \"readingPlace\"];", preferences);
         Assert.Equal("favorite", ArchivePage.PinnedColumnKey);
     }
 

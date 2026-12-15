@@ -116,7 +116,7 @@ internal static class SettingsPathInputChecks
         }
         finally
         {
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog.WaitAsync(TimeSpan.FromSeconds(5));
         }
     }
@@ -195,7 +195,7 @@ internal static class SettingsPathInputChecks
         {
             if (Directory.Exists(file)) Directory.Delete(file);
             if (File.Exists(backup)) File.Move(backup, file, overwrite: true);
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog.WaitAsync(TimeSpan.FromSeconds(5));
         }
     }
@@ -234,7 +234,7 @@ internal static class SettingsPathInputChecks
         }
         finally
         {
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog.WaitAsync(TimeSpan.FromSeconds(5));
         }
     }

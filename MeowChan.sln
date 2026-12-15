@@ -31,6 +31,14 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.FourChan", 
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.Danbooru", "plugins/Official/Danbooru/MeowChan.Plugin.Danbooru.csproj", "{7B1C9D52-3E4A-5F60-8A17-D2C4E9B06A31}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.Gelbooru02", "plugins/Official/Gelbooru02/MeowChan.Plugin.Gelbooru02.csproj", "{A6D2F0C3-5B71-4E18-9C44-7E3B1D08F2A5}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.Moebooru", "plugins/Official/Moebooru/MeowChan.Plugin.Moebooru.csproj", "{5D2E8A74-6B13-5C90-9E4F-1A7B3C8D0E52}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.E621", "plugins/Official/E621/MeowChan.Plugin.E621.csproj", "{5E621A3C-7D40-4B8E-9F12-A6C3D8E70B21}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.Philomena", "plugins/Official/Philomena/MeowChan.Plugin.Philomena.csproj", "{2045088B-6F8A-5ACD-A53D-7DCB1CC0EB50}"
+EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.ExamplePlugins.Tests", "tests/MeowChan.ExamplePlugins.Tests/MeowChan.ExamplePlugins.Tests.csproj", "{09D288FB-4624-52EE-AF85-0C12D881974B}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.OfficialPlugins.Tests", "tests/MeowChan.OfficialPlugins.Tests/MeowChan.OfficialPlugins.Tests.csproj", "{C18C224B-46D1-5FA7-8698-90766FB1E2F9}"
@@ -75,8 +83,6 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.ImageHeader.Tests"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.OriginalMediaHttp.Tests", "tests/MeowChan.OriginalMediaHttp.Tests/MeowChan.OriginalMediaHttp.Tests.csproj", "{D698CEDC-C94D-55BB-A730-048B0684BC0C}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.AnonImageboards", "plugins/Examples/AnonImageboards/MeowChan.Plugin.AnonImageboards.csproj", "{43CC0ACB-4001-4FDA-B2BA-64BB38843889}"
-EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.BbwChan", "plugins/Examples/BbwChan/MeowChan.Plugin.BbwChan.csproj", "{B89DDF4C-66B0-4FE6-BAA2-C7F4890D4111}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.CapybaraChan", "plugins/Examples/CapybaraChan/MeowChan.Plugin.CapybaraChan.csproj", "{953E3070-001A-4A5E-B129-88329F422F54}"
@@ -85,9 +91,11 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.EightchanMo
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.Fchan", "plugins/Examples/Fchan/MeowChan.Plugin.Fchan.csproj", "{7C347711-D49C-4693-A3C2-59791DC7F659}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.GuroCx", "plugins/Examples/GuroCx/MeowChan.Plugin.GuroCx.csproj", "{51993704-0243-4E4D-85B0-01DB55D0CD41}"
-EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.SevenChan", "plugins/Examples/SevenChan/MeowChan.Plugin.SevenChan.csproj", "{512AA9C2-E586-460C-8F42-CBDA5BA006E8}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PluginReauthorizationProbe", "tests/PluginReauthorizationProbe/PluginReauthorizationProbe.csproj", "{BD8359C0-351A-4176-BE6F-6440A25288CB}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PluginReauthorizationFixture", "tests/PluginReauthorizationFixture/PluginReauthorizationFixture.csproj", "{1C334686-A0AA-43E7-A175-26A697144A81}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -95,6 +103,14 @@ Global
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{BD8359C0-351A-4176-BE6F-6440A25288CB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BD8359C0-351A-4176-BE6F-6440A25288CB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BD8359C0-351A-4176-BE6F-6440A25288CB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BD8359C0-351A-4176-BE6F-6440A25288CB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1C334686-A0AA-43E7-A175-26A697144A81}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1C334686-A0AA-43E7-A175-26A697144A81}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1C334686-A0AA-43E7-A175-26A697144A81}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1C334686-A0AA-43E7-A175-26A697144A81}.Release|Any CPU.Build.0 = Release|Any CPU
 		{D698CEDC-C94D-55BB-A730-048B0684BC0C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{D698CEDC-C94D-55BB-A730-048B0684BC0C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D698CEDC-C94D-55BB-A730-048B0684BC0C}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -191,6 +207,22 @@ Global
 		{7B1C9D52-3E4A-5F60-8A17-D2C4E9B06A31}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{7B1C9D52-3E4A-5F60-8A17-D2C4E9B06A31}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{7B1C9D52-3E4A-5F60-8A17-D2C4E9B06A31}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A6D2F0C3-5B71-4E18-9C44-7E3B1D08F2A5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A6D2F0C3-5B71-4E18-9C44-7E3B1D08F2A5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A6D2F0C3-5B71-4E18-9C44-7E3B1D08F2A5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A6D2F0C3-5B71-4E18-9C44-7E3B1D08F2A5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5D2E8A74-6B13-5C90-9E4F-1A7B3C8D0E52}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5D2E8A74-6B13-5C90-9E4F-1A7B3C8D0E52}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5D2E8A74-6B13-5C90-9E4F-1A7B3C8D0E52}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5D2E8A74-6B13-5C90-9E4F-1A7B3C8D0E52}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5E621A3C-7D40-4B8E-9F12-A6C3D8E70B21}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2045088B-6F8A-5ACD-A53D-7DCB1CC0EB50}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5E621A3C-7D40-4B8E-9F12-A6C3D8E70B21}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2045088B-6F8A-5ACD-A53D-7DCB1CC0EB50}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5E621A3C-7D40-4B8E-9F12-A6C3D8E70B21}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2045088B-6F8A-5ACD-A53D-7DCB1CC0EB50}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5E621A3C-7D40-4B8E-9F12-A6C3D8E70B21}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2045088B-6F8A-5ACD-A53D-7DCB1CC0EB50}.Release|Any CPU.Build.0 = Release|Any CPU
 		{42C8F28F-3A9C-53EB-A985-E77527871DAA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{42C8F28F-3A9C-53EB-A985-E77527871DAA}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{42C8F28F-3A9C-53EB-A985-E77527871DAA}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -239,10 +271,6 @@ Global
 		{E9EEA290-32EF-43D9-87B8-C44F5073BFD0}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{E9EEA290-32EF-43D9-87B8-C44F5073BFD0}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{E9EEA290-32EF-43D9-87B8-C44F5073BFD0}.Release|Any CPU.Build.0 = Release|Any CPU
-		{43CC0ACB-4001-4FDA-B2BA-64BB38843889}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{43CC0ACB-4001-4FDA-B2BA-64BB38843889}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{43CC0ACB-4001-4FDA-B2BA-64BB38843889}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{43CC0ACB-4001-4FDA-B2BA-64BB38843889}.Release|Any CPU.Build.0 = Release|Any CPU
 		{B89DDF4C-66B0-4FE6-BAA2-C7F4890D4111}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{B89DDF4C-66B0-4FE6-BAA2-C7F4890D4111}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B89DDF4C-66B0-4FE6-BAA2-C7F4890D4111}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -259,10 +287,6 @@ Global
 		{7C347711-D49C-4693-A3C2-59791DC7F659}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{7C347711-D49C-4693-A3C2-59791DC7F659}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{7C347711-D49C-4693-A3C2-59791DC7F659}.Release|Any CPU.Build.0 = Release|Any CPU
-		{51993704-0243-4E4D-85B0-01DB55D0CD41}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{51993704-0243-4E4D-85B0-01DB55D0CD41}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{51993704-0243-4E4D-85B0-01DB55D0CD41}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{51993704-0243-4E4D-85B0-01DB55D0CD41}.Release|Any CPU.Build.0 = Release|Any CPU
 		{512AA9C2-E586-460C-8F42-CBDA5BA006E8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{512AA9C2-E586-460C-8F42-CBDA5BA006E8}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{512AA9C2-E586-460C-8F42-CBDA5BA006E8}.Release|Any CPU.ActiveCfg = Release|Any CPU

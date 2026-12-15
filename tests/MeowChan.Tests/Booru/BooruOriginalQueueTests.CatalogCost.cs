@@ -16,7 +16,7 @@ public sealed partial class BooruOriginalQueueTests
     public async Task OneExplicitAdmissionCostsOneWriteBeforeTheQueueAndNoFullReadOnAWarmCatalog()
     {
         using TempDirectory directory = new();
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("71", Bytes(71), cdn);
         await using Session session = new(directory.Path, cdn);
         await session.Queue.SetPausedAsync(true);
@@ -26,7 +26,8 @@ public sealed partial class BooruOriginalQueueTests
         Assert.Equal(BooruOriginalAdmissionStatus.Queued, admission.Status);
         BooruCatalogStoreCounters admitted = session.Catalog.Counters;
         Assert.Equal(0, admitted.FullReads - before.FullReads);
-        Assert.Equal(1, admitted.Writes - before.Writes);
+        // Rootless write-ahead (claim + finding + Requested) plus durable root bind at TryCommitAdmission.
+        Assert.Equal(2, admitted.Writes - before.Writes);
         BooruPostRecord record = Assert.Single(session.Catalog.Read().Posts);
         Assert.Equal(BooruOriginalIntent.Requested, record.OriginalIntent);
         Assert.Equal(BooruFindingKind.OneShot, Assert.Single(record.Findings).Kind);
@@ -35,7 +36,7 @@ public sealed partial class BooruOriginalQueueTests
         Assert.Equal(BooruOriginalDownloadState.Linked, (await admission.Completion.WaitAsync(TestWait.Timeout)).State);
         BooruCatalogStoreCounters linked = session.Catalog.Counters;
         Assert.Equal(0, linked.FullReads - before.FullReads);
-        Assert.Equal(2, linked.Writes - before.Writes);
+        Assert.Equal(3, linked.Writes - before.Writes);
         File.WriteAllText(Path.Combine(EvidenceDirectory() ?? directory.Path, "s1-admission-counts.txt"),
             $"one-shot admission: writes before queue={admitted.Writes - before.Writes}, writes incl. link={linked.Writes - before.Writes}, " +
             $"full reads={linked.FullReads - before.FullReads}, cached reads={linked.CachedReads - before.CachedReads}; " +
@@ -46,7 +47,7 @@ public sealed partial class BooruOriginalQueueTests
     public async Task TwentyWatcherFindingsCostTwentyWritesAndNoFullRead()
     {
         using TempDirectory directory = new();
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         await using Session session = new(directory.Path, cdn);
         await session.Queue.SetPausedAsync(true);
         DanbooruWatcherQueueAdmission admission = new(session.Booru, session.Catalog);
@@ -60,7 +61,8 @@ public sealed partial class BooruOriginalQueueTests
         }
         BooruCatalogStoreCounters after = session.Catalog.Counters;
         Assert.Equal(0, after.FullReads - before.FullReads);
-        Assert.Equal(20, after.Writes - before.Writes);
+        // Per newly admitted post: 1 rootless write-ahead + 1 durable admission-point root bind (zero full reads).
+        Assert.Equal(40, after.Writes - before.Writes);
         Assert.All(session.Catalog.Read().Posts, post => Assert.True(post.HasPendingOriginal));
         File.WriteAllText(Path.Combine(EvidenceDirectory() ?? directory.Path, "s1-watcher-page-counts.txt"),
             $"20 watcher findings (paused queue): writes={after.Writes - before.Writes}, full reads={after.FullReads - before.FullReads}, " +
@@ -71,7 +73,7 @@ public sealed partial class BooruOriginalQueueTests
     public async Task AKeptCancellationStoresClaimAndWatcherFindingInOneWrite()
     {
         using TempDirectory directory = new();
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("72", Bytes(72), cdn);
         await using Session session = new(directory.Path, cdn);
         await session.Queue.SetPausedAsync(true);

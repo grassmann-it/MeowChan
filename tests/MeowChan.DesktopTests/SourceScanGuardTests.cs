@@ -1,6 +1,10 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
@@ -62,55 +66,59 @@ public sealed class SourceScanGuardTests
 
     private static readonly Regex SwapperToken = new(
         @"AppBuilder|SetupWithoutStarting|AvaloniaLocator|ShortcutTestState|BooruComponentDispatcher\.Run|OwnedUiDispatcher\.(?:Run|CreateHost)|AvaloniaTestPlatform\.EnterSkia|TokenApplication\.Bind");
-    private static readonly Regex TestAttribute = new(@"\[(?:Fact|Theory)\b");
-    private static readonly Regex CollectionDefinitionAttribute = new(
-        @"\[CollectionDefinition\((?<arg>[^\]]*)\)\]\s*public\s+sealed\s+class\s+(?<cls>\w+)");
-    private static readonly Regex CollectionUse = new(@"\[Collection\((?<arg>[^)]*)\)\]");
-
-    private static string WithoutCommentLines(string text) =>
-        string.Join("\n", text.Split('\n').Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)));
-
     [Fact]
     public void G7_EveryTestClassThatSwapsTheLocatorOrTheDispatcherIsInASerializedCollection()
     {
-        string[] files = Sources("tests/MeowChan.DesktopTests", "*.cs");
-        HashSet<string> serializedNames = new(StringComparer.Ordinal);
-        HashSet<string> serializedClasses = new(StringComparer.Ordinal);
-        foreach (string file in files)
-        {
-            string text = File.ReadAllText(file);
-            foreach (Match definition in CollectionDefinitionAttribute.Matches(text))
-            {
-                string arg = definition.Groups["arg"].Value;
-                if (!arg.Contains("DisableParallelization = true", StringComparison.Ordinal)) continue;
-                serializedClasses.Add(definition.Groups["cls"].Value);
-                Match literal = Regex.Match(arg, "\"(?<v>[^\"]+)\"");
-                if (literal.Success) serializedNames.Add(literal.Groups["v"].Value);
-                Match constant = Regex.Match(text, "const string Name = \"(?<v>[^\"]+)\"");
-                if (constant.Success) serializedNames.Add(constant.Groups["v"].Value);
-            }
-        }
-        Assert.True(serializedNames.Contains("Avalonia global state"), "The collection definition of AvaloniaGlobalState.cs is missing.");
+        Assembly assembly = typeof(SourceScanGuardTests).Assembly;
+        HashSet<string> serializedNames = assembly.DefinedTypes.SelectMany(type => type.CustomAttributes)
+            .Where(attribute => attribute.AttributeType == typeof(CollectionDefinitionAttribute)
+                && attribute.NamedArguments.Any(arg => arg.MemberName == nameof(CollectionDefinitionAttribute.DisableParallelization)
+                    && arg.TypedValue.Value is true))
+            .Select(attribute => (string)attribute.ConstructorArguments[0].Value!)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("Avalonia global state", serializedNames);
 
         List<string> offenders = new();
-        foreach (string file in files)
+        foreach (string file in Sources("tests/MeowChan.DesktopTests", "*.cs"))
         {
             if (Path.GetFileName(file) == "SourceScanGuardTests.cs") continue;
-            string text = WithoutCommentLines(File.ReadAllText(file));
-            if (!TestAttribute.IsMatch(text) || !SwapperToken.IsMatch(text)) continue;
-            MatchCollection uses = CollectionUse.Matches(text);
-            bool allSerialized = uses.Count > 0 && uses.Cast<Match>().All(use =>
+            string text = File.ReadAllText(file);
+            MatchCollection uses = SwapperToken.Matches(text);
+            if (uses.Count == 0) continue;
+            SyntaxNode root = CSharpSyntaxTree.ParseText(text).GetRoot();
+            HashSet<Type> checkedTypes = new();
+            foreach (Match use in uses)
             {
-                string arg = use.Groups["arg"].Value.Trim();
-                if (arg.StartsWith('"')) return serializedNames.Contains(arg.Trim('"'));
-                return serializedClasses.Contains(arg.Split('.')[0]);
-            });
-            if (!allSerialized) offenders.Add(Rel(file));
+                SyntaxToken token = root.FindToken(use.Index);
+                if (!token.Span.Contains(use.Index) || token.Parent is null) continue;
+                Type? type = ContainingTestClass(token.Parent, assembly);
+                if (type is null || !checkedTypes.Add(type)) continue;
+                CustomAttributeData? collection = type.CustomAttributes.SingleOrDefault(attribute => attribute.AttributeType == typeof(CollectionAttribute));
+                if (collection?.ConstructorArguments[0].Value is not string group || !serializedNames.Contains(group))
+                    offenders.Add(Rel(file) + " :: " + type.FullName);
+            }
         }
         Assert.True(offenders.Count == 0,
-            "These test files swap the AvaloniaLocator, dispatcher or shortcut registry "
-            + "but are not in a DisableParallelization collection (use [Collection(\"Avalonia global state\")]); xunit would run them in parallel with each other:\n"
+            "These test classes swap the AvaloniaLocator, dispatcher or shortcut registry without a serialized xUnit collection:\n"
             + string.Join("\n", offenders));
+    }
+
+    // xUnit applies one collection to the compiled class, including every part of a partial fixture.
+    // Code in a nested helper belongs to the enclosing fixture; nested test classes have their own collections.
+    private static Type? ContainingTestClass(SyntaxNode node, Assembly assembly)
+    {
+        foreach (ClassDeclarationSyntax declaration in node.AncestorsAndSelf().OfType<ClassDeclarationSyntax>())
+        {
+            string ns = string.Join(".", declaration.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
+                .Reverse().Select(part => part.Name.ToString()));
+            string name = string.Join("+", declaration.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().Reverse()
+                .Select(part => part.TypeParameterList is { } parameters
+                    ? $"{part.Identifier.ValueText}`{parameters.Parameters.Count}" : part.Identifier.ValueText));
+            Type? type = assembly.GetType(ns.Length == 0 ? name : ns + "." + name);
+            if (type != null && type.GetMethods().Any(method => method.IsDefined(typeof(FactAttribute), inherit: true)))
+                return type;
+        }
+        return null;
     }
 
     // ---- G4: bubble KeyDown on a list-like control that handles Enter/Space --------------------------------------------------------------------------

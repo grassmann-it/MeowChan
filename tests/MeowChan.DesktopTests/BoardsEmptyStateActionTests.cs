@@ -13,7 +13,7 @@ public sealed class BoardsEmptyStateActionTests
         Assert.Contains("x:Name=\"BoardsEmptyImportButton\"", axaml);
         string button = axaml[axaml.IndexOf("x:Name=\"BoardsEmptyImportButton\"", StringComparison.Ordinal)..];
         Assert.Contains("Click=\"OnEmptyStateImportClick\"", button[..button.IndexOf("/>", StringComparison.Ordinal)]);
-        Assert.Contains("BoardsEmptyImportButton.IsVisible = BoardsEmptyState.IsVisible && current && !active;", Read("MainWindow.DownloadSearch.cs"));
+        Assert.Contains("BoardsEmptyImportButton.IsVisible = boardsEmpty && current && !active;", Read("MainWindow.DownloadSearch.cs"));
         Assert.Contains("CommandBindings.Apply(BoardsEmptyImportButton, \"watch.import-clipboard\", iconWithLabel: true);", Read("MainWindow.Presentation.cs"));
         Assert.Contains("BoardsEmptyImportButton.IsEnabled = ready && !_importing;", Read("MainWindow.axaml.cs"));
     }

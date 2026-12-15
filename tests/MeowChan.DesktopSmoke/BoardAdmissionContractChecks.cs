@@ -50,7 +50,7 @@ internal static class BoardAdmissionContractChecks
     {
         int previews = 0;
         Dictionary<string, BoardAdmissionPolicy> saved = Urls.ToDictionary(url => url, Saved);
-        BoardAdmissionWindow modal = new(Urls, url => saved[url], (url, _) =>
+        using BoardAdmissionWindow modal = new(Urls, url => saved[url], (url, _) =>
         {
             previews++;
             return Task.FromResult(Preview(url));
@@ -67,13 +67,14 @@ internal static class BoardAdmissionContractChecks
         }
         await SelectTabAsync(modal, 0);
         Button clear = Find<Button>(modal, "BoardAdmissionClearTextRules");
+        Button add = Find<Button>(modal, "BoardAdmissionAddRule");
         Require(AutomationProperties.GetName(clear) == Texts.T("wizard.clearTextRules")
             && AutomationProperties.GetHelpText(clear) == Texts.T("wizard.clearTextRulesHint"), "Local clear action lacks its localized accessible scope.");
         clear.Focus(NavigationMethod.Tab);
         clear.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
         await Program.WaitUntilAsync(() => !modal.GetVisualDescendants().OfType<TextBox>().Any(text => text.Name == "BoardAdmissionRuleText"));
-        Require(!result.IsCompleted && modal.IsVisible && ReferenceEquals(modal.FocusManager!.GetFocusedElement(), clear),
-            "Clearing rules closed the dialog or lost keyboard focus.");
+        Require(!result.IsCompleted && modal.IsVisible && !clear.IsEnabled && ReferenceEquals(modal.FocusManager!.GetFocusedElement(), add),
+            "Clearing rules closed the dialog, left Clear enabled or lost keyboard focus.");
         Require(previews == 2, "Local clear requested another catalog.");
         await SelectTabAsync(modal, 1);
         Require(Find<TextBox>(modal, "BoardAdmissionRuleText").Text == "dog", "Clearing the first board changed another board's rule.");
@@ -100,7 +101,7 @@ internal static class BoardAdmissionContractChecks
         BoardAdmissionPreview LongPreview(string url) => new(url, "Long-title fixture", Saved(url),
         [new("3", url + "thread/3", string.Join(" ", Enumerable.Repeat("cat dog long title", 18)),
             "Opening post remains readable below the decision", Suppressed: true)]);
-        BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(LongPreview(url)), showWizard: true)
+        using BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(LongPreview(url)), showWizard: true)
             { Width = 640, Height = 600 };
         Task<BoardAdmissionSelection?> result = modal.ShowDialog<BoardAdmissionSelection?>(owner);
         await Program.WaitUntilAsync(() => Find<Button>(modal, "BoardAdmissionApply").IsEnabled);
@@ -150,7 +151,7 @@ internal static class BoardAdmissionContractChecks
         int requests = 0;
         TaskCompletionSource<BoardAdmissionPreview> firstAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<BoardAdmissionPreview> retryAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => url == Board ? Task.FromResult(Preview(url))
+        using BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => url == Board ? Task.FromResult(Preview(url))
             : ++requests == 1 ? firstAttempt.Task : retryAttempt.Task, showWizard: true);
         Task<BoardAdmissionSelection?> result = modal.ShowDialog<BoardAdmissionSelection?>(owner);
         await Program.WaitUntilAsync(() => requests == 1);
@@ -202,7 +203,7 @@ internal static class BoardAdmissionContractChecks
     {
         int watches = owner.UrlList.Count, boards = owner.BoardsList.Count;
         bool showWizard = Config.LoadConfig().ShowBoardAdmissionWizard;
-        BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(Preview(url)), showWizard: true);
+        using BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(Preview(url)), showWizard: true);
         Task<BoardAdmissionSelection?> result = modal.ShowDialog<BoardAdmissionSelection?>(owner);
         await Program.WaitUntilAsync(() => Find<Button>(modal, "BoardAdmissionApply").IsEnabled);
         Click(Find<Button>(modal, "BoardAdmissionReinclude"));
@@ -237,17 +238,24 @@ internal static class BoardAdmissionContractChecks
                 {
                     Application.Current.RequestedThemeVariant = theme;
                     Texts.SetLanguage(language);
-                    BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(Preview(url)), showWizard: true)
+                    using BoardAdmissionWindow modal = new(Urls, Saved, (url, _) => Task.FromResult(Preview(url)), showWizard: true)
                     { Width = 640, Height = 600 };
                     Task<BoardAdmissionSelection?> result = modal.ShowDialog<BoardAdmissionSelection?>(owner);
                     await Program.WaitUntilAsync(() => Find<Button>(modal, "BoardAdmissionApply").IsEnabled);
                     modal.UpdateLayout();
                     Button clear = Find<Button>(modal, "BoardAdmissionClearTextRules");
+                    Button add = Find<Button>(modal, "BoardAdmissionAddRule");
                     Require(AutomationProperties.GetName(Find<TextBox>(modal, "BoardAdmissionRuleText")) == Texts.T("wizard.ruleText")
                         && AutomationProperties.GetName(Find<Button>(modal, "BoardAdmissionApply")) == Texts.T("wizard.apply"), "Rule input or joint apply lacks a localized accessible name.");
-                    Require(InWindow(modal, Find<Button>(modal, "BoardAdmissionApply"))
-                        && InWindow(modal, Find<Button>(modal, "BoardAdmissionCancel"))
-                        && InWindow(modal, Find<CheckBox>(modal, "BoardAdmissionDirectFuture")), "Minimum dialog clips its commit/cancel controls.");
+                    Button apply = Find<Button>(modal, "BoardAdmissionApply");
+                    Button cancel = Find<Button>(modal, "BoardAdmissionCancel");
+                    Require(InWindow(modal, apply) && InWindow(modal, cancel), "Minimum dialog clips its commit/cancel controls.");
+                    CheckBox direct = Find<CheckBox>(modal, "BoardAdmissionDirectFuture");
+                    var viewport = direct.GetVisualAncestors().OfType<Avalonia.Controls.Presenters.ScrollContentPresenter>().First();
+                    direct.BringIntoView();
+                    await Program.WaitUntilAsync(() => InWindow(modal, direct) && direct.TranslatePoint(default, viewport) is Point position
+                        && new Rect(viewport.Bounds.Size).Inflate(1).Contains(new Rect(position, direct.Bounds.Size)));
+                    Require(InWindow(modal, apply) && InWindow(modal, cancel), "Scrolling the direct-watch option moved a fixed action out of the dialog.");
                     clear.BringIntoView();
                     clear.Focus(NavigationMethod.Tab);
                     await Program.WaitUntilAsync(() => ReferenceEquals(modal.FocusManager!.GetFocusedElement(), clear) && InWindow(modal, clear));
@@ -255,7 +263,7 @@ internal static class BoardAdmissionContractChecks
                     Program.CaptureWindow(modal, stem + "-before.png");
                     clear.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
                     await Program.WaitUntilAsync(() => !modal.GetVisualDescendants().OfType<TextBox>().Any(text => text.Name == "BoardAdmissionRuleText"));
-                    Require(!result.IsCompleted && ReferenceEquals(modal.FocusManager.GetFocusedElement(), clear), "Minimum dialog lost local edit/focus semantics.");
+                    Require(!result.IsCompleted && !clear.IsEnabled && ReferenceEquals(modal.FocusManager.GetFocusedElement(), add), "Minimum dialog lost local edit/focus semantics.");
                     Program.CaptureWindow(modal, stem + "-after.png");
                     ListBox list = Find<ListBox>(modal, "BoardAdmissionPreview");
                     list.ScrollIntoView(list.Items[0]!);

@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -197,8 +198,14 @@ public sealed class ShortcutTableModelTests : IDisposable
         Assert.Equal(caps, parsed.DisplayParts(platform));
         Assert.Equal(parsed.Display(platform), platform == ShortcutPlatform.MacOS ? string.Concat(caps) : string.Join("+", caps));
         var control = new KeyCapText(parsed, platform);
-        Assert.Equal(caps.Length, control.Children.Count);
-        Assert.All(control.Children, cap => Assert.Contains(KeyCapText.CapClass, cap.Classes));
+        Assert.Equal(2 * caps.Length - 1, control.Children.Count);
+        Assert.Equal(caps, control.Children.OfType<Border>().Select(cap =>
+        {
+            Assert.Contains(KeyCapText.CapClass, cap.Classes);
+            return Assert.IsType<TextBlock>(cap.Child).Text;
+        }));
+        for (int i = 1; i < control.Children.Count; i += 2)
+            Assert.Equal("+", Assert.IsType<TextBlock>(control.Children[i]).Text);
         Assert.Equal(parsed.Display(platform), Avalonia.Automation.AutomationProperties.GetName(control));
     }
 
