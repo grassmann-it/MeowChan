@@ -316,7 +316,7 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
                 RetireOutsideViewport();
                 RetryPlaybackHandoff();
             };
-            area.SizeChanged += (_, _) => RetireOutsideViewport();
+            area.SizeChanged += (_, _) => RecheckViewport();
             area.DetachedFromVisualTree += (_, _) => _viewport = null;
         }
         void HidePlayback()
@@ -523,9 +523,12 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
     {
         if (!_trackViewport) return true;
         Rect bounds = new(_area.Bounds.Size);
-        return _viewport is { } viewport && viewport.Intersects(bounds)
-            && (!UsesNativeSurface || viewport.Contains(bounds));
+        return _viewport is { } viewport && FitsViewport(viewport, bounds, UsesNativeSurface);
     }
+
+    // The effective viewport and arranged bounds can round to adjacent DIPs on resize.
+    internal static bool FitsViewport(Rect viewport, Rect bounds, bool nativeSurface) =>
+        viewport.Intersects(bounds) && (!nativeSurface || viewport.Inflate(1).Contains(bounds));
 
     private bool CanPlayHere() => _localPreviewExposed && VideoPlaybackHost.CanPlay(_area) && InViewport()
         && _area.FindAncestorOfType<ReaderMediaSidebar>()?.IsShowingStalePicture != true;

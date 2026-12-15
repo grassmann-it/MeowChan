@@ -343,6 +343,18 @@ public sealed class ReaderInlineVideoTests : IDisposable
 
     // ---- pause and release on the reader's events --------------------------------------------------------------------------------
 
+    [Fact]
+    public void NativeViewportAllowsOneDipOfRoundingButStillRejectsClipping()
+    {
+        Rect bounds = new(0, 0, 320, 180);
+        Rect rounded = new(1, 1, 318, 178);
+        Rect clipped = new(0, 0, 318, 180);
+        Assert.True(ReaderInlineVideoSlot.FitsViewport(rounded, bounds, nativeSurface: true));
+        Assert.False(ReaderInlineVideoSlot.FitsViewport(clipped, bounds, nativeSurface: true));
+        Assert.True(ReaderInlineVideoSlot.FitsViewport(clipped, bounds, nativeSurface: false));
+        Assert.False(ReaderInlineVideoSlot.FitsViewport(new Rect(321, 0, 320, 180), bounds, nativeSurface: false));
+    }
+
     [Theory]
     [InlineData(true, true, false, "Keep")]
     [InlineData(true, false, false, "Keep")]
