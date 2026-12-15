@@ -204,15 +204,11 @@ dotnet run --project MeowChan.csproj -c Release --no-build --no-restore
 
 To use the downloader in your own .NET application, build the library package locally with `dotnet pack libmeowchan/libmeowchan.csproj -c Release -o artifacts/packages`. [Library guide](libmeowchan/README.md) · [Package consumer sample](samples/LibMeowChan.Consumer/README.md)
 
-## Contributing
+## Feedback and support
 
-All desktop UI changes and reviews must follow the [MeowChan design language](docs/design.md).
+Found a bug? [Open an issue](https://github.com/grassmann-it/MeowChan/issues/new) with your MeowChan version, operating system, package and the steps that reproduce it.
 
-To report a problem, include your MeowChan version, operating system, package and the steps that reproduce it. Corrections to the preview translations are welcome. [Open an issue](https://github.com/grassmann-it/MeowChan/issues/new) · [Language pack guide](Desktop/Localization/Packs/README.md)
-
-For code changes, run `dotnet test MeowChan.sln -c Release`. For desktop changes, the smoke harness also exercises the interface with local fixtures. [Desktop smoke instructions](tests/MeowChan.DesktopSmoke/README.md) · [Dependency updates](docs/platform-support.md#dependency-restores-and-updates)
-
-You can also support development through the About window or [via PayPal](https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN).
+You can support development through the About window or [via PayPal](https://www.paypal.com/donate/?hosted_button_id=YZEZM64SX7GVN).
 
 ## Use and sources
 
