@@ -278,7 +278,8 @@ public partial class ArchivePage
                 card.MaxWidth = Math.Max(QuotePreviewMediaRules.TextOnlyMaxWidth, size.Width + padding.Left + padding.Right + border.Left + border.Right);
             }
         };
-        SidebarQuotePreview.PlacementSurface = ReaderContentSurface;
+        // SidebarQuotePreview anchors inside _mediaSidebar, not ReaderContentSurface.
+        SidebarQuotePreview.PlacementSurface = null;
         SidebarQuotePreview.Media.AllowsMedia = _ => !_ended && _available && _mediaSidebarShown && !_readerView.HideMedia;
         SidebarQuotePreview.Media.OpenGalleryAsync = OpenQuotePreviewGalleryAsync;
         QuotePreviewMediaHost.Children.Add(_quotePreviewMedia.View);
