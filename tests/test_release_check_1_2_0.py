@@ -226,20 +226,47 @@ def build_valid_repo(root: Path, version: str = VERSION) -> None:
         '- Historical migration: a legacy "10 MB" rule displays as 9.537 MiB.\n',
     )
 
-    # Video poster image asset in repo (relative path, no HTTPS required)
-    poster_path = root / 'Assets' / 'screenshots' / version / 'video-poster.png'
-    poster_path.parent.mkdir(parents=True, exist_ok=True)
-    poster_path.write_bytes(b'\x89PNG\r\n\x1a\nfake-poster')
+    # Local README image assets (logo light/dark, video poster, feature GIF)
+    for rel_img, payload in (
+        ('Assets/meowchan.png', b'\x89PNG\r\n\x1a\nfake-logo-light'),
+        ('Assets/meowchan-dark.png', b'\x89PNG\r\n\x1a\nfake-logo-dark'),
+        (f'Assets/screenshots/{version}/video-poster.png', b'\x89PNG\r\n\x1a\nfake-poster'),
+        (f'Assets/screenshots/{version}/gifs/meowchan-sidebar-autohide.gif', b'GIF89afake-gif'),
+    ):
+        img_path = root / rel_img
+        img_path.parent.mkdir(parents=True, exist_ok=True)
+        img_path.write_bytes(payload)
 
-    # README.md with project badges, ## Downloads table (5 primary packages + SHA256SUMS), and ## Video walkthrough poster
+    # README.md with 2-column hero header (logo + 2 badges + video poster), ## Downloads (5 primary packages + SHA256SUMS), and GIF grid
     write_text(
         root / 'README.md',
-        '<h1 align="center">MeowChan</h1>\n\n'
-        '<p align="center">\n'
-        '  <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=flat-square"></a>\n'
-        '  <a href="https://github.com/grassmann-it/MeowChan/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/grassmann-it/MeowChan/total?style=flat-square"></a>\n'
-        '  <a href="https://github.com/grassmann-it/MeowChan/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/grassmann-it/MeowChan?style=flat-square"></a>\n'
-        '</p>\n\n'
+        '<table>\n'
+        '  <tr>\n'
+        '    <td width="44%" valign="middle">\n'
+        '      <picture>\n'
+        '        <source media="(prefers-color-scheme: dark)" srcset="Assets/meowchan-dark.png">\n'
+        '        <img src="Assets/meowchan.png" alt="MeowChan cat logo" width="88">\n'
+        '      </picture>\n'
+        '      <h1>MeowChan</h1>\n'
+        '      <p>Desktop app for watching imageboard threads, boards, and Booru searches.</p>\n'
+        f'      <p><strong>{version}</strong> · Windows · macOS · Linux</p>\n'
+        '      <p><a href="https://github.com/grassmann-it/MeowChan/releases/latest"><strong>⬇ Download latest release →</strong></a></p>\n'
+        '      <p>\n'
+        '        <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=flat&amp;label=release&amp;color=0a7bbb" height="18"></a>\n'
+        '        <a href="https://github.com/grassmann-it/MeowChan/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/grassmann-it/MeowChan/total?style=flat&amp;label=downloads&amp;color=238636" height="18"></a>\n'
+        '      </p>\n'
+        '    </td>\n'
+        '    <td width="56%" align="center" valign="middle">\n'
+        f'      <a href="{base_dl}/meowchan-{version}-walkthrough.mp4">\n'
+        f'        <img src="Assets/screenshots/{version}/video-poster.png" alt="Watch the MeowChan {version} walkthrough video" width="460">\n'
+        '      </a>\n'
+        '      <br>\n'
+        f'      <a href="{base_dl}/meowchan-{version}-walkthrough.mp4"><strong>▶ Walkthrough (1:49)</strong></a>\n'
+        '      ·\n'
+        f'      <a href="{base_dl}/meowchan-{version}-teaser.mp4">Teaser (1:15)</a>\n'
+        '    </td>\n'
+        '  </tr>\n'
+        '</table>\n\n'
         '## Downloads\n\n'
         f'[**Latest release →**](https://github.com/grassmann-it/MeowChan/releases/latest) · '
         f'[v{version} packages & Linux archives](https://github.com/grassmann-it/MeowChan/releases/tag/{tag}) · '
@@ -251,16 +278,15 @@ def build_valid_repo(root: Path, version: str = VERSION) -> None:
         f'| Windows | [x64 ZIP]({base_dl}/MeowChan-{version}-win-x64.zip) |\n'
         f'| macOS | [Apple Silicon DMG]({base_dl}/MeowChan-{version}-osx-arm64.dmg) · [Intel DMG]({base_dl}/MeowChan-{version}-osx-x64.dmg) |\n'
         f'| Linux | [x64 AppImage]({base_dl}/MeowChan-{version}-linux-x64.AppImage) · [ARM64 AppImage]({base_dl}/MeowChan-{version}-linux-arm64.AppImage) · [All archives](https://github.com/grassmann-it/MeowChan/releases/tag/{tag}) |\n\n'
-        '## Video walkthrough\n\n'
-        '<p align="center">\n'
-        f'  <a href="{base_dl}/meowchan-{version}-walkthrough.mp4">\n'
-        f'    <img src="Assets/screenshots/{version}/video-poster.png" alt="Watch the MeowChan {version} walkthrough video" width="760">\n'
-        '  </a>\n'
-        '  <br>\n'
-        f'  <a href="{base_dl}/meowchan-{version}-walkthrough.mp4"><strong>Watch the {version} walkthrough</strong></a>\n'
-        '  ·\n'
-        f'  <a href="{base_dl}/meowchan-{version}-teaser.mp4">Watch the short teaser</a>\n'
-        '</p>\n',
+        '## Features at a glance\n\n'
+        '<table>\n'
+        '  <tr>\n'
+        '    <td align="center" width="33%">\n'
+        f'      <a href="Assets/screenshots/{version}/gifs/meowchan-sidebar-autohide.gif"><img src="Assets/screenshots/{version}/gifs/meowchan-sidebar-autohide.gif" alt="Animated: Media sidebar overlay." width="280"></a><br>\n'
+        '      <sub><strong>Auto-hide media stage</strong><br>Translucent controls fade out when idle</sub>\n'
+        '    </td>\n'
+        '  </tr>\n'
+        '</table>\n',
     )
 
 
@@ -526,8 +552,8 @@ class ReleaseCheckTests(unittest.TestCase):
             readme = root / 'README.md'
             text = readme.read_text(encoding='utf-8')
             text = text.replace(
-                'alt="Latest release" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=flat-square"',
-                'alt="" src="https://img.shields.io/github/v/release/other-org/MeowChan/v1.1.3?style=flat-square"',
+                'alt="Latest release" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=flat&amp;label=release&amp;color=0a7bbb"',
+                'alt="" src="https://img.shields.io/github/v/release/other-org/MeowChan/v1.1.3?style=flat"',
             )
             text = text.replace(
                 ' · [ARM64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage)',
@@ -574,9 +600,9 @@ class ReleaseCheckTests(unittest.TestCase):
             readme = root / 'README.md'
             # Convert HTML video poster to Markdown linked-image syntax -> should still pass without HTTPS on poster src
             text = readme.read_text(encoding='utf-8').replace(
-                '  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4">\n'
-                '    <img src="Assets/screenshots/1.2.0/video-poster.png" alt="Watch the MeowChan 1.2.0 walkthrough video" width="760">\n'
-                '  </a>',
+                '      <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4">\n'
+                '        <img src="Assets/screenshots/1.2.0/video-poster.png" alt="Watch the MeowChan 1.2.0 walkthrough video" width="460">\n'
+                '      </a>',
                 '[![Watch the MeowChan 1.2.0 walkthrough video](Assets/screenshots/1.2.0/video-poster.png)]'
                 '(https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4)',
             )
@@ -598,14 +624,19 @@ class ReleaseCheckTests(unittest.TestCase):
             self.assertIn("Release notes link points to 'CHANGELOG.md#120'", joined)
             self.assertIn('broken markdown anchor', joined)
 
-    def test_readme_badges_checks_downloads_before_video_poster_existence_and_table_header(self) -> None:
+    def test_readme_badges_checks_header_video_sha256sums_poster_existence_and_section_order(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             build_valid_repo(root)
             readme = root / 'README.md'
             original = readme.read_text(encoding='utf-8')
 
-            # 1. Missing poster image file on disk must fail
+            # 1. Header video poster before ## Downloads is valid
+            proc_ok, data_ok = run_check(root, '--check', 'readme-badges')
+            self.assertEqual(0, proc_ok.returncode, proc_ok.stdout)
+            self.assertTrue(check_by_name(data_ok, 'readme-badges')['passed'])
+
+            # 2. Missing poster image file on disk must fail
             poster_file = root / 'Assets' / 'screenshots' / VERSION / 'video-poster.png'
             poster_file.unlink()
             proc_no_poster, data_no_poster = run_check(root, '--check', 'readme-badges')
@@ -616,16 +647,74 @@ class ReleaseCheckTests(unittest.TestCase):
             )
             poster_file.write_bytes(b'\x89PNG\r\n\x1a\nfake-poster')
 
-            # 2. Moving ## Video walkthrough before ## Downloads must fail
-            head, sep_dl, rest = original.partition('## Downloads\n')
-            dl_body, sep_vid, vid_body = rest.partition('## Video walkthrough\n')
-            swapped = head + sep_vid + vid_body + '\n' + sep_dl + dl_body
-            readme.write_text(swapped, encoding='utf-8')
-            proc_order, data_order = run_check(root, '--check', 'readme-badges')
-            self.assertEqual(1, proc_order.returncode)
-            self.assertIn('must appear before "## Video walkthrough"', '\n'.join(check_by_name(data_order, 'readme-badges')['errors']))
+            # 3. Missing SHA256SUMS link in ## Downloads must fail in both asset-names and readme-badges
+            readme.write_text(
+                original.replace(
+                    '[SHA256SUMS](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/SHA256SUMS) · ',
+                    '',
+                ),
+                encoding='utf-8',
+            )
+            proc_no_sha, data_no_sha = run_check(root, '--check', 'asset-names', '--check', 'readme-badges')
+            self.assertEqual(1, proc_no_sha.returncode)
+            self.assertIn('SHA256SUMS', '\n'.join(check_by_name(data_no_sha, 'asset-names')['errors']))
+            self.assertIn(
+                'missing v1.2.0 SHA256SUMS download link',
+                '\n'.join(check_by_name(data_no_sha, 'readme-badges')['errors']),
+            )
 
-            # 3. Stale Download (1.1.3) header and insecure HTTP poster src must fail
+            # 4. Placing ## Video walkthrough (or any other H2) before ## Downloads must fail
+            head, sep_dl, rest = original.partition('## Downloads\n')
+            with_video_h2_first = head + '## Video walkthrough\n\nWatch above.\n\n' + sep_dl + rest
+            readme.write_text(with_video_h2_first, encoding='utf-8')
+            proc_vid_order, data_vid_order = run_check(root, '--check', 'readme-badges')
+            self.assertEqual(1, proc_vid_order.returncode)
+            self.assertIn(
+                'must appear before "## Video walkthrough"',
+                '\n'.join(check_by_name(data_vid_order, 'readme-badges')['errors']),
+            )
+
+            dl_body, sep_feat, feat_body = rest.partition('## Features at a glance\n')
+            with_feat_first = head + sep_feat + feat_body + '\n' + sep_dl + dl_body
+            readme.write_text(with_feat_first, encoding='utf-8')
+            proc_feat_order, data_feat_order = run_check(root, '--check', 'readme-badges')
+            self.assertEqual(1, proc_feat_order.returncode)
+            self.assertIn(
+                'must be the first H2 section',
+                '\n'.join(check_by_name(data_feat_order, 'readme-badges')['errors']),
+            )
+
+            # 5. Missing local image (<source srcset> or GIF <img>) must fail
+            readme.write_text(original, encoding='utf-8')
+            (root / 'Assets' / 'meowchan-dark.png').unlink()
+            (root / 'Assets' / 'screenshots' / VERSION / 'gifs' / 'meowchan-sidebar-autohide.gif').unlink()
+            proc_missing_img, data_missing_img = run_check(root, '--check', 'readme-badges')
+            self.assertEqual(1, proc_missing_img.returncode)
+            joined_img = '\n'.join(check_by_name(data_missing_img, 'readme-badges')['errors'])
+            self.assertIn("local image path does not exist in repo: 'Assets/meowchan-dark.png'", joined_img)
+            self.assertIn(
+                "local image path does not exist in repo: 'Assets/screenshots/1.2.0/gifs/meowchan-sidebar-autohide.gif'",
+                joined_img,
+            )
+            (root / 'Assets' / 'meowchan-dark.png').write_bytes(b'\x89PNG\r\n\x1a\nfake-logo-dark')
+            (root / 'Assets' / 'screenshots' / VERSION / 'gifs' / 'meowchan-sidebar-autohide.gif').write_bytes(b'GIF89afake-gif')
+
+            # 7. Placing video poster inside ## Downloads must fail
+            poster_block = (
+                '<a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4">\n'
+                '  <img src="Assets/screenshots/1.2.0/video-poster.png" alt="Watch video" width="460">\n'
+                '</a>\n'
+            )
+            in_downloads = head + sep_dl + poster_block + rest
+            readme.write_text(in_downloads, encoding='utf-8')
+            proc_in_dl, data_in_dl = run_check(root, '--check', 'readme-badges')
+            self.assertEqual(1, proc_in_dl.returncode)
+            self.assertIn(
+                'video poster must appear in the README header',
+                '\n'.join(check_by_name(data_in_dl, 'readme-badges')['errors']),
+            )
+
+            # 8. Stale Download (1.1.3) header and insecure HTTP poster src must fail
             readme.write_text(
                 original.replace('Download (1.2.0)', 'Download (1.1.3)').replace(
                     'src="Assets/screenshots/1.2.0/video-poster.png"',
@@ -900,6 +989,15 @@ class ReleaseCheckTests(unittest.TestCase):
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertTrue(data['passed'])
         self.assertEqual(['versions', 'changelog', 'binary-units'], [c['name'] for c in data['checks']])
+
+    def test_live_repo_all_six_checks_pass(self) -> None:
+        proc, data = run_check(REPO_ROOT)
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertTrue(data['passed'])
+        self.assertEqual(
+            ['asset-names', 'readme-badges', 'release-notes', 'binary-units', 'versions', 'changelog'],
+            [c['name'] for c in data['checks']],
+        )
 
 
 if __name__ == '__main__':

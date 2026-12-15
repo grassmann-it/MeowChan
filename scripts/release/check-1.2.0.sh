@@ -2,7 +2,7 @@
 # Offline pre-release verification script for MeowChan 1.2.0.
 # Checks:
 #   1. asset-names   - Release asset names against scripts/assemble-video-sources.py::public_names (+ allowed media assets)
-#   2. readme-badges - README Downloads table (5 primary v1.2.0 packages), video poster, project badges & local links
+#   2. readme-badges - README header video poster, ## Downloads table (5 primary v1.2.0 packages + SHA256SUMS), project badges & local links/images
 #   3. release-notes - Release notes structure ("Downloads" first, bilingual) and unresolved placeholders
 #   4. binary-units  - KiB/MiB/GiB binary-unit rule (no decimal KB/kB/MB/GB/TB) across release docs & localization
 #   5. versions      - Project/package/SDK/profile version numbers (plus optional .nupkg inspection)
@@ -58,6 +58,7 @@ DOWNLOAD_URL_RE = re.compile(
     r'(https?)://github\.com/([^/\s)"\'>]+/[^/\s)"\'>]+)/releases/download/([^/\s)"\'>]+)/([^\s)"\'>#?]+)'
 )
 MD_LINK_RE = re.compile(r'(?<!!)\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
+MD_IMAGE_RE = re.compile(r'!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
 HTML_LINK_RE = re.compile(r'<a\s+[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.IGNORECASE)
 MD_IMAGE_LINK_RE = re.compile(r'\[!\[([^\]]*)\]\(([^)\s]+)\)\]\(([^)\s]+)\)')
 BLOB_URL_RE = re.compile(
@@ -141,28 +142,45 @@ class CheckResult:
 
 
 class LinkedImageParser(HTMLParser):
-    """Extract <a href="..."><img src="..." alt="..."></a> badge pairs with source line numbers."""
+    """Extract <a href="..."><img src="..." alt="..."></a> pairs plus HTML images, sources, and links."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self._current_href: str | None = None
         self._href_line: int = 0
         self.items: list[dict[str, object]] = []
+        self.html_images: list[tuple[int, str]] = []
+        self.html_links: list[tuple[int, str]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr_map = {k.lower(): (v or '') for k, v in attrs}
         lower = tag.lower()
+        line = self.getpos()[0]
         if lower == 'a':
             self._current_href = attr_map.get('href')
-            self._href_line = self.getpos()[0]
-        elif lower == 'img' and self._current_href is not None:
-            self.items.append({
-                'line': self._href_line or self.getpos()[0],
-                'href': self._current_href.strip(),
-                'src': attr_map.get('src', '').strip(),
-                'alt': attr_map.get('alt', '').strip(),
-                'syntax': 'html',
-            })
+            self._href_line = line
+            href = attr_map.get('href', '').strip()
+            if href:
+                self.html_links.append((line, href))
+        elif lower == 'img':
+            src = attr_map.get('src', '').strip()
+            if src:
+                self.html_images.append((line, src))
+            if self._current_href is not None:
+                self.items.append({
+                    'line': self._href_line or line,
+                    'href': self._current_href.strip(),
+                    'src': src,
+                    'alt': attr_map.get('alt', '').strip(),
+                    'syntax': 'html',
+                })
+        elif lower == 'source':
+            srcset = attr_map.get('srcset', '').strip()
+            if srcset:
+                for entry in srcset.split(','):
+                    candidate = entry.strip().split()[0] if entry.strip() else ''
+                    if candidate:
+                        self.html_images.append((line, candidate))
 
     def handle_endtag(self, tag: str) -> None:
         if tag.lower() == 'a':
@@ -678,14 +696,14 @@ def check_readme_badges(
             else:
                 project_badges.append(item)
 
-    # 1. Validate ## Downloads section (Windows/macOS/Linux table and all 5 primary v<version> links)
+    # 1. Validate ## Downloads section (first H2, Windows/macOS/Linux table, all 5 primary v<version> links, SHA256SUMS)
     h2_sections = extract_h2_sections(readme_text)
     downloads_sections = [s for s in h2_sections if s[0].lower() == 'downloads']
     video_sections = [s for s in h2_sections if 'video' in s[0].lower()]
     seen_primary_downloads: dict[str, int] = {}
+    seen_sha256sums = False
     dl_heading_line: int | None = None
     dl_end_line: int | None = None
-    last_download_link_line: int | None = None
 
     if not downloads_sections:
         res.fail('README.md: missing "## Downloads" section')
@@ -742,6 +760,7 @@ def check_readme_badges(
                     res.fail(f'README.md:{lineno}: Downloads link uses legacy numeric prefix {asset!r}')
                     continue
                 if asset == 'SHA256SUMS':
+                    seen_sha256sums = True
                     continue
                 if asset in primary_set:
                     if asset in seen_primary_downloads:
@@ -751,7 +770,6 @@ def check_readme_badges(
                         )
                     else:
                         seen_primary_downloads[asset] = lineno
-                    last_download_link_line = lineno if last_download_link_line is None else max(last_download_link_line, lineno)
                     suffix = asset.removeprefix(f'MeowChan-{version}-')
                     label_context = f'{row_platform} {label}'.strip()
                     ok, expected_desc = platform_label_matches(suffix, label_context)
@@ -770,21 +788,28 @@ def check_readme_badges(
             res.fail(
                 f'README.md: ## Downloads section is missing v{version} package download links for: {", ".join(missing_primary)}'
             )
+        if not seen_sha256sums:
+            res.fail(
+                f'README.md: ## Downloads section is missing v{version} SHA256SUMS download link'
+            )
         missing_platforms = [plat for plat in ('windows', 'macos', 'linux') if plat not in table_platforms]
         if missing_platforms:
             res.fail(
                 f'README.md: ## Downloads table is missing platform row(s): {", ".join(missing_platforms)}'
             )
 
-    # 2. Validate video poster image (repo-local relative path allowed, no HTTPS requirement) and Downloads-before-Video order
+    # 2. Validate video poster image (allowed in header before ## Downloads or after ## Downloads) and H2 section order
     if not video_posters:
         res.fail('README.md: missing video poster linked image targeting an allowed release video asset')
     resolved_root = root.resolve()
+    video_poster_srcs: set[str] = set()
     for poster in video_posters:
         lineno = int(poster['line'])
         href = str(poster['href'])
         src = str(poster['src'])
         alt = str(poster['alt'])
+        if src:
+            video_poster_srcs.add(src)
         if not alt:
             res.fail(f'README.md:{lineno}: video poster image is missing alt text ({href})')
         match = strict_dl_re.fullmatch(href)
@@ -819,13 +844,21 @@ def check_readme_badges(
             resolved_target = raw_target.resolve()
             if raw_target.is_symlink() or not resolved_target.is_relative_to(resolved_root) or not raw_target.is_file():
                 res.fail(f'README.md:{lineno}: video poster image does not exist in repo: {src!r}')
+        if dl_heading_line is not None and dl_end_line is not None and dl_heading_line < lineno <= dl_end_line:
+            res.fail(
+                f'README.md:{lineno}: video poster must appear in the README header (before "## Downloads") '
+                f'or after "## Downloads"'
+            )
 
-    video_ref_lines: list[int] = [int(p['line']) for p in video_posters]
     for lineno, line in enumerate(readme_text.splitlines(), 1):
         for match in DOWNLOAD_URL_RE.finditer(line):
-            asset = match.group(4)
+            scheme, repo_slug, tag, asset = match.group(1), match.group(2), match.group(3), match.group(4)
             if asset in allowed_media_assets or asset.lower().endswith(MEDIA_ASSET_SUFFIXES):
-                video_ref_lines.append(lineno)
+                if scheme != 'https' or repo_slug != REPO_OWNER_NAME or tag != expected_tag or asset not in allowed_media_assets:
+                    res.fail(
+                        f'README.md:{lineno}: release video link targets {scheme}://github.com/{repo_slug}/releases/download/{tag}/{asset}, '
+                        f'expected https://github.com/{REPO_OWNER_NAME}/releases/download/{expected_tag}/<allowed-media-asset>'
+                    )
 
     if dl_heading_line is not None:
         if video_sections:
@@ -834,16 +867,14 @@ def check_readme_badges(
                 res.fail(
                     f'README.md: "## Downloads" (line {dl_heading_line}) must appear before "## {vid_heading}" (line {vid_line})'
                 )
-        if video_ref_lines:
-            first_video_line = min(video_ref_lines)
-            boundary_line = (
-                dl_end_line
-                if video_sections and dl_end_line is not None
-                else (last_download_link_line if last_download_link_line is not None else dl_heading_line)
-            )
-            if first_video_line <= dl_heading_line or first_video_line <= boundary_line:
+        if h2_sections:
+            first_h2_heading, first_h2_line, _ = h2_sections[0]
+            if first_h2_heading.lower() != 'downloads' and not (
+                video_sections and video_sections[0][1] == first_h2_line
+            ):
                 res.fail(
-                    f'README.md:{first_video_line}: video section/poster must appear after "## Downloads" (line {dl_heading_line})'
+                    f'README.md:{first_h2_line}: first H2 section is "## {first_h2_heading}", '
+                    f'but "## Downloads" (line {dl_heading_line}) must be the first H2 section'
                 )
 
     # 3. Validate any optional platform download badges if present (not required in the new header)
@@ -886,7 +917,7 @@ def check_readme_badges(
 
     # 4. Validate project/status badges (dynamic latest badges are allowed and verified)
     if not project_badges:
-        res.fail('README.md: missing project shields.io badges (version, downloads, stars, last commit)')
+        res.fail('README.md: missing project shields.io badges (release, downloads)')
     for badge in project_badges:
         lineno = int(badge['line'])
         href = str(badge['href'])
@@ -937,28 +968,58 @@ def check_readme_badges(
             if href != expected_rn_rel:
                 res.fail(f'README.md:{lineno}: Release notes link points to {href!r}, expected {expected_rn_rel!r}')
 
-    # 6. Validate local relative links and anchors in README.md
+    # 6. Validate local relative links, local image paths, and anchors in README.md
     slug_cache: dict[Path, set[str]] = {readme_path.resolve(): markdown_heading_slugs(readme_text)}
+    relative_links: list[tuple[int, str]] = []
+    local_images: list[tuple[int, str]] = list(parser.html_images)
+    in_fence = False
     for lineno, line in enumerate(readme_text.splitlines(), 1):
+        if re.match(r'^\s*```', line):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
         for _label, href in MD_LINK_RE.findall(line):
-            if href.startswith(('http://', 'https://', 'mailto:')):
-                continue
-            target_part, has_hash, anchor = href.partition('#')
-            target_path = readme_path if not target_part else (root / target_part)
-            if target_part == expected_rn_rel and release_notes_path.is_file():
-                target_path = release_notes_path
-            if not target_path.exists():
-                res.fail(f'README.md:{lineno}: broken relative link {href!r} (target does not exist)')
-                continue
-            if has_hash and anchor and target_path.is_file() and target_path.suffix.lower() == '.md':
-                resolved = target_path.resolve()
-                if resolved not in slug_cache:
-                    slug_cache[resolved] = markdown_heading_slugs(target_path.read_text(encoding='utf-8'))
-                if anchor not in slug_cache[resolved]:
-                    res.fail(f'README.md:{lineno}: broken markdown anchor {href!r} (heading #{anchor} not found in {target_part or "README.md"})')
+            relative_links.append((lineno, href))
+        for _alt, src in MD_IMAGE_RE.findall(line):
+            local_images.append((lineno, src))
+    for lineno, href in parser.html_links:
+        relative_links.append((lineno, href))
+
+    for lineno, src in local_images:
+        if src.startswith(('http://', 'https://', 'mailto:', 'data:')):
+            continue
+        if src in video_poster_srcs:
+            continue
+        rel_src = unquote(src.split('#', 1)[0].split('?', 1)[0])
+        raw_target = root / rel_src
+        resolved_target = raw_target.resolve()
+        if raw_target.is_symlink() or not resolved_target.is_relative_to(resolved_root) or not raw_target.is_file():
+            res.fail(f'README.md:{lineno}: local image path does not exist in repo: {src!r}')
+
+    seen_rel_links: set[tuple[int, str]] = set()
+    for lineno, href in relative_links:
+        if href.startswith(('http://', 'https://', 'mailto:')):
+            continue
+        if (lineno, href) in seen_rel_links:
+            continue
+        seen_rel_links.add((lineno, href))
+        target_part, has_hash, anchor = href.partition('#')
+        target_path = readme_path if not target_part else (root / unquote(target_part))
+        if target_part == expected_rn_rel and release_notes_path.is_file():
+            target_path = release_notes_path
+        if not target_path.exists():
+            res.fail(f'README.md:{lineno}: broken relative link {href!r} (target does not exist)')
+            continue
+        if has_hash and anchor and target_path.is_file() and target_path.suffix.lower() == '.md':
+            resolved = target_path.resolve()
+            if resolved not in slug_cache:
+                slug_cache[resolved] = markdown_heading_slugs(target_path.read_text(encoding='utf-8'))
+            if anchor not in slug_cache[resolved]:
+                res.fail(f'README.md:{lineno}: broken markdown anchor {href!r} (heading #{anchor} not found in {target_part or "README.md"})')
 
     res.note(
-        f'Verified {len(seen_primary_downloads)}/5 primary download links in ## Downloads, '
+        f'Verified {len(seen_primary_downloads)}/5 primary download links + SHA256SUMS in ## Downloads, '
         f'{len(video_posters)} video poster(s), and {len(project_badges)} project badge(s) in README.md'
     )
     return res
