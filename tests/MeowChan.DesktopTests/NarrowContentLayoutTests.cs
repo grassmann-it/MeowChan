@@ -367,6 +367,7 @@ public sealed class NarrowContentLayoutTests
             Assert.True(narrowSort.Bounds.Top > narrowSearch.Bounds.Bottom);
             Assert.Equal(0, Grid.GetColumn(narrowSort));
             Assert.Equal(2, Grid.GetColumnSpan(narrowSort));
+            Assert.Equal(2, Grid.GetColumnSpan(narrowTitle));
             Assert.False(narrowTitle.Bounds.Intersects(narrowSort.Bounds),
                 $"the title {narrowTitle.Bounds} and the sort switch {narrowSort.Bounds} must not share a line at 180 dip ({language}).");
             Assert.True(narrowSort.Bounds.Right <= narrowHead.Bounds.Width,
@@ -380,6 +381,7 @@ public sealed class NarrowContentLayoutTests
             Assert.Equal(0, Grid.GetRow(wideSort));
             Assert.Equal(1, Grid.GetColumn(wideSort));
             Assert.Equal(1, Grid.GetColumnSpan(wideSort));
+            Assert.Equal(1, Grid.GetColumnSpan(wideTitle));
             Assert.True(wideTitle.Bounds.Right <= wideSort.Bounds.Left,
                 $"the title {wideTitle.Bounds} and the sort switch {wideSort.Bounds} must sit side by side at 280 dip ({language}).");
             Assert.True(wideSort.Bounds.Right <= wideHead.Bounds.Width,

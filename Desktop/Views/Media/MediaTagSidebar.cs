@@ -212,9 +212,10 @@ internal sealed class MediaTagSidebar : UserControl
         Grid.SetColumnSpan(_sort, shared ? 1 : 2);
         _sort.HorizontalAlignment = shared ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         _narrowSortGap.IsVisible = !shared;
-        // On its own line the box is the only content of the right column: zero it so the title keeps the whole width instead of
-        // sharing it with a column nothing stands in.
+        // On its own line the box is the only content of the right column: zero it and span the title across both columns so the
+        // title keeps the whole width including the column gap instead of losing ColumnSpacing to an empty second column.
         _head.ColumnDefinitions[1].Width = shared ? GridLength.Auto : new GridLength(0);
+        Grid.SetColumnSpan(_title, shared ? 1 : 2);
         return base.MeasureOverride(availableSize);
     }
 
