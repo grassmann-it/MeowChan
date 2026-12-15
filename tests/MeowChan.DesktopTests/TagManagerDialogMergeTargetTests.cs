@@ -78,14 +78,25 @@ public sealed class TagManagerDialogMergeTargetTests
             Assert.True(dialog.MergeTarget.Focus(NavigationMethod.Tab));
             await BooruTestSupport.WaitAsync(() => dialog.IsActive && dialog.MergeTarget.IsFocused,
                 "keyboard focus on the active merge target picker");
+            // Tab focus can scroll the picker into view. Finish that layout before anchoring the popup.
+            ContextGestures.Settle(dialog);
+            ContextGestures.CommitRender(dialog);
+            Assert.True(dialog.IsActive && dialog.MergeTarget.IsFocused);
             Assert.False(dialog.MergeTarget.IsDropDownOpen);
+            int opened = 0, closedCount = 0;
+            dialog.MergeTarget.DropDownOpened += (_, _) => opened++;
+            dialog.MergeTarget.DropDownClosed += (_, _) => closedCount++;
             dialog.KeyPressQwerty(PhysicalKey.F4, RawInputModifiers.None);
             dialog.KeyReleaseQwerty(PhysicalKey.F4, RawInputModifiers.None);
+            ContextGestures.Settle(dialog);
+            Assert.True(dialog.MergeTarget.IsDropDownOpen, $"F4 opened the picker {opened} times and closed it {closedCount} times.");
             await BooruTestSupport.WaitAsync(() => dialog.MergeTarget.IsDropDownOpen
                 && dialog.Session.Rows.All(row => dialog.MergeTarget.ContainerFromItem(row) is { IsEffectivelyVisible: true }),
                 "the open F4 picker to realize both merge targets");
             ContextGestures.Settle(dialog);
             Assert.True(dialog.MergeTarget.IsDropDownOpen);
+            Assert.Equal(1, opened);
+            Assert.Equal(0, closedCount);
             foreach (TagManagerRow row in dialog.Session.Rows)
             {
                 Control container = Assert.IsAssignableFrom<Control>(dialog.MergeTarget.ContainerFromItem(row));
@@ -101,6 +112,7 @@ public sealed class TagManagerDialogMergeTargetTests
             root.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
             ContextGestures.Settle(dialog);
             Assert.False(dialog.MergeTarget.IsDropDownOpen);
+            Assert.Equal(1, closedCount);
 
             // Choosing the other target with the keyboard changes the full name line, the selector's name and the preview together.
             if (dialog.MergeTarget.SelectedIndex == 0) ContextGestures.KeyStroke(dialog.MergeTarget, Key.Down, PhysicalKey.ArrowDown);
