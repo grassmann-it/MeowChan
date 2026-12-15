@@ -205,7 +205,7 @@ internal sealed partial class ReaderMediaSidebar
         _headBarBackgroundBinding = null;
         _headBar.ClearValue(BackgroundProperty);
         if (resourceKey != null)
-            _headBarBackgroundBinding = _headBar.Bind(BackgroundProperty, new DynamicResourceExtension(resourceKey));
+            _headBarBackgroundBinding = _headBar.Bind(BackgroundProperty, _headBar.GetResourceObservable(resourceKey));
     }
 
     internal void ConfigureInfo(ReaderMediaPreferences preferences)

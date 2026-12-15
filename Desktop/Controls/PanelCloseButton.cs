@@ -2,7 +2,6 @@ using System;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
-using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
@@ -38,7 +37,7 @@ internal sealed class PanelCloseButton : Button
     private void BindStroke(Path icon, string resourceKey)
     {
         _strokeBinding?.Dispose();
-        _strokeBinding = icon.Bind(Shape.StrokeProperty, new DynamicResourceExtension(resourceKey));
+        _strokeBinding = icon.Bind(Shape.StrokeProperty, icon.GetResourceObservable(resourceKey));
     }
 
     internal void LocalizeWithEscape(string label) => Localize(label,

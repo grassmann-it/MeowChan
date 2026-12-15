@@ -140,7 +140,7 @@ internal sealed class MediaInfoSection : StackPanel
     {
         _headerTextForegroundBinding?.Dispose();
         _headerTextForegroundBinding = _headerText.Bind(TextBlock.ForegroundProperty,
-            new DynamicResourceExtension(overlay ? "Workspace.OnMediaOverlayScrim" : "Workspace.Muted"));
+            _headerText.GetResourceObservable(overlay ? "Workspace.OnMediaOverlayScrim" : "Workspace.Muted"));
     }
 
     internal double MeasureTab(double width)

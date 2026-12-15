@@ -89,7 +89,7 @@ internal sealed class MediaColorLabelEditor : Button
     {
         _swatchStrokeBinding?.Dispose();
         _swatchStrokeBinding = _swatch.Bind(Shape.StrokeProperty,
-            new DynamicResourceExtension(overlay ? "Workspace.OnMediaOverlayScrim" : "Workspace.DividerStrong"));
+            _swatch.GetResourceObservable(overlay ? "Workspace.OnMediaOverlayScrim" : "Workspace.DividerStrong"));
     }
 
     private static Ellipse CreateSwatch(bool bindStroke = true)

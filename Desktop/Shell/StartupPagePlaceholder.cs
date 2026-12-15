@@ -5,7 +5,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
@@ -84,7 +83,7 @@ internal sealed class StartupPagePlaceholder : UserControl, IStartupCapabilityOb
             Name = "StartupPlaceholderRoot",
             Child = _state
         };
-        root.Bind(Decorator.PaddingProperty, new DynamicResourceExtension("Workspace.Inset.Page"));
+        root.Bind(Decorator.PaddingProperty, root.GetResourceObservable("Workspace.Inset.Page"));
         NameScope names = new();
         NameScope.SetNameScope(this, names);
         names.Register(Phase.Name!, Phase);

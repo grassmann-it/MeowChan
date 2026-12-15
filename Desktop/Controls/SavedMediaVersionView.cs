@@ -6,7 +6,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
-using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -35,7 +34,7 @@ internal sealed class SavedMediaIntegrityBadge : Border
     private void BindForeground(string resourceKey)
     {
         _foregroundBinding?.Dispose();
-        _foregroundBinding = this.Bind(TextElement.ForegroundProperty, new DynamicResourceExtension(resourceKey));
+        _foregroundBinding = this.Bind(TextElement.ForegroundProperty, this.GetResourceObservable(resourceKey));
     }
 
     internal void Describe(bool differentVersion, string? providerWarning = null)

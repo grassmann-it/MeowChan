@@ -230,9 +230,9 @@ internal sealed class MediaStageBar : Panel
     {
         string key = _overlayInk ? "Workspace.OnMediaOverlayScrim" : "Workspace.Line.Strong";
         _labelDotStrokeBinding?.Dispose();
-        _labelDotStrokeBinding = _labelDot?.Bind(Ellipse.StrokeProperty, new DynamicResourceExtension(key));
+        _labelDotStrokeBinding = _labelDot?.Bind(Ellipse.StrokeProperty, _labelDot.GetResourceObservable(key));
         _compactLabelDotStrokeBinding?.Dispose();
-        _compactLabelDotStrokeBinding = _compactLabelDot?.Bind(Ellipse.StrokeProperty, new DynamicResourceExtension(key));
+        _compactLabelDotStrokeBinding = _compactLabelDot?.Bind(Ellipse.StrokeProperty, _compactLabelDot.GetResourceObservable(key));
     }
 
     private bool _resumeTags;
