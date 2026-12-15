@@ -1066,6 +1066,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         CancelMetadataLoad();
         if (_bottomColorLabelOnly) ConfigureColorLabel(null, false, null, null);
         ColorLabelEditor?.InvalidateTarget(preserveAppearance: _readingMetadata);
+        StageBar?.DirectColorEditor?.InvalidateTarget(preserveAppearance: _readingMetadata);
+        _sectionBar?.DirectColorEditor?.InvalidateTarget(preserveAppearance: _readingMetadata);
         DecisionTargetChanged?.Invoke();
         _decisionFailure = null;
         InvalidateTagEditor();
@@ -1401,6 +1403,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         RefreshStageHeaderExposure();
         if (_readingMetadata || _presentingMetadata) return;
         ColorLabelEditor?.Refresh();
+        StageBar?.DirectColorEditor?.Refresh();
+        _sectionBar?.DirectColorEditor?.Refresh();
         var favorite = ArchiveFavoriteButton.ReadState(_favoriteAvailable, _isFavorite, _favoriteError);
         bool canRate = !_pendingWrites.Contains(DecisionTarget) && _ratingAvailable?.Invoke() == true;
         GalleryDecisionView updated = new(1, favorite.Marked ? GalleryDecisionCoverage.All : GalleryDecisionCoverage.None,
