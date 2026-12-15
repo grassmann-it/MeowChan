@@ -48,6 +48,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     private readonly TileHoverPreview _largePreview = new();
     private readonly ContextMenuTarget _menuTarget;
     private readonly ContextMenuHost _tileMenu;
+    private int _tileMenuRefreshGeneration;
     private Func<bool>? _allowsLargePreview;
     private Func<bool>? _allowsHover;
     private ThumbnailDecodeGate? _gate;
@@ -264,6 +265,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _tileMenuRefreshGeneration++;
         CancelArrowDebounce();
         _arrowDebounce?.Dispose();
         _arrowDebounce = null;
@@ -423,6 +425,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     internal void ClearEntries()
     {
+        _tileMenuRefreshGeneration++;
         CancelArrowDebounce();
         _tileMenu.Close();
         _largePreview.Clear();
@@ -436,16 +439,18 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         if (!_preservePreviewSelection) UpdatePreviewSelection();
     }
 
-    private GalleryEntryKey? OpenTileMenuTargetKey() => _tileMenu.OpenMenu != null
+    private GalleryEntryKey? OpenTileMenuTargetKey() => _tileMenu.OpenMenu is { IsOpen: true }
+        && !_paused && IsEffectivelyVisible
         && _menuTarget.Find<ListBoxItem>()?.DataContext is GalleryEntry entry ? entry.EntryKey : null;
 
     // A rebuilt ItemsSource recycles the container that owned the open tile menu. The menu stays as long as its
     // target entry still exists (by EntryKey, not by reference), so reopen it once the new container is realized.
     private void ReopenTileMenuAfterRefresh(GalleryEntryKey key)
     {
+        int generation = ++_tileMenuRefreshGeneration;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_tileMenu.OpenMenu != null) return;
+            if (generation != _tileMenuRefreshGeneration || _paused || !IsEffectivelyVisible || _tileMenu.OpenMenu != null) return;
             int index = -1;
             for (int i = 0; i < _entries.Count; i++)
                 if (Equals(EntryKey(_entries[i]), key)) { index = i; break; }
@@ -461,6 +466,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         _paused = paused;
         if (paused)
         {
+            _tileMenuRefreshGeneration++;
             CancelArrowDebounce();
             _tileMenu.Close();
             _largePreview.Clear();
