@@ -107,9 +107,11 @@ internal sealed class ViewFlyout
             Dispatcher.UIThread.Post(() =>
             {
                 if (!IsOpen || revision != _openRevision || Flyout.Target is not { } target) return;
-                IInputElement? focus = TopLevel.GetTopLevel(target)?.FocusManager?.GetFocusedElement();
+                TopLevel? top = TopLevel.GetTopLevel(target);
+                IInputElement? focus = top?.FocusManager?.GetFocusedElement();
                 if (focus is Visual focused && !ReferenceEquals(focus, _focusAtOpen) && !ReferenceEquals(focus, target)
                     && focused is not TopLevel && !OwnFocus(focused)) return;
+                top?.UpdateLayout();
                 Control? preferred = InitialEditor?.Invoke(target) is { } id ? EditorOf(id) : null;
                 (preferred is { IsEffectivelyEnabled: true } ? preferred : TabStops().FirstOrDefault())?.Focus(_method);
             }, DispatcherPriority.Loaded);
