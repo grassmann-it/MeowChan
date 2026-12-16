@@ -979,6 +979,7 @@ public partial class MainWindow : Window
             if (_selectedPage == WorkspacePage.Archive || _largeReaderOpen) _archivePage?.ResumeAfterHidden();
             if (_selectedPage == WorkspacePage.Tagging) _taggingPage?.ResumeVisiblePanel();
             if (_selectedPage == WorkspacePage.Booru) _booruPage?.RestoreVisibleBitmaps();
+            if (_selectedPage == WorkspacePage.Settings) ResumeDeferredSettingsActivation();
         }
     }
 

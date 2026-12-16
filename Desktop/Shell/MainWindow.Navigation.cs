@@ -420,6 +420,12 @@ public partial class MainWindow
     private void ActivateSettingsEditor()
     {
         if (_isClosing || _selectedPage != WorkspacePage.Settings || _settingsEditor is not { } editor) return;
+        if (!IsSettingsSurfaceActive())
+        {
+            _settingsActivationPendingWhileHidden = true;
+            return;
+        }
+        _settingsActivationPendingWhileHidden = false;
         // The gallery may have changed its live View layout before Settings was built.
         editor.RefreshConfirmedGalleryFilmstrip(GalleryLayoutNow().View.Filmstrip != false);
         editor.RefreshVisibleBooruAccounts();
@@ -473,10 +479,10 @@ public partial class MainWindow
                 if (!ReferenceEquals(_cancelSettingsPageLoad, cancel) || _isClosing || _selectedPage != WorkspacePage.Settings) return;
                 _cancelSettingsPageLoad = null;
                 EnsureSettingsPage();
-                if (SettingsPageHost.IsEffectivelyVisible && WindowState != WindowState.Minimized)
+                if (IsSettingsSurfaceActive())
                     ActivateSettingsEditor();
                 else
-                    ClearPendingSettingsReveal();
+                    _settingsActivationPendingWhileHidden = true;
             }, DispatcherPriority.Background, load.Token);
         }
         finally

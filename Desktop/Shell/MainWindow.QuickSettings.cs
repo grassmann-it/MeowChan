@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
@@ -37,7 +38,12 @@ public partial class MainWindow
     private int _settingsRevealRevision;
     private int _scheduledSettingsRevealRevision;
     private bool _navigatingWithSettingsTarget;
+    private bool _settingsActivationPendingWhileHidden;
     private PendingSettingsTarget? _pendingSettingsReveal;
+
+    private bool IsSettingsSurfaceActive() =>
+        !_isClosing && IsVisible && WindowState != WindowState.Minimized
+        && _selectedPage == WorkspacePage.Settings && SettingsPageHost.IsEffectivelyVisible;
 
     /// <summary>
     /// "Link folder…" of the empty Media page: the settings page at the media folders group (Storage and limits), with the dialog of "Add folder…"
@@ -92,7 +98,8 @@ public partial class MainWindow
             return false;
         }
         onOpened?.Invoke();
-        if (_settingsEditor is { } editor && _pendingSettingsReveal is { Revision: int pendingRevision } && pendingRevision == revision)
+        if (IsSettingsSurfaceActive() && _settingsEditor is { } editor
+            && _pendingSettingsReveal is { Revision: int pendingRevision } && pendingRevision == revision)
             SchedulePendingSettingsReveal(editor, revision);
         return true;
     }
@@ -100,7 +107,17 @@ public partial class MainWindow
     private void ClearPendingSettingsReveal()
     {
         ++_settingsRevealRevision;
+        _scheduledSettingsRevealRevision = 0;
         _pendingSettingsReveal = null;
+        _settingsActivationPendingWhileHidden = false;
+    }
+
+    private void ResumeDeferredSettingsActivation()
+    {
+        if (!_settingsActivationPendingWhileHidden && _pendingSettingsReveal == null) return;
+        if (!IsSettingsSurfaceActive() || _settingsEditor == null) return;
+        _settingsActivationPendingWhileHidden = false;
+        ActivateSettingsEditor();
     }
 
     private bool TrySchedulePendingSettingsReveal(SettingsEditor editor)
@@ -120,7 +137,15 @@ public partial class MainWindow
             if (_isClosing || _selectedPage != WorkspacePage.Settings || _settingsEditor is not { } current
                 || !ReferenceEquals(current, editor) || _pendingSettingsReveal is not { } pending
                 || pending.Revision != revision || revision != _settingsRevealRevision) return;
+            if (!IsSettingsSurfaceActive())
+            {
+                // Keep the pending target until the first visible, active visit on Settings.
+                _scheduledSettingsRevealRevision = 0;
+                _settingsActivationPendingWhileHidden = true;
+                return;
+            }
             _pendingSettingsReveal = null;
+            _settingsActivationPendingWhileHidden = false;
             SettingsPageHost.UpdateLayout();
             pending.Apply(current);
         }, DispatcherPriority.Loaded);
