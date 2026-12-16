@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.FolderSources;
@@ -9,6 +10,59 @@ namespace MeowChan.DesktopTests;
 
 public sealed class GalleryFileMetadataStoreTests
 {
+    [Fact]
+    public async Task RepeatedRotationReadsParseLargeDocumentOnceAndSeeEditsReplacementAndRemoval()
+    {
+        using TempDirectory profile = new();
+        string directory = Path.Combine(profile.Path, "media");
+        GalleryEntry image = Entry(profile.Path, directory, "image", "photo.jpg");
+        GalleryEntry video = Entry(profile.Path, directory, "video", "clip.webm");
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        GalleryFileMetadataStore store = new(lease);
+        await store.SetRotationAsync(image, 90, default);
+        string path = Path.Combine(profile.Path, ProfileSnapshot.GalleryFileMetadataName);
+        JsonNode document = JsonNode.Parse(await File.ReadAllTextAsync(path))!;
+        JsonArray entries = document["entries"]!.AsArray();
+        for (int i = 0; i < 7500; i++)
+        {
+            JsonNode item = entries[0]!.DeepClone();
+            item["file"]!["assetId"] = $"fixture-{i:D6}";
+            entries.Add(item);
+        }
+        await File.WriteAllTextAsync(path, document.ToJsonString());
+        Assert.True(new FileInfo(path).Length >= 2 * 1024 * 1024);
+        bool stable;
+        using (FileStream opened = RegularProfileFile.OpenRead(path))
+            stable = OperatingSystem.IsWindows()
+                ? RegularProfileFile.TryGetStableWindowsHandleIdentity(opened, deniesWriters: true) != null
+                : RegularProfileFile.TryGetIdentity(opened) != null;
+
+        for (int i = 0; i < 6; i++) Assert.Equal(90, await store.ReadRotationAsync(image, default));
+        Assert.Equal(stable ? 1 : 6, store.RotationDocumentParses);
+
+        await store.SetRotationAsync(image, 270, default);
+        await store.AddVideoMarkAsync(video, 123, "Opening", default);
+        Assert.Equal(270, await store.ReadRotationAsync(image, default));
+        Assert.Equal(123L, Assert.Single(await store.ReadVideoMarksAsync(video, default)).PositionMs);
+
+        string valid = await File.ReadAllTextAsync(path);
+        string replacement = valid.Replace("\"rotation\":270", "\"rotation\":180", StringComparison.Ordinal);
+        Assert.NotEqual(valid, replacement);
+        await File.WriteAllTextAsync(path + ".replacement", replacement);
+        File.SetLastWriteTimeUtc(path + ".replacement", File.GetLastWriteTimeUtc(path));
+        Assert.Equal(new FileInfo(path).Length, new FileInfo(path + ".replacement").Length);
+        File.Move(path + ".replacement", path, overwrite: true);
+        Assert.Equal(180, await store.ReadRotationAsync(image, default));
+
+        const string invalidDocument = """{"schemaVersion":2,"entries":[]}""";
+        await File.WriteAllTextAsync(path + ".replacement", invalidDocument);
+        File.SetLastWriteTimeUtc(path + ".replacement", File.GetLastWriteTimeUtc(path));
+        File.Move(path + ".replacement", path, overwrite: true);
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.ReadRotationAsync(image, default));
+        File.Delete(path);
+        Assert.Equal(0, await store.ReadRotationAsync(image, default));
+    }
+
     [Fact]
     public async Task ReopenKeepsExactFileRotationAndChronologicalVideoMarks()
     {

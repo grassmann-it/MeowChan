@@ -53,26 +53,38 @@ internal sealed class GalleryDiskReadStream : Stream
         try
         {
             using FileStream file = RegularProfileFile.OpenRead(path);
-            long length = file.Length;
-            if (length > maximumBytes) throw new ProfileDocumentTooLargeException();
-            byte[] bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
-            int read = file.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
-            Count(read, counters);
-            if (read < bytes.Length) throw new EndOfStreamException();
-            int extra = file.ReadByte();
-            if (extra != -1) Count(1, counters);
-            if (extra != -1 || file.Length != length)
-                throw new InvalidDataException("The profile document changed while it was being read.");
-            return bytes;
+            return ReadBoundedBytes(file, maximumBytes, counters);
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
     }
 
+    private static byte[] ReadBoundedBytes(FileStream file, int maximumBytes, SourceCounters? counters)
+    {
+        long length = file.Length;
+        if (length > maximumBytes) throw new ProfileDocumentTooLargeException();
+        byte[] bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
+        int read = file.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+        Count(read, counters);
+        if (read < bytes.Length) throw new EndOfStreamException();
+        int extra = file.ReadByte();
+        if (extra != -1) Count(1, counters);
+        if (extra != -1 || file.Length != length)
+            throw new InvalidDataException("The profile document changed while it was being read.");
+        return bytes;
+    }
+
+    internal static string ReadBoundedText(FileStream file, int maximumBytes) =>
+        DecodeText(ReadBoundedBytes(file, maximumBytes, counters: null));
+
     internal static string? ReadBoundedText(string path, int maximumBytes, SourceCounters? counters = null)
     {
         byte[]? bytes = ReadBoundedBytes(path, maximumBytes, counters);
-        if (bytes is null) return null;
+        return bytes is null ? null : DecodeText(bytes);
+    }
+
+    private static string DecodeText(byte[] bytes)
+    {
         using MemoryStream input = new(bytes, writable: false);
         using StreamReader reader = new(input, Encoding.UTF8);
         return reader.ReadToEnd();

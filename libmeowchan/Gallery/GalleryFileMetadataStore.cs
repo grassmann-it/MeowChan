@@ -40,11 +40,62 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
 
     private sealed record FileMetadata(FileKey File, int Rotation, GalleryVideoMark[] Marks);
     private sealed record Document(int SchemaVersion, FileMetadata[] Entries);
+    private sealed record RotationIndex(RegularProfileFileIdentity Identity, long? ChangeSequence, Dictionary<FileKey, int> Angles);
+
+    // All accesses are serialized by the profile lease. Writes and video marks always read the current document.
+    private RotationIndex? _rotations;
+    internal int RotationDocumentParses { get; private set; }
 
     internal bool CanUse(GalleryEntry entry) => KeyFor(entry) is not null;
 
-    internal async Task<int> ReadRotationAsync(GalleryEntry entry, CancellationToken token) =>
-        (await ReadAsync(RequireKey(entry, SavedMediaKind.Image), token).ConfigureAwait(false)).Rotation;
+    internal Task<int> ReadRotationAsync(GalleryEntry entry, CancellationToken token)
+    {
+        FileKey key = RequireKey(entry, SavedMediaKind.Image).ComparisonKey;
+        return Task.Run(() => lease.RunExclusive(() => ReadRotation(key, token)), token);
+    }
+
+    private int ReadRotation(FileKey key, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        lease.EnsureDirectoryIdentity();
+        bool windows = OperatingSystem.IsWindows();
+        RegularProfileFileIdentity? named = windows ? null : RegularProfileFile.TryGetIdentity(_path);
+        if (!windows && _rotations is { } cached && named == cached.Identity)
+            return cached.Angles.GetValueOrDefault(key);
+
+        RotationIndex? previous = _rotations;
+        _rotations = null;
+        FileStream file;
+        try { file = RegularProfileFile.OpenRead(_path); }
+        catch (FileNotFoundException) { return 0; }
+        catch (DirectoryNotFoundException) { return 0; }
+        using (file)
+        {
+            var stable = windows ? RegularProfileFile.TryGetStableWindowsHandleIdentity(file, deniesWriters: true) : null;
+            RegularProfileFileIdentity? opened = windows ? stable?.Identity : RegularProfileFile.TryGetIdentity(file);
+            if (windows && stable is { } current && previous is { } index && current.Identity == index.Identity
+                && current.ChangeSequence == index.ChangeSequence && RegularProfileFile.TryGetIdentity(_path) == index.Identity)
+            {
+                _rotations = index;
+                return index.Angles.GetValueOrDefault(key);
+            }
+
+            string text = GalleryDiskReadStream.ReadBoundedText(file, ProfileSnapshot.GalleryFileMetadataMaximumBytes);
+            RotationDocumentParses++;
+            List<FileMetadata> entries = Validate(JsonSerializer.Deserialize<Document>(text, Json));
+            token.ThrowIfCancellationRequested();
+            if (opened is { } identity && (windows ? stable == RegularProfileFile.TryGetStableWindowsHandleIdentity(file, deniesWriters: true)
+                    : named == identity && RegularProfileFile.TryGetIdentity(file) == identity)
+                && RegularProfileFile.TryGetIdentity(_path) == identity)
+            {
+                var angles = entries.Where(metadata => metadata.Rotation != 0)
+                    .ToDictionary(metadata => metadata.File.ComparisonKey, metadata => metadata.Rotation);
+                _rotations = new(identity, stable?.ChangeSequence, angles);
+                return angles.GetValueOrDefault(key);
+            }
+            return entries.Find(metadata => metadata.File.ComparisonKey == key)?.Rotation ?? 0;
+        }
+    }
 
     internal Task SetRotationAsync(GalleryEntry entry, int degrees, CancellationToken token)
     {
