@@ -548,7 +548,9 @@ internal sealed partial class BooruWorkbenchView
             }
             else if (CanUseSavedTileOriginal(row))
             {
-                TryStartSavedTileOriginal(row, preview, limits);
+                BooruPreviewState originalState = TryStartSavedTileOriginal(row, preview, limits);
+                if (preview.Image.Source is null && originalState != BooruPreviewState.Ready)
+                    ShowPreview(preview, null, CombineNoBitmapPreviewState(ProviderPreviewState(row, preview.Target, limits), originalState));
             }
         }
         PruneBitmaps();

@@ -24,6 +24,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
@@ -2297,6 +2298,135 @@ public sealed class BooruMediaSidebarTests
         Assert.Equal(200, BooruWorkbenchView.SavedTileOriginalEdge(small, edge: 300, crop: true, maximumWidth: 2400));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void LargeSavedTileStopsLoadingAndPulseWhenProviderAndOriginalBothFailOrDefer(bool originalFirst, bool budgetRejected) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            AvaloniaSynchronizationContext.InstallIfNeeded();
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using IDisposable motion = EnterMotionScope(MotionPolicy.On);
+            BooruUiHarness harness = new();
+            harness.Serve(pages: 1, perPage: 1);
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+
+            TaskCompletionSource<byte[]?> providerReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource originalStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<Bitmap?> originalReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            harness.Previews.OnPreviewAsync = (_, token) => providerReady.Task.WaitAsync(token);
+
+            using BooruWorkbenchModel model = new(harness.Services);
+            using BooruWorkbenchView view = new(model, ownsModel: false);
+            view.RestoreMediaSidebar(false);
+            view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Large);
+            view.DecodeSavedOriginal = (_, _, _) =>
+            {
+                originalStarted.TrySetResult();
+                return originalReady.Task;
+            };
+
+            Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
+            Window window = new() { Content = view, Width = 1400, Height = 900, RequestedThemeVariant = ThemeVariant.Dark };
+            RenderTargetBitmap? reservedPreview = null;
+            bool reservedShown = false;
+            try
+            {
+                if (budgetRejected)
+                {
+                    Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = 1 });
+                    long budgetBytes = Config.MediaDecoderOptions.Current.ActivePreviewMiB * 1048576L;
+                    const long targetHeadroom = 1048576L;
+                    long toReserve = Math.Max(0, budgetBytes - PreviewPixelBudget.Shared.PreviewBytes - targetHeadroom);
+                    int reserveHeight = (int)(toReserve / (1024L * 4L));
+                    if (reserveHeight > 0)
+                    {
+                        reservedPreview = new RenderTargetBitmap(new PixelSize(1024, reserveHeight));
+                        reservedShown = PreviewPixelBudget.Shared.TryShow(reservedPreview, PreviewOwner.GalleryStrip);
+                        Assert.True(reservedShown);
+                    }
+                }
+
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Dispatcher.UIThread.RunJobs();
+
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+                BooruComponentDispatcher.WaitUntil(
+                    () => view.TilePanel?.Children.Count == 1
+                        && model.Search.View.Rows.Length == 1
+                        && model.Search.View.Rows[0].Preview == BooruPreviewState.Loading
+                        && originalStarted.Task.IsCompleted,
+                    "both provider preview and saved original in flight");
+                Settle(window);
+
+                Border frame = ById<Border>(view, "BooruPreviewFrame:101");
+                TileLoadingSkeleton skeleton = Assert.Single(frame.GetVisualDescendants().OfType<TileLoadingSkeleton>());
+                TextBlock placeholder = Assert.Single(frame.GetVisualDescendants().OfType<TextBlock>());
+                Assert.True(skeleton.IsLoading);
+                Assert.True(skeleton.IsWatchingPulse);
+                Assert.Equal(Texts.T("booru.ui.post.previewLoading"), placeholder.Text);
+
+                BitmapDisposalProbe? rejectedProbe = budgetRejected ? new() : null;
+                void CompleteOriginal()
+                {
+                    if (budgetRejected)
+                    {
+                        originalReady.SetResult(TrackedBitmap.FromPng(Png(1024, 1024), rejectedProbe!));
+                        BooruComponentDispatcher.Wait(rejectedProbe!.Disposed, "budget rejection of oversized saved original");
+                    }
+                    else
+                    {
+                        originalReady.SetResult(null);
+                    }
+                    Settle(window);
+                    BooruComponentDispatcher.DrainJobs();
+                }
+
+                void FailProvider()
+                {
+                    providerReady.SetResult(null);
+                    BooruComponentDispatcher.WaitUntil(
+                        () => model.Search.View.Rows[0].Preview == BooruPreviewState.Unavailable,
+                        "provider preview failure");
+                    Settle(window);
+                }
+
+                if (originalFirst)
+                {
+                    CompleteOriginal();
+                    Assert.True(skeleton.IsLoading);
+                    Assert.True(skeleton.IsWatchingPulse);
+                    FailProvider();
+                }
+                else
+                {
+                    FailProvider();
+                    Assert.True(skeleton.IsLoading);
+                    Assert.True(skeleton.IsWatchingPulse);
+                    CompleteOriginal();
+                }
+
+                Assert.False(skeleton.IsLoading);
+                Assert.False(skeleton.IsWatchingPulse);
+                Assert.False(skeleton.IsPulseActive);
+                Assert.Equal(Texts.T("booru.ui.post.previewUnavailable"), placeholder.Text);
+                if (rejectedProbe is not null) Assert.Equal(1, rejectedProbe.Disposals);
+            }
+            finally
+            {
+                providerReady.TrySetResult(null);
+                originalReady.TrySetResult(null);
+                window.Close();
+                if (reservedShown && reservedPreview is not null)
+                    PreviewPixelBudget.Shared.Withdraw(reservedPreview, PreviewOwner.GalleryStrip);
+                reservedPreview?.Dispose();
+                Config.MediaDecoderOptions.Configure(prior);
+            }
+        });
+
     private sealed class LayoutCycleLog(ILogSink? previous) : ILogSink
     {
         internal ConcurrentQueue<string> Cycles { get; } = new();
@@ -2464,6 +2594,32 @@ public sealed class BooruMediaSidebarTests
         public override void Dispose()
         {
             if (probe.RecordDispose()) base.Dispose();
+        }
+    }
+
+    private static IDisposable EnterMotionScope(string setting)
+    {
+        string? savedMotion = Environment.GetEnvironmentVariable("MEOWCHAN_MOTION");
+        string? savedReduced = Environment.GetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION");
+        string savedSetting = MotionPolicy.Setting;
+        bool savedOs = MotionPolicy.OsReduced;
+        Environment.SetEnvironmentVariable("MEOWCHAN_MOTION", null);
+        Environment.SetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION", null);
+        MotionPolicy.SetOsReduced(false);
+        MotionPolicy.SetSetting(setting);
+        MotionPolicy.Refresh();
+        return new MotionScope(savedMotion, savedReduced, savedSetting, savedOs);
+    }
+
+    private sealed class MotionScope(string? motion, string? reduced, string setting, bool osReduced) : IDisposable
+    {
+        public void Dispose()
+        {
+            Environment.SetEnvironmentVariable("MEOWCHAN_MOTION", motion);
+            Environment.SetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION", reduced);
+            MotionPolicy.SetOsReduced(osReduced);
+            MotionPolicy.SetSetting(setting);
+            MotionPolicy.Refresh();
         }
     }
 
