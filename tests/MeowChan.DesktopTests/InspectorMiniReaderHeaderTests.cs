@@ -677,8 +677,9 @@ public sealed class InspectorMiniReaderHeaderTests
         info.Offset = new Vector(0, 100);
         Assert.Equal(100, info.Offset.Y);
         var title = fixture.Find<InlineLinkText>("InspectorThreadTitleLink");
-        Assert.Equal(2, title.MaxLines);
-        Assert.Equal(TextTrimming.WordEllipsis, title.TextTrimming);
+        Assert.Equal(1, title.MaxLines);
+        Assert.Equal(TextWrapping.NoWrap, title.TextWrapping);
+        Assert.Equal(TextTrimming.CharacterEllipsis, title.TextTrimming);
         return Task.CompletedTask;
     });
 
