@@ -2160,12 +2160,15 @@ public sealed class BooruMediaSidebarTests
             window.PlatformImpl!.Activated?.Invoke();
             Dispatcher.UIThread.RunJobs();
 
+            Image? PreviewImage(string id) => view.GetVisualDescendants().OfType<Image>()
+                .FirstOrDefault(image => AutomationProperties.GetAutomationId(image) == "BooruPreview:" + id);
+
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
             BooruComponentDispatcher.WaitUntil(() => view.TilePanel?.Children.Count == 2
                 && model.Search.View.Rows.All(row => row.Preview == BooruPreviewState.Ready),
                 "the medium grid and provider previews");
-            BooruComponentDispatcher.WaitUntil(() => ById<Image>(view, "BooruPreview:101").Source is Bitmap
-                && ById<Image>(view, "BooruPreview:102").Source is Bitmap,
+            BooruComponentDispatcher.WaitUntil(() => PreviewImage("101")?.Source is Bitmap
+                && PreviewImage("102")?.Source is Bitmap,
                 "both medium grid tile previews");
             Settle(window);
 
@@ -2185,9 +2188,12 @@ public sealed class BooruMediaSidebarTests
 
             req101.Ready.SetResult(new RenderTargetBitmap(new PixelSize(320, 180)));
             BooruComponentDispatcher.WaitUntil(
-                () => ById<Image>(view, "BooruPreview:101").Source is Bitmap bitmap
+                () => PreviewImage("101")?.Source is Bitmap bitmap
                     && bitmap.PixelSize == new PixelSize(320, 180),
                 "the promoted large-tile saved original for 101");
+            BooruComponentDispatcher.WaitUntil(
+                () => PreviewImage("102")?.Source is Bitmap,
+                "the large-tile provider preview for 102");
             Assert.True(PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).Bitmaps >= 1);
 
             // An oversized decoded bitmap exceeding ActivePreviewMiB is rejected without replacing the small preview.
@@ -2201,7 +2207,7 @@ public sealed class BooruMediaSidebarTests
             req102.Ready.SetResult(new RenderTargetBitmap(new PixelSize(1024, 1024)));
             Settle(window);
 
-            Bitmap preview102 = Assert.IsAssignableFrom<Bitmap>(ById<Image>(view, "BooruPreview:102").Source);
+            Bitmap preview102 = Assert.IsAssignableFrom<Bitmap>(Assert.IsType<Image>(PreviewImage("102")).Source);
             Assert.NotEqual(new PixelSize(1024, 1024), preview102.PixelSize);
             Assert.True(PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).PreviewBytes <= 1048576L);
 
