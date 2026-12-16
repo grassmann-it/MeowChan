@@ -42,7 +42,8 @@ internal sealed class ToastHost : Panel
     internal const int OverflowPageSize = 12;
     private int _overflowPage;
     internal event Action? StackVisibilityChanged;
-    internal Func<Action, TimeSpan, IDisposable> ScheduleExpiry { get; set; } = DispatcherTimer.RunOnce;
+    internal Func<Action, TimeSpan, IDisposable> ScheduleExpiry { get; set; } =
+        (action, delay) => DispatcherTimer.RunOnce(action, delay);
 
     private sealed class Notice(string title, string message, SessionFeedback? entry, NotificationType type,
         Func<FeedbackToastContent> create, bool essential, bool persistent, Func<bool>? isStillValid,
