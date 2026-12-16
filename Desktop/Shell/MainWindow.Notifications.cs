@@ -30,7 +30,18 @@ public partial class MainWindow
     private SessionFeedback? _shellFeedback;
     private sealed record BannerNotice(SessionFeedback Entry, IReadOnlyList<FeedbackToastAction>? Actions);
     private readonly List<BannerNotice> _bannerNotices = new();
-    private readonly List<(Button Button, FeedbackToastAction Action)> _bannerCustomActions = new();
+    private sealed class BannerCustomActionSlot(Button button, SessionFeedbackStore.FeedbackIdentity occurrence, int index,
+        string? icon, FeedbackToastAction action)
+    {
+        public Button Button { get; } = button;
+        public SessionFeedbackStore.FeedbackIdentity Occurrence { get; } = occurrence;
+        public int Index { get; } = index;
+        public string? Icon { get; } = icon;
+        public FeedbackToastAction Action { get; set; } = action;
+    }
+
+    private readonly List<BannerCustomActionSlot> _bannerCustomActions = new();
+    private readonly HashSet<(SessionFeedbackStore.FeedbackIdentity Occurrence, int Index)> _runningBannerActions = new();
     private bool _feedbackDismissWired;
     private ICommand? _feedbackDismissGesture;
     private sealed record PendingFeedback(string Title, string Message, NotificationType Type, FeedbackCategory Category,
@@ -175,7 +186,7 @@ public partial class MainWindow
         BannerNotice current = _bannerNotices[^1];
         SessionFeedback entry = current.Entry;
         _shellFeedback = entry;
-        RebuildShellFeedbackCustomActions(current.Actions);
+        bool focusReplacedAction = SyncShellFeedbackCustomActions(entry, current.Actions);
         LocalizeShellFeedbackAction();
         // Freeze the displayed identity in the command, not a mutable control's Tag/current ID.
         Button dismiss = ShellFeedbackDismissButton;
@@ -183,6 +194,7 @@ public partial class MainWindow
         dismiss.Command = new DelegateCommand(() => DismissShellFeedback(entry));
         ApplyShellFeedbackText(entry, announce);
         ShellActionErrorBanner.IsVisible = true;
+        if (focusReplacedAction) FocusRemainingBannerButton();
     }
 
     private void ApplyShellFeedbackText(SessionFeedback entry, bool announce)
@@ -211,35 +223,94 @@ public partial class MainWindow
     private void ClearShellFeedbackCustomActions()
     {
         if (_bannerCustomActions.Count == 0) return;
-        foreach (var (button, _) in _bannerCustomActions)
-            ShellFeedbackActions.Children.Remove(button);
+        foreach (BannerCustomActionSlot slot in _bannerCustomActions)
+            ShellFeedbackActions.Children.Remove(slot.Button);
         _bannerCustomActions.Clear();
     }
 
-    private void RebuildShellFeedbackCustomActions(IReadOnlyList<FeedbackToastAction>? actions)
+    private bool MatchesCurrentBannerCustomActions(SessionFeedbackStore.FeedbackIdentity occurrence,
+        IReadOnlyList<FeedbackToastAction>? actions)
     {
-        ClearShellFeedbackCustomActions();
-        if (actions is not { Count: > 0 }) return;
-        for (int index = 0; index < actions.Count; index++)
+        int count = actions?.Count ?? 0;
+        if (_bannerCustomActions.Count != count) return false;
+        if (count == 0) return true;
+        for (int index = 0; index < count; index++)
         {
-            FeedbackToastAction action = actions[index];
-            Button button = new()
-            {
-                Name = index == 0 ? "ShellFeedbackActionButton" : "ShellFeedbackActionButton" + (index + 1),
-                HorizontalAlignment = HorizontalAlignment.Left
-            };
-            AutomationProperties.SetAutomationId(button, button.Name);
-            if (action.Icon is { } icon) CommandBindings.ShowIconBeforeText(button, icon, wrapLabel: true);
-            button.Command = new DelegateCommand(() => OpenActions.Start(async () =>
-            {
-                if (_isClosing || !button.IsEnabled) return;
-                button.IsEnabled = false;
-                try { await action.Invoke(); }
-                finally { if (!_isClosing) button.IsEnabled = true; }
-            }, "shell.feedback.action"));
-            _bannerCustomActions.Add((button, action));
-            ShellFeedbackActions.Children.Insert(index, button);
+            BannerCustomActionSlot slot = _bannerCustomActions[index];
+            if (slot.Occurrence != occurrence || !string.Equals(slot.Icon, actions![index].Icon, StringComparison.Ordinal))
+                return false;
         }
+        return true;
+    }
+
+    private void SyncBannerCustomActionEnabled((SessionFeedbackStore.FeedbackIdentity Occurrence, int Index) key)
+    {
+        bool enabled = !_runningBannerActions.Contains(key);
+        foreach (BannerCustomActionSlot slot in _bannerCustomActions)
+            if (slot.Occurrence == key.Occurrence && slot.Index == key.Index)
+                slot.Button.IsEnabled = enabled;
+    }
+
+    private void FocusRemainingBannerButton()
+    {
+        foreach (BannerCustomActionSlot slot in _bannerCustomActions)
+            if (slot.Button.IsEffectivelyVisible && slot.Button.IsEffectivelyEnabled && slot.Button.Focus()) return;
+        if (ShellFeedbackDiagnosticsButton.IsEffectivelyVisible && ShellFeedbackDiagnosticsButton.IsEffectivelyEnabled
+            && ShellFeedbackDiagnosticsButton.Focus()) return;
+        if (ShellFeedbackDismissButton.IsEffectivelyVisible && ShellFeedbackDismissButton.IsEffectivelyEnabled
+            && ShellFeedbackDismissButton.Focus()) return;
+        RestoreFeedbackDismissFocus();
+    }
+
+    private bool SyncShellFeedbackCustomActions(SessionFeedback entry, IReadOnlyList<FeedbackToastAction>? actions)
+    {
+        SessionFeedbackStore.FeedbackIdentity occurrence = SessionFeedbackStore.FeedbackIdentity.From(entry);
+        int count = actions?.Count ?? 0;
+        if (MatchesCurrentBannerCustomActions(occurrence, actions))
+        {
+            for (int index = 0; index < count; index++)
+            {
+                BannerCustomActionSlot slot = _bannerCustomActions[index];
+                slot.Action = actions![index];
+                slot.Button.IsEnabled = !_runningBannerActions.Contains((occurrence, index));
+            }
+            return false;
+        }
+        bool hadFocus = _bannerCustomActions.Any(slot => slot.Button.IsKeyboardFocusWithin);
+        ClearShellFeedbackCustomActions();
+        if (actions is { Count: > 0 })
+        {
+            for (int index = 0; index < actions.Count; index++)
+            {
+                FeedbackToastAction action = actions[index];
+                var key = (occurrence, index);
+                Button button = new()
+                {
+                    Name = index == 0 ? "ShellFeedbackActionButton" : "ShellFeedbackActionButton" + (index + 1),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    IsEnabled = !_runningBannerActions.Contains(key)
+                };
+                AutomationProperties.SetAutomationId(button, button.Name);
+                if (action.Icon is { } icon) CommandBindings.ShowIconBeforeText(button, icon, wrapLabel: true);
+                BannerCustomActionSlot slot = new(button, occurrence, index, action.Icon, action);
+                button.Command = new DelegateCommand(() => OpenActions.Start(async () =>
+                {
+                    if (_isClosing || !slot.Button.IsEnabled
+                        || _shellFeedback == null || SessionFeedbackStore.FeedbackIdentity.From(_shellFeedback) != occurrence
+                        || !_runningBannerActions.Add(key)) return;
+                    SyncBannerCustomActionEnabled(key);
+                    try { await slot.Action.Invoke(); }
+                    finally
+                    {
+                        _runningBannerActions.Remove(key);
+                        if (!_isClosing) SyncBannerCustomActionEnabled(key);
+                    }
+                }, "shell.feedback.action"));
+                _bannerCustomActions.Add(slot);
+                ShellFeedbackActions.Children.Insert(index, button);
+            }
+        }
+        return hadFocus;
     }
 
     private void QueueStartupNotification(PendingFeedback feedback)
@@ -385,11 +456,12 @@ public partial class MainWindow
         string label = Texts.T(review ? "plugins.repair.action" : "feedback.open");
         CommandBindings.ApplyLabeled(ShellFeedbackDiagnosticsButton, review ? "navigation.sources" : "navigation.diagnostics",
             label, describe: review ? _ => label : null);
-        foreach (var (button, action) in _bannerCustomActions)
+        foreach (BannerCustomActionSlot slot in _bannerCustomActions)
         {
-            string actionLabel = action.GetLabel();
-            button.Content = actionLabel;
-            AutomationProperties.SetName(button, actionLabel);
+            string actionLabel = slot.Action.GetLabel();
+            if (!Equals(slot.Button.Content, actionLabel))
+                slot.Button.Content = actionLabel;
+            AutomationProperties.SetName(slot.Button, actionLabel);
         }
         UpdateShellFeedbackActionVisibility();
     }

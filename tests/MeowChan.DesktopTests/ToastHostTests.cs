@@ -675,6 +675,128 @@ public sealed class ToastHostTests
         }
     });
 
+    [Fact]
+    public void RepeatedBannerNoticeKeepsFocusedActionControlAndLocksInFlightExecution() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string originalLanguage = Texts.Language;
+        using TempDirectory temp = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(temp.Path, "media"), FirstRunSetupVersion = 1,
+            AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en"
+        }.SaveConfig(temp.Path);
+        await using DesktopSessionHost session = new(temp.Path, []);
+        await using MainWindow window = new(session)
+        {
+            Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+        };
+        try
+        {
+            Texts.SetLanguage("en");
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            window.CloseAllNotifications();
+
+            WorkspaceBanner banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!;
+            TextBlock bannerText = window.FindControl<TextBlock>("ShellActionError")!;
+            SessionFeedbackStore store = (SessionFeedbackStore)typeof(MainWindow)
+                .GetField("_feedback", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo publishAction = typeof(MainWindow).GetMethod("ShowActionNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            int runs = 0;
+            TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            FeedbackToastAction[] MakeAction() =>
+            [
+                new(() => "Open trash", async () =>
+                {
+                    runs++;
+                    started.TrySetResult();
+                    await release.Task;
+                }, "trash-2")
+            ];
+
+            // Older notice O followed by actionable warning A.
+            publish.Invoke(window, ["Warning", "Older warning", NotificationType.Warning, "ctx-O", "fixture.older"]);
+            publishAction.Invoke(window, ["Warning", "Trash move failed", NotificationType.Warning, MakeAction(), "ctx-A", "fixture.trash"]);
+            Settle(window);
+            Button actionButton = Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "ShellFeedbackActionButton");
+            Assert.True(actionButton.Focus(NavigationMethod.Tab));
+            Assert.True(actionButton.IsFocused);
+
+            // Repeating A must keep the exact focused Button control and update the count.
+            publishAction.Invoke(window, ["Warning", "Trash move failed", NotificationType.Warning, MakeAction(), "ctx-A", "fixture.trash"]);
+            Settle(window);
+            Button afterRepeat = Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "ShellFeedbackActionButton");
+            Assert.Same(actionButton, afterRepeat);
+            Assert.True(actionButton.IsFocused);
+            Assert.Equal("Trash move failed ×2 · +1 more message", bannerText.Text);
+
+            // Dismissing the older hidden notice O must also keep A's focused Button control intact.
+            SessionFeedback olderEntry = store.Entries.Single(entry => entry.Operation == "fixture.older");
+            window.DismissShellFeedback(olderEntry);
+            Settle(window);
+            Assert.Same(actionButton, Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "ShellFeedbackActionButton"));
+            Assert.True(actionButton.IsFocused);
+            Assert.Equal("Trash move failed ×2", bannerText.Text);
+
+            // Start the action and hold it; repeats and B -> dismiss B -> A must keep the action locked.
+            actionButton.Command!.Execute(null);
+            await started.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Settle(window);
+            Assert.Equal(1, runs);
+            Assert.False(actionButton.IsEnabled);
+
+            publishAction.Invoke(window, ["Warning", "Trash move failed", NotificationType.Warning, MakeAction(), "ctx-A", "fixture.trash"]);
+            Settle(window);
+            Assert.Same(actionButton, Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "ShellFeedbackActionButton"));
+            Assert.False(actionButton.IsEnabled);
+            actionButton.Command!.Execute(null);
+            Settle(window);
+            Assert.Equal(1, runs);
+
+            publish.Invoke(window, ["Warning", "Interrupting warning", NotificationType.Warning, "ctx-B", "fixture.interrupt"]);
+            Settle(window);
+            SessionFeedback interrupting = store.Entries.Single(entry => entry.Operation == "fixture.interrupt");
+            window.DismissShellFeedback(interrupting);
+            Settle(window);
+            Button restoredButton = Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "ShellFeedbackActionButton");
+            Assert.False(restoredButton.IsEnabled);
+            restoredButton.Command!.Execute(null);
+            Settle(window);
+            Assert.Equal(1, runs);
+
+            release.TrySetResult();
+            await BooruTestSupport.WaitAsync(() => restoredButton.IsEnabled, "the banner action button to re-enable after completion");
+
+            // Real replacement while the removed custom button has focus moves focus to a remaining banner button.
+            Assert.True(restoredButton.Focus(NavigationMethod.Tab));
+            Assert.True(restoredButton.IsFocused);
+            publish.Invoke(window, ["Warning", "Replacement warning", NotificationType.Warning, "ctx-C", "fixture.replace"]);
+            Settle(window);
+            Assert.True(banner.IsKeyboardFocusWithin);
+
+            // Real replacement while focus is outside the banner must not steal focus.
+            Button downloadsButton = window.FindControl<Button>("DownloadsNavigationButton")!;
+            Assert.True(downloadsButton.Focus(NavigationMethod.Tab));
+            Assert.True(downloadsButton.IsFocused);
+            publish.Invoke(window, ["Warning", "Second replacement", NotificationType.Warning, "ctx-D", "fixture.replace2"]);
+            Settle(window);
+            Assert.True(downloadsButton.IsFocused);
+            Assert.False(banner.IsKeyboardFocusWithin);
+        }
+        finally { Texts.SetLanguage(originalLanguage); }
+    });
+
     private static void Settle(Window window)
     {
         Dispatcher.UIThread.RunJobs();

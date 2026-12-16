@@ -25,7 +25,7 @@ internal sealed class SessionFeedbackStore
     // Keep presentation tombstones separate from the diagnostic list. Clear is not recovery.
     // Unstructured callers keep their exact text identity. Only an owner-supplied stable fault
     // key can replace summary wording; category, operation, context and details still distinguish failures.
-    private sealed record FeedbackIdentity(FeedbackCategory Category, string Operation, string? Context,
+    internal sealed record FeedbackIdentity(FeedbackCategory Category, string Operation, string? Context,
         string? FaultKey, string? Summary, string? Details)
     {
         public static FeedbackIdentity From(SessionFeedback entry) =>
