@@ -836,7 +836,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         width.Width = new GridLength(880);
         await UntilAsync(downloads, () => recent.SplitMode && window.InspectorSplitMediaCount == 3, "separate media at reading width");
         await UntilAsync(downloads, () => media.Shown != null && !media.IsShowingStalePicture, "the current split picture");
-        ContextGestures.RightClick(media.FrameArea);
+        Point picture = MediaPointer(window, media.Picture);
+        window.MouseDown(picture, MouseButton.Right);
+        window.MouseUp(picture, MouseButton.Right);
+        ContextGestures.Settle(window);
         ContextMenu staleMenu = Assert.IsType<ContextMenu>(media.FrameArea.ContextMenu);
         MenuProbe.Entry staleGallery = Assert.Single(MenuProbe.Entries(staleMenu), item => item.Id == "gallery.open");
         Assert.True(staleMenu.IsOpen && staleGallery.Enabled);
