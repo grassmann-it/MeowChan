@@ -26,6 +26,28 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaPanelColorLabelTests
 {
     [Fact]
+    public void TheSectionPostDockRefreshesItsSharedLabelEditorOnce() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ReaderMediaSidebar sidebar = new();
+        sidebar.AttachSectionPostDock((picture, _, _, _) =>
+            new MediaStagePostSection(sidebar, picture, new MediaPostRepliesView(includeOpening: true)));
+        MediaStageBar bar = Assert.IsType<MediaStageBar>(sidebar.StageBar);
+        bar.UseDirectColorEditor();
+        MediaColorLabelEditor editor = Assert.IsType<MediaColorLabelEditor>(bar.DirectColorEditor);
+        int checks = 0;
+        editor.Configure(() => { checks++; return true; }, known: true, color: null, write: _ => Task.CompletedTask);
+        checks = 0;
+
+        sidebar.RefreshFavorite();
+
+        Assert.Equal(1, checks);
+        Assert.True(editor.IsEnabled);
+        sidebar.InvalidateDecisionTarget();
+        Assert.False(editor.IsEnabled);
+    });
+
+    [Fact]
     public void TheLocalizedNoLabelCaptionUsesTheStartOfTheButtonWithoutASwatchSlot() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
