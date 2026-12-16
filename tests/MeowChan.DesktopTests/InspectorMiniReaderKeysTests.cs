@@ -3546,7 +3546,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         });
 
     [Fact]
-    public Task WideRightDockStacksThePostsStageAndPlacesTheMediaStageOutside() => RunAsync(async (window, downloads, recent) =>
+    public Task WideRightDockPlacesTheStageOutsideInPostsAndMedia() => RunAsync(async (window, downloads, recent) =>
     {
         using DockLayoutCycleProbe cycles = new();
         window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
@@ -3562,29 +3562,37 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         var postsGrip = downloads.Find<PanelResizeGrip>("InspectorSplitGrip");
         var postsStage = downloads.Find<Grid>("InspectorSplitPane");
         var postsListHost = downloads.Find<Grid>("InspectorPostListHost");
-        Assert.Equal(Orientation.Horizontal, postsGrip.Orientation);
-        Assert.True(postsStage.IsEffectivelyVisible && postsGrip.IsEffectivelyVisible && recent.IsEffectivelyVisible);
-        Assert.True(postsStage.Bounds.Height > 0 && postsGrip.Bounds.Height > 0 && recent.Bounds.Height > 0);
-        Assert.True(postsStage.Bounds.Bottom <= postsGrip.Bounds.Top && postsGrip.Bounds.Bottom <= postsListHost.Bounds.Top);
-        double postsStageHeight = postsStage.Bounds.Height;
-        int stageShare = window.SessionHost.Config.InspectorPostsStageStackedPercent;
+        Assert.False(window.InspectorSplitStacked);
+        Assert.Equal(Orientation.Vertical, postsGrip.Orientation);
+        AssertOrder(postsListHost, postsGrip, postsStage);
+        double postsStageWidth = postsStage.Bounds.Width;
+        int rightShare = window.SessionHost.Config.InspectorStageRightPercent;
+        int postsShare = window.SessionHost.Config.InspectorSplitPostsPercent;
         postsGrip.ResizeStarted!();
         postsGrip.ResizeMoved!(-72);
         postsGrip.ResizeCompleted!();
-        await UntilAsync(downloads, () => postsStage.Bounds.Height < postsStageHeight, "dragging up to shrink the Posts stage");
-        Assert.True(window.SessionHost.Config.InspectorPostsStageStackedPercent < stageShare);
+        await UntilAsync(downloads, () => postsStage.Bounds.Width > postsStageWidth, "dragging left to widen the Posts stage");
+        Assert.True(window.SessionHost.Config.InspectorStageRightPercent > rightShare);
+        Assert.True(window.SessionHost.Config.InspectorSplitPostsPercent < postsShare);
 
-        double shorterPostsStage = postsStage.Bounds.Height;
+        double widerPostsStage = postsStage.Bounds.Width;
+        int widerRightShare = window.SessionHost.Config.InspectorStageRightPercent;
         Assert.True(postsGrip.Focus(NavigationMethod.Tab));
-        Press(window, Key.Down);
-        await UntilAsync(downloads, () => postsStage.Bounds.Height > shorterPostsStage, "moving the divider down to grow the Posts stage");
+        Press(window, Key.Right);
+        await UntilAsync(downloads, () => postsStage.Bounds.Width < widerPostsStage, "moving the divider right to narrow the Posts stage");
+        int narrowedRightShare = window.SessionHost.Config.InspectorStageRightPercent;
+        Assert.True(narrowedRightShare < widerRightShare);
+        double finalPostsStageWidth = postsStage.Bounds.Width;
 
         downloads.SelectInspectorTab("InspectorMediaTab");
         var media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        var mediaStageHost = downloads.Find<Grid>("InspectorMediaStageHost");
         await UntilAsync(downloads, () => media.ItemCount == 6, "the wide Media raster");
         media.SelectAndReveal(2);
-        await UntilAsync(downloads, () => window.InspectorMediaStage?.Shown != null, "the Media stage picture");
-        AssertOrder(media, downloads.Find<Control>("InspectorMediaStageGrip"), downloads.Find<Grid>("InspectorMediaStageHost"));
+        await UntilAsync(downloads, () => window.InspectorMediaStage?.Shown != null && mediaStageHost.Bounds.Width > 0, "the Media stage picture");
+        AssertOrder(media, downloads.Find<Control>("InspectorMediaStageGrip"), mediaStageHost);
+        Assert.Equal(narrowedRightShare, window.SessionHost.Config.InspectorStageRightPercent);
+        Assert.Equal(finalPostsStageWidth, mediaStageHost.Bounds.Width, 1d);
         cycles.AssertNoCycles("Downloads wide right dock in Posts and Media");
 
         static void AssertOrder(Control list, Control grip, Control stage)
@@ -3596,6 +3604,35 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }, configure: config =>
     {
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        config.DownloadsInspectorDockWidth = 1000;
+    });
+
+    [Fact]
+    public Task WideLeftDockStacksPostsStageInsteadOfPlacingItOnTheWrongSide() => RunAsync(async (window, downloads, recent) =>
+    {
+        using DockLayoutCycleProbe cycles = new();
+        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+        downloads.CallWindow("OpenWorkspaceDetails");
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the wide left Posts split");
+        var dock = downloads.Find<Border>("WorkspaceInspector");
+        Assert.Equal(0, Grid.GetColumn(dock));
+        Assert.Equal(0, Grid.GetRow(dock));
+        Assert.Equal(1000, dock.Bounds.Width, 0);
+
+        Assert.True(recent.TryRevealPost("104"));
+        await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the left-dock Posts stage picture");
+        var postsGrip = downloads.Find<PanelResizeGrip>("InspectorSplitGrip");
+        var postsStage = downloads.Find<Grid>("InspectorSplitPane");
+        var postsListHost = downloads.Find<Grid>("InspectorPostListHost");
+        Assert.True(window.InspectorSplitStacked);
+        Assert.Equal(Orientation.Horizontal, postsGrip.Orientation);
+        Assert.Equal(0, Grid.GetColumn(postsStage));
+        Assert.Equal(0, Grid.GetRow(postsStage));
+        Assert.True(postsStage.Bounds.Bottom <= postsGrip.Bounds.Top + 1 && postsGrip.Bounds.Bottom <= postsListHost.Bounds.Top + 1);
+        cycles.AssertNoCycles("Downloads wide left dock Posts split");
+    }, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Left;
         config.DownloadsInspectorDockWidth = 1000;
     });
 
@@ -4387,6 +4424,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Post?.PostId == "104"
             && window.InspectorSplitMedia.Shown != null && !window.InspectorSplitMedia.IsShowingStalePicture, "the Posts stage picture");
         downloads.Layout();
+        bool narrowStacked = window.InspectorSplitStacked;
+        Assert.Equal(windowWidth == 1380, narrowStacked);
         Grid split = downloads.Find<Grid>("InspectorSplitPane");
         MediaStageBar postsBar = AssertSplitBar(split, window.InspectorSplitMedia);
         MediaStageContractTests.AssertBarContract(postsBar, "Downloads › Posts");
@@ -4422,8 +4461,24 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         MediaStageContractTests.AssertBarContract(mediaBar, "Downloads › Media");
         Rect mediaStage = StageBoundsIn(host, window);
         Rect mediaPicture = StageBoundsIn(window.InspectorMediaStage!.Picture, window);
-        Assert.True(SameBounds(postsStage, mediaStage), $"the stage moved: Posts {postsStage}, Media {mediaStage}");
-        Assert.True(SameBounds(postsPicture, mediaPicture), $"the picture moved or changed size: Posts {postsPicture}, Media {mediaPicture}");
+        if (narrowStacked)
+        {
+            // Narrow side docks intentionally reserve 40% for stacked Posts and 70% for stacked Media.
+            Assert.True(Math.Abs(postsStage.Left - mediaStage.Left) <= 1
+                && Math.Abs(postsStage.Top - mediaStage.Top) <= 1
+                && Math.Abs(postsStage.Right - mediaStage.Right) <= 1,
+                $"the narrow stacked stage shifted: Posts {postsStage}, Media {mediaStage}");
+            Assert.True(postsStage.Height < mediaStage.Height,
+                $"expected Posts stacked height (40%) below Media stacked height (70%): Posts {postsStage}, Media {mediaStage}");
+            Assert.Equal(postsPicture.Width, mediaPicture.Width, 1d);
+            Assert.Equal(postsPicture.Height, mediaPicture.Height, 1d);
+            Assert.Equal(postsPicture.Left, mediaPicture.Left, 1d);
+        }
+        else
+        {
+            Assert.True(SameBounds(postsStage, mediaStage), $"the stage moved: Posts {postsStage}, Media {mediaStage}");
+            Assert.True(SameBounds(postsPicture, mediaPicture), $"the picture moved or changed size: Posts {postsPicture}, Media {mediaPicture}");
+        }
         Assert.Equal(postsActions, mediaBar.VisibleControls().Skip(3).Select(Slot));
         MediaPictureHoverTests.AssertPictureSurvivesHover(window, window.InspectorMediaStage.Picture);
         Capture(window, $"downloads-media-{windowWidth}");

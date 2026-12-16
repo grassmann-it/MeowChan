@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -660,5 +661,49 @@ public sealed class InspectorRecentPostPolishTests
         {
             window.Close();
         }
+    });
+
+    [Fact]
+    public void InitialSetPostsUsesSingleBatchResetWhileLiveUpdatesStayIncremental() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        InspectorRecentPostList list = new();
+        var notifications = new List<NotifyCollectionChangedAction>();
+        var items = Assert.IsAssignableFrom<INotifyCollectionChanged>(list.ItemsSource);
+        items.CollectionChanged += (_, e) => notifications.Add(e.Action);
+
+        list.SetPosts([]);
+        Assert.Empty(notifications);
+
+        InspectorRecentPost[] initial = Enumerable.Range(1, 20).Select(index => new InspectorRecentPost(
+            index.ToString(), $"Post {index}", "", $"Excerpt {index}", $"Full text {index}", "",
+            Body: new(() => new ReaderBodyDocument($"Full text {index}", [], false)))).ToArray();
+        list.SetPosts(initial, openingPostId: "1");
+
+        Assert.Equal([NotifyCollectionChangedAction.Reset], notifications);
+        Assert.Equal(20, list.ItemCount);
+        Assert.All(list.Items.OfType<InspectorRecentPost>(), item => Assert.Null(item.Body));
+        Assert.Equal("1", Assert.IsType<InspectorRecentPost>(list.SelectedItem).Id);
+
+        notifications.Clear();
+        list.SelectedIndex = 5;
+        InspectorRecentPost added = new("21", "Post 21", "", "Excerpt 21", "Full text 21", "");
+        InspectorRecentPost[] updated = [initial[0], added, .. initial.Skip(1).Select(post =>
+            post.Id == "6" ? post with { Metadata = "Edited" } : post)];
+        list.SetPosts(updated, openingPostId: "1");
+
+        Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, notifications);
+        Assert.Contains(NotifyCollectionChangedAction.Add, notifications);
+        Assert.Contains(NotifyCollectionChangedAction.Replace, notifications);
+        Assert.Equal(21, list.ItemCount);
+        Assert.Equal("6", Assert.IsType<InspectorRecentPost>(list.SelectedItem).Id);
+
+        list.SetPosts(null);
+        Assert.Equal(0, list.ItemCount);
+        notifications.Clear();
+
+        list.SetPosts(initial, openingPostId: "1");
+        Assert.Equal([NotifyCollectionChangedAction.Reset], notifications);
+        Assert.Equal(20, list.ItemCount);
     });
 }

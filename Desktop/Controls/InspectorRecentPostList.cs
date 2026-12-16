@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,7 +33,7 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class InspectorRecentPostList : MountedListBox
 {
     private readonly HashSet<Row> _realized = new();
-    private readonly ObservableCollection<InspectorRecentPost> _items = new();
+    private readonly PostCollection _items = new();
     private IReadOnlyList<InspectorRecentPost>? _posts;
     private IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>>? _actionEntries;
     private IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>>? _thumbnails;
@@ -536,26 +538,33 @@ internal sealed class InspectorRecentPostList : MountedListBox
         HideQuotePreview();
         // Keep measured heights by post ID through inserts and replacements, including rows above the viewport.
         var panel = ItemsPanelRoot as MountedStackPanel;
-        double[]? heights = panel?.CaptureRowHeights();
+        double[]? heights = _items.Count > 0 ? panel?.CaptureRowHeights() : null;
         Dictionary<string, int>? oldIndexes = heights == null ? null : new(_items.Count, StringComparer.Ordinal);
         if (oldIndexes != null)
             for (int i = 0; i < _items.Count; i++) oldIndexes[_items[i].Id] = i;
         _settingPosts = true;
         try
         {
-            for (int i = _items.Count - 1; i >= 0; i--)
-                if (!ids.Contains(_items[i].Id)) _items.RemoveAt(i);
-            for (int i = 0; i < posts.Count; i++)
+            if (_items.Count == 0)
             {
-                // Only the latest projection owns the lazy body documents.
-                InspectorRecentPost next = posts[i] with { Body = null };
-                if (i == _items.Count || _items[i].Id != next.Id)
+                if (posts.Count > 0) _items.Reset(posts);
+            }
+            else
+            {
+                for (int i = _items.Count - 1; i >= 0; i--)
+                    if (!ids.Contains(_items[i].Id)) _items.RemoveAt(i);
+                for (int i = 0; i < posts.Count; i++)
                 {
-                    int from = FindIndex(next.Id, i + 1);
-                    if (from < 0) _items.Insert(i, next);
-                    else _items.Move(from, i);
+                    // Only the latest projection owns the lazy body documents.
+                    InspectorRecentPost next = posts[i] with { Body = null };
+                    if (i == _items.Count || _items[i].Id != next.Id)
+                    {
+                        int from = FindIndex(next.Id, i + 1);
+                        if (from < 0) _items.Insert(i, next);
+                        else _items.Move(from, i);
+                    }
+                    if (_items[i] != next) _items[i] = next;
                 }
-                if (_items[i] != next) _items[i] = next;
             }
             int index = FindIndex(selected);
             SelectedIndex = index >= 0 ? index : FindIndex(_openingPostId);
@@ -2614,6 +2623,26 @@ internal sealed class InspectorRecentPostList : MountedListBox
         {
             if (entry.Kind == SavedMediaKind.Video) InspectorVideoPosters.Release(bitmap);
             else MediaTileThumbnails.Release(bitmap);
+        }
+    }
+
+    private sealed class PostCollection : ObservableCollection<InspectorRecentPost>
+    {
+        private static readonly PropertyChangedEventArgs CountChanged = new(nameof(Count));
+        private static readonly PropertyChangedEventArgs IndexerChanged = new("Item[]");
+        private static readonly NotifyCollectionChangedEventArgs ResetChanged = new(NotifyCollectionChangedAction.Reset);
+
+        internal void Reset(IReadOnlyList<InspectorRecentPost> items)
+        {
+            CheckReentrancy();
+            Items.Clear();
+            if (Items is List<InspectorRecentPost> list) list.EnsureCapacity(items.Count);
+            for (int i = 0; i < items.Count; i++)
+                // Only the latest projection owns the lazy body documents.
+                Items.Add(items[i] with { Body = null });
+            OnPropertyChanged(CountChanged);
+            OnPropertyChanged(IndexerChanged);
+            OnCollectionChanged(ResetChanged);
         }
     }
 }

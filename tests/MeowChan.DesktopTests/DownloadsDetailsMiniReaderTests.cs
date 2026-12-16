@@ -261,37 +261,37 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.Equal(placement == ThreadPreviewPlacement.Bottom ? 2 : 0, Grid.GetRow(inspector));
         Grid media = fixture.Find<Grid>("InspectorSplitPane");
         Grid postsHost = fixture.Find<Grid>("InspectorPostListHost");
-        AssertStageGeometry();
-        int startPercent = 100 - config.InspectorStagePercent(horizontal, stacked: !horizontal, posts: true);
-        double available = horizontal ? recent.Bounds.Width - grip.Bounds.Width : recent.Bounds.Height - grip.Bounds.Height;
+        AssertStageGeometry(stacked: false);
+        int startPercent = 100 - config.InspectorStagePercent(horizontal, stacked: false, posts: true);
+        double available = recent.Bounds.Width - grip.Bounds.Width;
 
         Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
-        Point end = start + (horizontal ? new Vector(available * .06, 0) : new Vector(0, -available * .06));
+        Point end = start + new Vector(available * .06, 0);
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         fixture.Layout();
         Assert.Equal(startPercent + 6, config.InspectorSplitPostsPercent);
-        Assert.Equal(100 - (startPercent + 6), config.InspectorStagePercent(horizontal, stacked: !horizontal, posts: true));
-        AssertStageGeometry();
+        Assert.Equal(100 - (startPercent + 6), config.InspectorStagePercent(horizontal, stacked: false, posts: true));
+        AssertStageGeometry(stacked: false);
         window.MouseUp(end, MouseButton.Left);
         await window.SessionHost.FlushPreferencesAsync();
-        Assert.Equal(100 - (startPercent + 6), Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(horizontal, stacked: !horizontal, posts: true));
+        Assert.Equal(100 - (startPercent + 6), Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(horizontal, stacked: false, posts: true));
 
         Assert.True(grip.Focus());
         int before = config.InspectorSplitPostsPercent;
-        PressGripKey(horizontal ? Key.Left : Key.Down);
+        PressGripKey(Key.Left);
         Assert.True(config.InspectorSplitPostsPercent < before);
-        PressGripKey(horizontal ? Key.Right : Key.Up);
+        PressGripKey(Key.Right);
         Assert.Equal(before, config.InspectorSplitPostsPercent);
         foreach ((Key key, int expected) in new[]
                  {
                      (Key.Home, Config.InspectorSplitPostsPercentMinimum), (Key.End, Config.InspectorSplitPostsPercentMaximum),
-                     (Key.Enter, 100 - Config.InspectorStagePercentDefault(horizontal, stacked: !horizontal, posts: true))
+                     (Key.Enter, 100 - Config.InspectorStagePercentDefault(horizontal, stacked: false, posts: true))
                  })
         {
             PressGripKey(key);
             Assert.Equal(expected, config.InspectorSplitPostsPercent);
-            Assert.Equal(100 - expected, config.InspectorStagePercent(horizontal, stacked: !horizontal, posts: true));
+            Assert.Equal(100 - expected, config.InspectorStagePercent(horizontal, stacked: false, posts: true));
         }
 
         fixture.SelectInspectorTab("InspectorInfoTab");
@@ -302,21 +302,21 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         {
             fixture.Layout();
             return grip.IsEffectivelyVisible;
-        }, "the remembered Posts height after reopening the split");
-        AssertStageGeometry();
+        }, "the remembered Posts width after reopening the split");
+        AssertStageGeometry(stacked: false);
 
         BooruReviewTestPlatform.Resize(window, 1380);
         fixture.Layout();
-        AssertStageGeometry();
-        Assert.Equal(Config.InspectorStagePercentDefault(horizontal, stacked: !horizontal, posts: true),
-            config.InspectorStagePercent(horizontal, stacked: !horizontal, posts: true));
+        AssertStageGeometry(stacked: !horizontal);
+        Assert.Equal(Config.InspectorStagePercentDefault(horizontal, stacked: false, posts: true),
+            config.InspectorStagePercent(horizontal, stacked: false, posts: true));
         Assert.Equal(previousStackedPercent, config.InspectorStageStackedPercent);
 
-        void AssertStageGeometry()
+        void AssertStageGeometry(bool stacked)
         {
             Assert.True(list.SplitMode);
-            Assert.Equal(!horizontal, window.InspectorSplitStacked);
-            if (horizontal)
+            Assert.Equal(stacked, window.InspectorSplitStacked);
+            if (!stacked)
             {
                 Assert.True(postsHost.Bounds.Width >= ThreadPreviewRules.SplitPostsMinimum);
                 Assert.True(media.Bounds.Width >= ThreadPreviewRules.SplitMediaMinimum);

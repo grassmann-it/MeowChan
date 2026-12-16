@@ -223,24 +223,31 @@ public partial class MainWindow
         InspectorExcerptLinesInput.Value = _config.InspectorExcerptLines;
     }
 
+    private ThreadPreviewSlot DownloadsDetailsSlot => _downloadsDetailsAtBottom
+        ? (_downloadsDetailsAtTop ? ThreadPreviewSlot.Top : ThreadPreviewSlot.Bottom)
+        : _downloadsDetailsOnLeft ? ThreadPreviewSlot.Left : ThreadPreviewSlot.Right;
+
     private void ApplyInspectorSplit()
     {
         if (_inspectorSplitFollowTimer == null) return;
-        double width = InspectorRecentPosts.Bounds.Width;
-        if (width <= 0) width = InspectorPreviewSlot.Bounds.Width;
+        double width = InspectorPreviewSlot.Bounds.Width > 0 ? InspectorPreviewSlot.Bounds.Width : InspectorRecentPosts.Bounds.Width;
         bool available = InspectorPostBody.IsVisible && !InspectorHidesMedia;
         if (_inspectorMediaDockPlacementPending && available && InspectorSplitPane.IsVisible) return;
         bool splitLayout = available && InspectorPostsExpectsSplit();
         bool split = splitLayout && InspectorRecentList.SelectedPostHasPreview;
         CapturedAttachment? pending = splitLayout && !split ? PendingInspectorPostPreview() : null;
         bool reserveStage = split || pending != null;
-        if (reserveStage != (InspectorRecentPosts.ColumnDefinitions[2].Width.Value > 0
-            || InspectorRecentPosts.RowDefinitions[0].Height.Value > 0))
+        double height = InspectorPostBody.IsArrangeValid && InspectorRecentPosts.IsArrangeValid && InspectorRecentPosts.Bounds.Height > 0
+            ? InspectorRecentPosts.Bounds.Height
+            : InspectorPreviewSlot.Bounds.Height > 0 ? InspectorPreviewSlot.Bounds.Height : InspectorRecentPosts.Bounds.Height;
+        PostsStagePlacement placement = ThreadPreviewRules.ResolvePostsStage(
+            DownloadsDetailsSlot, splitLayout, reserveStage, width, height);
+        bool beside = placement == PostsStagePlacement.Beside;
+        bool stacked = placement == PostsStagePlacement.Stacked;
+        bool wasBeside = InspectorRecentPosts.ColumnDefinitions[2].Width.Value > 0;
+        bool wasStacked = InspectorRecentPosts.RowDefinitions[0].Height.Value > 0;
+        if (beside != wasBeside || stacked != wasStacked)
             InspectorRecentList.KeepSelectedViewportPosition();
-        double height = InspectorRecentPosts.Bounds.Height;
-        if (height <= 0) height = InspectorPreviewSlot.Bounds.Height;
-        bool beside = reserveStage && !ThreadPreviewRules.StackPostsStage(_downloadsDetailsAtBottom, width, height);
-        bool stacked = reserveStage && !beside;
         double span = width - DetailsDockRules.Grip;
         int stagePercent = _config.InspectorStagePercent(_downloadsDetailsAtBottom, stacked, posts: true);
         double mediaWidth = beside ? Math.Clamp(span * stagePercent / 100, ThreadPreviewRules.SplitMediaMinimum,

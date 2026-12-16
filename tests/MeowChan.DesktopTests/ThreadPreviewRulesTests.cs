@@ -36,23 +36,37 @@ public sealed class ThreadPreviewRulesTests
         Assert.Equal(beside, ThreadPreviewRules.FitsBeside(width));
 
     [Theory]
-    [InlineData(true, 1356, 202, 0.67, false)]
-    [InlineData(true, 1896, 232, 1.50, false)]
-    [InlineData(true, 1356, 300, 0.67, false)]
-    [InlineData(true, 697, 600, 0.67, true)]
-    [InlineData(true, 698, 267, 0.67, false)]
-    [InlineData(true, 698, 268, 0.67, false)]
-    [InlineData(true, 698, 600, 0.67, false)]
-    [InlineData(true, 2536, 530, 1.50, false)]
-    [InlineData(false, 1000, 900, 0.67, true)]
-    [InlineData(false, 480, 700, 1.50, true)]
-    [InlineData(false, 536, 425, 0.67, true)]
-    [InlineData(false, 536, 425, 1.50, true)]
-    [InlineData(false, 976, 605, 0.67, true)]
-    [InlineData(false, 976, 605, 1.50, true)]
-    public void TheStageLeavesThreePostRowsVisible(bool horizontal, double width, double body, double aspect, bool stacked)
+    [InlineData("Bottom", 1356, 202, 0.67, false)]
+    [InlineData("Bottom", 1896, 232, 1.50, false)]
+    [InlineData("Bottom", 1356, 300, 0.67, false)]
+    [InlineData("Bottom", 697, 600, 0.67, true)]
+    [InlineData("Bottom", 698, 267, 0.67, false)]
+    [InlineData("Bottom", 698, 268, 0.67, false)]
+    [InlineData("Bottom", 698, 600, 0.67, false)]
+    [InlineData("Bottom", 2536, 530, 1.50, false)]
+    [InlineData("Top", 697, 600, 0.67, true)]
+    [InlineData("Top", 698, 600, 0.67, false)]
+    [InlineData("Top", 1000, 440, 1.50, false)]
+    [InlineData("Right", 480, 700, 1.50, true)]
+    [InlineData("Right", 536, 425, 0.67, true)]
+    [InlineData("Right", 536, 425, 1.50, true)]
+    [InlineData("Right", 697, 600, 0.67, true)]
+    [InlineData("Right", 698, 600, 0.67, false)]
+    [InlineData("Right", 976, 605, 0.67, false)]
+    [InlineData("Right", 976, 605, 1.50, false)]
+    [InlineData("Right", 1000, 900, 0.67, false)]
+    [InlineData("Left", 480, 700, 1.50, true)]
+    [InlineData("Left", 697, 600, 0.67, true)]
+    [InlineData("Left", 698, 600, 0.67, true)]
+    [InlineData("Left", 976, 605, 0.67, true)]
+    [InlineData("Left", 1000, 900, 0.67, true)]
+    public void TheStageLeavesThreePostRowsVisible(string edge, double width, double body, double aspect, bool stacked)
     {
-        Assert.Equal(stacked, ThreadPreviewRules.StackPostsStage(horizontal, width, body));
+        ThreadPreviewSlot slot = Enum.Parse<ThreadPreviewSlot>(edge);
+        Assert.Equal(stacked, ThreadPreviewRules.StackPostsStage(slot, width, body));
+        bool horizontal = slot is ThreadPreviewSlot.Bottom or ThreadPreviewSlot.Top;
+        bool left = slot == ThreadPreviewSlot.Left;
+        Assert.Equal(stacked, ThreadPreviewRules.StackPostsStage(horizontal, width, body, left));
         if (stacked)
         {
             double stage = DockStageMetrics.PostsStageHeight(width, body, Config.InspectorStageStackedPercentDefault, aspect);
@@ -60,7 +74,43 @@ public sealed class ThreadPreviewRulesTests
             Assert.True(body - stage - DetailsDockRules.Grip >= DockStageMetrics.PostsVisibleMinimum);
         }
         else
+        {
             Assert.True(body >= DockStageMetrics.PostsVisibleMinimum);
+            Assert.True(width >= ThreadPreviewRules.SplitPostsMinimum + ThreadPreviewRules.SplitGrip + ThreadPreviewRules.SplitMediaMinimum);
+        }
+    }
+
+    [Theory]
+    [InlineData("Right", InspectorSplitMode.Auto, true, 480, true, "Stacked")]
+    [InlineData("Right", InspectorSplitMode.Auto, true, 697, true, "Stacked")]
+    [InlineData("Right", InspectorSplitMode.Auto, true, 697.99, true, "Stacked")]
+    [InlineData("Right", InspectorSplitMode.Auto, true, 698, true, "Beside")]
+    [InlineData("Right", InspectorSplitMode.Auto, true, 1000, true, "Beside")]
+    [InlineData("Left", InspectorSplitMode.Auto, true, 480, true, "Stacked")]
+    [InlineData("Left", InspectorSplitMode.Auto, true, 697, true, "Stacked")]
+    [InlineData("Left", InspectorSplitMode.Auto, true, 698, true, "Stacked")]
+    [InlineData("Left", InspectorSplitMode.Auto, true, 1000, true, "Stacked")]
+    [InlineData("Bottom", InspectorSplitMode.Auto, true, 480, true, "Stacked")]
+    [InlineData("Bottom", InspectorSplitMode.Auto, true, 697, true, "Stacked")]
+    [InlineData("Bottom", InspectorSplitMode.Auto, true, 698, true, "Beside")]
+    [InlineData("Bottom", InspectorSplitMode.Auto, true, 1000, true, "Beside")]
+    [InlineData("Right", InspectorSplitMode.Off, true, 480, true, "Hidden")]
+    [InlineData("Right", InspectorSplitMode.Off, true, 698, true, "Hidden")]
+    [InlineData("Right", InspectorSplitMode.Off, true, 1000, true, "Hidden")]
+    [InlineData("Left", InspectorSplitMode.Off, true, 1000, true, "Hidden")]
+    [InlineData("Bottom", InspectorSplitMode.Off, true, 1000, true, "Hidden")]
+    [InlineData("Right", InspectorSplitMode.On, false, 480, true, "Hidden")]
+    [InlineData("Right", InspectorSplitMode.On, false, 698, true, "Hidden")]
+    [InlineData("Right", InspectorSplitMode.On, false, 1000, true, "Hidden")]
+    [InlineData("Left", InspectorSplitMode.On, false, 1000, true, "Hidden")]
+    [InlineData("Bottom", InspectorSplitMode.On, false, 1000, true, "Hidden")]
+    [InlineData("None", InspectorSplitMode.On, true, 1000, true, "Hidden")]
+    public void PostsStageResolvesSideThresholdSplitOffAndMissingPicture(string edge, InspectorSplitMode mode,
+        bool hasPreview, double width, bool canShareStage, string expected)
+    {
+        ThreadPreviewSlot slot = Enum.Parse<ThreadPreviewSlot>(edge);
+        bool splitEnabled = mode != InspectorSplitMode.Off && (canShareStage || ThreadPreviewRules.Split(mode, width));
+        Assert.Equal(expected, ThreadPreviewRules.ResolvePostsStage(slot, splitEnabled, hasPreview, width, 600).ToString());
     }
 
     [Theory]
@@ -104,6 +154,8 @@ public sealed class ThreadPreviewRulesTests
     [InlineData(InspectorSplitMode.On, 546, false)]
     [InlineData(InspectorSplitMode.On, 547, false)]
     [InlineData(InspectorSplitMode.On, 548, true)]
+    [InlineData(InspectorSplitMode.Off, 698, false)]
+    [InlineData(InspectorSplitMode.Off, 1000, false)]
     [InlineData(InspectorSplitMode.Off, 1200, false)]
     public void SplitRequiresRoomForBothPanes(InspectorSplitMode mode, double width, bool expected) =>
         Assert.Equal(expected, ThreadPreviewRules.Split(mode, width));

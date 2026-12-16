@@ -168,13 +168,14 @@ public partial class MainWindow
 
         var columns = InspectorMediaContent.ColumnDefinitions;
         var rows = InspectorMediaContent.RowDefinitions;
-        bool beside = showStage && (bottom || slotSize.Width >= Config.InspectorStageRightSideBySideMinimumWidth);
+        bool beside = showStage && (bottom || ThreadPreviewRules.FitsBeside(slotSize.Width));
         bool above = showStage && !beside;
         bool stageOnRight = beside && !_downloadsDetailsOnLeft;
         _inspectorStageBeside = beside;
         _inspectorStageOnRight = stageOnRight;
-        columns[0].MinWidth = beside ? Config.InspectorStageMinimumPaneWidth : 0;
-        columns[2].MinWidth = beside ? Config.InspectorStageMinimumPaneWidth : 0;
+        bool rightSideBySide = beside && !bottom && stageOnRight;
+        columns[0].MinWidth = beside ? (rightSideBySide ? ThreadPreviewRules.SplitPostsMinimum : Config.InspectorStageMinimumPaneWidth) : 0;
+        columns[2].MinWidth = beside ? (rightSideBySide ? ThreadPreviewRules.SplitMediaMinimum : Config.InspectorStageMinimumPaneWidth) : 0;
         columns[1].Width = new GridLength(beside ? DetailsDockRules.Grip : 0);
         ApplyInspectorStageShare(beside: true, split: beside);
 
