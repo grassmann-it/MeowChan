@@ -22,6 +22,7 @@ using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Rules;
 using MeowChan.Storage;
+using Microsoft.Data.Sqlite;
 using Semi.Avalonia.DataGrid;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
@@ -44,6 +45,11 @@ public sealed class InspectorMiniReaderHeaderTests
         Run(async fixture =>
         {
             fixture.Window.PlatformImpl!.Resize(new Size(1600, 1000), WindowResizeReason.User);
+            DesktopSessionHost host = fixture.Window.SessionHost;
+            // Windows must fall back while another handle has the database open for writing.
+            using SqliteConnection? writeHandle = OperatingSystem.IsWindows()
+                ? ArchiveSql.OpenConnection(Path.Combine(host.ProfileDirectory, "archive.db"), SqliteOpenMode.ReadWrite) : null;
+            await Task.Delay(100);
             fixture.ShowThreads([entry]);
             fixture.Select(1);
             fixture.CallWindow("OpenWorkspaceDetails");
@@ -55,9 +61,9 @@ public sealed class InspectorMiniReaderHeaderTests
 
             PublishDownloadCount(1);
             await WaitForReplies(0);
-            Assert.Equal(1, fixture.Window.InspectorOpeningFullReads);
+            int afterWarmUpdate = writeHandle == null ? 1 : 2;
+            Assert.Equal(afterWarmUpdate, fixture.Window.InspectorOpeningFullReads);
 
-            DesktopSessionHost host = fixture.Window.SessionHost;
             var lease = (ProfileLease)typeof(DesktopSessionHost)
                 .GetField("_profileLease", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
             await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(host.ProfileDirectory, lease))
@@ -65,7 +71,42 @@ public sealed class InspectorMiniReaderHeaderTests
             // The archive writer can change the thread before the live watch publishes a new capture revision.
             PublishDownloadCount(2);
             await WaitForReplies(1);
-            Assert.Equal(2, fixture.Window.InspectorOpeningFullReads);
+            Assert.Equal(afterWarmUpdate + 1, fixture.Window.InspectorOpeningFullReads);
+
+            await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+            ArchiveThreadSummary? summary = await reader.ReadThreadSummaryAsync(id);
+            // Change the WAL without advancing the capture revision, as with a replacement archive
+            // that has the same summary. Hold the writer so the edit cannot be hidden by a checkpoint.
+            using (SqliteConnection writer = ArchiveSql.OpenConnection(reader.DatabasePath, SqliteOpenMode.ReadWrite))
+            {
+                using SqliteCommand edit = writer.CreateCommand();
+                edit.CommandText = "PRAGMA journal_mode=WAL";
+                Assert.Equal("wal", Assert.IsType<string>(edit.ExecuteScalar()));
+                edit.CommandText = "UPDATE archive_posts SET html='&gt;&gt;1 first WAL reply' WHERE post='2'";
+                Assert.Equal(1, edit.ExecuteNonQuery());
+                await Task.Delay(100); // Let the new WAL identity settle before retaining the corresponding projection.
+                PublishDownloadCount(3);
+                await WaitForReply("first WAL reply");
+                Assert.Equal(afterWarmUpdate + 2, fixture.Window.InspectorOpeningFullReads);
+
+                var database = RegularProfileFile.TryGetIdentity(reader.DatabasePath);
+                var wal = RegularProfileFile.TryGetIdentity(reader.DatabasePath + "-wal");
+                edit.CommandText = "UPDATE archive_posts SET html='&gt;&gt;1 replacement reply' WHERE post='2'";
+                Assert.Equal(1, edit.ExecuteNonQuery());
+                Assert.Equal(database, RegularProfileFile.TryGetIdentity(reader.DatabasePath));
+                Assert.NotEqual(wal, RegularProfileFile.TryGetIdentity(reader.DatabasePath + "-wal"));
+                Assert.Equal(summary, await reader.ReadThreadSummaryAsync(id));
+                PublishDownloadCount(4);
+                await WaitForReply("replacement reply");
+                Assert.Equal(afterWarmUpdate + 3, fixture.Window.InspectorOpeningFullReads);
+            }
+
+            Task WaitForReply(string text) => BooruTestSupport.WaitAsync(() =>
+            {
+                fixture.Layout();
+                return fixture.Find<StackPanel>("InspectorInfoOpeningReplies").Children
+                    .OfType<TextBlock>().Any(reply => reply.Text?.Contains(text, StringComparison.Ordinal) == true);
+            }, "the current reply with the same archive summary");
 
             void PublishDownloadCount(int count) =>
                 fixture.ShowThreads([entry with { Snapshot = entry.Snapshot with { CompletedMedia = count } }]);

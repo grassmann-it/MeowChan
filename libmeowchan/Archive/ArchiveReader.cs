@@ -41,7 +41,6 @@ public sealed partial class ArchiveReader : IAsyncDisposable
             cancellationToken));
 
     internal bool HasIndexedBacklinks { get; }
-    internal long DatabaseEpoch => _databaseEpoch;
 
     public static Task<ArchiveReader> OpenAsync(string profileDirectory, CancellationToken cancellationToken = default)
     {

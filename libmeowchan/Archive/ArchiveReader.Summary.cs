@@ -1,13 +1,19 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Persistence;
 
 namespace MeowChan.Archive;
 
 internal sealed record ArchivedThreadFacts(DateTimeOffset? CreatedAt, DateTimeOffset? LastPostAt, int PostCount, int ReplyCount,
     string? OpeningHtml, IReadOnlyList<string> MediaDirectories);
+
+internal sealed record ArchiveReadIdentity(long Epoch, RegularProfileFileIdentity Database, RegularProfileFileIdentity? Wal);
+
+internal sealed record InspectorArchiveRead(ArchivedThreadView? Thread, IReadOnlyList<string>? ReusedDirectories, ArchiveReadIdentity? Identity);
 
 public sealed partial class ArchiveReader
 {
@@ -18,12 +24,62 @@ public sealed partial class ArchiveReader
         return ReadAsync((connection, transaction) => ArchiveSql.ReadSummary(connection, transaction, id), cancellationToken);
     }
 
-    internal Task<(ArchiveThreadSummary? Summary, IReadOnlyList<string> Directories)> ReadThreadSummaryAndDirectoriesAsync(
-        ResourceId id, CancellationToken token)
+    internal Task<InspectorArchiveRead> ReadInspectorArchiveAsync(ResourceId id, ArchiveThreadSummary? previousSummary,
+        ArchiveReadIdentity? previousIdentity, CancellationToken token)
     {
         ArchiveValidation.ValidateId(id);
-        return ReadAsync((connection, transaction) => (ArchiveSql.ReadSummary(connection, transaction, id),
-            ArchiveSql.ReadMediaDirectories(connection, transaction, id)), token);
+        return AdmitRead(() => Task.Run(() =>
+        {
+            ArchiveReadIdentity? before = InspectArchiveIdentity();
+            bool canReuse = before != null && before == previousIdentity && previousSummary != null;
+            var result = ReadSnapshot(DatabasePath, (connection, transaction) =>
+                canReuse && ArchiveSql.ReadSummary(connection, transaction, id) == previousSummary
+                    ? new InspectorArchiveRead(null, ArchiveSql.ReadMediaDirectories(connection, transaction, id), before)
+                    : new InspectorArchiveRead(ArchiveSql.ReadThreadSnapshot(connection, transaction, id, token), null, before),
+                token, _databaseGate, _databaseEpoch);
+            ArchiveReadIdentity? after = InspectArchiveIdentity();
+            if (before == after) return result;
+            if (result.ReusedDirectories == null) return result with { Identity = null };
+            // The archive changed across the reuse check. Read the current thread in its own transaction.
+            var thread = ReadSnapshot(DatabasePath, (connection, transaction) =>
+                ArchiveSql.ReadThreadSnapshot(connection, transaction, id, token), token, _databaseGate, _databaseEpoch);
+            return new InspectorArchiveRead(thread, null, null);
+        }, token));
+    }
+
+    private ArchiveReadIdentity? InspectArchiveIdentity()
+    {
+        if (RegularProfileFile.TryGetIdentity(DatabasePath) is not { } database) return null;
+        string walPath = DatabasePath + "-wal";
+        if (OperatingSystem.IsWindows())
+        {
+            // A live writer can defer publication of change times. A write-denying handle and USN prove quiescence.
+            try
+            {
+                using var file = RegularProfileFile.OpenRead(DatabasePath);
+                if (RegularProfileFile.TryGetStableWindowsHandleIdentity(file, deniesWriters: true) is not { } stable
+                    || stable.Identity != database) return null;
+                database = database with { ChangeSequence = stable.ChangeSequence };
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+        }
+        else if (!HasSettledUnixIdentity(database)) return null;
+
+        if (RegularProfileFile.TryGetIdentity(walPath) is { } wal)
+            return !OperatingSystem.IsWindows() && HasSettledUnixIdentity(wal) ? new(_databaseEpoch, database, wal) : null;
+        try { _ = File.GetAttributes(walPath); }
+        catch (FileNotFoundException) { return new(_databaseEpoch, database, null); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        return null;
+    }
+
+    private static bool HasSettledUnixIdentity(RegularProfileFileIdentity identity)
+    {
+        if (identity.Inode == 0 || identity.ChangedNanoseconds == 0) return false;
+        // A filesystem can coalesce timestamps for writes in the same clock tick. Do not retain a snapshot from
+        // a freshly changed file, even when both samples around the transaction report the same timestamp.
+        long changedMs = identity.ChangedSeconds * 1000 + identity.ChangedNanoseconds / 1_000_000;
+        return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - changedMs >= 50;
     }
 
     internal Task<ArchivedThreadFacts> ReadThreadFactsAsync(ResourceId id, bool includePosts, CancellationToken token)

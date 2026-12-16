@@ -31,7 +31,7 @@ public partial class MainWindow
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     private readonly record struct InspectorThreadInfoKey(InspectorThreadStamp Thread, bool IncludePosts, ReaderSpoilerMode Spoilers);
-    private sealed record InspectorOpening(ArchiveThreadSummary Summary, long DatabaseEpoch, CapturedPost Post,
+    private sealed record InspectorOpening(ArchiveThreadSummary Summary, ArchiveReadIdentity? ArchiveIdentity, CapturedPost Post,
         IReadOnlyList<string> Directories, string? ProfileDirectory, (string Id, string Text)[] Replies);
     private InspectorThreadInfoKey? _inspectorThreadInfoKey;
     private InspectorOpening? _inspectorOpening;
@@ -100,20 +100,15 @@ public partial class MainWindow
         InspectorOpening? opening = _inspectorOpening;
         await using (ArchiveReader reader = await _session.OpenArchiveReaderAsync(token))
         {
-            bool reusable = false;
-            if (opening != null && reader.DatabaseEpoch == opening.DatabaseEpoch)
+            InspectorArchiveRead archive = await reader.ReadInspectorArchiveAsync(key.Thread.Thread, opening?.Summary, opening?.ArchiveIdentity, token);
+            if (!Current()) return;
+            if (archive.ReusedDirectories is { } directories && opening != null)
+                opening = opening with { Directories = directories };
+            else
             {
-                var state = await reader.ReadThreadSummaryAndDirectoriesAsync(key.Thread.Thread, token);
-                reusable = state.Summary == opening.Summary;
-                if (reusable) opening = opening with { Directories = state.Directories };
-            }
-            if (!reusable)
-            {
-                if (!Current()) return;
                 InspectorOpeningFullReads++;
-                ArchivedThreadView? thread = await reader.ReadThreadAsync(key.Thread.Thread, token);
-                opening = thread == null ? null : await Task.Run(
-                    () => ProjectInspectorOpening(thread, reader.DatabaseEpoch, key.Spoilers, token), token);
+                opening = archive.Thread is not { } thread ? null : await Task.Run(
+                    () => ProjectInspectorOpening(thread, archive.Identity, key.Spoilers, token), token);
             }
         }
         if (!Current()) return;
@@ -166,7 +161,7 @@ public partial class MainWindow
         QueueInspectorInfoLayout();
     }
 
-    private static InspectorOpening? ProjectInspectorOpening(ArchivedThreadView thread, long databaseEpoch,
+    private static InspectorOpening? ProjectInspectorOpening(ArchivedThreadView thread, ArchiveReadIdentity? identity,
         ReaderSpoilerMode spoilers, CancellationToken token)
     {
         if (ArchivePresentation.OpeningPostId(thread) is not { } postId) return null;
@@ -185,7 +180,7 @@ public partial class MainWindow
             replies.Add((reply.PostId, text));
             if (replies.Count == DownloadsInfoLayoutSettings.ReplyLimitMaximum) break;
         }
-        return new(thread.Summary, databaseEpoch, post, thread.MediaDirectories, thread.ProfileDirectory, replies.ToArray());
+        return new(thread.Summary, identity, post, thread.MediaDirectories, thread.ProfileDirectory, replies.ToArray());
     }
 
     private void ArrangeInspectorOpeningReplies(int limit)
