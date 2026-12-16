@@ -437,7 +437,7 @@ public sealed class ToastHostTests
     });
 
     [Fact]
-    public void MovingToBannerClosesMatchingToastBySameOccurrenceAndDoesNotReplayFromStartupQueue() => BooruComponentDispatcher.Run(async () =>
+    public void DefensiveBannerCleanupClosesStaleToastAndDropsMatchingStartupQueueEntry() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
@@ -1385,6 +1385,77 @@ public sealed class ToastHostTests
                 Assert.Equal(Texts.T("updates.skip"), skipItem.Header);
                 Assert.Equal(Texts.T("updates.skip"), AutomationProperties.GetName(skipItem));
                 Assert.Equal(Texts.T("feedback.dismiss"), AutomationProperties.GetName(toast.DismissButton));
+            }
+            finally { Texts.SetLanguage(originalLanguage); }
+        });
+
+    [Fact]
+    public void PublishingBeforeAndAfterWindowOpenDrainsStartupQueueAndShowsEachOccurrenceOnce() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string originalLanguage = Texts.Language;
+            using TempDirectory temp = new();
+            new Config
+            {
+                DownloadPath = Path.Combine(temp.Path, "media"), FirstRunSetupVersion = 1,
+                WhatsNewSeenVersion = Config.CurrentInstalledVersion(),
+                AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en",
+                ShowInformationNotifications = true, ApplicationToastLevel = ToastLevel.All
+            }.SaveConfig(temp.Path);
+            await using DesktopSessionHost session = new(temp.Path, []);
+            await using MainWindow window = new(session)
+            {
+                Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
+                ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+            };
+            try
+            {
+                Texts.SetLanguage("en");
+                const BindingFlags nonPublic = BindingFlags.Instance | BindingFlags.NonPublic;
+                ToastHost toasts = window.FindControl<ToastHost>("WorkspaceToasts")!;
+                toasts.ScheduleExpiry = (_, _) => new ActionDisposable(() => { });
+                WorkspaceBanner banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!;
+                TextBlock bannerText = window.FindControl<TextBlock>("ShellActionError")!;
+                MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", nonPublic)!;
+                object queue = typeof(MainWindow).GetField("_startupNotifications", nonPublic)!.GetValue(window)!;
+                PropertyInfo queueCount = queue.GetType().GetProperty("Count")!;
+
+                // Publish through the regular entry point BEFORE window.Show().
+                publish.Invoke(window, ["Info", "Pre-open info", NotificationType.Information, null, "fixture.preInfo"]);
+                publish.Invoke(window, ["Warning", "Pre-open warning", NotificationType.Warning, "ctx-w", "fixture.preWarn"]);
+                publish.Invoke(window, ["Warning", "Pre-open warning", NotificationType.Warning, "ctx-w", "fixture.preWarn"]);
+                Assert.Equal(1, (int)queueCount.GetValue(queue)!); // Only the info toast waits in the startup queue.
+                Assert.False(toasts.HasNotices);
+                Assert.Equal(1, window.ActiveShellBannerCount);
+
+                // Open the window: the startup queue drains and renders the queued info once, while the repeated warning stays banner-only.
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Settle(window);
+
+                Assert.Equal(0, (int)queueCount.GetValue(queue)!);
+                FeedbackToastContent preOpenToast = Assert.Single(toasts.GetVisualDescendants().OfType<FeedbackToastContent>());
+                Assert.Equal("Pre-open info", preOpenToast.Message);
+                Assert.True(banner.IsVisible);
+                Assert.Equal(1, window.ActiveShellBannerCount);
+                Assert.Equal("Pre-open warning ×2", bannerText.Text);
+
+                // After open: repeating the warning increments the single banner entry; a new info renders directly as a toast.
+                publish.Invoke(window, ["Warning", "Pre-open warning", NotificationType.Warning, "ctx-w", "fixture.preWarn"]);
+                publish.Invoke(window, ["Info", "Post-open info", NotificationType.Information, null, "fixture.postInfo"]);
+                Settle(window);
+
+                Assert.Equal(0, (int)queueCount.GetValue(queue)!);
+                Assert.Equal(1, window.ActiveShellBannerCount);
+                Assert.Equal("Pre-open warning ×3", bannerText.Text);
+                string[] visibleToastMessages = toasts.GetVisualDescendants().OfType<FeedbackToastContent>()
+                    .Select(content => content.Message).ToArray();
+                Assert.Equal(2, visibleToastMessages.Length);
+                Assert.Contains("Pre-open info", visibleToastMessages);
+                Assert.Contains("Post-open info", visibleToastMessages);
+                Assert.DoesNotContain("Pre-open warning", visibleToastMessages);
             }
             finally { Texts.SetLanguage(originalLanguage); }
         });

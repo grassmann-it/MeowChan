@@ -151,7 +151,7 @@ public partial class MainWindow
                 return;
             }
         }
-        if (ToastPolicy.SelectChannel(category, entry?.Count ?? 1) == FeedbackChannel.Banner && entry != null)
+        if (ToastPolicy.SelectChannel(category) == FeedbackChannel.Banner && entry != null)
         {
             // One channel per occurrence: close any matching popup and drop queued startup popups.
             WorkspaceToasts.CloseOccurrence(entry);
@@ -822,7 +822,7 @@ public partial class MainWindow
             WorkspaceToasts.CloseOccurrence(feedback.Entry);
             return;
         }
-        if (ToastPolicy.SelectChannel(feedback.Category, feedback.Entry?.Count ?? 1) == FeedbackChannel.Banner)
+        if (ToastPolicy.SelectChannel(feedback.Category) == FeedbackChannel.Banner)
         {
             if (feedback.Entry != null) WorkspaceToasts.CloseOccurrence(feedback.Entry);
             return;

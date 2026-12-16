@@ -10,11 +10,11 @@ internal enum FeedbackChannel { Toast, Banner }
 internal static class ToastPolicy
 {
     /// <summary>
-    /// One visible channel per event: one-time information, success and short undo notices use toasts;
-    /// warnings, errors and repeated/multi-message notices use the top shell banner.
+    /// One visible channel per event: information and success notices use toasts;
+    /// warnings and errors use the top shell banner.
     /// </summary>
-    internal static FeedbackChannel SelectChannel(FeedbackCategory category, int occurrenceCount = 1) =>
-        category is FeedbackCategory.Error or FeedbackCategory.Warning || occurrenceCount > 1
+    internal static FeedbackChannel SelectChannel(FeedbackCategory category) =>
+        category is FeedbackCategory.Error or FeedbackCategory.Warning
             ? FeedbackChannel.Banner
             : FeedbackChannel.Toast;
 

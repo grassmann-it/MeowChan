@@ -75,17 +75,14 @@ public sealed class ToastPolicyTests
     }
 
     [Theory]
-    [InlineData((int)FeedbackCategory.Information, 1, (int)FeedbackChannel.Toast)]
-    [InlineData((int)FeedbackCategory.Success, 1, (int)FeedbackChannel.Toast)]
-    [InlineData((int)FeedbackCategory.Warning, 1, (int)FeedbackChannel.Banner)]
-    [InlineData((int)FeedbackCategory.Error, 1, (int)FeedbackChannel.Banner)]
-    [InlineData((int)FeedbackCategory.Warning, 3, (int)FeedbackChannel.Banner)]
-    [InlineData((int)FeedbackCategory.Error, 2, (int)FeedbackChannel.Banner)]
-    [InlineData((int)FeedbackCategory.Information, 2, (int)FeedbackChannel.Banner)]
-    public void SelectChannelRoutesOneTimeInfoAndSuccessToToastAndWarningsErrorsOrRepeatsToBanner(
-        int categoryValue, int count, int expectedValue)
+    [InlineData((int)FeedbackCategory.Information, (int)FeedbackChannel.Toast)]
+    [InlineData((int)FeedbackCategory.Success, (int)FeedbackChannel.Toast)]
+    [InlineData((int)FeedbackCategory.Warning, (int)FeedbackChannel.Banner)]
+    [InlineData((int)FeedbackCategory.Error, (int)FeedbackChannel.Banner)]
+    public void SelectChannelRoutesInfoAndSuccessToToastAndWarningsAndErrorsToBanner(
+        int categoryValue, int expectedValue)
     {
-        Assert.Equal((FeedbackChannel)expectedValue, ToastPolicy.SelectChannel((FeedbackCategory)categoryValue, count));
+        Assert.Equal((FeedbackChannel)expectedValue, ToastPolicy.SelectChannel((FeedbackCategory)categoryValue));
     }
 
     [Theory]
