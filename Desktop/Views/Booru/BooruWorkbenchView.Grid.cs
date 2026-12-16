@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
@@ -194,7 +195,7 @@ internal sealed partial class BooruWorkbenchView
     private BooruTilePanel? _tiles;
     private readonly TileHoverPreview _tileHoverPreview = new();
     private TopLevel? _gridPreviewScaleOwner;
-    private (double Width, int Columns, int Rows, double Scale, int BudgetMiB)? _gridPreviewLayout;
+    private (double Width, int Columns, int Rows, double Scale, int BudgetMiB, MediaTileSize Size, BooruTileFit Fit)? _gridPreviewLayout;
     private IDisposable? _gridPreviewResize;
     private bool _syncingView;
 
@@ -264,12 +265,44 @@ internal sealed partial class BooruWorkbenchView
         else if (focused is not null) FocusHit(focused["BooruResult:".Length..]);
     }
 
+    private bool CanUpdateGridInPlace(BooruSearchView view)
+    {
+        if (_renderedResultRevision != view.ResultRevision) return false;
+        ImmutableArray<BooruResultRowView> shown = view.VisibleRows;
+        bool mediaEvidenceCurrent = _model.Search.ResultMediaEvidenceCurrent(view);
+        if (_renderedMediaEvidenceCurrent != mediaEvidenceCurrent
+            && shown.Any(row => row.Load == BooruRowLoad.AlreadyLoaded))
+            return false;
+        if (ResultActionsChanged(shown)) return false;
+        return _resultView != BooruResultView.Grid
+            || shown.IsEmpty
+            || (_tiles is { } tiles && ReferenceEquals(tiles.Parent, _results) && tiles.Children.Count == shown.Length);
+    }
+
     /// <summary>Sets the tile size (shown at once, saved once); false when it is the current one.</summary>
     internal bool ChooseTileSize(MediaTileSize size)
     {
         if (_closed || !Enum.IsDefined(size) || size == _tileSize) { SyncViewBar(); return false; }
+        bool wasLarge = _tileSize == MediaTileSize.Large;
         _tileSize = size;
-        Render(force: true);
+        BooruSearchView view = _model.Search.View;
+        if (!CanUpdateGridInPlace(view))
+        {
+            Render(force: true);
+        }
+        else
+        {
+            _tileHoverPreview.Clear();
+            _resultMiddleClick.Cancel();
+            if (_resultView == BooruResultView.Grid && _tiles is { } tiles)
+            {
+                tiles.MinimumColumnWidth = BooruTileMetrics.CellWidth(_tileSize);
+                ResetGridPreviewLayout();
+                if (wasLarge && _tileSize != MediaTileSize.Large) ReleaseSavedTileOriginalsAndRebind();
+            }
+            SyncViewBar();
+            _booruView?.Refresh();
+        }
         SaveTileSize?.Invoke(size);
         return true;
     }
@@ -278,7 +311,40 @@ internal sealed partial class BooruWorkbenchView
     {
         if (_closed || fit == _tileFit) return;
         _tileFit = fit;
-        Render(force: true);
+        BooruSearchView view = _model.Search.View;
+        if (!CanUpdateGridInPlace(view))
+        {
+            Render(force: true);
+        }
+        else
+        {
+            _tileHoverPreview.Clear();
+            _resultMiddleClick.Cancel();
+            if (_resultView == BooruResultView.Grid && _tiles is { } tiles)
+            {
+                bool crop = _tileFit == BooruTileFit.Crop;
+                Stretch stretch = crop ? Stretch.UniformToFill : Stretch.Uniform;
+                foreach (ResultPreview preview in _resultPreviews.Values) preview.Image.Stretch = stretch;
+                ResetGridPreviewLayout();
+                if (tiles is { IsArrangeValid: true, Bounds.Width: > 0 })
+                {
+                    var layout = (Width: tiles.Bounds.Width, Columns: tiles.MeasuredColumns, Rows: tiles.MeasuredRows,
+                        Scale: _gridPreviewScaleOwner?.RenderScaling ?? 1,
+                        BudgetMiB: Config.MediaDecoderOptions.Current.ActivePreviewMiB,
+                        Size: _tileSize, Fit: _tileFit);
+                    _gridPreviewLayout = layout;
+                    UpdateGridPreviewTargets(layout.Scale, layout.BudgetMiB);
+                }
+                else
+                {
+                    foreach (ResultPreview preview in _resultPreviews.Values)
+                        preview.Target = preview.Target with { Crop = crop };
+                    PruneBitmaps();
+                }
+            }
+            SyncViewBar();
+            _booruView?.Refresh();
+        }
         SaveTileFit?.Invoke(fit);
     }
 
@@ -435,7 +501,7 @@ internal sealed partial class BooruWorkbenchView
     {
         if (_closed || _tiles is not { IsArrangeValid: true, Bounds.Width: > 0 } tiles) return;
         var layout = (Width: tiles.Bounds.Width, Columns: tiles.MeasuredColumns, Rows: tiles.MeasuredRows, Scale: _gridPreviewScaleOwner?.RenderScaling ?? 1,
-            BudgetMiB: Config.MediaDecoderOptions.Current.ActivePreviewMiB);
+            BudgetMiB: Config.MediaDecoderOptions.Current.ActivePreviewMiB, Size: _tileSize, Fit: _tileFit);
         if (_gridPreviewLayout == layout) return;
         bool firstLayout = _gridPreviewLayout is null;
         _gridPreviewLayout = layout;

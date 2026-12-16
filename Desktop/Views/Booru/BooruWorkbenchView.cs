@@ -1850,6 +1850,24 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
     }
 
+    private void ReleaseSavedTileOriginalsAndRebind()
+    {
+        if (_savedTileOriginals.Count == 0) return;
+        BooruGallerySampleLimits limits = ReadGallerySampleSettings();
+        foreach (var (key, entry) in _savedTileOriginals.ToArray())
+        {
+            _savedTileOriginals.Remove(key);
+            bool hadBitmap = entry.Bitmap is not null
+                && _resultPreviews.TryGetValue(key.Post, out ResultPreview? preview)
+                && ReferenceEquals(preview.Image.Source, entry.Bitmap);
+            if (hadBitmap) _resultPreviews[key.Post].Image.Source = null;
+            entry.Dispose();
+            if (hadBitmap && _resultPreviews.TryGetValue(key.Post, out ResultPreview? live)
+                && live.Target.Edge > 0 && live.Row is { } row)
+                BindPreviewBitmap(row, live, limits);
+        }
+    }
+
     private void TryStartSavedTileOriginal(BooruResultRowView row, ResultPreview preview, BooruGallerySampleLimits limits)
     {
         if (_closed || _bitmapsHidden || _decodeSavedOriginal is not { } decode
@@ -2191,6 +2209,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _bitmaps.Count + _savedTileOriginals.Values.Count(entry => entry.Bitmap is not null);
     internal bool BitmapsHiddenForTests => _bitmapsHidden;
     internal BooruMediaSidebar MediaSidebarForTests => _mediaSidebar;
+    internal void ForceRebuildForTests() => Render(force: true);
 
     /// <summary>
     /// Releases all decoded result thumbnails, inline gallery bitmaps and sidebar preview bitmaps while

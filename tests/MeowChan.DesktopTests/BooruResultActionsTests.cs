@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -26,6 +27,7 @@ using MeowChan.Downloader;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.Tests.Shared;
+using SkiaSharp;
 using Xunit.Abstractions;
 
 namespace MeowChan.DesktopTests;
@@ -117,7 +119,12 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                 fallback.RestoreResults(posts);
                 fallback.Until(() => fallback.Row("140").Load == BooruRowLoad.AlreadyLoaded, "alternate host local states");
                 showReads = similarityReads = 0;
+                Border firstFallbackCard = fallback.Hit("101");
                 Assert.True(fallback.View.ChooseTileSize(MediaTileSize.Small));
+                Assert.Equal(0, showReads);
+                Assert.Equal(0, similarityReads);
+                Assert.Same(firstFallbackCard, fallback.Hit("101"));
+                fallback.View.ForceRebuildForTests();
                 Assert.Equal(120, showReads);
                 Assert.Equal(40, similarityReads);
                 output.WriteLine($"UI catalog probes per 100-card list render, legacy hosts: {showReads} media, {similarityReads} similarity");
@@ -135,7 +142,10 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             production.Until(() => production.View.Model.Search.ResultMediaEvidenceCurrent(production.View.Model.Search.View),
                 "production result media facts");
             showReads = similarityReads = 0;
+            Border firstProductionCard = production.Hit("101");
             Assert.True(production.View.ChooseTileSize(MediaTileSize.Small));
+            Assert.Same(firstProductionCard, production.Hit("101"));
+            production.View.ForceRebuildForTests();
             Assert.Equal(0, showReads);
             Assert.Equal(0, similarityReads);
             output.WriteLine($"UI catalog probes per 100-card list render, production: {showReads} media, {similarityReads} similarity; worker reads per refresh: {workerReads}");
@@ -216,10 +226,10 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                 // The worker needs no dispatcher work to enter the catalog mutation. Start the measure
                 // before pumping UI callbacks that may be waiting for this same catalog lock.
                 committing.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellation).GetAwaiter().GetResult();
-                BooruComponentDispatcher.Checkpoint($"changing tile size for {sample}");
+                BooruComponentDispatcher.Checkpoint($"rebuilding 100 result cards for {sample}");
                 long started = Stopwatch.GetTimestamp();
                 renderStarted.Set();
-                Assert.True(fixture.View.ChooseTileSize(index % 2 == 0 ? MediaTileSize.Large : MediaTileSize.Small));
+                fixture.View.ForceRebuildForTests();
                 fixture.Settle(sample);
                 gaps[index] = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             }, () =>
@@ -413,7 +423,14 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
         Border oldTile = fixture.Hit("102");
         Point picture = fixture.Picture("102");
         fixture.Window.MouseDown(picture, MouseButton.Middle);
-        fixture.View.ChooseTileSize(MediaTileSize.Medium);
+        Assert.True(fixture.View.ChooseTileSize(MediaTileSize.Medium));
+        fixture.Settle();
+        Assert.Same(oldTile, fixture.Hit("102"));
+        fixture.Window.MouseUp(fixture.Picture("102"), MouseButton.Middle);
+        Assert.Empty(fixture.Harness.Links.Opened);
+
+        fixture.Window.MouseDown(fixture.Picture("102"), MouseButton.Middle);
+        fixture.View.ForceRebuildForTests();
         fixture.Settle();
         Assert.NotSame(oldTile, fixture.Hit("102"));
         fixture.Window.MouseUp(fixture.Picture("102"), MouseButton.Middle);
@@ -447,6 +464,100 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
         Click(Item(currentCopy, BooruWorkbenchView.MenuCopyLink));
         Assert.Equal(Url("102"), fixture.Harness.Links.Copied[1]);
         Assert.True(Find<TextBlock>(fixture.View.Footer, BooruWorkbenchView.LinkNoteName).IsVisible);
+    });
+
+    [Fact]
+    public void GridTileSizeAndFitUpdateOneHundredTilesInPlaceAndRebuildOnNewRevision() => Run(() =>
+    {
+        Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
+        Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = 64 });
+        try
+        {
+            using Fixture fixture = new(grid: true);
+            fixture.View.RestoreMediaSidebar(false);
+            BooruReviewTestPlatform.Resize(fixture.Window, 1280);
+            fixture.Settle();
+
+            using SKBitmap wideSource = new(512, 256);
+            wideSource.Erase(SKColors.SteelBlue);
+            using SKImage wideImage = SKImage.FromBitmap(wideSource);
+            using SKData encoded = wideImage.Encode(SKEncodedImageFormat.Png, 100);
+            byte[] widePng = encoded.ToArray();
+
+            BooruPostView[] posts = Enumerable.Range(101, 100)
+                .Select(id => BooruUiFixtures.Post(id.ToString(), preview: id <= 104))
+                .ToArray();
+            int probes = 0;
+            fixture.View.IsPostSavedInMedia = _ => { probes++; return false; };
+            fixture.View.CanFindSimilar = _ => { probes++; return (false, null); };
+
+            Image? PreviewImage(string id) => fixture.View.GetVisualDescendants().OfType<Image>()
+                .FirstOrDefault(image => AutomationProperties.GetAutomationId(image) == "BooruPreview:" + id);
+
+            fixture.RestoreResults(posts, initialPreviewBytes: widePng, previewCount: 4);
+            BooruTilePanel panel = Assert.IsType<BooruTilePanel>(fixture.View.TilePanel);
+            Control[] initialTiles = panel.Children.ToArray();
+            Assert.Equal(100, initialTiles.Length);
+            int largeColumns = panel.MeasuredColumns;
+            fixture.Until(() => PreviewImage("101")?.Source is Bitmap bitmap && bitmap.PixelSize.Width >= 400
+                && PreviewImage("102")?.Source is Bitmap && PreviewImage("103")?.Source is Bitmap
+                && PreviewImage("104")?.Source is Bitmap,
+                "the initial large-tile cropped previews");
+            Image firstImage = Assert.IsType<Image>(PreviewImage("101"));
+            int largeWidth = Assert.IsAssignableFrom<Bitmap>(firstImage.Source).PixelSize.Width;
+            Assert.Equal(Stretch.UniformToFill, firstImage.Stretch);
+
+            // Tile size changes update panel layout and preview target edge in-place without rebuilding any of the 100 tiles.
+            probes = 0;
+            Assert.True(fixture.View.ChooseTileSize(MediaTileSize.Small));
+            fixture.Settle();
+            Assert.Same(panel, fixture.View.TilePanel);
+            for (int i = 0; i < initialTiles.Length; i++) Assert.Same(initialTiles[i], panel.Children[i]);
+            Assert.Equal(BooruTileMetrics.CellWidth(MediaTileSize.Small), panel.MinimumColumnWidth);
+            Assert.True(panel.MeasuredColumns > largeColumns);
+            Assert.Equal(0, probes);
+            fixture.Until(() => PreviewImage("101")?.Source is Bitmap bitmap && bitmap.PixelSize.Width < largeWidth,
+                "the smaller tile preview decode target");
+            int smallWidth = Assert.IsAssignableFrom<Bitmap>(PreviewImage("101")!.Source).PixelSize.Width;
+
+            Assert.True(fixture.View.ChooseTileSize(MediaTileSize.Medium));
+            fixture.Settle();
+            Assert.Same(panel, fixture.View.TilePanel);
+            for (int i = 0; i < initialTiles.Length; i++) Assert.Same(initialTiles[i], panel.Children[i]);
+            Assert.Equal(BooruTileMetrics.CellWidth(MediaTileSize.Medium), panel.MinimumColumnWidth);
+            fixture.Until(() => PreviewImage("101")?.Source is Bitmap bitmap && bitmap.PixelSize.Width > smallWidth,
+                "the medium-tile cropped preview decode target");
+            int mediumCropWidth = Assert.IsAssignableFrom<Bitmap>(PreviewImage("101")!.Source).PixelSize.Width;
+
+            // Tile fit changes update Stretch and preview target edge in-place across the tiles.
+            fixture.View.ChooseTileFit(BooruTileFit.Letterbox);
+            fixture.Settle();
+            Assert.Same(panel, fixture.View.TilePanel);
+            for (int i = 0; i < initialTiles.Length; i++) Assert.Same(initialTiles[i], panel.Children[i]);
+            fixture.Until(() => PreviewImage("101")?.Source is Bitmap bitmap && bitmap.PixelSize.Width < mediumCropWidth
+                && PreviewImage("102")?.Source is Bitmap && PreviewImage("103")?.Source is Bitmap
+                && PreviewImage("104")?.Source is Bitmap,
+                "the letterbox preview decode targets");
+            foreach (string id in new[] { "101", "102", "103", "104" })
+                Assert.Equal(Stretch.Uniform, Assert.IsType<Image>(PreviewImage(id)).Stretch);
+
+            fixture.View.ChooseTileFit(BooruTileFit.Crop);
+            fixture.Settle();
+            Assert.Same(panel, fixture.View.TilePanel);
+            for (int i = 0; i < initialTiles.Length; i++) Assert.Same(initialTiles[i], panel.Children[i]);
+            fixture.Until(() => PreviewImage("101")?.Source is Bitmap bitmap && bitmap.PixelSize.Width == mediumCropWidth,
+                "the restored cropped preview decode target");
+            Assert.Equal(Stretch.UniformToFill, Assert.IsType<Image>(PreviewImage("101")).Stretch);
+            Assert.Equal(0, probes);
+
+            // A new ResultRevision still performs a genuine rebuild.
+            BooruResultRevision previousRevision = fixture.View.Model.Search.View.ResultRevision;
+            fixture.RestoreResults(posts, initialPreviewBytes: widePng, previewCount: 4);
+            Assert.NotEqual(previousRevision, fixture.View.Model.Search.View.ResultRevision);
+            Assert.NotSame(panel, fixture.View.TilePanel);
+            Assert.NotSame(initialTiles[0], fixture.Hit("101"));
+        }
+        finally { Config.MediaDecoderOptions.Configure(prior); }
     });
 
     [Fact]
@@ -758,7 +869,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             }
         }
 
-        internal void RestoreResults(BooruPostView[] posts)
+        internal void RestoreResults(BooruPostView[] posts, byte[]? initialPreviewBytes = null, int previewCount = 0)
         {
             // Exercise 100 card renders in one sample while leaving the provider page limit in force.
             BooruComponentDispatcher.Checkpoint("restoring Booru result cards");
@@ -766,7 +877,9 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             search.Restore(search.View with
             {
                 Status = BooruSearchStatus.Results, ExecutedQuery = "cat",
-                Rows = posts.Select(post => new BooruResultRowView(post)).ToImmutableArray()
+                Rows = posts.Select((post, index) => index < previewCount && initialPreviewBytes is not null
+                    ? new BooruResultRowView(post, Preview: BooruPreviewState.Ready, PreviewBytes: initialPreviewBytes)
+                    : new BooruResultRowView(post)).ToImmutableArray()
             }, View.SearchTabs.ActiveId);
             Until(() => View.GetVisualDescendants().OfType<Border>().Count(IsHit) == posts.Length, "all result cards");
         }
