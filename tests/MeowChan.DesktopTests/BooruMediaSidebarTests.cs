@@ -2427,6 +2427,119 @@ public sealed class BooruMediaSidebarTests
             }
         });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SavedGifPreservesAnimatedSidebarPreviewAndDisposesUnusedStaticOriginal(bool originalFirst) =>
+        InWindow((harness, model, view, window) =>
+        {
+            AvaloniaSynchronizationContext.InstallIfNeeded();
+            using IDisposable motion = EnterMotionScope(MotionPolicy.On);
+            // Two 8x8 frames (red and blue), 90 ms per frame, looping infinitely.
+            const string encodedGif =
+                "R0lGODlhCAAIAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACQAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh+QQBCQABACwAAAAACAAIAIEAAP8AAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7";
+            byte[] gifBytes = Convert.FromBase64String(encodedGif);
+
+            BooruPost basePost = BooruUiFixtures.Post("101", sample: false).Post;
+            var media = basePost.Media!.Select(variant => variant.Role == BooruMediaRole.Original
+                ? variant with { Extension = ".gif", Url = new Uri("https://cdn.donmai.us/original/101.gif"), Width = 8, Height = 8 }
+                : variant).ToArray();
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, BooruPostView.From(basePost with { Media = media }))));
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+
+            TaskCompletionSource<byte[]?> previewReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource originalStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<Bitmap?> originalReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            harness.Previews.OnPreviewAsync = (_, token) => previewReady.Task.WaitAsync(token);
+            view.DecodeSavedOriginal = (_, _, _) =>
+            {
+                originalStarted.TrySetResult();
+                return originalReady.Task;
+            };
+
+            BooruMediaSidebar sidebar = Sidebar(view);
+            try
+            {
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+                BooruComponentDispatcher.WaitUntil(
+                    () => sidebar.IsVisible && originalStarted.Task.IsCompleted,
+                    "the sidebar to show post 101 and start its saved-original decode");
+                Settle(window);
+
+                Image preview = ById<Image>(sidebar, "BooruMediaPreview");
+                BitmapDisposalProbe staticOriginalProbe = new();
+
+                static SKColor? ReadCenterPixel(Image picture)
+                {
+                    if (picture.Source is not Bitmap bitmap) return null;
+                    using MemoryStream stream = new();
+                    bitmap.Save(stream);
+                    stream.Position = 0;
+                    using SKBitmap pixels = SKBitmap.Decode(stream);
+                    return pixels.GetPixel(pixels.Width / 2, pixels.Height / 2);
+                }
+
+                void AssertBothFrames(string stage)
+                {
+                    HashSet<SKColor?> colors = [];
+                    BooruComponentDispatcher.WaitUntil(() =>
+                    {
+                        window.UpdateLayout();
+                        colors.Add(ReadCenterPixel(preview));
+                        return colors.Contains(SKColors.Red) && colors.Contains(SKColors.Blue);
+                    }, $"animated GIF frames during {stage}");
+                }
+
+                if (!originalFirst)
+                {
+                    previewReady.SetResult(gifBytes);
+                    BooruComponentDispatcher.WaitUntil(
+                        () => model.Search.View.Rows[0].Preview == BooruPreviewState.Ready,
+                        "animated GIF preview bytes");
+                    SettlePreview(sidebar, window);
+                    AssertBothFrames("initial animated preview");
+
+                    originalReady.SetResult(TrackedBitmap.FromPng(Png(64, 64), staticOriginalProbe));
+                    BooruComponentDispatcher.Wait(sidebar.SavedOriginalReady, "saved original completion after animated preview");
+                    BooruComponentDispatcher.Wait(staticOriginalProbe.Disposed, "disposal of unused static original");
+                    Settle(window);
+
+                    Assert.Equal(1, staticOriginalProbe.Disposals);
+                    Assert.Equal(BooruGalleryPicture.Preview, sidebar.Picture);
+                    AssertBothFrames("continued animation after static original completed");
+                }
+                else
+                {
+                    originalReady.SetResult(TrackedBitmap.FromPng(Png(64, 64), staticOriginalProbe));
+                    BooruComponentDispatcher.Wait(sidebar.SavedOriginalReady, "initial static original in sidebar");
+                    Settle(window);
+                    Assert.Equal(BooruGalleryPicture.Original, sidebar.Picture);
+                    Assert.Equal(0, staticOriginalProbe.Disposals);
+
+                    previewReady.SetResult(gifBytes);
+                    BooruComponentDispatcher.WaitUntil(
+                        () => model.Search.View.Rows[0].Preview == BooruPreviewState.Ready,
+                        "late animated GIF preview bytes");
+                    BooruComponentDispatcher.Wait(staticOriginalProbe.Disposed, "disposal of superseded static original");
+                    SettlePreview(sidebar, window);
+
+                    Assert.Equal(1, staticOriginalProbe.Disposals);
+                    Assert.Equal(BooruGalleryPicture.Preview, sidebar.Picture);
+                    AssertBothFrames("animated preview superseding static original");
+                }
+
+                Assert.Equal(1, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruSidebar).Bitmaps);
+            }
+            finally
+            {
+                previewReady.TrySetResult(null);
+                originalReady.TrySetResult(null);
+                sidebar.Release();
+                BooruComponentDispatcher.Wait(sidebar.PlaybackCleanup, "GIF playback cleanup");
+            }
+        });
+
     private sealed class LayoutCycleLog(ILogSink? previous) : ILogSink
     {
         internal ConcurrentQueue<string> Cycles { get; } = new();
