@@ -293,6 +293,35 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         post.Original is { } original
         && SavedMediaTypes.Classify("original." + (original.Extension ?? Path.GetExtension(original.Url?.AbsolutePath))?.TrimStart('.')) == SavedMediaKind.Image;
 
+    private static bool IsAnimatedImageFormat(BooruPostView post)
+    {
+        string? extension = (post.Original?.Extension ?? Path.GetExtension(post.Original?.Url?.AbsolutePath))?.Trim().TrimStart('.');
+        return string.Equals(extension, "gif", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(extension, "apng", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(extension, "webp", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool MayAnimatePreview(BooruPostView post, byte[]? previewBytes) =>
+        IsAnimatedImageFormat(post)
+        || (previewBytes is { Length: > 0 } && GifFrameDecoder.HasGifHeader(previewBytes));
+
+    private static bool IsAnimatedGif(byte[] bytes, int maximumPixels)
+    {
+        if (!GifFrameDecoder.HasGifHeader(bytes)) return false;
+        try
+        {
+            using MemoryStream stream = new(bytes, writable: false);
+            using SKManagedStream managed = new(stream, disposeManagedStream: false);
+            using SKCodec? codec = SKCodec.Create(managed);
+            if (codec is null || codec.EncodedFormat != SKEncodedImageFormat.Gif) return false;
+            PixelSize display = ImageOrientation.DisplaySize(codec);
+            return display.Width > 0 && display.Height > 0
+                && (long)display.Width * display.Height <= Math.Min((long)maximumPixels, GifFrameDecoder.MaximumPixels)
+                && codec.FrameCount is > 1 and <= GifFrameDecoder.MaximumFrames;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException) { return false; }
+    }
+
     internal void Present(BooruResultTarget target, BooruResultRowView row, bool saved, BooruGallerySampleLimits limits, string provider)
     {
         if (AllowsMedia?.Invoke(row.Post) == false)
@@ -343,18 +372,26 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         // In the gallery the stage shows the post: the panel decodes nothing of its own.
         if (_showPreview && _presentation.Treatment == BooruPreviewTreatment.Hide)
             ReleaseHiddenPicture();
-        else if (_showPreview && _picture is not (BooruGalleryPicture.Sample or BooruGalleryPicture.Original)
+        else if (_showPreview
+            && (_picture is not (BooruGalleryPicture.Sample or BooruGalleryPicture.Original)
+                || (_picture == BooruGalleryPicture.Original && !_localAnimation && MayAnimatePreview(row.Post, row.PreviewBytes)))
             && (!ReferenceEquals(_previewBytes, row.PreviewBytes) || _previewMaximumPixels != maximumPixels))
         {
             _previewBytes = row.PreviewBytes;
             _previewMaximumPixels = maximumPixels;
-            _previewDisplayState = null;
+            if (_picture != BooruGalleryPicture.Original) _previewDisplayState = null;
             BooruPreviewWork.Cancel(ref _previewDecode);
             PreviewReady = Task.CompletedTask;
             if (row.Preview == BooruPreviewState.Ready)
             {
-                if (_previewBytes is not { Length: > 0 } bytes) _previewDisplayState = BooruPreviewState.None;
-                else if (bytes.Length > BooruPreviewHttp.MaximumPreviewBytes) _previewDisplayState = BooruPreviewState.ByteLimit;
+                if (_previewBytes is not { Length: > 0 } bytes)
+                {
+                    if (_picture != BooruGalleryPicture.Original) _previewDisplayState = BooruPreviewState.None;
+                }
+                else if (bytes.Length > BooruPreviewHttp.MaximumPreviewBytes)
+                {
+                    if (_picture != BooruGalleryPicture.Original) _previewDisplayState = BooruPreviewState.ByteLimit;
+                }
                 else DecodePreviewAsync(target, row.Post, bytes, maximumPixels);
             }
         }
@@ -671,18 +708,26 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         Func<bool> current, Action changed)
     {
         if (_disposed || !_showPreview || _target != target || !this.IsAttachedToVisualTree() || !IsEffectivelyVisible
-            || _picture == BooruGalleryPicture.Original || _playback?.IsPresenting == true) return;
+            || (_picture == BooruGalleryPicture.Original && (_localAnimation || !MayAnimatePreview(target.Post, _previewBytes)))
+            || _playback?.IsPresenting == true) return;
         if (TreatmentFor(target.Post) == BooruPreviewTreatment.Hide) return;
         SampleLoad = _sample.Start(port, target.Post, limits, BooruGallerySampleLoader.DefaultDelay,
             static (bytes, width, pixels) => BooruGalleryPanel.DecodeBitmap(bytes, width, pixels),
             (image, bytes) =>
             {
-                if (_disposed || _target != target || !IsEffectivelyVisible
-                    || _picture == BooruGalleryPicture.Original || !current()) return false;
+                if (_disposed || _target != target || !IsEffectivelyVisible || !current()) return false;
                 BooruPreviewTreatment treatment = TreatmentFor(target.Post);
                 if (treatment == BooruPreviewTreatment.Hide) return false;
                 bool gif = GifFrameDecoder.HasGifHeader(bytes);
-                if (!gif && _previewAnimated && _picture == BooruGalleryPicture.Preview)
+                if (_picture == BooruGalleryPicture.Original)
+                {
+                    if (!IsAnimatedGif(bytes, _sample.Limits.MaximumPixels))
+                    {
+                        (image as IDisposable)?.Dispose();
+                        return true;
+                    }
+                }
+                else if (!gif && _previewAnimated && _picture == BooruGalleryPicture.Preview)
                 {
                     (image as IDisposable)?.Dispose();
                     return true;
@@ -705,6 +750,7 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
             || _target is not { } target || _row is not { } row
             || !_saved || row.Load != BooruRowLoad.AlreadyLoaded
             || _picture == BooruGalleryPicture.Original
+            || _localAnimation
             || !IsSavedImageOriginal(row.Post)
             || AllowsMedia?.Invoke(row.Post) == false
             || _presentation.Treatment == BooruPreviewTreatment.Hide
@@ -724,11 +770,15 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
                 if (bitmap == null || token.IsCancellationRequested || _disposed || !CanShowOriginal
                     || _originalRequest != request || _target != target
                     || _row is not { Load: BooruRowLoad.AlreadyLoaded } current || !_saved
-                    || _picture == BooruGalleryPicture.Original || _playback?.IsPresenting == true) return;
+                    || _picture == BooruGalleryPicture.Original || _localAnimation
+                    || _playback?.IsPresenting == true) return;
                 BooruPreviewTreatment treatment = TreatmentFor(current.Post);
                 if (treatment == BooruPreviewTreatment.Hide) return;
-                BooruPreviewWork.Cancel(ref _previewDecode);
-                _sample.Reset(offered: false);
+                if (!MayAnimatePreview(current.Post, _previewBytes))
+                {
+                    BooruPreviewWork.Cancel(ref _previewDecode);
+                    _sample.Reset(offered: false);
+                }
                 _presentation.SetTreatment(treatment);
                 ReplacePicture(bitmap, BooruGalleryPicture.Original);
                 bitmap = null;
@@ -745,7 +795,8 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
             () => DecodePreview(bytes, maximumPixels), decoded =>
             {
                 if (_disposed || _target != target || !ReferenceEquals(_previewBytes, bytes)
-                    || _picture is BooruGalleryPicture.Sample or BooruGalleryPicture.Original) return false;
+                    || _picture == BooruGalleryPicture.Sample
+                    || (_picture == BooruGalleryPicture.Original && (!decoded.Animated || decoded.Bitmap is null))) return false;
                 BooruPreviewTreatment treatment = TreatmentFor(post);
                 if (treatment == BooruPreviewTreatment.Hide) return false;
                 _previewAnimated = decoded.Animated;

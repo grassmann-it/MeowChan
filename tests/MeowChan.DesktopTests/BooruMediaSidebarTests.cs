@@ -24,6 +24,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
@@ -2146,19 +2147,30 @@ public sealed class BooruMediaSidebarTests
         view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium);
         view.DecodeSavedOriginal = (identity, limits, token) =>
         {
-            TaskCompletionSource<Bitmap?> ready = new();
+            TaskCompletionSource<Bitmap?> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
             requests.GetOrAdd(identity.PostId, _ => new()).Enqueue((limits, token, ready));
             return ready.Task;
         };
 
         Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
         Window window = new() { Content = view, Width = 1400, Height = 900 };
-        using RenderTargetBitmap reservedPreview = new(new PixelSize(1024, (Config.ActivePreviewMiBMinimum - 1) * 256));
+        RenderTargetBitmap? reservedPreview = null;
+        bool reservedShown = false;
         try
         {
-            // The configured budget is clamped to 8 MiB. Leave 1 MiB available to the grid.
-            Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = Config.ActivePreviewMiBMinimum });
-            Assert.True(PreviewPixelBudget.Shared.TryShow(reservedPreview, PreviewOwner.GalleryStrip));
+            // Configure clamps 1 MiB to the 8 MiB minimum. Reserve the rest so 1 MiB remains for the grid.
+            Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = 1 });
+            Assert.Equal(Config.ActivePreviewMiBMinimum, Config.MediaDecoderOptions.Current.ActivePreviewMiB);
+            long budgetBytes = Config.MediaDecoderOptions.Current.ActivePreviewMiB * 1048576L;
+            const long targetHeadroom = 1048576L;
+            long toReserve = Math.Max(0, budgetBytes - PreviewPixelBudget.Shared.PreviewBytes - targetHeadroom);
+            int reserveHeight = (int)(toReserve / (1024L * 4L));
+            if (reserveHeight > 0)
+            {
+                reservedPreview = new RenderTargetBitmap(new PixelSize(1024, reserveHeight));
+                reservedShown = PreviewPixelBudget.Shared.TryShow(reservedPreview, PreviewOwner.GalleryStrip);
+                Assert.True(reservedShown);
+            }
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             Dispatcher.UIThread.RunJobs();
@@ -2199,7 +2211,7 @@ public sealed class BooruMediaSidebarTests
                 "the large-tile provider preview for 102");
             Assert.True(PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).Bitmaps >= 1);
 
-            // An oversized decoded bitmap exceeding ActivePreviewMiB is rejected without replacing the small preview.
+            // An oversized decoded bitmap exceeding remaining ActivePreviewMiB is rejected and disposed without replacing the small preview.
             harness.Queue.States["102"] = BooruLocalState.Loaded;
             harness.Queue.RaiseLocalStatesChanged();
             Settle(window);
@@ -2207,16 +2219,29 @@ public sealed class BooruMediaSidebarTests
             BooruComponentDispatcher.WaitUntil(
                 () => requests.TryGetValue("102", out var queue) && queue.TryDequeue(out req102),
                 "the large-tile saved-original decode for 102");
-            req102.Ready.SetResult(new RenderTargetBitmap(new PixelSize(1024, 1024)));
+            BooruComponentDispatcher.WaitUntil(
+                () => PreviewImage("102")?.Source is Bitmap,
+                "the provider preview for 102 before rejecting the oversized original");
+            Settle(window);
+            Bitmap smallPreview102 = Assert.IsAssignableFrom<Bitmap>(Assert.IsType<Image>(PreviewImage("102")).Source);
+            Assert.False(req102.Token.IsCancellationRequested);
+            Assert.True(MediaTileThumbnails.BitmapBytes(1024, 1024) > budgetBytes - PreviewPixelBudget.Shared.PreviewBytes);
+            BitmapDisposalProbe oversized102Probe = new();
+            req102.Ready.SetResult(TrackedBitmap.FromPng(Png(1024, 1024), oversized102Probe));
+            BooruComponentDispatcher.Wait(oversized102Probe.Disposed, "rejection and disposal of the oversized saved original for 102");
             Settle(window);
 
-            Bitmap preview102 = Assert.IsAssignableFrom<Bitmap>(Assert.IsType<Image>(PreviewImage("102")).Source);
-            Assert.NotEqual(new PixelSize(1024, 1024), preview102.PixelSize);
-            Assert.True(PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).PreviewBytes <= 1048576L);
+            Assert.False(req102.Token.IsCancellationRequested);
+            Assert.Equal(1, oversized102Probe.Disposals);
+            Assert.Same(smallPreview102, Assert.IsType<Image>(PreviewImage("102")).Source);
+            Assert.True(PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).PreviewBytes <= targetHeadroom);
 
-            // Hiding bitmaps cancels an in-flight saved-original decode and withdraws all grid leases.
+            // Hiding bitmaps cancels an in-flight saved-original decode, withdraws all grid leases, and disposes any late delivery.
             harness.Queue.States["102"] = BooruLocalState.NotLoaded;
             harness.Queue.RaiseLocalStatesChanged();
+            BooruComponentDispatcher.WaitUntil(
+                () => model.Search.View.Rows.Single(row => row.Post.PostId == "102").Load != BooruRowLoad.AlreadyLoaded,
+                "the cleared saved state for 102");
             Settle(window);
             harness.Queue.States["102"] = BooruLocalState.Loaded;
             harness.Queue.RaiseLocalStatesChanged();
@@ -2231,11 +2256,22 @@ public sealed class BooruMediaSidebarTests
             Settle(window);
             Assert.True(pending102.Token.IsCancellationRequested);
             Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).Bitmaps);
+
+            BitmapDisposalProbe late102Probe = new();
+            pending102.Ready.SetResult(TrackedBitmap.FromPng(Png(256, 256), late102Probe));
+            BooruComponentDispatcher.Wait(late102Probe.Disposed, "disposal of the late saved original after hiding");
+            Settle(window);
+            Assert.Equal(1, late102Probe.Disposals);
+            Assert.Null(PreviewImage("102")?.Source);
+            Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).Bitmaps);
+            Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).PreviewBytes);
         }
         finally
         {
             window.Close();
-            PreviewPixelBudget.Shared.Withdraw(reservedPreview, PreviewOwner.GalleryStrip);
+            if (reservedShown && reservedPreview is not null)
+                PreviewPixelBudget.Shared.Withdraw(reservedPreview, PreviewOwner.GalleryStrip);
+            reservedPreview?.Dispose();
             Config.MediaDecoderOptions.Configure(prior);
         }
     });
@@ -2261,6 +2297,411 @@ public sealed class BooruMediaSidebarTests
         Assert.Equal(300, BooruWorkbenchView.SavedTileOriginalEdge(square, edge: 300, crop: true, maximumWidth: 2400));
         Assert.Equal(200, BooruWorkbenchView.SavedTileOriginalEdge(small, edge: 300, crop: true, maximumWidth: 2400));
     }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void LargeSavedTileStopsLoadingAndPulseWhenProviderAndOriginalBothFailOrDefer(bool originalFirst, bool budgetRejected) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            AvaloniaSynchronizationContext.InstallIfNeeded();
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using IDisposable motion = EnterMotionScope(MotionPolicy.On);
+            BooruUiHarness harness = new();
+            harness.Serve(pages: 1, perPage: 1);
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+
+            TaskCompletionSource<byte[]?> providerReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource originalStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<Bitmap?> originalReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            harness.Previews.OnPreviewAsync = (_, token) => providerReady.Task.WaitAsync(token);
+
+            using BooruWorkbenchModel model = new(harness.Services);
+            using BooruWorkbenchView view = new(model, ownsModel: false);
+            view.RestoreMediaSidebar(false);
+            view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Large);
+            view.DecodeSavedOriginal = (_, _, _) =>
+            {
+                originalStarted.TrySetResult();
+                return originalReady.Task;
+            };
+
+            Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
+            Window window = new() { Content = view, Width = 1400, Height = 900, RequestedThemeVariant = ThemeVariant.Dark };
+            RenderTargetBitmap? reservedPreview = null;
+            bool reservedShown = false;
+            try
+            {
+                if (budgetRejected)
+                {
+                    Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = 1 });
+                    long budgetBytes = Config.MediaDecoderOptions.Current.ActivePreviewMiB * 1048576L;
+                    const long targetHeadroom = 1048576L;
+                    long toReserve = Math.Max(0, budgetBytes - PreviewPixelBudget.Shared.PreviewBytes - targetHeadroom);
+                    int reserveHeight = (int)(toReserve / (1024L * 4L));
+                    if (reserveHeight > 0)
+                    {
+                        reservedPreview = new RenderTargetBitmap(new PixelSize(1024, reserveHeight));
+                        reservedShown = PreviewPixelBudget.Shared.TryShow(reservedPreview, PreviewOwner.GalleryStrip);
+                        Assert.True(reservedShown);
+                    }
+                }
+
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Dispatcher.UIThread.RunJobs();
+
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+                BooruComponentDispatcher.WaitUntil(
+                    () => view.TilePanel?.Children.Count == 1
+                        && model.Search.View.Rows.Length == 1
+                        && model.Search.View.Rows[0].Preview == BooruPreviewState.Loading
+                        && originalStarted.Task.IsCompleted,
+                    "both provider preview and saved original in flight");
+                Settle(window);
+
+                Border frame = ById<Border>(view, "BooruPreviewFrame:101");
+                TileLoadingSkeleton skeleton = Assert.Single(frame.GetVisualDescendants().OfType<TileLoadingSkeleton>());
+                TextBlock placeholder = Assert.Single(frame.GetVisualDescendants().OfType<TextBlock>());
+                Assert.True(skeleton.IsLoading);
+                Assert.True(skeleton.IsWatchingPulse);
+                Assert.Equal(Texts.T("booru.ui.post.previewLoading"), placeholder.Text);
+
+                BitmapDisposalProbe? rejectedProbe = budgetRejected ? new() : null;
+                void CompleteOriginal()
+                {
+                    if (budgetRejected)
+                    {
+                        originalReady.SetResult(TrackedBitmap.FromPng(Png(1024, 1024), rejectedProbe!));
+                        BooruComponentDispatcher.Wait(rejectedProbe!.Disposed, "budget rejection of oversized saved original");
+                    }
+                    else
+                    {
+                        originalReady.SetResult(null);
+                    }
+                    Settle(window);
+                    BooruComponentDispatcher.DrainJobs();
+                }
+
+                void FailProvider()
+                {
+                    providerReady.SetResult(null);
+                    BooruComponentDispatcher.WaitUntil(
+                        () => model.Search.View.Rows[0].Preview == BooruPreviewState.Unavailable,
+                        "provider preview failure");
+                    Settle(window);
+                }
+
+                if (originalFirst)
+                {
+                    CompleteOriginal();
+                    Assert.True(skeleton.IsLoading);
+                    Assert.True(skeleton.IsWatchingPulse);
+                    FailProvider();
+                }
+                else
+                {
+                    FailProvider();
+                    Assert.True(skeleton.IsLoading);
+                    Assert.True(skeleton.IsWatchingPulse);
+                    CompleteOriginal();
+                }
+
+                Assert.False(skeleton.IsLoading);
+                Assert.False(skeleton.IsWatchingPulse);
+                Assert.False(skeleton.IsPulseActive);
+                Assert.Equal(Texts.T("booru.ui.post.previewUnavailable"), placeholder.Text);
+                if (rejectedProbe is not null) Assert.Equal(1, rejectedProbe.Disposals);
+            }
+            finally
+            {
+                providerReady.TrySetResult(null);
+                originalReady.TrySetResult(null);
+                window.Close();
+                if (reservedShown && reservedPreview is not null)
+                    PreviewPixelBudget.Shared.Withdraw(reservedPreview, PreviewOwner.GalleryStrip);
+                reservedPreview?.Dispose();
+                Config.MediaDecoderOptions.Configure(prior);
+            }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SavedGifPreservesAnimatedSidebarPreviewAndDisposesUnusedStaticOriginal(bool originalFirst) =>
+        InWindow((harness, model, view, window) =>
+        {
+            AvaloniaSynchronizationContext.InstallIfNeeded();
+            using IDisposable motion = EnterMotionScope(MotionPolicy.On);
+            // Two 8x8 frames (red and blue), 90 ms per frame, looping infinitely.
+            const string encodedGif =
+                "R0lGODlhCAAIAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACQAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh+QQBCQABACwAAAAACAAIAIEAAP8AAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7";
+            byte[] gifBytes = Convert.FromBase64String(encodedGif);
+
+            BooruPost basePost = BooruUiFixtures.Post("101", sample: false).Post;
+            var media = basePost.Media!.Select(variant => variant.Role == BooruMediaRole.Original
+                ? variant with { Extension = ".gif", Url = new Uri("https://cdn.donmai.us/original/101.gif"), Width = 8, Height = 8 }
+                : variant).ToArray();
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, BooruPostView.From(basePost with { Media = media }))));
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+
+            TaskCompletionSource<byte[]?> previewReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource originalStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<Bitmap?> originalReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            harness.Previews.OnPreviewAsync = (_, token) => previewReady.Task.WaitAsync(token);
+            view.DecodeSavedOriginal = (_, _, _) =>
+            {
+                originalStarted.TrySetResult();
+                return originalReady.Task;
+            };
+
+            BooruMediaSidebar sidebar = Sidebar(view);
+            try
+            {
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+                BooruComponentDispatcher.WaitUntil(
+                    () => sidebar.IsVisible && originalStarted.Task.IsCompleted,
+                    "the sidebar to show post 101 and start its saved-original decode");
+                Settle(window);
+
+                Image preview = ById<Image>(sidebar, "BooruMediaPreview");
+                BitmapDisposalProbe staticOriginalProbe = new();
+
+                static SKColor? ReadCenterPixel(Image picture)
+                {
+                    if (picture.Source is not Bitmap bitmap) return null;
+                    using MemoryStream stream = new();
+                    bitmap.Save(stream);
+                    stream.Position = 0;
+                    using SKBitmap pixels = SKBitmap.Decode(stream);
+                    return pixels.GetPixel(pixels.Width / 2, pixels.Height / 2);
+                }
+
+                void AssertBothFrames(string stage)
+                {
+                    HashSet<SKColor?> colors = [];
+                    BooruComponentDispatcher.WaitUntil(() =>
+                    {
+                        window.UpdateLayout();
+                        colors.Add(ReadCenterPixel(preview));
+                        return colors.Contains(SKColors.Red) && colors.Contains(SKColors.Blue);
+                    }, $"animated GIF frames during {stage}");
+                }
+
+                if (!originalFirst)
+                {
+                    previewReady.SetResult(gifBytes);
+                    BooruComponentDispatcher.WaitUntil(
+                        () => model.Search.View.Rows[0].Preview == BooruPreviewState.Ready,
+                        "animated GIF preview bytes");
+                    SettlePreview(sidebar, window);
+                    AssertBothFrames("initial animated preview");
+
+                    originalReady.SetResult(TrackedBitmap.FromPng(Png(64, 64), staticOriginalProbe));
+                    BooruComponentDispatcher.Wait(sidebar.SavedOriginalReady, "saved original completion after animated preview");
+                    BooruComponentDispatcher.Wait(staticOriginalProbe.Disposed, "disposal of unused static original");
+                    Settle(window);
+
+                    Assert.Equal(1, staticOriginalProbe.Disposals);
+                    Assert.Equal(BooruGalleryPicture.Preview, sidebar.Picture);
+                    AssertBothFrames("continued animation after static original completed");
+                }
+                else
+                {
+                    originalReady.SetResult(TrackedBitmap.FromPng(Png(64, 64), staticOriginalProbe));
+                    BooruComponentDispatcher.Wait(sidebar.SavedOriginalReady, "initial static original in sidebar");
+                    Settle(window);
+                    Assert.Equal(BooruGalleryPicture.Original, sidebar.Picture);
+                    Assert.Equal(0, staticOriginalProbe.Disposals);
+
+                    previewReady.SetResult(gifBytes);
+                    BooruComponentDispatcher.WaitUntil(
+                        () => model.Search.View.Rows[0].Preview == BooruPreviewState.Ready,
+                        "late animated GIF preview bytes");
+                    BooruComponentDispatcher.Wait(staticOriginalProbe.Disposed, "disposal of superseded static original");
+                    SettlePreview(sidebar, window);
+
+                    Assert.Equal(1, staticOriginalProbe.Disposals);
+                    Assert.Equal(BooruGalleryPicture.Preview, sidebar.Picture);
+                    AssertBothFrames("animated preview superseding static original");
+                }
+
+                Assert.Equal(1, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruSidebar).Bitmaps);
+            }
+            finally
+            {
+                previewReady.TrySetResult(null);
+                originalReady.TrySetResult(null);
+                sidebar.Release();
+                BooruComponentDispatcher.Wait(sidebar.PlaybackCleanup, "GIF playback cleanup");
+            }
+        });
+
+    [Fact]
+    public void ChangedMaximumWidthReplacesAffectedGridSavedOriginalsAndRechecksBeforeAdoptionWithoutRebuilding() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            AvaloniaSynchronizationContext.InstallIfNeeded();
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            BooruUiHarness harness = new();
+            BooruPostView largeSaved = BooruUiFixtures.Post("101"); // Original 1920x1080
+            BooruPostView smallSaved = BooruPostView.From(BooruUiFixtures.Post("102").Post with
+            {
+                Media = BooruUiFixtures.Post("102").Post.Media!.Select(media => media.Role == BooruMediaRole.Original
+                    ? media with { Width = 200, Height = 100 } : media).ToArray()
+            });
+            BooruPostView unsaved = BooruUiFixtures.Post("103");
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, false, largeSaved, smallSaved, unsaved)));
+            byte[] smallPreview = Png(64, 64);
+            harness.Previews.OnPreview = _ => smallPreview;
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+            harness.Queue.States["102"] = BooruLocalState.Loaded;
+
+            int maximumWidth = 2048;
+            ConcurrentDictionary<string, ConcurrentQueue<(BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready)>> requests = new();
+            using BooruWorkbenchModel model = new(harness.Services);
+            using BooruWorkbenchView view = new(model, ownsModel: false);
+            view.RestoreMediaSidebar(false);
+            view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Large, BooruTileFit.Crop);
+            view.GalleryMaximumWidth = () => maximumWidth;
+            view.DecodeSavedOriginal = (identity, limits, token) =>
+            {
+                TaskCompletionSource<Bitmap?> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                requests.GetOrAdd(identity.PostId, _ => new()).Enqueue((limits, token, ready));
+                return ready.Task;
+            };
+
+            Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
+            Window window = new() { Content = view, Width = 1400, Height = 900 };
+            try
+            {
+                Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = 32 });
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Dispatcher.UIThread.RunJobs();
+
+                Image? PreviewImage(string id) => view.GetVisualDescendants().OfType<Image>()
+                    .FirstOrDefault(image => AutomationProperties.GetAutomationId(image) == "BooruPreview:" + id);
+
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+                BooruComponentDispatcher.WaitUntil(() => view.TilePanel?.Children.Count == 3
+                    && model.Search.View.Rows.All(row => row.Preview == BooruPreviewState.Ready)
+                    && PreviewImage("101")?.Source is Bitmap
+                    && PreviewImage("102")?.Source is Bitmap
+                    && PreviewImage("103")?.Source is Bitmap,
+                    "initial large grid tiles and previews");
+                Settle(window);
+
+                BooruTilePanel panel = Assert.IsType<BooruTilePanel>(view.TilePanel);
+                Control[] initialTiles = panel.Children.ToArray();
+                BooruResultRevision revision = model.Search.View.ResultRevision;
+
+                (BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready) req101First = default;
+                (BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready) req102First = default;
+                BooruComponentDispatcher.WaitUntil(
+                    () => requests.TryGetValue("101", out var queue) && queue.TryDequeue(out req101First),
+                    "first saved-original decode for 101");
+                BooruComponentDispatcher.WaitUntil(
+                    () => requests.TryGetValue("102", out var queue) && queue.TryDequeue(out req102First),
+                    "first saved-original decode for 102");
+                Assert.True(req101First.Limits.MaximumWidth > 256,
+                    $"Expected initial target width > 256, got {req101First.Limits.MaximumWidth}.");
+                Assert.False(req101First.Token.IsCancellationRequested);
+                Assert.Equal(200, req102First.Limits.MaximumWidth);
+
+                BitmapDisposalProbe small102Probe = new();
+                req102First.Ready.SetResult(TrackedBitmap.FromPng(Png(200, 100), small102Probe));
+                BooruComponentDispatcher.WaitUntil(
+                    () => PreviewImage("102")?.Source is Bitmap b102 && b102.PixelSize == new PixelSize(200, 100),
+                    "the small saved original for 102");
+                Bitmap bound102 = Assert.IsAssignableFrom<Bitmap>(PreviewImage("102")!.Source);
+
+                // Lowering MaximumWidth cancels and replaces 101's in-flight decode in place without rebuilding tiles or touching 102.
+                maximumWidth = 256;
+                view.RefreshTabTitles();
+                Settle(window);
+
+                Assert.Equal(revision, model.Search.View.ResultRevision);
+                Assert.Same(panel, view.TilePanel);
+                for (int i = 0; i < initialTiles.Length; i++) Assert.Same(initialTiles[i], panel.Children[i]);
+                Assert.True(req101First.Token.IsCancellationRequested);
+
+                (BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready) req101Second = default;
+                BooruComponentDispatcher.WaitUntil(
+                    () => requests.TryGetValue("101", out var queue) && queue.TryDequeue(out req101Second),
+                    "bounded replacement decode for 101");
+                Assert.Equal(256, req101Second.Limits.MaximumWidth);
+                Assert.False(req101Second.Token.IsCancellationRequested);
+                Assert.True(!requests.TryGetValue("102", out var queue102) || queue102.IsEmpty);
+                Assert.Equal(0, small102Probe.Disposals);
+                Assert.Same(bound102, PreviewImage("102")!.Source);
+
+                // A late result from the superseded wider decode is disposed and never published.
+                BitmapDisposalProbe stale101Probe = new();
+                req101First.Ready.SetResult(TrackedBitmap.FromPng(Png(534, 300), stale101Probe));
+                BooruComponentDispatcher.Wait(stale101Probe.Disposed, "disposal of stale wider decode for 101");
+                Settle(window);
+                Assert.Equal(1, stale101Probe.Disposals);
+                Assert.NotEqual(new PixelSize(534, 300), Assert.IsAssignableFrom<Bitmap>(PreviewImage("101")!.Source).PixelSize);
+
+                BitmapDisposalProbe bounded101Probe = new();
+                req101Second.Ready.SetResult(TrackedBitmap.FromPng(Png(256, 144), bounded101Probe));
+                BooruComponentDispatcher.WaitUntil(
+                    () => PreviewImage("101")?.Source is Bitmap b101 && b101.PixelSize == new PixelSize(256, 144),
+                    "bounded saved original for 101");
+                Assert.Equal(0, bounded101Probe.Disposals);
+
+                // Raising MaximumWidth replaces the loaded 256px original; lowering it again before RefreshTabTitles must reject adoption on re-check.
+                maximumWidth = 2048;
+                view.RefreshTabTitles();
+                Settle(window);
+                BooruComponentDispatcher.Wait(bounded101Probe.Disposed, "disposal of 256px original after raising limit");
+                Assert.Equal(1, bounded101Probe.Disposals);
+
+                (BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready) req101Third = default;
+                BooruComponentDispatcher.WaitUntil(
+                    () => requests.TryGetValue("101", out var queue) && queue.TryDequeue(out req101Third),
+                    "wider decode for 101 after raising limit");
+                Assert.True(req101Third.Limits.MaximumWidth > 256);
+                Assert.False(req101Third.Token.IsCancellationRequested);
+
+                maximumWidth = 256;
+                BitmapDisposalProbe recheckRejectedProbe = new();
+                req101Third.Ready.SetResult(TrackedBitmap.FromPng(Png(534, 300), recheckRejectedProbe));
+                BooruComponentDispatcher.Wait(recheckRejectedProbe.Disposed, "rejection of oversized decode on adoption limit re-check");
+                Settle(window);
+                Assert.Equal(1, recheckRejectedProbe.Disposals);
+
+                (BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready) req101Fourth = default;
+                BooruComponentDispatcher.WaitUntil(
+                    () => requests.TryGetValue("101", out var queue) && queue.TryDequeue(out req101Fourth),
+                    "replacement bounded decode after adoption limit re-check");
+                Assert.Equal(256, req101Fourth.Limits.MaximumWidth);
+
+                BitmapDisposalProbe final101Probe = new();
+                req101Fourth.Ready.SetResult(TrackedBitmap.FromPng(Png(256, 144), final101Probe));
+                BooruComponentDispatcher.WaitUntil(
+                    () => PreviewImage("101")?.Source is Bitmap finalB101 && finalB101.PixelSize == new PixelSize(256, 144),
+                    "final bounded saved original for 101");
+                Assert.Equal(0, final101Probe.Disposals);
+                Assert.Equal(revision, model.Search.View.ResultRevision);
+                Assert.Same(panel, view.TilePanel);
+                for (int i = 0; i < initialTiles.Length; i++) Assert.Same(initialTiles[i], panel.Children[i]);
+                Assert.Equal(0, small102Probe.Disposals);
+                Assert.Same(bound102, PreviewImage("102")!.Source);
+            }
+            finally
+            {
+                foreach (var queue in requests.Values)
+                    while (queue.TryDequeue(out var pending)) pending.Ready.TrySetResult(null);
+                window.Close();
+                Config.MediaDecoderOptions.Configure(prior);
+            }
+        });
 
     private sealed class LayoutCycleLog(ILogSink? previous) : ILogSink
     {
@@ -2400,6 +2841,63 @@ public sealed class BooruMediaSidebarTests
 
     private static KeyEventArgs KeyPress(Key key, Control source, KeyModifiers modifiers = KeyModifiers.None) =>
         new() { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = source };
+
+    private sealed class BitmapDisposalProbe(Action? beforeDispose = null)
+    {
+        private int _disposals;
+        private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal int Disposals => Volatile.Read(ref _disposals);
+        internal Task Disposed => _disposed.Task;
+
+        internal bool RecordDispose()
+        {
+            beforeDispose?.Invoke();
+            bool first = Interlocked.Increment(ref _disposals) == 1;
+            _disposed.TrySetResult();
+            return first;
+        }
+    }
+
+    private sealed class TrackedBitmap(Stream stream, BitmapDisposalProbe probe) : Bitmap(stream)
+    {
+        internal static TrackedBitmap FromPng(byte[] png, BitmapDisposalProbe probe)
+        {
+            using MemoryStream stream = new(png, writable: false);
+            return new TrackedBitmap(stream, probe);
+        }
+
+        public override void Dispose()
+        {
+            if (probe.RecordDispose()) base.Dispose();
+        }
+    }
+
+    private static IDisposable EnterMotionScope(string setting)
+    {
+        string? savedMotion = Environment.GetEnvironmentVariable("MEOWCHAN_MOTION");
+        string? savedReduced = Environment.GetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION");
+        string savedSetting = MotionPolicy.Setting;
+        bool savedOs = MotionPolicy.OsReduced;
+        Environment.SetEnvironmentVariable("MEOWCHAN_MOTION", null);
+        Environment.SetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION", null);
+        MotionPolicy.SetOsReduced(false);
+        MotionPolicy.SetSetting(setting);
+        MotionPolicy.Refresh();
+        return new MotionScope(savedMotion, savedReduced, savedSetting, savedOs);
+    }
+
+    private sealed class MotionScope(string? motion, string? reduced, string setting, bool osReduced) : IDisposable
+    {
+        public void Dispose()
+        {
+            Environment.SetEnvironmentVariable("MEOWCHAN_MOTION", motion);
+            Environment.SetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION", reduced);
+            MotionPolicy.SetOsReduced(osReduced);
+            MotionPolicy.SetSetting(setting);
+            MotionPolicy.Refresh();
+        }
+    }
 
     private sealed class SampleTime
     {
