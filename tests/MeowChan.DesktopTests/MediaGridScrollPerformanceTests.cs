@@ -37,6 +37,8 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     private const double MediaMeasureP95Milliseconds = 8;
     // Managed UI-thread bytes, averaged over the scroll. Skia pixel buffers and worker allocations are separate.
     private const long MaxMeanBytesPerStep = 512 * 1024;
+    // A compact row must not rebuild the hidden file-line star or relabel on every viewport entry.
+    private const long ArchiveListMaxMeanBindBytesPerStep = 16 * 1024;
 
     [Fact]
     public void MediaGridKeepsScrollWorkWithinViewportBudget() => Run(() => MeasureGrid(warmCache: false));
@@ -261,10 +263,20 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             window.UpdateLayout();
             ScrollViewer scroll = ScrollOf(list);
             Control first = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0));
+            Dictionary<ArchiveFavoriteButton, object?> starsBefore = list.GetVisualDescendants()
+                .OfType<ArchiveFavoriteButton>()
+                .ToDictionary(star => star, star => star.Content);
+            Assert.NotEmpty(starsBefore);
             ScrollResult result = MeasureList("Archive list", window, list, scroll, Math.Max(1, first.Bounds.Height / 2),
                 appBudgetMs: ArchiveListAppStepP95Milliseconds);
             Assert.True(result.ThumbnailRequests > 0);
+            Assert.InRange(result.MeanBindBytes, 0, ArchiveListMaxMeanBindBytesPerStep);
             CheckMountedRebind(window, list, scroll);
+            foreach ((ArchiveFavoriteButton star, object? content) in starsBefore)
+            {
+                Assert.False(star.IsVisible);
+                Assert.Same(content, star.Content);
+            }
         }
         finally
         {
@@ -744,13 +756,14 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
         output.WriteLine(FormattableString.Invariant($"Layout mean/p95 {meanLayoutMs:F2}/{layoutP95:F2} ms, notifications {layoutPasses}"));
         output.WriteLine(FormattableString.Invariant($"Render timer p95 {P95(samples.Select(sample => sample.TickMs)):F2} ms, dispatcher + trailing layout p95 {P95(samples.Select(sample => sample.DispatcherMs)):F2} ms"));
         int[] calls = new int[phases.GetLength(1)];
-        double measureP95 = 0;
+        double measureP95 = 0, meanBindBytes = 0;
         for (int phase = 0; phase < phases.GetLength(1); phase++)
         {
             ScrollWorkProbe.Sample[] values = Enumerable.Range(0, ScrollSteps).Select(step => phases[step, phase]).ToArray();
             calls[phase] = values.Sum(value => value.Calls);
             double phaseP95 = P95(values.Select(value => value.Milliseconds));
             if (phase == (int)ScrollWorkProbe.Phase.Measure) measureP95 = phaseP95;
+            if (phase == (int)ScrollWorkProbe.Phase.Bind) meanBindBytes = values.Average(value => value.Bytes);
             output.WriteLine(FormattableString.Invariant($"{(ScrollWorkProbe.Phase)phase}: {calls[phase]} calls, inclusive p95 {phaseP95:F2} ms/step, mean {values.Average(value => value.Bytes):F0} UI bytes/step"));
         }
         double outsideMeasureP95 = P95(Enumerable.Range(0, ScrollSteps).Select(step =>
@@ -760,7 +773,8 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
         Assert.InRange(appP95, 0, appBudgetMs);
         Assert.InRange(meanBytes, 0, MaxMeanBytesPerStep);
         return new(peakRealized, calls[(int)ScrollWorkProbe.Phase.Template],
-            calls[(int)ScrollWorkProbe.Phase.ThumbnailRequest], calls[(int)ScrollWorkProbe.Phase.ThumbnailCacheHit], measureP95);
+            calls[(int)ScrollWorkProbe.Phase.ThumbnailRequest], calls[(int)ScrollWorkProbe.Phase.ThumbnailCacheHit], measureP95,
+            meanBindBytes, meanBytes);
 
         void CountLayout(object? sender, EventArgs args) => layoutPasses++;
     }
@@ -798,7 +812,8 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
         return new MediaLibraryTileRow(new MediaLibraryTile(entry, [entry]), index);
     }
 
-    private readonly record struct ScrollResult(int PeakRealized, int Templates, int ThumbnailRequests, int CacheHits, double MeasureP95);
+    private readonly record struct ScrollResult(int PeakRealized, int Templates, int ThumbnailRequests, int CacheHits, double MeasureP95,
+        double MeanBindBytes, double MeanTotalBytes);
     private readonly record struct ScrollSample(double LayoutMs, double DispatcherMs, double TickMs, long Bytes)
     {
         internal double AppMs => LayoutMs + DispatcherMs;
