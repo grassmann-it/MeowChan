@@ -473,32 +473,45 @@ public partial class MainWindow
         return built;
     }
 
-    private CancellationTokenSource? _mediaGalleryResolutionVisit;
+    private long _mediaGalleryResolutionRequest;
+    private CancellationTokenSource? _mediaGalleryResolution;
+    private Action? _detachMediaGalleryPresentation;
+    internal Func<CancellationToken, Task<ArchiveReader>>? OpenMediaGalleryArchiveForTests { get; set; }
 
-    private void CancelPendingMediaGalleryResolution()
+    private bool CancelPendingMediaGalleryResolution()
     {
-        CancellationTokenSource? visit = _mediaGalleryResolutionVisit;
-        _mediaGalleryResolutionVisit = null;
-        visit?.Cancel();
-        visit?.Dispose();
+        ++_mediaGalleryResolutionRequest;
+        CancellationTokenSource? previous = _mediaGalleryResolution;
+        _mediaGalleryResolution = null;
+        _detachMediaGalleryPresentation?.Invoke();
+        _detachMediaGalleryPresentation = null;
+        previous?.Cancel();
+        return previous != null;
     }
 
     private async Task OpenMediaLibraryGalleryAsync(IReadOnlyList<MediaLibraryEntry> window, int start, Func<bool>? current = null,
         bool useThreadCount = true, bool fromAlbum = false, CancellationToken cancellationToken = default,
-        bool continuesBooruHandoff = false)
+        bool continuesBooruHandoff = false, bool fromMenu = false)
     {
         // Direct tile/selection opens have no menu guard of their own. Keep the host's
         // navigation revision and any caller's stricter frozen-menu guard throughout admission.
         Func<bool> hostCurrent = CaptureMediaPageMenuGuard();
-        if (_mediaPage is not { } page || !hostCurrent() || current?.Invoke() == false
-            || start < 0 || start >= window.Count) return;
+        if (_mediaPage is not { } page || ShellHiddenNow || !hostCurrent() || current?.Invoke() == false
+            || cancellationToken.IsCancellationRequested || start < 0 || start >= window.Count) return;
+        Func<bool> scopeCurrent = page.CaptureGalleryScope(fromAlbum);
+        if (!scopeCurrent()) return;
         MediaLibraryEntry chosen = window[start];
+        long contentGeneration = GalleryContentGeneration();
+        bool checkContentGeneration = BooruMediaIdentity.IsBooruThread(chosen.Thread);
+        Control? menuOrigin = fromMenu ? FocusManager?.GetFocusedElement() as Control : null;
         IReadOnlyList<MediaLibraryEntry> shown = page.ShownEntries;
         IReadOnlyList<MediaLibraryTile> tiles = page.Tiles;
         MediaLibrarySort sort = page.Sort;
         MediaLibraryFilter? filter = fromAlbum ? null : page.CurrentFilter();
-        _mediaGalleryResolutionVisit ??= new CancellationTokenSource();
-        using var resolution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _mediaGalleryResolutionVisit.Token);
+        CancelPendingMediaGalleryResolution();
+        long request = _mediaGalleryResolutionRequest;
+        using var resolution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _mediaGalleryResolution = resolution;
         bool presentationCurrent = true;
         void OnPresentationChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
@@ -509,11 +522,35 @@ public partial class MainWindow
                 && filter == page.CurrentFilter() && shown.SequenceEqual(page.ShownEntries);
             if (!presentationCurrent) resolution.Cancel();
         }
-        bool Current() => !resolution.IsCancellationRequested && hostCurrent() && presentationCurrent && current?.Invoke() != false;
-        if (!fromAlbum) page.Grid.PropertyChanged += OnPresentationChanged;
+        bool Current() => request == _mediaGalleryResolutionRequest && !resolution.IsCancellationRequested && !ShellHiddenNow
+            && hostCurrent() && scopeCurrent() && presentationCurrent && current?.Invoke() != false
+            && (!checkContentGeneration || contentGeneration == GalleryContentGeneration());
+        void DetachPresentation() { if (!fromAlbum) page.Grid.PropertyChanged -= OnPresentationChanged; }
+        if (!fromAlbum)
+        {
+            page.Grid.PropertyChanged += OnPresentationChanged;
+            _detachMediaGalleryPresentation = DetachPresentation;
+        }
         try
         {
-            IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveInBackgroundAsync(window, _session.OpenArchiveReaderAsync,
+            if (fromMenu)
+            {
+                // A menu admits the exact occurrence with a full original check. Reserve the request before
+                // hashing a loose folder file or reading its archive so a later direct open can cancel it.
+                await HashFolderItemForActionAsync(chosen, resolution.Token);
+                if (!Current()) return;
+                GalleryEntry? admitted = await Task.Run(() => _session.AllowsLocalMediaThread(chosen.Thread)
+                    ? MediaMenuIdentity.ResolveAsync(chosen, _session.OpenArchiveReaderAsync, _session.OpenMediaManifestAsync,
+                        () => !resolution.IsCancellationRequested, resolution.Token, _session.ReadBooruCatalog, _session.ReadManualImportCatalog)
+                    : Task.FromResult<GalleryEntry?>(null), resolution.Token);
+                if (!Current()) return;
+                if (admitted == null)
+                {
+                    ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "media.menu");
+                    return;
+                }
+            }
+            IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveInBackgroundAsync(window, OpenMediaGalleryArchiveForTests ?? _session.OpenArchiveReaderAsync,
                 _session.OpenMediaManifestAsync, resolution.Token, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog,
                 folderStart: start, folderHashWindow: fromAlbum ? window.Count : _session.Config.FolderSourceGalleryHashWindow);
             GalleryEntry? first = entries.FirstOrDefault(entry => MediaMenuIdentity.Matches(chosen, entry));
@@ -523,7 +560,7 @@ public partial class MainWindow
                 ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "media.gallery");
                 return;
             }
-            ThreadGalleryPositions? threadPositions = useThreadCount ? await page.ThreadPositionsForGalleryAsync(shown, tiles, window, entries) : null;
+            ThreadGalleryPositions? threadPositions = useThreadCount ? await page.ThreadPositionsForGalleryAsync(shown, tiles, window, entries, resolution.Token) : null;
             if (!Current()) return;
             // The grid is the origin: closing the gallery returns focus to the selected tile, not to the page shell.
             // A still pending second restore of an earlier "Back to media" must not move selection and focus under the gallery.
@@ -541,7 +578,16 @@ public partial class MainWindow
         {
             if (Current()) ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error, operation: "media.gallery");
         }
-        finally { if (!fromAlbum) page.Grid.PropertyChanged -= OnPresentationChanged; }
+        finally
+        {
+            if (request == _mediaGalleryResolutionRequest)
+            {
+                _mediaGalleryResolution = null;
+                _detachMediaGalleryPresentation = null;
+                DetachPresentation();
+                if (fromMenu) RefreshMediaPageAfterMenuAction(menuOrigin, hostCurrent, Current);
+            }
+        }
     }
 
     private async Task<IReadOnlyList<GalleryEntry>> ResolveMediaComparisonAsync(
@@ -599,12 +645,10 @@ public partial class MainWindow
         ExecuteMediaLibraryMenuActionAsync(id, indexed, presentationCurrent, taggingCurrent: null);
 
     private Task OpenMediaLibraryGalleryFromMenuAsync(IReadOnlyList<MediaLibraryEntry> window, int start, Func<bool> presentationCurrent) =>
-        start < 0 || start >= window.Count ? Task.CompletedTask :
-            ExecuteMediaLibraryMenuActionAsync("gallery.open", window[start], presentationCurrent, taggingCurrent: null,
-                openGallery: current => OpenMediaLibraryGalleryAsync(window, start, current));
+        OpenMediaLibraryGalleryAsync(window, start, presentationCurrent, fromMenu: true);
 
     private async Task ExecuteMediaLibraryMenuActionAsync(string id, MediaLibraryEntry indexed, Func<bool> presentationCurrent,
-        Func<bool>? taggingCurrent, Func<Func<bool>, Task>? openGallery = null)
+        Func<bool>? taggingCurrent)
     {
         Func<bool> hostCurrent = taggingCurrent ?? CaptureMediaPageMenuGuard();
         bool Current() => hostCurrent() && presentationCurrent() && _session.AllowsLocalMediaThread(indexed.Thread);
@@ -630,9 +674,6 @@ public partial class MainWindow
             }
             switch (id)
             {
-                case "gallery.open" when openGallery != null:
-                    await openGallery(Current);
-                    break;
                 case "favorites.toggle": await ToggleGalleryFavoriteAsync(entry); break;
                 // The favourite keys write an explicit target (M adds, U removes), so a repeat can never flip it back.
                 case "favorites.add": await SetGalleryFavoriteAsync(entry, true); break;
@@ -737,11 +778,11 @@ public partial class MainWindow
     }
 
     // A folder source file is written to (favorite, rating, tags) only once its bytes are hashed; a user action may hash any size.
-    private async Task HashFolderItemForActionAsync(MediaLibraryEntry indexed)
+    private async Task HashFolderItemForActionAsync(MediaLibraryEntry indexed, CancellationToken token = default)
     {
         if (indexed.FolderItemId is not { } id || indexed.Sha256 != null || indexed.Presence != MediaLibraryPresence.Present
             || !FolderSources.FolderSourceIdentity.TryParseId(id, out Guid item)) return;
-        try { await _session.HashFolderItemAsync(item, FolderSources.FolderSourceHashPriority.UserAction); }
+        try { await _session.HashFolderItemAsync(item, FolderSources.FolderSourceHashPriority.UserAction, token); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException
             or Microsoft.Data.Sqlite.SqliteException) { /* Resolution below then reports the file as unavailable. */ }
     }

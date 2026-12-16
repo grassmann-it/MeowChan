@@ -66,6 +66,7 @@ public partial class MainWindow
         UpdatePerformanceSamplingState();
         if (hidden)
         {
+            CancelPendingMediaGalleryResolution();
             FlushPendingWorkspacePage();
             return;
         }

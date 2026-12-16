@@ -1026,6 +1026,7 @@ public partial class MainWindow
             { e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Tagging && _taggingPage?.TryDismissClearQuestion() == true)
             { e.Handled = true; return; }
+            if (_gallery == null && CancelPendingMediaGalleryResolution()) { e.Handled = true; return; }
             if (WindowState == WindowState.FullScreen) { e.Handled = true; LeaveFullscreen(); return; }
             if (_gallery != null && !_gallerySuspended) { e.Handled = true; CloseGallery(); return; }
             if (_largeReaderOpen) { e.Handled = true; CloseLargeReaderFromEscape(); return; }

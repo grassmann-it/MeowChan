@@ -105,11 +105,12 @@ public sealed partial class MediaPage
     }
 
     internal async Task<ThreadGalleryPositions?> ThreadPositionsForGalleryAsync(IReadOnlyList<MediaLibraryEntry> shown,
-        IReadOnlyList<MediaLibraryTile> tiles, IReadOnlyList<MediaLibraryEntry> window, IReadOnlyList<GalleryEntry> entries)
+        IReadOnlyList<MediaLibraryTile> tiles, IReadOnlyList<MediaLibraryEntry> window, IReadOnlyList<GalleryEntry> entries,
+        CancellationToken token)
     {
         ResourceId? thread = _mediaCountThread;
         if (!IsUnfilteredThreadMedia || shown.Any(entry => entry.Thread != thread)) return null;
-        await _mediaCountTask;
+        await _mediaCountTask.WaitAsync(token);
         if (thread != _mediaCountThread || !IsUnfilteredThreadMedia || _threadMedia is not { } media) return null;
         IEnumerable<MediaLibraryEntry> groupedOccurrences = tiles.Where(tile => tile.IsGroup)
             .SelectMany(tile => tile.Occurrences).Where(entry => entry.Thread == thread);

@@ -823,7 +823,11 @@ public partial class MainWindow
         Action? focusWalkReturn = _galleryFocusWalkReturn;
         _galleryFocusWalkReturn = null;
         TagQueueKey? lastTagged = EndGalleryTagging(persist: true); // the tagging mode ends with its gallery and keeps the resume point (PT3)
-        if (cancelPendingOpen) _archivePage?.CancelPendingGalleryOpen();
+        if (cancelPendingOpen)
+        {
+            CancelPendingMediaGalleryResolution();
+            _archivePage?.CancelPendingGalleryOpen();
+        }
         TrackGalleryCleanup(FlushGalleryPreferencesAsync());
         GalleryEntry? current = _galleryIndex >= 0 && _galleryIndex < _galleryEntries.Count ? _galleryEntries[_galleryIndex] : null;
         bool followReader = restoreOrigin && _galleryReaderOrigin;

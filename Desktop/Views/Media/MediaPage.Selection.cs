@@ -685,6 +685,12 @@ public sealed partial class MediaPage
             && boundary == _stampBoundaryVersion && (!trackSelection || selection == _selectionStamp);
     }
 
+    internal Func<bool> CaptureGalleryScope(bool fromAlbum)
+    {
+        Func<bool> scope = CaptureMediaPersonScope(trackSelection: !fromAlbum);
+        return () => scope() && !IndexActionsBlocked && (fromAlbum || !MatchProjectionPending && FilterError == null);
+    }
+
     private static MediaSelectionTagServices GuardTagWrites(MediaSelectionTagServices services, Func<bool> current, CancellationToken scopeToken)
     {
         async Task<T> WriteAsync<T>(CancellationToken token, Func<CancellationToken, Task<T>> write)

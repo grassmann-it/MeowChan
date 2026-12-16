@@ -99,6 +99,62 @@ public sealed class GalleryFilmstripInteractionTests
     }, thirdImage: true);
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyTheLatestMediaGalleryRequestCanOpen(bool olderFinishesFirst) => WithShell(1440, 900, async main =>
+    {
+        Click(main.FindControl<Button>("MediaNavigationButton")!);
+        MediaPage page = Assert.IsType<MediaPage>(main.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        var rows = page.Grid.Items.OfType<MediaLibraryTileRow>().Take(2).ToArray();
+        Assert.Equal(2, rows.Length);
+        TaskCompletionSource<CancellationToken>[] entered = [new(TaskCreationOptions.RunContinuationsAsynchronously),
+            new(TaskCreationOptions.RunContinuationsAsynchronously)];
+        TaskCompletionSource[] release = [new(TaskCreationOptions.RunContinuationsAsynchronously),
+            new(TaskCreationOptions.RunContinuationsAsynchronously)];
+        int calls = 0;
+        main.OpenMediaGalleryArchiveForTests = async token =>
+        {
+            int call = Interlocked.Increment(ref calls) - 1;
+            entered[call].SetResult(token);
+            await release[call].Task;
+            return await main.SessionHost.OpenArchiveReaderAsync(CancellationToken.None);
+        };
+
+        try
+        {
+            page.Grid.SelectedItem = rows[0];
+            Task older = page.OpenSelectedAsync();
+            CancellationToken olderToken = await entered[0].Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            page.Grid.SelectedItem = rows[1];
+            Task latest = page.OpenSelectedAsync();
+            await entered[1].Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.True(olderToken.IsCancellationRequested);
+            if (olderFinishesFirst)
+            {
+                release[0].SetResult();
+                await older;
+                Assert.False(main.FindControl<ContentControl>("GalleryHost")!.IsEffectivelyVisible);
+            }
+
+            release[1].SetResult();
+            await latest;
+            await WaitForGalleryAsync(main, rows[1].Entry.Name!);
+            Press(main, Key.Escape, PhysicalKey.Escape);
+            await BooruTestSupport.WaitAsync(() => !main.FindControl<ContentControl>("GalleryHost")!.IsEffectivelyVisible, "closing the latest gallery");
+            release[0].TrySetResult();
+            await older;
+            Assert.False(main.FindControl<ContentControl>("GalleryHost")!.IsEffectivelyVisible);
+            Assert.Equal(rows[1].Entry, Assert.IsType<MediaLibraryTileRow>(page.Grid.SelectedItem).Entry);
+        }
+        finally
+        {
+            foreach (TaskCompletionSource waiter in release) waiter.TrySetResult();
+        }
+    }, thirdImage: true);
+
+    [Theory]
     [InlineData("Reader button")]
     [InlineData("Reader return shortcut")]
     [InlineData("Fullscreen Escape")]
