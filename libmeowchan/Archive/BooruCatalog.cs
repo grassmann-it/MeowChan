@@ -608,6 +608,7 @@ internal sealed class BooruCatalogStore
     private readonly object _sync = new();
     private readonly ProfileLease _lease;
     private readonly string _path;
+    private readonly Func<string, RegularProfileFileIdentity?> _identifyCatalog;
     private readonly JsonSerializerOptions _json;
     private readonly CatalogChanges _changes;
     private Cache? _cache;
@@ -618,13 +619,15 @@ internal sealed class BooruCatalogStore
     private long _cachedReads;
     private bool _sweptTemporaries;
 
-    internal BooruCatalogStore(string profileDirectory, ProfileLease lease)
+    internal BooruCatalogStore(string profileDirectory, ProfileLease lease,
+        Func<string, RegularProfileFileIdentity?>? identifyCatalog = null)
     {
         ArgumentNullException.ThrowIfNull(lease);
         string directory = ProfileLease.NormalizeDirectory(profileDirectory);
         lease.EnsureMatches(directory);
         _lease = lease;
         _path = Path.Combine(lease.ProfileDirectory, FileName);
+        _identifyCatalog = identifyCatalog ?? RegularProfileFile.TryGetIdentity;
         _json = CreateJsonOptions();
         _changes = ChangesByProfile.GetValue(lease, static profile => new CatalogChanges(profile));
     }
@@ -925,6 +928,11 @@ internal sealed class BooruCatalogStore
     internal BooruCatalogSnapshot Read(bool sweepTemporaries) => _lease.RunExclusive(() =>
     {
         lock (_sync) return LoadLocked(sweepTemporaries).ForPresentation(this);
+    });
+
+    internal BooruCatalogSnapshot ReadForTabAdmission() => _lease.RunExclusive(() =>
+    {
+        lock (_sync) return LoadLocked(sweepTemporaries: false, requireStrongIdentity: true).ForPresentation(this);
     });
 
     internal BooruCatalogSnapshot ReadStorageRelocationSnapshot() => _lease.RunExclusive(() =>
@@ -1649,15 +1657,16 @@ internal sealed class BooruCatalogStore
     }
 
     /// <summary>Caller holds the lease monitor and <see cref="_sync"/>.</summary>
-    private Cache LoadLocked(bool sweepTemporaries = true)
+    private Cache LoadLocked(bool sweepTemporaries = true, bool requireStrongIdentity = false)
     {
         if (sweepTemporaries && !_sweptTemporaries)
         {
             _sweptTemporaries = true;
             SweepOrphanedTemporaries();
         }
-        RegularProfileFileIdentity? before = RegularProfileFile.TryGetIdentity(_path);
-        if (before is { } current && _cache is { Identity: { } cached } hit && cached == current)
+        RegularProfileFileIdentity? before = _identifyCatalog(_path);
+        if (before is { } current && (!requireStrongIdentity || RegularProfileFile.IsStableWindowsHandleIdentity(current))
+            && _cache is { Identity: { } cached } hit && cached == current)
         {
             Interlocked.Increment(ref _cachedReads);
             return hit;
@@ -1670,9 +1679,11 @@ internal sealed class BooruCatalogStore
         try { bytes = ReadBounded(_path, out opened); }
         catch (FileNotFoundException) { return new Cache(BooruCatalogSnapshot.Empty, 0, null); }
         Interlocked.Increment(ref _fullReads);
-        RegularProfileFileIdentity? after = RegularProfileFile.TryGetIdentity(_path);
+        RegularProfileFileIdentity? after = _identifyCatalog(_path);
         RegularProfileFileIdentity? identity = before is { } stable && after == stable
             && (opened == stable || stable is { Inode: 0, InodeHigh: 0 }) ? stable : null;
+        if (requireStrongIdentity && identity is { } candidate && !RegularProfileFile.IsStableWindowsHandleIdentity(candidate))
+            identity = null;
         BooruCatalogSnapshot snapshot = FreezeSnapshot(ParseForLease(bytes, opened == identity ? opened : null),
             out BooruCatalogVocabulary vocabulary, out BooruTagTable? tagTable);
         BooruWatcherPauseFile.Generation? timedPauses = BooruWatcherPauseFile.Read(_path, bytes, identity);

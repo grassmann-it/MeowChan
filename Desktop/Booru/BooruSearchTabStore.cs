@@ -344,7 +344,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     {
         using var measurement = PerformanceDiagnostics.Measure("booru.tabs.catalog", trace);
         BooruCatalogSnapshot? catalog;
-        try { catalog = _catalog.Read(sweepTemporaries: false); }
+        try { catalog = _catalog.ReadForTabAdmission(); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             _logger.Warning("Saved Booru tab rows are redacted while the local catalog is unreadable");
