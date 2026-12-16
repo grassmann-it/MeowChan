@@ -284,7 +284,7 @@ public partial class MainWindow
         {
             // Let the menu close and return focus to its owner before opening Settings.
             if (!_restoreCompleted || _isClosing || _selectedPage != WorkspacePage.Downloads || _largeReaderOpen
-                || !NavigateWorkspace(WorkspacePage.Settings)) return;
+                || !OpenSettingsPage()) return;
             _downloadRecheckSettingsVisit = true;
             _settingsEditor?.SetDownloadsReturn(ReturnFromDownloadRecheckSettings);
             RevealSettingsField(SettingsFieldId.RecheckTimer);

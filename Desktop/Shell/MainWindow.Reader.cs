@@ -53,7 +53,7 @@ public partial class MainWindow
         }
         WorkspacePage origin = _selectedPage;
         Action restorePlace = ArchivePage.CaptureReaderSettingsReturn(() => _largeReaderOpen && !_isClosing);
-        if (!NavigateWorkspaceCore(WorkspacePage.Settings, activateArchive: false, openDisabledBooru: false, preserveReader: true)) return;
+        if (!OpenSettingsPage(activateArchive: false, preserveReader: true, ignoreReaderOverlay: true)) return;
 
         // Keep the frame and its return routes alive while Settings is shown.
         _readerSettingsVisit = new(origin, restorePlace);

@@ -409,6 +409,8 @@ public partial class MainWindow
         ForwardStartupCapabilitiesTo(_settingsEditor);
         _settingsEditor.ApplyWorkView(_workViews.Current, viewChanged: true);
         _workViews.Changed += OnSettingsWorkViewChanged;
+        if (_readerSettingsVisit != null) _settingsEditor.SetReaderReturn(ReturnFromReaderSettings);
+        if (_downloadRecheckSettingsVisit) _settingsEditor.SetDownloadsReturn(ReturnFromDownloadRecheckSettings);
         using (PerformanceDiagnostics.Measure("shell.settings.attach"))
             SettingsPageHost.Content = _settingsEditor;
         DisposeStartupPlaceholder(WorkspacePage.Settings);
@@ -421,6 +423,7 @@ public partial class MainWindow
         // The gallery may have changed its live View layout before Settings was built.
         editor.RefreshConfirmedGalleryFilmstrip(GalleryLayoutNow().View.Filmstrip != false);
         editor.RefreshVisibleBooruAccounts();
+        if (TryApplyPendingSettingsReveal(editor)) return;
         using (PerformanceDiagnostics.Measure("shell.settings.focus"))
         {
             editor.RevealCurrentError();
@@ -432,17 +435,22 @@ public partial class MainWindow
 
     private void OnSettingsMenuItemClick(object? sender, RoutedEventArgs e)
     {
-        // Deep links use NavigateWorkspace or SettingsEditor directly. Only the plain click
-        // can delay mounting the editor until the feedback has reached the compositor.
-        Compositor? compositor = _settingsEditor == null && IsVisible && WindowState != WindowState.Minimized
-            && !ReaderHost.IsVisible ? ElementComposition.GetElementVisual(this)?.Compositor : null;
-        if (!NavigateWorkspaceCore(WorkspacePage.Settings, activateArchive: true, openDisabledBooru: false,
-                deferSettingsEditor: compositor != null)) return;
-        RecordStartupInputAccepted(WorkspacePage.Settings);
-        if (compositor == null || _cancelSettingsPageLoad != null
-            || SettingsPageHost.Content is not StartupPagePlaceholder placeholder) return;
+        ClearPendingSettingsReveal();
+        OpenSettingsPage();
+    }
 
-        OpenActions.Start(() => CompleteSettingsPageLoadAsync(placeholder, compositor), "settings.navigate");
+    private bool OpenSettingsPage(bool activateArchive = true, bool preserveReader = false, bool ignoreReaderOverlay = false)
+    {
+        // Plain clicks and deep links share the same deferred placeholder path while the editor has not been built yet.
+        Compositor? compositor = _settingsEditor == null && IsVisible && WindowState != WindowState.Minimized
+            && (ignoreReaderOverlay || !ReaderHost.IsVisible) ? ElementComposition.GetElementVisual(this)?.Compositor : null;
+        if (!NavigateWorkspaceCore(WorkspacePage.Settings, activateArchive: activateArchive, openDisabledBooru: false,
+                preserveReader: preserveReader, deferSettingsEditor: compositor != null)) return false;
+        RecordStartupInputAccepted(WorkspacePage.Settings);
+        if (compositor != null && _cancelSettingsPageLoad == null
+            && SettingsPageHost.Content is StartupPagePlaceholder placeholder)
+            OpenActions.Start(() => CompleteSettingsPageLoadAsync(placeholder, compositor), "settings.navigate");
+        return true;
     }
 
     private async Task CompleteSettingsPageLoadAsync(StartupPagePlaceholder placeholder, Compositor compositor)
@@ -462,6 +470,8 @@ public partial class MainWindow
                 EnsureSettingsPage();
                 if (SettingsPageHost.IsEffectivelyVisible && WindowState != WindowState.Minimized)
                     ActivateSettingsEditor();
+                else
+                    ClearPendingSettingsReveal();
             }, DispatcherPriority.Background, load.Token);
         }
         finally
@@ -657,6 +667,7 @@ public partial class MainWindow
 
     private void DisposeStartupPlaceholders()
     {
+        ClearPendingSettingsReveal();
         CancelSettingsPageLoad();
         foreach (StartupPagePlaceholder placeholder in _startupPlaceholders.Values)
             placeholder.Dispose();
@@ -858,6 +869,7 @@ public partial class MainWindow
         }
         if (page != WorkspacePage.Settings)
         {
+            ClearPendingSettingsReveal();
             EndDownloadRecheckSettingsVisit();
             _settingsEditor?.EndSearchVisit();
         }
