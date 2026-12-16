@@ -213,18 +213,19 @@ public partial class MainWindow
 
     private void ApplyShellFeedbackText(SessionFeedback entry, bool announce)
     {
-        NotificationType type = _bannerNotices.Any(notice => notice.Entry.Category == FeedbackCategory.Error)
+        NotificationType bannerType = _bannerNotices.Any(notice => notice.Entry.Category == FeedbackCategory.Error)
+            ? NotificationType.Error : NotificationType.Warning;
+        NotificationType type = entry.Category == FeedbackCategory.Error
             ? NotificationType.Error : NotificationType.Warning;
         string message = SessionFeedbackStore.FormatBannerMessage(entry, _bannerNotices.Count);
         TextBlock text = ShellActionError;
         AutomationProperties.SetLiveSetting(text, announce
-            ? FeedbackToastContent.LiveSettingFor(type == NotificationType.Error
-                ? entry with { Category = FeedbackCategory.Error } : entry)
+            ? FeedbackToastContent.LiveSettingFor(entry)
             : AutomationLiveSetting.Off);
-        // The icon shows the severity; the screen reader hears it as the first word of the live text (the visible text stays the message).
+        // The icon keeps the highest severity across active notices; the screen reader hears the severity of the described entry.
         AutomationProperties.SetName(text, MeowChan.Desktop.Controls.WorkspaceBanner.AnnouncedText(type, message));
         text.Text = message;
-        ShellActionErrorBanner.Type = type;
+        ShellActionErrorBanner.Type = bannerType;
     }
 
     private void RefreshShellFeedbackBanner()

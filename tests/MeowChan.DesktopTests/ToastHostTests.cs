@@ -873,6 +873,64 @@ public sealed class ToastHostTests
         finally { Texts.SetLanguage(originalLanguage); }
     });
 
+    [Fact]
+    public void WarningPublishedAfterErrorAnnouncesAsPoliteWarningAndTargetsTheWarning() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string originalLanguage = Texts.Language;
+        using TempDirectory temp = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(temp.Path, "media"), FirstRunSetupVersion = 1,
+            AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en"
+        }.SaveConfig(temp.Path);
+        await using DesktopSessionHost session = new(temp.Path, []);
+        await using MainWindow window = new(session)
+        {
+            Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+        };
+        try
+        {
+            Texts.SetLanguage("en");
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            window.CloseAllNotifications();
+
+            WorkspaceBanner banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!;
+            TextBlock bannerText = window.FindControl<TextBlock>("ShellActionError")!;
+            Button actionButton = window.FindControl<Button>("ShellFeedbackDiagnosticsButton")!;
+            MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            // Error A arrives first -> assertive error announcement and error severity icon.
+            publish.Invoke(window, ["Error", "Disk write failed.", NotificationType.Error, "disk-A", "fixture.errA"]);
+            Settle(window);
+            Assert.Equal(NotificationType.Error, banner.Type);
+            Assert.Equal(AutomationLiveSetting.Assertive, AutomationProperties.GetLiveSetting(bannerText));
+            Assert.Equal(WorkspaceBanner.AnnouncedText(NotificationType.Error, "Disk write failed."),
+                AutomationProperties.GetName(bannerText));
+
+            // Warning B arrives after Error A -> banner keeps Error icon, but announcement and live priority belong to Warning B.
+            publish.Invoke(window, ["Warning", "Folder unavailable.", NotificationType.Warning, "folder-B", "fixture.warnB"]);
+            Settle(window);
+            Assert.Equal(NotificationType.Error, banner.Type);
+            Assert.Equal("Folder unavailable. · +1 more message", bannerText.Text);
+            Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(bannerText));
+            Assert.Equal(WorkspaceBanner.AnnouncedText(NotificationType.Warning, "Folder unavailable. · +1 more message"),
+                AutomationProperties.GetName(bannerText));
+
+            // Activating the banner action opens Diagnostics targeting Warning B.
+            actionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Settle(window);
+            Assert.True(window.DiagnosticsSegmentShown);
+            DiagnosticsPage diagnostics = Assert.IsType<DiagnosticsPage>(window.DiagnosticsPageHost.Content);
+            SessionFeedback selected = Assert.IsType<SessionFeedback>(diagnostics.FindControl<DataGrid>("SessionFeedbackGrid")!.SelectedItem);
+            Assert.Equal("fixture.warnB", selected.Operation);
+        }
+        finally { Texts.SetLanguage(originalLanguage); }
+    });
+
     private static void Settle(Window window)
     {
         Dispatcher.UIThread.RunJobs();
