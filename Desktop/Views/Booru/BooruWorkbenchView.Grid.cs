@@ -462,17 +462,34 @@ internal sealed partial class BooruWorkbenchView
         double budget = budgetMiB * 1048576d;
         double budgetEdge = Math.Floor(Math.Sqrt(budget / (_resultPreviews.Count * bytesPerSlotPixel)));
         BooruGallerySampleLimits limits = ReadGallerySampleSettings();
+        bool crop = _tileFit == BooruTileFit.Crop;
         foreach (var (post, preview) in _resultPreviews)
         {
             Rect bounds = preview.Frame.Bounds;
             if (bounds.Width <= 0 || bounds.Height <= 0) continue;
             int edge = (int)Math.Min(Math.Ceiling(Math.Max(bounds.Width, bounds.Height) * scale), budgetEdge);
             ThumbnailTarget previous = preview.Target;
-            if (previous.Edge == edge) continue;
-            preview.Target = previous with { Edge = edge };
-            if (preview.Row is not { Preview: BooruPreviewState.Ready } row) continue;
-            _bitmaps.Remove((post, previous), out CachedBitmap? obsolete);
-            using (obsolete) BindPreviewBitmap(row, preview, limits);
+            ThumbnailTarget updated = new(edge, crop);
+            bool targetChanged = previous != updated;
+            if (targetChanged) preview.Target = updated;
+            if (preview.Row is not { } row) continue;
+            if (targetChanged)
+            {
+                _bitmaps.Remove((post, previous), out CachedBitmap? obsolete);
+                _savedTileOriginals.Remove((post, previous), out SavedTileOriginal? obsoleteOriginal);
+                using (obsolete)
+                using (obsoleteOriginal)
+                {
+                    if (row.Preview == BooruPreviewState.Ready || CanUseSavedTileOriginal(row))
+                        BindPreviewBitmap(row, preview, limits);
+                    else
+                        ShowPreview(preview, null, row.Preview);
+                }
+            }
+            else if (CanUseSavedTileOriginal(row))
+            {
+                TryStartSavedTileOriginal(row, preview, limits);
+            }
         }
         PruneBitmaps();
     }
@@ -487,7 +504,8 @@ internal sealed partial class BooruWorkbenchView
         ResultPreview picturePreview = _resultPreviews[post.Identity];
         Func<Bitmap?> readThumbnail = () => result.IsCurrent()
             && _resultPreviews.TryGetValue(post.Identity, out ResultPreview? current) && ReferenceEquals(picturePreview, current)
-            && current.Row is { Preview: BooruPreviewState.Ready } bound && PreviewTreatment(bound.Post) == BooruPreviewTreatment.Show
+            && current.Row is { } bound && (bound.Preview == BooruPreviewState.Ready || bound.Load == BooruRowLoad.AlreadyLoaded)
+            && PreviewTreatment(bound.Post) == BooruPreviewTreatment.Show
                 ? current.Image.Source as Bitmap : null;
         preview.PointerMoved += (_, pointer) => TrackResultTileHover(preview, pointer, picturePreview, result, readThumbnail);
         preview.PointerExited += (_, _) =>

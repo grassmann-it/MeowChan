@@ -112,6 +112,28 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
     }
 
+    private sealed class SavedTileOriginal(int maximumPixels, int maximumWidth, BooruResultRevision revision) : IDisposable
+    {
+        internal int MaximumPixels { get; } = maximumPixels;
+        internal int MaximumWidth { get; } = maximumWidth;
+        internal BooruResultRevision Revision { get; } = revision;
+        internal CancellationTokenSource Cancellation { get; } = new();
+        internal Bitmap? Bitmap { get; set; }
+        internal long RejectedBitmapBytes { get; set; }
+        internal BooruPreviewState State { get; set; } = BooruPreviewState.Loading;
+
+        public void Dispose()
+        {
+            Cancellation.Cancel();
+            Cancellation.Dispose();
+            if (Bitmap is { } bitmap)
+            {
+                PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.BooruGrid);
+                bitmap.Dispose();
+            }
+        }
+    }
+
     private readonly record struct ThumbnailTarget(int Edge, bool Crop);
 
     private sealed class ResultPreview(Border frame, Image image, BooruPreviewPresentation presentation, Panel placeholderHost,
@@ -139,7 +161,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly bool _ownsModel;
     private readonly bool _workspaceHeader;
     private readonly Dictionary<(BooruPostKey Post, ThumbnailTarget Target), CachedBitmap> _bitmaps = new();
+    private readonly Dictionary<(BooruPostKey Post, ThumbnailTarget Target), SavedTileOriginal> _savedTileOriginals = new();
     private readonly Dictionary<BooruPostKey, ResultPreview> _resultPreviews = new();
+    private Func<BooruPostKey, BooruGallerySampleLimits, CancellationToken, Task<Bitmap?>>? _decodeSavedOriginal;
     private bool _bitmapsHidden;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly IDisposable _keyContextHost;
@@ -1687,6 +1711,17 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         finally { _applying = wasApplying; }
     }
 
+    internal Func<BooruPostKey, BooruGallerySampleLimits, CancellationToken, Task<Bitmap?>>? DecodeSavedOriginal
+    {
+        get => _decodeSavedOriginal;
+        set
+        {
+            _decodeSavedOriginal = value;
+            _gallery.DecodeSavedOriginal = value;
+            _mediaSidebar.DecodeSavedOriginal = value;
+        }
+    }
+
     private Border CreatePreview(BooruResultRevision revision, BooruResultRowView row, double size, int decodeEdge,
         Stretch? tileStretch = null)
     {
@@ -1737,7 +1772,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 ResumeResultPreview(preview);
             }
             else if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current == preview)
+            {
                 _visiblePreviewAttempts.Remove(row.Post.Identity);
+                CancelPendingSavedTileOriginal(row.Post.Identity, preview.Target);
+            }
         }, resumeAfterInput: true);
         // A rebuilt frame starts without a viewport. Keep the attempt until layout proves it left the viewport.
         frame.EffectiveViewportChanged += (_, e) =>
@@ -1766,18 +1804,141 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             || !_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) || current != preview) return;
         RequestResultPreview(row);
         var key = (row.Post.Identity, preview.Target);
+        BooruGallerySampleLimits limits = ReadGallerySampleSettings();
         if (_bitmaps.TryGetValue(key, out CachedBitmap? cached) && cached.State == BooruPreviewState.Pending
             && PreviewBudgetHasRoom(cached.RejectedBitmapBytes))
         {
             _bitmaps.Remove(key);
             cached.Dispose();
             preview.Row = null;
-            UpdatePreview(row, preview, ReadGallerySampleSettings());
+            UpdatePreview(row, preview, limits);
+            return;
         }
+        TryStartSavedTileOriginal(row, preview, limits);
     }
 
     private static bool PreviewBudgetHasRoom(long bytes) =>
         bytes <= Config.MediaDecoderOptions.Current.ActivePreviewMiB * 1048576L - PreviewPixelBudget.Shared.PreviewBytes;
+
+    private bool CanUseSavedTileOriginal(BooruResultRowView row) =>
+        _decodeSavedOriginal is not null
+        && _resultView == BooruResultView.Grid
+        && _tileSize == MediaTileSize.Large
+        && row.Load == BooruRowLoad.AlreadyLoaded
+        && BooruMediaSidebar.IsSavedImageOriginal(row.Post)
+        && _model.Search.IsMediaAllowed(row.Post)
+        && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide;
+
+    internal static int SavedTileOriginalEdge(BooruPostView post, int edge, bool crop, int maximumWidth)
+    {
+        int targetWidth = edge;
+        if (post.Original is { Width: > 0 and var width, Height: > 0 and var height })
+        {
+            PixelSize sized = ThumbnailDecodeSize(new PixelSize(width, height), edge, crop);
+            targetWidth = Math.Max(sized.Width, sized.Height);
+        }
+        return Math.Clamp(targetWidth, 1, Math.Max(1, maximumWidth));
+    }
+
+    private void CancelPendingSavedTileOriginal(BooruPostKey post, ThumbnailTarget target)
+    {
+        var key = (post, target);
+        if (_savedTileOriginals.TryGetValue(key, out SavedTileOriginal? entry) && entry.Bitmap is null)
+        {
+            _savedTileOriginals.Remove(key);
+            entry.Dispose();
+        }
+    }
+
+    private void TryStartSavedTileOriginal(BooruResultRowView row, ResultPreview preview, BooruGallerySampleLimits limits)
+    {
+        if (_closed || _bitmapsHidden || _decodeSavedOriginal is not { } decode
+            || !preview.IsInViewport || preview.Target.Edge <= 0 || !CanUseSavedTileOriginal(row)) return;
+        var key = (Post: row.Post.Identity, preview.Target);
+        int targetWidth = SavedTileOriginalEdge(row.Post, key.Target.Edge, key.Target.Crop, limits.MaximumWidth);
+        if (_savedTileOriginals.TryGetValue(key, out SavedTileOriginal? cached)
+            && cached.MaximumPixels == limits.MaximumPixels
+            && cached.MaximumWidth == targetWidth
+            && (cached.State != BooruPreviewState.Loading || cached.Revision == _renderedResultRevision)
+            && (cached.State != BooruPreviewState.Pending || !PreviewBudgetHasRoom(cached.RejectedBitmapBytes)))
+        {
+            if (cached.Bitmap is not null) ShowPreview(preview, cached.Bitmap, BooruPreviewState.Ready);
+            return;
+        }
+        if (cached is not null)
+        {
+            if (ReferenceEquals(preview.Image.Source, cached.Bitmap))
+                ShowPreview(preview, null, BooruPreviewState.Loading);
+            _savedTileOriginals.Remove(key);
+            cached.Dispose();
+        }
+        BooruResultRevision revision = _renderedResultRevision;
+        SavedTileOriginal pending = _savedTileOriginals[key] = new(limits.MaximumPixels, targetWidth, revision);
+        BooruGallerySampleLimits originalLimits = limits with { MaximumWidth = targetWidth };
+        CancellationToken token = pending.Cancellation.Token;
+        OpenActions.Start(async () =>
+        {
+            Bitmap? bitmap = null;
+            try
+            {
+                bitmap = await decode(key.Post, originalLimits, token);
+                if (bitmap == null)
+                {
+                    if (!token.IsCancellationRequested && !_closed
+                        && _savedTileOriginals.TryGetValue(key, out SavedTileOriginal? failed) && failed == pending)
+                    {
+                        pending.State = BooruPreviewState.Unavailable;
+                        if (_resultPreviews.TryGetValue(key.Post, out ResultPreview? fallback) && fallback.Target == key.Target
+                            && fallback.Image.Source is null && fallback.Row is { } fallbackRow
+                            && fallbackRow.Preview != BooruPreviewState.Ready)
+                            ShowPreview(fallback, null, fallbackRow.Preview);
+                    }
+                    return;
+                }
+                if (token.IsCancellationRequested || _closed || _bitmapsHidden
+                    || _resultView != BooruResultView.Grid || _tileSize != MediaTileSize.Large
+                    || _model.Search.View.ResultRevision != revision
+                    || !_savedTileOriginals.TryGetValue(key, out SavedTileOriginal? current) || current != pending
+                    || !_resultPreviews.TryGetValue(key.Post, out ResultPreview? live) || live.Target != key.Target
+                    || !live.IsInViewport || live.Row is not { Load: BooruRowLoad.AlreadyLoaded } latest
+                    || !_model.Search.IsMediaAllowed(latest.Post)) return;
+                BooruPreviewTreatment currentTreatment = PreviewTreatment(latest.Post);
+                live.SetTreatment(currentTreatment);
+                if (currentTreatment == BooruPreviewTreatment.Hide)
+                {
+                    WithdrawResultPreview(live);
+                    return;
+                }
+                long bitmapBytes = MediaTileThumbnails.BitmapBytes(bitmap);
+                bool accepted = PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.BooruGrid, direct: true);
+                if (!accepted && _bitmaps.TryGetValue(key, out CachedBitmap? existingPreview) && existingPreview.Bitmap is { } oldBitmap)
+                {
+                    long oldBytes = MediaTileThumbnails.BitmapBytes(oldBitmap);
+                    if (bitmapBytes - oldBytes <= Config.MediaDecoderOptions.Current.ActivePreviewMiB * 1048576L - PreviewPixelBudget.Shared.PreviewBytes)
+                    {
+                        _bitmaps.Remove(key);
+                        live.Image.Source = null;
+                        existingPreview.Dispose();
+                        accepted = PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.BooruGrid, direct: true);
+                    }
+                }
+                if (!accepted)
+                {
+                    pending.RejectedBitmapBytes = bitmapBytes;
+                    pending.State = BooruPreviewState.Pending;
+                    if (live.Image.Source is null) ShowPreview(live, null, BooruPreviewState.Pending);
+                    return;
+                }
+                pending.Bitmap = bitmap;
+                pending.State = BooruPreviewState.Ready;
+                ShowPreview(live, bitmap, BooruPreviewState.Ready);
+                bitmap = null;
+                if (_bitmaps.Remove(key, out CachedBitmap? obsoletePreview)) obsoletePreview.Dispose();
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally { bitmap?.Dispose(); }
+        }, "booru.grid.saved-original");
+    }
 
     private void UpdatePreview(BooruResultRowView row, ResultPreview preview, BooruGallerySampleLimits limits, bool resetReveal = false)
     {
@@ -1794,7 +1955,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             return;
         }
         if (preview.IsInViewport && !_bitmapsHidden && IsCurrentSearchSurface()) RequestResultPreview(row);
-        if (previous is not null && previous.Preview == row.Preview && ReferenceEquals(previous.PreviewBytes, row.PreviewBytes)) return;
+        if (previous is not null && previous.Preview == row.Preview && ReferenceEquals(previous.PreviewBytes, row.PreviewBytes)
+            && previous.Load == row.Load) return;
         BindPreviewBitmap(row, preview, limits);
     }
 
@@ -1806,25 +1968,59 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             preview.Row = null;
             ShowPreview(preview, null, row.Preview);
             if (_bitmaps.Remove(key, out CachedBitmap? hiddenCached)) hiddenCached.Dispose();
+            if (_savedTileOriginals.Remove(key, out SavedTileOriginal? hiddenOriginal)) hiddenOriginal.Dispose();
             return;
         }
-        if (row.Preview != BooruPreviewState.Ready || !_model.Search.IsMediaAllowed(row.Post)
-            || row.PreviewBytes is not { Length: > 0 } bytes)
+        if (!_model.Search.IsMediaAllowed(row.Post))
         {
             ShowPreview(preview, null, row.Preview == BooruPreviewState.Ready ? BooruPreviewState.None : row.Preview);
             if (_bitmaps.Remove(key, out CachedBitmap? removed)) removed.Dispose();
+            if (_savedTileOriginals.Remove(key, out SavedTileOriginal? removedOriginal)) removedOriginal.Dispose();
             return;
         }
-        if (bytes.Length > limits.Bytes)
+        bool useSavedOriginal = CanUseSavedTileOriginal(row);
+        if (!useSavedOriginal && _savedTileOriginals.Remove(key, out SavedTileOriginal? staleOriginal))
         {
-            ShowPreview(preview, null, BooruPreviewState.ByteLimit);
-            if (_bitmaps.Remove(key, out CachedBitmap? removed)) removed.Dispose();
-            return;
+            if (ReferenceEquals(preview.Image.Source, staleOriginal.Bitmap)) preview.Image.Source = null;
+            staleOriginal.Dispose();
         }
         if (key.Target.Edge == 0)
         {
             // Grid thumbnails wait for the first arranged image frame.
             ShowPreview(preview, null, BooruPreviewState.Loading);
+            return;
+        }
+        if (useSavedOriginal && _savedTileOriginals.TryGetValue(key, out SavedTileOriginal? savedOriginal)
+            && savedOriginal.Bitmap is not null
+            && savedOriginal.MaximumPixels == limits.MaximumPixels
+            && savedOriginal.MaximumWidth == SavedTileOriginalEdge(row.Post, key.Target.Edge, key.Target.Crop, limits.MaximumWidth))
+        {
+            ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
+            ShowPreview(preview, savedOriginal.Bitmap, BooruPreviewState.Ready);
+            return;
+        }
+        if (row.Preview != BooruPreviewState.Ready || row.PreviewBytes is not { Length: > 0 } bytes)
+        {
+            if (_bitmaps.Remove(key, out CachedBitmap? removed)) removed.Dispose();
+            if (useSavedOriginal && preview.IsInViewport)
+            {
+                ShowPreview(preview, null, BooruPreviewState.Loading);
+                TryStartSavedTileOriginal(row, preview, limits);
+                return;
+            }
+            ShowPreview(preview, null, row.Preview == BooruPreviewState.Ready ? BooruPreviewState.None : row.Preview);
+            return;
+        }
+        if (bytes.Length > limits.Bytes)
+        {
+            if (_bitmaps.Remove(key, out CachedBitmap? removed)) removed.Dispose();
+            if (useSavedOriginal && preview.IsInViewport)
+            {
+                ShowPreview(preview, null, BooruPreviewState.Loading);
+                TryStartSavedTileOriginal(row, preview, limits);
+                return;
+            }
+            ShowPreview(preview, null, BooruPreviewState.ByteLimit);
             return;
         }
 
@@ -1835,6 +2031,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             if (cached.Bitmap is not null) ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
             ShowPreview(preview, cached.Bitmap, cached.State);
+            if (useSavedOriginal) TryStartSavedTileOriginal(row, preview, limits);
             return;
         }
 
@@ -1849,6 +2046,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             {
                 if (_closed || _bitmapsHidden || _model.Search.View.ResultRevision != revision
                     || !_bitmaps.TryGetValue(key, out CachedBitmap? current) || current != pending
+                    || (_savedTileOriginals.TryGetValue(key, out SavedTileOriginal? adopted) && adopted.Bitmap is not null)
                     || !_resultPreviews.TryGetValue(key.Post, out ResultPreview? live) || live.Target != key.Target
                     || live.Row is not { } latest || !ReferenceEquals(latest.PreviewBytes, bytes)) return false;
                 BooruPreviewTreatment currentTreatment = PreviewTreatment(latest.Post);
@@ -1869,6 +2067,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 ShowPreview(live, pending.Bitmap, pending.State);
                 return accepted;
             }, decoded => decoded.Bitmap?.Dispose(), pending.Cancellation.Token), "booru.thumbnail.decode");
+        if (useSavedOriginal) TryStartSavedTileOriginal(row, preview, limits);
     }
 
     private void ShowPreview(ResultPreview preview, Bitmap? bitmap, BooruPreviewState state)
@@ -1894,7 +2093,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _visiblePreviewAttempts.Remove(row.Post.Identity);
         preview.Row = null; // A later allowance must rebind the preview even when its encoded bytes are unchanged.
         ShowPreview(preview, null, BooruPreviewState.None);
-        if (_bitmaps.Remove((row.Post.Identity, preview.Target), out CachedBitmap? cached)) cached.Dispose();
+        var key = (row.Post.Identity, preview.Target);
+        if (_bitmaps.Remove(key, out CachedBitmap? cached)) cached.Dispose();
+        if (_savedTileOriginals.Remove(key, out SavedTileOriginal? savedOriginal)) savedOriginal.Dispose();
     }
 
     private void ClearResultPreviewSources()
@@ -1969,9 +2170,25 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _bitmaps[key].Dispose();
             _bitmaps.Remove(key);
         }
+        bool keepSavedOriginals = _resultView == BooruResultView.Grid && _tileSize == MediaTileSize.Large
+            && _decodeSavedOriginal is not null;
+        foreach (var key in _savedTileOriginals.Keys.Where(key => !keepSavedOriginals
+            || !_resultPreviews.TryGetValue(key.Post, out ResultPreview? preview)
+            || preview.Row is { Load: not BooruRowLoad.AlreadyLoaded }
+            || (preview.Target != key.Target && (preview.Target.Edge != 0 || preview.Target.Crop != key.Target.Crop
+                || _savedTileOriginals[key].State != BooruPreviewState.Pending))).ToArray())
+        {
+            SavedTileOriginal obsolete = _savedTileOriginals[key];
+            _savedTileOriginals.Remove(key);
+            if (obsolete.Bitmap is not null && _resultPreviews.TryGetValue(key.Post, out ResultPreview? preview)
+                && ReferenceEquals(preview.Image.Source, obsolete.Bitmap))
+                preview.Image.Source = null;
+            obsolete.Dispose();
+        }
     }
 
-    internal int DecodedBitmapCountForTests => _bitmaps.Count;
+    internal int DecodedBitmapCountForTests =>
+        _bitmaps.Count + _savedTileOriginals.Values.Count(entry => entry.Bitmap is not null);
     internal bool BitmapsHiddenForTests => _bitmapsHidden;
     internal BooruMediaSidebar MediaSidebarForTests => _mediaSidebar;
 
@@ -1996,6 +2213,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
         foreach (CachedBitmap cached in _bitmaps.Values) cached.Dispose();
         _bitmaps.Clear();
+        foreach (SavedTileOriginal saved in _savedTileOriginals.Values) saved.Dispose();
+        _savedTileOriginals.Clear();
         _gallery.ReleaseHiddenPictures();
         _mediaSidebar.ReleaseHiddenPicture();
         _sidebarPreviewTarget = _galleryPreviewTarget = null;
@@ -2476,8 +2695,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _tileHoverPreview.Configure(false);
         ClearResultPreviewSources();
         foreach (CachedBitmap cached in _bitmaps.Values) cached.Dispose();
+        foreach (SavedTileOriginal saved in _savedTileOriginals.Values) saved.Dispose();
         _resultPreviews.Clear();
         _bitmaps.Clear();
+        _savedTileOriginals.Clear();
         if (_ownsModel) _model.Dispose();
     }
 }

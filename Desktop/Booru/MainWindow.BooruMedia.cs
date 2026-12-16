@@ -37,7 +37,7 @@ public partial class MainWindow
         view.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         view.ConfigureGridArrowDebounce(_session.Config.ClampedGridArrowDebounceMilliseconds);
         view.ShowInMedia = (identity, isCurrent) => ShowBooruPostInMediaAsync(view, identity, isCurrent);
-        view.Gallery.DecodeSavedOriginal = async (identity, limits, token) =>
+        view.DecodeSavedOriginal = async (identity, limits, token) =>
         {
             try
             {
