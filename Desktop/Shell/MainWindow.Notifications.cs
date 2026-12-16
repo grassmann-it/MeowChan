@@ -62,6 +62,7 @@ public partial class MainWindow
         string Operation, SessionFeedback? Entry, IReadOnlyList<FeedbackToastAction>? Actions, bool Essential)
     {
         public Func<bool>? IsStillValid { get; init; }
+        public Func<(string Title, string Message)>? GetText { get; init; }
     }
     private readonly LinkedList<PendingFeedback> _startupNotifications = new();
 
@@ -108,11 +109,12 @@ public partial class MainWindow
     // owners may supply a fault key, but disappearance/text changes never imply recovery.
     private void ShowNotificationCore(string title, string message, NotificationType type,
         string? context, string operation, string? faultKey = null, IReadOnlyList<FeedbackToastAction>? actions = null,
-        bool essential = false, string? details = null, Func<bool>? isStillValid = null)
+        bool essential = false, string? details = null, Func<bool>? isStillValid = null,
+        Func<(string Title, string Message)>? getText = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => ShowNotificationCore(title, message, type, context, operation, faultKey, actions, essential, details, isStillValid));
+            Dispatcher.UIThread.Post(() => ShowNotificationCore(title, message, type, context, operation, faultKey, actions, essential, details, isStillValid, getText));
             return;
         }
         if (_allowClose) return;
@@ -159,7 +161,11 @@ public partial class MainWindow
                 PresentShellFeedbackBanner(announce: true);
             return;
         }
-        PendingFeedback feedback = new(title, message, type, category, operation, entry, actions, essential) { IsStillValid = isStillValid };
+        PendingFeedback feedback = new(title, message, type, category, operation, entry, actions, essential)
+        {
+            IsStillValid = isStillValid,
+            GetText = getText
+        };
         if (!_hasOpened) QueueStartupNotification(feedback);
         else RenderNotification(feedback);
     }
@@ -827,17 +833,26 @@ public partial class MainWindow
         TrackFeedbackReturnFocus();
         WorkspaceToasts.Configure(_config);
         bool persistAction = ToastPolicy.PersistsActionToast(feedback.Operation, feedback.Category, hasAction, feedback.Essential);
-        WorkspaceToasts.Show(feedback.Title, feedback.Message, feedback.Entry, feedback.Type,
-            ToastDuration.For(feedback.Type, feedback.Title.Length + feedback.Message.Length, hasAction,
+        (string initialTitle, string initialMessage) = feedback.GetText is { } resolveInitial
+            ? resolveInitial()
+            : (feedback.Title, feedback.Message);
+        WorkspaceToasts.Show(initialTitle, initialMessage, feedback.Entry, feedback.Type,
+            ToastDuration.For(feedback.Type, initialTitle.Length + initialMessage.Length, hasAction,
                 _config.GetFeedbackLimitOptions().Clamped(), persistAction),
-            () => new FeedbackToastContent(feedback.Title, feedback.Message, feedback.Entry, toast =>
+            () =>
             {
-                if (_allowClose) return;
-                if (feedback.Entry != null) DismissShellFeedback(feedback.Entry);
-                WorkspaceToasts.Close(toast);
-            }, feedback.Actions, CopyNotificationTextAsync, CloseAllNotifications),
+                (string title, string message) = feedback.GetText is { } resolveNow
+                    ? resolveNow()
+                    : (feedback.Title, feedback.Message);
+                return new FeedbackToastContent(title, message, feedback.Entry, toast =>
+                {
+                    if (_allowClose) return;
+                    if (feedback.Entry != null) DismissShellFeedback(feedback.Entry);
+                    WorkspaceToasts.Close(toast);
+                }, feedback.Actions, CopyNotificationTextAsync, CloseAllNotifications, getText: feedback.GetText);
+            },
             onClose: RestoreFocusAfterToast, essential: feedback.Essential, persistent: persistAction,
-            isStillValid: feedback.IsStillValid);
+            isStillValid: feedback.IsStillValid, getText: feedback.GetText);
     }
     private void RestoreFocusAfterToast(FeedbackToastContent? content)
     {
@@ -1038,7 +1053,12 @@ internal sealed class FeedbackToastContent : Grid
         }
         if (MoreActionsButton?.Flyout is MenuFlyout overflow)
             for (int index = 0; index < overflow.Items.Count; index++)
-                ((MenuItem)overflow.Items[index]!).Header = _actions[ActionButtons.Count + index].GetLabel();
+            {
+                string label = _actions[ActionButtons.Count + index].GetLabel();
+                MenuItem item = (MenuItem)overflow.Items[index]!;
+                item.Header = label;
+                AutomationProperties.SetName(item, label);
+            }
     }
 
     private void LocalizeDismissButton()

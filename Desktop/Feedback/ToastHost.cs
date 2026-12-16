@@ -46,10 +46,11 @@ internal sealed class ToastHost : Panel
 
     private sealed class Notice(string title, string message, SessionFeedback? entry, NotificationType type,
         Func<FeedbackToastContent> create, bool essential, bool persistent, Func<bool>? isStillValid,
-        Action<FeedbackToastContent?>? onClose)
+        Func<(string Title, string Message)>? getText, Action<FeedbackToastContent?>? onClose)
     {
-        internal string Title => Content?.Title ?? title;
-        internal string Message => Content?.Message ?? message;
+        internal string Title => Content?.Title ?? _getText?.Invoke().Title ?? title;
+        internal string Message => Content?.Message ?? _getText?.Invoke().Message ?? message;
+        private readonly Func<(string Title, string Message)>? _getText = getText;
         internal readonly SessionFeedback? Entry = entry;
         internal readonly NotificationType Type = type;
         internal readonly Func<FeedbackToastContent> Create = create;
@@ -119,12 +120,12 @@ internal sealed class ToastHost : Panel
     internal void Show(FeedbackToastContent content, NotificationType type, TimeSpan? duration, Action? onClose = null,
         bool essential = false, bool persistent = false, Func<bool>? isStillValid = null)
         => Show(new(content.Title, content.Message, content.Entry, type, () => content, essential, persistent, isStillValid,
-            _ => onClose?.Invoke()) { Content = content, RetainContent = true }, duration);
+            null, _ => onClose?.Invoke()) { Content = content, RetainContent = true }, duration);
 
     internal void Show(string title, string message, SessionFeedback? entry, NotificationType type, TimeSpan? duration,
         Func<FeedbackToastContent> create, Action<FeedbackToastContent?>? onClose = null, bool essential = false,
-        bool persistent = false, Func<bool>? isStillValid = null) =>
-        Show(new(title, message, entry, type, create, essential, persistent, isStillValid, onClose), duration);
+        bool persistent = false, Func<bool>? isStillValid = null, Func<(string Title, string Message)>? getText = null) =>
+        Show(new(title, message, entry, type, create, essential, persistent, isStillValid, getText, onClose), duration);
 
     private void Show(Notice notice, TimeSpan? duration)
     {

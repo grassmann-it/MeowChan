@@ -83,15 +83,18 @@ public partial class MainWindow
     private void ShowUpdateAvailableToast(UpdateInfo update)
     {
         bool trackedByUpdateService = _session.Updates.View.Update is { } current && current.Version.Equals(update.Version);
-        ShowNotificationCore(Texts.T("updates.toastTitle", update.Version), Texts.T("updates.toastMessage"),
+        Func<(string Title, string Message)> getText = () => (Texts.T("updates.toastTitle", update.Version), Texts.T("updates.toastMessage"));
+        var (title, message) = getText();
+        ShowNotificationCore(title, message,
             NotificationType.Information, context: null, operation: "update.available",
             actions:
             [
-                new FeedbackToastAction(Texts.T("updates.toastNotes"), () => { OpenTarget(update.ReleaseUri.AbsoluteUri); return Task.CompletedTask; }),
-                new FeedbackToastAction(Texts.T("updates.toastLater"), () => Task.CompletedTask),
-                new FeedbackToastAction(Texts.T("updates.skip"), () => SkipAnnouncedUpdateAsync(update))
+                new FeedbackToastAction(() => Texts.T("updates.toastNotes"), () => { OpenTarget(update.ReleaseUri.AbsoluteUri); return Task.CompletedTask; }),
+                new FeedbackToastAction(() => Texts.T("updates.toastLater"), () => Task.CompletedTask),
+                new FeedbackToastAction(() => Texts.T("updates.skip"), () => SkipAnnouncedUpdateAsync(update))
             ],
-            isStillValid: () => IsUpdateToastStillValid(update, trackedByUpdateService));
+            isStillValid: () => IsUpdateToastStillValid(update, trackedByUpdateService),
+            getText: getText);
     }
 
     private bool IsUpdateToastStillValid(UpdateInfo update, bool trackedByUpdateService)
@@ -142,10 +145,13 @@ public partial class MainWindow
         if (!ShouldOfferWhatsNewAfterUpgrade(_config.WhatsNewSeenVersion, currentVersion, hasBundledNotes)) return;
         _whatsNewUpgradeHandled = true;
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(c => c.WhatsNewSeenVersion = currentVersion), "whatsNew.seen");
-        ShowNotificationCore(Texts.T("about.whatsNew.toastTitle", currentVersion), Texts.T("about.whatsNew.toastMessage"),
+        Func<(string Title, string Message)> getText = () => (Texts.T("about.whatsNew.toastTitle", currentVersion), Texts.T("about.whatsNew.toastMessage"));
+        var (title, message) = getText();
+        ShowNotificationCore(title, message,
             NotificationType.Information, context: null, operation: "about.whatsNew",
-            actions: [new FeedbackToastAction(Texts.T("about.whatsNew.open"), ShowWhatsNewAsync)],
-            isStillValid: () => !_isClosing && ToastPolicy.Allows(_config, "about.whatsNew", FeedbackCategory.Information, hasAction: true));
+            actions: [new FeedbackToastAction(() => Texts.T("about.whatsNew.open"), ShowWhatsNewAsync)],
+            isStillValid: () => !_isClosing && ToastPolicy.Allows(_config, "about.whatsNew", FeedbackCategory.Information, hasAction: true),
+            getText: getText);
     }
 
     internal async Task ShowWhatsNewAsync()

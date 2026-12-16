@@ -1319,6 +1319,76 @@ public sealed class ToastHostTests
             finally { Texts.SetLanguage(originalLanguage); }
         });
 
+    [Fact]
+    public void LanguageSwitchRefreshesOpenUpdateToastTextActionsAndAutomationNames() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string originalLanguage = Texts.Language;
+            using TempDirectory temp = new();
+            new Config
+            {
+                DownloadPath = Path.Combine(temp.Path, "media"), FirstRunSetupVersion = 1,
+                AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en",
+                ShowInformationNotifications = true, ApplicationToastLevel = ToastLevel.All
+            }.SaveConfig(temp.Path);
+            await using DesktopSessionHost session = new(temp.Path, []);
+            await using MainWindow window = new(session)
+            {
+                Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
+                ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+            };
+            try
+            {
+                Texts.SetLanguage("en");
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                window.CloseAllNotifications();
+
+                ToastHost toasts = window.FindControl<ToastHost>("WorkspaceToasts")!;
+                MethodInfo showUpdate = typeof(MainWindow).GetMethod("ShowUpdateAvailableToast", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                UpdateInfo update = new(SemanticVersion.Parse("99.1.0"),
+                    new Uri("https://example.invalid/releases/99.1.0"),
+                    new Uri("https://example.invalid/downloads/99.1.0"));
+
+                showUpdate.Invoke(window, [update]);
+                Settle(window);
+
+                FeedbackToastContent toast = Assert.Single(toasts.GetVisualDescendants().OfType<FeedbackToastContent>());
+                string enTitle = Texts.T("updates.toastTitle", update.Version);
+                string enMessage = Texts.T("updates.toastMessage");
+                Assert.Equal(enTitle, toast.Title);
+                Assert.Equal(enMessage, toast.Message);
+                Assert.Equal(FeedbackToastContent.AccessibleName(enTitle, enMessage), AutomationProperties.GetName(toast));
+                Assert.Equal(Texts.T("updates.toastNotes"), toast.ActionButtons[0].Content);
+                Assert.Equal(Texts.T("updates.toastLater"), toast.ActionButtons[1].Content);
+                MenuFlyout moreMenu = Assert.IsType<MenuFlyout>(toast.MoreActionsButton!.Flyout);
+                MenuItem skipItem = Assert.IsType<MenuItem>(Assert.Single(moreMenu.Items));
+                Assert.Equal(Texts.T("updates.skip"), skipItem.Header);
+
+                Texts.SetLanguage("de");
+                Settle(window);
+
+                Assert.Same(toast, Assert.Single(toasts.GetVisualDescendants().OfType<FeedbackToastContent>()));
+                string deTitle = Texts.T("updates.toastTitle", update.Version);
+                string deMessage = Texts.T("updates.toastMessage");
+                Assert.NotEqual(enTitle, deTitle);
+                Assert.NotEqual(enMessage, deMessage);
+                Assert.Equal(deTitle, toast.Title);
+                Assert.Equal(deMessage, toast.Message);
+                Assert.Equal(FeedbackToastContent.AccessibleName(deTitle, deMessage), AutomationProperties.GetName(toast));
+                Assert.Equal(Texts.T("updates.toastNotes"), toast.ActionButtons[0].Content);
+                Assert.Equal(Texts.T("updates.toastNotes"), AutomationProperties.GetName(toast.ActionButtons[0]));
+                Assert.Equal(Texts.T("updates.toastLater"), toast.ActionButtons[1].Content);
+                Assert.Equal(Texts.T("updates.toastLater"), AutomationProperties.GetName(toast.ActionButtons[1]));
+                Assert.Equal(Texts.T("updates.skip"), skipItem.Header);
+                Assert.Equal(Texts.T("updates.skip"), AutomationProperties.GetName(skipItem));
+                Assert.Equal(Texts.T("feedback.dismiss"), AutomationProperties.GetName(toast.DismissButton));
+            }
+            finally { Texts.SetLanguage(originalLanguage); }
+        });
+
     private sealed class ActionDisposable(Action dispose) : IDisposable
     {
         public void Dispose() => dispose();
