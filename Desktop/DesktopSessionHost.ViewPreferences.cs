@@ -15,7 +15,7 @@ namespace MeowChan.Desktop;
 internal sealed partial class DesktopSessionHost
 {
     private sealed record PreferenceValue(string[] Path, JsonNode? Value, bool Remove, long Revision = 0,
-        string? WorkspacePage = null, long? WorkspacePageDueAt = null);
+        string? WorkspacePage = null, long? WorkspacePageDueAt = null, long? WorkspacePageQueuedAt = null);
     private const string WorkspacePagePreferenceKey = "[\"" + nameof(Config.LastWorkspacePage) + "\"]";
     private static readonly string[] WorkspacePagePreferencePath = [nameof(Config.LastWorkspacePage)];
     private enum FinalWriteFamilyState { AwaitingStartup, Prepared, Open, CutDraining, Suspended, TerminalOpen, TerminalNoAuthority, Sealed, Released }
@@ -175,8 +175,15 @@ internal sealed partial class DesktopSessionHost
                 FinalWriteBatch batch = PendingFinalWrite("view");
                 long revision = ++_finalWriteRevision;
                 int delay = confirmed.WorkspacePageSaveDelayMs;
+                long now = Environment.TickCount64;
+                PreferenceValue? previousPage = batch.Preferences.GetValueOrDefault(WorkspacePagePreferenceKey);
+                long queuedAt = previousPage?.WorkspacePageQueuedAt ?? now;
+                long? dueAt = delay > 0 ? Math.Min(now + delay, queuedAt + confirmed.WorkspacePageSaveMaxAgeMs) : null;
+                long? priorDueAt = WorkspacePageDueAt(batch);
                 batch.Preferences[WorkspacePagePreferenceKey] = new(WorkspacePagePreferencePath, null, false, revision,
-                    page, delay > 0 ? Environment.TickCount64 + delay : null);
+                    page, dueAt, delay > 0 ? queuedAt : null);
+                if ((previousPage == null && batch.Preferences.Count > 1)
+                    || (priorDueAt != null && (dueAt == null || dueAt < priorDueAt))) WakeFinalWriteBundling();
                 batch.Revision = revision;
                 StartFinalWriteLoop("view");
                 write = batch.Completion.Task;
@@ -230,10 +237,15 @@ internal sealed partial class DesktopSessionHost
             DiffPreferences(JsonSerializer.SerializeToNode(predecessor, ConfigJsonContext.Default.Config), afterNode, Array.Empty<string>(), values);
             FinalWriteBatch batch = PendingFinalWrite("view");
             bool wasWaitingForWorkspacePage = WorkspacePageDueAt(batch) != null;
+            long? pageQueuedAt = batch.Preferences.GetValueOrDefault(WorkspacePagePreferenceKey)?.WorkspacePageQueuedAt;
             long revision = ++_finalWriteRevision;
             batch.Preferences.Clear();
             foreach (var pair in values)
-                batch.Preferences[pair.Key] = pair.Value with { Revision = changed.ContainsKey(pair.Key) || !known.TryGetValue(pair.Key, out var prior) ? revision : prior.Revision };
+                batch.Preferences[pair.Key] = pair.Value with
+                {
+                    Revision = changed.ContainsKey(pair.Key) || !known.TryGetValue(pair.Key, out var prior) ? revision : prior.Revision,
+                    WorkspacePageQueuedAt = pair.Key == WorkspacePagePreferenceKey ? pageQueuedAt : null
+                };
             batch.Revision = revision;
             if (wasWaitingForWorkspacePage) WakeFinalWriteBundling();
             StartFinalWriteLoop("view");
@@ -325,6 +337,12 @@ internal sealed partial class DesktopSessionHost
                         else if (!bundled)
                         {
                             delay = ViewPreferenceBundlingWindow;
+                            if (pending.Preferences.GetValueOrDefault(WorkspacePagePreferenceKey)?.WorkspacePageQueuedAt is long queuedAt)
+                            {
+                                int maxAge = (Volatile.Read(ref _confirmedConfig) ?? Config).WorkspacePageSaveMaxAgeMs;
+                                TimeSpan remaining = TimeSpan.FromMilliseconds(queuedAt + maxAge - Environment.TickCount64);
+                                if (remaining < delay) delay = remaining;
+                            }
                             bundled = true;
                         }
                     }

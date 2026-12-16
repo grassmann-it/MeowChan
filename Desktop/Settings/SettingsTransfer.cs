@@ -884,6 +884,7 @@ public static class SettingsTransfer
             WorkspaceMode = source.WorkspaceMode,
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds,
             WorkspacePageSaveDelayMs = source.WorkspacePageSaveDelayMs,
+            WorkspacePageSaveMaxAgeMs = source.WorkspacePageSaveMaxAgeMs,
             SystemNotifyDownloads = source.SystemNotifyDownloads,
             SystemNotifyImports = source.SystemNotifyImports,
             SystemNotifyExports = source.SystemNotifyExports,

@@ -26,6 +26,7 @@ public partial class MainWindow
     private Task _windowPreferenceSave = Task.CompletedTask;
     private Task _windowPreferenceWrite = Task.CompletedTask;
     private Task _lastWorkspacePageWrite = Task.CompletedTask;
+    private (Task Draft, Task Flush)? _workspacePageFlush;
 
     private void RememberLastWorkspacePage(WorkspacePage page)
     {
@@ -45,10 +46,13 @@ public partial class MainWindow
         }
     }
 
-    private void FlushLastWorkspacePageWhenHidden()
+    private void FlushPendingWorkspacePage()
     {
-        if (!_isClosing && !_lastWorkspacePageWrite.IsCompletedSuccessfully)
-            _ = ObserveLastWorkspacePageWriteAsync(_session.FlushPreferencesAsync());
+        if (_isClosing || _lastWorkspacePageWrite.IsCompletedSuccessfully
+            || (_workspacePageFlush is { } running && ReferenceEquals(running.Draft, _lastWorkspacePageWrite) && !running.Flush.IsCompleted)) return;
+        Task flush = _session.FlushPreferencesAsync();
+        _workspacePageFlush = (_lastWorkspacePageWrite, flush);
+        _ = ObserveLastWorkspacePageWriteAsync(flush);
     }
 
     private void InitializeWindowPreferences()

@@ -432,7 +432,58 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
             await BooruTestSupport.WaitAsync(() => host.ViewPreferenceWrites > before, "the workspace page debounce", 6000);
             Assert.Equal(1, host.ViewPreferenceWrites - before);
             Assert.Equal(Config.LastWorkspacePageArchive, Config.LoadConfig(host.ProfileDirectory).LastWorkspacePage);
-        }, configure: config => config.ArchiveBridgeHintSeen = true);
+        }, configure: config =>
+        {
+            config.ArchiveBridgeHintSeen = true;
+            config.WorkspacePageSaveMaxAgeMs = Config.WorkspacePageSaveMaxAgeMsMaximum;
+        });
+    }
+
+    [Fact]
+    public Task RepeatedWorkspaceChangesSaveByTheAgeOfTheFirstPendingChange()
+    {
+        return WithPagePreferenceHost(async host =>
+        {
+            Task first = host.SaveLastWorkspacePageAsync(Config.LastWorkspacePageArchive);
+            Assert.False(first.IsCompleted);
+            for (int i = 0; i < 10 && !first.IsCompleted; i++)
+            {
+                await Task.Delay(150);
+                _ = host.SaveLastWorkspacePageAsync(i % 2 == 0 ? Config.LastWorkspacePageSettings : Config.LastWorkspacePageArchive);
+            }
+            await first.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Contains(Config.LoadConfig(host.ProfileDirectory).LastWorkspacePage,
+                new[] { Config.LastWorkspacePageArchive, Config.LastWorkspacePageSettings });
+        }, configure: config =>
+        {
+            config.WorkspacePageSaveDelayMs = Config.WorkspacePageSaveDelayMsMaximum;
+            config.WorkspacePageSaveMaxAgeMs = 650;
+        });
+    }
+
+    [Fact]
+    public Task AJoinedViewChangeRespectsTheAgeOfThePendingPage()
+    {
+        return WithPagePreferenceHost(async host =>
+        {
+            TimeSpan previous = DesktopSessionHost.ViewPreferenceBundlingWindow;
+            try
+            {
+                DesktopSessionHost.ViewPreferenceBundlingWindow = TimeSpan.FromSeconds(8);
+                Task page = host.SaveLastWorkspacePageAsync(Config.LastWorkspacePageArchive);
+                await Task.Delay(150);
+                Task dock = host.SaveViewPreferencesAsync(config => config.LastExportDirectory = "/exports/with-page");
+                await Task.WhenAll(page, dock).WaitAsync(TimeSpan.FromSeconds(3));
+                Config saved = Config.LoadConfig(host.ProfileDirectory);
+                Assert.Equal(Config.LastWorkspacePageArchive, saved.LastWorkspacePage);
+                Assert.Equal("/exports/with-page", saved.LastExportDirectory);
+            }
+            finally { DesktopSessionHost.ViewPreferenceBundlingWindow = previous; }
+        }, configure: config =>
+        {
+            config.WorkspacePageSaveDelayMs = Config.WorkspacePageSaveDelayMsMaximum;
+            config.WorkspacePageSaveMaxAgeMs = 650;
+        });
     }
 
     [Fact]
@@ -448,26 +499,38 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
         }, configure: config => config.WorkspacePageSaveDelayMs = Config.WorkspacePageSaveDelayMsMaximum);
     }
 
-    [Fact]
-    public void HidingTheShellFlushesThePageAndRestoringKeepsItSelected()
+    [Theory]
+    [InlineData("hide")]
+    [InlineData("minimize")]
+    [InlineData("deactivate")]
+    public void LeavingTheShellFlushesThePageAndRestoringKeepsItSelected(string transition)
     {
         if (!OperatingSystem.IsLinux()) return;
         RunWithShell(async (host, window) =>
         {
+            await Task.Delay(900);
+            await host.FlushPreferencesAsync();
             NavigateWorkspaceForPreferenceTest(window, MainWindow.WorkspacePage.Archive);
             Assert.Equal(Config.LastWorkspacePageDownloads, Config.LoadConfig(host.ProfileDirectory).LastWorkspacePage);
 
-            window.Hide();
+            switch (transition)
+            {
+                case "hide": window.Hide(); break;
+                case "minimize": window.WindowState = WindowState.Minimized; break;
+                case "deactivate": window.PlatformImpl!.Deactivated!(); break;
+            }
             await BooruTestSupport.WaitAsync(() => host.Config.LastWorkspacePage == Config.LastWorkspacePageArchive,
-                "the pending page flushed on hide");
+                "the pending page flushed when leaving the shell", 2000);
             Assert.Equal(Config.LastWorkspacePageArchive, Config.LoadConfig(host.ProfileDirectory).LastWorkspacePage);
 
-            window.Show();
+            if (transition == "hide") window.Show();
+            if (transition == "minimize") window.WindowState = WindowState.Normal;
             Assert.Equal(MainWindow.WorkspacePage.Archive, window.SelectedPage);
         }, configure: config =>
         {
             config.ArchiveBridgeHintSeen = true;
             config.WorkspacePageSaveDelayMs = Config.WorkspacePageSaveDelayMsMaximum;
+            config.WorkspacePageSaveMaxAgeMs = Config.WorkspacePageSaveMaxAgeMsMaximum;
         });
     }
 
@@ -501,12 +564,10 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AReturnToTheConfirmedPageSurvivesAnInFlightWrite(bool firstWriteSucceeds)
+    public Task AReturnToTheConfirmedPageSurvivesAnInFlightWrite(bool firstWriteSucceeds)
     {
-        if (!OperatingSystem.IsLinux()) return;
-        RunWithShell(async (host, _) =>
+        return WithPagePreferenceHost(async host =>
         {
-            await host.FlushPreferencesAsync();
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             host.BeforeFinalWriteIoForTests = unit =>
@@ -639,6 +700,24 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
         for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
             if (File.Exists(Path.Combine(dir.FullName, "global.json"))) return dir.FullName;
         throw new DirectoryNotFoundException("repository root");
+    }
+
+    private static async Task WithPagePreferenceHost(Func<DesktopSessionHost, Task> body, Action<Config>? configure = null)
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        Config config = new()
+        {
+            DownloadPath = Path.Combine(temp.Path, "downloads"), DownloadsPaused = true,
+            AutomaticUpdateChecks = false, SaveUrlsOnExit = false
+        };
+        configure?.Invoke(config);
+        config.SaveConfig(profile);
+        await using DesktopSessionHost host = new(profile, [],
+            updateSessionFactory: (path, settings) => new UpdateSession(path, settings, disableEnvironment: () => "1"));
+        await host.StartAsync();
+        Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+        await body(host);
     }
 
     // ---- shared fixture ----

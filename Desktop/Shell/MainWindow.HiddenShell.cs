@@ -1,3 +1,4 @@
+using System;
 using Avalonia;
 using Avalonia.Controls;
 using MeowChan.Desktop;
@@ -26,12 +27,14 @@ public partial class MainWindow
     private void InitializeHiddenShell()
     {
         PropertyChanged += OnHiddenShellPropertyChanged;
+        Deactivated += OnPreferenceShellDeactivated;
         PropertyChanged += OnPixelBufferVisibilityChanged;
     }
 
     private void DisposeHiddenShell()
     {
         PropertyChanged -= OnHiddenShellPropertyChanged;
+        Deactivated -= OnPreferenceShellDeactivated;
         PropertyChanged -= OnPixelBufferVisibilityChanged;
         PixelBufferRelease.Shared.SetWindowHidden(false);
     }
@@ -43,8 +46,12 @@ public partial class MainWindow
     private void OnHiddenShellPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property != IsVisibleProperty && e.Property != WindowStateProperty) return;
-        if (e.Property == IsVisibleProperty && !IsVisible) FlushLastWorkspacePageWhenHidden();
         UpdateShellHidden();
+    }
+
+    private void OnPreferenceShellDeactivated(object? sender, EventArgs e)
+    {
+        if (!_shellHidden) FlushPendingWorkspacePage();
     }
 
     private void UpdateShellHidden()
@@ -57,7 +64,11 @@ public partial class MainWindow
         // nobody sees stops hashing completed media and folder sources.
         _session.SetWindowHiddenInTray(hidden);
         UpdatePerformanceSamplingState();
-        if (hidden) return;
+        if (hidden)
+        {
+            FlushPendingWorkspacePage();
+            return;
+        }
         ResumeDownloadsWatcherClock(); // P-090
         if (!_sessionDirtyWhileHidden) return;
         // Exactly one reconciliation with whatever projection is newest by then.

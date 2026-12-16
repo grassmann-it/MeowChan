@@ -2297,6 +2297,10 @@ namespace MeowChan
         public int WorkspacePageSaveDelayMs { get; set; } = WorkspacePageSaveDelayMsDefault;
         internal const int WorkspacePageSaveDelayMsDefault = 3000, WorkspacePageSaveDelayMsMinimum = 0, WorkspacePageSaveDelayMsMaximum = 10_000;
 
+        /// <summary>Maximum age of a pending page-only change when the page debounce is enabled.</summary>
+        public int WorkspacePageSaveMaxAgeMs { get; set; } = WorkspacePageSaveMaxAgeMsDefault;
+        internal const int WorkspacePageSaveMaxAgeMsDefault = 3000, WorkspacePageSaveMaxAgeMsMinimum = 0, WorkspacePageSaveMaxAgeMsMaximum = 30_000;
+
         /// <summary>The workspace page opened last for this profile. Profile-local view preference; unknown values read as Downloads.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string LastWorkspacePage
@@ -2615,6 +2619,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(WorkViewSwitchNoticeSeconds), "The work-view switch notice duration must be between 0 and 60 seconds.");
             if (WorkspacePageSaveDelayMs is < WorkspacePageSaveDelayMsMinimum or > WorkspacePageSaveDelayMsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(WorkspacePageSaveDelayMs));
+            if (WorkspacePageSaveMaxAgeMs is < WorkspacePageSaveMaxAgeMsMinimum or > WorkspacePageSaveMaxAgeMsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(WorkspacePageSaveMaxAgeMs));
             ValidateSystemNotificationSettings();
             ValidateToastSettings();
             // f-H3: each feedback limit is validated on its own bounds. ToastMinimumSeconds above
@@ -3174,6 +3180,7 @@ namespace MeowChan
                 WorkViewNoticePending = WorkViewNoticePending,
                 WorkViewSwitchNoticeSeconds = WorkViewSwitchNoticeSeconds,
                 WorkspacePageSaveDelayMs = WorkspacePageSaveDelayMs,
+                WorkspacePageSaveMaxAgeMs = WorkspacePageSaveMaxAgeMs,
                 ReaderFindHistoryLimit = ReaderFindHistoryLimit,
                 ReaderTagQuickSuggestionLimit = ReaderTagQuickSuggestionLimit,
                 ShowBooruTools = ShowBooruTools,
@@ -3857,6 +3864,7 @@ namespace MeowChan
             WorkViewNoticePending = source.WorkViewNoticePending;
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds;
             WorkspacePageSaveDelayMs = source.WorkspacePageSaveDelayMs;
+            WorkspacePageSaveMaxAgeMs = source.WorkspacePageSaveMaxAgeMs;
             ReaderFindHistoryLimit = source.ReaderFindHistoryLimit;
             ReaderTagQuickSuggestionLimit = source.ReaderTagQuickSuggestionLimit;
             ShowBooruTools = source.ShowBooruTools;
@@ -4392,6 +4400,7 @@ namespace MeowChan
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds;
             WorkspacePageSaveDelayMs = source.WorkspacePageSaveDelayMs;
+            WorkspacePageSaveMaxAgeMs = source.WorkspacePageSaveMaxAgeMs;
             ReaderFindHistoryLimit = source.ReaderFindHistoryLimit;
             ReaderTagQuickSuggestionLimit = source.ReaderTagQuickSuggestionLimit;
             ShowBooruTools = source.ShowBooruTools;
