@@ -1401,7 +1401,10 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             }, "the superseding Booru tab source prefix setting");
 
             Assert.NotNull(editor);
-            Assert.False(ByName<Control>(editor!, SettingsFieldId.InputName(SettingsFieldId.PhotoHashEnabled)).IsEffectivelyVisible);
+            // Selecting the Booru category can leave the superseded field unmounted.
+            string supersededInput = SettingsFieldId.InputName(SettingsFieldId.PhotoHashEnabled);
+            Assert.DoesNotContain(editor!.GetLogicalDescendants().OfType<Control>(),
+                control => control.Name == supersededInput && control.IsEffectivelyVisible);
         });
 
     [Fact]
