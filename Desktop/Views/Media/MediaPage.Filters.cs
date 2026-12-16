@@ -828,6 +828,7 @@ public sealed partial class MediaPage
 
     private void RenderSourceOptions()
     {
+        if (DeferFilterOptionsControls()) return;
         if (!_filterFieldsBuilt)
         {
             _filterFieldsSyncPending = true;
@@ -944,11 +945,14 @@ public sealed partial class MediaPage
         _filterOptionsWork = null;
         if (_filterOptions == null) return;
         _filterOptions = null;
+        _optionsFor = null;
         RefreshFilterOptionsControls();
     }
 
     private void RefreshFilterOptionsControls()
     {
+        if (DeferFilterOptionsControls()) return;
+        _filterOptionsControlsPending = false;
         RenderSourceOptions();
         if (!_deferSetupPending && (ShowFilterAdd || _filterAdd.IsPopoverOpen)) _filterAdd.Refresh();
         if (HasField(MediaFilterField.Threads)) RenderFilterChips();
