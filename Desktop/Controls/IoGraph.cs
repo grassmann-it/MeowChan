@@ -159,7 +159,7 @@ public sealed class IoGraph : Control
     private int _capacity = 1;
     private double _tracked;
     private bool _idle = true;
-    private IoGraphSource _lastSource;
+    private IoGraphSource? _lastSource;
     private StreamGeometry? _area, _line, _secondaryLine;
     private Size _geometrySize;
     private bool _geometryDirty = true;
@@ -200,6 +200,7 @@ public sealed class IoGraph : Control
     /// <summary>The scale of the graph; in a two-direction mode, both directions use one shared scale.</summary>
     internal double Peak { get; private set; } = IoGraphGeometry.DefaultMinimumPeak;
     internal int SampleCount => _values.Length;
+    internal int SeriesRenderRequests { get; private set; }
     internal bool HasTraffic => !_idle;
     internal bool IsIdle => _idle;
     /// <summary>The largest visible value of any drawn series (never a sum of two series).</summary>
@@ -218,7 +219,10 @@ public sealed class IoGraph : Control
     internal void SetSeries(IoSeries series)
     {
         int previousCount = _values.Length;
+        bool wasIdle = _idle;
+        double previousPeak = Peak;
         IoGraphSource source = Source;
+        bool sourceChanged = source != _lastSource;
         float[] primary = source switch
         {
             IoGraphSource.DiskWrite => series.DiskWrite,
@@ -235,7 +239,7 @@ public sealed class IoGraph : Control
         // The graph only reads the snapshot; it never writes into the arrays it shares with the page history.
         _values = Window(primary, skip);
         _secondary = secondary is null ? [] : Window(secondary, skip);
-        bool reset = _values.Length < previousCount || source != _lastSource;
+        bool reset = _values.Length < previousCount || sourceChanged;
         _tracked = IoGraphGeometry.Track(reset ? 0 : _tracked, _values, _secondary);
         _lastSource = source;
         _capacity = FitHistoryToSamples && HistoryWindowSeconds <= 0 ? Math.Max(1, _values.Length) : capacity;
@@ -245,6 +249,9 @@ public sealed class IoGraph : Control
         TrafficPeak = Math.Max(PrimaryTrafficPeak, SecondaryTrafficPeak);
         _idle = TrafficPeak <= 0;
         _geometryDirty = true;
+        // Empty samples still update the history and scale. The baseline and guides need no repeat draw.
+        if (wasIdle && _idle && !sourceChanged && Peak == previousPeak) return;
+        SeriesRenderRequests++;
         InvalidateVisual();
     }
 

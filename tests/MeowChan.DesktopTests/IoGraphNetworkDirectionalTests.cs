@@ -22,6 +22,55 @@ public sealed class IoGraphNetworkDirectionalTests
 
     private static IoGraph NetworkIo() => new() { Source = IoGraphSource.NetworkIo };
 
+    [Theory]
+    [InlineData(IoGraphSource.NetworkIo)]
+    [InlineData(IoGraphSource.DiskIo)]
+    public void SixtyEmptySamplesUpdateHistoryWithoutRequestingAnotherFrame(IoGraphSource source)
+    {
+        IoGraph graph = new() { Source = source };
+        graph.SetSeries(Series([0], [0]));
+        Assert.Equal(1, graph.SeriesRenderRequests);
+
+        for (int count = 2; count <= 61; count++) graph.SetSeries(Series(new float[count], new float[count]));
+
+        Assert.Equal(61, graph.SampleCount);
+        Assert.Equal(61, graph.SecondarySampleCount);
+        Assert.Equal(0, graph.SeriesRenderRequests - 1);
+
+        float[] traffic = [0, 100];
+        graph.SetSeries(Series(traffic, traffic, traffic, traffic));
+        Assert.Equal(2, graph.SeriesRenderRequests);
+        Assert.True(graph.HasTraffic);
+        Assert.Equal(2, graph.Layout(Bounds).Secondary.Length);
+
+        graph.SetSeries(Series([0, 0], [0, 0]));
+        Assert.True(graph.IsIdle);
+        Assert.Empty(graph.Layout(Bounds).Secondary);
+        Assert.Equal(3, graph.SeriesRenderRequests);
+        graph.SetSeries(Series([0, 0], [0, 0]));
+        Assert.Equal(3, graph.SeriesRenderRequests);
+    }
+
+    [Fact]
+    public void AnEmptyFrameStillInvalidatesWhenTheScaleOrSourceChanges()
+    {
+        IoGraph graph = NetworkIo();
+        graph.SetSeries(Series([0, 137_000], [0, 0]));
+        graph.SetSeries(Series([0, 0], [0, 0]));
+        Assert.True(graph.IsIdle);
+        Assert.Equal(196_608, graph.Peak);
+        Assert.Equal(2, graph.SeriesRenderRequests);
+
+        graph.SetSeries(Series([0, 0], [0, 0]));
+        Assert.Equal(131_072, graph.Peak);
+        Assert.Equal(3, graph.SeriesRenderRequests);
+
+        graph.Source = IoGraphSource.DiskIo;
+        graph.SetSeries(Series([0, 0], [0, 0]));
+        Assert.Equal(4, graph.SeriesRenderRequests);
+        Assert.Equal(IoGraphGeometry.DefaultMinimumPeak, graph.Peak);
+    }
+
     [Fact]
     public void AddingNetworkIoKeepsExistingSourceValuesStable()
     {
