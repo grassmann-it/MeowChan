@@ -33,6 +33,10 @@ internal sealed record MiniReaderQuoteContent(string Header, string Body, Archiv
 
     internal static ArchiveAttachmentRow SavedMedium(ArchivedThreadView thread, CapturedPost post, CapturedAttachment attachment,
         ThumbnailDecodeGate gate, Func<CancellationToken, Task<InspectorManifestSet>> readManifests, bool allowSavedVersions)
+        => SavedMedium(thread.Summary.Id, post, attachment, gate, readManifests, allowSavedVersions);
+
+    internal static ArchiveAttachmentRow SavedMedium(ResourceId thread, CapturedPost post, CapturedAttachment attachment,
+        ThumbnailDecodeGate gate, Func<CancellationToken, Task<InspectorManifestSet>> readManifests, bool allowSavedVersions)
     {
         ArchiveAttachmentRow row = new(attachment);
         row = row with
@@ -43,7 +47,7 @@ internal sealed record MiniReaderQuoteContent(string Header, string Body, Archiv
         return row;
     }
 
-    private static async Task<Bitmap?> LoadSavedMediumAsync(ArchivedThreadView thread, CapturedPost post, CapturedAttachment attachment,
+    private static async Task<Bitmap?> LoadSavedMediumAsync(ResourceId thread, CapturedPost post, CapturedAttachment attachment,
         ThumbnailDecodeGate gate, Func<CancellationToken, Task<InspectorManifestSet>> readManifests, bool allowSavedVersions,
         int width, int height, Action<GalleryEntry?> show, CancellationToken token)
     {
@@ -53,15 +57,13 @@ internal sealed record MiniReaderQuoteContent(string Header, string Body, Archiv
         {
             if (set.Failure != null && attachment.AttachmentRevisionKey == null) return null;
             var resolver = new MediaAttachmentResolver.SnapshotSet(set.Manifests, token);
-            ResourceId id = thread.Summary.Id;
             return allowSavedVersions
-                ? resolver.ResolveForDisplay(id, post.PostId, attachment, indexVersions: false)
-                : resolver.Resolve(id, post.PostId, attachment) ?? resolver.ResolvePreviewFallback(id, post.PostId, attachment);
+                ? resolver.ResolveForDisplay(thread, post.PostId, attachment, indexVersions: false)
+                : resolver.Resolve(thread, post.PostId, attachment) ?? resolver.ResolvePreviewFallback(thread, post.PostId, attachment);
         }, token);
         token.ThrowIfCancellationRequested();
         if (match == null) { show(null); return null; }
-        ResourceId resource = thread.Summary.Id;
-        show(new GalleryEntry(new(resource, match.Snapshot.Directory, match.Asset.AssetId), match.Snapshot, match.Asset,
+        show(new GalleryEntry(new(thread, match.Snapshot.Directory, match.Asset.AssetId), match.Snapshot, match.Asset,
             post, attachment, !match.Asset.IsCurrent, false) { AttachmentResolution = match });
         ArchiveAssetRow row = new(match.Snapshot, match.Asset);
         if (!row.Asset.PreviewOnly && SavedMediaTypes.Classify(row.Asset.OriginalFileName ?? row.Asset.Path) == SavedMediaKind.Video)

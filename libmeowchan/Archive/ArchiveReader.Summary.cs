@@ -18,6 +18,14 @@ public sealed partial class ArchiveReader
         return ReadAsync((connection, transaction) => ArchiveSql.ReadSummary(connection, transaction, id), cancellationToken);
     }
 
+    internal Task<(ArchiveThreadSummary? Summary, IReadOnlyList<string> Directories)> ReadThreadSummaryAndDirectoriesAsync(
+        ResourceId id, CancellationToken token)
+    {
+        ArchiveValidation.ValidateId(id);
+        return ReadAsync((connection, transaction) => (ArchiveSql.ReadSummary(connection, transaction, id),
+            ArchiveSql.ReadMediaDirectories(connection, transaction, id)), token);
+    }
+
     internal Task<ArchivedThreadFacts> ReadThreadFactsAsync(ResourceId id, bool includePosts, CancellationToken token)
     {
         ArchiveValidation.ValidateId(id);
