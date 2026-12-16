@@ -44,6 +44,18 @@ public partial class MainWindow
     private readonly HashSet<(SessionFeedbackStore.FeedbackIdentity Occurrence, int Index)> _runningBannerActions = new();
     private bool _feedbackDismissWired;
     private ICommand? _feedbackDismissGesture;
+    private readonly record struct FeedbackActionTarget(SessionFeedback? Entry, bool IsPluginRepair)
+    {
+        public bool Matches(FeedbackActionTarget other) =>
+            IsPluginRepair == other.IsPluginRepair
+            && (Entry == null && other.Entry == null
+                || Entry != null && other.Entry != null && SessionFeedbackStore.SameOccurrence(Entry, other.Entry));
+    }
+    private sealed record FeedbackActionGesture(FeedbackActionTarget Target)
+    {
+        public bool Cancelled { get; set; }
+    }
+    private FeedbackActionGesture? _feedbackActionGesture;
     private sealed record PendingFeedback(string Title, string Message, NotificationType Type, FeedbackCategory Category,
         string Operation, SessionFeedback? Entry, IReadOnlyList<FeedbackToastAction>? Actions, bool Essential);
     private readonly LinkedList<PendingFeedback> _startupNotifications = new();
@@ -179,6 +191,7 @@ public partial class MainWindow
             if (banner.IsKeyboardFocusWithin)
                 RestoreFeedbackDismissFocus();
             _shellFeedback = null;
+            InvalidateFeedbackActionGestureIfChanged();
             ClearShellFeedbackCustomActions();
             banner.IsVisible = false;
             return;
@@ -186,6 +199,7 @@ public partial class MainWindow
         BannerNotice current = _bannerNotices[^1];
         SessionFeedback entry = current.Entry;
         _shellFeedback = entry;
+        InvalidateFeedbackActionGestureIfChanged();
         bool focusReplacedAction = SyncShellFeedbackCustomActions(entry, current.Actions);
         LocalizeShellFeedbackAction();
         // Freeze the displayed identity in the command, not a mutable control's Tag/current ID.
@@ -376,6 +390,35 @@ public partial class MainWindow
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         dismiss.PointerCaptureLost += (_, _) => _feedbackDismissGesture = null;
         dismiss.LostFocus += (_, _) => _feedbackDismissGesture = null;
+
+        Button action = ShellFeedbackDiagnosticsButton;
+        action.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(action).Properties.IsLeftButtonPressed)
+                _feedbackActionGesture = new(CurrentShellFeedbackActionTarget());
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        action.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key is Key.Enter or Key.Space)
+                _feedbackActionGesture ??= new(CurrentShellFeedbackActionTarget());
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        action.AddHandler(PointerReleasedEvent, (_, _) => _feedbackActionGesture = null,
+            RoutingStrategies.Bubble, handledEventsToo: true);
+        action.AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (e.Key is Key.Enter or Key.Space) _feedbackActionGesture = null;
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        action.PointerCaptureLost += (_, _) => _feedbackActionGesture = null;
+        action.LostFocus += (_, _) => _feedbackActionGesture = null;
+    }
+
+    private FeedbackActionTarget CurrentShellFeedbackActionTarget() =>
+        new(_shellFeedback, _shellFeedback?.Operation == PluginStartupRepairOperation);
+
+    private void InvalidateFeedbackActionGestureIfChanged()
+    {
+        if (_feedbackActionGesture != null && !_feedbackActionGesture.Target.Matches(CurrentShellFeedbackActionTarget()))
+            _feedbackActionGesture.Cancelled = true;
     }
 
     // Stable internal action for the shell close button and smoke coverage. A captured close for A
@@ -417,6 +460,7 @@ public partial class MainWindow
             if (banner.IsKeyboardFocusWithin)
                 RestoreFeedbackDismissFocus();
             _shellFeedback = null;
+            InvalidateFeedbackActionGestureIfChanged();
             ClearShellFeedbackCustomActions();
             banner.IsVisible = false;
             return;
@@ -483,9 +527,22 @@ public partial class MainWindow
 
     private async void OnShellFeedbackActionClick(object? sender, RoutedEventArgs e)
     {
-        if (_shellFeedback?.Operation == PluginStartupRepairOperation)
+        FeedbackActionTarget target;
+        if (_feedbackActionGesture is { } gesture)
+        {
+            _feedbackActionGesture = null;
+            if (gesture.Cancelled || !gesture.Target.Matches(CurrentShellFeedbackActionTarget()))
+            {
+                e.Handled = true;
+                return;
+            }
+            target = gesture.Target;
+        }
+        else target = CurrentShellFeedbackActionTarget();
+
+        if (target.IsPluginRepair)
             await OpenActions.RunAsync(ReviewStartupPluginRepairsAsync, PluginStartupRepairOperation);
-        else if (_shellFeedback is { } entry)
+        else if (target.Entry is { } entry)
             await OpenMediaTrashDiagnosticsAsync(entry);
         else
             OnDiagnosticsNavigationClick(sender, e);
@@ -720,6 +777,7 @@ public partial class MainWindow
         ClearShellFeedbackCustomActions();
         ShellActionErrorBanner.IsVisible = false;
         _shellFeedback = null;
+        InvalidateFeedbackActionGestureIfChanged();
         if (_gallery is { } viewer)
             foreach (Panel root in GalleryFeedbackHosts(viewer)) ClearGalleryActionFeedback(viewer, root);
     }

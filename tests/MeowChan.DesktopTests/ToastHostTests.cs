@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -793,6 +794,81 @@ public sealed class ToastHostTests
             Settle(window);
             Assert.True(downloadsButton.IsFocused);
             Assert.False(banner.IsKeyboardFocusWithin);
+        }
+        finally { Texts.SetLanguage(originalLanguage); }
+    });
+
+    [Fact]
+    public void PressedBannerDiagnosticsActionDiscardsGestureWhenTargetChangesBeforeRelease() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string originalLanguage = Texts.Language;
+        using TempDirectory temp = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(temp.Path, "media"), FirstRunSetupVersion = 1,
+            AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en"
+        }.SaveConfig(temp.Path);
+        await using DesktopSessionHost session = new(temp.Path, []);
+        await using MainWindow window = new(session)
+        {
+            Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+        };
+        try
+        {
+            Texts.SetLanguage("en");
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            window.CloseAllNotifications();
+
+            Button actionButton = window.FindControl<Button>("ShellFeedbackDiagnosticsButton")!;
+            SessionFeedbackStore store = (SessionFeedbackStore)typeof(MainWindow)
+                .GetField("_feedback", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            // Space key: press on ordinary warning A, then publish plugin repair B before Space release -> must discard.
+            publish.Invoke(window, ["Warning", "Warning A", NotificationType.Warning, "ctx-A", "fixture.a"]);
+            Settle(window);
+            Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+            Assert.True(actionButton.Focus(NavigationMethod.Tab));
+            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            Settle(window);
+
+            publish.Invoke(window, ["Session", "Plugin repair needed", NotificationType.Warning, null, "plugins.startup.repair"]);
+            Settle(window);
+            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            Settle(window);
+            Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+            Assert.False(window.DiagnosticsSegmentShown);
+
+            // Pointer: press on ordinary warning A2, then publish ordinary warning B2 before release -> must discard.
+            foreach (SessionFeedback existing in store.Entries.ToArray()) window.DismissShellFeedback(existing);
+            Settle(window);
+            publish.Invoke(window, ["Warning", "Warning A2", NotificationType.Warning, "ctx-A2", "fixture.a2"]);
+            Settle(window);
+            ContextGestures.CommitRender(window);
+            Point actionCenter = actionButton.TranslatePoint(new Point(actionButton.Bounds.Width / 2, actionButton.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(actionCenter, MouseButton.Left);
+            Settle(window);
+
+            publish.Invoke(window, ["Warning", "Warning B2", NotificationType.Warning, "ctx-B2", "fixture.b2"]);
+            Settle(window);
+            window.MouseUp(actionCenter, MouseButton.Left);
+            Settle(window);
+            Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+            Assert.False(window.DiagnosticsSegmentShown);
+
+            // An uninterrupted gesture on the current target B2 still opens Diagnostics focused on B2.
+            Assert.True(actionButton.Focus(NavigationMethod.Tab));
+            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            Settle(window);
+            Assert.True(window.DiagnosticsSegmentShown);
+            DiagnosticsPage diagnostics = Assert.IsType<DiagnosticsPage>(window.DiagnosticsPageHost.Content);
+            SessionFeedback selected = Assert.IsType<SessionFeedback>(diagnostics.FindControl<DataGrid>("SessionFeedbackGrid")!.SelectedItem);
+            Assert.Equal("fixture.b2", selected.Operation);
         }
         finally { Texts.SetLanguage(originalLanguage); }
     });
