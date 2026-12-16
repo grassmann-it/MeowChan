@@ -1085,7 +1085,10 @@ public sealed class ToastHostTests
                 ShowInformationNotifications = true, ApplicationToastLevel = ToastLevel.All
             }.SaveConfig(temp.Path);
             Directory.CreateDirectory(downloadPath);
-            await using DesktopSessionHost session = new(temp.Path, []);
+            // Exercise a valid update decision while keeping this session's transport offline.
+            await using DesktopSessionHost session = new(temp.Path, [], updateSessionFactory: (profile, config) =>
+                new UpdateSession(profile, config, new HttpClient(new UpdateServiceTests.FakeHandler { Offline = true }),
+                    disableEnvironment: () => null));
             await using MainWindow window = new(session)
             {
                 Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
