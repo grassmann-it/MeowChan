@@ -3231,6 +3231,8 @@
     "feedback.open": "Apri Diagnostica",
     "feedback.repeated": "Ripetuto {0} volte",
     "feedback.working": "Elaborazione…",
+    "feedback.banner.more": "+{0} altri messaggi",
+    "feedback.banner.more.one": "+{0} altro messaggio",
     "shortcuts.warning": "Alcune scorciatoie non hanno potuto essere attivate. Controlla Scorciatoie da tastiera nelle Impostazioni; i dati esistenti sono stati conservati.",
     "shortcuts.title": "Scorciatoie da tastiera",
     "settings.shortcutsEditor.hint": "Le associazioni valgono dopo Salva in ogni vista. Modifica del testo, Tab ed Esc restano disponibili. Le scorciatoie di sistema possono intercettare i tasti.",

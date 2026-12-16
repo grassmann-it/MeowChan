@@ -3833,6 +3833,8 @@
     "feedback.open": "Abrir Diagnóstico",
     "feedback.repeated": "Repetido {0} veces",
     "feedback.working": "Procesando…",
+    "feedback.banner.more": "+{0} mensajes más",
+    "feedback.banner.more.one": "+{0} mensaje más",
     "shortcuts.warning": "No se pudieron activar algunos atajos. Revise Atajos de teclado en Configuración; se conservaron los datos existentes.",
     "shortcuts.title": "Atajos de teclado",
     "settings.shortcutsEditor.hint": "Las asignaciones se aplican tras guardar en todas las vistas. La edición de texto, Tab y Escape siguen disponibles. Los atajos del sistema pueden interceptar las teclas.",

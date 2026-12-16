@@ -3833,6 +3833,8 @@
     "feedback.open": "Ouvrir Diagnostic",
     "feedback.repeated": "Répété {0} fois",
     "feedback.working": "Traitement…",
+    "feedback.banner.more": "+{0} autres messages",
+    "feedback.banner.more.one": "+{0} autre message",
     "shortcuts.warning": "Certains raccourcis n’ont pas pu être activés. Vérifiez Raccourcis clavier dans Paramètres ; les données existantes ont été conservées.",
     "shortcuts.title": "Raccourcis clavier",
     "settings.shortcutsEditor.hint": "Les raccourcis s’appliquent après enregistrement dans toutes les vues. La saisie de texte, Tab et Escape restent disponibles. Les raccourcis système peuvent intercepter les touches.",

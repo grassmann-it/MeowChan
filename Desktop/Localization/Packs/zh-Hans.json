@@ -3616,6 +3616,7 @@
     "feedback.open": "打开“诊断”",
     "feedback.repeated": "重复了 {0} 次",
     "feedback.working": "处理中…",
+    "feedback.banner.more": "另有 {0} 条消息",
     "shortcuts.warning": "部分快捷键无法激活。请在“设置”中检查“键盘快捷键”；现有数据已保留。",
     "shortcuts.title": "键盘快捷键",
     "settings.shortcutsEditor.hint": "保存后，绑定将在所有视图中生效。文本编辑、Tab 和 Escape 仍然可用。系统快捷键可能会拦截按键。",
