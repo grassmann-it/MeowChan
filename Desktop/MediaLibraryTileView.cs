@@ -108,8 +108,23 @@ internal sealed record MediaLibraryTileRow(MediaLibraryTile Tile, int Index, Fun
 internal sealed partial class MediaLibraryTileView : UserControl
 {
     private static int _pendingLoads;
+    private static long _cancelledThumbnailLoads;
+    private static long _completedThumbnailLoads;
+    private static long _failedThumbnailLoads;
+    private static long _cancelledThumbnailLoadDispatcherPosts;
+    private static long _completedThumbnailLoadDispatcherPosts;
     /// <summary>Tile previews waiting for a load slot or being loaded right now, over all media pages (the sound check waits for them).</summary>
     internal static int PendingThumbnailLoads => Volatile.Read(ref _pendingLoads);
+    /// <summary>Async thumbnail loads retired after cancellation.</summary>
+    internal static long CancelledThumbnailLoads => Volatile.Read(ref _cancelledThumbnailLoads);
+    /// <summary>Async thumbnail loads that finished decoding without cancellation or error.</summary>
+    internal static long CompletedThumbnailLoads => Volatile.Read(ref _completedThumbnailLoads);
+    /// <summary>Async thumbnail loads that failed with a non-cancellation exception.</summary>
+    internal static long FailedThumbnailLoads => Volatile.Read(ref _failedThumbnailLoads);
+    /// <summary>UI-thread posts issued for cancelled thumbnail loads (must remain zero for tile-cancelled loads).</summary>
+    internal static long CancelledThumbnailLoadDispatcherPosts => Volatile.Read(ref _cancelledThumbnailLoadDispatcherPosts);
+    /// <summary>UI-thread posts issued for non-cancelled thumbnail load completions.</summary>
+    internal static long CompletedThumbnailLoadDispatcherPosts => Volatile.Read(ref _completedThumbnailLoadDispatcherPosts);
     // Four loads at a time: with the file check remembered per session a load is mostly decoding, which spreads over the cores.
     private static readonly SemaphoreSlim ThumbnailGate = new(4, 4);
     private readonly MediaTileView _tile;
@@ -154,7 +169,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     internal TileLoadingSkeleton LoadingSkeleton => _tile.LoadingSkeleton;
     /// <summary>Where the picture is drawn, in the preview's coordinates.</summary>
     internal Rect PictureBounds => _tile.PictureBounds;
-    private CancellationTokenSource? _loading;
+    private ThumbnailLoadRequest? _loading;
     private int _request;
     private bool _visible;
     private bool _thumbnailSuppressed;
@@ -833,7 +848,8 @@ internal sealed partial class MediaLibraryTileView : UserControl
     {
         if (DataContext is not MediaLibraryTileRow { Entry.Presence: MediaLibraryPresence.Present } row
             || ThumbnailLoader is not { } loader || _loading != null || _bitmap != null) return;
-        bool? allowed = Permission(waitForProfile: false);
+        Func<MediaLibraryTile, bool, bool?>? allowedCheck = ThumbnailAllowed;
+        bool? allowed = allowedCheck != null ? allowedCheck(row.Tile, false) : true;
         if (allowed == false) return;
         RefreshThumbnailTreatment(resetReveal: false);
         if (CurrentThumbnailTreatment == BooruPreviewTreatment.Hide) return;
@@ -855,28 +871,109 @@ internal sealed partial class MediaLibraryTileView : UserControl
             PerformanceDiagnostics.Record("media.tile.thumbnail", "cache");
             return;
         }
-        using CancellationTokenSource loading = BeginThumbnailRequest();
-        Bitmap? bitmap = null;
+        ThumbnailLoadRequest loading = BeginThumbnailRequest();
+        CancellationToken token = loading.Token;
+        Action<Bitmap>? release = ThumbnailRelease;
+        Exception? error = null;
+        bool externalCancel = false;
         try
         {
-            await ThumbnailGate.WaitAsync(loading.Token);
             try
             {
-                bitmap = await Task.Run(() => Permission(waitForProfile: true) == true
-                    ? loader(row.Tile, loading.Token) : Task.FromResult<Bitmap?>(null), loading.Token);
+                loading.HoldBitmap(await RunOffUiAsync(row.Tile, loader, allowedCheck, token).ConfigureAwait(false));
             }
-            finally { ThumbnailGate.Release(); }
-            if (!IsCurrent()) return;
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                Interlocked.Increment(ref _cancelledThumbnailLoads);
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                externalCancel = true;
+            }
+            catch (Exception ex)
+            {
+                if (token.IsCancellationRequested)
+                {
+                    Interlocked.Increment(ref _cancelledThumbnailLoads);
+                    return;
+                }
+                error = ex;
+            }
+
+            if (token.IsCancellationRequested)
+            {
+                Interlocked.Increment(ref _cancelledThumbnailLoads);
+                return;
+            }
+
+            if (externalCancel) Interlocked.Increment(ref _cancelledThumbnailLoads);
+            else if (error != null) Interlocked.Increment(ref _failedThumbnailLoads);
+            else Interlocked.Increment(ref _completedThumbnailLoads);
+
+            try
+            {
+                await PostFinishLoadAsync(request, row, externalCancel, error, loading, release).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+        }
+        finally
+        {
+            Discard(loading.TakeBitmap(), release);
+            loading.ReleasePending();
+            loading.Release();
+        }
+    }
+
+    private static async Task<Bitmap?> RunOffUiAsync(MediaLibraryTile tile,
+        Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>> loader,
+        Func<MediaLibraryTile, bool, bool?>? allowedCheck, CancellationToken token)
+    {
+        await ThumbnailGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            return await Task.Run(() => allowedCheck == null || allowedCheck(tile, true) == true
+                ? loader(tile, token) : Task.FromResult<Bitmap?>(null), token).ConfigureAwait(false);
+        }
+        finally { ThumbnailGate.Release(); }
+    }
+
+    private Task PostFinishLoadAsync(int request, MediaLibraryTileRow row,
+        bool cancelled, Exception? error, ThumbnailLoadRequest loading, Action<Bitmap>? release)
+    {
+        if (cancelled) Interlocked.Increment(ref _cancelledThumbnailLoadDispatcherPosts);
+        else Interlocked.Increment(ref _completedThumbnailLoadDispatcherPosts);
+        return Dispatcher.UIThread.InvokeAsync(
+            () => FinishLoadAsync(request, row, loading.TakeBitmap(), cancelled, error, loading, release));
+    }
+
+    private bool IsLoadStillCurrent(int request, MediaLibraryTileRow row) =>
+        request == _request && _visible && ReferenceEquals(DataContext, row);
+
+    private async Task FinishLoadAsync(int request, MediaLibraryTileRow row, Bitmap? bitmap,
+        bool cancelled, Exception? error, ThumbnailLoadRequest loading, Action<Bitmap>? release)
+    {
+        try
+        {
+            if (cancelled) return;
+            if (error != null)
+            {
+                if (request == _request)
+                    _placeholder.Text = Texts.T(error is GalleryPreviewTooLargeException ? "archive.tooLarge" : "archive.previewUnavailable");
+                return;
+            }
+            if (!IsLoadStillCurrent(request, row)) return;
             // A configuration or catalog write can begin during decoding. Keep
             // the candidate offscreen while waiting, then check live permission
             // again on the dispatcher before assigning it to the tile.
             while (bitmap != null)
             {
-                allowed = Permission(waitForProfile: false);
+                bool? allowed = Permission(waitForProfile: false);
                 if (allowed == false) return;
                 if (allowed == true) break;
                 bool permitted = await Task.Run(() => Permission(waitForProfile: true) == true, loading.Token);
-                if (!permitted || !IsCurrent()) return;
+                if (!permitted || !IsLoadStillCurrent(request, row)) return;
             }
             RefreshThumbnailTreatment(resetReveal: false);
             if (CurrentThumbnailTreatment == BooruPreviewTreatment.Hide) return;
@@ -891,31 +988,31 @@ internal sealed partial class MediaLibraryTileView : UserControl
             _placeholder.Text = _bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
         }
         catch (OperationCanceledException) { }
-        catch (Exception error)
+        catch (Exception ex)
         {
             if (request == _request)
-                _placeholder.Text = Texts.T(error is GalleryPreviewTooLargeException ? "archive.tooLarge" : "archive.previewUnavailable");
+                _placeholder.Text = Texts.T(ex is GalleryPreviewTooLargeException ? "archive.tooLarge" : "archive.previewUnavailable");
         }
         finally
         {
-            Discard(bitmap);
-            Interlocked.Decrement(ref _pendingLoads);
+            Discard(bitmap, release ?? ThumbnailRelease);
             if (ReferenceEquals(_loading, loading))
             {
                 _loading = null;
                 _tile.SetLoading(false);
+                loading.Release();
             }
+            loading.ReleasePending();
         }
 
-        bool IsCurrent() => request == _request && _visible && ReferenceEquals(DataContext, row);
         bool? Permission(bool waitForProfile) =>
             ThumbnailAllowed is { } check ? check(row.Tile, waitForProfile) : true;
     }
 
-    private CancellationTokenSource BeginThumbnailRequest()
+    private ThumbnailLoadRequest BeginThumbnailRequest()
     {
         using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest);
-        CancellationTokenSource loading = new();
+        ThumbnailLoadRequest loading = new();
         _loading = loading;
         _tile.SetLoading(true);
         _placeholder.Text = string.Empty;
@@ -923,10 +1020,46 @@ internal sealed partial class MediaLibraryTileView : UserControl
         return loading;
     }
 
-    private void Discard(Bitmap? bitmap)
+    private sealed class ThumbnailLoadRequest
+    {
+        private readonly CancellationTokenSource _cts = new();
+        private readonly CancellationToken _token;
+        private Bitmap? _bitmap;
+        private int _refs = 2; // One reference for the tile (_loading / Reset), one for the async load workflow.
+        private int _pendingReleased;
+
+        internal ThumbnailLoadRequest() => _token = _cts.Token;
+
+        internal CancellationToken Token => _token;
+
+        internal void HoldBitmap(Bitmap? bitmap) => Interlocked.Exchange(ref _bitmap, bitmap);
+
+        internal Bitmap? TakeBitmap() => Interlocked.Exchange(ref _bitmap, null);
+
+        internal void ReleasePending()
+        {
+            if (Interlocked.Exchange(ref _pendingReleased, 1) == 0)
+                Interlocked.Decrement(ref _pendingLoads);
+        }
+
+        internal void CancelAndRelease()
+        {
+            try { _cts.Cancel(); }
+            finally { Release(); }
+        }
+
+        internal void Release()
+        {
+            if (Interlocked.Decrement(ref _refs) == 0) _cts.Dispose();
+        }
+    }
+
+    private void Discard(Bitmap? bitmap) => Discard(bitmap, ThumbnailRelease);
+
+    private static void Discard(Bitmap? bitmap, Action<Bitmap>? release)
     {
         if (bitmap == null) return;
-        if (ThumbnailRelease is { } release) release(bitmap); else bitmap.Dispose();
+        if (release != null) release(bitmap); else bitmap.Dispose();
     }
 
     private static bool TryShowThumbnail(Bitmap bitmap) => PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.MediaGrid,
@@ -1020,7 +1153,11 @@ internal sealed partial class MediaLibraryTileView : UserControl
     {
         HoverPreview?.Clear(_tile.PictureSlot);
         ++_request;
-        _loading?.Cancel(); _loading = null;
+        if (_loading is { } loading)
+        {
+            _loading = null;
+            loading.CancelAndRelease();
+        }
         _tile.SetLoading(false);
         _tile.Thumbnail = null;
         ResetLocalPreviewPrivacy();

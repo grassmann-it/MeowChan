@@ -597,6 +597,11 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
         Bitmap? cached = warmCache ? BooruComponentDispatcher.Wait(MediaTileThumbnails.KeepAsync(
             MediaLibraryGrouping.ByteKey(rows[0].Entry), () => Task.FromResult<Bitmap?>(new WriteableBitmap(new PixelSize(32, 32), new Vector(96, 96))))) : null;
         int decoderCalls = 0;
+        long cancelledBefore = MediaLibraryTileView.CancelledThumbnailLoads;
+        long completedBefore = MediaLibraryTileView.CompletedThumbnailLoads;
+        long failedBefore = MediaLibraryTileView.FailedThumbnailLoads;
+        long cancelledPostsBefore = MediaLibraryTileView.CancelledThumbnailLoadDispatcherPosts;
+        long completedPostsBefore = MediaLibraryTileView.CompletedThumbnailLoadDispatcherPosts;
         MediaPage page = new(_ => throw new InvalidOperationException("The scroll fixture uses synthetic rows."))
         {
             IsAvailable = true,
@@ -644,6 +649,22 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
                 + $"warm={peakWarm} evictedActive={peakEvicted} decode={peakDecode} input={peakInput}");
             Assert.InRange(peakSpare, 0, panel.Columns);
             Assert.InRange(result.MeasureP95, 0, MediaMeasureP95Milliseconds);
+            if (!warmCache)
+            {
+                BooruComponentDispatcher.WaitUntil(() => MediaLibraryTileView.CancelledThumbnailLoads > cancelledBefore,
+                    "cancelled scroll thumbnail loads to retire off the UI thread");
+            }
+            long cancelledLoads = MediaLibraryTileView.CancelledThumbnailLoads - cancelledBefore;
+            long completedLoads = MediaLibraryTileView.CompletedThumbnailLoads - completedBefore;
+            long failedLoads = MediaLibraryTileView.FailedThumbnailLoads - failedBefore;
+            long cancelledDispatcherPosts = MediaLibraryTileView.CancelledThumbnailLoadDispatcherPosts - cancelledPostsBefore;
+            long completedDispatcherPosts = MediaLibraryTileView.CompletedThumbnailLoadDispatcherPosts - completedPostsBefore;
+            output.WriteLine($"Thumbnail loads cancelled={cancelledLoads} (uiPosts={cancelledDispatcherPosts}), "
+                + $"completed={completedLoads}, failed={failedLoads} (uiPosts={completedDispatcherPosts})");
+            // Cancelled loads must retire off-UI with zero dispatcher posts; completed loads are counted separately.
+            Assert.Equal(0, cancelledDispatcherPosts);
+            Assert.InRange(completedDispatcherPosts, 0, completedLoads + failedLoads);
+            if (!warmCache) Assert.True(cancelledLoads > 0);
             if (warmCache)
             {
                 Assert.True(result.CacheHits > 0);

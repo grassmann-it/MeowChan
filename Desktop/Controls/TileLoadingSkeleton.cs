@@ -35,8 +35,16 @@ internal sealed class TileLoadingSkeleton : Border
     private TopLevel? _topLevel;
     private Window? _window;
     private readonly List<Visual> _visibilityAncestors = [];
+    private readonly EventHandler _motionPolicyChanged;
+    private readonly Action _themeApplied;
+    private readonly EventHandler<AvaloniaPropertyChangedEventArgs> _ancestorChanged;
+    private readonly NotifyCollectionChangedEventHandler _topLevelClassesChanged;
+    private readonly EventHandler _themeVariantChanged;
     private bool _isLoading;
     private bool _attached;
+    private bool _treeObserved;
+    private bool _globalsObserved;
+    private bool _scrollActivityResolved;
     private bool _pulseActive;
     private double _pulseMinimum;
     private long _pulseLegMs;
@@ -48,6 +56,11 @@ internal sealed class TileLoadingSkeleton : Border
     internal TileLoadingSkeleton(bool keepLayout = false)
     {
         _keepLayout = keepLayout;
+        _motionPolicyChanged = OnMotionPolicyChanged;
+        _themeApplied = OnThemeApplied;
+        _ancestorChanged = OnAncestorChanged;
+        _topLevelClassesChanged = OnTopLevelClassesChanged;
+        _themeVariantChanged = OnThemeVariantChanged;
         Classes.Add("tile-loading-skeleton");
         IsVisible = keepLayout;
         if (keepLayout) Opacity = 0;
@@ -60,6 +73,12 @@ internal sealed class TileLoadingSkeleton : Border
 
     internal bool IsPulseActive => _pulseActive;
     internal bool IsWatchingPulse => Watched.Contains(this);
+    internal static bool IsSharedTimerRunning => _sharedTimer?.IsEnabled == true;
+    internal bool IsObservingTree => _treeObserved;
+    internal bool IsObservingGlobals => _globalsObserved;
+    internal bool HasScrollActivity => _scrollActivity != null;
+    internal double PulseMinimumOpacity => _pulseMinimum;
+    internal long PulseLegMs => _pulseLegMs;
 
     /// <summary>True while this placeholder represents an in-flight asynchronous load.</summary>
     internal bool IsLoading
@@ -73,12 +92,19 @@ internal sealed class TileLoadingSkeleton : Border
             _quietSinceTicks = Environment.TickCount64;
             if (!value)
             {
-                if (_attached) StopObserving();
+                StopGlobalObservation();
+                Unwatch();
+                DeactivatePulse(restoreOpacity: !_keepLayout);
                 if (_keepLayout) Opacity = 0;
                 else IsVisible = false;
                 return;
             }
-            if (_attached) StartObserving();
+            if (_attached)
+            {
+                EnsureTreeObserved();
+                StartGlobalObservation();
+                ReadPulseTokens();
+            }
             if (_keepLayout) Opacity = 1;
             if (IsVisible) SyncPulseState();
             else IsVisible = true;
@@ -94,7 +120,9 @@ internal sealed class TileLoadingSkeleton : Border
         _attached = true;
         if (!_isLoading) return;
         _quietSinceTicks = Environment.TickCount64;
-        StartObserving();
+        EnsureTreeObserved();
+        StartGlobalObservation();
+        ReadPulseTokens();
         SyncPulseState();
     }
 
@@ -102,59 +130,89 @@ internal sealed class TileLoadingSkeleton : Border
     {
         _attached = false;
         _delayElapsed = false;
-        if (_isLoading) StopObserving();
+        StopGlobalObservation();
+        StopTreeObservation();
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void StartObserving()
+    private void EnsureTreeObserved()
     {
-        MotionPolicy.Changed += OnMotionPolicyChanged;
-        ActualThemeVariantChanged += OnThemeVariantChanged;
-        ThemeRuntime.Applied += OnThemeApplied;
-        ReadPulseTokens();
+        if (_treeObserved) return;
+        _treeObserved = true;
+        ActualThemeVariantChanged += _themeVariantChanged;
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel?.Classes is INotifyCollectionChanged classes)
-            classes.CollectionChanged += OnTopLevelClassesChanged;
+            classes.CollectionChanged += _topLevelClassesChanged;
         _visibilityAncestors.AddRange(this.GetVisualAncestors());
         _window = _topLevel as Window ?? this.FindAncestorOfType<Window>();
         if (_window != null && !_visibilityAncestors.Contains(_window)) _visibilityAncestors.Add(_window);
-        foreach (Visual ancestor in _visibilityAncestors) ancestor.PropertyChanged += OnAncestorChanged;
+        foreach (Visual ancestor in _visibilityAncestors) ancestor.PropertyChanged += _ancestorChanged;
     }
 
-    private void StopObserving()
+    private void StopTreeObservation()
     {
         Unwatch();
-        MotionPolicy.Changed -= OnMotionPolicyChanged;
-        ActualThemeVariantChanged -= OnThemeVariantChanged;
-        ThemeRuntime.Applied -= OnThemeApplied;
-        if (_topLevel?.Classes is INotifyCollectionChanged classes)
-            classes.CollectionChanged -= OnTopLevelClassesChanged;
-        foreach (Visual ancestor in _visibilityAncestors) ancestor.PropertyChanged -= OnAncestorChanged;
-        _visibilityAncestors.Clear();
-        _window = null;
-        _topLevel = null;
         DeactivatePulse();
+        if (_treeObserved)
+        {
+            _treeObserved = false;
+            ActualThemeVariantChanged -= _themeVariantChanged;
+            if (_topLevel?.Classes is INotifyCollectionChanged classes)
+                classes.CollectionChanged -= _topLevelClassesChanged;
+            foreach (Visual ancestor in _visibilityAncestors) ancestor.PropertyChanged -= _ancestorChanged;
+            _visibilityAncestors.Clear();
+            _window = null;
+            _topLevel = null;
+        }
         _scrollActivity = null;
+        _scrollActivityResolved = false;
+    }
+
+    private void StartGlobalObservation()
+    {
+        if (_globalsObserved) return;
+        _globalsObserved = true;
+        MotionPolicy.Changed += _motionPolicyChanged;
+        ThemeRuntime.Applied += _themeApplied;
+    }
+
+    private void StopGlobalObservation()
+    {
+        if (!_globalsObserved) return;
+        _globalsObserved = false;
+        MotionPolicy.Changed -= _motionPolicyChanged;
+        ThemeRuntime.Applied -= _themeApplied;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsVisibleProperty || change.Property == PulseSuspendedProperty) SyncPulseState();
+        if (_isLoading && (change.Property == IsVisibleProperty || change.Property == PulseSuspendedProperty))
+            SyncPulseState();
     }
 
     private void OnMotionPolicyChanged(object? sender, EventArgs e) => SyncPulseState();
 
     private void OnAncestorChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
-        if (change.Property == IsVisibleProperty || change.Property == Window.WindowStateProperty) SyncPulseState();
+        if (_isLoading && (change.Property == IsVisibleProperty || change.Property == Window.WindowStateProperty))
+            SyncPulseState();
     }
 
-    private void OnTopLevelClassesChanged(object? sender, NotifyCollectionChangedEventArgs e) => SyncPulseState();
+    private void OnTopLevelClassesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_isLoading) SyncPulseState();
+    }
 
-    private void OnThemeVariantChanged(object? sender, EventArgs e) => RefreshPulseTokens();
+    private void OnThemeVariantChanged(object? sender, EventArgs e)
+    {
+        if (_isLoading) RefreshPulseTokens();
+    }
 
-    private void OnThemeApplied() => RefreshPulseTokens();
+    private void OnThemeApplied()
+    {
+        if (_isLoading) RefreshPulseTokens();
+    }
 
     private void RefreshPulseTokens()
     {
@@ -230,24 +288,35 @@ internal sealed class TileLoadingSkeleton : Border
             Watch();
             return;
         }
-        if (_scrollActivity == null && this.FindAncestorOfType<ScrollViewer>() is { } viewer)
-            _scrollActivity = ScrollActivities.GetValue(viewer, static scroll => new ScrollActivity(scroll));
+        if (!_scrollActivityResolved)
+        {
+            _scrollActivityResolved = true;
+            if (FindScrollViewer() is { } viewer)
+                _scrollActivity = ScrollActivities.GetValue(viewer, static scroll => new ScrollActivity(scroll));
+        }
         // Only visible loading tiles use the shared clock, including their scroll and startup delays.
         Watch();
+    }
+
+    private ScrollViewer? FindScrollViewer()
+    {
+        foreach (Visual ancestor in _visibilityAncestors)
+            if (ancestor is ScrollViewer viewer) return viewer;
+        return null;
     }
 
     private void ActivatePulse()
     {
         _pulseActive = true;
-        _scrollActivity?.Pulsing.Add(this);
+        if (Delay > TimeSpan.Zero) _scrollActivity?.Pulsing.Add(this);
     }
 
-    private void DeactivatePulse()
+    private void DeactivatePulse(bool restoreOpacity = true)
     {
         if (!_pulseActive) return;
         _pulseActive = false;
         _scrollActivity?.Pulsing.Remove(this);
-        Opacity = 1;
+        if (restoreOpacity) Opacity = 1;
     }
 
     private void ApplyPulse(long time)
