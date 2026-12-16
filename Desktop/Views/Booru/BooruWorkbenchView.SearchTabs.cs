@@ -1022,8 +1022,9 @@ internal sealed partial class BooruWorkbenchView
         RenderPortabilityNotice(view);
         foreach (var (id, tab) in _searchItems)
         {
-            BooruSearchView? snapshot = tabs.ViewOf(id);
-            RenderTabHeader(tab.Item, tab.Header, SearchTabTitle(id), snapshot);
+            BooruSearchView? snapshot = tabs.TabView(id);
+            string title = tabs.Title(id, snapshot, _listProfile, Texts.T("booru.tabs.blank"), postId => Texts.T("booru.tabs.post", postId));
+            RenderTabHeader(tab.Item, tab.Header, title, snapshot);
         }
         if (_watcherHeader is { } header)
         {

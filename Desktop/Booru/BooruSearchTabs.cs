@@ -108,7 +108,8 @@ internal sealed class BooruSearchTabs
     internal BooruSearchView? ViewOf(int id) =>
         TabView(id) is { } view ? _search.ReadParkedPreviews(view) : null;
 
-    private BooruSearchView? TabView(int id) => id == _activeId ? _search.View
+    // Text and counts can use this redacted snapshot without reading any parked preview bodies.
+    internal BooruSearchView? TabView(int id) => id == _activeId ? _search.View
         : Find(id)?.Snapshot is { } snapshot ? _search.RedactObservedRows(snapshot) : null;
 
     internal string? CustomTitleOf(int id) => Find(id)?.CustomTitle;
@@ -447,8 +448,18 @@ internal sealed class BooruSearchTabs
     internal string Title(int id, Config? config, string blank, Func<string, string> post)
     {
         Slot? slot = Find(id);
-        if (slot?.CustomTitle is { } title) return title;
-        BooruSearchView view = TabView(id) ?? _search.NewDefaultSourceView();
+        return slot?.CustomTitle ?? FormatTitle(slot, TabView(id), config, blank, post);
+    }
+
+    internal string Title(int id, BooruSearchView? snapshot, Config? config, string blank, Func<string, string> post)
+    {
+        Slot? slot = Find(id);
+        return slot?.CustomTitle ?? FormatTitle(slot, snapshot, config, blank, post);
+    }
+
+    private string FormatTitle(Slot? slot, BooruSearchView? snapshot, Config? config, string blank, Func<string, string> post)
+    {
+        BooruSearchView view = snapshot ?? _search.NewDefaultSourceView();
         string query = view.ExecutedQuery is { Length: > 0 } executed ? executed
             : view.ExecutedPostId is { } postId ? post(postId) : blank;
         string sourceId = TitleSourceId(slot, view);

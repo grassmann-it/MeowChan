@@ -125,13 +125,12 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
         Button save = new()
         {
             Name = load.Prefix + result.PostId, Content = load.Label, Classes = { "ghost" },
-            Focusable = false, IsTabStop = false, IsEnabled = result.IsAvailable(ResultAction.Load, row)
+            Focusable = false, IsTabStop = false
         };
         CompactAction(save, load.Icon);
         AutomationProperties.SetAutomationId(save, save.Name);
         AutomationProperties.SetName(save, load.Name);
-        AutomationProperties.SetHelpText(save, load.Reason);
-        ToolTip.SetTip(save, load.Tip);
+        PresentTileSaveStatus(save, row, result, load);
         ToolTip.SetShowOnDisabled(save, true);
         save.Click += (_, _) =>
         {
@@ -139,6 +138,13 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
                 result.Run(ResultAction.Load);
         };
         return save;
+    }
+
+    private static void PresentTileSaveStatus(Button save, BooruResultRowView row, ResultActions result, ResultCommand load)
+    {
+        save.IsEnabled = result.IsAvailable(ResultAction.Load, row);
+        AutomationProperties.SetHelpText(save, load.Reason);
+        ToolTip.SetTip(save, load.Tip);
     }
 
     private CheckBox CreateHitSelection(ResultActions result)

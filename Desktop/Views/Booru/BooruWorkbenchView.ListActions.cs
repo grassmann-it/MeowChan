@@ -221,6 +221,8 @@ internal sealed class BooruResultActionRow : Panel
 
     internal void Finish() => Children.AddRange([_more, _status]);
 
+    internal bool CanReplace => !IsKeyboardFocusWithin && _more.ContextMenu?.IsOpen != true;
+
     private static void PrepareButton(Button button)
     {
         button.Width = double.NaN;

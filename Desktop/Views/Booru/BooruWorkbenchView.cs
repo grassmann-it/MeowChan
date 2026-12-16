@@ -286,7 +286,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private BooruResultRevision _renderedResultRevision;
     private bool _renderedMediaEvidenceCurrent;
     private readonly HashSet<BooruPostKey> _visiblePreviewAttempts = new();
-    // The cards are rebuilt on every change; their newest state is repeated in the persistent notice lines (live regions).
+    // Repeat the newest status in the persistent notice lines (live regions).
     private BooruLiveMirror<(BooruRowLoad, string?)?> _loadMirror = new();
     private readonly BooruLiveMirror<BooruNotice> _watcherMirror = new(ReferenceEqualityComparer.Instance);
     private string? _confirmingId;
@@ -1224,8 +1224,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         bool mediaActionsChanged = _renderedMediaEvidenceCurrent != mediaEvidenceCurrent
             && shown.Any(row => row.Load == BooruRowLoad.AlreadyLoaded);
         _renderedMediaEvidenceCurrent = mediaEvidenceCurrent;
-        bool rebuild = force || layout != _resultsLayout || _renderedResultRevision != view.ResultRevision || mediaActionsChanged
-            || ResultActionsChanged(shown);
+        bool rebuild = force || layout != _resultsLayout || _renderedResultRevision != view.ResultRevision || mediaActionsChanged;
+        if (!rebuild && ResultActionsChanged(shown)) rebuild = !TryUpdateResultStatuses(shown);
         if (rebuild)
         {
             CloseObjectMenus();
@@ -1233,7 +1233,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _renderedListDecodeEdge = decodeEdge;
             _expandedTagPosts.IntersectWith(view.Rows.Select(row => row.Post.PostId));
             _resultWorkViewButtons.Clear();
-            _resultActions.Clear();
+            _resultStatuses.Clear();
             DisposeResultTagMenus();
             ClearResultPreviewSources();
             _resultPreviews.Clear();
@@ -1305,8 +1305,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         for (int i = 0; i < rows.Length; i++)
         {
             BooruResultRowView previous = _renderedRows[i], current = rows[i];
-            if (!ReferenceEquals(previous.Post, current.Post) || previous.Load != current.Load || previous.LoadCode != current.LoadCode
-                || previous.Local != current.Local || previous.Media != current.Media)
+            if (!ReferenceEquals(previous.Post, current.Post) || previous.Media != current.Media || ResultStatusChanged(previous, current))
                 return true;
         }
         return false;
@@ -2839,6 +2838,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         foreach (CachedBitmap cached in _bitmaps.Values) cached.Dispose();
         foreach (SavedTileOriginal saved in _savedTileOriginals.Values) saved.Dispose();
         _resultPreviews.Clear();
+        _resultStatuses.Clear();
         _bitmaps.Clear();
         _savedTileOriginals.Clear();
         if (_ownsModel) _model.Dispose();

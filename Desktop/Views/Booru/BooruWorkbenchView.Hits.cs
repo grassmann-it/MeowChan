@@ -133,9 +133,7 @@ internal sealed partial class BooruWorkbenchView
         string providerFacts = BooruText.ProviderRatingAndScore(row.Post);
         AutomationProperties.SetName(card, Texts.T("booru.ui.post.title", postId) + " · " + providerFacts);
         AutomationProperties.SetAutomationId(card, card.Name);
-        string local = result.IsAvailable(ResultAction.ShowInMedia, row) ? Texts.T("booru.ui.result.localYes")
-            : BooruText.LocalLoad(row) ?? Texts.T("booru.ui.result.localNo");
-        AutomationProperties.SetHelpText(card, Texts.T("booru.ui.result.hitName", postId, BooruText.Rating(row.Post.Rating), local));
+        AutomationProperties.SetHelpText(card, DescribeHitStatus(row, result));
         card.AddHandler(ContextRequestedEvent, (sender, e) =>
         {
             if (e.TryGetPosition(card, out _) && result.IsCurrent()) card.Focus(NavigationMethod.Pointer);
@@ -206,6 +204,13 @@ internal sealed partial class BooruWorkbenchView
                     break;
             }
         };
+    }
+
+    private static string DescribeHitStatus(BooruResultRowView row, ResultActions result)
+    {
+        string local = result.IsAvailable(ResultAction.ShowInMedia, row) ? Texts.T("booru.ui.result.localYes")
+            : BooruText.LocalLoad(row) ?? Texts.T("booru.ui.result.localNo");
+        return Texts.T("booru.ui.result.hitName", row.Post.PostId, BooruText.Rating(row.Post.Rating), local);
     }
 
     private void AddOtherSourceMenu(ContextMenuBuilder menu, ResultActions result, Func<bool> current)

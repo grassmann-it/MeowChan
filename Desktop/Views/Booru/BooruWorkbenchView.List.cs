@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using Avalonia;
 using Avalonia.Automation;
@@ -105,6 +106,14 @@ internal sealed partial class BooruWorkbenchView
         layout.ShowSelection(_selectedResults.Contains(postId));
         card.Child = layout;
         ConfigureHitCard(card, row, result, tags.AddFoldAction);
+        _resultStatuses.Add(post.Identity, new(card, current =>
+        {
+            foreach (Button button in layout.ActionRow.Children.OfType<Button>()) _resultWorkViewButtons.Remove(button);
+            layout.ReplaceActionRow(CreateListActionRow(current, result, CreateListGalleryButton(result), card));
+            WorkspaceChips.SetCornerMark(local, current.Load == BooruRowLoad.AlreadyLoaded ? BooruTileMetrics.LocalMark : null,
+                Texts.T("booru.ui.tile.local"));
+            AutomationProperties.SetHelpText(card, DescribeHitStatus(current, result));
+        }, () => layout.ActionRow.CanReplace));
         return card;
     }
 
@@ -253,7 +262,7 @@ internal sealed class BooruListCardLayout : Panel
     private readonly Control _preview;
     private readonly Control _frame;
     private readonly Control _facts;
-    private readonly BooruResultActionRow _actions;
+    private BooruResultActionRow _actions;
     private readonly BooruListTagFlow _tags;
     private readonly Panel _notices;
     private readonly CheckBox _select;
@@ -285,6 +294,14 @@ internal sealed class BooruListCardLayout : Panel
     {
         _select.IsChecked = selected;
         _selectionBar.IsVisible = selected;
+    }
+
+    internal BooruResultActionRow ActionRow => _actions;
+
+    internal void ReplaceActionRow(BooruResultActionRow actions)
+    {
+        Children[Children.IndexOf(_actions)] = actions;
+        _actions = actions;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)

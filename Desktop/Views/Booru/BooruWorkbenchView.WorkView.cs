@@ -18,7 +18,6 @@ internal sealed partial class BooruWorkbenchView
     private readonly Button _more = new() { Name = "BooruMore", IsVisible = false };
     private readonly Button _contentRules = new() { Name = "BooruContentSettings", IsVisible = false };
     private readonly List<Button> _resultWorkViewButtons = new();
-    private readonly List<ResultActions> _resultActions = new();
     private readonly List<Button> _watcherWorkViewActions = new();
     private WorkView _workView = WorkView.Advanced;
     private bool _workViewRegistered;
