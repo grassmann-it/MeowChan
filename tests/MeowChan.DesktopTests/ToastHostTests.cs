@@ -14,6 +14,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Downloader;
 using MeowChan.Rules;
@@ -1068,6 +1069,138 @@ public sealed class ToastHostTests
             }
             finally { Texts.SetLanguage(originalLanguage); }
         });
+
+    [Fact]
+    public void GalleryRoundTripHidesAndRestoresValidPersistentDecisionsWhileTimedUndoStillExpires() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string originalLanguage = Texts.Language;
+            using TempDirectory temp = new();
+            string downloadPath = Path.Combine(temp.Path, "media");
+            Directory.CreateDirectory(downloadPath);
+            new Config
+            {
+                DownloadPath = downloadPath, FirstRunSetupVersion = 1,
+                AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en",
+                ShowInformationNotifications = true, ApplicationToastLevel = ToastLevel.All
+            }.SaveConfig(temp.Path);
+            await using DesktopSessionHost session = new(temp.Path, []);
+            await using MainWindow window = new(session)
+            {
+                Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
+                ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+            };
+            try
+            {
+                Texts.SetLanguage("en");
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                window.CloseAllNotifications();
+
+                const BindingFlags nonPublic = BindingFlags.Instance | BindingFlags.NonPublic;
+                ToastHost toasts = window.FindControl<ToastHost>("WorkspaceToasts")!;
+                WorkspaceBanner banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!;
+                MethodInfo showUpdate = typeof(MainWindow).GetMethod("ShowUpdateAvailableToast", nonPublic)!;
+                MethodInfo showEssential = typeof(MainWindow).GetMethod("ShowEssentialActionNotification", nonPublic)!;
+                MethodInfo hideForGallery = typeof(MainWindow).GetMethod("HideFeedbackForGallery", nonPublic)!;
+                MethodInfo setGalleryCovers = typeof(MainWindow).GetMethod("SetGalleryCoversWorkspace", nonPublic)!;
+
+                List<Action> scheduledExpiries = new();
+                toasts.ScheduleExpiry = (callback, _) =>
+                {
+                    scheduledExpiries.Add(callback);
+                    return new ActionDisposable(() => { });
+                };
+
+                UpdateInfo update = new(SemanticVersion.Parse("99.0.0"),
+                    new Uri("https://example.invalid/releases/99.0.0"),
+                    new Uri("https://example.invalid/downloads/99.0.0"));
+
+                // Persistence is independent from essential: disabling information popups still suppresses the update toast.
+                session.Config.ShowInformationNotifications = false;
+                showUpdate.Invoke(window, [update]);
+                Settle(window);
+                Assert.False(toasts.HasNotices);
+
+                // With popups enabled, open a persistent update decision, a timed essential Undo, and an open banner decision.
+                session.Config.ShowInformationNotifications = true;
+                showUpdate.Invoke(window, [update]);
+                Assert.Empty(scheduledExpiries); // Persistent update decision has no expiry timer.
+
+                FeedbackToastAction[] undoActions = [new(() => "Undo", () => Task.CompletedTask)];
+                showEssential.Invoke(window, ["Removed", "Watch removed.", NotificationType.Information, undoActions, null, "watch.remove"]);
+                Action expireFirstUndo = Assert.Single(scheduledExpiries);
+
+                Dictionary<string, long> waiting = new(StringComparer.Ordinal) { ["https://storage.invalid/g/1"] = 1 };
+                window.StorageCandidatesForTests = () => waiting;
+                window.ShowPendingStorageConfirmationNotice();
+                Settle(window);
+
+                Assert.Equal(2, toasts.GetVisualDescendants().OfType<FeedbackToastContent>().Count());
+                Assert.True(banner.IsVisible);
+
+                // Enter gallery: both toasts and shell banner are hidden; timed Undo continues expiring during the gallery.
+                hideForGallery.Invoke(window, null);
+                setGalleryCovers.Invoke(window, [true]);
+                Settle(window);
+                Assert.False(toasts.IsVisible);
+                Assert.Empty(toasts.GetVisualDescendants().OfType<NotificationCard>());
+                Assert.False(banner.IsVisible);
+
+                expireFirstUndo();
+                Settle(window);
+
+                // Leave gallery: persistent update decision and still-open storage banner return; expired Undo stays gone.
+                setGalleryCovers.Invoke(window, [false]);
+                Settle(window);
+                FeedbackToastContent restoredUpdate = Assert.Single(toasts.GetVisualDescendants().OfType<FeedbackToastContent>());
+                Assert.Equal(Texts.T("updates.toastTitle", update.Version), restoredUpdate.Title);
+                Assert.True(banner.IsVisible);
+                Assert.Equal(1, window.ActiveShellBannerCount);
+
+                // Second gallery round-trip: invalidating update and resolving storage hides both permanently on return.
+                hideForGallery.Invoke(window, null);
+                setGalleryCovers.Invoke(window, [true]);
+                Settle(window);
+                session.Config.ShowInformationNotifications = false;
+                waiting.Clear();
+                setGalleryCovers.Invoke(window, [false]);
+                Settle(window);
+                Assert.False(toasts.HasNotices);
+                Assert.Empty(toasts.GetVisualDescendants().OfType<NotificationCard>());
+                Assert.False(banner.IsVisible);
+                Assert.Equal(0, window.ActiveShellBannerCount);
+
+                // Third round-trip: a timed essential Undo that has NOT expired yet survives gallery return and expires afterward.
+                scheduledExpiries.Clear();
+                showEssential.Invoke(window, ["Removed", "Second watch removed.", NotificationType.Information, undoActions, null, "watch.remove"]);
+                Settle(window);
+                Action expireSecondUndo = Assert.Single(scheduledExpiries);
+                Assert.Single(toasts.GetVisualDescendants().OfType<FeedbackToastContent>());
+
+                hideForGallery.Invoke(window, null);
+                setGalleryCovers.Invoke(window, [true]);
+                Settle(window);
+                Assert.False(toasts.IsVisible);
+
+                setGalleryCovers.Invoke(window, [false]);
+                Settle(window);
+                FeedbackToastContent returnedUndo = Assert.Single(toasts.GetVisualDescendants().OfType<FeedbackToastContent>());
+                Assert.Equal("Second watch removed.", returnedUndo.Message);
+
+                expireSecondUndo();
+                Settle(window);
+                Assert.False(toasts.HasNotices);
+            }
+            finally { Texts.SetLanguage(originalLanguage); }
+        });
+
+    private sealed class ActionDisposable(Action dispose) : IDisposable
+    {
+        public void Dispose() => dispose();
+    }
 
     private static void Settle(Window window)
     {

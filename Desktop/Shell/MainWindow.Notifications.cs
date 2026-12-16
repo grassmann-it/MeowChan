@@ -28,8 +28,10 @@ public partial class MainWindow
 {
     private readonly SessionFeedbackStore _feedback = new();
     private SessionFeedback? _shellFeedback;
-    private sealed record BannerNotice(SessionFeedback Entry, IReadOnlyList<FeedbackToastAction>? Actions);
+    private sealed record BannerNotice(SessionFeedback Entry, IReadOnlyList<FeedbackToastAction>? Actions,
+        Func<bool>? IsStillValid = null);
     private readonly List<BannerNotice> _bannerNotices = new();
+    private bool _bannerSuspendedForGallery;
     private sealed class BannerCustomActionSlot(Button button, SessionFeedbackStore.FeedbackIdentity occurrence, int index,
         string? icon, FeedbackToastAction action)
     {
@@ -57,7 +59,10 @@ public partial class MainWindow
     }
     private FeedbackActionGesture? _feedbackActionGesture;
     private sealed record PendingFeedback(string Title, string Message, NotificationType Type, FeedbackCategory Category,
-        string Operation, SessionFeedback? Entry, IReadOnlyList<FeedbackToastAction>? Actions, bool Essential);
+        string Operation, SessionFeedback? Entry, IReadOnlyList<FeedbackToastAction>? Actions, bool Essential)
+    {
+        public Func<bool>? IsStillValid { get; init; }
+    }
     private readonly LinkedList<PendingFeedback> _startupNotifications = new();
 
     internal int ActiveShellBannerCount => _bannerNotices.Count;
@@ -103,11 +108,11 @@ public partial class MainWindow
     // owners may supply a fault key, but disappearance/text changes never imply recovery.
     private void ShowNotificationCore(string title, string message, NotificationType type,
         string? context, string operation, string? faultKey = null, IReadOnlyList<FeedbackToastAction>? actions = null,
-        bool essential = false, string? details = null)
+        bool essential = false, string? details = null, Func<bool>? isStillValid = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => ShowNotificationCore(title, message, type, context, operation, faultKey, actions, essential, details));
+            Dispatcher.UIThread.Post(() => ShowNotificationCore(title, message, type, context, operation, faultKey, actions, essential, details, isStillValid));
             return;
         }
         if (_allowClose) return;
@@ -149,24 +154,26 @@ public partial class MainWindow
             // One channel per occurrence: close any matching popup and drop queued startup popups.
             WorkspaceToasts.CloseOccurrence(entry);
             RemoveStartupNotifications(entry);
-            UpsertBannerNotice(entry, bannerActions);
-            PresentShellFeedbackBanner(announce: true);
+            UpsertBannerNotice(entry, bannerActions, isStillValid);
+            if (!_bannerSuspendedForGallery || !GallerySuppressesShellFeedback(operation, essential))
+                PresentShellFeedbackBanner(announce: true);
             return;
         }
-        PendingFeedback feedback = new(title, message, type, category, operation, entry, actions, essential);
+        PendingFeedback feedback = new(title, message, type, category, operation, entry, actions, essential) { IsStillValid = isStillValid };
         if (!_hasOpened) QueueStartupNotification(feedback);
         else RenderNotification(feedback);
     }
 
-    private void UpsertBannerNotice(SessionFeedback entry, IReadOnlyList<FeedbackToastAction>? actions)
+    private void UpsertBannerNotice(SessionFeedback entry, IReadOnlyList<FeedbackToastAction>? actions, Func<bool>? isStillValid = null)
     {
         int existing = _bannerNotices.FindIndex(notice => SessionFeedbackStore.SameOccurrence(notice.Entry, entry));
         if (existing >= 0)
         {
             actions ??= _bannerNotices[existing].Actions;
+            isStillValid ??= _bannerNotices[existing].IsStillValid;
             _bannerNotices.RemoveAt(existing);
         }
-        _bannerNotices.Add(new BannerNotice(entry, actions));
+        _bannerNotices.Add(new BannerNotice(entry, actions, isStillValid));
     }
 
     private void RemoveStartupNotifications(SessionFeedback entry)
@@ -468,6 +475,7 @@ public partial class MainWindow
             banner.IsVisible = false;
             return;
         }
+        if (_bannerSuspendedForGallery) return;
         PresentShellFeedbackBanner(announce: wasDisplayed);
     }
 
@@ -774,15 +782,28 @@ public partial class MainWindow
 
     private void HideFeedbackForGallery()
     {
-        // Presentation only: closing a toast is not acknowledgement or recovery.
-        WorkspaceToasts.CloseAll(includeEssential: false);
-        _bannerNotices.Clear();
+        // Presentation only: hide open decisions while the gallery covers the shell and re-validate on return.
+        WorkspaceToasts.SuspendForGallery();
+        _bannerSuspendedForGallery = true;
         ClearShellFeedbackCustomActions();
         ShellActionErrorBanner.IsVisible = false;
         _shellFeedback = null;
         InvalidateFeedbackActionGestureIfChanged();
         if (_gallery is { } viewer)
             foreach (Panel root in GalleryFeedbackHosts(viewer)) ClearGalleryActionFeedback(viewer, root);
+    }
+
+    private void RestoreFeedbackAfterGallery()
+    {
+        if (_isClosing || _allowClose) return;
+        WorkspaceToasts.ResumeAfterGallery();
+        if (!_bannerSuspendedForGallery) return;
+        _bannerSuspendedForGallery = false;
+        _bannerNotices.RemoveAll(notice => _feedback.IsDismissed(notice.Entry)
+            || (notice.IsStillValid != null && !notice.IsStillValid()));
+        SyncPendingStorageConfirmationBanner(StorageCandidates());
+        if (_bannerNotices.Count > 0)
+            PresentShellFeedbackBanner(announce: false);
     }
 
     private void RenderNotification(PendingFeedback feedback)
@@ -815,7 +836,8 @@ public partial class MainWindow
                 if (feedback.Entry != null) DismissShellFeedback(feedback.Entry);
                 WorkspaceToasts.Close(toast);
             }, feedback.Actions, CopyNotificationTextAsync, CloseAllNotifications),
-            onClose: RestoreFocusAfterToast, essential: feedback.Essential);
+            onClose: RestoreFocusAfterToast, essential: feedback.Essential, persistent: persistAction,
+            isStillValid: feedback.IsStillValid);
     }
     private void RestoreFocusAfterToast(FeedbackToastContent? content)
     {

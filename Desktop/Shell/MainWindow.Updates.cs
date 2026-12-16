@@ -80,14 +80,30 @@ public partial class MainWindow
     }
 
     // Release notes open in the browser through the same launcher as every other link; nothing is downloaded or installed.
-    private void ShowUpdateAvailableToast(UpdateInfo update) => ShowActionNotification(
-        Texts.T("updates.toastTitle", update.Version), Texts.T("updates.toastMessage"), NotificationType.Information,
-        new[]
-        {
-            new FeedbackToastAction(Texts.T("updates.toastNotes"), () => { OpenTarget(update.ReleaseUri.AbsoluteUri); return Task.CompletedTask; }),
-            new FeedbackToastAction(Texts.T("updates.toastLater"), () => Task.CompletedTask),
-            new FeedbackToastAction(Texts.T("updates.skip"), () => SkipAnnouncedUpdateAsync(update))
-        }, operation: "update.available");
+    private void ShowUpdateAvailableToast(UpdateInfo update)
+    {
+        bool trackedByUpdateService = _session.Updates.View.Update is { } current && current.Version.Equals(update.Version);
+        ShowNotificationCore(Texts.T("updates.toastTitle", update.Version), Texts.T("updates.toastMessage"),
+            NotificationType.Information, context: null, operation: "update.available",
+            actions:
+            [
+                new FeedbackToastAction(Texts.T("updates.toastNotes"), () => { OpenTarget(update.ReleaseUri.AbsoluteUri); return Task.CompletedTask; }),
+                new FeedbackToastAction(Texts.T("updates.toastLater"), () => Task.CompletedTask),
+                new FeedbackToastAction(Texts.T("updates.skip"), () => SkipAnnouncedUpdateAsync(update))
+            ],
+            isStillValid: () => IsUpdateToastStillValid(update, trackedByUpdateService));
+    }
+
+    private bool IsUpdateToastStillValid(UpdateInfo update, bool trackedByUpdateService)
+    {
+        if (_isClosing || !ToastPolicy.Allows(_config, "update.available", FeedbackCategory.Information, hasAction: true))
+            return false;
+        UpdateView view = _session.Updates.View;
+        if (view.EnvironmentDisabled) return false;
+        if (trackedByUpdateService)
+            return view.Update is { } current && current.Version.Equals(update.Version);
+        return view.Update == null || view.Update.Version.Equals(update.Version);
+    }
 
     private async Task SkipAnnouncedUpdateAsync(UpdateInfo update)
     {
@@ -126,9 +142,10 @@ public partial class MainWindow
         if (!ShouldOfferWhatsNewAfterUpgrade(_config.WhatsNewSeenVersion, currentVersion, hasBundledNotes)) return;
         _whatsNewUpgradeHandled = true;
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(c => c.WhatsNewSeenVersion = currentVersion), "whatsNew.seen");
-        ShowActionNotification(Texts.T("about.whatsNew.toastTitle", currentVersion), Texts.T("about.whatsNew.toastMessage"),
-            NotificationType.Information, [new FeedbackToastAction(Texts.T("about.whatsNew.open"), ShowWhatsNewAsync)],
-            operation: "about.whatsNew");
+        ShowNotificationCore(Texts.T("about.whatsNew.toastTitle", currentVersion), Texts.T("about.whatsNew.toastMessage"),
+            NotificationType.Information, context: null, operation: "about.whatsNew",
+            actions: [new FeedbackToastAction(Texts.T("about.whatsNew.open"), ShowWhatsNewAsync)],
+            isStillValid: () => !_isClosing && ToastPolicy.Allows(_config, "about.whatsNew", FeedbackCategory.Information, hasAction: true));
     }
 
     internal async Task ShowWhatsNewAsync()

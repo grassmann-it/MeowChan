@@ -956,6 +956,7 @@ public partial class MainWindow
         _archivePage?.SetObscuredByGallery(covers);
         _mediaPage?.SetObscuredByGallery(covers);
         _booruPage?.View.RefreshVideoPlaybackSettings();
+        if (!covers && !_isClosing) RestoreFeedbackAfterGallery();
         if (!covers && _sessionDirtyWhileCovered && !_isClosing)
         {
             _sessionDirtyWhileCovered = false;

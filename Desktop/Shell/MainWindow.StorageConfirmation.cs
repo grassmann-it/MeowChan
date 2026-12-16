@@ -161,7 +161,8 @@ public partial class MainWindow
         _storageConfirmationBannerKey = key;
         ShowNotificationCore(Texts.T("work.confirmLocation"), summary, NotificationType.Warning,
             context: null, operation: "downloads.confirmLocation", faultKey: key,
-            actions: [new(() => Texts.T("work.adoptStorage"), () => ConfirmStorageAsync(Array.Empty<string>(), boundCandidates: offered))]);
+            actions: [new(() => Texts.T("work.adoptStorage"), () => ConfirmStorageAsync(Array.Empty<string>(), boundCandidates: offered))],
+            isStillValid: () => StorageConfirmationTargetCount(StorageCandidates()) > 0);
         _storageConfirmationBannerEntry = _bannerNotices.LastOrDefault(notice =>
             notice.Entry.Operation == "downloads.confirmLocation" && notice.Entry.FaultKey == key)?.Entry;
     }
