@@ -63,6 +63,18 @@ internal sealed class SessionFeedbackStore
     public static bool SameOccurrence(SessionFeedback a, SessionFeedback b) =>
         FeedbackIdentity.From(a) == FeedbackIdentity.From(b);
 
+    /// <summary>
+    /// Formats the shell banner text for <paramref name="current"/> among <paramref name="distinctActiveCount"/>
+    /// undismissed banner occurrences. A single occurrence keeps its exact wording; repeats and additional active
+    /// notices carry their count.
+    /// </summary>
+    public static string FormatBannerMessage(SessionFeedback current, int distinctActiveCount)
+    {
+        string primary = current.Description;
+        int other = Math.Max(0, distinctActiveCount - 1);
+        return other > 0 ? primary + " · " + Texts.Count("feedback.banner.more", other) : primary;
+    }
+
     // Deliberately leave _dismissed intact: clearing diagnostics must not replay a dismissed event.
     public void Clear() { _entries.Clear(); Changed?.Invoke(); }
     /// <summary>

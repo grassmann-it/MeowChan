@@ -414,7 +414,7 @@ public partial class MainWindow
         CommandBindings.EnsureIconBeforeText(DownloadSearchClear, "x");
         CommandBindings.EnsureIconBeforeText(WorkViewNoticeAdvanced, "eye");
         CommandBindings.EnsureIconBeforeText(WorkViewNoticeDismiss, "check");
-        LocalizeShellFeedbackAction();
+        RefreshShellFeedbackBanner();
         RefreshShellCommands();
         RefreshSpeedLabel();
         ShowStoreLimitWarning();
@@ -780,15 +780,17 @@ public partial class MainWindow
             LayoutTokens density = tokens.Layout;
             Grid feedbackLayout = ShellFeedbackLayout;
             ScrollViewer shellError = ShellActionErrorScroll;
-            Button diagnostics = ShellFeedbackDiagnosticsButton;
+            MinLineWrapPanel feedbackActions = ShellFeedbackActions;
+            bool hasFeedbackActions = feedbackActions.IsVisible;
             // The action sits beside the message at every height (UX round 3); only a very narrow window stacks it below.
             bool feedbackBeside = ShellFeedbackPlacement.ActionBeside(Bounds.Width);
-            Grid.SetColumnSpan(shellError, feedbackBeside ? 1 : 2);
-            Grid.SetColumn(diagnostics, feedbackBeside ? 1 : 0);
-            Grid.SetRow(diagnostics, feedbackBeside ? 0 : 1);
-            diagnostics.VerticalAlignment = feedbackBeside ? Avalonia.Layout.VerticalAlignment.Top : Avalonia.Layout.VerticalAlignment.Stretch;
-            feedbackLayout.RowSpacing = feedbackBeside ? 0 : 4;
-            feedbackLayout.ColumnSpacing = feedbackBeside ? 8 : 0;
+            Grid.SetColumnSpan(shellError, feedbackBeside && hasFeedbackActions ? 1 : 2);
+            Grid.SetColumn(feedbackActions, feedbackBeside ? 1 : 0);
+            Grid.SetRow(feedbackActions, feedbackBeside ? 0 : 1);
+            Grid.SetColumnSpan(feedbackActions, feedbackBeside ? 1 : 2);
+            feedbackActions.VerticalAlignment = feedbackBeside ? Avalonia.Layout.VerticalAlignment.Top : Avalonia.Layout.VerticalAlignment.Stretch;
+            feedbackLayout.RowSpacing = !hasFeedbackActions || feedbackBeside ? 0 : 4;
+            feedbackLayout.ColumnSpacing = hasFeedbackActions && feedbackBeside ? 8 : 0;
             shellError.MaxHeight = retainedErrorLayout ? 32 : 64;
             ShellActionErrorBanner.Padding = retainedErrorLayout ? new Thickness(8, 4) : new Thickness(12);
             UpdatePageNavigation();

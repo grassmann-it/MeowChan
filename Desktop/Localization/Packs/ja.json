@@ -3616,6 +3616,7 @@
     "feedback.open": "「診断」を開く",
     "feedback.repeated": "{0}回繰り返し",
     "feedback.working": "処理中…",
+    "feedback.banner.more": "ほか {0} 件のメッセージ",
     "shortcuts.warning": "一部のショートカットを有効にできませんでした。設定の「キーボードショートカット」を確認してください。既存のデータは保持されています。",
     "shortcuts.title": "キーボードショートカット",
     "settings.shortcutsEditor.hint": "割り当ては「保存」後にすべての画面で有効になります。テキスト編集、Tab、Escは引き続き使えます。システムのショートカットがキーを横取りする場合があります。",

@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
@@ -50,8 +51,9 @@ public sealed class ToastHostTests
         Control header = window.FindControl<Border>("DownloadsListHeader")!;
         Control close = window.FindControl<Button>("InspectorCloseButton")!;
         var toggle = window.FindControl<Button>("DetailsToggleButton")!;
+        session.Config.ApplicationToastLevel = ToastLevel.All;
         var publish = typeof(MainWindow).GetMethod("ShowNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        publish.Invoke(window, ["Appearance", "Review this warning before continuing.", NotificationType.Warning, null, "fixture.toast"]);
+        publish.Invoke(window, ["Appearance", "Review this information before continuing.", NotificationType.Information, null, "fixture.toast"]);
         Settle(window);
 
         foreach (bool panelOpen in new[] { false, true, false })
@@ -311,6 +313,255 @@ public sealed class ToastHostTests
             Assert.False(overflow.IsVisible);
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public void EachOccurrenceShowsInOneChannelWithAccurateBannerCountsActionsAndDiagnostics() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string originalLanguage = Texts.Language;
+        using TempDirectory temp = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(temp.Path, "media"), FirstRunSetupVersion = 1,
+            AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en",
+            ShowInformationNotifications = true, ShowWarningNotifications = true, ShowErrorNotifications = true,
+            ApplicationToastLevel = ToastLevel.All
+        }.SaveConfig(temp.Path);
+        await using DesktopSessionHost session = new(temp.Path, []);
+        await using MainWindow window = new(session)
+        {
+            Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+        };
+        try
+        {
+            Texts.SetLanguage("en");
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            window.CloseAllNotifications();
+
+            ToastHost toasts = window.FindControl<ToastHost>("WorkspaceToasts")!;
+            WorkspaceBanner banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!;
+            TextBlock bannerText = window.FindControl<TextBlock>("ShellActionError")!;
+            SessionFeedbackStore store = (SessionFeedbackStore)typeof(MainWindow)
+                .GetField("_feedback", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo publishAction = typeof(MainWindow).GetMethod("ShowActionNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            // One-time info and success: toast only, never banner or diagnostics.
+            publish.Invoke(window, ["Info", "One-time info notice.", NotificationType.Information, null, "fixture.info"]);
+            publish.Invoke(window, ["Done", "One-time success notice.", NotificationType.Success, null, "fixture.success"]);
+            Settle(window);
+            Assert.False(banner.IsVisible);
+            Assert.Equal(2, toasts.GetVisualDescendants().OfType<NotificationCard>().Count());
+            Assert.Empty(store.Entries);
+            window.CloseAllNotifications();
+            Settle(window);
+
+            // Warning: banner only, zero duplicate toasts, recorded in diagnostics.
+            publish.Invoke(window, ["Warning", "Folder unavailable.", NotificationType.Warning, "folder-A", "fixture.warn"]);
+            Settle(window);
+            Assert.True(banner.IsVisible);
+            Assert.Equal(NotificationType.Warning, banner.Type);
+            Assert.Equal("Folder unavailable.", bannerText.Text);
+            Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(bannerText));
+            Assert.False(toasts.HasNotices);
+            Assert.Empty(toasts.GetVisualDescendants().OfType<NotificationCard>());
+            Assert.Equal(1, window.ActiveShellBannerCount);
+            SessionFeedback warnEntry = Assert.Single(store.Entries);
+            Assert.Equal(1, warnEntry.Count);
+
+            // Repeat same warning: updates repeat count in banner, still zero toasts.
+            publish.Invoke(window, ["Warning", "Folder unavailable.", NotificationType.Warning, "folder-A", "fixture.warn"]);
+            Settle(window);
+            Assert.Equal("Folder unavailable. ×2", bannerText.Text);
+            Assert.Equal(1, window.ActiveShellBannerCount);
+            Assert.Equal(2, Assert.Single(store.Entries).Count);
+            Assert.False(toasts.HasNotices);
+
+            // Distinct error with action: combined count in banner, highest severity, action preserved, still zero toasts.
+            int actionRuns = 0;
+            FeedbackToastAction[] actions = [new(() => "Repair now", () => { actionRuns++; return Task.CompletedTask; })];
+            publishAction.Invoke(window, ["Error", "Storage write failed.", NotificationType.Error, actions, "disk-B", "fixture.err"]);
+            Settle(window);
+            Assert.True(banner.IsVisible);
+            Assert.Equal(NotificationType.Error, banner.Type);
+            Assert.Equal("Storage write failed. · +1 more message", bannerText.Text);
+            Assert.Equal(AutomationLiveSetting.Assertive, AutomationProperties.GetLiveSetting(bannerText));
+            Assert.Equal(2, window.ActiveShellBannerCount);
+            Assert.Equal(2, store.Entries.Count);
+            Assert.False(toasts.HasNotices);
+
+            Button customAction = Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "ShellFeedbackActionButton");
+            Assert.True(customAction.IsEffectivelyVisible);
+            Assert.Equal("Repair now", customAction.Content);
+            customAction.Command!.Execute(null);
+            await BooruTestSupport.WaitAsync(() => actionRuns == 1, "banner custom action execution");
+
+            // Dismissing the error reveals the remaining warning and preserves all diagnostics entries.
+            SessionFeedback errEntry = store.Entries.Single(entry => entry.Operation == "fixture.err");
+            window.DismissShellFeedback(errEntry);
+            Settle(window);
+            Assert.True(banner.IsVisible);
+            Assert.Equal(NotificationType.Warning, banner.Type);
+            Assert.Equal("Folder unavailable. ×2", bannerText.Text);
+            Assert.Equal(1, window.ActiveShellBannerCount);
+            Assert.Equal(2, store.Entries.Count);
+
+            // Dismissing the remaining warning hides the banner without deleting diagnostics.
+            window.DismissShellFeedback(warnEntry);
+            Settle(window);
+            Assert.False(banner.IsVisible);
+            Assert.Equal(0, window.ActiveShellBannerCount);
+            Assert.Equal(2, store.Entries.Count);
+
+            // Suppressed popups still surface warnings/errors in the banner once.
+            session.Config.ShowWarningNotifications = false;
+            session.Config.ShowErrorNotifications = false;
+            publish.Invoke(window, ["Error", "Suppressed popup error.", NotificationType.Error, "disk-C", "fixture.suppressed"]);
+            Settle(window);
+            Assert.True(banner.IsVisible);
+            Assert.Equal("Suppressed popup error.", bannerText.Text);
+            Assert.False(toasts.HasNotices);
+            Assert.Equal(3, store.Entries.Count);
+        }
+        finally { Texts.SetLanguage(originalLanguage); }
+    });
+
+    [Fact]
+    public void MovingToBannerClosesMatchingToastBySameOccurrenceAndDoesNotReplayFromStartupQueue() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(temp.Path, "media"), FirstRunSetupVersion = 1,
+            AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en",
+            ShowWarningNotifications = true, ShowErrorNotifications = true
+        }.SaveConfig(temp.Path);
+        await using DesktopSessionHost session = new(temp.Path, []);
+        await using MainWindow window = new(session)
+        {
+            Width = 1000, Height = 800, Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+        };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        window.CloseAllNotifications();
+
+        ToastHost toasts = window.FindControl<ToastHost>("WorkspaceToasts")!;
+        WorkspaceBanner banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!;
+        TextBlock bannerText = window.FindControl<TextBlock>("ShellActionError")!;
+        const BindingFlags nonPublic = BindingFlags.Instance | BindingFlags.NonPublic;
+        SessionFeedbackStore store = (SessionFeedbackStore)typeof(MainWindow).GetField("_feedback", nonPublic)!.GetValue(window)!;
+        MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", nonPublic)!;
+        MethodInfo render = typeof(MainWindow).GetMethod("RenderNotification", nonPublic)!;
+        object queue = typeof(MainWindow).GetField("_startupNotifications", nonPublic)!.GetValue(window)!;
+        Type pendingType = queue.GetType().GetGenericArguments()[0];
+
+        // Seed an open toast and a queued startup entry for the same occurrence.
+        SessionFeedback initial = store.Record(FeedbackCategory.Warning, "fixture.escalate", "ctx-1", "Shared warning")!;
+        toasts.Show(new FeedbackToastContent("Warning", initial.Summary, initial, toasts.Close), NotificationType.Warning, null);
+        object queuedPending = pendingType.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Single(ctor => ctor.GetParameters().Length == 8)
+            .Invoke(["Warning", initial.Summary, NotificationType.Warning, FeedbackCategory.Warning, "fixture.escalate", initial, null, false]);
+        queue.GetType().GetMethod("AddLast", [pendingType])!.Invoke(queue, [queuedPending]);
+        Settle(window);
+        Assert.Single(toasts.GetVisualDescendants().OfType<NotificationCard>());
+        Assert.Equal(1, (int)queue.GetType().GetProperty("Count")!.GetValue(queue)!);
+
+        // Escalate the same occurrence through ShowNotification -> banner closes the matching toast and drops startup queue entries.
+        publish.Invoke(window, ["Warning", "Shared warning", NotificationType.Warning, "ctx-1", "fixture.escalate"]);
+        Settle(window);
+        Assert.True(banner.IsVisible);
+        Assert.Equal("Shared warning ×2", bannerText.Text);
+        Assert.False(toasts.HasNotices);
+        Assert.Empty(toasts.GetVisualDescendants().OfType<NotificationCard>());
+        Assert.Equal(0, (int)queue.GetType().GetProperty("Count")!.GetValue(queue)!);
+
+        // Even replaying the previously captured startup item through RenderNotification must not reopen a popup.
+        render.Invoke(window, [queuedPending]);
+        Settle(window);
+        Assert.False(toasts.HasNotices);
+        Assert.Empty(toasts.GetVisualDescendants().OfType<NotificationCard>());
+    });
+
+    [Fact]
+    public void OpenDiagnosticsActionHidesOnlyWhileDiagnosticsIsOpenAndKeepsRepairAndTrashActions() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string originalLanguage = Texts.Language;
+        using TempDirectory temp = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(temp.Path, "media"), FirstRunSetupVersion = 1,
+            AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en"
+        }.SaveConfig(temp.Path);
+        await using DesktopSessionHost session = new(temp.Path, []);
+        await using MainWindow window = new(session)
+        {
+            Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+        };
+        try
+        {
+            Texts.SetLanguage("en");
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+
+            WorkspaceBanner banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!;
+            Button diagnosticsButton = window.FindControl<Button>("ShellFeedbackDiagnosticsButton")!;
+            MinLineWrapPanel actionsPanel = window.FindControl<MinLineWrapPanel>("ShellFeedbackActions")!;
+            MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            publish.Invoke(window, ["Error", "General error.", NotificationType.Error, null, "fixture.diag"]);
+            Settle(window);
+            Assert.True(banner.IsVisible);
+            Assert.True(diagnosticsButton.IsVisible);
+            Assert.True(actionsPanel.IsVisible);
+
+            // Status -> Statistics is not Diagnostics, so Open Diagnostics remains visible.
+            Assert.True(window.ShowStatus(StatusSegment.Statistics));
+            Settle(window);
+            Assert.True(diagnosticsButton.IsVisible);
+
+            // Status -> Diagnostics hides Open Diagnostics.
+            Assert.True(window.ShowStatus(StatusSegment.Diagnostics));
+            Settle(window);
+            Assert.True(window.DiagnosticsSegmentShown);
+            Assert.False(diagnosticsButton.IsVisible);
+            Assert.False(actionsPanel.IsVisible);
+
+            // Leaving Diagnostics brings Open Diagnostics back.
+            window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Settle(window);
+            Assert.False(window.DiagnosticsSegmentShown);
+            Assert.True(diagnosticsButton.IsVisible);
+            Assert.True(actionsPanel.IsVisible);
+
+            // On Diagnostics, a media trash failure hides Open Diagnostics but keeps Open trash visible.
+            Assert.True(window.ShowStatus(StatusSegment.Diagnostics));
+            publish.Invoke(window, ["Trash", "Could not move file.", NotificationType.Warning, "a.jpg", MainWindow.MediaTrashMoveFailureOperation]);
+            Settle(window);
+            Assert.False(diagnosticsButton.IsVisible);
+            Assert.True(actionsPanel.IsVisible);
+            Button trashButton = Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "ShellFeedbackActionButton");
+            Assert.True(trashButton.IsVisible);
+            Assert.Equal(Texts.T("mediaTrash.open"), trashButton.Content);
+
+            // On Diagnostics, startup plugin repair targets Sources/Plugins, so its action button stays visible.
+            publish.Invoke(window, ["Session", "Plugin repair needed.", NotificationType.Warning, null, "plugins.startup.repair"]);
+            Settle(window);
+            Assert.True(diagnosticsButton.IsVisible);
+            Assert.Equal(Texts.T("plugins.repair.action"), AutomationProperties.GetName(diagnosticsButton));
+        }
+        finally { Texts.SetLanguage(originalLanguage); }
     });
 
     private static void Settle(Window window)

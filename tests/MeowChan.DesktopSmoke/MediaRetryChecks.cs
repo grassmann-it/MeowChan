@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
@@ -16,8 +17,18 @@ internal static class MediaRetryChecks
 {
     internal static async Task RunAsync(MainWindow window)
     {
-        await CheckAsync(window, MediaWorkStatus.Waiting, 503, long.MaxValue - 51);
-        await CheckAsync(window, MediaWorkStatus.NeedsIntervention, 404, long.MaxValue - 50);
+        try
+        {
+            await CheckAsync(window, MediaWorkStatus.Waiting, 503, long.MaxValue - 51);
+            await CheckAsync(window, MediaWorkStatus.NeedsIntervention, 404, long.MaxValue - 50);
+        }
+        finally
+        {
+            WorkspaceBanner? banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner");
+            Button? dismiss = window.FindControl<Button>("ShellFeedbackDismissButton");
+            while (banner is { IsVisible: true } && dismiss != null)
+                SmokeActionClick.Execute(dismiss);
+        }
         Console.WriteLine("SMOKE media retry: EN/DE errors, direct retry for Waiting and NeedsIntervention, and stale-watch protection passed.");
     }
 
@@ -126,13 +137,15 @@ internal static class MediaRetryChecks
 
                 Console.WriteLine($"SMOKE Problems and Retry ({selectedLanguage}, {status}): {Details()}");
                 await native.KeyAsync(MediaNativeInput.Space);
-                NotificationCard? notice = null;
-                await Program.WaitUntilAsync(() => retry.IsEnabled && (notice = window.GetVisualDescendants().OfType<NotificationCard>()
-                    .FirstOrDefault(card => card.GetVisualDescendants().OfType<TextBlock>()
-                        .Any(text => text.Text == Texts.T("work.retryNoneUnavailable")))) is not null,
+                string expectedNotice = Texts.T("work.retryNoneUnavailable");
+                WorkspaceBanner banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!;
+                TextBlock bannerText = window.FindControl<TextBlock>("ShellActionError")!;
+                await Program.WaitUntilAsync(() => retry.IsEnabled && banner.IsEffectivelyVisible
+                    && bannerText.Text?.StartsWith(expectedNotice, StringComparison.Ordinal) == true,
                     () => $"Space on Retry did not report the stale watch and restore Retry. {Details()}");
-                notice!.Close();
-                await Program.WaitUntilAsync(() => !window.GetVisualDescendants().Contains(notice));
+                if (window.GetVisualDescendants().OfType<NotificationCard>().Any(card => !card.IsClosing && !card.IsClosed
+                    && card.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == expectedNotice)))
+                    throw new InvalidOperationException("The stale-watch warning was duplicated as a toast in addition to the shell banner.");
                 if (!row.Progress.Contains(cause, StringComparison.Ordinal) || row.Completion != 0)
                     throw new InvalidOperationException("Missing media was shown as successfully saved.");
             }

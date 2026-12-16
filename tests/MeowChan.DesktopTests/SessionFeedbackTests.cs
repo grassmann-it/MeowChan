@@ -337,4 +337,46 @@ public sealed class SessionFeedbackTests
         Assert.Equal(warning, SessionFeedbackStore.AllowsPopup(config, FeedbackCategory.Warning));
         Assert.Equal(error, SessionFeedbackStore.AllowsPopup(config, FeedbackCategory.Error));
     }
+
+    [Fact]
+    public void BannerSummaryKeepsSingleWordingAndFormatsRepeatAndMultiMessageCountsAcrossLanguages()
+    {
+        string original = Texts.Language;
+        try
+        {
+            Texts.SetLanguage("en");
+            SessionFeedbackStore store = new();
+            SessionFeedback first = store.Record(FeedbackCategory.Error, "target.open", "A", "Cannot open")!;
+            Assert.Equal("Cannot open", SessionFeedbackStore.FormatBannerMessage(first, distinctActiveCount: 1));
+            Assert.Equal("Cannot open · +1 more message", SessionFeedbackStore.FormatBannerMessage(first, distinctActiveCount: 2));
+            Assert.Equal("Cannot open · +2 more messages", SessionFeedbackStore.FormatBannerMessage(first, distinctActiveCount: 3));
+
+            SessionFeedback repeat = store.Record(FeedbackCategory.Error, "target.open", "A", "Cannot open")!;
+            repeat = store.Record(FeedbackCategory.Error, "target.open", "A", "Cannot open")!;
+            Assert.Equal(3, repeat.Count);
+            Assert.Equal("Cannot open ×3", SessionFeedbackStore.FormatBannerMessage(repeat, distinctActiveCount: 1));
+            Assert.Equal("Cannot open ×3 · +2 more messages", SessionFeedbackStore.FormatBannerMessage(repeat, distinctActiveCount: 3));
+
+            Texts.SetLanguage("de");
+            Assert.Equal("Cannot open · +1 weitere Meldung", SessionFeedbackStore.FormatBannerMessage(first, distinctActiveCount: 2));
+            Assert.Equal("Cannot open ×3 · +2 weitere Meldungen", SessionFeedbackStore.FormatBannerMessage(repeat, distinctActiveCount: 3));
+
+            foreach (LanguageInfo language in Texts.Languages)
+            {
+                Texts.SetLanguage(language.Code);
+                string two = SessionFeedbackStore.FormatBannerMessage(first, distinctActiveCount: 2);
+                string five = SessionFeedbackStore.FormatBannerMessage(repeat, distinctActiveCount: 5);
+                Assert.Contains(first.Summary, two, StringComparison.Ordinal);
+                Assert.Contains("1", two, StringComparison.Ordinal);
+                Assert.DoesNotContain("{0}", two, StringComparison.Ordinal);
+                Assert.Contains(repeat.Summary, five, StringComparison.Ordinal);
+                Assert.Contains("×3", five, StringComparison.Ordinal);
+                Assert.Contains("4", five, StringComparison.Ordinal);
+                Assert.DoesNotContain("{0}", five, StringComparison.Ordinal);
+            }
+            Assert.Empty(Texts.Warnings);
+            Assert.Empty(Texts.ValidateBuiltInCatalogs());
+        }
+        finally { Texts.SetLanguage(original); }
+    }
 }

@@ -1,3 +1,4 @@
+using Avalonia.Controls.Notifications;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Feedback;
 
@@ -71,5 +72,47 @@ public sealed class ToastPolicyTests
         Assert.Equal(config.ToastMinimumWidth, loaded.ToastMinimumWidth);
         Assert.Equal(config.ToastMaximumWidth, loaded.ToastMaximumWidth);
         Assert.True(loaded.SystemNotifyDownloads);
+    }
+
+    [Theory]
+    [InlineData((int)FeedbackCategory.Information, 1, (int)FeedbackChannel.Toast)]
+    [InlineData((int)FeedbackCategory.Success, 1, (int)FeedbackChannel.Toast)]
+    [InlineData((int)FeedbackCategory.Warning, 1, (int)FeedbackChannel.Banner)]
+    [InlineData((int)FeedbackCategory.Error, 1, (int)FeedbackChannel.Banner)]
+    [InlineData((int)FeedbackCategory.Warning, 3, (int)FeedbackChannel.Banner)]
+    [InlineData((int)FeedbackCategory.Error, 2, (int)FeedbackChannel.Banner)]
+    [InlineData((int)FeedbackCategory.Information, 2, (int)FeedbackChannel.Banner)]
+    public void SelectChannelRoutesOneTimeInfoAndSuccessToToastAndWarningsErrorsOrRepeatsToBanner(
+        int categoryValue, int count, int expectedValue)
+    {
+        Assert.Equal((FeedbackChannel)expectedValue, ToastPolicy.SelectChannel((FeedbackCategory)categoryValue, count));
+    }
+
+    [Theory]
+    [InlineData("update.available", (int)FeedbackCategory.Information, true, false, true)]
+    [InlineData("about.whatsNew", (int)FeedbackCategory.Information, true, false, true)]
+    [InlineData("update.available", (int)FeedbackCategory.Information, false, false, false)]
+    [InlineData("watch.removed", (int)FeedbackCategory.Information, true, true, false)]
+    [InlineData("media.trash.undo", (int)FeedbackCategory.Success, true, true, false)]
+    [InlineData("archive.reveal", (int)FeedbackCategory.Information, true, false, false)]
+    [InlineData("downloads.completed", (int)FeedbackCategory.Success, true, false, false)]
+    [InlineData("media.queue.add", (int)FeedbackCategory.Success, true, false, false)]
+    [InlineData("target.open", (int)FeedbackCategory.Error, true, false, true)]
+    public void PersistentActionPolicyKeepsImportantDecisionsOpenAndExpiresShortUndosAndCompletions(
+        string operation, int categoryValue, bool hasAction, bool essential, bool expected)
+    {
+        Assert.Equal(expected, ToastPolicy.PersistsActionToast(operation, (FeedbackCategory)categoryValue, hasAction, essential));
+    }
+
+    [Fact]
+    public void ToastDurationChecksErrorBeforeActionAndSupportsPersistentActionToasts()
+    {
+        Config.FeedbackLimitOptions options = new(15, 6, 3, 8, 400, 480);
+        Assert.Null(ToastDuration.For(NotificationType.Error, 20, hasAction: true));
+        Assert.Null(ToastDuration.For(NotificationType.Error, 20, hasAction: true, options));
+        Assert.Null(ToastDuration.For(NotificationType.Information, 20, hasAction: true, persistAction: true));
+        Assert.Null(ToastDuration.For(NotificationType.Information, 20, hasAction: true, options, persistAction: true));
+        Assert.Equal(ToastDuration.Action, ToastDuration.For(NotificationType.Information, 20, hasAction: true, persistAction: false));
+        Assert.Equal(TimeSpan.FromSeconds(15), ToastDuration.For(NotificationType.Information, 20, hasAction: true, options, persistAction: false));
     }
 }

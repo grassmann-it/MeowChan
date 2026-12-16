@@ -3231,6 +3231,8 @@
     "feedback.open": "Abrir Diagnóstico",
     "feedback.repeated": "Repetida {0} vezes",
     "feedback.working": "Processando…",
+    "feedback.banner.more": "+{0} outras mensagens",
+    "feedback.banner.more.one": "+{0} outra mensagem",
     "shortcuts.warning": "Alguns atalhos não puderam ser ativados. Revise os Atalhos de teclado nas Configurações; os dados existentes foram preservados.",
     "shortcuts.title": "Atalhos de teclado",
     "settings.shortcutsEditor.hint": "As associações valem em todas as visualizações depois de Salvar. A edição de texto, Tab e Escape continuam disponíveis. Atalhos do sistema podem interceptar teclas.",

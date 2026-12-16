@@ -53,13 +53,14 @@ public partial class MainWindow
         }
         WorkspacePage origin = _selectedPage;
         Action restorePlace = ArchivePage.CaptureReaderSettingsReturn(() => _largeReaderOpen && !_isClosing);
-        if (!NavigateWorkspaceCore(WorkspacePage.Settings, activateArchive: false, openDisabledBooru: false, preserveReader: true)) return;
+        if (!OpenSettingsPage(activateArchive: false, preserveReader: true, ignoreReaderOverlay: true)) return;
 
         // Keep the frame and its return routes alive while Settings is shown.
         _readerSettingsVisit = new(origin, restorePlace);
         _largeReaderOpen = false;
         UpdateMediaPerformancePhase();
         ReaderHost.IsVisible = false;
+        UpdateShellFeedbackActionVisibility();
         if (origin != WorkspacePage.Archive) _ = ArchivePage.PauseInlineVideos(); // leaving the archive already pauses them
         _settingsEditor?.SetReaderReturn(ReturnFromReaderSettings);
         UpdateMediaReturn();
@@ -78,6 +79,7 @@ public partial class MainWindow
         _largeReaderOpen = true;
         UpdateMediaPerformancePhase();
         ReaderHost.IsVisible = true;
+        UpdateShellFeedbackActionVisibility();
         PauseInspectorPreviews();
         UpdateMediaFocusChrome();
         RefreshReadingResumePresentation();
@@ -119,6 +121,7 @@ public partial class MainWindow
                 {
                     _largeReaderOpen = true;
                     UpdateMediaPerformancePhase();
+                    UpdateShellFeedbackActionVisibility();
                     PauseInspectorPreviews();
                     UpdateMediaFocusChrome();
                     RefreshReadingResumePresentation();
@@ -186,6 +189,7 @@ public partial class MainWindow
         _largeReaderOpen = false;
         UpdateMediaPerformancePhase();
         ArchivePage.SetReaderCloseTarget(null);
+        UpdateShellFeedbackActionVisibility();
         if (!_isClosing) UpdateMediaFocusChrome();
         if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
         RefreshReadingResumePresentation();

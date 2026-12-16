@@ -90,10 +90,7 @@ public partial class MainWindow
         // booru-design-final 3: confirmations of the page (a load queued, a tab notice of kind info) are toasts, not lines under the results.
         view.ShowInfoNotice = message => ShowNotification(Texts.T("nav.booru"), message,
             Avalonia.Controls.Notifications.NotificationType.Information, operation: "booru.notice");
-        view.ShowTabSettings = (fieldId, sourceKey) =>
-        {
-            if (NavigateWorkspace(WorkspacePage.Settings)) RevealSettingsField(fieldId, sourceKey);
-        };
+        view.ShowTabSettings = ShowTabSettings;
         view.ReadResponsiveMediaSidebarWidth = width => CurrentMediaLayout().PanelWidthAt(width, _session.Config.MediaPanelAutoWidthPercent);
         view.ReadAutomaticMediaSidebarWidth = () => CurrentMediaLayout().UsesAutomaticPanelWidth;
         view.RestoreAutomaticMediaSidebarWidth = () => ChooseSharedPanelWidth(Config.MediaPanelWidthDefault, automatic: true);

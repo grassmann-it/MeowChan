@@ -17,26 +17,27 @@ internal static class ToastDuration
     private const int ShortTextLength = 40;
     private const int CharactersPerExtraSecond = 25;
 
-    /// <summary>Null leaves expiry to explicit dismissal.</summary>
-    internal static TimeSpan? For(NotificationType type, int textLength, bool hasAction)
+    /// <summary>Null leaves expiry to explicit dismissal. Errors stay open even when they carry an action.</summary>
+    internal static TimeSpan? For(NotificationType type, int textLength, bool hasAction, bool persistAction = false)
     {
-        if (hasAction) return Action;
+        if (type == NotificationType.Error) return null;
+        if (hasAction) return persistAction ? null : Action;
         return type switch
         {
-            NotificationType.Error => null,
             NotificationType.Warning => Warning,
             _ => Reading(textLength)
         };
     }
 
     /// <summary>Same decision with the profile's feedback limits (f-H3); null leaves expiry to explicit dismissal.</summary>
-    internal static TimeSpan? For(NotificationType type, int textLength, bool hasAction, Config.FeedbackLimitOptions options)
+    internal static TimeSpan? For(NotificationType type, int textLength, bool hasAction, Config.FeedbackLimitOptions options,
+        bool persistAction = false)
     {
         Config.FeedbackLimitOptions clamped = options.Clamped();
-        if (hasAction) return TimeSpan.FromSeconds(clamped.ToastActionSeconds);
+        if (type == NotificationType.Error) return null;
+        if (hasAction) return persistAction ? null : TimeSpan.FromSeconds(clamped.ToastActionSeconds);
         return type switch
         {
-            NotificationType.Error => null,
             NotificationType.Warning => TimeSpan.FromSeconds(clamped.ToastWarningSeconds),
             // The maximum follows the minimum so the reading time below never clamps with min > max.
             _ => Reading(textLength, clamped.ToastMinimumSeconds, Math.Max(clamped.ToastMinimumSeconds, clamped.ToastMaximumSeconds))

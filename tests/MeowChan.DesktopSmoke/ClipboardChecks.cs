@@ -211,7 +211,7 @@ internal static class ClipboardChecks
         clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(TextData("  \r\n "));
         input.Text = string.Empty;
         Click(add);
-        await WaitUntilAsync(() => add.IsEnabled && HasEmptyClipboardError(window));
+        await WaitUntilAsync(() => add.IsEnabled && HasEmptyClipboardError(window, expectedCount: 1));
         if (clipboard.ReadCount != 2)
             throw new InvalidOperationException("Empty clipboard import did not read once.");
         CloseNotifications(window);
@@ -219,7 +219,7 @@ internal static class ClipboardChecks
         clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(TextData("not a URL"));
         Click(add);
         await RequireReportAsync(window, ("not a URL", "admission.invalid"));
-        await WaitUntilAsync(() => HasEmptyClipboardError(window));
+        await WaitUntilAsync(() => HasEmptyClipboardError(window, expectedCount: 2));
         if (clipboard.ReadCount != 3)
             throw new InvalidOperationException("Invalid clipboard import did not read once.");
         CloseNotifications(window);
@@ -227,12 +227,12 @@ internal static class ClipboardChecks
         clipboard.Read = () => Task.FromException<IAsyncDataTransfer?>(
             new InvalidOperationException("Smoke clipboard read failure."));
         Click(add);
-        await WaitUntilAsync(() => add.IsEnabled && Notifications(window, Texts.T("notification.error"))
-            .Any(notification => notification.Message == Texts.T("clipboard.readFailed")));
+        await WaitUntilAsync(() => add.IsEnabled && ShellBannerShows(window, Texts.T("clipboard.readFailed")));
         if (clipboard.ReadCount != 4 || !input.IsEnabled || window.UrlList.Count != 0 || window.BoardsList.Count != 0)
             throw new InvalidOperationException("Clipboard failure did not leave the empty session usable.");
         CloseNotifications(window);
-        Click(window.FindControl<Button>("ShellFeedbackDismissButton")!);
+        while (window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!.IsVisible)
+            Click(window.FindControl<Button>("ShellFeedbackDismissButton")!);
         clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(null);
         await CheckSubmitOnPasteAsync(window, input, clipboard, captureIntakeMenu);
 
@@ -394,9 +394,22 @@ internal static class ClipboardChecks
 
     private static void Click(Button button) => SmokeActionClick.Execute(button);
 
-    private static bool HasEmptyClipboardError(Window window) => window.GetVisualDescendants().OfType<NotificationCard>()
-        .Any(card => !card.IsClosing && !card.IsClosed && card.Content is FeedbackToastContent toast
-            && toast.Entry?.Category == FeedbackCategory.Error && toast.Message == Texts.T("clipboard.empty"));
+    private static bool HasEmptyClipboardError(Window window, int expectedCount = 1)
+    {
+        string expected = Texts.T("clipboard.empty") + (expectedCount > 1 ? " ×" + expectedCount : string.Empty);
+        return ShellBannerShows(window, expected);
+    }
+
+    private static bool ShellBannerShows(Window window, string prefix)
+    {
+        WorkspaceBanner? banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner");
+        TextBlock? text = window.FindControl<TextBlock>("ShellActionError");
+        bool duplicateToast = window.GetVisualDescendants().OfType<NotificationCard>()
+            .Any(card => !card.IsClosing && !card.IsClosed && card.Content is FeedbackToastContent toast
+                && toast.Message.StartsWith(prefix, StringComparison.Ordinal));
+        return banner is { IsEffectivelyVisible: true, Type: NotificationType.Error }
+            && text?.Text?.StartsWith(prefix, StringComparison.Ordinal) == true && !duplicateToast;
+    }
 
     private static INotification[] Notifications(Window window, string title) => window.GetVisualDescendants()
         .OfType<NotificationCard>()

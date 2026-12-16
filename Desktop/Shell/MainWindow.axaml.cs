@@ -285,7 +285,7 @@ public partial class MainWindow : Window
             string? logDir = DesktopLog.Directory;
             FeedbackToastAction[] crashActions = string.IsNullOrWhiteSpace(logDir)
                 ? Array.Empty<FeedbackToastAction>()
-                : [new FeedbackToastAction(Texts.T("crashLog.action.openFolder"),
+                : [new FeedbackToastAction(() => Texts.T("crashLog.action.openFolder"),
                     () => OpenActions.RunAsync(() => OpenLogDirectoryForCrashNoticeAsync(logDir), "shell.crashNotice.openLogFolder"))];
             ShowActionNotification(Texts.T("crashLog.notice.title"), Texts.T("crashLog.notice.message"),
                 NotificationType.Warning, crashActions, operation: "app.crashRecovery");
@@ -546,7 +546,7 @@ public partial class MainWindow : Window
         {
             ShowNotificationCore(Texts.T("notification.session"), repairWarning.Message, NotificationType.Warning,
                 context: null, operation: PluginStartupRepairOperation, details: repairWarning.Details,
-                actions: [new(Texts.T("plugins.repair.action"), ReviewStartupPluginRepairsAsync)]);
+                actions: [new(() => Texts.T("plugins.repair.action"), ReviewStartupPluginRepairsAsync)]);
         }
 
         _knownWarnings.Clear();
@@ -593,7 +593,7 @@ public partial class MainWindow : Window
             else if (WorkStatusFormatter.StorageConfirmationSummary(_session.GetThreadWorkSnapshots()) is { } locations)
             {
                 ShowActionNotification(Texts.T("work.confirmLocation"), locations, NotificationType.Warning,
-                    [new(Texts.T("work.adoptStorage"), () => ConfirmStorageAsync(Array.Empty<string>()))], operation: "downloads.confirmLocation");
+                    [new(() => Texts.T("work.adoptStorage"), () => ConfirmStorageAsync(Array.Empty<string>()))], operation: "downloads.confirmLocation");
             }
             if (_session.BoardAdmissionRecovered)
                 ShowNotification(Texts.T("notification.session"), Texts.T("boardAdmission.recoveredBackup"),

@@ -33,37 +33,77 @@ public partial class MainWindow
         ConfigureMediaPanel();
     }
 
+    private sealed record PendingSettingsReveal(int Revision, string FieldId, string? BooruSourceKey, bool BeginAddFolderSource = false);
+    private int _settingsRevealRevision;
+    private PendingSettingsReveal? _pendingSettingsReveal;
+
     /// <summary>
     /// "Link folder…" of the empty Media page: the settings page at the media folders group (Storage and limits), with the dialog of "Add folder…"
     /// opened. The folder flow itself is the group's own; this only takes the person there and starts it.
     /// </summary>
     private void ShowLinkFolderFlow()
     {
-        if (!NavigateWorkspace(WorkspacePage.Settings)) return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_isClosing || _settingsEditor is not { } editor) return;
-            editor.RevealSetting(SettingsFieldId.MediaFolders);
-            editor.BeginAddFolderSource();
-        }, DispatcherPriority.Loaded);
+        if (!OpenSettingsPage()) return;
+        RevealSettingsField(SettingsFieldId.MediaFolders, beginAddFolderSource: true);
     }
 
     /// <summary>"All settings" of a popover: the settings page, with the control of the setting <paramref name="fieldId"/> revealed.</summary>
-    private void ShowSettingsAt(string? fieldId)
+    private void ShowSettingsAt(string? fieldId) => OpenSettingsAt(fieldId, null);
+
+    /// <summary>Booru tab-title settings deep link: opens Settings through the same deferred placeholder path and selects the source.</summary>
+    private void ShowTabSettings(string? fieldId, string? booruSourceKey) => OpenSettingsAt(fieldId, booruSourceKey);
+
+    private void OpenSettingsAt(string? fieldId, string? booruSourceKey)
     {
-        if (NavigateWorkspace(WorkspacePage.Settings)) RevealSettingsField(fieldId);
+        if (!OpenSettingsPage()) return;
+        RevealSettingsField(fieldId, booruSourceKey);
     }
 
-    private void RevealSettingsField(string? fieldId, string? booruSourceKey = null)
+    private void ClearPendingSettingsReveal()
     {
-        if (fieldId == null) return;
+        ++_settingsRevealRevision;
+        _pendingSettingsReveal = null;
+    }
+
+    private void RevealSettingsField(string? fieldId, string? booruSourceKey = null, bool beginAddFolderSource = false)
+    {
+        int revision = ++_settingsRevealRevision;
+        if (fieldId == null)
+        {
+            _pendingSettingsReveal = null;
+            return;
+        }
+        if (_settingsEditor == null)
+        {
+            _pendingSettingsReveal = new PendingSettingsReveal(revision, fieldId, booruSourceKey, beginAddFolderSource);
+            return;
+        }
+        _pendingSettingsReveal = null;
         // The page takes its own first focus while it is shown; the reveal comes after it.
         Dispatcher.UIThread.Post(() =>
         {
-            if (_isClosing || _selectedPage != WorkspacePage.Settings || _settingsEditor is not { } editor) return;
-            if (booruSourceKey != null) editor.SelectBooruTabSource(booruSourceKey);
-            editor.RevealSetting(fieldId,
-                temporaryHighlight: fieldId is SettingsFieldId.PhotoHashEnabled or SettingsFieldId.PhotoHashVideoPostersEnabled);
+            if (_isClosing || _selectedPage != WorkspacePage.Settings || revision != _settingsRevealRevision
+                || _settingsEditor is not { } editor) return;
+            ApplySettingsFieldReveal(editor, fieldId, booruSourceKey, beginAddFolderSource);
         }, DispatcherPriority.Loaded);
+    }
+
+    private bool TryApplyPendingSettingsReveal(SettingsEditor editor)
+    {
+        if (_pendingSettingsReveal is not { } pending || pending.Revision != _settingsRevealRevision) return false;
+        _pendingSettingsReveal = null;
+        // Attach the newly constructed editor to the visual tree before RevealSetting captures its TopLevel/focus.
+        SettingsPageHost.UpdateLayout();
+        ApplySettingsFieldReveal(editor, pending.FieldId, pending.BooruSourceKey, pending.BeginAddFolderSource);
+        return true;
+    }
+
+    private static void ApplySettingsFieldReveal(SettingsEditor editor, string fieldId, string? booruSourceKey,
+        bool beginAddFolderSource = false)
+    {
+        if (booruSourceKey != null) editor.SelectBooruTabSource(booruSourceKey);
+        editor.RevealSetting(fieldId,
+            temporaryHighlight: fieldId is SettingsFieldId.PhotoHashEnabled or SettingsFieldId.PhotoHashVideoPostersEnabled);
+        if (beginAddFolderSource) editor.BeginAddFolderSource();
     }
 }

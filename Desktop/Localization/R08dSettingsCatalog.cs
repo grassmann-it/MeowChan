@@ -66,6 +66,8 @@ internal static class R08dSettingsCatalog
         ("feedback.open", "Open Diagnostics", "Diagnose öffnen"),
         ("feedback.repeated", "Repeated {0} times", "{0}-mal aufgetreten"),
         ("feedback.working", "Working…", "Wird ausgeführt…"),
+        ("feedback.banner.more", "+{0} more messages", "+{0} weitere Meldungen"),
+        ("feedback.banner.more.one", "+{0} more message", "+{0} weitere Meldung"),
         ("shortcuts.warning", "Some shortcuts could not be activated. Review Keyboard shortcuts in Settings; existing data was preserved.", "Einige Tastenkürzel konnten nicht aktiviert werden. Prüfe Tastenkürzel in den Einstellungen; vorhandene Daten bleiben erhalten."),
         ("shortcuts.title", "Keyboard shortcuts", "Tastenkürzel"),
         ("settings.shortcutsEditor.hint", "Bindings apply after Save in every view. Text editing, Tab and Escape remain available. System shortcuts may intercept keys.", "Belegungen gelten nach Speichern in jeder Ansicht. Texteingabe, Tab und Escape bleiben verfügbar. Systemkürzel können Tasten abfangen."),
