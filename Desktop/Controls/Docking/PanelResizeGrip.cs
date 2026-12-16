@@ -48,6 +48,7 @@ internal class PanelResizeGrip : GridSplitter
         {
             if (_orientation == value) return;
             _orientation = value;
+            CancelDrag();
             if (this.IsAttachedToVisualTree()) ApplyCursor(force: true);
             else Cursor = null;
             InvalidateVisual();
@@ -88,6 +89,12 @@ internal class PanelResizeGrip : GridSplitter
         if (_dragging == dragging) return;
         _dragging = dragging;
         if (DrawHandleOnly) InvalidateVisual();
+    }
+
+    internal void CancelDrag()
+    {
+        _dragOrigin = null;
+        SetDragging(false);
     }
 
     internal static Rect HandleBounds(Size size, Orientation orientation)
@@ -154,11 +161,7 @@ internal class PanelResizeGrip : GridSplitter
         base.OnPropertyChanged(change);
         if (change.Property == IsEnabledProperty)
         {
-            if (!IsEnabled)
-            {
-                _dragOrigin = null;
-                SetDragging(false);
-            }
+            if (!IsEnabled) CancelDrag();
             if (this.IsAttachedToVisualTree()) ApplyCursor(force: true);
             else Cursor = null;
             InvalidateVisual();

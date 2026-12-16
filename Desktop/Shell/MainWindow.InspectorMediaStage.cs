@@ -53,7 +53,7 @@ public partial class MainWindow
     private int _inspectorStageDragStartPercent;
     private int _inspectorStageDragPercent;
     private bool _inspectorStageDragBottom, _inspectorStageDragBeside, _inspectorStageDragOnRight, _inspectorStageBeside, _inspectorStageOnRight;
-    private bool _inspectorStageDragging;
+    private bool _inspectorStageDragging, _inspectorStageDragChanged;
     private bool _inspectorMediaDockPlacementPending;
     private bool _inspectorStageTransitionQueued;
     private int _inspectorStagePendingVisit;
@@ -96,6 +96,7 @@ public partial class MainWindow
             bool bottom = _downloadsDetailsAtBottom;
             _inspectorStageDragBottom = bottom;
             _inspectorStageDragging = true;
+            _inspectorStageDragChanged = false;
             _inspectorStageDragBeside = _inspectorStageBeside;
             _inspectorStageDragOnRight = _inspectorStageOnRight;
             _inspectorStageDragStartPercent = _inspectorStageDragPercent = _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
@@ -104,13 +105,18 @@ public partial class MainWindow
         {
             if (!_inspectorStageDragging || _downloadsDetailsAtBottom != _inspectorStageDragBottom
                 || _inspectorStageBeside != _inspectorStageDragBeside
-                || _inspectorStageOnRight != _inspectorStageDragOnRight) return;
+                || _inspectorStageOnRight != _inspectorStageDragOnRight)
+            {
+                CancelInspectorStageDrag();
+                return;
+            }
             bool bottom = _inspectorStageDragBottom;
             double total = (_inspectorStageBeside ? InspectorMediaContent.Bounds.Width : InspectorMediaContent.Bounds.Height) - DetailsDockRules.Grip;
             if (total <= 0) return;
             double signedDelta = _inspectorStageDragOnRight ? -delta : delta;
             SetInspectorStagePercent(bottom, InspectorDividerPercent(_inspectorStageDragStartPercent, signedDelta, total));
             _inspectorStageDragPercent = _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
+            _inspectorStageDragChanged = _inspectorStageDragPercent != _inspectorStageDragStartPercent;
         };
         InspectorMediaStageGrip.ResizeCompleted = () =>
         {
@@ -119,6 +125,7 @@ public partial class MainWindow
                 && _inspectorStageOnRight == _inspectorStageDragOnRight;
             bool bottom = _inspectorStageDragBottom;
             _inspectorStageDragging = false;
+            _inspectorStageDragChanged = false;
             if (!active) return;
             SetInspectorStagePercent(bottom, _inspectorStageDragPercent);
             SaveInspectorStagePercent(bottom);
@@ -171,6 +178,9 @@ public partial class MainWindow
         bool beside = showStage && (bottom || ThreadPreviewRules.FitsBeside(slotSize.Width));
         bool above = showStage && !beside;
         bool stageOnRight = beside && !_downloadsDetailsOnLeft;
+        if (_inspectorStageDragging && (!showStage || bottom != _inspectorStageDragBottom
+            || beside != _inspectorStageDragBeside || stageOnRight != _inspectorStageDragOnRight))
+            CancelInspectorStageDrag();
         _inspectorStageBeside = beside;
         _inspectorStageOnRight = stageOnRight;
         bool rightSideBySide = beside && !bottom && stageOnRight;
@@ -214,6 +224,19 @@ public partial class MainWindow
 
         if (wasSplit != showStage)
             QueueInspectorStageTransitionSync(scrollAnchor, revealSelection: showStage, returnFocus);
+    }
+
+    private void CancelInspectorStageDrag()
+    {
+        bool revert = _inspectorStageDragging && _inspectorStageDragChanged;
+        int startPercent = _inspectorStageDragStartPercent;
+        bool startBottom = _inspectorStageDragBottom;
+        bool startStacked = !_inspectorStageDragBeside;
+        _inspectorStageDragging = false;
+        _inspectorStageDragChanged = false;
+        InspectorMediaStageGrip.CancelDrag();
+        if (revert)
+            _config.SetInspectorStagePercent(startBottom, startPercent, startStacked);
     }
 
     private void CancelInspectorStageTransitionSync()

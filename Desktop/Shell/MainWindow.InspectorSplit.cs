@@ -58,6 +58,10 @@ public partial class MainWindow
     private bool _inspectingMediaPost;
     private int _inspectorSplitDragStartPercent;
     private int _inspectorSplitDragPercent;
+    private ThreadPreviewSlot _inspectorSplitDragSlot;
+    private bool _inspectorSplitDragStacked;
+    private bool _inspectorSplitDragging;
+    private bool _inspectorSplitDragChanged;
     private readonly Button _inspectorSplitRateAndTag = new()
     {
         Name = "InspectorSplitRateAndTag", IsVisible = false,
@@ -154,16 +158,34 @@ public partial class MainWindow
         };
 
         InspectorSplitGrip.ResizeStarted = () =>
+        {
+            _inspectorSplitDragging = true;
+            _inspectorSplitDragSlot = DownloadsDetailsSlot;
+            _inspectorSplitDragStacked = InspectorSplitStacked;
             _inspectorSplitDragStartPercent = _inspectorSplitDragPercent = InspectorPostsPercent();
+            _inspectorSplitDragChanged = false;
+        };
         InspectorSplitGrip.ResizeMoved = delta =>
         {
+            if (!_inspectorSplitDragging || DownloadsDetailsSlot != _inspectorSplitDragSlot
+                || InspectorSplitStacked != _inspectorSplitDragStacked)
+            {
+                CancelInspectorSplitDrag();
+                return;
+            }
             double span = InspectorSplitSpan;
             if (span <= 0) return;
             SetInspectorSplitPercent(InspectorDividerPercent(_inspectorSplitDragStartPercent, InspectorSplitStacked ? -delta : delta, span));
             _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
+            _inspectorSplitDragChanged = _inspectorSplitDragPercent != _inspectorSplitDragStartPercent;
         };
         InspectorSplitGrip.ResizeCompleted = () =>
         {
+            bool active = _inspectorSplitDragging && DownloadsDetailsSlot == _inspectorSplitDragSlot
+                && InspectorSplitStacked == _inspectorSplitDragStacked;
+            _inspectorSplitDragging = false;
+            _inspectorSplitDragChanged = false;
+            if (!active) return;
             SetInspectorSplitPercent(_inspectorSplitDragPercent);
             SaveInspectorSplitPercent();
         };
@@ -244,6 +266,8 @@ public partial class MainWindow
             DownloadsDetailsSlot, splitLayout, reserveStage, width, height);
         bool beside = placement == PostsStagePlacement.Beside;
         bool stacked = placement == PostsStagePlacement.Stacked;
+        if (_inspectorSplitDragging && (!split || DownloadsDetailsSlot != _inspectorSplitDragSlot || stacked != _inspectorSplitDragStacked))
+            CancelInspectorSplitDrag();
         bool wasBeside = InspectorRecentPosts.ColumnDefinitions[2].Width.Value > 0;
         bool wasStacked = InspectorRecentPosts.RowDefinitions[0].Height.Value > 0;
         if (beside != wasBeside || stacked != wasStacked)
@@ -278,6 +302,22 @@ public partial class MainWindow
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         if (split && !InspectorRecentList.DecodePaused && CanShowInspectorPreviews()) SetInspectorSplitPaused(false);
         if (!split && focusedMedia) InspectorRecentList.FocusPosts();
+    }
+
+    private void CancelInspectorSplitDrag()
+    {
+        bool revert = _inspectorSplitDragging && _inspectorSplitDragChanged;
+        int startPosts = _inspectorSplitDragStartPercent;
+        bool startBottom = _inspectorSplitDragSlot is ThreadPreviewSlot.Bottom or ThreadPreviewSlot.Top;
+        bool startStacked = _inspectorSplitDragStacked;
+        _inspectorSplitDragging = false;
+        _inspectorSplitDragChanged = false;
+        InspectorSplitGrip.CancelDrag();
+        if (revert)
+        {
+            _config.InspectorSplitPostsPercent = startPosts;
+            _config.SetInspectorStagePercent(startBottom, 100 - startPosts, startStacked, posts: true);
+        }
     }
 
     private void CloseInspectorPostStage()

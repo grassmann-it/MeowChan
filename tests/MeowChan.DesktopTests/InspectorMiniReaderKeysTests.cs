@@ -3639,6 +3639,98 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         config.DownloadsInspectorDockWidth = 1000;
     });
 
+    [Fact]
+    public Task OrientationSwitchDuringPostsSplitDragCancelsGestureAndPreservesBothShares() => RunAsync(async (window, downloads, recent) =>
+    {
+        string profile = window.SessionHost.ProfileDirectory;
+        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+        downloads.CallWindow("OpenWorkspaceDetails");
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the right-dock Posts split");
+        Assert.True(recent.TryRevealPost("104"));
+        await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the initial Posts stage picture");
+
+        Border dock = downloads.Find<Border>("WorkspaceInspector");
+        Grid slot = downloads.Find<Grid>("InspectorPreviewSlot");
+        Grid contentGrid = downloads.Find<Grid>("WorkspaceContentGrid");
+        PanelResizeGrip postsGrip = downloads.Find<PanelResizeGrip>("InspectorSplitGrip");
+        double chrome = dock.Bounds.Width - slot.Bounds.Width;
+
+        async Task SetSlotWidthAsync(double targetSlotWidth)
+        {
+            contentGrid.ColumnDefinitions[2].Width = new GridLength(targetSlotWidth + chrome);
+            downloads.Layout();
+            bool expectStacked = targetSlotWidth < Config.InspectorStageRightSideBySideMinimumWidth;
+            await UntilAsync(downloads, () => Math.Abs(slot.Bounds.Width - targetSlotWidth) <= 0.5
+                && window.InspectorSplitStacked == expectStacked
+                && postsGrip.Orientation == (expectStacked ? Orientation.Horizontal : Orientation.Vertical),
+                $"Posts split slot width {targetSlotWidth} DIP");
+        }
+
+        async Task<Point> WaitForGripHitAsync()
+        {
+            Point center = default;
+            await UntilAsync(downloads, () =>
+            {
+                ContextGestures.CommitRender(window);
+                center = StageBoundsIn(postsGrip, window).Center;
+                return window.InputHitTest(center) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(postsGrip);
+            }, "the Posts resize grip to accept pointer capture");
+            return center;
+        }
+
+        // 700 -> 697 -> 700 under pointer capture must permanently cancel the drag and leave both shares intact.
+        await SetSlotWidthAsync(700);
+        Point start = await WaitForGripHitAsync();
+        window.MouseDown(start, MouseButton.Left);
+        downloads.Layout();
+
+        await SetSlotWidthAsync(697);
+        Point draggedWhileStacked = new(start.X + 48, start.Y + 96);
+        window.MouseMove(draggedWhileStacked, RawInputModifiers.LeftMouseButton);
+        downloads.Layout();
+        Assert.Equal(42, window.SessionHost.Config.InspectorSplitPostsPercent);
+        Assert.Equal(58, window.SessionHost.Config.InspectorStageRightPercent);
+        Assert.Equal(40, window.SessionHost.Config.InspectorPostsStageStackedPercent);
+
+        await SetSlotWidthAsync(700);
+        Point draggedBackBeside = new(start.X - 64, start.Y + 96);
+        window.MouseMove(draggedBackBeside, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(draggedBackBeside, MouseButton.Left);
+        downloads.Layout();
+        await window.SessionHost.SaveViewPreferencesAsync(_ => { });
+        Config afterRoundTrip = Config.LoadConfig(profile);
+        Assert.Equal(42, window.SessionHost.Config.InspectorSplitPostsPercent);
+        Assert.Equal(58, window.SessionHost.Config.InspectorStageRightPercent);
+        Assert.Equal(40, window.SessionHost.Config.InspectorPostsStageStackedPercent);
+        Assert.Equal(42, afterRoundTrip.InspectorSplitPostsPercent);
+        Assert.Equal(58, afterRoundTrip.InspectorStageRightPercent);
+        Assert.Equal(40, afterRoundTrip.InspectorPostsStageStackedPercent);
+
+        // Releasing directly at 697 DIP after starting beside at 700 DIP must not copy 58% into the stacked height.
+        Point secondStart = await WaitForGripHitAsync();
+        window.MouseDown(secondStart, MouseButton.Left);
+        downloads.Layout();
+        await SetSlotWidthAsync(697);
+        window.MouseUp(secondStart, MouseButton.Left);
+        downloads.Layout();
+        await window.SessionHost.SaveViewPreferencesAsync(_ => { });
+        Config afterStackedRelease = Config.LoadConfig(profile);
+        Assert.Equal(42, window.SessionHost.Config.InspectorSplitPostsPercent);
+        Assert.Equal(58, window.SessionHost.Config.InspectorStageRightPercent);
+        Assert.Equal(40, window.SessionHost.Config.InspectorPostsStageStackedPercent);
+        Assert.Equal(42, afterStackedRelease.InspectorSplitPostsPercent);
+        Assert.Equal(58, afterStackedRelease.InspectorStageRightPercent);
+        Assert.Equal(40, afterStackedRelease.InspectorPostsStageStackedPercent);
+    }, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+        config.DownloadsInspectorDockWidth = 720;
+        config.InspectorSplitMode = InspectorSplitMode.On;
+        config.InspectorSplitPostsPercent = 42;
+        config.InspectorStageRightPercent = 58;
+        config.InspectorPostsStageStackedPercent = 40;
+    });
+
     [Theory]
     [InlineData(ThreadPreviewPlacement.Right)]
     [InlineData(ThreadPreviewPlacement.Bottom)]
