@@ -318,6 +318,22 @@ public partial class MainWindow
         }
         if (_allowClose) return;
         _feedback.Dismiss(entry);
+        RemoveDismissedFeedbackPresentation(entry);
+    }
+
+    private void OnSessionFeedbackDismissed(SessionFeedback entry)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnSessionFeedbackDismissed(entry));
+            return;
+        }
+        if (_allowClose) return;
+        RemoveDismissedFeedbackPresentation(entry);
+    }
+
+    private void RemoveDismissedFeedbackPresentation(SessionFeedback entry)
+    {
         WorkspaceToasts.CloseOccurrence(entry);
         RemoveStartupNotifications(entry);
         int removed = _bannerNotices.RemoveAll(notice => SessionFeedbackStore.SameOccurrence(notice.Entry, entry));
@@ -430,6 +446,7 @@ public partial class MainWindow
 
     private void InitializeToastPlacement()
     {
+        _feedback.Dismissed += OnSessionFeedbackDismissed;
         _toastPlacementUpdate = new(ApplyToastPlacement, TimeSpan.Zero,
             post: (apply, _) => Dispatcher.UIThread.Post(apply, DispatcherPriority.Loaded));
         WorkspaceToasts.StackVisibilityChanged += () =>
@@ -444,6 +461,7 @@ public partial class MainWindow
         };
         Closed += (_, _) =>
         {
+            _feedback.Dismissed -= OnSessionFeedbackDismissed;
             _toastPlacementUpdate.Dispose();
             StopObservingToastChrome();
         };

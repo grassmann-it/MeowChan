@@ -36,6 +36,7 @@ internal sealed class SessionFeedbackStore
     private long _nextId;
     public IReadOnlyList<SessionFeedback> Entries => _entries.AsReadOnly();
     public event Action? Changed;
+    public event Action<SessionFeedback>? Dismissed;
 
     public SessionFeedback? Record(FeedbackCategory category, string operation, string? context,
         string summary, string? details = null, DateTimeOffset? timestamp = null, string? faultKey = null)
@@ -58,7 +59,11 @@ internal sealed class SessionFeedbackStore
     /// Dismisses only presentation, never the underlying failure or diagnostic count. Immutable
     /// entries can outlive a diagnostic clear (e.g. an already captured banner close or queued toast).
     /// </summary>
-    public void Dismiss(SessionFeedback entry) => _dismissed.Add(FeedbackIdentity.From(entry));
+    public void Dismiss(SessionFeedback entry)
+    {
+        if (_dismissed.Add(FeedbackIdentity.From(entry)))
+            Dismissed?.Invoke(entry);
+    }
     public bool IsDismissed(SessionFeedback entry) => _dismissed.Contains(FeedbackIdentity.From(entry));
     public static bool SameOccurrence(SessionFeedback a, SessionFeedback b) =>
         FeedbackIdentity.From(a) == FeedbackIdentity.From(b);

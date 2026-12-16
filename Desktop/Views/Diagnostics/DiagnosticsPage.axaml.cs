@@ -588,7 +588,11 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         _rightSplit.CancelDrag();
         _bottomSplit.CancelDrag();
         _keyContext.Dispose();
-        if (_feedback != null) _feedback.Changed -= RefreshFeedback;
+        if (_feedback != null)
+        {
+            _feedback.Changed -= RefreshFeedback;
+            _feedback.Dismissed -= OnFeedbackDismissed;
+        }
     }
 
     public void Dispose() => EndLifetime();

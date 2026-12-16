@@ -20,11 +20,27 @@ public partial class DiagnosticsPage
     private Func<Task>? _openTrashFromFeedback;
     internal void AttachFeedback(SessionFeedbackStore feedback, Func<Task>? openTrash = null)
     {
-        if (_feedback != null) _feedback.Changed -= RefreshFeedback;
+        if (_feedback != null)
+        {
+            _feedback.Changed -= RefreshFeedback;
+            _feedback.Dismissed -= OnFeedbackDismissed;
+        }
         _feedback = feedback;
         _openTrashFromFeedback = openTrash;
         _feedback.Changed += RefreshFeedback;
+        _feedback.Dismissed += OnFeedbackDismissed;
         RefreshFeedback();
+    }
+
+    private void OnFeedbackDismissed(SessionFeedback entry)
+    {
+        if (_ended) return;
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnFeedbackDismissed(entry));
+            return;
+        }
+        if (!_ended) RefreshFeedbackSelection();
     }
 
     internal void RevealSessionFeedback(long id)

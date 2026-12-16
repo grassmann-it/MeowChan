@@ -3,6 +3,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -562,6 +564,115 @@ public sealed class ToastHostTests
             Assert.Equal(Texts.T("plugins.repair.action"), AutomationProperties.GetName(diagnosticsButton));
         }
         finally { Texts.SetLanguage(originalLanguage); }
+    });
+
+    [Fact]
+    public void DismissingInDiagnosticsOrBannerSynchronizesBothSurfacesAndNeverResurfacesAcknowledgedNotice() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string originalLanguage = Texts.Language;
+        using TempDirectory temp = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(temp.Path, "media"), FirstRunSetupVersion = 1,
+            AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en"
+        }.SaveConfig(temp.Path);
+        await using DesktopSessionHost session = new(temp.Path, []);
+        await using MainWindow window = new(session)
+        {
+            Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+        };
+        try
+        {
+            Texts.SetLanguage("en");
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            window.CloseAllNotifications();
+
+            WorkspaceBanner banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!;
+            TextBlock bannerText = window.FindControl<TextBlock>("ShellActionError")!;
+            Button bannerDismiss = window.FindControl<Button>("ShellFeedbackDismissButton")!;
+            SessionFeedbackStore store = (SessionFeedbackStore)typeof(MainWindow)
+                .GetField("_feedback", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo publishAction = typeof(MainWindow).GetMethod("ShowActionNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            int storeChanged = 0;
+            store.Changed += () => storeChanged++;
+
+            // Publish Warning A (with custom action) and then Warning B.
+            FeedbackToastAction[] actionA = [new(() => "Act A", () => Task.CompletedTask)];
+            publishAction.Invoke(window, ["Warning", "Warning A", NotificationType.Warning, actionA, "ctx-A", "fixture.a"]);
+            publish.Invoke(window, ["Warning", "Warning B", NotificationType.Warning, "ctx-B", "fixture.b"]);
+            Settle(window);
+            Assert.True(banner.IsVisible);
+            Assert.Equal(2, window.ActiveShellBannerCount);
+            Assert.Equal("Warning B · +1 more message", bannerText.Text);
+            int changesBeforeDismiss = storeChanged;
+
+            // Open Diagnostics, select A, and acknowledge it with the real button.
+            Assert.True(window.ShowStatus(StatusSegment.Diagnostics));
+            Settle(window);
+            DiagnosticsPage diagnostics = Assert.IsType<DiagnosticsPage>(window.DiagnosticsPageHost.Content);
+            Expander feedbackSection = diagnostics.FindControl<Expander>("SessionFeedbackSection")!;
+            DataGrid feedbackGrid = diagnostics.FindControl<DataGrid>("SessionFeedbackGrid")!;
+            Button markReadButton = diagnostics.FindControl<Button>("DismissSessionFeedbackButton")!;
+            feedbackSection.IsExpanded = true;
+            SessionFeedback entryA = store.Entries.Single(entry => entry.Operation == "fixture.a");
+            feedbackGrid.SelectedItem = entryA;
+            Settle(window);
+            Assert.True(markReadButton.IsEnabled);
+
+            markReadButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Settle(window);
+            Assert.False(markReadButton.IsEnabled);
+            Assert.Equal(changesBeforeDismiss, storeChanged);
+            Assert.Equal(1, window.ActiveShellBannerCount);
+            Assert.Equal("Warning B", bannerText.Text);
+            Assert.Equal(2, store.Entries.Count);
+
+            // Closing B via the real banner dismiss button must hide the banner instead of resurfacing A.
+            ClickButton(window, bannerDismiss);
+            Assert.False(banner.IsVisible);
+            Assert.Equal(0, window.ActiveShellBannerCount);
+            Assert.Empty(banner.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "ShellFeedbackActionButton"));
+            Assert.Equal(2, store.Entries.Count);
+
+            // Reverse direction: dismissing C in the banner updates the already-selected row's button in Diagnostics.
+            publish.Invoke(window, ["Warning", "Warning C", NotificationType.Warning, "ctx-C", "fixture.c"]);
+            Settle(window);
+            SessionFeedback entryC = store.Entries.Single(entry => entry.Operation == "fixture.c");
+            feedbackGrid.SelectedItem = entryC;
+            Settle(window);
+            Assert.True(banner.IsVisible);
+            Assert.True(markReadButton.IsEnabled);
+
+            ClickButton(window, bannerDismiss);
+            Assert.False(banner.IsVisible);
+            Assert.Equal(0, window.ActiveShellBannerCount);
+            Assert.False(markReadButton.IsEnabled);
+            Assert.Equal(3, store.Entries.Count);
+
+            // Switching the attached store unsubscribes from the previous store's Dismissed event.
+            SessionFeedbackStore replacement = new();
+            diagnostics.AttachFeedback(replacement);
+            SessionFeedback entryD = store.Record(FeedbackCategory.Warning, "fixture.d", "ctx-D", "Warning D")!;
+            store.Dismiss(entryD);
+            Settle(window);
+            Assert.Equal(0, window.ActiveShellBannerCount);
+        }
+        finally { Texts.SetLanguage(originalLanguage); }
+
+        static void ClickButton(Window root, Button button)
+        {
+            ContextGestures.CommitRender(root);
+            Point center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), root)!.Value;
+            root.MouseDown(center, MouseButton.Left);
+            root.MouseUp(center, MouseButton.Left);
+            Settle(root);
+        }
     });
 
     private static void Settle(Window window)
