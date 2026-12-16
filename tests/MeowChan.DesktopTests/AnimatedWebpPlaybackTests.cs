@@ -11,6 +11,8 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
+using MeowChan.Diagnostics;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
@@ -48,6 +50,55 @@ public sealed class AnimatedWebpPlaybackTests
             Assert.Equal(golden.GetProperty("bgra_premul_sha256").GetString(), Hash(pixels));
         }
     }
+
+    [Fact]
+    public void StillWebpProbeAndFitShareVerificationAndRejectAnEqualLengthReplacement() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using TempDirectory temp = new();
+            CancellationToken token = BooruComponentDispatcher.Cancellation;
+            byte[] fixture = await File.ReadAllBytesAsync(Fixture("still.webp"), token);
+            byte[] unique = new byte[fixture.Length + 24];
+            fixture.CopyTo(unique, 0);
+            "JUNK"u8.CopyTo(unique.AsSpan(fixture.Length));
+            BinaryPrimitives.WriteUInt32LittleEndian(unique.AsSpan(fixture.Length + 4), 16);
+            Guid.NewGuid().TryWriteBytes(unique.AsSpan(fixture.Length + 8));
+            BinaryPrimitives.WriteUInt32LittleEndian(unique.AsSpan(4), (uint)unique.Length - 8);
+            GalleryEntry entry = await WriteAsync(temp, Guid.NewGuid().ToString("N") + ".webp", unique);
+            var fit = new GalleryDecodeRequest.Fit(40, 40);
+            bool stable;
+            using (FileStream opened = RegularProfileFile.OpenRead(entry.Asset.Path))
+                stable = OperatingSystem.IsWindows()
+                    ? RegularProfileFile.TryGetStableWindowsHandleIdentity(opened, deniesWriters: true) != null
+                    : RegularProfileFile.TryGetIdentity(opened) != null;
+
+            using var diagnostics = PerformanceDiagnostics.BeginRun("gallery-webp-verification", "", "", countEveryEvent: true);
+            Assert.Null(await GifFrameDecoder.OpenAnimationAsync(entry, token));
+            (Bitmap cold, var firstInfo) = await GalleryImageCache.DecodeAsync(entry, fit, token);
+            GalleryImageCache.Shared.Release(cold);
+            Assert.Equal("WEBP", firstInfo.Format);
+            Assert.Equal(stable ? 1 : 2, FullChecks());
+
+            Assert.Null(await GifFrameDecoder.OpenAnimationAsync(entry, token));
+            (Bitmap warm, var secondInfo) = await GalleryImageCache.DecodeAsync(entry, fit, token);
+            GalleryImageCache.Shared.Release(warm);
+            Assert.Equal(firstInfo, secondInfo);
+            using (Bitmap original = (await GalleryImageCache.DecodeAsync(entry, new GalleryDecodeRequest.Original(), token)).Bitmap)
+                Assert.Equal(firstInfo.Width, original.PixelSize.Width);
+            if (stable) Assert.Equal(1, FullChecks());
+
+            string path = entry.Asset.Path;
+            byte[] replacement = await File.ReadAllBytesAsync(path, token);
+            replacement[^1] ^= 1;
+            await File.WriteAllBytesAsync(path + ".replacement", replacement, token);
+            File.SetLastWriteTimeUtc(path + ".replacement", File.GetLastWriteTimeUtc(path));
+            File.Move(path + ".replacement", path, overwrite: true);
+            await Assert.ThrowsAsync<InvalidDataException>(() => GifFrameDecoder.OpenAnimationAsync(entry, token));
+            await Assert.ThrowsAsync<InvalidDataException>(() => GalleryImageCache.DecodeAsync(entry, fit, token));
+
+            int FullChecks() => diagnostics.Snapshot().Events.Count(item => item.Phase == "media.original.verify"
+                && item.Asset == entry.Asset.AssetId && item.Outcome == "verified");
+        });
 
     [Theory]
     [InlineData("still.webp", "still.webp")]

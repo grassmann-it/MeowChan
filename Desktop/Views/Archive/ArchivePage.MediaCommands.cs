@@ -17,6 +17,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Favorites;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Tags;
 
@@ -147,9 +148,17 @@ public partial class ArchivePage
 
     private void RefreshRealizedArchiveFavorites()
     {
-        Control reader = ArchiveReaderPane;
-        foreach (ArchiveAttachmentView view in reader.GetVisualDescendants().OfType<ArchiveAttachmentView>()) view.RefreshFavorite();
-        foreach (ArchiveMediaTileView view in reader.GetVisualDescendants().OfType<ArchiveMediaTileView>()) view.RefreshFavorite();
+        List<ArchiveAttachmentView> attachments = new();
+        List<ArchiveMediaTileView> tiles = new();
+        PerformanceDiagnostics.Record("archive.reader.favorite.controls", "scan");
+        foreach (Visual control in ArchiveReaderPane.GetVisualDescendants())
+        {
+            if (control is ArchiveAttachmentView attachment) attachments.Add(attachment);
+            else if (control is ArchiveMediaTileView tile) tiles.Add(tile);
+        }
+        // Refresh can update the visuals of a row. Finish traversing before invoking either callback.
+        foreach (ArchiveAttachmentView attachment in attachments) attachment.RefreshFavorite();
+        foreach (ArchiveMediaTileView tile in tiles) tile.RefreshFavorite();
         _mediaSidebar?.RefreshFavorite();
     }
 

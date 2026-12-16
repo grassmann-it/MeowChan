@@ -31,6 +31,62 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class InspectorMiniReaderHeaderTests
 {
+    [Fact]
+    public void InfoOpeningPostReusesProjectionAcrossDownloadsAndRefreshesAfterArchiveChanges()
+    {
+        ResourceId id = new("4chan", "a", "1");
+        var entry = Thread(1, "https://boards.4chan.org/a/thread/1");
+        entry = entry with { Snapshot = entry.Snapshot with
+        {
+            Id = id, Content = new ThreadContentStatus(true, DateTimeOffset.UtcNow, null, null, 0) { CaptureRevision = 1 }
+        } };
+        string directory = string.Empty;
+        Run(async fixture =>
+        {
+            fixture.Window.PlatformImpl!.Resize(new Size(1600, 1000), WindowResizeReason.User);
+            fixture.ShowThreads([entry]);
+            fixture.Select(1);
+            fixture.CallWindow("OpenWorkspaceDetails");
+            fixture.SelectInspectorTab("InspectorInfoTab");
+            fixture.Find<Expander>("InspectorInfoOpening").IsExpanded = true;
+            TextBlock counts = fixture.Find<TextBlock>("InspectorInfoOpeningCounts");
+            await WaitForReplies(0);
+            Assert.Equal(1, fixture.Window.InspectorOpeningFullReads);
+
+            PublishDownloadCount(1);
+            await WaitForReplies(0);
+            Assert.Equal(1, fixture.Window.InspectorOpeningFullReads);
+
+            DesktopSessionHost host = fixture.Window.SessionHost;
+            var lease = (ProfileLease)typeof(DesktopSessionHost)
+                .GetField("_profileLease", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
+            await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(host.ProfileDirectory, lease))
+                await Capture(catalog, new CapturedPost("2", 1, PostFieldPresence.Html, Html: "&gt;&gt;1 new reply"));
+            // The archive writer can change the thread before the live watch publishes a new capture revision.
+            PublishDownloadCount(2);
+            await WaitForReplies(1);
+            Assert.Equal(2, fixture.Window.InspectorOpeningFullReads);
+
+            void PublishDownloadCount(int count) =>
+                fixture.ShowThreads([entry with { Snapshot = entry.Snapshot with { CompletedMedia = count } }]);
+
+            Task WaitForReplies(int count) => BooruTestSupport.WaitAsync(() =>
+            {
+                fixture.Layout();
+                return counts.Text?.StartsWith(Texts.T("media.post.replyCount", count) + " · ", StringComparison.Ordinal) == true;
+            }, $"the opening post with {count} replies");
+        }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), seed: async profile =>
+        {
+            directory = Path.Combine(profile, "Downloads");
+            using ProfileLease lease = ProfileLease.Acquire(profile);
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+            await Capture(catalog, new CapturedPost("1", 0, PostFieldPresence.Html, Html: "Opening post"));
+        });
+
+        Task Capture(ArchiveCatalog catalog, CapturedPost post) => catalog.CaptureAsync(new(id, entry.Snapshot.Url,
+            entry.Snapshot.Title, ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory, [post]));
+    }
+
     [Theory]
     [InlineData(800, 600)]
     [InlineData(1000, 730)]

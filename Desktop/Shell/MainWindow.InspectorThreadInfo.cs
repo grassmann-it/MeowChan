@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -30,13 +31,18 @@ public partial class MainWindow
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     private readonly record struct InspectorThreadInfoKey(InspectorThreadStamp Thread, bool IncludePosts, ReaderSpoilerMode Spoilers);
+    private sealed record InspectorOpening(ArchiveThreadSummary Summary, long DatabaseEpoch, CapturedPost Post,
+        IReadOnlyList<string> Directories, string? ProfileDirectory, (string Id, string Text)[] Replies);
     private InspectorThreadInfoKey? _inspectorThreadInfoKey;
+    private InspectorOpening? _inspectorOpening;
+    internal int InspectorOpeningFullReads { get; private set; }
     private CancellationTokenSource? _inspectorThreadInfoRead;
     internal Task InspectorThreadInfoReadTask { get; private set; } = Task.CompletedTask;
     private ArchivedThreadFacts? _inspectorThreadFacts;
     private double? _inspectorStoredBytes;
     private string? _inspectorOpeningExcerpt;
     private InspectorThreadInfoKey? _openingPreviewKey;
+    private int _openingPreviewVisit;
     private QuotePreviewMedia? _openingPreviewMedia;
     private bool _openingPreviewReady;
     private bool _openingPreviewUnavailable;
@@ -79,32 +85,47 @@ public partial class MainWindow
         }
         if (_openingPreviewKey == key) return;
         _openingPreviewKey = key;
-        OpenActions.Start(() => ReadOpeningPreviewMediaAsync(key, read.Token), "inspector.opening-preview.media");
+        int visit = ++_openingPreviewVisit;
+        OpenActions.Start(() => ReadOpeningPreviewMediaAsync(key, visit, read.Token), "inspector.opening-preview.media");
     }
 
-    private async Task ReadOpeningPreviewMediaAsync(InspectorThreadInfoKey key, CancellationToken token)
+    private async Task ReadOpeningPreviewMediaAsync(InspectorThreadInfoKey key, int visit, CancellationToken token)
     {
-        bool Current() => !token.IsCancellationRequested && !_isClosing && _openingPreviewKey == key
+        bool Current() => !token.IsCancellationRequested && !_isClosing && visit == _openingPreviewVisit && _openingPreviewKey == key
             && _inspectorThreadInfoKey == key && CanShowInspectorPreviews() && InspectorInfoOpening.IsExpanded
             && InspectorInfoOpening.IsEffectivelyVisible && AllowsInspectorThread(key.Thread.Thread)
-            && CanIncludeInspectorInfoPosts(key.Thread.Thread);
-        ArchivedThreadView? thread = await ReadInspectorArchiveThreadAsync(key.Thread.Thread, token);
-        if (!Current() || thread == null || ArchivePresentation.OpeningPostId(thread) is not { } postId) return;
-        int index = thread.FindPostIndex(postId);
-        if (index < 0) return;
-        CapturedPost post = thread.Posts[index];
-        _openingReplies = thread.Posts.Where(reply => reply.PostId != post.PostId && !reply.IsDeleted
-                && ArchiveQuoteParser.Parse(thread.Summary.Id, thread.Summary.Url, reply)
-                    .Any(quote => quote.Target is { } target && target.Thread == thread.Summary.Id && target.PostId == post.PostId))
-            .Select(reply => (Id: reply.PostId, Text: InspectorPostProjection.VisibleText(reply.Html, key.Spoilers)))
-            .Where(reply => !string.IsNullOrWhiteSpace(reply.Text))
-            .Take(DownloadsInfoLayoutSettings.ReplyLimitMaximum)
-            .Select(reply => (reply.Id, reply.Text!)).ToArray();
+            && CanIncludeInspectorInfoPosts(key.Thread.Thread) && key.Spoilers == ReaderSettingsPreferences.Spoilers(_config);
+        if (!Current()) return;
+
+        InspectorOpening? opening = _inspectorOpening;
+        await using (ArchiveReader reader = await _session.OpenArchiveReaderAsync(token))
+        {
+            bool reusable = false;
+            if (opening != null && reader.DatabaseEpoch == opening.DatabaseEpoch)
+            {
+                var state = await reader.ReadThreadSummaryAndDirectoriesAsync(key.Thread.Thread, token);
+                reusable = state.Summary == opening.Summary;
+                if (reusable) opening = opening with { Directories = state.Directories };
+            }
+            if (!reusable)
+            {
+                if (!Current()) return;
+                InspectorOpeningFullReads++;
+                ArchivedThreadView? thread = await reader.ReadThreadAsync(key.Thread.Thread, token);
+                opening = thread == null ? null : await Task.Run(
+                    () => ProjectInspectorOpening(thread, reader.DatabaseEpoch, key.Spoilers, token), token);
+            }
+        }
+        if (!Current()) return;
+        _inspectorOpening = key.Thread.Content.Revision != null ? opening : null;
+        if (opening == null) return;
+        CapturedPost post = opening.Post;
+        _openingReplies = opening.Replies;
         _openingRepliesShown = -1;
         InspectorInfoOpeningByline.Text = string.Join(" · ", new[] { "#" + post.PostId,
             string.IsNullOrWhiteSpace(post.Author) ? Texts.T("theme.studio.sample.author") : post.Author,
             TimestampText.Detail(post.PostedAt) }.OfType<string>());
-        InspectorInfoOpeningCounts.Text = string.Join(" · ", Texts.T("media.post.replyCount", Math.Max(0, thread.PostCount - 1)),
+        InspectorInfoOpeningCounts.Text = string.Join(" · ", Texts.T("media.post.replyCount", Math.Max(0, opening.Summary.PostCount - 1)),
             Texts.Count("media.count.media", post.Attachments?.Count ?? 0));
         QueueInspectorInfoLayout();
         if (QuotePreviewMediaRules.FirstMedium(post.Attachments) is not { } attachment) return;
@@ -115,8 +136,8 @@ public partial class MainWindow
             attachment is { Width: int w, Height: int h } ? $"{w} × {h}" : null,
             attachment.ExpectedSize is long bytes ? SizeText.FormatScaled(bytes, fixedMebibytes: false) : null }.OfType<string>());
 
-        ArchiveAttachmentRow medium = MiniReaderQuoteContent.SavedMedium(thread, post, attachment, InspectorRecentList.PreviewGate,
-            ct => InspectorThreadReads.ReadManifestSetAsync(thread.MediaDirectories, thread.ProfileDirectory,
+        ArchiveAttachmentRow medium = MiniReaderQuoteContent.SavedMedium(key.Thread.Thread, post, attachment, InspectorRecentList.PreviewGate,
+            ct => InspectorThreadReads.ReadManifestSetAsync(opening.Directories, opening.ProfileDirectory,
                 (directory, _, readToken) => MediaAssetReader.OpenForBudgetedPreviewAsync(directory, readToken), ct),
             allowSavedVersions: true);
         _openingPreviewMedia ??= new QuotePreviewMedia(clearWhenHidden: false)
@@ -143,6 +164,28 @@ public partial class MainWindow
         else if ((attachment.Width is not > 0 || attachment.Height is not > 0) && _openingPreviewMedia.Shown is { } bitmap)
             _openingPreviewAspect = (double)bitmap.PixelSize.Width / bitmap.PixelSize.Height;
         QueueInspectorInfoLayout();
+    }
+
+    private static InspectorOpening? ProjectInspectorOpening(ArchivedThreadView thread, long databaseEpoch,
+        ReaderSpoilerMode spoilers, CancellationToken token)
+    {
+        if (ArchivePresentation.OpeningPostId(thread) is not { } postId) return null;
+        int index = thread.FindPostIndex(postId);
+        if (index < 0) return null;
+        CapturedPost post = thread.Posts[index];
+        List<(string Id, string Text)> replies = new();
+        foreach (CapturedPost reply in thread.Posts)
+        {
+            token.ThrowIfCancellationRequested();
+            if (reply.PostId == post.PostId || reply.IsDeleted
+                || !ArchiveQuoteParser.Parse(thread.Summary.Id, thread.Summary.Url, reply)
+                    .Any(quote => quote.Target is { } target && target.Thread == thread.Summary.Id && target.PostId == post.PostId))
+                continue;
+            if (InspectorPostProjection.VisibleText(reply.Html, spoilers) is not { } text || string.IsNullOrWhiteSpace(text)) continue;
+            replies.Add((reply.PostId, text));
+            if (replies.Count == DownloadsInfoLayoutSettings.ReplyLimitMaximum) break;
+        }
+        return new(thread.Summary, databaseEpoch, post, thread.MediaDirectories, thread.ProfileDirectory, replies.ToArray());
     }
 
     private void ArrangeInspectorOpeningReplies(int limit)
@@ -238,7 +281,12 @@ public partial class MainWindow
         if (changed)
         {
             if (_inspectorThreadInfoKey?.Thread.Watch != row.WatchId) InspectorInfoBody.Offset = default;
+            bool sameOpening = _inspectorThreadInfoKey is { IncludePosts: true } previous && key.IncludePosts
+                && key.Thread.Content.Revision != null && previous.Thread.Content == key.Thread.Content
+                && previous.Spoilers == key.Spoilers;
+            InspectorOpening? opening = sameOpening ? _inspectorOpening : null;
             ClearInspectorThreadInfo();
+            _inspectorOpening = opening;
             _inspectorThreadInfoKey = key;
         }
         ApplyInspectorThreadFacts(row);
@@ -569,6 +617,7 @@ public partial class MainWindow
         _inspectorThreadInfoRead?.Dispose();
         _inspectorThreadInfoRead = null;
         _inspectorThreadInfoKey = null;
+        _inspectorOpening = null;
         _inspectorThreadFacts = null;
         _openingReplies = [];
         _openingRepliesShown = -1;

@@ -473,6 +473,16 @@ public partial class MainWindow
         return built;
     }
 
+    private CancellationTokenSource? _mediaGalleryResolutionVisit;
+
+    private void CancelPendingMediaGalleryResolution()
+    {
+        CancellationTokenSource? visit = _mediaGalleryResolutionVisit;
+        _mediaGalleryResolutionVisit = null;
+        visit?.Cancel();
+        visit?.Dispose();
+    }
+
     private async Task OpenMediaLibraryGalleryAsync(IReadOnlyList<MediaLibraryEntry> window, int start, Func<bool>? current = null,
         bool useThreadCount = true, bool fromAlbum = false, CancellationToken cancellationToken = default,
         bool continuesBooruHandoff = false)
@@ -487,22 +497,24 @@ public partial class MainWindow
         IReadOnlyList<MediaLibraryTile> tiles = page.Tiles;
         MediaLibrarySort sort = page.Sort;
         MediaLibraryFilter? filter = fromAlbum ? null : page.CurrentFilter();
+        _mediaGalleryResolutionVisit ??= new CancellationTokenSource();
+        using var resolution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _mediaGalleryResolutionVisit.Token);
         bool presentationCurrent = true;
         void OnPresentationChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
             // Present() replaces the rows even for an unchanged local rebuild/user-data refresh.
             // Freeze the logical entries, not the containers; a real change stays stale on return.
-            if (e.Property == ItemsControl.ItemsSourceProperty)
-                presentationCurrent &= page.Sort == sort && page.FilterError == null
-                    && filter == page.CurrentFilter()
-                    && shown.SequenceEqual(page.ShownEntries);
+            if (e.Property != ItemsControl.ItemsSourceProperty || !presentationCurrent) return;
+            presentationCurrent = page.Sort == sort && page.FilterError == null
+                && filter == page.CurrentFilter() && shown.SequenceEqual(page.ShownEntries);
+            if (!presentationCurrent) resolution.Cancel();
         }
-        bool Current() => hostCurrent() && presentationCurrent && current?.Invoke() != false;
+        bool Current() => !resolution.IsCancellationRequested && hostCurrent() && presentationCurrent && current?.Invoke() != false;
         if (!fromAlbum) page.Grid.PropertyChanged += OnPresentationChanged;
         try
         {
-            IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveAsync(window, _session.OpenArchiveReaderAsync,
-                _session.OpenMediaManifestAsync, cancellationToken, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog,
+            IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveInBackgroundAsync(window, _session.OpenArchiveReaderAsync,
+                _session.OpenMediaManifestAsync, resolution.Token, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog,
                 folderStart: start, folderHashWindow: fromAlbum ? window.Count : _session.Config.FolderSourceGalleryHashWindow);
             GalleryEntry? first = entries.FirstOrDefault(entry => MediaMenuIdentity.Matches(chosen, entry));
             if (!Current()) return;
@@ -524,6 +536,7 @@ public partial class MainWindow
             await OpenMediaGalleryAsync(entries, first.EntryKey, page.Grid, Current, threadPositions: threadPositions,
                 stampScopeTotal: stampTotal, protectWatcherPreviews: continuesBooruHandoff);
         }
+        catch (OperationCanceledException) when (resolution.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
             if (Current()) ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error, operation: "media.gallery");
@@ -536,7 +549,7 @@ public partial class MainWindow
     {
         Func<bool> current = CaptureMediaPageMenuGuard();
         if (!current()) return [];
-        IReadOnlyList<GalleryEntry> resolved = await MediaLibraryGallery.ResolveAsync(selected, _session.OpenArchiveReaderAsync,
+        IReadOnlyList<GalleryEntry> resolved = await MediaLibraryGallery.ResolveInBackgroundAsync(selected, _session.OpenArchiveReaderAsync,
             _session.OpenMediaManifestAsync, token, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
             folderStart: 0, folderHashWindow: 1);
         // Keep the exact occurrence from each selected tile, including when both files have the same digest.
