@@ -9,6 +9,7 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -24,6 +25,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
@@ -1405,6 +1407,197 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             string supersededInput = SettingsFieldId.InputName(SettingsFieldId.PhotoHashEnabled);
             Assert.DoesNotContain(editor!.GetLogicalDescendants().OfType<Control>(),
                 control => control.Name == supersededInput && control.IsEffectivelyVisible);
+        });
+
+    [Fact]
+    public void CompetingTargetedSettingsEntriesUseSharedRevisionAndRunOnlyLatestTarget() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (_, shell) =>
+        {
+            const BindingFlags nonPublic = BindingFlags.Instance | BindingFlags.NonPublic;
+            ContentControl settingsHost = shell.FindControl<ContentControl>("SettingsPageHost")!;
+            MethodInfo showLinkFolder = typeof(MainWindow).GetMethod("ShowLinkFolderFlow", nonPublic)!;
+            MethodInfo showStats = typeof(MainWindow).GetMethod("ShowStatisticsSettings", nonPublic)!;
+            MethodInfo openWorkView = typeof(MainWindow).GetMethod("OpenWorkViewOverviewAsync", nonPublic)!;
+
+            // Cold open: Link folder -> Statistics settings before placeholder loads; only Statistics runs, zero folder dialog.
+            showLinkFolder.Invoke(shell, null);
+            StartupPagePlaceholder placeholder = Assert.IsType<StartupPagePlaceholder>(settingsHost.Content);
+            showStats.Invoke(shell, null);
+            Assert.Same(placeholder, settingsHost.Content);
+
+            ContextGestures.CommitRender(shell);
+            SettingsEditor? editor = null;
+            ComboBox? statsInput = null;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                if (settingsHost.Content is not SettingsEditor ready)
+                {
+                    ContextGestures.CommitRender(shell);
+                    return false;
+                }
+                editor = ready;
+                shell.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                statsInput = ready.GetLogicalDescendants().OfType<ComboBox>()
+                    .SingleOrDefault(control => control.Name == "StatsHeaderGraphInput");
+                return statsInput is { IsEffectivelyVisible: true, IsKeyboardFocusWithin: true };
+            }, "the superseding Statistics header graph setting");
+
+            Assert.NotNull(editor);
+            Assert.NotNull(statsInput);
+            Assert.Empty(shell.OwnedWindows.OfType<FolderSourceDialog>());
+
+            // Warm open: Link folder -> WorkView overview before the next Dispatcher pass; only WorkView overview runs.
+            shell.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Settle(shell);
+            DiffSummary diff = WorkViewPolicy.Diff(WorkView.Advanced, WorkView.Barebones);
+            showLinkFolder.Invoke(shell, null);
+            await (Task)openWorkView.Invoke(shell, [diff])!;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                shell.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                return editor!.GetVisualDescendants().OfType<Control>()
+                    .Any(control => control.Name == "WorkViewOverviewTextFilter" && control.IsEffectivelyVisible && control.IsKeyboardFocusWithin);
+            }, "the superseding WorkView overview target");
+
+            Assert.Empty(shell.OwnedWindows.OfType<FolderSourceDialog>());
+        });
+
+    [Fact]
+    public void MinimizingDuringColdOrWarmSettingsRevealPreservesTargetUntilRestoreAndDiscardsOnPageChange()
+    {
+        // Case 1: Cold open minimized before background editor activation -> restore runs reveal once.
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (_, shell) =>
+        {
+            const BindingFlags nonPublic = BindingFlags.Instance | BindingFlags.NonPublic;
+            ContentControl settingsHost = shell.FindControl<ContentControl>("SettingsPageHost")!;
+            MethodInfo showAt = typeof(MainWindow).GetMethod("ShowSettingsAt", nonPublic)!;
+            MethodInfo showLinkFolder = typeof(MainWindow).GetMethod("ShowLinkFolderFlow", nonPublic)!;
+
+            showAt.Invoke(shell, [SettingsFieldId.PhotoHashEnabled]);
+            Assert.IsType<StartupPagePlaceholder>(settingsHost.Content);
+            shell.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            shell.WindowState = WindowState.Minimized;
+            Assert.IsType<StartupPagePlaceholder>(settingsHost.Content);
+
+            SettingsEditor? editor = null;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+                if (settingsHost.Content is not SettingsEditor ready) return false;
+                editor = ready;
+                return true;
+            }, "SettingsEditor constructed while minimized");
+            ContextGestures.Settle(shell);
+            string photoInput = SettingsFieldId.InputName(SettingsFieldId.PhotoHashEnabled);
+            Assert.DoesNotContain(editor!.GetLogicalDescendants().OfType<Control>(),
+                control => control.Name == photoInput && control.IsEffectivelyVisible);
+
+            shell.WindowState = WindowState.Normal;
+            await AssertPhotoIndexSettingRevealedAsync(shell, SettingsFieldId.PhotoHashEnabled);
+
+            // Warm open minimized before Loaded runs: does not open folder dialog while minimized, then opens once on restore.
+            shell.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Settle(shell);
+            showLinkFolder.Invoke(shell, null);
+            shell.WindowState = WindowState.Minimized;
+            ContextGestures.Settle(shell);
+            Assert.Empty(shell.OwnedWindows.OfType<FolderSourceDialog>());
+
+            shell.WindowState = WindowState.Normal;
+            FolderSourceDialog? dialog = null;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                shell.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                dialog = shell.OwnedWindows.OfType<FolderSourceDialog>().FirstOrDefault();
+                return dialog != null;
+            }, "deferred folder dialog after restoring from minimized warm deep link");
+            dialog!.Close();
+            ContextGestures.Settle(shell);
+
+            // Minimizing and restoring a second time must not re-run the already consumed reveal.
+            shell.WindowState = WindowState.Minimized;
+            ContextGestures.Settle(shell);
+            shell.WindowState = WindowState.Normal;
+            ContextGestures.Settle(shell);
+            Assert.Empty(shell.OwnedWindows.OfType<FolderSourceDialog>());
+        });
+
+        // Case 2: Cold open minimized + intermediate page change -> restoring discards the pending target.
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (_, shell) =>
+        {
+            const BindingFlags nonPublic = BindingFlags.Instance | BindingFlags.NonPublic;
+            ContentControl settingsHost = shell.FindControl<ContentControl>("SettingsPageHost")!;
+            MethodInfo showLinkFolder = typeof(MainWindow).GetMethod("ShowLinkFolderFlow", nonPublic)!;
+
+            showLinkFolder.Invoke(shell, null);
+            Assert.IsType<StartupPagePlaceholder>(settingsHost.Content);
+            shell.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            shell.WindowState = WindowState.Minimized;
+            Assert.IsType<StartupPagePlaceholder>(settingsHost.Content);
+
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+                return settingsHost.Content is SettingsEditor;
+            }, "SettingsEditor constructed while minimized before page change");
+            Assert.Empty(shell.OwnedWindows.OfType<FolderSourceDialog>());
+
+            shell.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Settle(shell);
+            shell.WindowState = WindowState.Normal;
+            ContextGestures.Settle(shell);
+            Assert.Equal(MainWindow.WorkspacePage.Downloads, shell.SelectedPage);
+            Assert.Empty(shell.OwnedWindows.OfType<FolderSourceDialog>());
+
+            // Even returning to Settings normally later must not fire the discarded deep link.
+            shell.FindControl<Button>("SettingsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Settle(shell);
+            Assert.Empty(shell.OwnedWindows.OfType<FolderSourceDialog>());
+        });
+    }
+
+    [Fact]
+    public void UnavailableSettingsRevealSkipsFollowUpActionAndFallsBackToDefaultFocus() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (_, shell) =>
+        {
+            const BindingFlags nonPublic = BindingFlags.Instance | BindingFlags.NonPublic;
+            ContentControl settingsHost = shell.FindControl<ContentControl>("SettingsPageHost")!;
+            MethodInfo openField = typeof(MainWindow).GetMethod("OpenSettingsField", nonPublic)!;
+
+            // Cold open targeting an unavailable field with a follow-up action (BeginAddFolderSource):
+            // RevealSetting returns false -> no FolderSourceDialog opens, and default Settings focus runs.
+            Assert.True((bool)openField.Invoke(shell, ["UnavailableSettingField", null, true, true, false, false, null])!);
+            Assert.IsType<StartupPagePlaceholder>(settingsHost.Content);
+
+            ContextGestures.CommitRender(shell);
+            SettingsEditor? editor = null;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                if (settingsHost.Content is not SettingsEditor ready)
+                {
+                    ContextGestures.CommitRender(shell);
+                    return false;
+                }
+                editor = ready;
+                shell.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                return ready.IsKeyboardFocusWithin;
+            }, "fallback default focus after unavailable Settings field reveal");
+
+            Assert.NotNull(editor);
+            Assert.Empty(shell.OwnedWindows.OfType<FolderSourceDialog>());
+            Control? focused = shell.FocusManager?.GetFocusedElement() as Control;
+            Assert.NotNull(focused);
+            Assert.True(editor!.FindControl<ComboBox>("WorkspaceModeInput")?.IsKeyboardFocusWithin == true
+                || editor.GetVisualDescendants().OfType<Control>()
+                    .Any(control => control.Name == "SettingsSearchBox" && control.IsKeyboardFocusWithin));
         });
 
     [Fact]

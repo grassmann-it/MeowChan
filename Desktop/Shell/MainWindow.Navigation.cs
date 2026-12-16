@@ -420,10 +420,21 @@ public partial class MainWindow
     private void ActivateSettingsEditor()
     {
         if (_isClosing || _selectedPage != WorkspacePage.Settings || _settingsEditor is not { } editor) return;
+        if (!IsSettingsSurfaceActive())
+        {
+            _settingsActivationPendingWhileHidden = true;
+            return;
+        }
+        _settingsActivationPendingWhileHidden = false;
         // The gallery may have changed its live View layout before Settings was built.
         editor.RefreshConfirmedGalleryFilmstrip(GalleryLayoutNow().View.Filmstrip != false);
         editor.RefreshVisibleBooruAccounts();
-        if (TryApplyPendingSettingsReveal(editor)) return;
+        if (TrySchedulePendingSettingsReveal(editor)) return;
+        FocusDefaultSettingsControl(editor);
+    }
+
+    private static void FocusDefaultSettingsControl(SettingsEditor editor)
+    {
         using (PerformanceDiagnostics.Measure("shell.settings.focus"))
         {
             editor.RevealCurrentError();
@@ -468,10 +479,10 @@ public partial class MainWindow
                 if (!ReferenceEquals(_cancelSettingsPageLoad, cancel) || _isClosing || _selectedPage != WorkspacePage.Settings) return;
                 _cancelSettingsPageLoad = null;
                 EnsureSettingsPage();
-                if (SettingsPageHost.IsEffectivelyVisible && WindowState != WindowState.Minimized)
+                if (IsSettingsSurfaceActive())
                     ActivateSettingsEditor();
                 else
-                    ClearPendingSettingsReveal();
+                    _settingsActivationPendingWhileHidden = true;
             }, DispatcherPriority.Background, load.Token);
         }
         finally
@@ -796,6 +807,7 @@ public partial class MainWindow
         if ((!CanSelectPage(page) && !(recoveryStatusRoute && !_isClosing && !_applyingPreferences && !HasBlockingProfileDecision))
             || WorkspaceCommandBusy) return false;
         if (page == WorkspacePage.Booru && !CanOpenBooru) return false;
+        if (page == WorkspacePage.Settings && !_navigatingWithSettingsTarget) ClearPendingSettingsReveal();
         if (page == WorkspacePage.Settings && deferSettingsEditor && _cancelSettingsPageLoad != null) return true;
         _deferredInitialPageActivation = false;
         bool usePlaceholder = StartupPageAdmission.UsesStartupPlaceholder(page, CurrentStartupCapabilities, HasLiveBooruWorkbench);

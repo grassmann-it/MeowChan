@@ -3217,6 +3217,7 @@
     "feedback.warnings": "Popup di avviso (ad es. cartella non raggiungibile)",
     "feedback.errors": "Popup di errore",
     "feedback.hint": "Avvisi ed errori restano visibili in Stato › Diagnostica e presso l’azione interessata.",
+    "feedback.channelRule": "Avvisi ed errori compaiono sempre nel banner superiore finché non vengono chiusi. Le impostazioni e le durate dei popup qui sotto si applicano alle notifiche informative, di riuscita e di azione.",
     "feedback.title": "Messaggi di questa sessione",
     "feedback.empty": "Nessun avviso o errore in questa sessione.",
     "feedback.dismiss": "Ignora messaggio",

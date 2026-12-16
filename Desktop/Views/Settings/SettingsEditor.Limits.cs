@@ -588,9 +588,6 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.ToastActionSeconds), "budgets.toastActionSeconds",
             Config.ToastActionSecondsDefault, Config.ToastActionSecondsMinimum, Config.ToastActionSecondsMaximum,
             config => config.ToastActionSeconds, (config, value) => config.ToastActionSeconds = value, "settings.unitSeconds");
-        AddCatalogLimitRow(nameof(Config.ToastWarningSeconds), "budgets.toastWarningSeconds",
-            Config.ToastWarningSecondsDefault, Config.ToastWarningSecondsMinimum, Config.ToastWarningSecondsMaximum,
-            config => config.ToastWarningSeconds, (config, value) => config.ToastWarningSeconds = value, "settings.unitSeconds");
         AddCatalogLimitRow(nameof(Config.ToastMinimumSeconds), "budgets.toastMinimumSeconds",
             Config.ToastMinimumSecondsDefault, Config.ToastMinimumSecondsMinimum, Config.ToastMinimumSecondsMaximum,
             config => config.ToastMinimumSeconds, (config, value) => config.ToastMinimumSeconds = value, "settings.unitSeconds");

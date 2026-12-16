@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
@@ -43,9 +44,15 @@ public partial class MainWindow
     private (int Done, int Total)? _storageProgress;
     private IDisposable? _storageProgressDelay;
     private FeedbackToastContent? _storageProgressToast;
+    private SessionFeedback? _storageConfirmationBannerEntry;
+    private string? _storageConfirmationBannerKey;
 
     /// <summary>Test seam: the threads that wait for a confirmed download folder (URL and generation) instead of the session's.</summary>
     internal Func<IReadOnlyDictionary<string, long>>? StorageCandidatesForTests { get; set; }
+    /// <summary>Test seam: selects the scope to confirm or returns null to simulate dialog cancellation.</summary>
+    internal Func<IReadOnlyDictionary<string, long>, IReadOnlyDictionary<string, long>, Task<IReadOnlyDictionary<string, long>?>>? ConfirmStorageScopeForTests { get; set; }
+    /// <summary>Test seam: runs the storage confirmation step instead of the live session registry.</summary>
+    internal Func<DownloadRootBinding, IReadOnlyDictionary<string, long>, IProgress<(int Done, int Total)>?, CancellationToken, Task<StorageConfirmationResult>>? ConfirmStorageRunForTests { get; set; }
 
     internal MenuItem ConfirmStorageMenuItem => _confirmStorageItem;
 
@@ -82,7 +89,8 @@ public partial class MainWindow
 
     private void RefreshStorageConfirmation()
     {
-        int affected = StorageCandidates().Count;
+        Dictionary<string, long> candidates = StorageCandidates();
+        int affected = candidates.Count;
         string? checking = StorageCheckStatus;
         bool cancelable = checking != null && !_cancelingAutomaticStorage && _storageCheck is not { IsCancellationRequested: true };
         string? result = _storageCanceled ? Texts.T("archive.localCheck.canceled")
@@ -90,6 +98,73 @@ public partial class MainWindow
         _diagnosticsPage?.ShowStorageConfirmation(affected > 0, affected > 0 && !WorkspaceCommandBusy && !_confirmingStorage,
             checking ?? result, cancelable);
         PresentConfirmStorageItem(affected, checking, cancelable, result);
+        SyncPendingStorageConfirmationBanner(candidates);
+    }
+
+    private long StorageConfirmationTargetCount(IReadOnlyDictionary<string, long> candidates)
+    {
+        if (candidates.Count == 0) return 0;
+        if (StorageCandidatesForTests != null) return candidates.Count;
+        return _session.GetThreadWorkSnapshots()
+            .Where(work => work.Intent != WorkIntent.Suppressed)
+            .Sum(work => (long)work.UnconfirmedTargets);
+    }
+
+    private static string StorageConfirmationKey(IReadOnlyDictionary<string, long> candidates, long targetCount) =>
+        "storage-confirm:" + targetCount + ":" + string.Join("|", candidates
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => $"{pair.Key}#{pair.Value}"));
+
+    internal void ShowPendingStorageConfirmationNotice()
+    {
+        Dictionary<string, long> candidates = StorageCandidates();
+        long targetCount = StorageConfirmationTargetCount(candidates);
+        if (targetCount == 0)
+        {
+            ClearPendingStorageConfirmationBanner();
+            return;
+        }
+        PublishPendingStorageConfirmationBanner(candidates, targetCount);
+    }
+
+    private void SyncPendingStorageConfirmationBanner(IReadOnlyDictionary<string, long> candidates)
+    {
+        if (_storageConfirmationBannerEntry is not { } previous) return;
+        long targetCount = StorageConfirmationTargetCount(candidates);
+        if (targetCount == 0)
+        {
+            ClearPendingStorageConfirmationBanner();
+            return;
+        }
+        if (!IsBannerOccurrence(previous)) return;
+        string nextKey = StorageConfirmationKey(candidates, targetCount);
+        if (string.Equals(_storageConfirmationBannerKey, nextKey, StringComparison.Ordinal)) return;
+        PublishPendingStorageConfirmationBanner(candidates, targetCount);
+    }
+
+    private void ClearPendingStorageConfirmationBanner()
+    {
+        SessionFeedback? previous = _storageConfirmationBannerEntry;
+        _storageConfirmationBannerEntry = null;
+        _storageConfirmationBannerKey = null;
+        if (previous != null) WithdrawBannerNotice(previous);
+    }
+
+    private void PublishPendingStorageConfirmationBanner(IReadOnlyDictionary<string, long> candidates, long targetCount)
+    {
+        string key = StorageConfirmationKey(candidates, targetCount);
+        if (_storageConfirmationBannerEntry is { } previous
+            && !string.Equals(_storageConfirmationBannerKey, key, StringComparison.Ordinal))
+            WithdrawBannerNotice(previous);
+        Dictionary<string, long> offered = new(candidates, StringComparer.Ordinal);
+        string summary = Texts.T("work.confirmLocationSummary", targetCount);
+        _storageConfirmationBannerKey = key;
+        ShowNotificationCore(Texts.T("work.confirmLocation"), summary, NotificationType.Warning,
+            context: null, operation: "downloads.confirmLocation", faultKey: key,
+            actions: [new(() => Texts.T("work.adoptStorage"), () => ConfirmStorageAsync(Array.Empty<string>(), boundCandidates: offered))],
+            isStillValid: () => StorageConfirmationTargetCount(StorageCandidates()) > 0);
+        _storageConfirmationBannerEntry = _bannerNotices.LastOrDefault(notice =>
+            notice.Entry.Operation == "downloads.confirmLocation" && notice.Entry.FaultKey == key)?.Entry;
     }
 
     // With nothing waiting the entry stays in its place, disabled, and says so; while a check runs it is the cancel entry.
@@ -216,10 +291,21 @@ public partial class MainWindow
     /// Asks for the scope and runs the check. <paramref name="preferAll"/> preselects all waiting threads (the "⋯" entry names
     /// their count); otherwise the selected ones are preselected when there are any.
     /// </summary>
-    private async Task ConfirmStorageAsync(IEnumerable<string> selectedUrls, bool preferAll = false)
+    private async Task ConfirmStorageAsync(IEnumerable<string> selectedUrls, bool preferAll = false,
+        IReadOnlyDictionary<string, long>? boundCandidates = null)
     {
         if (_isClosing || !_restoreCompleted || WorkspaceCommandBusy || _confirmingStorage) return;
         Dictionary<string, long> all = StorageCandidates();
+        if (boundCandidates != null)
+        {
+            all = all.Where(pair => boundCandidates.TryGetValue(pair.Key, out long generation) && generation == pair.Value)
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+            if (all.Count == 0)
+            {
+                SyncPendingStorageConfirmationBanner(StorageCandidates());
+                return;
+            }
+        }
         if (all.Count == 0) return;
         Dictionary<string, long> selected = selectedUrls.Distinct(StringComparer.Ordinal).Where(all.ContainsKey)
             .ToDictionary(url => url, url => all[url], StringComparer.Ordinal);
@@ -232,26 +318,36 @@ public partial class MainWindow
             var root = await Task.Run(() => DownloadRootBinding.Capture(path));
             if (root == null) throw new DriveNotFoundException();
             if (_isClosing) return;
-            var dialog = DialogWindow.Create(Texts.T("work.confirmLocation"), DialogSize.S, modal: true, heightToContent: true);
-            var choices = new StackPanel { Spacing = 8 };
-            choices.Children.Add(new TextBlock { Text = Texts.T("work.storagePrompt", root.Path), TextWrapping = TextWrapping.Wrap });
-            bool selectionFirst = selected.Count > 0 && !preferAll;
-            var selection = new RadioButton { Content = Texts.T("work.storageSelected", selected.Count),
-                GroupName = "storageScope", IsEnabled = selected.Count > 0, IsChecked = selectionFirst };
-            choices.Children.Add(selection);
-            choices.Children.Add(new RadioButton { Content = Texts.T("work.storageAll", all.Count),
-                GroupName = "storageScope", IsChecked = !selectionFirst });
-            var confirm = new Button { Content = Texts.T("work.confirmLocation"), Classes = { "primary" } };
-            var cancel = new Button { Content = Texts.T("action.cancel") };
-            // Without a header the frame already leaves one inset below the title bar: a body margin of its own doubled it to 32.
-            DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(choices), DialogFooter.Build(confirm, [cancel])), modal: true);
-            confirm.Click += (_, _) => dialog.Close(true);
-            cancel.Click += (_, _) => dialog.Close(false);
-            // Cancel takes the initial focus, so a stray Enter never starts a check unnoticed.
-            dialog.Opened += (_, _) => cancel.Focus();
-            DialogEscape.Attach(dialog, close: () => dialog.Close(false));
-            if (!await dialog.ShowDialog<bool>(this) || _isClosing) return;
-            Dictionary<string, long> scope = selection.IsChecked == true ? selected : all;
+            IReadOnlyDictionary<string, long> scope;
+            if (ConfirmStorageScopeForTests is { } chooseScope)
+            {
+                IReadOnlyDictionary<string, long>? chosen = await chooseScope(all, selected);
+                if (chosen == null || _isClosing) return;
+                scope = chosen;
+            }
+            else
+            {
+                var dialog = DialogWindow.Create(Texts.T("work.confirmLocation"), DialogSize.S, modal: true, heightToContent: true);
+                var choices = new StackPanel { Spacing = 8 };
+                choices.Children.Add(new TextBlock { Text = Texts.T("work.storagePrompt", root.Path), TextWrapping = TextWrapping.Wrap });
+                bool selectionFirst = selected.Count > 0 && !preferAll;
+                var selection = new RadioButton { Content = Texts.T("work.storageSelected", selected.Count),
+                    GroupName = "storageScope", IsEnabled = selected.Count > 0, IsChecked = selectionFirst };
+                choices.Children.Add(selection);
+                choices.Children.Add(new RadioButton { Content = Texts.T("work.storageAll", all.Count),
+                    GroupName = "storageScope", IsChecked = !selectionFirst });
+                var confirm = new Button { Content = Texts.T("work.confirmLocation"), Classes = { "primary" } };
+                var cancel = new Button { Content = Texts.T("action.cancel") };
+                // Without a header the frame already leaves one inset below the title bar: a body margin of its own doubled it to 32.
+                DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(choices), DialogFooter.Build(confirm, [cancel])), modal: true);
+                confirm.Click += (_, _) => dialog.Close(true);
+                cancel.Click += (_, _) => dialog.Close(false);
+                // Cancel takes the initial focus, so a stray Enter never starts a check unnoticed.
+                dialog.Opened += (_, _) => cancel.Focus();
+                DialogEscape.Attach(dialog, close: () => dialog.Close(false));
+                if (!await dialog.ShowDialog<bool>(this) || _isClosing) return;
+                scope = selection.IsChecked == true ? selected : all;
+            }
             using CancellationTokenSource check = new();
             BeginStorageCheck(check);
             try
@@ -263,7 +359,9 @@ public partial class MainWindow
                     RefreshStorageConfirmation();
                     RefreshWorkspaceStatusText();
                 });
-                _storageResult = await _session.ConfirmStorageAsync(root, scope, progress, check.Token);
+                _storageResult = ConfirmStorageRunForTests is { } runForTests
+                    ? await runForTests(root, scope, progress, check.Token)
+                    : await _session.ConfirmStorageAsync(root, scope, progress, check.Token);
                 finished = true;
             }
             catch (OperationCanceledException) when (check.IsCancellationRequested)

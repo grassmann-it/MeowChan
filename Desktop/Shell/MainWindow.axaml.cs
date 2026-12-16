@@ -590,11 +590,7 @@ public partial class MainWindow : Window
                 ShowNotification(Texts.T("restore.title"),
                     Texts.T("restore.failure", _session.StartupError ?? string.Empty), NotificationType.Error, operation: "session.restore");
             }
-            else if (WorkStatusFormatter.StorageConfirmationSummary(_session.GetThreadWorkSnapshots()) is { } locations)
-            {
-                ShowActionNotification(Texts.T("work.confirmLocation"), locations, NotificationType.Warning,
-                    [new(() => Texts.T("work.adoptStorage"), () => ConfirmStorageAsync(Array.Empty<string>()))], operation: "downloads.confirmLocation");
-            }
+            else ShowPendingStorageConfirmationNotice();
             if (_session.BoardAdmissionRecovered)
                 ShowNotification(Texts.T("notification.session"), Texts.T("boardAdmission.recoveredBackup"),
                     NotificationType.Warning, operation: "session.warning");
@@ -983,6 +979,7 @@ public partial class MainWindow : Window
             if (_selectedPage == WorkspacePage.Archive || _largeReaderOpen) _archivePage?.ResumeAfterHidden();
             if (_selectedPage == WorkspacePage.Tagging) _taggingPage?.ResumeVisiblePanel();
             if (_selectedPage == WorkspacePage.Booru) _booruPage?.RestoreVisibleBitmaps();
+            if (_selectedPage == WorkspacePage.Settings) ResumeDeferredSettingsActivation();
         }
     }
 

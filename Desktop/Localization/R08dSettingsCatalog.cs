@@ -52,6 +52,7 @@ internal static class R08dSettingsCatalog
         ("feedback.warnings", "Warning popups (e.g. folder not reachable)", "Warnhinweise als Popup (z. B. Ordner nicht erreichbar)"),
         ("feedback.errors", "Error popups", "Fehlermeldungen als Popup"),
         ("feedback.hint", "Warnings and errors remain visible under Status › Diagnostics and at the affected action.", "Warnungen und Fehler bleiben unter Status › Diagnose und am betroffenen Vorgang sichtbar."),
+        ("feedback.channelRule", "Warnings and errors always appear in the top banner until dismissed. The popup switches and durations below apply to information, success, and action toasts.", "Warnungen und Fehler erscheinen immer im oberen Banner, bis sie ausgeblendet werden. Die Popup-Einstellungen und Laufzeiten unten gelten für Informations-, Erfolgs- und Aktions-Toasts."),
         ("feedback.title", "Messages this session", "Meldungen dieser Sitzung"),
         ("feedback.empty", "No warnings or errors this session.", "Keine Warnungen oder Fehler in dieser Sitzung."),
         ("feedback.dismiss", "Dismiss message", "Meldung ausblenden"),

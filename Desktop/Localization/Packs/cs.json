@@ -3250,6 +3250,7 @@
     "feedback.warnings": "Vyskakovací okna upozornění (např. složka není dostupná)",
     "feedback.errors": "Vyskakovací okna chyb",
     "feedback.hint": "Upozornění a chyby zůstávají viditelné v části Stav › Diagnostika a u dotčené akce.",
+    "feedback.channelRule": "Varování a chyby se vždy zobrazují v horním pruhu, dokud je nezavřete. Nastavení vyskakovacích oznámení a doby zobrazení níže platí pro informační, úspěšná a akční upozornění.",
     "feedback.title": "Zprávy této relace",
     "feedback.empty": "V této relaci žádná upozornění ani chyby.",
     "feedback.dismiss": "Zavřít zprávu",

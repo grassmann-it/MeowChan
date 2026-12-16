@@ -53,19 +53,19 @@ public partial class MainWindow
         }
         WorkspacePage origin = _selectedPage;
         Action restorePlace = ArchivePage.CaptureReaderSettingsReturn(() => _largeReaderOpen && !_isClosing);
-        if (!OpenSettingsPage(activateArchive: false, preserveReader: true, ignoreReaderOverlay: true)) return;
-
-        // Keep the frame and its return routes alive while Settings is shown.
-        _readerSettingsVisit = new(origin, restorePlace);
-        _largeReaderOpen = false;
-        UpdateMediaPerformancePhase();
-        ReaderHost.IsVisible = false;
-        UpdateShellFeedbackActionVisibility();
-        if (origin != WorkspacePage.Archive) _ = ArchivePage.PauseInlineVideos(); // leaving the archive already pauses them
-        _settingsEditor?.SetReaderReturn(ReturnFromReaderSettings);
-        UpdateMediaReturn();
-        RefreshReadingResumePresentation();
-        RevealSettingsField(fieldId);
+        OpenSettingsField(fieldId, activateArchive: false, preserveReader: true, ignoreReaderOverlay: true, onOpened: () =>
+        {
+            // Keep the frame and its return routes alive while Settings is shown.
+            _readerSettingsVisit = new(origin, restorePlace);
+            _largeReaderOpen = false;
+            UpdateMediaPerformancePhase();
+            ReaderHost.IsVisible = false;
+            UpdateShellFeedbackActionVisibility();
+            if (origin != WorkspacePage.Archive) _ = ArchivePage.PauseInlineVideos(); // leaving the archive already pauses them
+            _settingsEditor?.SetReaderReturn(ReturnFromReaderSettings);
+            UpdateMediaReturn();
+            RefreshReadingResumePresentation();
+        });
     }
 
     private bool CanReturnFromReaderSettings => _readerSettingsVisit != null && _selectedPage == WorkspacePage.Settings && !WorkspaceCommandBusy;

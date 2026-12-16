@@ -11,12 +11,14 @@ public partial class MainWindow
         // Keep the same readiness/busy protection as an ordinary Settings navigation. In particular, do not
         // reconstruct or cancel SettingsEditor here: its persistent instance owns the user's unsaved draft.
         if (_isClosing || !_restoreCompleted || WorkspaceCommandBusy) return Task.CompletedTask;
-        if (!NavigateWorkspace(WorkspacePage.Settings)) return Task.CompletedTask;
-
-        SettingsEditor editor = SettingsEditor;
-        editor.ApplyWorkView(_workViews.Current, viewChanged: false);
-        editor.ShowWorkViewOverview(diff);
-        editor.FocusWorkViewOverview();
+        OpenSettingsWithAction(editor =>
+        {
+            if (_isClosing || !_restoreCompleted || WorkspaceCommandBusy) return false;
+            editor.ApplyWorkView(_workViews.Current, viewChanged: false);
+            editor.ShowWorkViewOverview(diff);
+            editor.FocusWorkViewOverview();
+            return true;
+        });
         return Task.CompletedTask;
     }
 }

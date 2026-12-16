@@ -144,8 +144,10 @@ public partial class MainWindow
     }
 
     /// <summary>The settings page, scrolled to the "Header graph" row of the statistics block.</summary>
-    private void ShowStatisticsSettings()
-    {
-        if (NavigateWorkspace(WorkspacePage.Settings)) SettingsEditor.RevealStatsHeaderGraph();
-    }
+    private void ShowStatisticsSettings() =>
+        OpenSettingsWithAction(editor =>
+        {
+            editor.RevealStatsHeaderGraph();
+            return true;
+        });
 }

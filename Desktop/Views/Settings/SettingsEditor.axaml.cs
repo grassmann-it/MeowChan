@@ -751,6 +751,7 @@ namespace MeowChan
         public string WarningNotificationsLabel => Texts.T("feedback.warnings");
         public string ErrorNotificationsLabel => Texts.T("feedback.errors");
         public string NotificationsHint => Texts.T("feedback.hint");
+        public string NotificationChannelRuleHint => Texts.T("feedback.channelRule");
         public bool ShowInformationNotifications { get => _showInformationNotifications; set => SetField(ref _showInformationNotifications, value, nameof(ShowInformationNotifications)); }
         public bool ShowWarningNotifications { get => _showWarningNotifications; set => SetField(ref _showWarningNotifications, value, nameof(ShowWarningNotifications)); }
         public bool ShowErrorNotifications { get => _showErrorNotifications; set => SetField(ref _showErrorNotifications, value, nameof(ShowErrorNotifications)); }
@@ -1582,7 +1583,7 @@ namespace MeowChan
                 // Refresh only labels/help; a language change is not a numeric Value change.
                 foreach (string property in new[]
                 {
-                    nameof(NotificationsTitle), nameof(InformationNotificationsLabel), nameof(WarningNotificationsLabel), nameof(ErrorNotificationsLabel), nameof(NotificationsHint), nameof(UpdatesTitle), nameof(AutomaticUpdateChecksLabel), nameof(IncludePrereleaseUpdatesLabel), nameof(UpdatePrivacyHint),
+                    nameof(NotificationsTitle), nameof(InformationNotificationsLabel), nameof(WarningNotificationsLabel), nameof(ErrorNotificationsLabel), nameof(NotificationsHint), nameof(NotificationChannelRuleHint), nameof(UpdatesTitle), nameof(AutomaticUpdateChecksLabel), nameof(IncludePrereleaseUpdatesLabel), nameof(UpdatePrivacyHint),
                     nameof(UpdateIntervalLabel), nameof(UpdateRetryLabel), nameof(UpdateIntervalHint), nameof(UpdateRetryHint),
                     nameof(UpdateDisabledReason), nameof(WorkViewSwitchNoticeSecondsLabel), nameof(WorkViewSwitchNoticeSecondsHint),
                     nameof(WorkViewSwitchNoticeSecondsHelp), nameof(ReserveLabel), nameof(ReserveHint), nameof(AdvancedBudgetsLabel), nameof(StorageLimitsLabel), nameof(StorageLimitsIntro), nameof(ParallelEffectiveText),

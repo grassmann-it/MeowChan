@@ -81,16 +81,20 @@ public partial class MainWindow
     {
         var session = _session;
         bool ScopeCurrent() => ReferenceEquals(session, _session) && GetBooruAccounts().Any(entry => entry.Scope == scope);
-        if (!ScopeCurrent() || !NavigateWorkspace(WorkspacePage.Settings)) return;
-        int navigation = _mediaPageNavigationRevision;
+        if (!ScopeCurrent()) return;
         long watcherNavigation = _downloadsWatcherNavigationRevision;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!_isClosing && ReferenceEquals(session, _session) && _selectedPage == WorkspacePage.Settings
-                && navigation == _mediaPageNavigationRevision && ScopeCurrent()
-                && (stillRequested is null || (watcherNavigation == _downloadsWatcherNavigationRevision && stillRequested())))
-                _settingsEditor?.RevealBooruAccount(scope);
-        }, DispatcherPriority.Loaded);
+        int? navigation = null;
+        OpenSettingsWithAction(
+            editor =>
+            {
+                if (_isClosing || !ReferenceEquals(session, _session) || _selectedPage != WorkspacePage.Settings
+                    || (navigation.HasValue && navigation.Value != _mediaPageNavigationRevision) || !ScopeCurrent()
+                    || (stillRequested is not null && (watcherNavigation != _downloadsWatcherNavigationRevision || !stillRequested())))
+                    return false;
+                editor.RevealBooruAccount(scope);
+                return true;
+            },
+            onOpened: () => navigation = _mediaPageNavigationRevision);
     }
 
     private PluginManagementServices? CreatePluginManagementServices()

@@ -283,11 +283,12 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() =>
         {
             // Let the menu close and return focus to its owner before opening Settings.
-            if (!_restoreCompleted || _isClosing || _selectedPage != WorkspacePage.Downloads || _largeReaderOpen
-                || !OpenSettingsPage()) return;
-            _downloadRecheckSettingsVisit = true;
-            _settingsEditor?.SetDownloadsReturn(ReturnFromDownloadRecheckSettings);
-            RevealSettingsField(SettingsFieldId.RecheckTimer);
+            if (!_restoreCompleted || _isClosing || _selectedPage != WorkspacePage.Downloads || _largeReaderOpen) return;
+            OpenSettingsField(SettingsFieldId.RecheckTimer, onOpened: () =>
+            {
+                _downloadRecheckSettingsVisit = true;
+                _settingsEditor?.SetDownloadsReturn(ReturnFromDownloadRecheckSettings);
+            });
         }, DispatcherPriority.Input);
 
     private void ReturnFromDownloadRecheckSettings()

@@ -42,17 +42,23 @@ internal sealed class ToastHost : Panel
     internal const int OverflowPageSize = 12;
     private int _overflowPage;
     internal event Action? StackVisibilityChanged;
+    internal Func<Action, TimeSpan, IDisposable> ScheduleExpiry { get; set; } = DispatcherTimer.RunOnce;
 
     private sealed class Notice(string title, string message, SessionFeedback? entry, NotificationType type,
-        Func<FeedbackToastContent> create, bool essential, Action<FeedbackToastContent?>? onClose)
+        Func<FeedbackToastContent> create, bool essential, bool persistent, Func<bool>? isStillValid,
+        Func<(string Title, string Message)>? getText, Action<FeedbackToastContent?>? onClose)
     {
-        internal string Title => Content?.Title ?? title;
-        internal string Message => Content?.Message ?? message;
+        internal string Title => Content?.Title ?? _getText?.Invoke().Title ?? title;
+        internal string Message => Content?.Message ?? _getText?.Invoke().Message ?? message;
+        private readonly Func<(string Title, string Message)>? _getText = getText;
         internal readonly SessionFeedback? Entry = entry;
         internal readonly NotificationType Type = type;
         internal readonly Func<FeedbackToastContent> Create = create;
         internal readonly bool Essential = essential;
+        internal readonly bool Persistent = persistent;
+        internal readonly Func<bool>? IsStillValid = isStillValid;
         internal readonly Action<FeedbackToastContent?>? OnClose = onClose;
+        internal bool SuspendedForGallery;
         internal NotificationCard? Card;
         internal FeedbackToastContent? Content;
         internal bool RetainContent;
@@ -111,13 +117,15 @@ internal sealed class ToastHost : Panel
     }
 
     // A caller-owned transient can close its offer by identity even while it is in overflow.
-    internal void Show(FeedbackToastContent content, NotificationType type, TimeSpan? duration, Action? onClose = null, bool essential = false)
-        => Show(new(content.Title, content.Message, content.Entry, type, () => content, essential, _ => onClose?.Invoke())
-            { Content = content, RetainContent = true }, duration);
+    internal void Show(FeedbackToastContent content, NotificationType type, TimeSpan? duration, Action? onClose = null,
+        bool essential = false, bool persistent = false, Func<bool>? isStillValid = null)
+        => Show(new(content.Title, content.Message, content.Entry, type, () => content, essential, persistent, isStillValid,
+            null, _ => onClose?.Invoke()) { Content = content, RetainContent = true }, duration);
 
     internal void Show(string title, string message, SessionFeedback? entry, NotificationType type, TimeSpan? duration,
-        Func<FeedbackToastContent> create, Action<FeedbackToastContent?>? onClose = null, bool essential = false) =>
-        Show(new(title, message, entry, type, create, essential, onClose), duration);
+        Func<FeedbackToastContent> create, Action<FeedbackToastContent?>? onClose = null, bool essential = false,
+        bool persistent = false, Func<bool>? isStillValid = null, Func<(string Title, string Message)>? getText = null) =>
+        Show(new(title, message, entry, type, create, essential, persistent, isStillValid, getText, onClose), duration);
 
     private void Show(Notice notice, TimeSpan? duration)
     {
@@ -126,8 +134,8 @@ internal sealed class ToastHost : Panel
 
         _active.Add(notice);
         if (duration is { } lifetime && lifetime > TimeSpan.Zero)
-            notice.Expiry = DispatcherTimer.RunOnce(() => Remove(notice), lifetime);
-        if (!notice.Essential) TrimOrdinary();
+            notice.Expiry = ScheduleExpiry(() => Remove(notice), lifetime);
+        if (!notice.Essential && !notice.Persistent) TrimOrdinary();
         RefreshStack();
         if (_position != ToastPosition.TopRight)
             Dispatcher.UIThread.Post(() => { if (_position != ToastPosition.TopRight) _scroll.ScrollToEnd(); }, DispatcherPriority.Loaded);
@@ -141,20 +149,56 @@ internal sealed class ToastHost : Panel
         long bytes = 0;
         foreach (Notice notice in _active)
         {
-            if (notice.Essential) continue;
+            if (notice.Essential || notice.Persistent) continue;
             count++;
             bytes += EstimatedBytes(notice.Title, notice.Message);
         }
         // Diagnostics retains the occurrence. Keep focused content and an invoked action alive.
         while (count > OrdinaryNoticeLimit || bytes > _ordinaryBudget)
         {
-            Notice? oldest = _active.Find(other => !other.Essential && !ReferenceEquals(other, _selected)
+            Notice? oldest = _active.Find(other => !other.Essential && !other.Persistent && !ReferenceEquals(other, _selected)
                 && other.Card?.IsKeyboardFocusWithin != true && other.Content?.ActionInProgress != true);
             if (oldest == null) break;
             bytes -= EstimatedBytes(oldest.Title, oldest.Message);
             count--;
             Remove(oldest, refresh: false);
         }
+    }
+
+    internal void SuspendForGallery()
+    {
+        _overflowMenu.Hide();
+        foreach (Notice notice in _active.ToArray())
+        {
+            if (notice.Essential || notice.Persistent)
+            {
+                notice.SuspendedForGallery = true;
+                if (ReferenceEquals(_selected, notice)) _selected = null;
+                DetachCard(notice);
+            }
+            else Remove(notice, refresh: false);
+        }
+        RefreshStack();
+    }
+
+    internal void ResumeAfterGallery()
+    {
+        bool changed = false;
+        foreach (Notice notice in _active.ToArray())
+        {
+            if (!notice.SuspendedForGallery) continue;
+            if (notice.IsStillValid != null && !notice.IsStillValid())
+            {
+                Remove(notice, refresh: false);
+                changed = true;
+            }
+            else
+            {
+                notice.SuspendedForGallery = false;
+                changed = true;
+            }
+        }
+        if (changed) RefreshStack();
     }
 
     internal void SetPresentationHidden(bool hidden)
@@ -222,10 +266,12 @@ internal sealed class ToastHost : Panel
 
     private void RefreshStack()
     {
-        Notice[] visible = _presentationHidden ? [] : _active.AsEnumerable().Reverse()
+        Notice[] eligible = _presentationHidden ? [] : _active.Where(notice => !notice.SuspendedForGallery).ToArray();
+        Notice[] visible = eligible.AsEnumerable().Reverse()
             .OrderByDescending(notice => ReferenceEquals(notice, _selected))
             .ThenByDescending(notice => notice.Card?.IsKeyboardFocusWithin == true)
             .ThenByDescending(notice => notice.Essential)
+            .ThenByDescending(notice => notice.Persistent)
             .Take(_limit).ToArray();
         if (_position != ToastPosition.TopRight) Array.Reverse(visible);
         foreach (Notice notice in _active)
@@ -237,10 +283,11 @@ internal sealed class ToastHost : Panel
             if (current < 0) _cards.Children.Insert(i, card);
             else if (current != i) _cards.Children.Move(current, i);
         }
-        _overflow.IsVisible = !_presentationHidden && _active.Count > visible.Length;
+        int hiddenCount = eligible.Length - _cards.Children.Count;
+        _overflow.IsVisible = !_presentationHidden && hiddenCount > 0;
         if (!_overflow.IsVisible) _overflowMenu.Hide();
-        RefreshOverflowLabel();
-        bool show = !_presentationHidden && HasNotices;
+        RefreshOverflowLabel(hiddenCount);
+        bool show = !_presentationHidden && eligible.Length > 0;
         if (IsVisible == show) return;
         IsVisible = show;
         StackVisibilityChanged?.Invoke();
@@ -249,9 +296,10 @@ internal sealed class ToastHost : Panel
     private void PopulateOverflow()
     {
         _overflowMenu.Items.Clear();
-        var hidden = _active.AsEnumerable().Reverse().Where(notice => notice.Card == null)
-            .OrderByDescending(notice => notice.Essential);
-        int hiddenCount = _active.Count - _cards.Children.Count;
+        var hidden = _active.AsEnumerable().Reverse().Where(notice => !notice.SuspendedForGallery && notice.Card == null)
+            .OrderByDescending(notice => notice.Essential)
+            .ThenByDescending(notice => notice.Persistent);
+        int hiddenCount = _active.Count(notice => !notice.SuspendedForGallery) - _cards.Children.Count;
         _overflowPage = Math.Clamp(_overflowPage, 0, Math.Max(0, hiddenCount - 1) / OverflowPageSize);
         if (_overflowPage > 0) AddOverflowPageLink(-1, "command.pagination.previous");
         foreach (Notice notice in hidden.Skip(_overflowPage * OverflowPageSize).Take(OverflowPageSize))
@@ -298,7 +346,8 @@ internal sealed class ToastHost : Panel
         });
     }
 
-    private void RefreshOverflowLabel() => _overflow.Content = Texts.T("toast.overflow", _active.Count - _cards.Children.Count);
+    private void RefreshOverflowLabel(int? hiddenCount = null) =>
+        _overflow.Content = Texts.T("toast.overflow", hiddenCount ?? (_active.Count(notice => !notice.SuspendedForGallery) - _cards.Children.Count));
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {

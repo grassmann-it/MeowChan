@@ -72,4 +72,78 @@ internal static class ThreadPreviewRules
     internal static double MaximumDockWidth(double contentWidth) =>
         Math.Clamp(contentWidth - ListMinimumWidth - SplitGrip,
             Config.DownloadsInspectorDockWidthMinimum, Config.DownloadsInspectorDockWidthMaximum);
+
+    internal static double EffectiveBesideStageWidth(double span, int stagePercent, double minStage, double minOther)
+    {
+        if (span <= 0) return 0;
+        double maxStage = span - minOther;
+        if (maxStage <= minStage) return Math.Max(0, minStage);
+        return Math.Clamp(span * stagePercent / 100.0, minStage, maxStage);
+    }
+
+    internal static (double Min, double Max) ReachableBesideStageRange(double span, double minStage, double minOther,
+        int minStagePercent, int maxStagePercent)
+    {
+        if (span <= 0) return (0, 0);
+        double min = Math.Max(minStage, span * minStagePercent / 100.0);
+        double max = Math.Min(span - minOther, span * maxStagePercent / 100.0);
+        return max > min ? (min, max) : (min, min);
+    }
+
+    internal static int? StepBesideStagePercent(double span, int currentStagePercent, int direction,
+        double keyStepPixels, double minStage, double minOther, int minStagePercent, int maxStagePercent)
+    {
+        if (direction == 0 || span <= 0) return null;
+        var (min, max) = ReachableBesideStageRange(span, minStage, minOther, minStagePercent, maxStagePercent);
+        if (max - min <= 0.01) return null;
+        double currentWidth = Math.Clamp(span * currentStagePercent / 100.0, min, max);
+        int stepPercent = Math.Max(1, (int)Math.Round(100 * keyStepPixels / span));
+        double stepPixels = Math.Max(keyStepPixels, stepPercent * span / 100.0);
+        double targetWidth = Math.Clamp(currentWidth + Math.Sign(direction) * stepPixels, min, max);
+        if (Math.Abs(targetWidth - currentWidth) <= 0.01) return null;
+
+        double rawPercent = 100 * targetWidth / span;
+        int nextPercent = (int)Math.Round(rawPercent);
+        if (direction > 0 && nextPercent <= currentStagePercent)
+            nextPercent = (int)Math.Ceiling(rawPercent);
+        else if (direction < 0 && nextPercent >= currentStagePercent)
+            nextPercent = (int)Math.Floor(rawPercent);
+        nextPercent = Math.Clamp(nextPercent, minStagePercent, maxStagePercent);
+
+        double nextWidth = Math.Clamp(span * nextPercent / 100.0, min, max);
+        if (direction > 0 ? nextWidth <= currentWidth + 0.01 : nextWidth >= currentWidth - 0.01)
+            return null;
+        return nextPercent;
+    }
+
+    internal static int? DragBesideStagePercent(double span, double startStageWidth, double stageDelta,
+        int startStagePercent, int currentStagePercent, double minStage, double minOther,
+        int minStagePercent, int maxStagePercent)
+    {
+        if (span <= 0) return null;
+        var (min, max) = ReachableBesideStageRange(span, minStage, minOther, minStagePercent, maxStagePercent);
+        if (max - min <= 0.01) return null;
+        double clampedStart = Math.Clamp(startStageWidth, min, max);
+        double targetWidth = Math.Clamp(clampedStart + stageDelta, min, max);
+        if (Math.Abs(targetWidth - clampedStart) <= 0.01)
+            return currentStagePercent == startStagePercent ? null : startStagePercent;
+        double rawPercent = 100 * targetWidth / span;
+        int percent = (int)Math.Round(rawPercent);
+        if (targetWidth > clampedStart + 0.01 && percent <= startStagePercent)
+            percent = (int)Math.Ceiling(rawPercent);
+        else if (targetWidth < clampedStart - 0.01 && percent >= startStagePercent)
+            percent = (int)Math.Floor(rawPercent);
+        return Math.Clamp(percent, minStagePercent, maxStagePercent);
+    }
+
+    internal static int? ExtremeBesideStagePercent(double span, int currentStagePercent, bool toMaximum,
+        double minStage, double minOther, int minStagePercent, int maxStagePercent)
+    {
+        if (span <= 0) return null;
+        var (min, max) = ReachableBesideStageRange(span, minStage, minOther, minStagePercent, maxStagePercent);
+        if (max - min <= 0.01) return null;
+        double currentWidth = Math.Clamp(span * currentStagePercent / 100.0, min, max);
+        if (toMaximum ? currentWidth >= max - 0.01 : currentWidth <= min + 0.01) return null;
+        return toMaximum ? maxStagePercent : minStagePercent;
+    }
 }

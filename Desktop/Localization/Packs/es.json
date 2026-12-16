@@ -3819,6 +3819,7 @@
     "feedback.warnings": "Advertencias en ventanas emergentes (p. ej. carpeta inaccesible)",
     "feedback.errors": "Avisos emergentes de error",
     "feedback.hint": "Las advertencias y los errores siguen visibles en Estado › Diagnóstico y en la acción afectada.",
+    "feedback.channelRule": "Las advertencias y los errores aparecen siempre en el banner superior hasta que se cierran. Los ajustes y duraciones de las notificaciones emergentes de abajo se aplican a los avisos informativos, de éxito y de acción.",
     "feedback.title": "Mensajes de esta sesión",
     "feedback.empty": "No hay advertencias ni errores en esta sesión.",
     "feedback.dismiss": "Descartar mensaje",

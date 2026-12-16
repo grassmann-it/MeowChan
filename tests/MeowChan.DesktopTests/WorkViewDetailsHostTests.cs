@@ -18,8 +18,7 @@ public sealed class WorkViewDetailsHostTests
     public void DetailsRouteKeepsThePersistentSettingsDraftAndUsesTheCurrentView()
     {
         string host = File.ReadAllText(Root("Desktop/Shell/MainWindow.WorkViewDetails.cs"));
-        Assert.Contains("NavigateWorkspace(WorkspacePage.Settings)", host, StringComparison.Ordinal);
-        Assert.Contains("SettingsEditor editor = SettingsEditor", host, StringComparison.Ordinal);
+        Assert.Contains("OpenSettingsWithAction(editor =>", host, StringComparison.Ordinal);
         Assert.Contains("editor.ApplyWorkView(_workViews.Current, viewChanged: false)", host, StringComparison.Ordinal);
         Assert.Contains("editor.ShowWorkViewOverview(diff)", host, StringComparison.Ordinal);
         Assert.Contains("editor.FocusWorkViewOverview()", host, StringComparison.Ordinal);
