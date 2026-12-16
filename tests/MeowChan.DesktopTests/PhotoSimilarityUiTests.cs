@@ -1564,6 +1564,43 @@ public sealed class PhotoSimilarityUiTests : IDisposable
     }
 
     [Fact]
+    public void UnavailableSettingsRevealSkipsFollowUpActionAndFallsBackToDefaultFocus() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (_, shell) =>
+        {
+            const BindingFlags nonPublic = BindingFlags.Instance | BindingFlags.NonPublic;
+            ContentControl settingsHost = shell.FindControl<ContentControl>("SettingsPageHost")!;
+            MethodInfo openField = typeof(MainWindow).GetMethod("OpenSettingsField", nonPublic)!;
+
+            // Cold open targeting an unavailable field with a follow-up action (BeginAddFolderSource):
+            // RevealSetting returns false -> no FolderSourceDialog opens, and default Settings focus runs.
+            Assert.True((bool)openField.Invoke(shell, ["UnavailableSettingField", null, true, true, false, false, null])!);
+            Assert.IsType<StartupPagePlaceholder>(settingsHost.Content);
+
+            ContextGestures.CommitRender(shell);
+            SettingsEditor? editor = null;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                if (settingsHost.Content is not SettingsEditor ready)
+                {
+                    ContextGestures.CommitRender(shell);
+                    return false;
+                }
+                editor = ready;
+                shell.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                return ready.IsKeyboardFocusWithin;
+            }, "fallback default focus after unavailable Settings field reveal");
+
+            Assert.NotNull(editor);
+            Assert.Empty(shell.OwnedWindows.OfType<FolderSourceDialog>());
+            Control? focused = shell.FocusManager?.GetFocusedElement() as Control;
+            Assert.NotNull(focused);
+            Assert.True(editor!.FindControl<ComboBox>("WorkspaceModeInput")?.IsKeyboardFocusWithin == true
+                || editor.GetVisualDescendants().OfType<Control>()
+                    .Any(control => control.Name == "SettingsSearchBox" && control.IsKeyboardFocusWithin));
+        });
+
+    [Fact]
     public void EnablingTheIndexFromTheMediaContextMenuSavesAndSearchesInPlaceThenReturnsPointerFocus() =>
         HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
         {

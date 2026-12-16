@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
@@ -131,7 +132,8 @@ public partial class MainWindow
     {
         if (_scheduledSettingsRevealRevision == revision) return;
         _scheduledSettingsRevealRevision = revision;
-        // The page takes its own first focus while it is shown; the reveal comes after it.
+        IInputElement? originFocus = FocusManager?.GetFocusedElement();
+        // Plan after attach/layout with revision and focus checks so SettingsPageHost needs no extra synchronous UpdateLayout.
         Dispatcher.UIThread.Post(() =>
         {
             if (_isClosing || _selectedPage != WorkspacePage.Settings || _settingsEditor is not { } current
@@ -146,8 +148,10 @@ public partial class MainWindow
             }
             _pendingSettingsReveal = null;
             _settingsActivationPendingWhileHidden = false;
-            SettingsPageHost.UpdateLayout();
-            pending.Apply(current);
+            IInputElement? currentFocus = FocusManager?.GetFocusedElement();
+            if (currentFocus != null && !ReferenceEquals(currentFocus, originFocus) && current.IsKeyboardFocusWithin) return;
+            if (!pending.Apply(current))
+                FocusDefaultSettingsControl(current);
         }, DispatcherPriority.Loaded);
     }
 
@@ -155,8 +159,9 @@ public partial class MainWindow
         bool beginAddFolderSource = false)
     {
         if (booruSourceKey != null) editor.SelectBooruTabSource(booruSourceKey);
-        editor.RevealSetting(fieldId,
-            temporaryHighlight: fieldId is SettingsFieldId.PhotoHashEnabled or SettingsFieldId.PhotoHashVideoPostersEnabled);
+        if (!editor.RevealSetting(fieldId,
+            temporaryHighlight: fieldId is SettingsFieldId.PhotoHashEnabled or SettingsFieldId.PhotoHashVideoPostersEnabled))
+            return false;
         if (beginAddFolderSource) editor.BeginAddFolderSource();
         return true;
     }
