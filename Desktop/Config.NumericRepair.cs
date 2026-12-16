@@ -418,6 +418,7 @@ public partial class Config
         [nameof(WindowMaterialRestoreDelayMs)] = new(WindowMaterialPreferences.RestoreDelayMinimum, WindowMaterialPreferences.RestoreDelayMaximum),
         [nameof(WindowWidth)] = new(320, 10000, Fractional: true),
         [nameof(WorkViewSwitchNoticeSeconds)] = new(WorkViewSwitchNoticeSecondsMinimum, WorkViewSwitchNoticeSecondsMaximum),
+        [nameof(WorkspacePageSaveDelayMs)] = new(WorkspacePageSaveDelayMsMinimum, WorkspacePageSaveDelayMsMaximum),
         [nameof(WriterManifestCacheMiB)] = new(Storage.MediaStore.WriterManifestCacheMinMiB, Storage.MediaStore.WriterManifestCacheMaxMiB),
         [nameof(YtDlpSocketTimeoutSeconds)] = new(YtDlpSocketTimeoutSecondsMinimum, YtDlpSocketTimeoutSecondsMaximum),
     };

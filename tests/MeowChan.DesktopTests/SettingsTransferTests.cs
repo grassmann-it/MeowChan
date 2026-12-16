@@ -502,6 +502,7 @@ public sealed class SettingsTransferTests
     [InlineData(nameof(Config.WindowMaterialOpacity), WindowMaterialPreferences.OpacityMinimum, WindowMaterialPreferences.OpacityMaximum)]
     [InlineData(nameof(Config.WindowMaterialRestoreDelayMs), WindowMaterialPreferences.RestoreDelayMinimum, WindowMaterialPreferences.RestoreDelayMaximum)]
     [InlineData(nameof(Config.PageHeaderTitleMinWidth), Config.PageHeaderTitleMinWidthMinimum, Config.PageHeaderTitleMinWidthMaximum)]
+    [InlineData(nameof(Config.WorkspacePageSaveDelayMs), Config.WorkspacePageSaveDelayMsMinimum, Config.WorkspacePageSaveDelayMsMaximum)]
     public void StrictImportValidatesTheRawNumberAtBothBounds(string key, int minimum, int maximum)
     {
         SettingsImportResult Import(int value) => SettingsTransfer.TryImport(

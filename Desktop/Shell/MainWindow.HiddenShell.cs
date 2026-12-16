@@ -43,6 +43,7 @@ public partial class MainWindow
     private void OnHiddenShellPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property != IsVisibleProperty && e.Property != WindowStateProperty) return;
+        if (e.Property == IsVisibleProperty && !IsVisible) FlushLastWorkspacePageWhenHidden();
         UpdateShellHidden();
     }
 

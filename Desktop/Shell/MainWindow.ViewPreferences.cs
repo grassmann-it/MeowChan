@@ -25,24 +25,30 @@ public partial class MainWindow
     private readonly Dictionary<string, DataGridLength> _defaultColumnWidths = new(StringComparer.Ordinal);
     private Task _windowPreferenceSave = Task.CompletedTask;
     private Task _windowPreferenceWrite = Task.CompletedTask;
-    private Task _lastWorkspacePageSave = Task.CompletedTask;
+    private Task _lastWorkspacePageWrite = Task.CompletedTask;
 
     private void RememberLastWorkspacePage(WorkspacePage page)
     {
         if (_isClosing || _restoringInitialWorkspacePage || _session.State == DesktopSessionState.RecoveryFailed) return;
-        string stored = StartupPageAdmission.ToStoredPageKey(page);
-        if (_config.LastWorkspacePage == stored) return;
-        _config.LastWorkspacePage = stored;
-        _lastWorkspacePageSave = SaveLastWorkspacePageCoreAsync(stored);
+        Task write = _session.SaveLastWorkspacePageAsync(StartupPageAdmission.ToStoredPageKey(page));
+        if (ReferenceEquals(write, _lastWorkspacePageWrite)) return;
+        _lastWorkspacePageWrite = write;
+        _ = ObserveLastWorkspacePageWriteAsync(write);
     }
 
-    private async Task SaveLastWorkspacePageCoreAsync(string stored)
+    private async Task ObserveLastWorkspacePageWriteAsync(Task write)
     {
-        try { await _session.SaveViewPreferencesAsync(config => config.LastWorkspacePage = stored); }
+        try { await write; }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             Log.Warning(error, "The last used workspace page could not be stored; the shell opens Downloads next time.");
         }
+    }
+
+    private void FlushLastWorkspacePageWhenHidden()
+    {
+        if (!_isClosing && !_lastWorkspacePageWrite.IsCompletedSuccessfully)
+            _ = ObserveLastWorkspacePageWriteAsync(_session.FlushPreferencesAsync());
     }
 
     private void InitializeWindowPreferences()
