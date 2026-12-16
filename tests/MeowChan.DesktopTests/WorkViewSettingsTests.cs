@@ -77,7 +77,7 @@ public sealed class WorkViewSettingsTests
         "MascotModeInput", "MascotLicenseInput", "WindowBorderColorInput",
         "DownloadPathInput", "BandwidthInput", "ParallelDownloadsInput", "ReserveInput",
         "AutomaticUpdatesInput", "PrereleaseUpdatesInput", "UpdateIntervalInput", "UpdateRetryInput",
-        "InformationNotificationsInput", "WarningNotificationsInput", "ErrorNotificationsInput",
+        "InformationNotificationsInput",
         "ToastPositionInput", "DownloadToastLevelInput", "LibraryToastLevelInput", "SourceToastLevelInput",
         "ApplicationToastLevelInput", "ToastVisibleCountInput", "ToastMinimumWidthInput", "ToastMaximumWidthInput",
         "WorkViewSwitchNoticeSecondsInput",

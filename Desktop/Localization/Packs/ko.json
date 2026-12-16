@@ -3602,6 +3602,7 @@
     "feedback.warnings": "경고 팝업(예: 폴더에 접근할 수 없음)",
     "feedback.errors": "오류 팝업",
     "feedback.hint": "경고와 오류는 상태 › 진단과 해당 동작에 계속 표시됩니다.",
+    "feedback.channelRule": "경고와 오류는 닫을 때까지 항상 상단 배너에 표시됩니다. 아래 팝업 설정과 표시 시간은 정보, 성공 및 작업 알림에 적용됩니다.",
     "feedback.title": "이 세션의 메시지",
     "feedback.empty": "이 세션에 경고나 오류가 없습니다.",
     "feedback.dismiss": "메시지 닫기",

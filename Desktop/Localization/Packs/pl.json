@@ -3249,6 +3249,7 @@
     "feedback.warnings": "Wyskakujące ostrzeżenia (np. folder nieosiągalny)",
     "feedback.errors": "Wyskakujące błędy",
     "feedback.hint": "Ostrzeżenia i błędy pozostają widoczne w sekcji Stan › Diagnostyka i przy danej akcji.",
+    "feedback.channelRule": "Ostrzeżenia i błędy są zawsze wyświetlane w górnym banerze do momentu ich zamknięcia. Poniższe ustawienia i czasy wyświetlania dotyczą powiadomień informacyjnych, powodzenia i akcji.",
     "feedback.title": "Komunikaty z tej sesji",
     "feedback.empty": "Brak ostrzeżeń i błędów w tej sesji.",
     "feedback.dismiss": "Odrzuć komunikat",

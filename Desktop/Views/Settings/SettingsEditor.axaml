@@ -4334,6 +4334,7 @@
                     <StackPanel Classes="settings-topic" Tag="settings.topic.toasts">
                         <TextBlock Text="{Binding ToastsTopicLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding NotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                    <TextBlock x:Name="NotificationChannelRuleHintText" Text="{Binding NotificationChannelRuleHint}" Classes="workspace-help" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding ToastSettingsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -4417,22 +4418,6 @@
                                 <TextBlock x:Name="InformationNotificationsFieldLabel" Text="{Binding InformationNotificationsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="InformationNotificationsInput" IsChecked="{Binding ShowInformationNotifications, Mode=TwoWay}" AutomationProperties.Name="{Binding InformationNotificationsLabel}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=InformationNotificationsFieldLabel}" />
-                        </Grid>
-                    </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBlock x:Name="WarningNotificationsFieldLabel" Text="{Binding WarningNotificationsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch x:Name="WarningNotificationsInput" IsChecked="{Binding ShowWarningNotifications, Mode=TwoWay}" AutomationProperties.Name="{Binding WarningNotificationsLabel}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=WarningNotificationsFieldLabel}" />
-                        </Grid>
-                    </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBlock x:Name="ErrorNotificationsFieldLabel" Text="{Binding ErrorNotificationsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch x:Name="ErrorNotificationsInput" IsChecked="{Binding ShowErrorNotifications, Mode=TwoWay}" AutomationProperties.Name="{Binding ErrorNotificationsLabel}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=ErrorNotificationsFieldLabel}" />
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">

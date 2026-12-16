@@ -238,8 +238,6 @@ public partial class SettingsEditor
             Number(ToastMinimumWidthInput, () => ToastMinimumWidth, value => ToastMinimumWidth = value, config => config.ToastMinimumWidth),
             Number(ToastMaximumWidthInput, () => ToastMaximumWidth, value => ToastMaximumWidth = value, config => config.ToastMaximumWidth),
             Flag(InformationNotificationsInput, () => ShowInformationNotifications, value => ShowInformationNotifications = value, config => config.ShowInformationNotifications),
-            Flag(WarningNotificationsInput, () => ShowWarningNotifications, value => ShowWarningNotifications = value, config => config.ShowWarningNotifications),
-            Flag(ErrorNotificationsInput, () => ShowErrorNotifications, value => ShowErrorNotifications = value, config => config.ShowErrorNotifications),
             Number(ReaderFindHistoryLimitInput, () => ReaderFindHistoryLimit, value => ReaderFindHistoryLimit = value,
                 config => config.ReaderFindHistoryLimit),
             Number(ReaderTagQuickSuggestionLimitInput, () => ReaderTagQuickSuggestionLimit, value => ReaderTagQuickSuggestionLimit = value,

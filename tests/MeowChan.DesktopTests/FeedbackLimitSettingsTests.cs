@@ -229,7 +229,6 @@ public sealed class FeedbackLimitSettingsTests : IDisposable
         (string Property, string Unit)[] rows =
         [
             (nameof(Config.ToastActionSeconds), "settings.unitSeconds"),
-            (nameof(Config.ToastWarningSeconds), "settings.unitSeconds"),
             (nameof(Config.ToastMinimumSeconds), "settings.unitSeconds"),
             (nameof(Config.ToastMaximumSeconds), "settings.unitSeconds"),
             (nameof(Config.TileHoverDelayMilliseconds), "settings.unitMilliseconds"),
@@ -242,9 +241,11 @@ public sealed class FeedbackLimitSettingsTests : IDisposable
             Assert.Contains($", \"{unit}\");", limits);
             Assert.Contains($"Config.{property}Default, Config.{property}Minimum, Config.{property}Maximum", limits);
         }
+        Assert.DoesNotContain("AddCatalogLimitRow(nameof(Config.ToastWarningSeconds)", limits);
         string aliases = Source("Desktop/Views/Settings/SettingsSearchAliases.cs");
         foreach ((string property, _) in rows)
             Assert.Contains($"[\"{property}\"] =", aliases);
+        Assert.DoesNotContain("[\"ToastWarningSeconds\"] =", aliases);
     }
 
     private static string ToCamel(string property) =>

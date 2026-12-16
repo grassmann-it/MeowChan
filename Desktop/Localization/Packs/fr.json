@@ -3819,6 +3819,7 @@
     "feedback.warnings": "Avertissements en fenêtre contextuelle (p. ex. dossier inaccessible)",
     "feedback.errors": "Notifications d’erreur",
     "feedback.hint": "Les avertissements et les erreurs restent visibles sous État › Diagnostic et près de l’action concernée.",
+    "feedback.channelRule": "Les avertissements et les erreurs s’affichent toujours dans le bandeau supérieur jusqu’à leur fermeture. Les réglages et durées de pop-up ci-dessous s’appliquent aux notifications d’information, de réussite et d’action.",
     "feedback.title": "Messages de cette session",
     "feedback.empty": "Aucun avertissement ni erreur pendant cette session.",
     "feedback.dismiss": "Masquer le message",

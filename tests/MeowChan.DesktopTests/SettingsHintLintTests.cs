@@ -32,8 +32,6 @@ public sealed class SettingsHintLintTests
         "ToggleSwitch|name=ShowShortcutHelpInput|IsChecked=ShowShortcutHelp",
         "ToggleSwitch|name=PrereleaseUpdatesInput|IsChecked=IncludePrereleaseUpdates",
         "ToggleSwitch|name=InformationNotificationsInput|IsChecked=ShowInformationNotifications",
-        "ToggleSwitch|name=WarningNotificationsInput|IsChecked=ShowWarningNotifications",
-        "ToggleSwitch|name=ErrorNotificationsInput|IsChecked=ShowErrorNotifications",
         "ToggleSwitch|name=BoardAdmissionWizardInput|IsChecked=ShowBoardAdmissionWizard",
         "ToggleSwitch|name=RestoreSessionInput|IsChecked=SaveUrlsOnExit",
         "ToggleSwitch|name=CloseToTrayInput|IsChecked=CloseToTray",

@@ -3602,6 +3602,7 @@
     "feedback.warnings": "警告弹窗（例如文件夹无法访问）",
     "feedback.errors": "错误弹窗",
     "feedback.hint": "警告和错误仍会显示在“状态 › 诊断”和受影响的操作处。",
+    "feedback.channelRule": "警告和错误会始终显示在顶部横幅中，直到手动关闭。下方的弹窗设置和显示时长适用于信息、成功和操作通知。",
     "feedback.title": "本次会话的消息",
     "feedback.empty": "本次会话没有警告或错误。",
     "feedback.dismiss": "忽略消息",

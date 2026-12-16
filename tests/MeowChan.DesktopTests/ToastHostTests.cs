@@ -1197,6 +1197,128 @@ public sealed class ToastHostTests
             finally { Texts.SetLanguage(originalLanguage); }
         });
 
+    [Fact]
+    public void ObsoleteNotificationControlsAreRemovedWhileRemainingSettingsWorkThroughTheRealShell() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string originalLanguage = Texts.Language;
+            using TempDirectory temp = new();
+            // Old profiles carrying the three retired fields must continue to load cleanly.
+            File.WriteAllText(Path.Combine(temp.Path, "settings.json"),
+                "{\"DownloadPath\":" + System.Text.Json.JsonSerializer.Serialize(Path.Combine(temp.Path, "media"))
+                + ",\"FirstRunSetupVersion\":1,\"AutomaticUpdateChecks\":false,\"WorkspaceMode\":\"Advanced\",\"Language\":\"en\","
+                + "\"ShowWarningNotifications\":false,\"ShowErrorNotifications\":false,\"ToastWarningSeconds\":14}");
+            Config legacy = Config.LoadConfig(temp.Path);
+            Assert.False(legacy.ShowWarningNotifications);
+            Assert.False(legacy.ShowErrorNotifications);
+            Assert.Equal(14, legacy.ToastWarningSeconds);
+
+            await using DesktopSessionHost session = new(temp.Path, []);
+            await using MainWindow window = new(session)
+            {
+                Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
+                ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+            };
+            try
+            {
+                Texts.SetLanguage("en");
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                window.CloseAllNotifications();
+
+                // Verify the three ineffective controls are absent from Settings UI and search, and the channel rule is localized everywhere.
+                SettingsEditor editor = window.SettingsEditor;
+                Assert.Null(editor.FindControl<Control>("WarningNotificationsInput"));
+                Assert.Null(editor.FindControl<Control>("ErrorNotificationsInput"));
+                Assert.Null(editor.FindControl<Control>("ToastWarningSecondsInput"));
+                Assert.False(editor.HasSetting("WarningNotifications"));
+                Assert.False(editor.HasSetting("ErrorNotifications"));
+                Assert.False(editor.HasSetting(nameof(Config.ToastWarningSeconds)));
+                Assert.True(editor.HasSetting("InformationNotifications"));
+                Assert.True(editor.HasSetting(nameof(Config.ToastActionSeconds)));
+                Assert.True(editor.HasSetting(nameof(Config.ToastMinimumSeconds)));
+                Assert.True(editor.HasSetting(nameof(Config.ToastMaximumSeconds)));
+                TextBlock channelRule = Assert.IsType<TextBlock>(editor.FindControl<TextBlock>("NotificationChannelRuleHintText"));
+                Assert.Equal(Texts.T("feedback.channelRule"), channelRule.Text);
+                foreach (LanguageInfo language in Texts.Languages)
+                {
+                    Texts.SetLanguage(language.Code);
+                    string localized = Texts.T("feedback.channelRule");
+                    Assert.False(string.IsNullOrWhiteSpace(localized));
+                    Assert.NotEqual("feedback.channelRule", localized);
+                }
+                Assert.Empty(Texts.ValidateBuiltInCatalogs());
+                Texts.SetLanguage("en");
+
+                // Exercise the remaining notification settings through the real shell.
+                const BindingFlags nonPublic = BindingFlags.Instance | BindingFlags.NonPublic;
+                ToastHost toasts = window.FindControl<ToastHost>("WorkspaceToasts")!;
+                WorkspaceBanner banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!;
+                SessionFeedbackStore store = (SessionFeedbackStore)typeof(MainWindow)
+                    .GetField("_feedback", nonPublic)!.GetValue(window)!;
+                MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", nonPublic)!;
+                MethodInfo publishEssential = typeof(MainWindow).GetMethod("ShowEssentialActionNotification", nonPublic)!;
+
+                List<TimeSpan> durations = new();
+                toasts.ScheduleExpiry = (_, duration) =>
+                {
+                    durations.Add(duration);
+                    return new ActionDisposable(() => { });
+                };
+
+                // 1. ShowInformationNotifications = false suppresses info/success toasts, while warnings & errors still reach banner & diagnostics.
+                session.Config.ShowInformationNotifications = false;
+                session.Config.ApplicationToastLevel = ToastLevel.All;
+                publish.Invoke(window, ["Info", "Suppressed info", NotificationType.Information, null, "fixture.info"]);
+                publish.Invoke(window, ["Done", "Suppressed success", NotificationType.Success, null, "fixture.success"]);
+                Settle(window);
+                Assert.False(toasts.HasNotices);
+
+                publish.Invoke(window, ["Warning", "Banner warning", NotificationType.Warning, "w1", "fixture.warn"]);
+                publish.Invoke(window, ["Error", "Banner error", NotificationType.Error, "e1", "fixture.err"]);
+                Settle(window);
+                Assert.True(banner.IsVisible);
+                Assert.Equal(2, window.ActiveShellBannerCount);
+                Assert.Equal(2, store.Entries.Count);
+                Assert.False(toasts.HasNotices);
+
+                // 2. ApplicationToastLevel filters routine info vs success popups when ShowInformationNotifications is enabled.
+                session.Config.ShowInformationNotifications = true;
+                session.Config.ApplicationToastLevel = ToastLevel.Important;
+                publish.Invoke(window, ["Info", "Routine info", NotificationType.Information, null, "fixture.info"]);
+                publish.Invoke(window, ["Done", "Routine success", NotificationType.Success, null, "fixture.success"]);
+                Settle(window);
+                Assert.False(toasts.HasNotices);
+
+                session.Config.ApplicationToastLevel = ToastLevel.IncludeSuccesses;
+                publish.Invoke(window, ["Info", "Still filtered info", NotificationType.Information, null, "fixture.info"]);
+                Settle(window);
+                Assert.False(toasts.HasNotices);
+                publish.Invoke(window, ["Done", "Allowed success", NotificationType.Success, null, "fixture.success"]);
+                Settle(window);
+                Assert.Single(toasts.GetVisualDescendants().OfType<NotificationCard>());
+                window.CloseAllNotifications();
+                Settle(window);
+
+                // 3. Remaining duration limits (ToastMinimumSeconds, ToastMaximumSeconds, ToastActionSeconds) govern real shell toasts.
+                session.Config.ApplicationToastLevel = ToastLevel.All;
+                session.Config.ToastMinimumSeconds = 7;
+                session.Config.ToastMaximumSeconds = 11;
+                session.Config.ToastActionSeconds = 19;
+                durations.Clear();
+
+                publish.Invoke(window, ["Info", "Short", NotificationType.Information, null, "fixture.short"]);
+                publish.Invoke(window, ["Info", new string('x', 400), NotificationType.Information, null, "fixture.long"]);
+                publishEssential.Invoke(window, ["Removed", "Undo watch removal", NotificationType.Information,
+                    new[] { new FeedbackToastAction(() => "Undo", () => Task.CompletedTask) }, null, "watch.remove"]);
+                Settle(window);
+                Assert.Equal([TimeSpan.FromSeconds(7), TimeSpan.FromSeconds(11), TimeSpan.FromSeconds(19)], durations);
+            }
+            finally { Texts.SetLanguage(originalLanguage); }
+        });
+
     private sealed class ActionDisposable(Action dispose) : IDisposable
     {
         public void Dispose() => dispose();

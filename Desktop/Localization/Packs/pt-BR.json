@@ -3217,6 +3217,7 @@
     "feedback.warnings": "Pop-ups de aviso (por exemplo, pasta inacessível)",
     "feedback.errors": "Pop-ups de erro",
     "feedback.hint": "Avisos e erros continuam visíveis em Status › Diagnóstico e na ação afetada.",
+    "feedback.channelRule": "Avisos e erros aparecem sempre no banner superior até serem fechados. As configurações e durações de pop-up abaixo aplicam-se às notificações informativas, de sucesso e de ação.",
     "feedback.title": "Mensagens desta sessão",
     "feedback.empty": "Nenhum aviso ou erro nesta sessão.",
     "feedback.dismiss": "Descartar mensagem",
