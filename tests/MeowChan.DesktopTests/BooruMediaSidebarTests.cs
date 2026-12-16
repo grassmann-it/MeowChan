@@ -2146,19 +2146,30 @@ public sealed class BooruMediaSidebarTests
         view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium);
         view.DecodeSavedOriginal = (identity, limits, token) =>
         {
-            TaskCompletionSource<Bitmap?> ready = new();
+            TaskCompletionSource<Bitmap?> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
             requests.GetOrAdd(identity.PostId, _ => new()).Enqueue((limits, token, ready));
             return ready.Task;
         };
 
         Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
         Window window = new() { Content = view, Width = 1400, Height = 900 };
-        using RenderTargetBitmap reservedPreview = new(new PixelSize(1024, (Config.ActivePreviewMiBMinimum - 1) * 256));
+        RenderTargetBitmap? reservedPreview = null;
+        bool reservedShown = false;
         try
         {
-            // The configured budget is clamped to 8 MiB. Leave 1 MiB available to the grid.
-            Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = Config.ActivePreviewMiBMinimum });
-            Assert.True(PreviewPixelBudget.Shared.TryShow(reservedPreview, PreviewOwner.GalleryStrip));
+            // Configure clamps 1 MiB to the 8 MiB minimum. Reserve the rest so 1 MiB remains for the grid.
+            Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = 1 });
+            Assert.Equal(Config.ActivePreviewMiBMinimum, Config.MediaDecoderOptions.Current.ActivePreviewMiB);
+            long budgetBytes = Config.MediaDecoderOptions.Current.ActivePreviewMiB * 1048576L;
+            const long targetHeadroom = 1048576L;
+            long toReserve = Math.Max(0, budgetBytes - PreviewPixelBudget.Shared.PreviewBytes - targetHeadroom);
+            int reserveHeight = (int)(toReserve / (1024L * 4L));
+            if (reserveHeight > 0)
+            {
+                reservedPreview = new RenderTargetBitmap(new PixelSize(1024, reserveHeight));
+                reservedShown = PreviewPixelBudget.Shared.TryShow(reservedPreview, PreviewOwner.GalleryStrip);
+                Assert.True(reservedShown);
+            }
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             Dispatcher.UIThread.RunJobs();
@@ -2199,7 +2210,7 @@ public sealed class BooruMediaSidebarTests
                 "the large-tile provider preview for 102");
             Assert.True(PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).Bitmaps >= 1);
 
-            // An oversized decoded bitmap exceeding ActivePreviewMiB is rejected without replacing the small preview.
+            // An oversized decoded bitmap exceeding remaining ActivePreviewMiB is rejected and disposed without replacing the small preview.
             harness.Queue.States["102"] = BooruLocalState.Loaded;
             harness.Queue.RaiseLocalStatesChanged();
             Settle(window);
@@ -2207,16 +2218,29 @@ public sealed class BooruMediaSidebarTests
             BooruComponentDispatcher.WaitUntil(
                 () => requests.TryGetValue("102", out var queue) && queue.TryDequeue(out req102),
                 "the large-tile saved-original decode for 102");
-            req102.Ready.SetResult(new RenderTargetBitmap(new PixelSize(1024, 1024)));
+            BooruComponentDispatcher.WaitUntil(
+                () => PreviewImage("102")?.Source is Bitmap,
+                "the provider preview for 102 before rejecting the oversized original");
+            Settle(window);
+            Bitmap smallPreview102 = Assert.IsAssignableFrom<Bitmap>(Assert.IsType<Image>(PreviewImage("102")).Source);
+            Assert.False(req102.Token.IsCancellationRequested);
+            Assert.True(MediaTileThumbnails.BitmapBytes(1024, 1024) > budgetBytes - PreviewPixelBudget.Shared.PreviewBytes);
+            BitmapDisposalProbe oversized102Probe = new();
+            req102.Ready.SetResult(TrackedBitmap.FromPng(Png(1024, 1024), oversized102Probe));
+            BooruComponentDispatcher.Wait(oversized102Probe.Disposed, "rejection and disposal of the oversized saved original for 102");
             Settle(window);
 
-            Bitmap preview102 = Assert.IsAssignableFrom<Bitmap>(Assert.IsType<Image>(PreviewImage("102")).Source);
-            Assert.NotEqual(new PixelSize(1024, 1024), preview102.PixelSize);
-            Assert.True(PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).PreviewBytes <= 1048576L);
+            Assert.False(req102.Token.IsCancellationRequested);
+            Assert.Equal(1, oversized102Probe.Disposals);
+            Assert.Same(smallPreview102, Assert.IsType<Image>(PreviewImage("102")).Source);
+            Assert.True(PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).PreviewBytes <= targetHeadroom);
 
-            // Hiding bitmaps cancels an in-flight saved-original decode and withdraws all grid leases.
+            // Hiding bitmaps cancels an in-flight saved-original decode, withdraws all grid leases, and disposes any late delivery.
             harness.Queue.States["102"] = BooruLocalState.NotLoaded;
             harness.Queue.RaiseLocalStatesChanged();
+            BooruComponentDispatcher.WaitUntil(
+                () => model.Search.View.Rows.Single(row => row.Post.PostId == "102").Load != BooruRowLoad.AlreadyLoaded,
+                "the cleared saved state for 102");
             Settle(window);
             harness.Queue.States["102"] = BooruLocalState.Loaded;
             harness.Queue.RaiseLocalStatesChanged();
@@ -2231,11 +2255,22 @@ public sealed class BooruMediaSidebarTests
             Settle(window);
             Assert.True(pending102.Token.IsCancellationRequested);
             Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).Bitmaps);
+
+            BitmapDisposalProbe late102Probe = new();
+            pending102.Ready.SetResult(TrackedBitmap.FromPng(Png(256, 256), late102Probe));
+            BooruComponentDispatcher.Wait(late102Probe.Disposed, "disposal of the late saved original after hiding");
+            Settle(window);
+            Assert.Equal(1, late102Probe.Disposals);
+            Assert.Null(PreviewImage("102")?.Source);
+            Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).Bitmaps);
+            Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).PreviewBytes);
         }
         finally
         {
             window.Close();
-            PreviewPixelBudget.Shared.Withdraw(reservedPreview, PreviewOwner.GalleryStrip);
+            if (reservedShown && reservedPreview is not null)
+                PreviewPixelBudget.Shared.Withdraw(reservedPreview, PreviewOwner.GalleryStrip);
+            reservedPreview?.Dispose();
             Config.MediaDecoderOptions.Configure(prior);
         }
     });
@@ -2400,6 +2435,37 @@ public sealed class BooruMediaSidebarTests
 
     private static KeyEventArgs KeyPress(Key key, Control source, KeyModifiers modifiers = KeyModifiers.None) =>
         new() { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = source };
+
+    private sealed class BitmapDisposalProbe(Action? beforeDispose = null)
+    {
+        private int _disposals;
+        private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal int Disposals => Volatile.Read(ref _disposals);
+        internal Task Disposed => _disposed.Task;
+
+        internal bool RecordDispose()
+        {
+            beforeDispose?.Invoke();
+            bool first = Interlocked.Increment(ref _disposals) == 1;
+            _disposed.TrySetResult();
+            return first;
+        }
+    }
+
+    private sealed class TrackedBitmap(Stream stream, BitmapDisposalProbe probe) : Bitmap(stream)
+    {
+        internal static TrackedBitmap FromPng(byte[] png, BitmapDisposalProbe probe)
+        {
+            using MemoryStream stream = new(png, writable: false);
+            return new TrackedBitmap(stream, probe);
+        }
+
+        public override void Dispose()
+        {
+            if (probe.RecordDispose()) base.Dispose();
+        }
+    }
 
     private sealed class SampleTime
     {
