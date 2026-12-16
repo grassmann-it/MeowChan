@@ -335,12 +335,6 @@ internal sealed partial class BooruWorkbenchView
                     _gridPreviewLayout = layout;
                     UpdateGridPreviewTargets(layout.Scale, layout.BudgetMiB);
                 }
-                else
-                {
-                    foreach (ResultPreview preview in _resultPreviews.Values)
-                        preview.Target = preview.Target with { Crop = crop };
-                    PruneBitmaps();
-                }
             }
             SyncViewBar();
             _booruView?.Refresh();

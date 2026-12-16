@@ -2058,8 +2058,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         cached?.Dispose();
         BooruResultRevision revision = _renderedResultRevision;
         CachedBitmap pending = _bitmaps[key] = new(bytes, limits.MaximumPixels, revision);
+        CancellationToken token = pending.Cancellation.Token;
         OpenActions.Start(() => BooruPreviewWork.RunAsync(Dispatcher,
-            () => DecodeThumbnail(bytes, key.Target, limits.MaximumPixels),
+            () => DecodeThumbnailForTests is { } decode
+                ? decode(key.Post, key.Target.Edge, key.Target.Crop, () => DecodeThumbnail(bytes, key.Target, limits.MaximumPixels), token)
+                : DecodeThumbnail(bytes, key.Target, limits.MaximumPixels),
             decoded =>
             {
                 if (_closed || _bitmapsHidden || _model.Search.View.ResultRevision != revision
@@ -2084,7 +2087,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                     : decoded.Bitmap is null ? BooruPreviewState.Unavailable : BooruPreviewState.Pending;
                 ShowPreview(live, pending.Bitmap, pending.State);
                 return accepted;
-            }, decoded => decoded.Bitmap?.Dispose(), pending.Cancellation.Token), "booru.thumbnail.decode");
+            }, decoded => decoded.Bitmap?.Dispose(), token), "booru.thumbnail.decode");
         if (useSavedOriginal) TryStartSavedTileOriginal(row, preview, limits);
     }
 
@@ -2185,8 +2188,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             || preview.Target != key.Target && (preview.Target.Edge != 0 || preview.Target.Crop != key.Target.Crop
                 || _bitmaps[key].State != BooruPreviewState.Pending)).ToArray())
         {
-            _bitmaps[key].Dispose();
+            CachedBitmap obsolete = _bitmaps[key];
             _bitmaps.Remove(key);
+            if (obsolete.Bitmap is not null && _resultPreviews.TryGetValue(key.Post, out ResultPreview? preview)
+                && ReferenceEquals(preview.Image.Source, obsolete.Bitmap))
+                preview.Image.Source = null;
+            obsolete.Dispose();
         }
         bool keepSavedOriginals = _resultView == BooruResultView.Grid && _tileSize == MediaTileSize.Large
             && _decodeSavedOriginal is not null;
@@ -2209,6 +2216,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _bitmaps.Count + _savedTileOriginals.Values.Count(entry => entry.Bitmap is not null);
     internal bool BitmapsHiddenForTests => _bitmapsHidden;
     internal BooruMediaSidebar MediaSidebarForTests => _mediaSidebar;
+    internal Func<BooruPostKey, int, bool, Func<(Bitmap? Bitmap, bool PixelLimit)>, CancellationToken, (Bitmap? Bitmap, bool PixelLimit)>? DecodeThumbnailForTests { get; set; }
     internal void ForceRebuildForTests() => Render(force: true);
 
     /// <summary>

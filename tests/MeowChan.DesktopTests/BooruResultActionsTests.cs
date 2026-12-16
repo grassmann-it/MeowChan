@@ -561,6 +561,130 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void GridTileFitChangeWithInvalidArrangeKeepsBoundBitmapUntilArrangeAndRebindsLoadingTiles() => Run(() =>
+    {
+        Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
+        Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = 32 });
+        TaskCompletionSource<byte[]?> preview102 = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<byte[]?> preview103 = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource tile102Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource tile102Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            using var fixture = new Fixture(grid: true, perPage: 3);
+            fixture.View.RestoreMediaSidebar(false);
+            fixture.View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium, BooruTileFit.Crop);
+            fixture.Settle();
+
+            byte[] widePng = EncodePng(512, 256);
+            fixture.Harness.Previews.OnPreviewAsync = (post, token) => post.PostId switch
+            {
+                "101" => Task.FromResult<byte[]?>(widePng),
+                "102" => preview102.Task.WaitAsync(token),
+                "103" => preview103.Task.WaitAsync(token),
+                _ => Task.FromResult<byte[]?>(null)
+            };
+
+            Image? PreviewImage(string id) => fixture.View.GetVisualDescendants().OfType<Image>()
+                .FirstOrDefault(image => AutomationProperties.GetAutomationId(image) == "BooruPreview:" + id);
+
+            Image? image101 = null;
+            Bitmap? bound101 = null;
+            bool disposedWhileBound = false;
+            BitmapDisposalProbe crop101Probe = new(() =>
+            {
+                if (image101 is not null && bound101 is not null && ReferenceEquals(image101.Source, bound101))
+                    disposedWhileBound = true;
+            });
+            CancellationToken tile102CropToken = default;
+            int letterboxDecodes101 = 0, letterboxDecodes102 = 0, letterboxDecodes103 = 0;
+
+            fixture.View.DecodeThumbnailForTests = (post, edge, crop, decodeDefault, token) =>
+            {
+                if (post.PostId == "101" && crop)
+                {
+                    PixelSize size = BooruWorkbenchView.ThumbnailDecodeSize(new PixelSize(512, 256), edge, crop: true);
+                    return (TrackedBitmap.FromPng(EncodePng(size.Width, size.Height), crop101Probe), false);
+                }
+                if (post.PostId == "102" && crop)
+                {
+                    tile102CropToken = token;
+                    tile102Started.TrySetResult();
+                    tile102Gate.Task.Wait(token);
+                    return decodeDefault();
+                }
+                if (!crop)
+                {
+                    if (post.PostId == "101") Interlocked.Increment(ref letterboxDecodes101);
+                    else if (post.PostId == "102") Interlocked.Increment(ref letterboxDecodes102);
+                    else if (post.PostId == "103") Interlocked.Increment(ref letterboxDecodes103);
+                }
+                return decodeDefault();
+            };
+
+            int gridBitmapsBefore = PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).Bitmaps;
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(fixture.View.Model.Search, "cat"));
+            fixture.Until(() => PreviewImage("101")?.Source is Bitmap, "the initial cropped preview for 101");
+            image101 = Assert.IsType<Image>(PreviewImage("101"));
+            bound101 = Assert.IsAssignableFrom<Bitmap>(image101.Source);
+            int cropWidth101 = bound101.PixelSize.Width;
+            Assert.True(cropWidth101 > bound101.PixelSize.Height);
+            Assert.Equal(Stretch.UniformToFill, image101.Stretch);
+            BooruTilePanel panel = Assert.IsType<BooruTilePanel>(fixture.View.TilePanel);
+            Size frameSizeBefore = Find<Border>(fixture.Hit("101"), "BooruPreviewFrame:101").Bounds.Size;
+
+            // Hold tile 102's cropped thumbnail decode in flight while tile 103 is still waiting on the provider.
+            preview102.SetResult(widePng);
+            BooruComponentDispatcher.Wait(tile102Started.Task, "tile 102 cropped decode in flight");
+            Assert.False(tile102CropToken.IsCancellationRequested);
+            Assert.Null(PreviewImage("102")?.Source);
+            Assert.Null(PreviewImage("103")?.Source);
+
+            // Invalidate arrange while keeping size constant, then switch fit before arrange runs.
+            panel.InvalidateArrange();
+            Assert.False(panel.IsArrangeValid);
+            fixture.View.ChooseTileFit(BooruTileFit.Letterbox);
+
+            // Until arrange runs, the bound bitmap stays alive and the in-flight decode is not orphaned.
+            Assert.Equal(0, crop101Probe.Disposals);
+            Assert.Same(bound101, image101.Source);
+            Assert.False(tile102CropToken.IsCancellationRequested);
+            Assert.True(PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).Bitmaps - gridBitmapsBefore >= 1);
+
+            // Arrange at the same tile size detaches and disposes the old bitmap, cancels 102's old decode, and rebinds all tiles.
+            fixture.Settle();
+            Assert.True(panel.IsArrangeValid);
+            Assert.Same(panel, fixture.View.TilePanel);
+            Assert.Equal(frameSizeBefore, Find<Border>(fixture.Hit("101"), "BooruPreviewFrame:101").Bounds.Size);
+            BooruComponentDispatcher.Wait(crop101Probe.Disposed, "disposal of replaced crop bitmap for 101");
+            Assert.False(disposedWhileBound);
+            Assert.Equal(1, crop101Probe.Disposals);
+            Assert.True(tile102CropToken.IsCancellationRequested);
+
+            preview103.SetResult(widePng);
+            fixture.Until(() => PreviewImage("101")?.Source is Bitmap b101 && b101.PixelSize.Width < cropWidth101
+                && PreviewImage("102")?.Source is Bitmap b102 && b102.PixelSize.Width < cropWidth101
+                && PreviewImage("103")?.Source is Bitmap b103 && b103.PixelSize.Width < cropWidth101,
+                "letterbox previews for loaded and previously loading tiles");
+
+            foreach (string id in new[] { "101", "102", "103" })
+                Assert.Equal(Stretch.Uniform, Assert.IsType<Image>(PreviewImage(id)).Stretch);
+            Assert.True(Volatile.Read(ref letterboxDecodes101) >= 1);
+            Assert.True(Volatile.Read(ref letterboxDecodes102) >= 1);
+            Assert.True(Volatile.Read(ref letterboxDecodes103) >= 1);
+            Assert.Equal(3, fixture.View.DecodedBitmapCountForTests);
+            Assert.Equal(3, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.BooruGrid).Bitmaps - gridBitmapsBefore);
+        }
+        finally
+        {
+            tile102Gate.TrySetResult();
+            preview102.TrySetResult(null);
+            preview103.TrySetResult(null);
+            Config.MediaDecoderOptions.Configure(prior);
+        }
+    });
+
+    [Fact]
     public async Task CompletingAnOriginalAdmissionAfterANewQueryCannotUpdateTheSameId()
     {
         BooruUiHarness harness = new();
@@ -816,6 +940,46 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
     {
         window.KeyPressQwerty(key, modifiers);
         window.KeyReleaseQwerty(key, modifiers);
+    }
+
+    private static byte[] EncodePng(int width, int height)
+    {
+        using SKBitmap source = new(width, height);
+        source.Erase(SKColors.SteelBlue);
+        using SKImage image = SKImage.FromBitmap(source);
+        using SKData encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded.ToArray();
+    }
+
+    private sealed class BitmapDisposalProbe(Action? beforeDispose = null)
+    {
+        private int _disposals;
+        private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal int Disposals => Volatile.Read(ref _disposals);
+        internal Task Disposed => _disposed.Task;
+
+        internal bool RecordDispose()
+        {
+            beforeDispose?.Invoke();
+            bool first = Interlocked.Increment(ref _disposals) == 1;
+            _disposed.TrySetResult();
+            return first;
+        }
+    }
+
+    private sealed class TrackedBitmap(Stream stream, BitmapDisposalProbe probe) : Bitmap(stream)
+    {
+        internal static TrackedBitmap FromPng(byte[] png, BitmapDisposalProbe probe)
+        {
+            using MemoryStream stream = new(png, writable: false);
+            return new TrackedBitmap(stream, probe);
+        }
+
+        public override void Dispose()
+        {
+            if (probe.RecordDispose()) base.Dispose();
+        }
     }
 
     private static void Run(Action test, TimeSpan? timeout = null) => BooruComponentDispatcher.Run(() =>
