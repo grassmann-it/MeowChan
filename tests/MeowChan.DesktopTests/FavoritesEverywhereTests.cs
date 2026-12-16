@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -12,7 +13,9 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
+using MeowChan.Diagnostics;
 using MeowChan.Storage;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
@@ -57,6 +60,34 @@ public sealed class FavoritesEverywhereTests : IDisposable
         Assert.Equal(MediaPanelKeyRoute.None, MediaPanelKeys.Route(Key.M, KeyModifiers.None,
             id => bindings.Matches(new KeyEventArgs { Key = Key.M }, id), panelShown: true, videoOffered: true, nativeInput: false, fromPanel: true));
     }
+
+    [Fact]
+    public void GalleryStepScansTheCoveredReaderOnceBeforeAndOnceAfterDecode() => DownloadWindowFixture.Run(async fixture =>
+    {
+        ResourceId thread = new("fixture", "g", "42");
+        using var first = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false,
+            fileName: "first.png", mediaId: "1", image: BooruUiFixtures.Png(42));
+        using var second = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false,
+            fileName: "second.png", mediaId: "2", image: BooruUiFixtures.Png(43));
+        GalleryEntry left = EntryFor(first), right = EntryFor(second);
+        MainWindow window = fixture.Window;
+        Click(fixture.Find<Button>("ArchiveNavigationButton"));
+        Assert.Equal(MainWindow.WorkspacePage.Archive, window.SelectedPage);
+        Assert.NotNull(await window.OpenMediaGalleryAsync([left, right], left.EntryKey, stillRequested: () => true));
+        // The Reader stays in the visual tree while the gallery covers it.
+        Assert.True(fixture.WindowField<bool>("_galleryCoversWorkspace"));
+        fixture.Layout();
+        Assert.Same(window, TopLevel.GetTopLevel(window.ArchivePage.ReaderPane));
+        using var diagnostics = PerformanceDiagnostics.BeginRun("gallery-favorite-reader", "", "", countEveryEvent: true);
+        MethodInfo move = typeof(MainWindow).GetMethod("MoveGalleryAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await (Task)move.Invoke(window, [1])!;
+        GalleryViewer gallery = Assert.IsType<GalleryViewer>(fixture.Find<ContentControl>("GalleryHost").Content);
+        Assert.Equal(1, gallery.Filmstrip.CurrentIndex);
+        Assert.Equal(2, diagnostics.Snapshot().Events.Count(item => item.Phase == "archive.reader.favorite.controls" && item.Outcome == "scan"));
+
+        GalleryEntry EntryFor(ArchiveAttachmentMatchingTests.Fixture media) => new(
+            new(thread, media.Directory, media.Asset.AssetId), media.Snapshot, media.Asset, null, null, false, false);
+    });
 
     [Fact]
     public void ASelectionIsWrittenAsOneDecisionAndAnUnknownStateIsNeverWritten()
