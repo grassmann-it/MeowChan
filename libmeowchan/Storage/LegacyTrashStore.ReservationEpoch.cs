@@ -20,6 +20,18 @@ internal sealed partial class LegacyTrashStore
 
     internal readonly record struct ReservationFingerprint(long Epoch, RegularProfileFileIdentity Database);
 
+    internal readonly record struct PreviewReservationState(long Epoch, RegularProfileFileIdentity? Database,
+        RegularProfileFileIdentity? Wal, RegularProfileFileIdentity? Journal);
+
+    // Used around a worker's reservation check when publishing an already verified preview on the UI.
+    internal static PreviewReservationState ReadPreviewReservationState(string databasePath)
+    {
+        MutationEpochs.TryGetValue(databasePath, out long epoch);
+        RegularProfileFileIdentity? database = RegularProfileFile.TryGetIdentity(databasePath);
+        return new(epoch, database, database == null ? null : RegularProfileFile.TryGetIdentity(databasePath + "-wal"),
+            database == null ? null : RegularProfileFile.TryGetIdentity(databasePath + "-journal"));
+    }
+
     /// <summary>Test seam: number of times the static reservation readers opened SQLite on the current thread.</summary>
     [ThreadStatic] internal static int ReservationDatabaseOpensOnThread;
 

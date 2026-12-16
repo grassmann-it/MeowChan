@@ -55,7 +55,7 @@ public sealed partial class MediaStore
     private const string DirectoryLeaseFileName = ".meowchan-store.lock";
     private const string LegacyDirectoryLeaseFileName = ".ochan-store.lock";
     private const int ManifestVersion = 5;
-    private const int MaximumManifestBytes = 32 * 1024 * 1024;
+    internal const int MaximumManifestBytes = 32 * 1024 * 1024;
     private const int MaximumRecoveryCandidates = 256;
     private const int MaximumVerificationCacheEntries = 4096;
     private static readonly TimeSpan VerificationCacheLifetime = TimeSpan.FromMinutes(10);

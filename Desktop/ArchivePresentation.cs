@@ -122,6 +122,8 @@ internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
     /// <summary>Height cap of the preview frame for a width that differs from the reader default (textless posts); zero keeps the default cap.</summary>
     public int ThumbnailMaxHeight { get; init; }
     /// <summary>Decodes at explicit pixel bounds for the thread list, an enlarged reader card or a hover preview. The caller releases the result.</summary>
+    // The thread list accepts pixels on the dispatcher while the occurrence proof is still held.
+    internal Func<int, int, Func<bool>, Action<Bitmap?>, CancellationToken, Task>? LoadListPreview { get; init; }
     public Func<int, int, CancellationToken, Task<Bitmap?>>? LoadSized { get; init; }
     /// <summary>
     /// The saved file of this attachment as a gallery entry, for surfaces that decode through the gallery cache (the reader's media

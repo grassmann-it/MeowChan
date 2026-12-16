@@ -106,6 +106,7 @@ public sealed class MediaAssetSnapshot
     public int? ManifestVersion { get; }
     /// <summary>SHA-256 of the exact manifest bytes read, or null when no valid manifest was loaded.</summary>
     public string? Generation { get; }
+    internal (string Name, RegularProfileFileIdentity? Identity)? PhysicalManifest { get; init; }
     public string? Warning { get; }
     internal ImmutableArray<MediaOriginalEvidence> OriginalEvidence { get; }
     internal ImmutableArray<MediaDerivedRepresentation> DerivedRepresentations { get; }
@@ -545,7 +546,10 @@ public sealed partial class MediaStore
         MediaAssetSnapshot snapshot = new(directory, MediaManifestStatus.Available, read.SourceVersion,
             read.Generation, assets, attachmentBindings: read.Manifest.AttachmentBindings,
             originalEvidence: read.Manifest.OriginalEvidence, derivedRepresentations: read.Manifest.DerivedRepresentations,
-            supersedes: read.Manifest.Supersedes);
+            supersedes: read.Manifest.Supersedes)
+        {
+            PhysicalManifest = (fileName, read.Identity)
+        };
         try
         {
             foreach (var pair in read.Manifest.AttachmentBindings)

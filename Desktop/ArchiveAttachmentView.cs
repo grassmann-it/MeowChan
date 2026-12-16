@@ -646,7 +646,7 @@ public sealed class ArchiveAttachmentView : UserControl
         TopLevel? scaleOwner = null;
         void OnPreviewScaleChanged(object? sender, EventArgs e)
         {
-            if (_visible && DataContext is ArchiveAttachmentRow { Compact: true, LoadSized: not null })
+            if (_visible && DataContext is ArchiveAttachmentRow { Compact: true } row && (row.LoadListPreview != null || row.LoadSized != null))
                 RefreshThreadListPreview();
         }
         AttachedToVisualTree += (_, _) =>
@@ -1056,8 +1056,9 @@ public sealed class ArchiveAttachmentView : UserControl
     private async Task LoadAsync()
     {
         if (!_visible || !IsEffectivelyVisible || _bitmap != null || DataContext is not ArchiveAttachmentRow row) return;
+        var loadList = row.LoadListPreview;
         var loadSized = row.Compact ? row.LoadSized : null;
-        if (loadSized == null && row.LoadThumbnail == null) return;
+        if (loadList == null && loadSized == null && row.LoadThumbnail == null) return;
         if (GetLoadingSuspended(this))
         {
             Interlocked.Increment(ref LoadsSkippedWhileSuspended);
@@ -1079,23 +1080,14 @@ public sealed class ArchiveAttachmentView : UserControl
         using CancellationTokenSource loading = new();
         _loading = loading;
         Task<Bitmap?>? pending = null;
+        Task? list = null;
         long loadId = PerformanceDiagnostics.NextId();
         using var measurement = PerformanceDiagnostics.Measure("gallery.thumbnail.load", loadId);
-        try
+        bool Current() => request == _request && !loading.IsCancellationRequested && _visible && IsEffectivelyVisible
+            && ReferenceEquals(DataContext, row) && !GetLoadingSuspended(this);
+
+        void PresentBitmap(Bitmap? bitmap)
         {
-            using (ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest))
-            {
-                if (loadSized == null) pending = row.LoadThumbnail!(loading.Token);
-                else
-                {
-                    double scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-                    int edge = (int)Math.Ceiling(GetValue(ThreadListPreviewSizeProperty) * scaling);
-                    pending = loadSized(edge, edge, loading.Token);
-                }
-            }
-            Bitmap? bitmap = await pending.WaitAsync(LoadTimeout, loading.Token);
-            if (request != _request || loading.IsCancellationRequested || !_visible)
-            { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
             if (bitmap != null && !TryShow(bitmap))
             {
                 MediaTileThumbnails.Release(bitmap);
@@ -1120,15 +1112,39 @@ public sealed class ArchiveAttachmentView : UserControl
             _status.Text = Texts.T(video ? "reader.video" : "archive.inlineUnsupported");
             if (_status.IsVisible && video && row.RetryMediaRead != null) ShowRetry();
         }
+
+        try
+        {
+            using (ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest))
+            {
+                if (loadList != null || loadSized != null)
+                {
+                    double scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+                    int edge = (int)Math.Ceiling(GetValue(ThreadListPreviewSizeProperty) * scaling);
+                    if (loadList != null) list = loadList(edge, edge, Current, PresentBitmap, loading.Token);
+                    else pending = loadSized!(edge, edge, loading.Token);
+                }
+                else pending = row.LoadThumbnail!(loading.Token);
+            }
+            if (list != null)
+            {
+                await list.WaitAsync(LoadTimeout, loading.Token);
+                return;
+            }
+            Bitmap? bitmap = await pending!.WaitAsync(LoadTimeout, loading.Token);
+            if (Current()) PresentBitmap(bitmap);
+            else if (bitmap != null) MediaTileThumbnails.Release(bitmap);
+        }
         catch (OperationCanceledException) when (loading.IsCancellationRequested)
         {
             PerformanceDiagnostics.Record("gallery.thumbnail", "canceled", loadId);
-            if (pending != null) await DisposeLateAsync(pending);
+            if (list != null) await DrainListPreviewAsync(list);
+            else if (pending != null) await DisposeLateAsync(pending);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             loading.Cancel();
-            if (request == _request && _visible)
+            if (request == _request && _visible && ReferenceEquals(DataContext, row))
             {
                 // A file that is gone is a safety fact the badges show (a failure to decode is not).
                 _inTrash = exception is ArchiveAttachmentNotSavedException { Key: "mediaTrash.inTrash" };
@@ -1146,7 +1162,8 @@ public sealed class ArchiveAttachmentView : UserControl
                 if (row.RetryMediaRead != null && (exception is not ArchiveAttachmentNotSavedException
                     || exception is ArchiveAttachmentNotSavedException { Key: "archive.previewMediaReadFailed" })) ShowRetry();
             }
-            if (pending != null) await DisposeLateAsync(pending);
+            if (list != null) await DrainListPreviewAsync(list);
+            else if (pending != null) await DisposeLateAsync(pending);
         }
         finally
         {
@@ -1154,6 +1171,12 @@ public sealed class ArchiveAttachmentView : UserControl
             if (_reloadAfterDrain && _visible && !GetLoadingSuspended(this))
                 OpenActions.Start(LoadAsync, "reader.preview.reload");
         }
+    }
+
+    private static async Task DrainListPreviewAsync(Task pending)
+    {
+        try { await pending; }
+        catch (Exception) { } // The view already reports the timeout.
     }
 
     private static async Task DisposeLateAsync(Task<Bitmap?> pending)

@@ -279,6 +279,7 @@ public partial class MainWindow
         _archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);
         _archivePage.GetFavorites = ReadVisibleLocalFavorites;
         _archivePage.ArchiveDialogPixelsReady = () => InspectorPostFiltersReady;
+        _archivePage.ListPreviewContentRevision = GalleryContentGeneration;
         _archivePage.SnapshotArchiveDialogContent = () =>
         {
             var policy = _session.CreateLocalBooruPreviewPolicy();
