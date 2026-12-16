@@ -668,14 +668,24 @@ internal sealed partial class BooruWorkbenchView
         ConfigureHitCard(tile, row, result);
         string providerFacts = BooruText.ProviderRatingAndScore(post);
         string tooltip = Texts.T("booru.ui.post.title", postId) + " · " + providerFacts;
+        string? tileName = AutomationProperties.GetName(tile);
         tile.SetDescription(BooruText.LocalLoad(row) is { } load ? tooltip + " · " + load : tooltip,
-            AutomationProperties.GetName(tile), AutomationProperties.GetHelpText(tile));
+            tileName, AutomationProperties.GetHelpText(tile));
         tile.GotFocus += (_, e) => tile.Classes.Set("booru-tile-keyboard-focus", WorkspaceFocusInput.IsKeyboard(e.NavigationMethod));
         tile.AddHandler(InputElement.PointerPressedEvent, (_, _) => tile.Classes.Remove("booru-tile-keyboard-focus"),
             RoutingStrategies.Tunnel, handledEventsToo: true);
         tile.SetInfo(_tileInfo);
         picturePreview.TreatmentChanged = tile.SetTreatment;
         tile.SetTreatment(picturePreview.Presentation.Treatment);
+        _resultStatuses.Add(post.Identity, new(tile, current =>
+        {
+            bool saved = current.Load == BooruRowLoad.AlreadyLoaded;
+            WorkspaceChips.SetCornerMark(local, saved ? BooruTileMetrics.LocalMark : null, Texts.T("booru.ui.tile.local"));
+            caption.Padding = TileCaptionPadding(saved);
+            PresentTileSaveStatus(save, current, result, result.LoadCommand(current));
+            tile.SetDescription(BooruText.LocalLoad(current) is { } status ? tooltip + " · " + status : tooltip,
+                tileName, DescribeHitStatus(current, result));
+        }));
         return tile;
     }
 
@@ -712,13 +722,15 @@ internal sealed partial class BooruWorkbenchView
             BorderThickness = new Thickness(0, 1, 0, 0),
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaOverlayScrim"),
             [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.MediaOverlayBorder"),
-            Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8,
-                hasLocal ? WorkspaceTokens.Space(32) : WorkspaceMetrics.Space8, WorkspaceMetrics.Space4),
+            Padding = TileCaptionPadding(hasLocal),
             Child = new DockPanel { HorizontalSpacing = WorkspaceMetrics.Space4, Children = { dotWell, line } }
         };
         AutomationProperties.SetAccessibilityView(caption, AccessibilityView.Raw);
         return caption;
     }
+
+    private static Thickness TileCaptionPadding(bool hasLocal) => new(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8,
+        hasLocal ? WorkspaceTokens.Space(32) : WorkspaceMetrics.Space8, WorkspaceMetrics.Space4);
 
     private sealed class ResultTile(string postId, Panel details, Border caption, Border bar, Button save, CheckBox select, Func<bool> pictureHover) : Border
     {
@@ -738,10 +750,12 @@ internal sealed partial class BooruWorkbenchView
 
         internal void SetDescription(string facts, string? name, string? help)
         {
+            bool firstDescription = _facts is null;
             _facts = facts;
             _name = name;
             _help = help;
-            ViewportToolTip.SetLazyText(this, facts);
+            if (firstDescription) ViewportToolTip.SetLazyText(this, facts);
+            if (_treatment == BooruPreviewTreatment.Show) ApplyAccessibleDescription(exposed: true);
             RefreshToolTip();
         }
 
@@ -760,9 +774,14 @@ internal sealed partial class BooruWorkbenchView
             bool exposed = treatment == BooruPreviewTreatment.Show;
             details.IsVisible = exposed;
             save.IsVisible = treatment != BooruPreviewTreatment.Hide;
+            ApplyAccessibleDescription(exposed);
+            RefreshToolTip();
+        }
+
+        private void ApplyAccessibleDescription(bool exposed)
+        {
             AutomationProperties.SetName(this, exposed ? _name : Texts.T("booru.ui.post.title", PostId));
             AutomationProperties.SetHelpText(this, exposed ? _help : null);
-            RefreshToolTip();
         }
 
         internal void RefreshToolTip()

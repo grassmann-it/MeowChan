@@ -297,7 +297,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AGridHasOnePreviewPerHitAndRestoresTheScrolledHitAfterAnAction(bool separate) => Run(() =>
+    public void AGridHasOnePreviewPerHitAndKeepsFocusOnTheScrolledHitAfterAnAction(bool separate) => Run(() =>
     {
         Texts.SetLanguage("de");
         using Fixture fixture = new(separate, perPage: 10);
@@ -341,8 +341,9 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
 
         ContextMenu menu = OpenContext(fixture.Window, last);
         Click(Item(menu, BooruWorkbenchView.MenuLoad));
-        fixture.Until(() => !ReferenceEquals(last, fixture.Hit("110"))
-            && ReferenceEquals(fixture.Hit("110"), fixture.Window.FocusManager?.GetFocusedElement()), "the rebuilt hit's focus");
+        fixture.Until(() => fixture.Row("110").Load == BooruRowLoad.Queued
+            && ReferenceEquals(last, fixture.Window.FocusManager?.GetFocusedElement()), "the queued hit's focus");
+        Assert.Equal(tiles, fixture.View.TilePanel!.Children.Cast<Border>());
         Assert.Equal(("110", BooruLoadOrigin.Search, "cat"), Assert.Single(fixture.Queue.Loads));
         Assert.True(fixture.Window.IsVisible);
         Assert.True(scroll.Offset.Y > 0);

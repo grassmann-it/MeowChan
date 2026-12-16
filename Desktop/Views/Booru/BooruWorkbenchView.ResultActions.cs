@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
@@ -22,6 +23,55 @@ internal sealed partial class BooruWorkbenchView
         string? WorkViewId = null, string? Reason = null);
 
     private readonly record struct ResultLinkScope(BooruResultTarget Target, object? Tab);
+
+    private sealed record ResultStatus(Border Card, Action<BooruResultRowView> Present, Func<bool>? CanReplaceActions = null);
+
+    private readonly Dictionary<BooruPostKey, ResultStatus> _resultStatuses = new();
+
+    private static bool ResultStatusChanged(BooruResultRowView previous, BooruResultRowView current) =>
+        previous.Load != current.Load || previous.LoadCode != current.LoadCode || previous.Local != current.Local;
+
+    private bool TryUpdateResultStatuses(ImmutableArray<BooruResultRowView> rows)
+    {
+        if (_resultView == BooruResultView.Gallery || _renderedRows.IsDefault || _renderedRows.Length != rows.Length)
+            return false;
+        IReadOnlyList<Control> cards = ResultCards;
+        if (cards.Count != rows.Length) return false;
+
+        // Validate the entire visible page before changing any controls. Structural, authorization and
+        // media-evidence changes still use the full render path.
+        List<(ResultStatus Status, BooruResultRowView Row)> changed = new();
+        for (int i = 0; i < rows.Length; i++)
+        {
+            BooruResultRowView previous = _renderedRows[i], current = rows[i];
+            if (!ReferenceEquals(previous.Post, current.Post) || previous.Media != current.Media) return false;
+            if (!ResultStatusChanged(previous, current)) continue;
+            BooruPostKey post = current.Post.Identity;
+            if (_resultView == BooruResultView.Grid && _tileSize == MediaTileSize.Large && _decodeSavedOriginal is not null
+                && (previous.Load == BooruRowLoad.AlreadyLoaded || current.Load == BooruRowLoad.AlreadyLoaded))
+                return false;
+            if ((previous.LocalState == BooruLocalState.ContentBlocked) != (current.LocalState == BooruLocalState.ContentBlocked)
+                || !_resultStatuses.TryGetValue(post, out ResultStatus? status) || !ReferenceEquals(cards[i], status.Card)
+                || status.CanReplaceActions?.Invoke() == false
+                || !_resultPreviews.TryGetValue(post, out ResultPreview? preview)
+                || preview.Presentation.Treatment != PreviewTreatment(current.Post))
+                return false;
+            changed.Add((status, current));
+        }
+
+        _resultMiddleClick.Cancel();
+        foreach (var (status, row) in changed)
+        {
+            ContextMenuHost.InstalledOn(status.Card)?.Close();
+            if (_sidebarContent is { } content && ReferenceEquals(content.Row.Post, row.Post))
+            {
+                _sidebarPictureMenu?.Close();
+                _sidebarViewMenu?.Close();
+            }
+            status.Present(row);
+        }
+        return true;
+    }
 
     private ResultLinkScope? CaptureResultLink(BooruResultTarget? target) =>
         target != null ? new(target, _tabs.SelectedItem) : null;
@@ -221,12 +271,8 @@ internal sealed partial class BooruWorkbenchView
         internal BooruResultRowView? CurrentRow() => owner._closed ? null : owner._model.Search.ResultRow(target);
     }
 
-    private ResultActions BindResult(BooruSearchView view, BooruResultRowView row)
-    {
-        ResultActions result = new(this, BooruResultTarget.From(view, row));
-        _resultActions.Add(result);
-        return result;
-    }
+    private ResultActions BindResult(BooruSearchView view, BooruResultRowView row) =>
+        new(this, BooruResultTarget.From(view, row));
 
     private void AddResultCommands(BooruResultRowView row, ResultActions result, Panel actions)
     {
