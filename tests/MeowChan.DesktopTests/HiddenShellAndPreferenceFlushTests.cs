@@ -413,6 +413,165 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     }
 
     [Fact]
+    public void WorkspaceNavigationAcrossBundlingWindowsSavesOnlyTheLastPage()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        RunWithShell(async (host, window) =>
+        {
+            await Task.Delay(900);
+            await host.FlushPreferencesAsync();
+            int before = host.ViewPreferenceWrites;
+
+            for (int change = 0; change < 11; change++)
+            {
+                NavigateWorkspaceForPreferenceTest(window, change % 2 == 0 ? MainWindow.WorkspacePage.Archive : MainWindow.WorkspacePage.Downloads);
+                await Task.Delay(350);
+            }
+
+            Assert.Equal(0, host.ViewPreferenceWrites - before);
+            await BooruTestSupport.WaitAsync(() => host.ViewPreferenceWrites > before, "the workspace page debounce", 6000);
+            Assert.Equal(1, host.ViewPreferenceWrites - before);
+            Assert.Equal(Config.LastWorkspacePageArchive, Config.LoadConfig(host.ProfileDirectory).LastWorkspacePage);
+        }, configure: config => config.ArchiveBridgeHintSeen = true);
+    }
+
+    [Fact]
+    public void TheFirstArchiveVisitStillSavesTheHintOnTheOrdinarySchedule()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        RunWithShell(async (host, window) =>
+        {
+            NavigateWorkspaceForPreferenceTest(window, MainWindow.WorkspacePage.Archive);
+            await BooruTestSupport.WaitAsync(() => Config.LoadConfig(host.ProfileDirectory).ArchiveBridgeHintSeen,
+                "the first archive visit saved its hint", 5000);
+            Assert.Equal(Config.LastWorkspacePageArchive, Config.LoadConfig(host.ProfileDirectory).LastWorkspacePage);
+        }, configure: config => config.WorkspacePageSaveDelayMs = Config.WorkspacePageSaveDelayMsMaximum);
+    }
+
+    [Fact]
+    public void HidingTheShellFlushesThePageAndRestoringKeepsItSelected()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        RunWithShell(async (host, window) =>
+        {
+            NavigateWorkspaceForPreferenceTest(window, MainWindow.WorkspacePage.Archive);
+            Assert.Equal(Config.LastWorkspacePageDownloads, Config.LoadConfig(host.ProfileDirectory).LastWorkspacePage);
+
+            window.Hide();
+            await BooruTestSupport.WaitAsync(() => host.Config.LastWorkspacePage == Config.LastWorkspacePageArchive,
+                "the pending page flushed on hide");
+            Assert.Equal(Config.LastWorkspacePageArchive, Config.LoadConfig(host.ProfileDirectory).LastWorkspacePage);
+
+            window.Show();
+            Assert.Equal(MainWindow.WorkspacePage.Archive, window.SelectedPage);
+        }, configure: config =>
+        {
+            config.ArchiveBridgeHintSeen = true;
+            config.WorkspacePageSaveDelayMs = Config.WorkspacePageSaveDelayMsMaximum;
+        });
+    }
+
+    [Fact]
+    public void WorkspacePagesCanRevertAndJoinAnOrdinaryViewWrite()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        RunWithShell(async (host, window) =>
+        {
+            await Task.Delay(900);
+            await host.FlushPreferencesAsync();
+            int before = host.ViewPreferenceWrites;
+            NavigateWorkspaceForPreferenceTest(window, MainWindow.WorkspacePage.Archive);
+            NavigateWorkspaceForPreferenceTest(window, MainWindow.WorkspacePage.Downloads);
+            await host.FlushPreferencesAsync().WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(before, host.ViewPreferenceWrites);
+
+            NavigateWorkspaceForPreferenceTest(window, MainWindow.WorkspacePage.Archive);
+            await host.SaveViewPreferencesAsync(config => config.LastExportDirectory = "/exports/latest").WaitAsync(TimeSpan.FromSeconds(3));
+            Config saved = Config.LoadConfig(host.ProfileDirectory);
+            Assert.Equal(before + 1, host.ViewPreferenceWrites);
+            Assert.Equal(Config.LastWorkspacePageArchive, saved.LastWorkspacePage);
+            Assert.Equal("/exports/latest", saved.LastExportDirectory);
+        }, configure: config =>
+        {
+            config.ArchiveBridgeHintSeen = true;
+            config.WorkspacePageSaveDelayMs = Config.WorkspacePageSaveDelayMsMaximum;
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReturnToTheConfirmedPageSurvivesAnInFlightWrite(bool firstWriteSucceeds)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        RunWithShell(async (host, _) =>
+        {
+            await host.FlushPreferencesAsync();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            host.BeforeFinalWriteIoForTests = unit =>
+            {
+                if (unit != "view" || !entered.TrySetResult()) return;
+                release.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                if (!firstWriteSucceeds) throw new IOException("The first workspace page write failed.");
+            };
+            try
+            {
+                Task first = host.SaveLastWorkspacePageAsync(Config.LastWorkspacePageArchive);
+                Task flush = host.FlushPreferencesAsync();
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Task last = host.SaveLastWorkspacePageAsync(Config.LastWorkspacePageDownloads);
+                Task flushLast = host.FlushPreferencesAsync();
+                release.SetResult();
+
+                if (firstWriteSucceeds) await Task.WhenAll(first, flush, flushLast).WaitAsync(TimeSpan.FromSeconds(5));
+                else await Assert.ThrowsAsync<IOException>(() => Task.WhenAll(first, flush, flushLast).WaitAsync(TimeSpan.FromSeconds(5)));
+                await last.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(0, host.PreferenceWriteCounts.Failed);
+                Assert.Equal(Config.LastWorkspacePageDownloads, Config.LoadConfig(host.ProfileDirectory).LastWorkspacePage);
+            }
+            finally
+            {
+                release.TrySetResult();
+                host.BeforeFinalWriteIoForTests = null;
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClosingFlushesTheLastWorkspacePageBeforeTheDebounceExpires(bool systemShutdown)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string? last = null;
+        RunWithShell(async (host, window) =>
+        {
+            NavigateWorkspaceForPreferenceTest(window, MainWindow.WorkspacePage.Archive);
+            Assert.Equal(Config.LastWorkspacePageDownloads, Config.LoadConfig(host.ProfileDirectory).LastWorkspacePage);
+            if (systemShutdown)
+            {
+                Assert.True(window.PlatformImpl!.Closing!(WindowCloseReason.OSShutdown));
+                await BooruTestSupport.WaitAsync(() => host.IsProfileReleased && window.PlatformImpl == null,
+                    "the system shutdown to release the profile");
+            }
+        }, configure: config =>
+        {
+            config.ArchiveBridgeHintSeen = true;
+            config.WorkspacePageSaveDelayMs = Config.WorkspacePageSaveDelayMsMaximum;
+            config.CloseToTray = systemShutdown;
+        },
+            afterShutdown: profile => last = Config.LoadConfig(profile).LastWorkspacePage);
+        Assert.Equal(Config.LastWorkspacePageArchive, last);
+    }
+
+    private static void NavigateWorkspaceForPreferenceTest(MainWindow window, MainWindow.WorkspacePage page)
+    {
+        window.FindControl<Button>(page + "NavigationButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(page, window.SelectedPage);
+    }
+
+    [Fact]
     public void FlushEndsTheBundlingWindowAndWritesTheNewestValue()
     {
         if (!OperatingSystem.IsLinux()) return;

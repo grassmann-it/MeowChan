@@ -14,7 +14,10 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class DesktopSessionHost
 {
-    private sealed record PreferenceValue(string[] Path, JsonNode? Value, bool Remove, long Revision = 0);
+    private sealed record PreferenceValue(string[] Path, JsonNode? Value, bool Remove, long Revision = 0,
+        string? WorkspacePage = null, long? WorkspacePageDueAt = null);
+    private const string WorkspacePagePreferenceKey = "[\"" + nameof(Config.LastWorkspacePage) + "\"]";
+    private static readonly string[] WorkspacePagePreferencePath = [nameof(Config.LastWorkspacePage)];
     private enum FinalWriteFamilyState { AwaitingStartup, Prepared, Open, CutDraining, Suspended, TerminalOpen, TerminalNoAuthority, Sealed, Released }
     private sealed class FinalWriteUnavailableException(string reason) : InvalidOperationException("Final preferences unavailable: " + reason) { }
 
@@ -94,6 +97,11 @@ internal sealed partial class DesktopSessionHost
     {
         // Only a draft that already waits is written early; a later change starts a normal bundling window again.
         _finalWriteBundlingBypass = _pendingFinalWrites.ContainsKey("view");
+        WakeFinalWriteBundling();
+    }
+
+    private void WakeFinalWriteBundling()
+    {
         TaskCompletionSource? wake = _finalWriteBundlingWake;
         _finalWriteBundlingWake = null;
         wake?.TrySetResult();
@@ -137,6 +145,50 @@ internal sealed partial class DesktopSessionHost
             _downloadQueue.NotifyAdmissionTargetsChanged();
     }
 
+    internal Task SaveLastWorkspacePageAsync(string page)
+    {
+        page = Config.NormalizeLastWorkspacePage(page);
+        lock (_finalWrites)
+        {
+            if (_finalWritesSealed || _finalWriteFamilyState is FinalWriteFamilyState.TerminalNoAuthority or FinalWriteFamilyState.Released)
+                return Task.FromException(new InvalidOperationException("Final preferences unavailable: Stopping without authority."));
+
+            var confirmed = Volatile.Read(ref _confirmedConfig) ?? Config;
+            PreferenceValue? latest = null;
+            Task write = Task.CompletedTask;
+            void Include(IReadOnlyDictionary<string, PreferenceValue> preferences, Task completion)
+            {
+                if (!preferences.TryGetValue(WorkspacePagePreferenceKey, out var value) || latest?.Revision > value.Revision) return;
+                latest = value;
+                write = completion;
+            }
+            if (_activeFinalWrites.TryGetValue("view", out var active)) Include(active.Preferences, active.Completion.Task);
+            foreach (var frozen in _frozenFinalWrites["view"])
+                if (frozen != null) Include(frozen.Preferences, frozen.Completion.Task);
+            if (_pendingFinalWrites.TryGetValue("view", out var pending)) Include(pending.Preferences, pending.Completion.Task);
+            if (_parkedFinalWrites.TryGetValue("view", out var parked)) Include(parked.Preferences, parked.Completion.Task);
+
+            // Record even a return to the confirmed page if a different page is waiting or already in flight.
+            if (page != (latest?.WorkspacePage ?? confirmed.LastWorkspacePage)
+                || (_failedFinalWrites.TryGetValue("view", out var failed) && failed.Preferences.ContainsKey(WorkspacePagePreferenceKey)))
+            {
+                FinalWriteBatch batch = PendingFinalWrite("view");
+                long revision = ++_finalWriteRevision;
+                int delay = confirmed.WorkspacePageSaveDelayMs;
+                batch.Preferences[WorkspacePagePreferenceKey] = new(WorkspacePagePreferencePath, null, false, revision,
+                    page, delay > 0 ? Environment.TickCount64 + delay : null);
+                batch.Revision = revision;
+                StartFinalWriteLoop("view");
+                write = batch.Completion.Task;
+            }
+            return _finalWriteSuspensionError != null ? Task.FromException(_finalWriteSuspensionError) : write;
+        }
+    }
+
+    private static long? WorkspacePageDueAt(FinalWriteBatch? batch) =>
+        batch?.Preferences.Count == 1 && batch.Preferences.TryGetValue(WorkspacePagePreferenceKey, out var page)
+            ? page.WorkspacePageDueAt : null;
+
     internal Task SaveViewPreferencesAsync(Action<Config> change)
     {
         ArgumentNullException.ThrowIfNull(change);
@@ -165,7 +217,7 @@ internal sealed partial class DesktopSessionHost
             if (changed.Count == 0 && failed == null)
             {
                 if (_finalWriteSuspensionError != null) return Task.FromException(_finalWriteSuspensionError);
-                return parked?.Completion.Task ?? pending?.Completion.Task
+                return parked?.Completion.Task ?? (WorkspacePageDueAt(pending) == null ? pending?.Completion.Task : null)
                     ?? _frozenFinalWrites["view"].LastOrDefault(b => b != null)?.Completion.Task ?? active?.Completion.Task ?? Task.CompletedTask;
             }
             var values = new Dictionary<string, PreferenceValue>(StringComparer.Ordinal);
@@ -177,11 +229,13 @@ internal sealed partial class DesktopSessionHost
             { if (frozen != null) ApplyPreferenceValues(predecessor, frozen.Preferences); }
             DiffPreferences(JsonSerializer.SerializeToNode(predecessor, ConfigJsonContext.Default.Config), afterNode, Array.Empty<string>(), values);
             FinalWriteBatch batch = PendingFinalWrite("view");
+            bool wasWaitingForWorkspacePage = WorkspacePageDueAt(batch) != null;
             long revision = ++_finalWriteRevision;
             batch.Preferences.Clear();
             foreach (var pair in values)
                 batch.Preferences[pair.Key] = pair.Value with { Revision = changed.ContainsKey(pair.Key) || !known.TryGetValue(pair.Key, out var prior) ? revision : prior.Revision };
             batch.Revision = revision;
+            if (wasWaitingForWorkspacePage) WakeFinalWriteBundling();
             StartFinalWriteLoop("view");
             return _finalWriteSuspensionError != null ? Task.FromException(_finalWriteSuspensionError) : batch.Completion.Task;
         }
@@ -256,15 +310,25 @@ internal sealed partial class DesktopSessionHost
         {
             FrozenFinalWriteBatch batch;
             Task? bundling = null;
+            TimeSpan delay = TimeSpan.Zero;
             lock (_finalWrites)
             {
                 var slots = _frozenFinalWrites[unit];
                 if (slots[0] is { } first)
                 { batch = first; for (int i = 1; i < slots.Length; i++) slots[i - 1] = slots[i]; slots[^1] = null; }
-                else if (_pendingFinalWrites.ContainsKey(unit))
+                else if (_pendingFinalWrites.TryGetValue(unit, out var pending))
                 {
-                    if (unit == "view" && !bundled && !_finalWriteBundlingBypass && !_finalWritesSealed
-                        && ViewPreferenceBundlingWindow > TimeSpan.Zero)
+                    if (unit == "view" && !_finalWriteBundlingBypass && !_finalWritesSealed)
+                    {
+                        if (WorkspacePageDueAt(pending) is long dueAt)
+                            delay = TimeSpan.FromMilliseconds(dueAt - Environment.TickCount64);
+                        else if (!bundled)
+                        {
+                            delay = ViewPreferenceBundlingWindow;
+                            bundled = true;
+                        }
+                    }
+                    if (delay > TimeSpan.Zero)
                     {
                         _finalWriteBundlingWake ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
                         bundling = _finalWriteBundlingWake.Task;
@@ -281,9 +345,8 @@ internal sealed partial class DesktopSessionHost
             }
             if (bundling != null)
             {
-                // Further changes merge into the same pending draft meanwhile; a flush completes the wake early.
-                await Task.WhenAny(bundling, Task.Delay(ViewPreferenceBundlingWindow)).ConfigureAwait(false);
-                bundled = true;
+                // Recheck the page deadline after waiting: later navigation can extend it without starting another timer.
+                await Task.WhenAny(bundling, Task.Delay(delay)).ConfigureAwait(false);
                 continue;
             }
             bundled = false;
@@ -305,6 +368,9 @@ internal sealed partial class DesktopSessionHost
                         string previousHeaderGraph = Config.StatsHeaderGraph;
                         _profileLease.Admission.RunWithToken(admission, () =>
                         {
+                            if (batch.Preferences.Count == 1 && batch.Preferences.TryGetValue(WorkspacePagePreferenceKey, out var page)
+                                && page.WorkspacePage == Config.LastWorkspacePage)
+                                return false;
                             Config candidate = Config.Clone(); ApplyPreferenceValues(candidate, batch.Preferences); candidate.Validate();
                             candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission); PublishConfig(candidate);
                             Interlocked.Increment(ref _viewPreferenceWrites); return true;
@@ -430,15 +496,23 @@ internal sealed partial class DesktopSessionHost
                 else DiffPreferences(oldObject[key], newObject[key], next, values);
             }
         }
+        else if (path.Length == 1 && path[0] == nameof(Config.LastWorkspacePage) && after is JsonValue page)
+            values[WorkspacePagePreferenceKey] = new(path, null, false, WorkspacePage: page.GetValue<string>());
         else values[JsonSerializer.Serialize(path)] = new(path, after?.DeepClone(), false);
     }
 
     private static void ApplyPreferenceValues(Config config, IReadOnlyDictionary<string, PreferenceValue> values)
     {
         if (values.Count == 0) return;
+        if (values.TryGetValue(WorkspacePagePreferenceKey, out var page) && page.WorkspacePage is { } storedPage)
+        {
+            config.LastWorkspacePage = storedPage;
+            if (values.Count == 1) return;
+        }
         JsonObject document = (JsonObject)JsonSerializer.SerializeToNode(config, ConfigJsonContext.Default.Config)!;
         foreach (PreferenceValue value in values.Values)
         {
+            if (value.WorkspacePage != null) continue;
             JsonObject parent = document;
             foreach (string key in value.Path.Take(value.Path.Length - 1))
             {

@@ -883,6 +883,7 @@ public static class SettingsTransfer
             Language = source.Language,
             WorkspaceMode = source.WorkspaceMode,
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds,
+            WorkspacePageSaveDelayMs = source.WorkspacePageSaveDelayMs,
             SystemNotifyDownloads = source.SystemNotifyDownloads,
             SystemNotifyImports = source.SystemNotifyImports,
             SystemNotifyExports = source.SystemNotifyExports,
