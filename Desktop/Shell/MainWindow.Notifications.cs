@@ -28,11 +28,16 @@ public partial class MainWindow
 {
     private readonly SessionFeedbackStore _feedback = new();
     private SessionFeedback? _shellFeedback;
+    private sealed record BannerNotice(SessionFeedback Entry, IReadOnlyList<FeedbackToastAction>? Actions);
+    private readonly List<BannerNotice> _bannerNotices = new();
+    private readonly List<(Button Button, FeedbackToastAction Action)> _bannerCustomActions = new();
     private bool _feedbackDismissWired;
     private ICommand? _feedbackDismissGesture;
     private sealed record PendingFeedback(string Title, string Message, NotificationType Type, FeedbackCategory Category,
         string Operation, SessionFeedback? Entry, IReadOnlyList<FeedbackToastAction>? Actions, bool Essential);
     private readonly LinkedList<PendingFeedback> _startupNotifications = new();
+
+    internal int ActiveShellBannerCount => _bannerNotices.Count;
 
     // CallerMemberName is a safe fallback for future callers: even an unclassified error is retained.
     private void ShowNotification(string title, string message, NotificationType type,
@@ -92,36 +97,149 @@ public partial class MainWindow
         };
         // Capture first. Neither popup suppression nor a page rebuild can lose the error.
         SessionFeedback? entry = _feedback.Record(category, operation, context, message, details, faultKey: faultKey);
+        IReadOnlyList<FeedbackToastAction>? bannerActions = actions;
+        IReadOnlyList<FeedbackToastAction>? galleryActions = actions;
         if (entry != null)
         {
             // Capture/count repeats even when this occurrence has already been dismissed.
             if (_feedback.IsDismissed(entry)) return;
             if (operation == MediaTrashMoveFailureOperation)
-                actions = [new(() => Texts.T("mediaTrash.open"), () => OpenLegacyTrashAsync(), "trash-2"),
-                    new(() => Texts.T("feedback.open"), () => OpenMediaTrashDiagnosticsAsync(entry), "list")];
+            {
+                FeedbackToastAction openTrash = new(() => Texts.T("mediaTrash.open"), () => OpenLegacyTrashAsync(), "trash-2");
+                bannerActions = [openTrash];
+                galleryActions = [openTrash, new(() => Texts.T("feedback.open"), () => OpenMediaTrashDiagnosticsAsync(entry), "list")];
+                actions = galleryActions;
+            }
+            else if (operation == PluginStartupRepairOperation)
+            {
+                // ShellFeedbackDiagnosticsButton owns the repair action on the shell banner.
+                bannerActions = null;
+            }
             if (GallerySuppressesShellFeedback(operation, essential) && _gallery is { } viewer)
             {
-                if (IsGalleryActionFault(operation)) ShowGalleryActionFeedback(viewer, title, message, type, entry, actions);
+                if (IsGalleryActionFault(operation)) ShowGalleryActionFeedback(viewer, title, message, type, entry, galleryActions);
                 return;
             }
-            _shellFeedback = entry;
-            LocalizeShellFeedbackAction();
-            // Freeze the displayed identity in the command, not a mutable control's Tag/current ID.
-            Button dismiss = ShellFeedbackDismissButton;
-            WireFeedbackDismissGesture(dismiss);
-            dismiss.Command = new DelegateCommand(() => DismissShellFeedback(entry));
-            TextBlock text = ShellActionError;
-            AutomationProperties.SetLiveSetting(text, ToastPolicy.Allows(_config, operation, category, actions is { Count: > 0 }, essential)
-                ? AutomationLiveSetting.Off : AutomationLiveSetting.Assertive);
-            // The icon shows the severity; the screen reader hears it as the first word of the live text (the visible text stays the message).
-            AutomationProperties.SetName(text, MeowChan.Desktop.Controls.WorkspaceBanner.AnnouncedText(type, message));
-            text.Text = message;
-            ShellActionErrorBanner.Type = type;
-            ShellActionErrorBanner.IsVisible = true;
+        }
+        if (ToastPolicy.SelectChannel(category, entry?.Count ?? 1) == FeedbackChannel.Banner && entry != null)
+        {
+            // One channel per occurrence: close any matching popup and drop queued startup popups.
+            WorkspaceToasts.CloseOccurrence(entry);
+            RemoveStartupNotifications(entry);
+            UpsertBannerNotice(entry, bannerActions);
+            PresentShellFeedbackBanner(announce: true);
+            return;
         }
         PendingFeedback feedback = new(title, message, type, category, operation, entry, actions, essential);
         if (!_hasOpened) QueueStartupNotification(feedback);
         else RenderNotification(feedback);
+    }
+
+    private void UpsertBannerNotice(SessionFeedback entry, IReadOnlyList<FeedbackToastAction>? actions)
+    {
+        int existing = _bannerNotices.FindIndex(notice => SessionFeedbackStore.SameOccurrence(notice.Entry, entry));
+        if (existing >= 0)
+        {
+            actions ??= _bannerNotices[existing].Actions;
+            _bannerNotices.RemoveAt(existing);
+        }
+        _bannerNotices.Add(new BannerNotice(entry, actions));
+    }
+
+    private void RemoveStartupNotifications(SessionFeedback entry)
+    {
+        for (LinkedListNode<PendingFeedback>? node = _startupNotifications.First; node != null;)
+        {
+            LinkedListNode<PendingFeedback>? next = node.Next;
+            if (node.Value.Entry is { } queued && SessionFeedbackStore.SameOccurrence(queued, entry))
+                _startupNotifications.Remove(node);
+            node = next;
+        }
+    }
+
+    private bool IsBannerOccurrence(SessionFeedback entry) =>
+        _bannerNotices.Any(notice => SessionFeedbackStore.SameOccurrence(notice.Entry, entry));
+
+    private void PresentShellFeedbackBanner(bool announce)
+    {
+        if (_bannerNotices.Count == 0)
+        {
+            var banner = ShellActionErrorBanner;
+            if (banner.IsKeyboardFocusWithin)
+                RestoreFeedbackDismissFocus();
+            _shellFeedback = null;
+            ClearShellFeedbackCustomActions();
+            banner.IsVisible = false;
+            return;
+        }
+        BannerNotice current = _bannerNotices[^1];
+        SessionFeedback entry = current.Entry;
+        _shellFeedback = entry;
+        RebuildShellFeedbackCustomActions(current.Actions);
+        LocalizeShellFeedbackAction();
+        // Freeze the displayed identity in the command, not a mutable control's Tag/current ID.
+        Button dismiss = ShellFeedbackDismissButton;
+        WireFeedbackDismissGesture(dismiss);
+        dismiss.Command = new DelegateCommand(() => DismissShellFeedback(entry));
+        ApplyShellFeedbackText(entry, announce);
+        ShellActionErrorBanner.IsVisible = true;
+    }
+
+    private void ApplyShellFeedbackText(SessionFeedback entry, bool announce)
+    {
+        NotificationType type = _bannerNotices.Any(notice => notice.Entry.Category == FeedbackCategory.Error)
+            ? NotificationType.Error : NotificationType.Warning;
+        string message = SessionFeedbackStore.FormatBannerMessage(entry, _bannerNotices.Count);
+        TextBlock text = ShellActionError;
+        AutomationProperties.SetLiveSetting(text, announce
+            ? FeedbackToastContent.LiveSettingFor(type == NotificationType.Error
+                ? entry with { Category = FeedbackCategory.Error } : entry)
+            : AutomationLiveSetting.Off);
+        // The icon shows the severity; the screen reader hears it as the first word of the live text (the visible text stays the message).
+        AutomationProperties.SetName(text, MeowChan.Desktop.Controls.WorkspaceBanner.AnnouncedText(type, message));
+        text.Text = message;
+        ShellActionErrorBanner.Type = type;
+    }
+
+    private void RefreshShellFeedbackBanner()
+    {
+        LocalizeShellFeedbackAction();
+        if (_bannerNotices.Count > 0 && ShellActionErrorBanner.IsVisible)
+            ApplyShellFeedbackText(_bannerNotices[^1].Entry, announce: false);
+    }
+
+    private void ClearShellFeedbackCustomActions()
+    {
+        if (_bannerCustomActions.Count == 0) return;
+        foreach (var (button, _) in _bannerCustomActions)
+            ShellFeedbackActions.Children.Remove(button);
+        _bannerCustomActions.Clear();
+    }
+
+    private void RebuildShellFeedbackCustomActions(IReadOnlyList<FeedbackToastAction>? actions)
+    {
+        ClearShellFeedbackCustomActions();
+        if (actions is not { Count: > 0 }) return;
+        for (int index = 0; index < actions.Count; index++)
+        {
+            FeedbackToastAction action = actions[index];
+            Button button = new()
+            {
+                Name = index == 0 ? "ShellFeedbackActionButton" : "ShellFeedbackActionButton" + (index + 1),
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            AutomationProperties.SetAutomationId(button, button.Name);
+            if (action.Icon is { } icon) CommandBindings.ShowIconBeforeText(button, icon, wrapLabel: true);
+            button.Command = new DelegateCommand(() => OpenActions.Start(async () =>
+            {
+                if (_isClosing || !button.IsEnabled) return;
+                button.IsEnabled = false;
+                try { await action.Invoke(); }
+                finally { if (!_isClosing) button.IsEnabled = true; }
+            }, "shell.feedback.action"));
+            _bannerCustomActions.Add((button, action));
+            ShellFeedbackActions.Children.Insert(index, button);
+        }
     }
 
     private void QueueStartupNotification(PendingFeedback feedback)
@@ -201,13 +319,22 @@ public partial class MainWindow
         if (_allowClose) return;
         _feedback.Dismiss(entry);
         WorkspaceToasts.CloseOccurrence(entry);
-        if (_shellFeedback == null || !SessionFeedbackStore.SameOccurrence(_shellFeedback, entry)) return;
-        var banner = ShellActionErrorBanner;
-        // Only move focus when removing the focused banner, never on background publication.
-        if (banner.IsKeyboardFocusWithin)
-            RestoreFeedbackDismissFocus();
-        _shellFeedback = null;
-        banner.IsVisible = false;
+        RemoveStartupNotifications(entry);
+        int removed = _bannerNotices.RemoveAll(notice => SessionFeedbackStore.SameOccurrence(notice.Entry, entry));
+        bool wasDisplayed = _shellFeedback != null && SessionFeedbackStore.SameOccurrence(_shellFeedback, entry);
+        if (!wasDisplayed && removed == 0) return;
+        if (_bannerNotices.Count == 0)
+        {
+            var banner = ShellActionErrorBanner;
+            // Only move focus when removing the focused banner, never on background publication.
+            if (banner.IsKeyboardFocusWithin)
+                RestoreFeedbackDismissFocus();
+            _shellFeedback = null;
+            ClearShellFeedbackCustomActions();
+            banner.IsVisible = false;
+            return;
+        }
+        PresentShellFeedbackBanner(announce: wasDisplayed);
     }
 
     private void RestoreFeedbackDismissFocus()
@@ -242,13 +369,35 @@ public partial class MainWindow
         string label = Texts.T(review ? "plugins.repair.action" : "feedback.open");
         CommandBindings.ApplyLabeled(ShellFeedbackDiagnosticsButton, review ? "navigation.sources" : "navigation.diagnostics",
             label, describe: review ? _ => label : null);
+        foreach (var (button, action) in _bannerCustomActions)
+        {
+            string actionLabel = action.GetLabel();
+            button.Content = actionLabel;
+            AutomationProperties.SetName(button, actionLabel);
+        }
+        UpdateShellFeedbackActionVisibility();
+    }
+
+    private void UpdateShellFeedbackActionVisibility()
+    {
+        bool review = _shellFeedback?.Operation == PluginStartupRepairOperation;
+        bool diagnosticsAlreadyOpen = DiagnosticsSegmentShown && !_largeReaderOpen;
+        bool showDiagnosticsAction = review || !diagnosticsAlreadyOpen;
+        if (!showDiagnosticsAction && ShellFeedbackDiagnosticsButton.IsKeyboardFocusWithin && ShellActionErrorBanner.IsVisible)
+            RestoreFeedbackDismissFocus();
+        bool changed = ShellFeedbackDiagnosticsButton.IsVisible != showDiagnosticsAction;
+        ShellFeedbackDiagnosticsButton.IsVisible = showDiagnosticsAction;
+        bool hasActions = showDiagnosticsAction || _bannerCustomActions.Count > 0;
+        changed |= ShellFeedbackActions.IsVisible != hasActions;
+        ShellFeedbackActions.IsVisible = hasActions;
+        if (changed && _workspaceInitialized) QueueWorkspaceLayout();
     }
 
     private async void OnShellFeedbackActionClick(object? sender, RoutedEventArgs e)
     {
         if (_shellFeedback?.Operation == PluginStartupRepairOperation)
             await OpenActions.RunAsync(ReviewStartupPluginRepairsAsync, PluginStartupRepairOperation);
-        else if (_shellFeedback is { Operation: MediaTrashMoveFailureOperation } entry)
+        else if (_shellFeedback is { } entry)
             await OpenMediaTrashDiagnosticsAsync(entry);
         else
             OnDiagnosticsNavigationClick(sender, e);
@@ -477,6 +626,8 @@ public partial class MainWindow
     {
         // Presentation only: closing a toast is not acknowledgement or recovery.
         WorkspaceToasts.CloseAll(includeEssential: false);
+        _bannerNotices.Clear();
+        ClearShellFeedbackCustomActions();
         ShellActionErrorBanner.IsVisible = false;
         _shellFeedback = null;
         if (_gallery is { } viewer)
@@ -488,14 +639,25 @@ public partial class MainWindow
         if ((feedback.Category is FeedbackCategory.Warning or FeedbackCategory.Error)
             && GallerySuppressesShellFeedback(feedback.Operation, feedback.Essential)) return;
         // Pending startup items retain their captured identity even after diagnostics are cleared.
-        if (feedback.Entry != null && _feedback.IsDismissed(feedback.Entry)) return;
+        if (feedback.Entry != null && (_feedback.IsDismissed(feedback.Entry) || IsBannerOccurrence(feedback.Entry)))
+        {
+            WorkspaceToasts.CloseOccurrence(feedback.Entry);
+            return;
+        }
+        if (ToastPolicy.SelectChannel(feedback.Category, feedback.Entry?.Count ?? 1) == FeedbackChannel.Banner)
+        {
+            if (feedback.Entry != null) WorkspaceToasts.CloseOccurrence(feedback.Entry);
+            return;
+        }
+        bool hasAction = feedback.Actions is { Count: > 0 };
         if (_allowClose || !ToastPolicy.Allows(_config, feedback.Operation, feedback.Category,
-            feedback.Actions is { Count: > 0 }, feedback.Essential)) return;
+            hasAction, feedback.Essential)) return;
         TrackFeedbackReturnFocus();
         WorkspaceToasts.Configure(_config);
+        bool persistAction = ToastPolicy.PersistsActionToast(feedback.Operation, feedback.Category, hasAction, feedback.Essential);
         WorkspaceToasts.Show(feedback.Title, feedback.Message, feedback.Entry, feedback.Type,
-            ToastDuration.For(feedback.Type, feedback.Title.Length + feedback.Message.Length, feedback.Actions is { Count: > 0 },
-                _config.GetFeedbackLimitOptions().Clamped()),
+            ToastDuration.For(feedback.Type, feedback.Title.Length + feedback.Message.Length, hasAction,
+                _config.GetFeedbackLimitOptions().Clamped(), persistAction),
             () => new FeedbackToastContent(feedback.Title, feedback.Message, feedback.Entry, toast =>
             {
                 if (_allowClose) return;

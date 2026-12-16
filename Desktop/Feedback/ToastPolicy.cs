@@ -5,9 +5,30 @@ public enum ToastLevel { Important, IncludeSuccesses, All }
 
 internal enum ToastTopic { Downloads, Library, Sources, Application }
 internal enum ToastImportance { Important, Success, Information }
+internal enum FeedbackChannel { Toast, Banner }
 
 internal static class ToastPolicy
 {
+    /// <summary>
+    /// One visible channel per event: one-time information, success and short undo notices use toasts;
+    /// warnings, errors and repeated/multi-message notices use the top shell banner.
+    /// </summary>
+    internal static FeedbackChannel SelectChannel(FeedbackCategory category, int occurrenceCount = 1) =>
+        category is FeedbackCategory.Error or FeedbackCategory.Warning || occurrenceCount > 1
+            ? FeedbackChannel.Banner
+            : FeedbackChannel.Toast;
+
+    /// <summary>
+    /// One-time important decisions with an explicit action (such as an available update or "What's new") stay
+    /// visible until dismissed or acted on; short undo/restore actions and routine completions expire normally.
+    /// </summary>
+    internal static bool PersistsActionToast(string operation, FeedbackCategory category, bool hasAction, bool essential = false)
+    {
+        if (category == FeedbackCategory.Error) return true;
+        if (!hasAction || essential || operation == "archive.reveal") return false;
+        return Classify(operation, category, hasAction) == ToastImportance.Important;
+    }
+
     internal static bool Allows(Config config, string operation, FeedbackCategory category, bool hasAction,
         bool essential = false)
     {

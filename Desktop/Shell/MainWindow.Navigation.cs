@@ -680,6 +680,7 @@ public partial class MainWindow
             ApplyWorkspacePageHostVisibility(initial);
             UpdateWorkspaceWindowTitle();
             UpdatePageNavigation();
+            UpdateShellFeedbackActionVisibility();
             return;
         }
 
@@ -920,6 +921,7 @@ public partial class MainWindow
         if (page != WorkspacePage.Status) { UpdateSpeedSamplingState(); UpdatePerformanceSamplingState(); RefreshStatusRates(); } // a page gives up its claim when left
         // The segment shown, its claim (statistics only), view, data and focus.
         if (page == WorkspacePage.Status) ActivateStatusSegment();
+        UpdateShellFeedbackActionVisibility();
         if (page == WorkspacePage.Settings) ActivateSettingsEditor();
         if (page == WorkspacePage.Rules && _rulesPage != null)
         {

@@ -140,6 +140,7 @@ public partial class MainWindow
     {
         StatusSegment segment = CurrentStatusSegment;
         _statusPage?.ShowSegment(segment, DesiredStatusSegment);
+        UpdateShellFeedbackActionVisibility();
         if (segment != StatusSegment.Statistics) _statisticsPage?.Deactivate();
         if (segment != StatusSegment.Diagnostics) _diagnosticsPage?.LeaveStatisticsFailures();
         if (segment != StatusSegment.Performance) _performancePage?.Deactivate();
