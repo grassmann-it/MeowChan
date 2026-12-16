@@ -3732,6 +3732,125 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SideBySideArrowKeysFollowActualGripPositionAtMinimumAndNarrowWidths(bool mediaTab) =>
+        RunAsync(async (window, downloads, recent) =>
+        {
+            string profile = window.SessionHost.ProfileDirectory;
+            window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+
+            PanelResizeGrip grip;
+            Control container;
+            if (mediaTab)
+            {
+                downloads.SelectInspectorTab("InspectorMediaTab");
+                InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+                Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
+                await UntilAsync(downloads, () => media.ItemCount == 6, "the Downloads media grid");
+                media.SelectAndReveal(2);
+                await UntilAsync(downloads, () => window.InspectorMediaStage?.Shown != null && stageHost.IsEffectivelyVisible,
+                    "the Media stage picture");
+                grip = downloads.Find<PanelResizeGrip>("InspectorMediaStageGrip");
+                container = downloads.Find<Grid>("InspectorMediaContent");
+            }
+            else
+            {
+                await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the right-dock Posts split");
+                Assert.True(recent.TryRevealPost("104"));
+                await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the Posts stage picture");
+                grip = downloads.Find<PanelResizeGrip>("InspectorSplitGrip");
+                container = downloads.Find<Grid>("InspectorRecentPosts");
+            }
+
+            Border dock = downloads.Find<Border>("WorkspaceInspector");
+            Grid slot = downloads.Find<Grid>("InspectorPreviewSlot");
+            Grid contentGrid = downloads.Find<Grid>("WorkspaceContentGrid");
+            double chrome = dock.Bounds.Width - slot.Bounds.Width;
+
+            async Task SetSlotWidthAsync(double targetSlotWidth)
+            {
+                contentGrid.ColumnDefinitions[2].Width = new GridLength(targetSlotWidth + chrome);
+                downloads.Layout();
+                await UntilAsync(downloads, () => Math.Abs(slot.Bounds.Width - targetSlotWidth) <= 0.5
+                    && Math.Abs(container.Bounds.Width - targetSlotWidth) <= 0.5
+                    && grip.Orientation == Orientation.Vertical,
+                    $"side-by-side slot width {targetSlotWidth} DIP");
+            }
+
+            double GripLeft() => StageBoundsIn(grip, container).Left;
+
+            // At 698 DIP there is zero movable room (320 + 18 + 360 = 698): movement keys must neither move nor save.
+            await SetSlotWidthAsync(698);
+            double lockedLeft = GripLeft();
+            Assert.Equal(ThreadPreviewRules.SplitPostsMinimum, lockedLeft, 1d);
+            Assert.True(grip.Focus(NavigationMethod.Tab));
+            foreach (Key key in new[] { Key.Right, Key.Left, Key.Home, Key.End })
+                grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+            downloads.Layout();
+            await window.SessionHost.SaveViewPreferencesAsync(_ => { });
+            Assert.Equal(lockedLeft, GripLeft(), 0.5);
+            Assert.Equal(58, window.SessionHost.Config.InspectorStageRightPercent);
+            Assert.Equal(42, window.SessionHost.Config.InspectorSplitPostsPercent);
+            Config savedAt698 = Config.LoadConfig(profile);
+            Assert.Equal(58, savedAt698.InspectorStageRightPercent);
+            Assert.Equal(42, savedAt698.InspectorSplitPostsPercent);
+
+            // At 720 DIP (span = 702), 42% posts (294.84) is clamped to 320 with 22 DIP of room to the right.
+            await SetSlotWidthAsync(720);
+            double clampedLeft = GripLeft();
+            Assert.Equal(ThreadPreviewRules.SplitPostsMinimum, clampedLeft, 1d);
+            Assert.True(grip.Focus(NavigationMethod.Tab));
+
+            // Pushing further left into the 320 DIP minimum wall must neither move nor save.
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left });
+            downloads.Layout();
+            await window.SessionHost.SaveViewPreferencesAsync(_ => { });
+            Assert.Equal(clampedLeft, GripLeft(), 0.5);
+            Assert.Equal(58, window.SessionHost.Config.InspectorStageRightPercent);
+            Assert.Equal(42, window.SessionHost.Config.InspectorSplitPostsPercent);
+            Assert.Equal(58, Config.LoadConfig(profile).InspectorStageRightPercent);
+
+            // One Right press must immediately move the visible grip from 320 DIP and persist the matching share.
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            downloads.Layout();
+            await window.SessionHost.SaveViewPreferencesAsync(_ => { });
+            double afterFirstRight = GripLeft();
+            Assert.True(afterFirstRight > clampedLeft + 4,
+                $"Expected first Right press at 720 DIP to move the visible grip past {clampedLeft}, got {afterFirstRight}.");
+            int firstRightStagePercent = window.SessionHost.Config.InspectorStageRightPercent;
+            Assert.Equal(53, firstRightStagePercent);
+            Assert.Equal(47, window.SessionHost.Config.InspectorSplitPostsPercent);
+            Assert.Equal(firstRightStagePercent, Config.LoadConfig(profile).InspectorStageRightPercent);
+
+            // Reaching the right limit (342 DIP) must stop saving on further Right presses.
+            for (int step = 0; step < 5; step++)
+                grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            downloads.Layout();
+            await window.SessionHost.SaveViewPreferencesAsync(_ => { });
+            double atRightWall = GripLeft();
+            int rightWallStagePercent = window.SessionHost.Config.InspectorStageRightPercent;
+            int rightWallPostsPercent = window.SessionHost.Config.InspectorSplitPostsPercent;
+            Assert.Equal(720 - DetailsDockRules.Grip - ThreadPreviewRules.SplitMediaMinimum, atRightWall, 1d);
+
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+            downloads.Layout();
+            await window.SessionHost.SaveViewPreferencesAsync(_ => { });
+            Assert.Equal(atRightWall, GripLeft(), 0.5);
+            Assert.Equal(rightWallStagePercent, window.SessionHost.Config.InspectorStageRightPercent);
+            Assert.Equal(rightWallPostsPercent, window.SessionHost.Config.InspectorSplitPostsPercent);
+            Assert.Equal(rightWallStagePercent, Config.LoadConfig(profile).InspectorStageRightPercent);
+        }, configure: config =>
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+            config.DownloadsInspectorDockWidth = 720;
+            config.InspectorSplitMode = InspectorSplitMode.On;
+            config.InspectorSplitPostsPercent = 42;
+            config.InspectorStageRightPercent = 58;
+        });
+
+    [Theory]
     [InlineData(ThreadPreviewPlacement.Right)]
     [InlineData(ThreadPreviewPlacement.Bottom)]
     public Task SplitPostSelectionKeepsThumbnailsAndRowGeometry(ThreadPreviewPlacement placement) =>

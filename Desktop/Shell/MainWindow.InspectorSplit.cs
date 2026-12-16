@@ -58,6 +58,7 @@ public partial class MainWindow
     private bool _inspectingMediaPost;
     private int _inspectorSplitDragStartPercent;
     private int _inspectorSplitDragPercent;
+    private double _inspectorSplitDragStartStageWidth;
     private ThreadPreviewSlot _inspectorSplitDragSlot;
     private bool _inspectorSplitDragStacked;
     private bool _inspectorSplitDragging;
@@ -164,6 +165,10 @@ public partial class MainWindow
             _inspectorSplitDragStacked = InspectorSplitStacked;
             _inspectorSplitDragStartPercent = _inspectorSplitDragPercent = InspectorPostsPercent();
             _inspectorSplitDragChanged = false;
+            if (!_inspectorSplitDragStacked)
+                _inspectorSplitDragStartStageWidth = ThreadPreviewRules.EffectiveBesideStageWidth(
+                    InspectorSplitSpan, 100 - _inspectorSplitDragStartPercent,
+                    ThreadPreviewRules.SplitMediaMinimum, ThreadPreviewRules.SplitPostsMinimum);
         };
         InspectorSplitGrip.ResizeMoved = delta =>
         {
@@ -175,7 +180,19 @@ public partial class MainWindow
             }
             double span = InspectorSplitSpan;
             if (span <= 0) return;
-            SetInspectorSplitPercent(InspectorDividerPercent(_inspectorSplitDragStartPercent, InspectorSplitStacked ? -delta : delta, span));
+            int? nextPostsPercent;
+            if (!_inspectorSplitDragStacked)
+            {
+                int currentStage = _config.InspectorStagePercent(_downloadsDetailsAtBottom, stacked: false, posts: true);
+                int startStage = 100 - _inspectorSplitDragStartPercent;
+                int? nextStage = ThreadPreviewRules.DragBesideStagePercent(span, _inspectorSplitDragStartStageWidth, -delta,
+                    startStage, currentStage, ThreadPreviewRules.SplitMediaMinimum, ThreadPreviewRules.SplitPostsMinimum,
+                    100 - Config.InspectorSplitPostsPercentMaximum, 100 - Config.InspectorSplitPostsPercentMinimum);
+                nextPostsPercent = nextStage is int stage ? 100 - stage : null;
+            }
+            else nextPostsPercent = InspectorDividerPercent(_inspectorSplitDragStartPercent, -delta, span);
+            if (nextPostsPercent is not int percent) return;
+            SetInspectorSplitPercent(percent);
             _inspectorSplitDragPercent = _config.InspectorSplitPostsPercent;
             _inspectorSplitDragChanged = _inspectorSplitDragPercent != _inspectorSplitDragStartPercent;
         };
@@ -183,9 +200,10 @@ public partial class MainWindow
         {
             bool active = _inspectorSplitDragging && DownloadsDetailsSlot == _inspectorSplitDragSlot
                 && InspectorSplitStacked == _inspectorSplitDragStacked;
+            bool changed = _inspectorSplitDragChanged;
             _inspectorSplitDragging = false;
             _inspectorSplitDragChanged = false;
-            if (!active) return;
+            if (!active || !changed) return;
             SetInspectorSplitPercent(_inspectorSplitDragPercent);
             SaveInspectorSplitPercent();
         };
@@ -333,8 +351,10 @@ public partial class MainWindow
 
     internal bool InspectorSplitStacked => InspectorSplitGrip.Orientation == Orientation.Horizontal;
 
-    private double InspectorSplitSpan => (InspectorSplitStacked ? InspectorRecentPosts.Bounds.Height
-        : InspectorRecentPosts.Bounds.Width) - DetailsDockRules.Grip;
+    private double InspectorSplitSpan => (InspectorSplitStacked
+        ? InspectorRecentPosts.Bounds.Height
+        : (InspectorPreviewSlot.Bounds.Width > 0 ? InspectorPreviewSlot.Bounds.Width : InspectorRecentPosts.Bounds.Width))
+        - DetailsDockRules.Grip;
 
     private void SetInspectorSplitPercent(int percent)
     {
@@ -363,21 +383,62 @@ public partial class MainWindow
 
     private bool ResizeInspectorSplitWithKey(Key key)
     {
-        int step = Math.Max(1, InspectorDividerPercent(0, DetailsDockRules.KeyStep, Math.Max(1, InspectorSplitSpan)));
-        int percent = key switch
+        bool stacked = InspectorSplitStacked;
+        int currentPosts = InspectorPostsPercent();
+        int? percent;
+        if (!stacked)
         {
-            Key.Up when InspectorSplitStacked => InspectorPostsPercent() + step,
-            Key.Down when InspectorSplitStacked => InspectorPostsPercent() - step,
-            Key.Left when !InspectorSplitStacked => InspectorPostsPercent() - step,
-            Key.Right when !InspectorSplitStacked => InspectorPostsPercent() + step,
-            Key.Home => Config.InspectorSplitPostsPercentMinimum,
-            Key.End => Config.InspectorSplitPostsPercentMaximum,
-            Key.Enter => 100 - Config.InspectorStagePercentDefault(_downloadsDetailsAtBottom, InspectorSplitStacked, posts: true),
-            _ => -1
-        };
-        if (percent < 0) return false;
-        SetInspectorSplitPercent(percent);
-        SaveInspectorSplitPercent();
+            double span = InspectorSplitSpan;
+            int currentStage = 100 - currentPosts;
+            int minStagePercent = 100 - Config.InspectorSplitPostsPercentMaximum;
+            int maxStagePercent = 100 - Config.InspectorSplitPostsPercentMinimum;
+            int? stagePercent;
+            switch (key)
+            {
+                case Key.Left:
+                    stagePercent = ThreadPreviewRules.StepBesideStagePercent(span, currentStage, direction: 1, DetailsDockRules.KeyStep,
+                        ThreadPreviewRules.SplitMediaMinimum, ThreadPreviewRules.SplitPostsMinimum, minStagePercent, maxStagePercent);
+                    break;
+                case Key.Right:
+                    stagePercent = ThreadPreviewRules.StepBesideStagePercent(span, currentStage, direction: -1, DetailsDockRules.KeyStep,
+                        ThreadPreviewRules.SplitMediaMinimum, ThreadPreviewRules.SplitPostsMinimum, minStagePercent, maxStagePercent);
+                    break;
+                case Key.Home:
+                    stagePercent = ThreadPreviewRules.ExtremeBesideStagePercent(span, currentStage, toMaximum: true,
+                        ThreadPreviewRules.SplitMediaMinimum, ThreadPreviewRules.SplitPostsMinimum, minStagePercent, maxStagePercent);
+                    break;
+                case Key.End:
+                    stagePercent = ThreadPreviewRules.ExtremeBesideStagePercent(span, currentStage, toMaximum: false,
+                        ThreadPreviewRules.SplitMediaMinimum, ThreadPreviewRules.SplitPostsMinimum, minStagePercent, maxStagePercent);
+                    break;
+                case Key.Enter:
+                    stagePercent = Config.InspectorStagePercentDefault(_downloadsDetailsAtBottom, stacked: false, posts: true);
+                    break;
+                default:
+                    return false;
+            }
+            percent = stagePercent is int nextStage ? 100 - nextStage : null;
+        }
+        else
+        {
+            int step = Math.Max(1, InspectorDividerPercent(0, DetailsDockRules.KeyStep, Math.Max(1, InspectorSplitSpan)));
+            percent = key switch
+            {
+                Key.Up => currentPosts + step,
+                Key.Down => currentPosts - step,
+                Key.Home => Config.InspectorSplitPostsPercentMinimum,
+                Key.End => Config.InspectorSplitPostsPercentMaximum,
+                Key.Enter => 100 - Config.InspectorStagePercentDefault(_downloadsDetailsAtBottom, stacked: true, posts: true),
+                _ => null
+            };
+            if (percent == null) return false;
+        }
+        if (percent is int next)
+        {
+            SetInspectorSplitPercent(next);
+            if (InspectorPostsPercent() != currentPosts)
+                SaveInspectorSplitPercent();
+        }
         return true;
     }
 

@@ -52,6 +52,7 @@ public partial class MainWindow
     private (string Key, double Width, double Height)? _inspectorStageAttempt;
     private int _inspectorStageDragStartPercent;
     private int _inspectorStageDragPercent;
+    private double _inspectorStageDragStartWidth;
     private bool _inspectorStageDragBottom, _inspectorStageDragBeside, _inspectorStageDragOnRight, _inspectorStageBeside, _inspectorStageOnRight;
     private bool _inspectorStageDragging, _inspectorStageDragChanged;
     private bool _inspectorMediaDockPlacementPending;
@@ -100,6 +101,13 @@ public partial class MainWindow
             _inspectorStageDragBeside = _inspectorStageBeside;
             _inspectorStageDragOnRight = _inspectorStageOnRight;
             _inspectorStageDragStartPercent = _inspectorStageDragPercent = _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
+            if (_inspectorStageBeside)
+            {
+                double total = InspectorMediaContent.Bounds.Width - DetailsDockRules.Grip;
+                var (minStage, minOther) = InspectorStageBesideMinimums(bottom, _inspectorStageOnRight);
+                _inspectorStageDragStartWidth = ThreadPreviewRules.EffectiveBesideStageWidth(
+                    total, _inspectorStageDragStartPercent, minStage, minOther);
+            }
         };
         InspectorMediaStageGrip.ResizeMoved = delta =>
         {
@@ -114,7 +122,18 @@ public partial class MainWindow
             double total = (_inspectorStageBeside ? InspectorMediaContent.Bounds.Width : InspectorMediaContent.Bounds.Height) - DetailsDockRules.Grip;
             if (total <= 0) return;
             double signedDelta = _inspectorStageDragOnRight ? -delta : delta;
-            SetInspectorStagePercent(bottom, InspectorDividerPercent(_inspectorStageDragStartPercent, signedDelta, total));
+            int? next;
+            if (_inspectorStageBeside)
+            {
+                var (minStage, minOther) = InspectorStageBesideMinimums(bottom, _inspectorStageDragOnRight);
+                int current = _config.InspectorStagePercent(bottom, stacked: false);
+                next = ThreadPreviewRules.DragBesideStagePercent(total, _inspectorStageDragStartWidth, signedDelta,
+                    _inspectorStageDragStartPercent, current, minStage, minOther,
+                    Config.InspectorStagePercentMinimum, Config.InspectorStagePercentMaximum);
+            }
+            else next = InspectorDividerPercent(_inspectorStageDragStartPercent, signedDelta, total);
+            if (next is not int percent) return;
+            SetInspectorStagePercent(bottom, percent);
             _inspectorStageDragPercent = _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
             _inspectorStageDragChanged = _inspectorStageDragPercent != _inspectorStageDragStartPercent;
         };
@@ -124,9 +143,10 @@ public partial class MainWindow
                 && _inspectorStageBeside == _inspectorStageDragBeside
                 && _inspectorStageOnRight == _inspectorStageDragOnRight;
             bool bottom = _inspectorStageDragBottom;
+            bool changed = _inspectorStageDragChanged;
             _inspectorStageDragging = false;
             _inspectorStageDragChanged = false;
-            if (!active) return;
+            if (!active || !changed) return;
             SetInspectorStagePercent(bottom, _inspectorStageDragPercent);
             SaveInspectorStagePercent(bottom);
         };
@@ -330,27 +350,67 @@ public partial class MainWindow
         }), "inspector.media-stage-share");
     }
 
+    private (double MinStage, double MinOther) InspectorStageBesideMinimums(bool bottom, bool stageOnRight) =>
+        !bottom && stageOnRight
+            ? (ThreadPreviewRules.SplitMediaMinimum, ThreadPreviewRules.SplitPostsMinimum)
+            : (Config.InspectorStageMinimumPaneWidth, Config.InspectorStageMinimumPaneWidth);
+
     private bool ResizeInspectorStageWithKey(Key key)
     {
         bool bottom = _downloadsDetailsAtBottom;
-        int current = _config.InspectorStagePercent(bottom, !_inspectorStageBeside);
-        double span = (_inspectorStageBeside ? InspectorMediaContent.Bounds.Width : InspectorMediaContent.Bounds.Height) - DetailsDockRules.Grip;
-        int step = Math.Max(1, InspectorDividerPercent(0, DetailsDockRules.KeyStep, Math.Max(1, span)));
-        int percent = key switch
+        bool beside = _inspectorStageBeside;
+        int current = _config.InspectorStagePercent(bottom, !beside);
+        int? percent;
+        if (beside)
         {
-            Key.Left when _inspectorStageBeside => _inspectorStageOnRight ? current + step : current - step,
-            Key.Right when _inspectorStageBeside => _inspectorStageOnRight ? current - step : current + step,
-            Key.Up when !_inspectorStageBeside => current - step,
-            Key.Down when !_inspectorStageBeside => current + step,
-            Key.Home => _inspectorStageOnRight ? Config.InspectorStagePercentMaximum : Config.InspectorStagePercentMinimum,
-            Key.End => _inspectorStageOnRight ? Config.InspectorStagePercentMinimum : Config.InspectorStagePercentMaximum,
-            Key.Enter => Config.InspectorStagePercentDefault(bottom, !_inspectorStageBeside),
-            _ => -1
-        };
-        if (percent < 0) return false;
-        SetInspectorStagePercent(bottom, percent);
-        if (_config.InspectorStagePercent(bottom, !_inspectorStageBeside) != current)
-            SaveInspectorStagePercent(bottom);
+            double span = InspectorMediaContent.Bounds.Width - DetailsDockRules.Grip;
+            var (minStage, minOther) = InspectorStageBesideMinimums(bottom, _inspectorStageOnRight);
+            switch (key)
+            {
+                case Key.Left:
+                    percent = ThreadPreviewRules.StepBesideStagePercent(span, current, _inspectorStageOnRight ? 1 : -1, DetailsDockRules.KeyStep,
+                        minStage, minOther, Config.InspectorStagePercentMinimum, Config.InspectorStagePercentMaximum);
+                    break;
+                case Key.Right:
+                    percent = ThreadPreviewRules.StepBesideStagePercent(span, current, _inspectorStageOnRight ? -1 : 1, DetailsDockRules.KeyStep,
+                        minStage, minOther, Config.InspectorStagePercentMinimum, Config.InspectorStagePercentMaximum);
+                    break;
+                case Key.Home:
+                    percent = ThreadPreviewRules.ExtremeBesideStagePercent(span, current, toMaximum: _inspectorStageOnRight,
+                        minStage, minOther, Config.InspectorStagePercentMinimum, Config.InspectorStagePercentMaximum);
+                    break;
+                case Key.End:
+                    percent = ThreadPreviewRules.ExtremeBesideStagePercent(span, current, toMaximum: !_inspectorStageOnRight,
+                        minStage, minOther, Config.InspectorStagePercentMinimum, Config.InspectorStagePercentMaximum);
+                    break;
+                case Key.Enter:
+                    percent = Config.InspectorStagePercentDefault(bottom, stacked: false);
+                    break;
+                default:
+                    return false;
+            }
+        }
+        else
+        {
+            double span = InspectorMediaContent.Bounds.Height - DetailsDockRules.Grip;
+            int step = Math.Max(1, InspectorDividerPercent(0, DetailsDockRules.KeyStep, Math.Max(1, span)));
+            percent = key switch
+            {
+                Key.Up => current - step,
+                Key.Down => current + step,
+                Key.Home => Config.InspectorStagePercentMinimum,
+                Key.End => Config.InspectorStagePercentMaximum,
+                Key.Enter => Config.InspectorStagePercentDefault(bottom, stacked: true),
+                _ => null
+            };
+            if (percent == null) return false;
+        }
+        if (percent is int next)
+        {
+            SetInspectorStagePercent(bottom, next);
+            if (_config.InspectorStagePercent(bottom, !beside) != current)
+                SaveInspectorStagePercent(bottom);
+        }
         return true;
     }
 
