@@ -2153,9 +2153,12 @@ public sealed class BooruMediaSidebarTests
 
         Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
         Window window = new() { Content = view, Width = 1400, Height = 900 };
+        using RenderTargetBitmap reservedPreview = new(new PixelSize(1024, (Config.ActivePreviewMiBMinimum - 1) * 256));
         try
         {
-            Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = 1 });
+            // The configured budget is clamped to 8 MiB. Leave 1 MiB available to the grid.
+            Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = Config.ActivePreviewMiBMinimum });
+            Assert.True(PreviewPixelBudget.Shared.TryShow(reservedPreview, PreviewOwner.GalleryStrip));
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             Dispatcher.UIThread.RunJobs();
@@ -2232,6 +2235,7 @@ public sealed class BooruMediaSidebarTests
         finally
         {
             window.Close();
+            PreviewPixelBudget.Shared.Withdraw(reservedPreview, PreviewOwner.GalleryStrip);
             Config.MediaDecoderOptions.Configure(prior);
         }
     });
