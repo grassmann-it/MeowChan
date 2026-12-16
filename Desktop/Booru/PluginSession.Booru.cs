@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Plugins;
@@ -72,7 +73,7 @@ internal sealed partial class PluginSession
         }
     });
 
-    internal BooruSearchTabStore CreateBooruSearchTabStore(ProfileLease lease)
+    internal BooruSearchTabStore CreateBooruSearchTabStore(ProfileLease lease, BooruCatalogStore? sessionCatalog = null)
     {
         IReadOnlyDictionary<string, BooruProviderBinding> sources = BooruSources;
         return new(lease, _logger, target =>
@@ -81,7 +82,7 @@ internal sealed partial class PluginSession
             BooruAccountOperations operation = target.PostId is null ? BooruAccountOperations.Search : BooruAccountOperations.ReadPost;
             return binding.Source.Account is { Access: BooruAccountAccess.Optional or BooruAccountAccess.Required } account
                 && account.Operations.HasFlag(operation);
-        });
+        }, sessionCatalog);
     }
 
     /// <summary>The Danbooru binding, when an active plugin declares the Danbooru post-search source; otherwise null.</summary>

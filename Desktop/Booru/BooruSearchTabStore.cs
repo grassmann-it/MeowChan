@@ -140,7 +140,7 @@ internal sealed record BooruSearchTabState(int ActiveIndex, BooruSearchTabTarget
 
 /// <summary>Stores profile-local tab snapshots, without transfer state or exception data.</summary>
 internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = null,
-    Func<BooruSearchTabTarget, bool>? requiresAnonymousEvidence = null)
+    Func<BooruSearchTabTarget, bool>? requiresAnonymousEvidence = null, BooruCatalogStore? sessionCatalog = null)
 {
     internal const string FileName = BooruTabDocument.FileName;
     internal const string TitlesFileName = BooruTabDocument.TitlesFileName;
@@ -184,7 +184,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     private readonly ILogger _logger = logger ?? Log.Logger;
     private readonly BooruContentProfileStore _contentStore = new(lease);
     // Change notices are shared by every catalog store of this lease.
-    private readonly BooruCatalogStore _catalog = new(lease.ProfileDirectory, lease);
+    private readonly BooruCatalogStore _catalog = sessionCatalog ?? new(lease.ProfileDirectory, lease);
 
     /// <summary>Raised when stored Booru claims or their confirmation change (rating upgrades, pending fence).</summary>
     internal event Action? CatalogContentChanged
