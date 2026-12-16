@@ -195,7 +195,7 @@ internal sealed partial class BooruWorkbenchView
     private BooruTilePanel? _tiles;
     private readonly TileHoverPreview _tileHoverPreview = new();
     private TopLevel? _gridPreviewScaleOwner;
-    private (double Width, int Columns, int Rows, double Scale, int BudgetMiB, MediaTileSize Size, BooruTileFit Fit)? _gridPreviewLayout;
+    private (double Width, int Columns, int Rows, double Scale, int BudgetMiB, MediaTileSize Size, BooruTileFit Fit, int MaximumWidth)? _gridPreviewLayout;
     private (BooruTilePanel Panel, BooruResultRevision Revision, Control Tile, IInputElement Focused)? _pendingFocusedTileReveal;
     private IDisposable? _gridPreviewResize;
     private bool _syncingView;
@@ -344,7 +344,8 @@ internal sealed partial class BooruWorkbenchView
                     var layout = (Width: tiles.Bounds.Width, Columns: tiles.MeasuredColumns, Rows: tiles.MeasuredRows,
                         Scale: _gridPreviewScaleOwner?.RenderScaling ?? 1,
                         BudgetMiB: Config.MediaDecoderOptions.Current.ActivePreviewMiB,
-                        Size: _tileSize, Fit: _tileFit);
+                        Size: _tileSize, Fit: _tileFit,
+                        MaximumWidth: ReadGallerySampleSettings().MaximumWidth);
                     _gridPreviewLayout = layout;
                     UpdateGridPreviewTargets(layout.Scale, layout.BudgetMiB);
                 }
@@ -513,11 +514,12 @@ internal sealed partial class BooruWorkbenchView
         if (_closed || _tiles is not { IsArrangeValid: true, Bounds.Width: > 0 } tiles) return;
         TryRevealPendingFocusedTile(tiles);
         var layout = (Width: tiles.Bounds.Width, Columns: tiles.MeasuredColumns, Rows: tiles.MeasuredRows, Scale: _gridPreviewScaleOwner?.RenderScaling ?? 1,
-            BudgetMiB: Config.MediaDecoderOptions.Current.ActivePreviewMiB, Size: _tileSize, Fit: _tileFit);
+            BudgetMiB: Config.MediaDecoderOptions.Current.ActivePreviewMiB, Size: _tileSize, Fit: _tileFit,
+            MaximumWidth: ReadGallerySampleSettings().MaximumWidth);
         if (_gridPreviewLayout == layout) return;
-        bool firstLayout = _gridPreviewLayout is null;
+        bool immediate = _gridPreviewLayout is not { } previous || previous.MaximumWidth != layout.MaximumWidth;
         _gridPreviewLayout = layout;
-        if (firstLayout)
+        if (immediate)
         {
             UpdateGridPreviewTargets(layout.Scale, layout.BudgetMiB);
             return;

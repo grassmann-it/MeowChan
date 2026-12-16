@@ -164,6 +164,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly Dictionary<(BooruPostKey Post, ThumbnailTarget Target), SavedTileOriginal> _savedTileOriginals = new();
     private readonly Dictionary<BooruPostKey, ResultPreview> _resultPreviews = new();
     private Func<BooruPostKey, BooruGallerySampleLimits, CancellationToken, Task<Bitmap?>>? _decodeSavedOriginal;
+    private (int Bytes, int MaximumPixels, int MaximumWidth)? _renderedGridDisplayLimits;
     private bool _bitmapsHidden;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly IDisposable _keyContextHost;
@@ -1243,6 +1244,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             PruneBitmaps();
             _renderedRows = default;
         }
+        bool displayLimitsChanged = _renderedGridDisplayLimits != previews.DisplayLimits;
+        _renderedGridDisplayLimits = previews.DisplayLimits;
         if (_renderedRows != shown)
         {
             _renderedRows = shown;
@@ -1250,6 +1253,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? preview)) UpdatePreview(row, preview, previews);
             if (!rebuild && _resultView == BooruResultView.Gallery && !shown.IsEmpty) ShowInGallery(view);
         }
+        if (!rebuild && displayLimitsChanged && _resultView == BooruResultView.Grid && _tileSize == MediaTileSize.Large)
+            RefreshSavedTileOriginalsForLimits(previews);
         RenderPager(view);
         RenderGalleryActions(view);
         RenderResultViewBar(view);
@@ -1910,6 +1915,49 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
     }
 
+    private void RefreshSavedTileOriginalsForLimits(BooruGallerySampleLimits limits)
+    {
+        if (_closed || _bitmapsHidden || _resultView != BooruResultView.Grid || _tileSize != MediaTileSize.Large) return;
+        if (_gridPreviewLayout is { } gridLayout)
+            _gridPreviewLayout = (gridLayout.Width, gridLayout.Columns, gridLayout.Rows, gridLayout.Scale,
+                gridLayout.BudgetMiB, gridLayout.Size, gridLayout.Fit, limits.MaximumWidth);
+        foreach (var (post, preview) in _resultPreviews)
+        {
+            if (preview.Target.Edge <= 0 || preview.Row is not { } row || !CanUseSavedTileOriginal(row)) continue;
+            var key = (post, preview.Target);
+            int targetWidth = SavedTileOriginalEdge(row.Post, key.Target.Edge, key.Target.Crop, limits.MaximumWidth);
+            bool hasEntry = _savedTileOriginals.TryGetValue(key, out SavedTileOriginal? existing);
+            if (hasEntry && existing!.MaximumPixels == limits.MaximumPixels && existing.MaximumWidth == targetWidth)
+                continue;
+            if (hasEntry && existing is not null)
+            {
+                bool wasShown = existing.Bitmap is not null && ReferenceEquals(preview.Image.Source, existing.Bitmap);
+                _savedTileOriginals.Remove(key);
+                if (wasShown)
+                {
+                    if (_bitmaps.TryGetValue(key, out CachedBitmap? fallback) && fallback.Bitmap is not null)
+                        ShowPreview(preview, fallback.Bitmap, fallback.State);
+                    else
+                        ShowPreview(preview, null, BooruPreviewState.Loading);
+                }
+                existing.Dispose();
+                if (wasShown && preview.Image.Source is null && row.Preview == BooruPreviewState.Ready && row.PreviewBytes is { Length: > 0 })
+                    BindPreviewBitmap(row, preview, limits);
+            }
+            if (preview.IsInViewport)
+            {
+                BooruPreviewState originalState = TryStartSavedTileOriginal(row, preview, limits);
+                if (preview.Image.Source is null && originalState != BooruPreviewState.Ready)
+                    ShowPreview(preview, null, CombineNoBitmapPreviewState(
+                        ProviderPreviewState(row, preview.Target, limits), originalState));
+            }
+            else if (preview.Image.Source is null)
+            {
+                ShowPreview(preview, null, ProviderPreviewState(row, preview.Target, limits));
+            }
+        }
+    }
+
     private BooruPreviewState TryStartSavedTileOriginal(BooruResultRowView row, ResultPreview preview, BooruGallerySampleLimits limits)
     {
         if (_closed || _bitmapsHidden || _decodeSavedOriginal is not { } decode
@@ -1966,6 +2014,18 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                     || !_resultPreviews.TryGetValue(key.Post, out ResultPreview? live) || live.Target != key.Target
                     || !live.IsInViewport || live.Row is not { Load: BooruRowLoad.AlreadyLoaded } latest
                     || !_model.Search.IsMediaAllowed(latest.Post)) return;
+                BooruGallerySampleLimits currentLimits = ReadGallerySampleSettings();
+                int expectedWidth = SavedTileOriginalEdge(latest.Post, key.Target.Edge, key.Target.Crop, currentLimits.MaximumWidth);
+                if (currentLimits.MaximumPixels != pending.MaximumPixels || expectedWidth != pending.MaximumWidth)
+                {
+                    _savedTileOriginals.Remove(key);
+                    pending.Dispose();
+                    BooruPreviewState replacementState = TryStartSavedTileOriginal(latest, live, currentLimits);
+                    if (live.Image.Source is null && replacementState != BooruPreviewState.Ready)
+                        ShowPreview(live, null, CombineNoBitmapPreviewState(
+                            ProviderPreviewState(latest, key.Target, currentLimits), replacementState));
+                    return;
+                }
                 BooruPreviewTreatment currentTreatment = PreviewTreatment(latest.Post);
                 live.SetTreatment(currentTreatment);
                 if (currentTreatment == BooruPreviewTreatment.Hide)
@@ -2318,6 +2378,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
         ImmutableArray<BooruResultRowView> shown = view.VisibleRows;
         BooruGallerySampleLimits limits = ReadGallerySampleSettings();
+        _renderedGridDisplayLimits = limits.DisplayLimits;
         foreach (BooruResultRowView row in shown)
             if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? preview))
                 UpdatePreview(row, preview, limits);

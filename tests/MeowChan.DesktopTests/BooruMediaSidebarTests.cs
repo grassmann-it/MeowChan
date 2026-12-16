@@ -2540,6 +2540,169 @@ public sealed class BooruMediaSidebarTests
             }
         });
 
+    [Fact]
+    public void ChangedMaximumWidthReplacesAffectedGridSavedOriginalsAndRechecksBeforeAdoptionWithoutRebuilding() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            AvaloniaSynchronizationContext.InstallIfNeeded();
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            BooruUiHarness harness = new();
+            BooruPostView largeSaved = BooruUiFixtures.Post("101"); // Original 1920x1080
+            BooruPostView smallSaved = BooruPostView.From(BooruUiFixtures.Post("102").Post with
+            {
+                Media = BooruUiFixtures.Post("102").Post.Media!.Select(media => media.Role == BooruMediaRole.Original
+                    ? media with { Width = 200, Height = 100 } : media).ToArray()
+            });
+            BooruPostView unsaved = BooruUiFixtures.Post("103");
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, false, largeSaved, smallSaved, unsaved)));
+            byte[] smallPreview = Png(64, 64);
+            harness.Previews.OnPreview = _ => smallPreview;
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+            harness.Queue.States["102"] = BooruLocalState.Loaded;
+
+            int maximumWidth = 2048;
+            ConcurrentDictionary<string, ConcurrentQueue<(BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready)>> requests = new();
+            using BooruWorkbenchModel model = new(harness.Services);
+            using BooruWorkbenchView view = new(model, ownsModel: false);
+            view.RestoreMediaSidebar(false);
+            view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Large, BooruTileFit.Crop);
+            view.GalleryMaximumWidth = () => maximumWidth;
+            view.DecodeSavedOriginal = (identity, limits, token) =>
+            {
+                TaskCompletionSource<Bitmap?> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                requests.GetOrAdd(identity.PostId, _ => new()).Enqueue((limits, token, ready));
+                return ready.Task;
+            };
+
+            Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
+            Window window = new() { Content = view, Width = 1400, Height = 900 };
+            try
+            {
+                Config.MediaDecoderOptions.Configure(prior with { ActivePreviewMiB = 32 });
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Dispatcher.UIThread.RunJobs();
+
+                Image? PreviewImage(string id) => view.GetVisualDescendants().OfType<Image>()
+                    .FirstOrDefault(image => AutomationProperties.GetAutomationId(image) == "BooruPreview:" + id);
+
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(model.Search, "cat"));
+                BooruComponentDispatcher.WaitUntil(() => view.TilePanel?.Children.Count == 3
+                    && model.Search.View.Rows.All(row => row.Preview == BooruPreviewState.Ready)
+                    && PreviewImage("101")?.Source is Bitmap
+                    && PreviewImage("102")?.Source is Bitmap
+                    && PreviewImage("103")?.Source is Bitmap,
+                    "initial large grid tiles and previews");
+                Settle(window);
+
+                BooruTilePanel panel = Assert.IsType<BooruTilePanel>(view.TilePanel);
+                Control[] initialTiles = panel.Children.ToArray();
+                BooruResultRevision revision = model.Search.View.ResultRevision;
+
+                (BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready) req101First = default;
+                (BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready) req102First = default;
+                BooruComponentDispatcher.WaitUntil(
+                    () => requests.TryGetValue("101", out var queue) && queue.TryDequeue(out req101First),
+                    "first saved-original decode for 101");
+                BooruComponentDispatcher.WaitUntil(
+                    () => requests.TryGetValue("102", out var queue) && queue.TryDequeue(out req102First),
+                    "first saved-original decode for 102");
+                Assert.True(req101First.Limits.MaximumWidth > 256,
+                    $"Expected initial target width > 256, got {req101First.Limits.MaximumWidth}.");
+                Assert.False(req101First.Token.IsCancellationRequested);
+                Assert.Equal(200, req102First.Limits.MaximumWidth);
+
+                BitmapDisposalProbe small102Probe = new();
+                req102First.Ready.SetResult(TrackedBitmap.FromPng(Png(200, 100), small102Probe));
+                BooruComponentDispatcher.WaitUntil(
+                    () => PreviewImage("102")?.Source is Bitmap b102 && b102.PixelSize == new PixelSize(200, 100),
+                    "the small saved original for 102");
+                Bitmap bound102 = Assert.IsAssignableFrom<Bitmap>(PreviewImage("102")!.Source);
+
+                // Lowering MaximumWidth cancels and replaces 101's in-flight decode in place without rebuilding tiles or touching 102.
+                maximumWidth = 256;
+                view.RefreshTabTitles();
+                Settle(window);
+
+                Assert.Equal(revision, model.Search.View.ResultRevision);
+                Assert.Same(panel, view.TilePanel);
+                for (int i = 0; i < initialTiles.Length; i++) Assert.Same(initialTiles[i], panel.Children[i]);
+                Assert.True(req101First.Token.IsCancellationRequested);
+
+                (BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready) req101Second = default;
+                BooruComponentDispatcher.WaitUntil(
+                    () => requests.TryGetValue("101", out var queue) && queue.TryDequeue(out req101Second),
+                    "bounded replacement decode for 101");
+                Assert.Equal(256, req101Second.Limits.MaximumWidth);
+                Assert.False(req101Second.Token.IsCancellationRequested);
+                Assert.True(!requests.TryGetValue("102", out var queue102) || queue102.IsEmpty);
+                Assert.Equal(0, small102Probe.Disposals);
+                Assert.Same(bound102, PreviewImage("102")!.Source);
+
+                // A late result from the superseded wider decode is disposed and never published.
+                BitmapDisposalProbe stale101Probe = new();
+                req101First.Ready.SetResult(TrackedBitmap.FromPng(Png(534, 300), stale101Probe));
+                BooruComponentDispatcher.Wait(stale101Probe.Disposed, "disposal of stale wider decode for 101");
+                Settle(window);
+                Assert.Equal(1, stale101Probe.Disposals);
+                Assert.NotEqual(new PixelSize(534, 300), Assert.IsAssignableFrom<Bitmap>(PreviewImage("101")!.Source).PixelSize);
+
+                BitmapDisposalProbe bounded101Probe = new();
+                req101Second.Ready.SetResult(TrackedBitmap.FromPng(Png(256, 144), bounded101Probe));
+                BooruComponentDispatcher.WaitUntil(
+                    () => PreviewImage("101")?.Source is Bitmap b101 && b101.PixelSize == new PixelSize(256, 144),
+                    "bounded saved original for 101");
+                Assert.Equal(0, bounded101Probe.Disposals);
+
+                // Raising MaximumWidth replaces the loaded 256px original; lowering it again before RefreshTabTitles must reject adoption on re-check.
+                maximumWidth = 2048;
+                view.RefreshTabTitles();
+                Settle(window);
+                BooruComponentDispatcher.Wait(bounded101Probe.Disposed, "disposal of 256px original after raising limit");
+                Assert.Equal(1, bounded101Probe.Disposals);
+
+                (BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready) req101Third = default;
+                BooruComponentDispatcher.WaitUntil(
+                    () => requests.TryGetValue("101", out var queue) && queue.TryDequeue(out req101Third),
+                    "wider decode for 101 after raising limit");
+                Assert.True(req101Third.Limits.MaximumWidth > 256);
+                Assert.False(req101Third.Token.IsCancellationRequested);
+
+                maximumWidth = 256;
+                BitmapDisposalProbe recheckRejectedProbe = new();
+                req101Third.Ready.SetResult(TrackedBitmap.FromPng(Png(534, 300), recheckRejectedProbe));
+                BooruComponentDispatcher.Wait(recheckRejectedProbe.Disposed, "rejection of oversized decode on adoption limit re-check");
+                Settle(window);
+                Assert.Equal(1, recheckRejectedProbe.Disposals);
+
+                (BooruGallerySampleLimits Limits, CancellationToken Token, TaskCompletionSource<Bitmap?> Ready) req101Fourth = default;
+                BooruComponentDispatcher.WaitUntil(
+                    () => requests.TryGetValue("101", out var queue) && queue.TryDequeue(out req101Fourth),
+                    "replacement bounded decode after adoption limit re-check");
+                Assert.Equal(256, req101Fourth.Limits.MaximumWidth);
+
+                BitmapDisposalProbe final101Probe = new();
+                req101Fourth.Ready.SetResult(TrackedBitmap.FromPng(Png(256, 144), final101Probe));
+                BooruComponentDispatcher.WaitUntil(
+                    () => PreviewImage("101")?.Source is Bitmap finalB101 && finalB101.PixelSize == new PixelSize(256, 144),
+                    "final bounded saved original for 101");
+                Assert.Equal(0, final101Probe.Disposals);
+                Assert.Equal(revision, model.Search.View.ResultRevision);
+                Assert.Same(panel, view.TilePanel);
+                for (int i = 0; i < initialTiles.Length; i++) Assert.Same(initialTiles[i], panel.Children[i]);
+                Assert.Equal(0, small102Probe.Disposals);
+                Assert.Same(bound102, PreviewImage("102")!.Source);
+            }
+            finally
+            {
+                foreach (var queue in requests.Values)
+                    while (queue.TryDequeue(out var pending)) pending.Ready.TrySetResult(null);
+                window.Close();
+                Config.MediaDecoderOptions.Configure(prior);
+            }
+        });
+
     private sealed class LayoutCycleLog(ILogSink? previous) : ILogSink
     {
         internal ConcurrentQueue<string> Cycles { get; } = new();
