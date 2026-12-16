@@ -1877,7 +1877,7 @@ public sealed class HelpDocumentationTests
         // Source contracts only: no editor, Window, dispatcher, profile or navigation is started here.
         string host = Read("Desktop/Shell/MainWindow.WorkViewDetails.cs");
         foreach (string seam in new[] { "if (_isClosing || !_restoreCompleted || WorkspaceCommandBusy)",
-            "if (!NavigateWorkspace(WorkspacePage.Settings))", "SettingsEditor editor = SettingsEditor;",
+            "OpenSettingsWithAction(editor =>",
             "editor.ApplyWorkView(_workViews.Current, viewChanged: false);", "editor.ShowWorkViewOverview(diff);",
             "editor.FocusWorkViewOverview();" }) Assert.Contains(seam, host, StringComparison.Ordinal);
         Assert.DoesNotContain("new SettingsEditor", host, StringComparison.Ordinal);
