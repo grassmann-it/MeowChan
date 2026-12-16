@@ -447,7 +447,9 @@ public partial class MainWindow
         RemoveDismissedFeedbackPresentation(entry);
     }
 
-    private void RemoveDismissedFeedbackPresentation(SessionFeedback entry)
+    private void RemoveDismissedFeedbackPresentation(SessionFeedback entry) => WithdrawBannerNotice(entry);
+
+    private void WithdrawBannerNotice(SessionFeedback entry)
     {
         WorkspaceToasts.CloseOccurrence(entry);
         RemoveStartupNotifications(entry);

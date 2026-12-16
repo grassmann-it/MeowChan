@@ -15,6 +15,7 @@ using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Downloader;
 using MeowChan.Rules;
 
 namespace MeowChan.DesktopTests;
@@ -930,6 +931,143 @@ public sealed class ToastHostTests
         }
         finally { Texts.SetLanguage(originalLanguage); }
     });
+
+    [Fact]
+    public void StorageConfirmationBannerUpdatesOnPartialSuccessClearsOnFullSuccessAndStaysOnCancelWithoutDismissingFutureCases() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string originalLanguage = Texts.Language;
+            using TempDirectory temp = new();
+            string downloadPath = Path.Combine(temp.Path, "media");
+            Directory.CreateDirectory(downloadPath);
+            new Config
+            {
+                DownloadPath = downloadPath, FirstRunSetupVersion = 1,
+                AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en"
+            }.SaveConfig(temp.Path);
+            await using DesktopSessionHost session = new(temp.Path, []);
+            await using MainWindow window = new(session)
+            {
+                Width = 1280, Height = 900, Classes = { MotionPolicy.OffClass },
+                ProfileRegistryPath = Path.Combine(temp.Path, "profiles.json")
+            };
+            try
+            {
+                Texts.SetLanguage("en");
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await window.StartupTimingRestoreTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                window.CloseAllNotifications();
+
+                WorkspaceBanner banner = window.FindControl<WorkspaceBanner>("ShellActionErrorBanner")!;
+                TextBlock bannerText = window.FindControl<TextBlock>("ShellActionError")!;
+                SessionFeedbackStore store = (SessionFeedbackStore)typeof(MainWindow)
+                    .GetField("_feedback", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+                MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+                Dictionary<string, long> waiting = new(StringComparer.Ordinal)
+                {
+                    ["https://storage.invalid/a/1"] = 1,
+                    ["https://storage.invalid/a/2"] = 1
+                };
+                window.StorageCandidatesForTests = () => waiting;
+
+                publish.Invoke(window, ["Warning", "Unrelated warning", NotificationType.Warning, "ctx-other", "fixture.other"]);
+                window.ShowPendingStorageConfirmationNotice();
+                Settle(window);
+
+                string expectedTwo = SessionFeedbackStore.FormatBannerMessage(
+                    store.Entries.Last(entry => entry.Operation == "downloads.confirmLocation"), 2);
+                Assert.True(banner.IsVisible);
+                Assert.Equal(2, window.ActiveShellBannerCount);
+                Assert.Equal(expectedTwo, bannerText.Text);
+                Button adoptButton = Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "ShellFeedbackActionButton");
+                Assert.True(adoptButton.IsEnabled);
+
+                // 1. Dialog cancel: keeps the exact banner and re-enables the action.
+                TaskCompletionSource cancelSeen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                window.ConfirmStorageScopeForTests = (_, _) =>
+                {
+                    cancelSeen.TrySetResult();
+                    return Task.FromResult<IReadOnlyDictionary<string, long>?>(null);
+                };
+                adoptButton.Command!.Execute(null);
+                await cancelSeen.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                await BooruTestSupport.WaitAsync(() => adoptButton.IsEnabled, "action re-enabled after dialog cancel");
+                Settle(window);
+                Assert.Equal(2, window.ActiveShellBannerCount);
+                Assert.Equal(expectedTwo, bannerText.Text);
+
+                // 2. Partial success: updates the banner count from 2 to 1.
+                TaskCompletionSource partialDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                window.ConfirmStorageScopeForTests = (all, _) => Task.FromResult<IReadOnlyDictionary<string, long>?>(
+                    new Dictionary<string, long>(StringComparer.Ordinal) { ["https://storage.invalid/a/1"] = all["https://storage.invalid/a/1"] });
+                window.ConfirmStorageRunForTests = (_, scope, _, _) =>
+                {
+                    foreach (string url in scope.Keys) waiting.Remove(url);
+                    StorageConfirmationResult partial = new();
+                    partial.RecordAdopted();
+                    partialDone.TrySetResult();
+                    return Task.FromResult(partial);
+                };
+                adoptButton.Command!.Execute(null);
+                await partialDone.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                await BooruTestSupport.WaitAsync(() => bannerText.Text!.Contains(Texts.T("work.confirmLocationSummary", 1), StringComparison.Ordinal),
+                    "updated storage confirmation count after partial success");
+                Settle(window);
+                Assert.Equal(2, window.ActiveShellBannerCount);
+                Button remainingButton = Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "ShellFeedbackActionButton");
+                await BooruTestSupport.WaitAsync(() => remainingButton.IsEnabled, "remaining confirmation action enabled");
+
+                // 3. Full success: removes only the storage confirmation banner, keeps unrelated warning, sets no dismissal tombstone.
+                TaskCompletionSource fullDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                window.ConfirmStorageScopeForTests = (all, _) => Task.FromResult<IReadOnlyDictionary<string, long>?>(all);
+                window.ConfirmStorageRunForTests = (_, scope, _, _) =>
+                {
+                    foreach (string url in scope.Keys) waiting.Remove(url);
+                    StorageConfirmationResult completed = new();
+                    completed.RecordAdopted();
+                    fullDone.TrySetResult();
+                    return Task.FromResult(completed);
+                };
+                remainingButton.Command!.Execute(null);
+                await fullDone.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                await BooruTestSupport.WaitAsync(() => window.ActiveShellBannerCount == 1,
+                    "storage confirmation banner cleared after confirming all candidates");
+                Settle(window);
+                Assert.True(banner.IsVisible);
+                Assert.Equal("Unrelated warning", bannerText.Text);
+                Assert.Empty(banner.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "ShellFeedbackActionButton"));
+                Assert.All(store.Entries.Where(entry => entry.Operation == "downloads.confirmLocation"),
+                    entry => Assert.False(store.IsDismissed(entry)));
+
+                // 4. Future candidates (even with the same URL/generation as before) can still display a fresh confirmation banner.
+                waiting["https://storage.invalid/a/2"] = 1;
+                window.ShowPendingStorageConfirmationNotice();
+                Settle(window);
+                Assert.Equal(2, window.ActiveShellBannerCount);
+                Assert.Contains(Texts.T("work.confirmLocationSummary", 1), bannerText.Text, StringComparison.Ordinal);
+                Button freshButton = Assert.Single(banner.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "ShellFeedbackActionButton");
+
+                // 5. If candidates are replaced before the old button is clicked, the old button must not confirm the new list.
+                int scopeCalls = 0;
+                window.ConfirmStorageScopeForTests = (_, _) =>
+                {
+                    scopeCalls++;
+                    return Task.FromResult<IReadOnlyDictionary<string, long>?>(null);
+                };
+                waiting.Clear();
+                waiting["https://storage.invalid/b/99"] = 2;
+                freshButton.Command!.Execute(null);
+                Settle(window);
+                Assert.Equal(0, scopeCalls);
+            }
+            finally { Texts.SetLanguage(originalLanguage); }
+        });
 
     private static void Settle(Window window)
     {

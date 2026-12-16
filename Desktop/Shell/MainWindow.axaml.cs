@@ -590,11 +590,7 @@ public partial class MainWindow : Window
                 ShowNotification(Texts.T("restore.title"),
                     Texts.T("restore.failure", _session.StartupError ?? string.Empty), NotificationType.Error, operation: "session.restore");
             }
-            else if (WorkStatusFormatter.StorageConfirmationSummary(_session.GetThreadWorkSnapshots()) is { } locations)
-            {
-                ShowActionNotification(Texts.T("work.confirmLocation"), locations, NotificationType.Warning,
-                    [new(() => Texts.T("work.adoptStorage"), () => ConfirmStorageAsync(Array.Empty<string>()))], operation: "downloads.confirmLocation");
-            }
+            else ShowPendingStorageConfirmationNotice();
             if (_session.BoardAdmissionRecovered)
                 ShowNotification(Texts.T("notification.session"), Texts.T("boardAdmission.recoveredBackup"),
                     NotificationType.Warning, operation: "session.warning");
