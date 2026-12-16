@@ -176,6 +176,9 @@ public sealed class MediaAssetSnapshot
     internal Task<Stream> OpenSessionVerifiedReadAsync(string assetId, VerifiedFileMemo? memo, CancellationToken cancellationToken = default) =>
         OpenVerifiedReadCoreAsync(assetId, memo, cancellationToken);
 
+    internal Task<(FileStream Stream, bool Remembered)> OpenVerifiedAnimationProbeAsync(string assetId, VerifiedFileMemo memo,
+        CancellationToken token) => OpenVerifiedReadCoreWithProofAsync(assetId, memo, token);
+
     internal Task<Stream> OpenSessionVerifiedReadAsync(string assetId, VerifiedFileMemo? memo,
         Func<bool>? allowsOpen, CancellationToken token) =>
         OpenVerifiedReadCoreAsync(assetId, memo, token, allowsOpen: allowsOpen);

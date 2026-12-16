@@ -206,25 +206,28 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         // Keep the bounded header probe ahead of the limit choice so an oversized still image is
         // reported by the image decoder with its own configured limit.
         if (entry.Asset.Length < 0) ValidateSourceLength(entry.Asset.Length, limits);
-        bool gateHeld = false;
-        try
+        var probe = await entry.Manifest.OpenVerifiedAnimationProbeAsync(
+            entry.Asset.AssetId, GalleryImageCache.Shared.VerifiedFiles, token).ConfigureAwait(false);
+        await using (Stream raw = probe.Stream)
         {
-            byte[] bytes;
-            await using (Stream raw = await entry.Manifest.OpenSessionVerifiedReadAsync(
-                entry.Asset.AssetId, GalleryImageCache.Shared.VerifiedFiles, token).ConfigureAwait(false))
+            using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
+            Stream source = metered ?? raw;
+            if (!await NeedsWebpFrameCountAsync(source, token).ConfigureAwait(false)) return null;
+            ValidateSourceLength(entry.Asset.Length, limits);
+            if (!probe.Remembered)
             {
-                using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
-                Stream source = metered ?? raw;
-                if (!await NeedsWebpFrameCountAsync(source, token).ConfigureAwait(false)) return null;
-                ValidateSourceLength(entry.Asset.Length, limits);
-                await GlobalGifGate.WaitAsync(token).ConfigureAwait(false);
-                gateHeld = true;
-                source.Position = 0;
-                bytes = await CopyVerifiedAsync(source, entry.Asset.Length, token).ConfigureAwait(false);
+                // A cold probe already verified this exact handle. Playback can consume it after rewinding.
+                return await OpenAsync(cancellation =>
+                {
+                    source.Position = 0;
+                    return CopyVerifiedAsync(source, entry.Asset.Length, cancellation);
+                }, limits, limits.AnimationPixels, viewport: null, token, SKEncodedImageFormat.Webp, allowStillFallback)
+                    .ConfigureAwait(false);
             }
-            return OpenCore(bytes, limits, limits.AnimationPixels, viewport: null, SKEncodedImageFormat.Webp, token, allowStillFallback);
         }
-        finally { if (gateHeld) GlobalGifGate.Release(); }
+        // A memo hit authorizes classification. Playback opens and fully verifies the original.
+        return await OpenAsync(cancellation => ReadVerifiedAsync(entry, limits, cancellation), limits, limits.AnimationPixels,
+            viewport: null, token, SKEncodedImageFormat.Webp, allowStillFallback).ConfigureAwait(false);
     }
 
     internal static bool IsAnimatedWebp(Stream source, CancellationToken token)

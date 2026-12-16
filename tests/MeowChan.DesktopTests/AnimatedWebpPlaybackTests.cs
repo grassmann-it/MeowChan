@@ -83,9 +83,10 @@ public sealed class AnimatedWebpPlaybackTests
             (Bitmap warm, var secondInfo) = await GalleryImageCache.DecodeAsync(entry, fit, token);
             GalleryImageCache.Shared.Release(warm);
             Assert.Equal(firstInfo, secondInfo);
+            int beforeOriginal = FullChecks();
             using (Bitmap original = (await GalleryImageCache.DecodeAsync(entry, new GalleryDecodeRequest.Original(), token)).Bitmap)
                 Assert.Equal(firstInfo.Width, original.PixelSize.Width);
-            if (stable) Assert.Equal(1, FullChecks());
+            Assert.Equal(beforeOriginal + 1, FullChecks());
 
             string path = entry.Asset.Path;
             byte[] replacement = await File.ReadAllBytesAsync(path, token);
@@ -99,6 +100,23 @@ public sealed class AnimatedWebpPlaybackTests
             int FullChecks() => diagnostics.Snapshot().Events.Count(item => item.Phase == "media.original.verify"
                 && item.Asset == entry.Asset.AssetId && item.Outcome == "verified");
         });
+
+    [Fact]
+    public async Task ReopeningAnimatedWebpFullyVerifiesPlaybackEvenAfterTheProbeIsWarm()
+    {
+        using TempDirectory temp = new();
+        GalleryEntry entry = await CopyAsync(temp, "animated.webp");
+        using var diagnostics = PerformanceDiagnostics.BeginRun("gallery-webp-playback-verification", "", "", countEveryEvent: true);
+        await using var first = await GifFrameDecoder.OpenAnimationAsync(entry, CancellationToken.None);
+        Assert.NotNull(first);
+        Assert.Equal(1, FullChecks());
+        await using var second = await GifFrameDecoder.OpenAnimationAsync(entry, CancellationToken.None);
+        Assert.NotNull(second);
+        Assert.Equal(2, FullChecks());
+
+        int FullChecks() => diagnostics.Snapshot().Events.Count(item => item.Phase == "media.original.verify"
+            && item.Asset == entry.Asset.AssetId && item.Outcome == "verified");
+    }
 
     [Theory]
     [InlineData("still.webp", "still.webp")]

@@ -155,9 +155,9 @@ internal static class GalleryImageDecoder
         if (!previewMaximumPixels.HasValue) RequireImageLength(entry, limits);
         await using Stream raw = await (previewMaximumPixels.HasValue
             ? GallerySidebarOriginal.OpenAsync(entry, cancellationToken)
-            : entry.Manifest.OpenSessionVerifiedReadAsync(entry.Asset.AssetId,
-                GifFrameDecoder.AnimationFormat(entry) == SKEncodedImageFormat.Webp ? GalleryImageCache.Shared.VerifiedFiles : null,
-                cancellationToken)).ConfigureAwait(false);
+            : request is GalleryDecodeRequest.Fit && GifFrameDecoder.AnimationFormat(entry) == SKEncodedImageFormat.Webp
+                ? entry.Manifest.OpenSessionVerifiedReadAsync(entry.Asset.AssetId, GalleryImageCache.Shared.VerifiedFiles, cancellationToken)
+                : entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, cancellationToken)).ConfigureAwait(false);
         using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw, lane: MediaReadLane.Image);
         verified?.Invoke();
         if (previewMaximumPixels.HasValue && entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
