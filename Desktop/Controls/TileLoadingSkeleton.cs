@@ -28,6 +28,7 @@ internal sealed class TileLoadingSkeleton : Border
     private static readonly HashSet<TileLoadingSkeleton> Watched = [];
     private static readonly List<TileLoadingSkeleton> TickSnapshot = [];
     private static readonly ConditionalWeakTable<ScrollViewer, ScrollActivity> ScrollActivities = new();
+    private static readonly ConditionalWeakTable<Visual, AncestorVisibility> VisibilityObservers = new();
     private static DispatcherTimer? _sharedTimer;
 
     private ScrollActivity? _scrollActivity;
@@ -37,7 +38,7 @@ internal sealed class TileLoadingSkeleton : Border
     private readonly List<Visual> _visibilityAncestors = [];
     private readonly EventHandler _motionPolicyChanged;
     private readonly Action _themeApplied;
-    private readonly EventHandler<AvaloniaPropertyChangedEventArgs> _ancestorChanged;
+    private readonly Action _visibilityChanged;
     private readonly NotifyCollectionChangedEventHandler _topLevelClassesChanged;
     private readonly EventHandler _themeVariantChanged;
     private bool _isLoading;
@@ -53,12 +54,18 @@ internal sealed class TileLoadingSkeleton : Border
 
     protected override Type StyleKeyOverride => typeof(Border);
 
+    static TileLoadingSkeleton()
+    {
+        IsVisibleProperty.Changed.AddClassHandler<Visual>(static (visual, _) => NotifyVisibilityChanged(visual));
+        Window.WindowStateProperty.Changed.AddClassHandler<Window>(static (window, _) => NotifyVisibilityChanged(window));
+    }
+
     internal TileLoadingSkeleton(bool keepLayout = false)
     {
         _keepLayout = keepLayout;
         _motionPolicyChanged = OnMotionPolicyChanged;
         _themeApplied = OnThemeApplied;
-        _ancestorChanged = OnAncestorChanged;
+        _visibilityChanged = OnVisibilityChanged;
         _topLevelClassesChanged = OnTopLevelClassesChanged;
         _themeVariantChanged = OnThemeVariantChanged;
         Classes.Add("tile-loading-skeleton");
@@ -143,10 +150,13 @@ internal sealed class TileLoadingSkeleton : Border
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel?.Classes is INotifyCollectionChanged classes)
             classes.CollectionChanged += _topLevelClassesChanged;
-        _visibilityAncestors.AddRange(this.GetVisualAncestors());
         _window = _topLevel as Window ?? this.FindAncestorOfType<Window>();
+        _visibilityAncestors.AddRange(this.GetVisualAncestors());
         if (_window != null && !_visibilityAncestors.Contains(_window)) _visibilityAncestors.Add(_window);
-        foreach (Visual ancestor in _visibilityAncestors) ancestor.PropertyChanged += _ancestorChanged;
+        // Reuse subscriptions while attached. The shared property handlers route only
+        // visibility and minimization, so layout changes never notify the tiles.
+        foreach (Visual ancestor in _visibilityAncestors)
+            VisibilityObservers.GetValue(ancestor, static _ => new()).Changed += _visibilityChanged;
     }
 
     private void StopTreeObservation()
@@ -159,7 +169,9 @@ internal sealed class TileLoadingSkeleton : Border
             ActualThemeVariantChanged -= _themeVariantChanged;
             if (_topLevel?.Classes is INotifyCollectionChanged classes)
                 classes.CollectionChanged -= _topLevelClassesChanged;
-            foreach (Visual ancestor in _visibilityAncestors) ancestor.PropertyChanged -= _ancestorChanged;
+            foreach (Visual ancestor in _visibilityAncestors)
+                if (VisibilityObservers.TryGetValue(ancestor, out AncestorVisibility? observation))
+                    observation.Changed -= _visibilityChanged;
             _visibilityAncestors.Clear();
             _window = null;
             _topLevel = null;
@@ -193,10 +205,15 @@ internal sealed class TileLoadingSkeleton : Border
 
     private void OnMotionPolicyChanged(object? sender, EventArgs e) => SyncPulseState();
 
-    private void OnAncestorChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    private static void NotifyVisibilityChanged(Visual visual)
     {
-        if (_isLoading && (change.Property == IsVisibleProperty || change.Property == Window.WindowStateProperty))
-            SyncPulseState();
+        if (VisibilityObservers.TryGetValue(visual, out AncestorVisibility? observation))
+            observation.Notify();
+    }
+
+    private void OnVisibilityChanged()
+    {
+        if (_isLoading) SyncPulseState();
     }
 
     private void OnTopLevelClassesChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -270,7 +287,7 @@ internal sealed class TileLoadingSkeleton : Border
 
     private void SyncPulseState()
     {
-        // A parent's own visibility has changed before Avalonia propagates effective visibility.
+        // Avalonia can report an ancestor's own visibility before propagating effective visibility.
         if (!_isLoading || !_attached || !IsVisible || IsMotionOff() || _pulseLegMs <= 0 || GetValue(PulseSuspendedProperty)
             || _window?.WindowState == WindowState.Minimized || !_visibilityAncestors.TrueForAll(static visual => visual.IsVisible))
         {
@@ -324,6 +341,12 @@ internal sealed class TileLoadingSkeleton : Border
         double phase = (time % (2 * _pulseLegMs)) / (double)_pulseLegMs;
         double distanceFromPeak = Math.Min(phase, 2 - phase);
         Opacity = 1 - (1 - _pulseMinimum) * distanceFromPeak;
+    }
+
+    private sealed class AncestorVisibility
+    {
+        internal event Action? Changed;
+        internal void Notify() => Changed?.Invoke();
     }
 
     // One observer per scroll owner. During a fling the pending tiles only read the shared
