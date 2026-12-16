@@ -941,12 +941,12 @@ public sealed class ToastHostTests
             string originalLanguage = Texts.Language;
             using TempDirectory temp = new();
             string downloadPath = Path.Combine(temp.Path, "media");
-            Directory.CreateDirectory(downloadPath);
             new Config
             {
                 DownloadPath = downloadPath, FirstRunSetupVersion = 1,
                 AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en"
             }.SaveConfig(temp.Path);
+            Directory.CreateDirectory(downloadPath);
             await using DesktopSessionHost session = new(temp.Path, []);
             await using MainWindow window = new(session)
             {
@@ -1078,13 +1078,13 @@ public sealed class ToastHostTests
             string originalLanguage = Texts.Language;
             using TempDirectory temp = new();
             string downloadPath = Path.Combine(temp.Path, "media");
-            Directory.CreateDirectory(downloadPath);
             new Config
             {
                 DownloadPath = downloadPath, FirstRunSetupVersion = 1,
                 AutomaticUpdateChecks = false, WorkspaceMode = "Advanced", Language = "en",
                 ShowInformationNotifications = true, ApplicationToastLevel = ToastLevel.All
             }.SaveConfig(temp.Path);
+            Directory.CreateDirectory(downloadPath);
             await using DesktopSessionHost session = new(temp.Path, []);
             await using MainWindow window = new(session)
             {
