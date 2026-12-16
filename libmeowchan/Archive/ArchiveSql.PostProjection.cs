@@ -56,7 +56,7 @@ internal static partial class ArchiveSql
         }
         int[] indexes = selected.ToArray();
         string[] postIds = indexes.Select(index => order[index].PostId).ToArray();
-        Dictionary<string, CapturedPost> posts = ReadExcerptPosts(connection, transaction, id, postIds, cancellationToken);
+        Dictionary<string, CapturedPost> posts = ReadPostsById(connection, transaction, id, postIds, cancellationToken);
         CapturedPost[] ordered = new CapturedPost[indexes.Length];
         for (int position = 0; position < indexes.Length; position++)
             ordered[position] = posts.TryGetValue(postIds[position], out CapturedPost? post) ? post
@@ -67,14 +67,15 @@ internal static partial class ArchiveSql
             order.Length, openingIndex >= 0 ? order[openingIndex].PostId : null, indexes, ordered);
     }
 
-    private static Dictionary<string, CapturedPost> ReadExcerptPosts(SqliteConnection connection, SqliteTransaction transaction,
+    internal static Dictionary<string, CapturedPost> ReadPostsById(SqliteConnection connection, SqliteTransaction transaction,
         ResourceId id, IReadOnlyList<string> postIds, CancellationToken cancellationToken)
     {
         Dictionary<string, CapturedPost> result = new Dictionary<string, CapturedPost>(postIds.Count, StringComparer.Ordinal);
         if (postIds.Count == 0) return result;
-        string attachmentColumns = AttachmentDimensionsColumns(connection, transaction) + ",is_deleted"
-            + AttachmentIntegrityColumns(connection, transaction);
-        string presenceColumn = PostAttachmentPresenceColumn(connection, transaction);
+        int version = GetPragma(connection, "user_version", transaction);
+        string attachmentColumns = AttachmentDimensionsColumns(version) + ",is_deleted"
+            + AttachmentIntegrityColumns(version);
+        string presenceColumn = PostAttachmentPresenceColumn(version);
         for (int start = 0; start < postIds.Count; start += ExcerptChunk)
         {
             string[] chunk = postIds.Skip(start).Take(ExcerptChunk).ToArray();
@@ -96,14 +97,7 @@ internal static partial class ArchiveSql
                     string post = reader.GetString(0);
                     if (!attachments.TryGetValue(post, out List<CapturedAttachment>? list))
                         attachments.Add(post, list = new List<CapturedAttachment>());
-                    // Column for column the attachment mapping of ReadThreadSnapshot.
-                    list.Add(new CapturedAttachment(reader.GetInt32(1), NullableString(reader, 2), reader.GetString(3),
-                        NullableString(reader, 4), NullableString(reader, 5), NullableString(reader, 6),
-                        reader.IsDBNull(7) ? null : reader.GetInt64(7), NullableString(reader, 8), reader.GetInt32(11) == 1)
-                        { Width = reader.IsDBNull(9) ? null : reader.GetInt32(9),
-                            Height = reader.IsDBNull(10) ? null : reader.GetInt32(10),
-                            ExpectedSha256 = NullableString(reader, 12), AttachmentRevisionKey = NullableString(reader, 13),
-                            ExpectedSha1 = NullableString(reader, 14), ProviderSizeHint = ReadSizeHint(NullableString(reader, 15)) });
+                    list.Add(ReadCapturedAttachment(reader));
                 }
             }
             using SqliteCommand postsCommand = Command(connection, transaction, $"""
@@ -117,15 +111,7 @@ internal static partial class ArchiveSql
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string post = postsReader.GetString(0);
-                PostFieldPresence fields = (PostFieldPresence)postsReader.GetInt32(2);
-                if ((fields & ~PostFieldPresence.All) != 0) throw new InvalidDataException("The archive contains invalid post field flags.");
-                bool hasAttachments = attachments.TryGetValue(post, out List<CapturedAttachment>? list);
-                bool attachmentsWereNull = ReadPostAttachmentPresence(postsReader, 8, fields, hasAttachments);
-                result[post] = new CapturedPost(post, postsReader.GetInt64(1), fields,
-                    postsReader.IsDBNull(3) ? null : ParseDate(postsReader.GetString(3)), NullableString(postsReader, 4),
-                    NullableString(postsReader, 5), NullableString(postsReader, 6), postsReader.GetInt32(7) == 1,
-                    attachmentsWereNull ? null : hasAttachments
-                        ? Array.AsReadOnly(list!.ToArray()) : Array.Empty<CapturedAttachment>());
+                result[post] = ReadCapturedPost(postsReader, post, attachments.GetValueOrDefault(post));
             }
         }
         return result;

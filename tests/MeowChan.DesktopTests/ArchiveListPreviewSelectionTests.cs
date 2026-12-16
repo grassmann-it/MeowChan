@@ -1,19 +1,107 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Platform;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Diagnostics;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 using MeowChan.Storage;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
 namespace MeowChan.DesktopTests;
 
 /// <summary>The thread-list row shows the opening post's first saved medium (attachment position order).</summary>
+[Collection("Avalonia global state")]
 public sealed class ArchiveListPreviewSelectionTests
 {
     private static readonly ResourceId ThreadId = new("endchan", "porn", "532");
 
     private static CapturedAttachment Attachment(int position, string name, bool deleted = false) =>
         new(position, "m" + position, "original", "https://fixture.invalid/" + name, name, null, null, null, deleted);
+
+    [Fact]
+    public void ListThumbnailReadsOnePostFromALongThreadWithOpaquePostIds() => WithCatalogList(499, async (_, _, row) =>
+    {
+        using var trace = PerformanceDiagnostics.BeginRun("archive-list-thumbnail", "", "", countEveryEvent: true);
+        Assert.Null(await row.LoadSized!(160, 120, CancellationToken.None)); // a text file has no bitmap
+        var entry = Assert.IsType<MeowChan.Gallery.GalleryEntry>(row.DisplayEntry);
+        Assert.Equal("opening", entry.Post?.PostId);
+        Assert.Equal("opening text", entry.Post?.Html);
+        Assert.Equal("old.txt", entry.Attachment?.OriginalFileName);
+        var reads = trace.Snapshot().Events.Where(item => item.Phase == "archive.posts.read").ToArray();
+        Assert.Equal(1, reads.Sum(item => item.Value));
+        Assert.Equal("list-preview", Assert.Single(reads).Outcome);
+    });
+
+    [Fact]
+    public void RecycledListRowUsesOnlyCurrentAttachmentCandidates() => WithCatalogList(1, async (catalog, snapshot, row) =>
+    {
+        // The row still carries old.txt, and its manifest entry/file remains available.
+        await catalog.CapturePreservingRevisionsAsync(snapshot with
+        {
+            CapturedAt = snapshot.CapturedAt.AddSeconds(1),
+            Posts = [snapshot.Posts[0] with { Attachments = [Attachment(0, "old.txt", deleted: true), Attachment(1, "new.txt")] }]
+        });
+        Assert.Null(await row.LoadSized!(160, 120, CancellationToken.None));
+        Assert.Equal("new.txt", row.DisplayEntry?.Attachment?.OriginalFileName);
+
+        using CancellationTokenSource canceled = new();
+        canceled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => row.LoadSized!(160, 120, canceled.Token));
+        Assert.Equal("new.txt", row.DisplayEntry?.Attachment?.OriginalFileName);
+        await catalog.DeleteThreadsAsync([snapshot.Id]);
+        Assert.Null(await row.LoadSized!(160, 120, CancellationToken.None));
+        Assert.Null(row.DisplayEntry);
+    });
+
+    [Fact]
+    public void ARowForTheFallbackPostDoesNotShowMediaAfterTheOpeningPostArrives() => WithCatalogList(1, async (catalog, snapshot, row) =>
+    {
+        Assert.Null(await row.LoadSized!(160, 120, CancellationToken.None));
+        Assert.Equal("opening", row.DisplayEntry?.Post?.PostId);
+        await catalog.CapturePreservingRevisionsAsync(snapshot with
+        {
+            CapturedAt = snapshot.CapturedAt.AddSeconds(1),
+            Posts = [new(snapshot.Id.Thread!, 2, PostFieldPresence.Attachments, Attachments: [Attachment(1, "new.txt")])]
+        });
+        Assert.Null(await row.LoadSized!(160, 120, CancellationToken.None));
+        Assert.Null(row.DisplayEntry);
+    });
+
+    private static void WithCatalogList(int replyCount, Func<ArchiveCatalog, CapturedThreadSnapshot, ArchiveAttachmentRow, Task> test) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable scope = AvaloniaLocator.EnterScope();
+            TokenApplication.Bind();
+            AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
+            using TempDirectory profile = new();
+            string media = Directory.CreateDirectory(Path.Combine(profile.Path, "media")).FullName;
+            await ManifestAsync(media, (0, "old.txt"), (1, "new.txt"));
+            using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile.Path, lease);
+            CapturedThreadSnapshot snapshot = new(new("fixture", "g", "opaque-thread"), "https://fixture.invalid/thread/opaque-thread",
+                "Fixture", ThreadSourceState.Active, DateTimeOffset.UnixEpoch, media,
+                [new("opening", 0, PostFieldPresence.Attachments | PostFieldPresence.Html, Html: "opening text",
+                    Attachments: [Attachment(0, "old.txt")]),
+                 .. Enumerable.Range(1, replyCount).Select(index => new CapturedPost($"reply-{index}", index,
+                    PostFieldPresence.Html, Html: new string('x', 1024)))]);
+            await catalog.CapturePreservingRevisionsAsync(snapshot);
+            ArchivePage page = new(token => ArchiveReader.OpenAsync(profile.Path, token), (_, _) => Task.CompletedTask, _ => { })
+            {
+                IsReadable = true,
+                IsAvailable = true
+            };
+            try
+            {
+                await page.ActivateAsync();
+                var thread = Assert.Single(page.FindControl<DataGrid>("ArchiveThreadTable")!.ItemsSource!.Cast<ArchiveThreadRow>());
+                await test(catalog, snapshot, Assert.IsType<ArchiveAttachmentRow>(thread.PreviewAttachment));
+            }
+            finally { page.EndLifetime(); }
+        });
 
     // One legacy manifest holding the named files; an attachment matches by media identity, variant and source URL.
     private static async Task<MediaAssetSnapshot> ManifestAsync(string directory, params (int Position, string Name)[] saved)
@@ -80,7 +168,8 @@ public sealed class ArchiveListPreviewSelectionTests
         using FileStream locked = new(Path.Combine(old.Path, ".meowchan-manifest.json"),
             FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         await Assert.ThrowsAnyAsync<IOException>(() => MediaAssetReader.OpenAsync(old.Path));
-        var chosen = await ArchivePage.ReadListPreviewAsync(thread, "532", candidates, CancellationToken.None);
+        var chosen = await ArchivePage.ReadListPreviewAsync(ThreadId, thread.MediaDirectories, thread.ProfileDirectory,
+            "532", candidates, CancellationToken.None);
         Assert.NotNull(chosen);
         Assert.Equal(1, chosen.Value.Attachment.Position);
         Assert.Equal(Path.Combine(current.Path, "current.png"), chosen.Value.Resolved.Asset.Path);

@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using MeowChan.Diagnostics;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Archive;
@@ -16,7 +18,23 @@ internal static partial class ArchiveSql
     private sealed record MediaTransferTable10(string Name, bool Import, bool Operation,
         string Columns, string ColumnNames, string? LegacyState);
 
-    private static IEnumerable<MediaTransferTable10> MediaTransferTables10()
+    // Schema 10 introduced these four definitions, which later archive schemas still use.
+    // Version the comparison separately from the table layout. Cache only program-owned SQL.
+    private const int MediaTransferSchemaVersion = 10;
+    private const int MediaTransferValidationQueryVersion = 1;
+
+    private static class MediaTransferValidation10
+    {
+        internal static readonly IReadOnlyList<MediaTransferTable10> Tables =
+            Array.AsReadOnly(CreateMediaTransferTables10().ToArray());
+        internal static readonly FrozenSet<string> Identifiers = CreateMediaTransferIdentifiers10(Tables);
+        internal static readonly Lazy<FrozenDictionary<(int SchemaVersion, int QueryVersion, string Table), string>> Definitions =
+            new(() => Tables.ToFrozenDictionary(
+                table => (MediaTransferSchemaVersion, MediaTransferValidationQueryVersion, table.Name),
+                table => MediaTransferNormalizeDefinition10(table, table.Name, legacy: false)));
+    }
+
+    private static IEnumerable<MediaTransferTable10> CreateMediaTransferTables10()
     {
         yield return new("archive_media_import_operations", true, true,
             """
@@ -228,7 +246,7 @@ internal static partial class ArchiveSql
     internal static void CreateMediaTransferSchema10(SqliteConnection connection, SqliteTransaction transaction)
     {
         MediaTransferRequireTransaction10(connection, transaction);
-        MediaTransferTable10[] tables = MediaTransferTables10().ToArray();
+        IReadOnlyList<MediaTransferTable10> tables = MediaTransferValidation10.Tables;
         // Check every collision before creating anything. Exact existing tables are harmless;
         // malformed names never get the apparent success of CREATE IF NOT EXISTS.
         foreach (MediaTransferTable10 table in tables)
@@ -261,7 +279,7 @@ internal static partial class ArchiveSql
         if (version is < 1 or > 9)
             throw new InvalidDataException("Unsupported media transfer migration version.");
 
-        MediaTransferTable10[] tables = MediaTransferTables10().ToArray();
+        IReadOnlyList<MediaTransferTable10> tables = MediaTransferValidation10.Tables;
         foreach (MediaTransferTable10 table in tables)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -317,7 +335,7 @@ internal static partial class ArchiveSql
 
     internal static void ValidateMediaTransferSchema10(SqliteConnection connection, SqliteTransaction? transaction)
     {
-        foreach (MediaTransferTable10 table in MediaTransferTables10())
+        foreach (MediaTransferTable10 table in MediaTransferValidation10.Tables)
         {
             MediaTransferRejectShadow10(connection, transaction, table.Name + "_schema10");
             MediaTransferValidateTable10(connection, transaction, table, table.Name, legacy: false);
@@ -387,7 +405,7 @@ internal static partial class ArchiveSql
             "SELECT sql FROM main.sqlite_master WHERE type='table' AND name=$name COLLATE NOCASE");
         definition.Parameters.AddWithValue("$name", name);
         if (definition.ExecuteScalar() is not string sql
-            || MediaTransferNormalizeSql10(sql) != MediaTransferNormalizeSql10(MediaTransferDefinition10(table, name, legacy)))
+            || MediaTransferNormalizeSql10(sql) != ExpectedMediaTransferDefinition10(table, name, legacy))
             throw new InvalidDataException("Invalid media transfer schema definition.");
         MediaTransferValidateIndexes10(c, tx, name, table.Operation);
     }
@@ -456,7 +474,7 @@ internal static partial class ArchiveSql
     }
 
     private static void MediaTransferRejectIncomingForeignKeys10(SqliteConnection c, SqliteTransaction tx,
-        MediaTransferTable10[] tables, CancellationToken cancellationToken)
+        IReadOnlyList<MediaTransferTable10> tables, CancellationToken cancellationToken)
     {
         HashSet<string> replaced = tables.Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // DROP can otherwise run cascades in an unrelated user table. Reject the dependency;
@@ -480,13 +498,22 @@ internal static partial class ArchiveSql
         }
     }
 
-    // Tokenize rather than remove quotes/whitespace globally: literal contents, doubled
-    // quotes and token boundaries must survive comparison. SQLite quotes the table name
-    // after RENAME; unquoting only identifier tokens accepts that without weakening CHECKs.
-    private static string MediaTransferNormalizeSql10(string sql)
+    private static string ExpectedMediaTransferDefinition10(MediaTransferTable10 table, string name, bool legacy) =>
+        !legacy && name == table.Name
+            ? MediaTransferValidation10.Definitions.Value[(MediaTransferSchemaVersion, MediaTransferValidationQueryVersion, name)]
+            : MediaTransferNormalizeDefinition10(table, name, legacy);
+
+    private static string MediaTransferNormalizeDefinition10(MediaTransferTable10 table, string name, bool legacy)
     {
+        PerformanceDiagnostics.Record("archive.schema.media-transfer.expected-sql");
+        return MediaTransferNormalizeSql10(MediaTransferDefinition10(table, name, legacy));
+    }
+
+    private static FrozenSet<string> CreateMediaTransferIdentifiers10(IReadOnlyList<MediaTransferTable10> tables)
+    {
+        PerformanceDiagnostics.Record("archive.schema.media-transfer.identifiers");
         HashSet<string> identifiers = new(StringComparer.OrdinalIgnoreCase);
-        foreach (MediaTransferTable10 table in MediaTransferTables10())
+        foreach (MediaTransferTable10 table in tables)
         {
             identifiers.Add(table.Name);
             identifiers.Add(table.Name + "_schema10");
@@ -496,6 +523,15 @@ internal static partial class ArchiveSql
         identifiers.UnionWith(new[] { "plan_version", "full_selection_json", "full_selection_sha256",
             "full_inventory_sha256", "full_member_count", "safe_selection_json", "safe_selection_sha256",
             "safe_inventory_sha256", "safe_member_count" });
+        return identifiers.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    // Tokenize rather than remove quotes/whitespace globally: literal contents, doubled
+    // quotes and token boundaries must survive comparison. SQLite quotes the table name
+    // after RENAME; unquoting only identifier tokens accepts that without weakening CHECKs.
+    private static string MediaTransferNormalizeSql10(string sql)
+    {
+        FrozenSet<string> identifiers = MediaTransferValidation10.Identifiers;
         List<string> tokens = new();
         for (int i = 0; i < sql.Length;)
         {

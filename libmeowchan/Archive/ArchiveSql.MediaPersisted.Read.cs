@@ -149,7 +149,7 @@ internal static partial class ArchiveSql
 
     private static string PersistedMediaProjection(bool merge)
     {
-        MediaTransferTable10 table = MediaTransferTables10().Single(t => t.Operation && t.Import != merge);
+        MediaTransferTable10 table = MediaTransferValidation10.Tables.Single(t => t.Operation && t.Import != merge);
         var names = table.ColumnNames.Split(',').ToList();
         names.Add("plan_version");
         names.AddRange(MediaTransferCounters10(!merge));
