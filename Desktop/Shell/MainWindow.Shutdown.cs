@@ -243,6 +243,7 @@ public partial class MainWindow
             StopMediaTrashRetention();
             CancelMediaTrashOperation();
             StopArchiveIndex();
+            CancelPendingMediaGalleryResolution();
             _shutdownRunning = true;
             ClearInspectorThreadInfo();
             ClearInspectorPreviews();

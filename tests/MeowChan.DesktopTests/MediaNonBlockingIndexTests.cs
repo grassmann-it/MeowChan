@@ -33,6 +33,44 @@ public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
     private const double MaxUiGapMs = 50;
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
 
+    [Fact]
+    public void GalleryCatalogResolutionHasNoSynchronousReadOnTheUiThread() => BooruComponentDispatcher.Run(async () =>
+    {
+        MediaLibraryEntry entry = new(new ResourceId("fixture", "import", "1"), "Fixture", 1, DateTimeOffset.UnixEpoch,
+            null, null, null, null, null, null, null, null, null, null, null, "original", "image.png",
+            SavedMediaKind.Image, MediaLibraryPresence.Present, true, false) { ImportItemId = "fixture" };
+        using CancellationTokenSource cancelled = new();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        int reads = 0, uiReads = 0;
+        Task<IReadOnlyList<GalleryEntry>> gallery = MediaLibraryGallery.ResolveInBackgroundAsync([entry],
+            _ => throw new InvalidOperationException("Import-only gallery read the archive."),
+            (_, _) => throw new InvalidOperationException("Missing import opened a manifest."),
+            cancelled.Token, null, () =>
+            {
+                Interlocked.Increment(ref reads);
+                if (Dispatcher.UIThread.CheckAccess())
+                {
+                    Interlocked.Increment(ref uiReads);
+                    return null;
+                }
+                entered.SetResult();
+                release.Wait(Deadline);
+                return null;
+            }, folderStart: 0, folderHashWindow: 0);
+
+        try
+        {
+            Assert.Equal(0, Volatile.Read(ref uiReads));
+            await entered.Task.WaitAsync(Deadline);
+            Assert.Equal(1, Volatile.Read(ref reads));
+            Assert.False(gallery.IsCompleted);
+            cancelled.Cancel();
+        }
+        finally { release.Set(); }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => gallery.WaitAsync(Deadline));
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true, Skip = "1.2.1: the combined cold layout and warm index probe exceeds 50 ms; profile layout and index work separately.")]

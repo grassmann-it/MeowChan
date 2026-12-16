@@ -226,6 +226,18 @@ internal static class MediaLibraryView
 /// </summary>
 internal static class MediaLibraryGallery
 {
+    internal static Task<IReadOnlyList<GalleryEntry>> ResolveInBackgroundAsync(IReadOnlyList<MediaLibraryEntry> entries,
+        Func<CancellationToken, Task<ArchiveReader>> openReader,
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest, CancellationToken token,
+        Func<BooruCatalogSnapshot?>? readBooruCatalog, Func<Import.ManualImportCatalogSnapshot?>? readImportCatalog,
+        int folderStart, int folderHashWindow)
+    {
+        MediaLibraryEntry[] frozen = entries.ToArray();
+        // Catalog readers may synchronously wait for the profile lease before the first async manifest read.
+        return Task.Run(() => ResolveAsync(frozen, openReader, openManifest, token,
+            readBooruCatalog, readImportCatalog, folderStart, folderHashWindow), token);
+    }
+
     internal static async Task<IReadOnlyList<GalleryEntry>> ResolveAsync(IReadOnlyList<MediaLibraryEntry> entries,
         Func<CancellationToken, Task<ArchiveReader>> openReader,
         Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest, CancellationToken cancellationToken = default,
@@ -233,12 +245,14 @@ internal static class MediaLibraryGallery
         int folderStart = -1, int folderHashWindow = 0)
     {
         ArgumentNullException.ThrowIfNull(entries);
+        cancellationToken.ThrowIfCancellationRequested();
         Dictionary<(ResourceId, string, string, string?, int?), GalleryEntry> found = new();
         Dictionary<MediaLibraryEntry, GalleryEntry> booru = new();
         BooruCatalogSnapshot? catalog = null;
         bool catalogRead = false;
         foreach (MediaLibraryEntry provider in entries.Where(entry => entry.BooruPostId != null && entry.Presence == MediaLibraryPresence.Present))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!catalogRead) { catalog = readBooruCatalog == null ? null : ReadCatalog(readBooruCatalog); catalogRead = true; }
             if (await BooruMediaGallery.ResolveAsync(provider, catalog, openManifest, cancellationToken).ConfigureAwait(false) is { } resolved)
                 booru.TryAdd(provider, resolved);
@@ -248,6 +262,7 @@ internal static class MediaLibraryGallery
         bool importsRead = false;
         foreach (MediaLibraryEntry item in entries.Where(entry => entry.ImportItemId != null && entry.Presence == MediaLibraryPresence.Present))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!importsRead) { imports = readImportCatalog == null ? null : ReadImports(readImportCatalog); importsRead = true; }
             if (await ManualImportMediaGallery.ResolveAsync(item, imports, openManifest, cancellationToken).ConfigureAwait(false) is { } resolved)
                 imported.TryAdd(item, resolved);
@@ -290,6 +305,7 @@ internal static class MediaLibraryGallery
                         entry.WithSavedVersion(version));
             }
         }
+        cancellationToken.ThrowIfCancellationRequested();
         List<GalleryEntry> result = new();
         foreach (MediaLibraryEntry entry in entries)
         {

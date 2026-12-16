@@ -854,6 +854,7 @@ public partial class MainWindow
             if (_selectedPage == WorkspacePage.Downloads && _workspaceInitialized) SaveInspectorPostPlacement();
             if (_selectedPage == WorkspacePage.Media)
             {
+                CancelPendingMediaGalleryResolution();
                 _mediaPage?.RememberWorkspaceTileFocus();
                 _mediaPage?.DismissTileHoverPreview();
             }
