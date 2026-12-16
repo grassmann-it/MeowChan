@@ -342,6 +342,249 @@ public sealed class TileLoadingSkeletonTests
         }
     });
 
+    [Fact]
+    public void KeepLayoutSkeletonStopsClockAndGlobalsOnLoadEndAndReusesTreeObservation() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using IDisposable motion = EnterMotionScope(MotionPolicy.On);
+        TileLoadingSkeleton skeleton = new(keepLayout: true) { Width = 160, Height = 120, Delay = TimeSpan.FromMilliseconds(20) };
+        TileLoadingSkeleton sibling = new() { Width = 160, Height = 120, Delay = TimeSpan.FromMilliseconds(20) };
+        StackPanel panel = new() { Children = { skeleton, sibling } };
+        Window window = new() { Width = 360, Height = 320, Content = panel, RequestedThemeVariant = ThemeVariant.Dark };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.True(skeleton.IsVisible);
+            Assert.Equal(0d, skeleton.Opacity);
+            Assert.False(skeleton.IsPulseActive);
+            Assert.False(skeleton.IsWatchingPulse);
+            Assert.False(skeleton.IsObservingTree);
+            Assert.False(skeleton.IsObservingGlobals);
+            Assert.False(TileLoadingSkeleton.IsSharedTimerRunning);
+
+            skeleton.IsLoading = true;
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "keepLayout skeleton pulse activation");
+            Assert.True(skeleton.IsVisible);
+            Assert.True(skeleton.IsWatchingPulse);
+            Assert.True(skeleton.IsObservingTree);
+            Assert.True(skeleton.IsObservingGlobals);
+            Assert.True(TileLoadingSkeleton.IsSharedTimerRunning);
+
+            // Keep a sibling ticking so the shared timer fires several polls while the finished keepLayout tile is idle.
+            sibling.IsLoading = true;
+            BooruComponentDispatcher.WaitUntil(() => sibling.IsPulseActive, "sibling pulse activation");
+
+            skeleton.IsLoading = false;
+            Assert.True(skeleton.IsVisible);
+            Assert.Equal(0d, skeleton.Opacity);
+            Assert.False(skeleton.IsPulseActive);
+            Assert.False(skeleton.IsWatchingPulse);
+            Assert.False(skeleton.IsObservingGlobals);
+            Assert.True(skeleton.IsObservingTree);
+
+            DateTime until = DateTime.UtcNow + TimeSpan.FromMilliseconds(120);
+            while (DateTime.UtcNow < until)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(5);
+            }
+            Assert.True(skeleton.IsVisible);
+            Assert.Equal(0d, skeleton.Opacity);
+            Assert.False(skeleton.IsPulseActive);
+            Assert.False(skeleton.IsWatchingPulse);
+            Assert.False(skeleton.IsObservingGlobals);
+
+            // Ending the last loading tile stops the shared clock completely (no idle polling).
+            sibling.IsLoading = false;
+            Assert.False(TileLoadingSkeleton.IsSharedTimerRunning);
+
+            // Recycling the attached keepLayout skeleton resumes pulsing cleanly.
+            skeleton.IsLoading = true;
+            Assert.True(skeleton.IsObservingTree);
+            Assert.True(skeleton.IsObservingGlobals);
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "recycled keepLayout skeleton pulse activation");
+            Assert.InRange(skeleton.Opacity, 0.6, 1d);
+
+            // Detaching while idle must also tear down local tree observation.
+            skeleton.IsLoading = false;
+            Assert.True(skeleton.IsObservingTree);
+            Assert.False(skeleton.IsObservingGlobals);
+            Assert.False(TileLoadingSkeleton.IsSharedTimerRunning);
+
+            window.Content = null;
+            window.UpdateLayout();
+            Assert.False(skeleton.IsObservingTree);
+            Assert.False(skeleton.IsObservingGlobals);
+            Assert.False(skeleton.IsWatchingPulse);
+            Assert.False(skeleton.IsPulseActive);
+            Assert.Equal(0d, skeleton.Opacity);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void ZeroDelaySkeletonPulsesWithoutBindingScrollViewerAndIgnoresScrollMovement() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using IDisposable motion = EnterMotionScope(MotionPolicy.On);
+        TileLoadingSkeleton skeleton = new() { Width = 160, Height = 120, Delay = TimeSpan.Zero };
+        Border tail = new() { Height = 4000 };
+        StackPanel content = new() { Children = { skeleton, tail } };
+        ScrollViewer viewer = new() { Content = content };
+        Window window = new() { Width = 320, Height = 240, Content = viewer, RequestedThemeVariant = ThemeVariant.Dark };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+
+            skeleton.IsLoading = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(skeleton.IsVisible);
+            Assert.True(skeleton.IsPulseActive);
+            Assert.True(skeleton.IsWatchingPulse);
+            Assert.True(skeleton.IsObservingGlobals);
+            Assert.False(skeleton.HasScrollActivity);
+
+            viewer.Offset = new Avalonia.Vector(0, 120);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(skeleton.IsPulseActive);
+            Assert.False(skeleton.HasScrollActivity);
+
+            skeleton.IsLoading = false;
+            Assert.False(skeleton.IsVisible);
+            Assert.False(skeleton.IsPulseActive);
+            Assert.False(skeleton.IsWatchingPulse);
+            Assert.False(skeleton.IsObservingGlobals);
+            Assert.False(TileLoadingSkeleton.IsSharedTimerRunning);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void ThemeAndResourceChangesUpdatePulseTokensAcrossActiveAndIdleLoads() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using IDisposable motion = EnterMotionScope(MotionPolicy.On);
+        TileLoadingSkeleton skeleton = new() { Width = 160, Height = 120, Delay = TimeSpan.Zero };
+        Window window = new() { Width = 320, Height = 240, Content = skeleton, RequestedThemeVariant = ThemeVariant.Dark };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+
+            skeleton.IsLoading = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(skeleton.IsPulseActive);
+            Assert.Equal(0.6d, skeleton.PulseMinimumOpacity);
+            Color darkFill = Assert.IsAssignableFrom<ISolidColorBrush>(skeleton.Background).Color;
+
+            // Theme variant switch while active refreshes both the fill brush and pulse resource.
+            window.Resources["Workspace.Media.LoadingPulseMinOpacity"] = 0.25d;
+            window.RequestedThemeVariant = ThemeVariant.Light;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0.25d, skeleton.PulseMinimumOpacity);
+            Color lightFill = Assert.IsAssignableFrom<ISolidColorBrush>(skeleton.Background).Color;
+            Assert.NotEqual(darkFill, lightFill);
+            Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(ThemeVariant.Light, "Workspace.Raised")).Color, lightFill);
+
+            // Resource override while idle with the same theme variant must still be read on the next load
+            // (not skipped by a ResolvedDesignTokens reference comparison).
+            skeleton.IsLoading = false;
+            Assert.False(skeleton.IsObservingGlobals);
+            window.Resources["Workspace.Media.LoadingPulseMinOpacity"] = 0.4d;
+            skeleton.IsLoading = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(skeleton.IsPulseActive);
+            Assert.Equal(0.4d, skeleton.PulseMinimumOpacity);
+
+            // Theme variant switch while idle also takes effect when the recycled tile starts loading again.
+            skeleton.IsLoading = false;
+            window.Resources["Workspace.Media.LoadingPulseMinOpacity"] = 0.35d;
+            window.RequestedThemeVariant = ThemeVariant.Dark;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(skeleton.IsPulseActive);
+            Assert.False(skeleton.IsWatchingPulse);
+
+            skeleton.IsLoading = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(skeleton.IsPulseActive);
+            Assert.Equal(0.35d, skeleton.PulseMinimumOpacity);
+            Assert.Equal(darkFill, Assert.IsAssignableFrom<ISolidColorBrush>(skeleton.Background).Color);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void ReparentingBetweenScrollViewersAndWindowsRebindsObserversCleanly() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using IDisposable motion = EnterMotionScope(MotionPolicy.On);
+        TileLoadingSkeleton skeleton = new() { Width = 160, Height = 120, Delay = TimeSpan.FromMilliseconds(40) };
+        StackPanel contentA = new() { Children = { skeleton, new Border { Height = 4000 } } };
+        ScrollViewer viewerA = new() { Content = contentA };
+        Window windowA = new() { Width = 320, Height = 240, Content = viewerA, RequestedThemeVariant = ThemeVariant.Dark };
+
+        StackPanel contentB = new() { Children = { new Border { Height = 4000 } } };
+        ScrollViewer viewerB = new() { Content = contentB };
+        Window windowB = new() { Width = 320, Height = 240, Content = viewerB, RequestedThemeVariant = ThemeVariant.Dark };
+        try
+        {
+            windowA.Show();
+            windowB.Show();
+            windowA.UpdateLayout();
+            windowB.UpdateLayout();
+
+            skeleton.IsLoading = true;
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "initial pulse in first window");
+            Assert.True(skeleton.HasScrollActivity);
+
+            // Stop loading before moving to the second ScrollViewer / Window: detaching must still drop old tree bindings.
+            skeleton.IsLoading = false;
+            Assert.True(skeleton.IsObservingTree);
+            Assert.True(skeleton.HasScrollActivity);
+
+            contentA.Children.Remove(skeleton);
+            windowA.UpdateLayout();
+            Assert.False(skeleton.IsObservingTree);
+            Assert.False(skeleton.HasScrollActivity);
+
+            contentB.Children.Insert(0, skeleton);
+            windowB.UpdateLayout();
+            skeleton.IsLoading = true;
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsPulseActive, "pulse in second window");
+            Assert.True(skeleton.HasScrollActivity);
+
+            // Old ScrollViewer and old Window must no longer affect the reparented skeleton.
+            viewerA.Offset = new Avalonia.Vector(0, 80);
+            windowA.UpdateLayout();
+            windowA.WindowState = WindowState.Minimized;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(skeleton.IsPulseActive);
+
+            // New ScrollViewer pauses the pulse immediately.
+            viewerB.Offset = new Avalonia.Vector(0, 80);
+            windowB.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(skeleton.IsPulseActive);
+        }
+        finally
+        {
+            windowA.Close();
+            windowB.Close();
+        }
+    });
+
     private static ArchiveAssetRow CreateArchiveRow(string name)
     {
         string directory = Path.Combine(Path.GetTempPath(), "meowchan-tile-skeleton-fixture");
