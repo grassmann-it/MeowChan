@@ -1041,7 +1041,7 @@ internal sealed partial class BooruWorkbenchView
         string watchersLabel = Texts.Count("booru.ui.tab.watchers", totalWatchers);
         string watchersTip = Texts.T("booru.tabs.watchersSummary", watcherSource, totalWatchers, activeWatchers);
         _openWatchers.IsVisible = IsWatchersTabSelected || _model.Search.SupportsWatchers(view);
-        _watcherLabel.Text = watchersLabel;
+        SetWatcherCaption(watchersLabel, totalWatchers);
         AutomationProperties.SetName(_openWatchers, watchersLabel);
         AutomationProperties.SetHelpText(_openWatchers, watchersTip + Environment.NewLine + Texts.Count("booru.tabs.watchersTip", activeWatchers));
         ToolTip.SetTip(_openWatchers, watchersTip);
