@@ -6,6 +6,8 @@ namespace MeowChan;
 
 internal enum ThreadPreviewSlot { None, Right, Bottom, Left, Top }
 
+internal enum PostsStagePlacement { Hidden, Stacked, Beside }
+
 internal static class ThreadPreviewRules
 {
     internal const double NarrowWidth = 1120;
@@ -35,8 +37,21 @@ internal static class ThreadPreviewRules
 
     internal static bool FitsBeside(double width) => width >= Config.InspectorStageRightSideBySideMinimumWidth;
 
-    internal static bool StackPostsStage(bool horizontalDock, double width, double bodyHeight) =>
-        !horizontalDock || !FitsBeside(width);
+    internal static bool StackPostsStage(ThreadPreviewSlot slot, double width, double bodyHeight) =>
+        slot is not (ThreadPreviewSlot.Right or ThreadPreviewSlot.Bottom or ThreadPreviewSlot.Top)
+        || !FitsBeside(width);
+
+    internal static bool StackPostsStage(bool horizontalDock, double width, double bodyHeight, bool leftDock = false) =>
+        StackPostsStage(horizontalDock ? ThreadPreviewSlot.Bottom : leftDock ? ThreadPreviewSlot.Left : ThreadPreviewSlot.Right,
+            width, bodyHeight);
+
+    internal static PostsStagePlacement ResolvePostsStage(ThreadPreviewSlot slot, bool splitEnabled, bool hasPreview,
+        double width, double bodyHeight) =>
+        !splitEnabled || !hasPreview || slot == ThreadPreviewSlot.None
+            ? PostsStagePlacement.Hidden
+            : StackPostsStage(slot, width, bodyHeight)
+                ? PostsStagePlacement.Stacked
+                : PostsStagePlacement.Beside;
 
     internal static bool Split(InspectorSplitMode mode, double previewWidth) => mode switch
     {
