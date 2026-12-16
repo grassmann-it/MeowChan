@@ -1313,12 +1313,13 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             Assert.Equal(SimilarPhotosViewState.Disabled, window.ViewState);
             if (gallery) Assert.True(galleryHost.IsVisible);
             ByName<Button>(window, "SimilarPhotosOpenSettings").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            ContextGestures.Settle(shell);
 
             Assert.False(window.IsVisible);
             Assert.Null(shell.SimilarPhotosWindowForTests);
             Assert.False(galleryHost.IsVisible);
-            AssertPhotoIndexSettingRevealed(shell, SettingsFieldId.PhotoHashEnabled);
+            Assert.True(shell.SettingsPageVisible);
+            Assert.IsType<StartupPagePlaceholder>(shell.FindControl<ContentControl>("SettingsPageHost")!.Content);
+            await AssertPhotoIndexSettingRevealedAsync(shell, SettingsFieldId.PhotoHashEnabled);
         });
 
     [Fact]
@@ -1332,11 +1333,76 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
             Assert.Equal(SimilarPhotosViewState.VideoPostersDisabled, window.ViewState);
             ByName<Button>(window, "SimilarPhotosOpenSettings").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            ContextGestures.Settle(shell);
 
             Assert.False(window.IsVisible);
-            AssertPhotoIndexSettingRevealed(shell, SettingsFieldId.PhotoHashVideoPostersEnabled);
+            Assert.True(shell.SettingsPageVisible);
+            Assert.IsType<StartupPagePlaceholder>(shell.FindControl<ContentControl>("SettingsPageHost")!.Content);
+            await AssertPhotoIndexSettingRevealedAsync(shell, SettingsFieldId.PhotoHashVideoPostersEnabled);
         }, configure: config => config.PhotoHashEnabled = true);
+
+    [Fact]
+    public void NavigatingAwayBeforeDeferredSettingsDeepLinkCancelsEditorMountAndReveal() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (_, shell) =>
+        {
+            ContentControl settingsHost = shell.FindControl<ContentControl>("SettingsPageHost")!;
+            MethodInfo showAt = typeof(MainWindow).GetMethod("ShowSettingsAt", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            FieldInfo editorField = typeof(MainWindow).GetField("_settingsEditor", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            showAt.Invoke(shell, [SettingsFieldId.PhotoHashEnabled]);
+            Assert.True(shell.SettingsPageVisible);
+            Assert.IsType<StartupPagePlaceholder>(settingsHost.Content);
+            Assert.Null(editorField.GetValue(shell));
+
+            shell.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.CommitRender(shell);
+            ContextGestures.Settle(shell);
+            await Task.Delay(25);
+            ContextGestures.Settle(shell);
+
+            Assert.Equal(MainWindow.WorkspacePage.Downloads, shell.SelectedPage);
+            Assert.Null(settingsHost.Content);
+            Assert.Null(editorField.GetValue(shell));
+        });
+
+    [Fact]
+    public void LatestSettingsDeepLinkWinsWhilePlaceholderIsStillLoading() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (_, shell) =>
+        {
+            ContentControl settingsHost = shell.FindControl<ContentControl>("SettingsPageHost")!;
+            MethodInfo showAt = typeof(MainWindow).GetMethod("ShowSettingsAt", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo showTab = typeof(MainWindow).GetMethod("ShowTabSettings", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            string gelbooruKey = BooruTabTitles.SourceKey("gelbooru", BooruPostKey.DefaultInstance);
+
+            showAt.Invoke(shell, [SettingsFieldId.PhotoHashEnabled]);
+            StartupPagePlaceholder placeholder = Assert.IsType<StartupPagePlaceholder>(settingsHost.Content);
+
+            showTab.Invoke(shell, [SettingsFieldId.BooruTabSourcePrefix, gelbooruKey]);
+            Assert.Same(placeholder, settingsHost.Content);
+
+            ContextGestures.CommitRender(shell);
+            SettingsEditor? editor = null;
+            Control? target = null;
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                if (settingsHost.Content is not SettingsEditor ready)
+                {
+                    ContextGestures.CommitRender(shell);
+                    return false;
+                }
+                editor = ready;
+                shell.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                target = ready.GetLogicalDescendants().OfType<Control>()
+                    .SingleOrDefault(control => control.Name == SettingsFieldId.InputName(SettingsFieldId.BooruTabSourcePrefix));
+                return target is { IsEffectivelyVisible: true, IsKeyboardFocusWithin: true }
+                    && ready.BooruTabSourceSelection.SourceId == "gelbooru"
+                    && target.GetSelfAndLogicalAncestors().OfType<Control>()
+                        .Any(control => control.Classes.Contains("settings-search-hit"));
+            }, "the superseding Booru tab source prefix setting");
+
+            Assert.NotNull(editor);
+            Assert.False(ByName<Control>(editor!, SettingsFieldId.InputName(SettingsFieldId.PhotoHashEnabled)).IsEffectivelyVisible);
+        });
 
     [Fact]
     public void EnablingTheIndexFromTheMediaContextMenuSavesAndSearchesInPlaceThenReturnsPointerFocus() =>
@@ -1404,14 +1470,27 @@ public sealed class PhotoSimilarityUiTests : IDisposable
         return Assert.IsType<SimilarPhotosWindow>(shell.SimilarPhotosWindowForTests);
     }
 
-    private static void AssertPhotoIndexSettingRevealed(MainWindow shell, string id)
+    private static async Task AssertPhotoIndexSettingRevealedAsync(MainWindow shell, string id)
     {
         Assert.True(shell.SettingsPageVisible);
-        ToggleSwitch setting = ByName<ToggleSwitch>(shell.SettingsEditor, SettingsFieldId.InputName(id));
-        Assert.True(setting.IsEffectivelyVisible);
-        Assert.Same(setting, shell.FocusManager?.GetFocusedElement());
-        Assert.Contains(setting.GetSelfAndLogicalAncestors().OfType<Control>(),
-            control => control.Classes.Contains("settings-search-hit"));
+        ContentControl host = shell.FindControl<ContentControl>("SettingsPageHost")!;
+        ContextGestures.CommitRender(shell);
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            if (host.Content is not SettingsEditor editor)
+            {
+                ContextGestures.CommitRender(shell);
+                return false;
+            }
+            shell.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            ToggleSwitch? setting = editor.GetLogicalDescendants().OfType<ToggleSwitch>()
+                .SingleOrDefault(control => control.Name == SettingsFieldId.InputName(id));
+            return setting is { IsEffectivelyVisible: true }
+                && ReferenceEquals(setting, shell.FocusManager?.GetFocusedElement())
+                && setting.GetSelfAndLogicalAncestors().OfType<Control>()
+                    .Any(control => control.Classes.Contains("settings-search-hit"));
+        }, $"the revealed and focused setting {id}");
     }
 
     [Fact]

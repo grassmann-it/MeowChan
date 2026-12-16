@@ -30,6 +30,7 @@ internal static class FeedbackChecks
         ContentControl host = window.DiagnosticsPageHost;
         object? previous = host.Content;
         DiagnosticsPage? page = null;
+        SessionFeedback[] published = Array.Empty<SessionFeedback>();
         try
         {
             config.ShowInformationNotifications = config.ShowWarningNotifications = config.ShowErrorNotifications = false;
@@ -37,6 +38,7 @@ internal static class FeedbackChecks
             foreach (string operation in new[] { "target.open", "directory.open", "clipboard.read", "clipboard.write", "preferences.appearance", "preferences.gallery", "preferences.reading-position", "session.restore", "session.shutdown", "board.admission", "selection.command", "media.retry", "archive.delete", "gallery.action" })
                 publish.Invoke(window, new object?[] { "Feedback fixture", "Failure for " + operation, NotificationType.Error, "frozen-object-A", "fixture." + operation });
             Require(store.Entries.Count == before + 14, "Suppressed error families were lost from session diagnostics.");
+            published = store.Entries.Skip(before).ToArray();
             Require(window.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ShellActionErrorBanner")!.IsVisible, "Suppressed errors have no local shell banner.");
             page = new DiagnosticsPage(_ => false, _ => Task.FromException(new IOException("Clipboard fixture unavailable")));
             page.AttachFeedback(store); host.Content = page;
@@ -96,6 +98,7 @@ internal static class FeedbackChecks
         }
         finally
         {
+            foreach (SessionFeedback entry in published) window.DismissShellFeedback(entry);
             page?.EndLifetime(); host.Content = previous;
             config.ShowInformationNotifications = information; config.ShowWarningNotifications = warning; config.ShowErrorNotifications = error;
         }
@@ -107,7 +110,8 @@ internal static class FeedbackChecks
     {
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
         Config config = window.SessionHost.Config;
-        bool warning = config.ShowWarningNotifications, error = config.ShowErrorNotifications;
+        bool information = config.ShowInformationNotifications, warning = config.ShowWarningNotifications, error = config.ShowErrorNotifications;
+        ToastLevel applicationLevel = config.ApplicationToastLevel;
         string language = Texts.Language;
         SessionFeedbackStore store = (SessionFeedbackStore)typeof(MainWindow).GetField("_feedback", instance)!.GetValue(window)!;
         MethodInfo publish = typeof(MainWindow).GetMethod("ShowNotification", instance)!;
@@ -139,13 +143,18 @@ internal static class FeedbackChecks
         try
         {
             config.ShowWarningNotifications = config.ShowErrorNotifications = false;
-            // Model notifications captured before Opened, then use the same production renderer
-            // as OnMainWindowOpened. Do not replay the real window's startup/lifetime handler.
+            // Model notifications captured before Opened, then verify the one-channel rule:
+            // errors go only to the top banner (not the startup toast queue) and carry repeat counts.
             opened.SetValue(window, false);
             Publish("source-A"); Publish("source-A");
-            Require(queue.Count > 0 && Entry("source-A").Count == 2 && banner.IsVisible,
-                "The pre-Opened repeated A fixture did not retain diagnostics and queued feedback.");
-            object[] lateA = queue.Cast<object>().ToArray();
+            SessionFeedback repeatedA = Entry("source-A");
+            Require(queue.Count == 0 && repeatedA.Count == 2 && banner.IsVisible
+                && text.Text == SessionFeedbackStore.FormatBannerMessage(repeatedA, 1),
+                "The pre-Opened repeated A fixture did not retain diagnostics, repeat count and single-channel banner.");
+            Type pendingType = queue.GetType().GetGenericArguments()[0];
+            object lateA = pendingType.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Single(ctor => ctor.GetParameters().Length == 8)
+                .Invoke([title, message, NotificationType.Error, FeedbackCategory.Error, operation, repeatedA, null, false]);
             await DrainUiAsync();
             Require(dismiss.IsEffectivelyVisible && dismiss.IsEnabled && dismiss.Focusable
                 && dismiss.Bounds.Width > 0 && dismiss.Bounds.Height > 0,
@@ -176,7 +185,7 @@ internal static class FeedbackChecks
             }
             opened.SetValue(window, true);
             config.ShowWarningNotifications = config.ShowErrorNotifications = true;
-            foreach (object pending in lateA) render.Invoke(window, new[] { pending });
+            render.Invoke(window, new[] { lateA });
             Publish("source-A");
             await DrainUiAsync();
             Require(!banner.IsVisible && Cards().Length == 0 && Entry("source-A").Count == 4,
@@ -203,22 +212,22 @@ internal static class FeedbackChecks
             page.EndLifetime();
             page = new DiagnosticsPage(); page.AttachFeedback(store); host.Content = page;
             Publish("source-A");
-            foreach (object pending in lateA) render.Invoke(window, new[] { pending });
+            render.Invoke(window, new[] { lateA });
             await DrainUiAsync();
             Require(Entry("source-A").Id != oldId && Entry("source-A").Count == 1 && !banner.IsVisible && Cards().Length == 0,
                 "Diagnostic Clear/rebuild or late queue replay reset the closed-A presentation identity.");
 
-            // Deliberately identical text: a different source must remain independently visible.
+            // Deliberately identical text: a different source must remain independently visible in the banner only (no duplicate toast).
             Publish("source-B");
-            await Program.WaitUntilAsync(() => Cards().Any(card => card.IsEffectivelyVisible));
-            Require(banner.IsVisible && text.Text == message && Entry("source-B").Count == 1,
-                "A different source B was suppressed with A or has no visible feedback.");
+            await DrainUiAsync();
+            Require(banner.IsVisible && text.Text == message && Cards().Length == 0 && Entry("source-B").Count == 1,
+                "A different source B was suppressed with A, duplicated as a toast or lost its visible banner.");
             closeA.Execute(null); // Real command frozen while A owned the reused shell control.
             Require(banner.IsVisible && Entry("source-B").Count == 1,
                 "A stale close command for A hid or changed newer B.");
             Publish("source-A");
             await DrainUiAsync();
-            Require(banner.IsVisible && text.Text == message && Cards().Length == 1 && Entry("source-A").Count == 2,
+            Require(banner.IsVisible && text.Text == message && Cards().Length == 0 && Entry("source-A").Count == 2,
                 "A dismissed repeat replaced B, replayed a toast or lost its diagnostic count.");
             SmokeActionClick.Execute(dismiss);
             Require(!banner.IsVisible && Entry("source-B").Count == 1, "B's own close action did not dismiss only its presentation.");
@@ -242,12 +251,18 @@ internal static class FeedbackChecks
             Require(!banner.IsVisible && Entry("space-B").Count == 2,
                 "The Space gesture failed to dismiss A, allowing its repeat to steal B's close identity.");
             // The active Semi template has no built-in close action. Exercise our
-            // actual rendered toast X, not merely the central banner command.
-            config.ShowErrorNotifications = true;
-            Publish("toast-A"); Publish("toast-A"); Publish("toast-B");
-            await Program.WaitUntilAsync(() => Cards().Length == 2 && Cards().All(card => card.IsEffectivelyVisible));
-            FeedbackToastContent toastA = Cards().Select(card => (FeedbackToastContent)card.Content!)
-                .First(content => content.Entry!.Context == "toast-A");
+            // actual rendered toast X and expiry on one-time info toasts (banner stays hidden).
+            config.ShowInformationNotifications = true;
+            config.ApplicationToastLevel = ToastLevel.All;
+            NotificationCard[] InfoCards() => window.GetVisualDescendants().OfType<NotificationCard>()
+                .Where(card => !card.IsClosing && !card.IsClosed && card.Content is FeedbackToastContent content
+                    && content.Title == title).ToArray();
+            publish.Invoke(window, new object?[] { title, "Info toast A", NotificationType.Information, "toast-A", operation });
+            publish.Invoke(window, new object?[] { title, "Info toast B", NotificationType.Information, "toast-B", operation });
+            await Program.WaitUntilAsync(() => InfoCards().Length == 2 && InfoCards().All(card => card.IsEffectivelyVisible));
+            Require(!banner.IsVisible, "One-time information toasts unexpectedly opened the shell banner.");
+            FeedbackToastContent toastA = InfoCards().Select(card => (FeedbackToastContent)card.Content!)
+                .First(content => content.Message == "Info toast A");
             await Program.WaitUntilAsync(() =>
             {
                 window.UpdateLayout();
@@ -261,27 +276,19 @@ internal static class FeedbackChecks
                 "The rendered toast has no visible accessible X.");
             Program.CaptureWindow(window, "smoke-feedback-toast-close.png");
             SmokeActionClick.Execute(toastA.DismissButton);
-            await Program.WaitUntilAsync(() => Cards().Length == 1);
-            Require(store.IsDismissed(Entry("toast-A")) && !store.IsDismissed(Entry("toast-B"))
-                && banner.IsVisible && ((FeedbackToastContent)Cards()[0].Content!).Entry!.Context == "toast-B",
-                "Toast A's X hid B or failed to remove matching visible A duplicates.");
-            Publish("toast-A");
-            Require(Cards().Length == 1 && Entry("toast-A").Count == 3,
-                "Closing the toast failed to suppress the repeated occurrence.");
-            SmokeActionClick.Execute(((FeedbackToastContent)Cards()[0].Content!).DismissButton);
-            Require(!banner.IsVisible && store.IsDismissed(Entry("toast-B")),
-                "Toast B's X did not acknowledge its matching banner.");
-            config.ShowWarningNotifications = true;
-            Publish("toast-expiry", NotificationType.Warning);
-            SessionFeedback expiryEntry = Entry("toast-expiry");
+            await Program.WaitUntilAsync(() => InfoCards().Length == 1);
+            Require(((FeedbackToastContent)InfoCards()[0].Content!).Message == "Info toast B",
+                "Toast A's X hid B instead of closing only A.");
+            SmokeActionClick.Execute(((FeedbackToastContent)InfoCards()[0].Content!).DismissButton);
+            await Program.WaitUntilAsync(() => InfoCards().Length == 0);
+            publish.Invoke(window, new object?[] { title, "Info toast expiry", NotificationType.Information, "toast-expiry", operation });
             NotificationCard? expiring = null;
             Button? expiryDismiss = null;
             DataGrid workGrid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
             await Program.WaitUntilAsync(() =>
             {
                 window.UpdateLayout();
-                expiring = Cards().SingleOrDefault(card => card.Content is FeedbackToastContent { Entry: { } entry }
-                    && SessionFeedbackStore.SameOccurrence(entry, expiryEntry));
+                expiring = InfoCards().SingleOrDefault(card => card.Content is FeedbackToastContent { Message: "Info toast expiry" });
                 expiryDismiss = (expiring?.Content as FeedbackToastContent)?.DismissButton;
                 return expiryDismiss is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Focusable: true }
                     && expiryDismiss.IsAttachedToVisualTree() && ReferenceEquals(TopLevel.GetTopLevel(expiryDismiss), window)
@@ -292,24 +299,21 @@ internal static class FeedbackChecks
             Button attachedDismiss = expiryDismiss!;
             Require(attachedDismiss.Focus(NavigationMethod.Tab) && attachedDismiss.IsFocused,
                 "The attached expiry toast X did not take keyboard focus.");
-            Console.WriteLine($"SMOKE toast expiry: attached X focused at {attachedDismiss.Bounds}; occurrence={expiryEntry.Id}.");
+            Console.WriteLine($"SMOKE toast expiry: attached X focused at {attachedDismiss.Bounds}.");
             await Program.WaitUntilAsync(() => !expiring!.IsAttachedToVisualTree(), TimeSpan.FromSeconds(15), () => "The normal toast expiry did not close the card.");
             Require(workGrid.IsKeyboardFocusWithin, "Passive toast expiry did not return focus to the previous work control.");
-            Require(!store.IsDismissed(Entry("toast-expiry")), "Passive toast expiry acknowledged the underlying occurrence.");
-            Publish("toast-expiry", NotificationType.Warning);
-            await Program.WaitUntilAsync(() => Cards().Length == 1 && Cards()[0].IsEffectivelyVisible);
-            Require(Entry("toast-expiry").Count == 2, "An expired, unacknowledged failure did not remain repeatable.");
-            SmokeActionClick.Execute(((FeedbackToastContent)Cards()[0].Content!).DismissButton);
-            Console.WriteLine("SMOKE feedback toast: rendered X, matching duplicate dismissal, independent B, and actual expiry without acknowledgement passed.");
+            Console.WriteLine("SMOKE feedback toast: single-channel routing, rendered X, independent B, and actual expiry focus return passed.");
             Console.WriteLine("SMOKE MU-06 feedback dismissal: visible accessible X; pre-Opened A repeats/late queue; continued diagnostic counts; popup re-enable; EN/DE redraw; diagnostic clear/rebuild; equal-text source B; stale A command and Space-release race cannot hide B passed.");
         }
         finally
         {
             opened.SetValue(window, wasOpened);
             queue.GetType().GetMethod("Clear")!.Invoke(queue, null);
-            foreach (NotificationCard card in Cards()) card.Close();
+            foreach (NotificationCard card in window.GetVisualDescendants().OfType<NotificationCard>().ToArray()) card.Close();
             page?.EndLifetime(); host.Content = previous;
+            config.ShowInformationNotifications = information;
             config.ShowWarningNotifications = warning; config.ShowErrorNotifications = error;
+            config.ApplicationToastLevel = applicationLevel;
             Texts.SetLanguage(language);
         }
     }

@@ -123,37 +123,55 @@ internal static partial class DialogGalleryChecks
             ];
             foreach ((string kind, string message, bool recorded, Action show) in kinds)
             {
-                string? violation = null; // a contract violation fails the scene after the toast is closed; it is not a mere gap
+                string? violation = null; // a contract violation fails the scene after the notice is closed; it is not a mere gap
                 show();
                 try
                 {
-                    await Program.WaitUntilAsync(() => Toasts().Any(toast => toast.Message == message && toast.IsEffectivelyVisible && toast.Bounds.Width > 0),
-                        () => "toast " + kind + " count " + Toasts().Length);
-                    await DialogFrameChecks.Settle();
-                    FeedbackToastContent toast = Toasts().First(candidate => candidate.Message == message);
-                    if (recorded ? toast.Entry?.Operation != "gallery.toast." + kind : toast.Entry != null)
-                        violation = "toast " + kind + " has the wrong feedback record: " + (toast.Entry?.Operation ?? "none");
-                    else if ((kind == "action") != (toast.ActionButton != null))
-                        violation = "toast " + kind + (kind == "action" ? " lacks its action button." : " shows an action button.");
-                    NotificationCard card = toast.GetVisualAncestors().OfType<NotificationCard>().First();
-                    DialogGallery.RecordSurface(card, "toast-" + kind, "toast", toast.Title);
-                    if (kind == "error")
+                    MeowChan.Desktop.Controls.WorkspaceBanner banner = owner.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ShellActionErrorBanner")!;
+                    if (recorded)
                     {
-                        DialogGallery.Record(owner, "toasts-in-main-window", "main window", "error toast at the corner, banner below the menu");
-                        MeowChan.Desktop.Controls.WorkspaceBanner banner = owner.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ShellActionErrorBanner")!;
-                        if (banner.IsEffectivelyVisible && banner.Bounds.Width > 0) DialogGallery.RecordSurface(banner, "shell-error-banner", "banner", "the last failure stays visible below the menu until closed");
-                        else DialogGallery.Skip("shell-error-banner", "the shell banner was not visible");
+                        await Program.WaitUntilAsync(() => banner.IsEffectivelyVisible && banner.Bounds.Width > 0
+                            && owner.FindControl<TextBlock>("ShellActionError")?.Text == message,
+                            () => "banner " + kind + " visible=" + banner.IsEffectivelyVisible);
+                        await DialogFrameChecks.Settle();
+                        if (Toasts().Any(toast => toast.Message == message))
+                            violation = "banner " + kind + " was also duplicated as a toast.";
+                        DialogGallery.RecordSurface(banner, "shell-" + kind + "-banner", "banner",
+                            "the last failure stays visible below the menu until closed");
+                        if (kind == "error")
+                            DialogGallery.Record(owner, "toasts-in-main-window", "main window", "error banner below the menu");
+                    }
+                    else
+                    {
+                        await Program.WaitUntilAsync(() => Toasts().Any(toast => toast.Message == message && toast.IsEffectivelyVisible && toast.Bounds.Width > 0),
+                            () => "toast " + kind + " count " + Toasts().Length);
+                        await DialogFrameChecks.Settle();
+                        FeedbackToastContent toast = Toasts().First(candidate => candidate.Message == message);
+                        if (toast.Entry != null)
+                            violation = "toast " + kind + " has an unexpected feedback record: " + toast.Entry.Operation;
+                        else if ((kind == "action") != (toast.ActionButton != null))
+                            violation = "toast " + kind + (kind == "action" ? " lacks its action button." : " shows an action button.");
+                        else if (banner.IsEffectivelyVisible)
+                            violation = "toast " + kind + " unexpectedly opened the shell banner.";
+                        NotificationCard card = toast.GetVisualAncestors().OfType<NotificationCard>().First();
+                        DialogGallery.RecordSurface(card, "toast-" + kind, "toast", toast.Title);
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    DialogGallery.Skip("toast-" + kind, ex.Message);
+                    DialogGallery.Skip(recorded ? "shell-" + kind + "-banner" : "toast-" + kind, ex.Message);
                 }
-                // A recorded kind is dismissed through the shell (it also acknowledges its banner); the others only close their card.
-                foreach (FeedbackToastContent toast in Toasts().Where(candidate => candidate.Message == message))
+                if (recorded)
                 {
-                    if (toast.Entry != null) owner.DismissShellFeedback(toast.Entry);
-                    else toast.GetVisualAncestors().OfType<NotificationCard>().FirstOrDefault()?.Close();
+                    SessionFeedbackStore store = (SessionFeedbackStore)typeof(MainWindow)
+                        .GetField("_feedback", instance)!.GetValue(owner)!;
+                    foreach (SessionFeedback entry in store.Entries.Where(entry => entry.Operation == "gallery.toast." + kind).ToArray())
+                        owner.DismissShellFeedback(entry);
+                }
+                else
+                {
+                    foreach (FeedbackToastContent toast in Toasts().Where(candidate => candidate.Message == message))
+                        toast.GetVisualAncestors().OfType<NotificationCard>().FirstOrDefault()?.Close();
                 }
                 await DialogFrameChecks.Settle();
                 if (violation != null) throw new InvalidOperationException(violation);

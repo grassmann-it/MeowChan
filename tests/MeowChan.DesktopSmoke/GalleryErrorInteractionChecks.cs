@@ -863,9 +863,10 @@ internal static partial class GalleryPlaybackFeatureChecks
             NotificationType.Warning, "gallery-reader-fixture", operation);
         SessionFeedbackStore store = ShellErrorField<SessionFeedbackStore>(shell, "_feedback");
         await UntilAsync(() => store.Entries.Any(entry => entry.Operation == operation)
-            && shell.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ShellActionErrorBanner")!.IsVisible
-            && ShellErrorCards(shell).Any(card => card.Content is FeedbackToastContent { Entry: { } entry }
-                && entry.Operation == operation), "Real Reader warning did not produce its actual shell banner/toast.");
+            && shell.FindControl<MeowChan.Desktop.Controls.WorkspaceBanner>("ShellActionErrorBanner")!.IsVisible,
+            "Real Reader warning did not produce its actual shell banner.");
+        Require(!ShellErrorCards(shell).Any(card => card.Content is FeedbackToastContent { Entry: { } entry }
+            && entry.Operation == operation), "Real Reader warning was duplicated as a toast in addition to the shell banner.");
         SessionFeedback warning = store.Entries.Single(entry => entry.Operation == operation);
         Require(!store.IsDismissed(warning), "Reader warning was acknowledged without an explicit dismissal.");
         Button back = shell.ArchivePage.FindControl<Button>("ArchiveGalleryReturn")!;

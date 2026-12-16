@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -19,6 +20,7 @@ using MeowChan.Archive;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -1066,9 +1068,12 @@ public sealed class ProfileUpgradeReturnTests
         main.PlatformImpl!.Activated?.Invoke();
 
         main.UpdateLayout();
-        await BooruTestSupport.WaitAsync(() => main.GetVisualDescendants().OfType<FeedbackToastContent>()
-            .Any(toast => toast.IsEffectivelyVisible && toast.Title == "Migrated to MeowChan 1.2.0"),
+        await BooruTestSupport.WaitAsync(() =>
+            main.FindControl<WorkspaceBanner>("ShellActionErrorBanner") is { IsEffectivelyVisible: true, Type: NotificationType.Warning }
+            && main.FindControl<TextBlock>("ShellActionError")?.Text?.Contains(ProfileUpgradeCatalog.MigratedMessage, StringComparison.Ordinal) == true,
             "the visible migration completion notification");
+        Assert.DoesNotContain(main.GetVisualDescendants().OfType<FeedbackToastContent>(),
+            toast => toast.Message == ProfileUpgradeCatalog.MigratedMessage);
         await main.StartupTimingRestoreTask;
         Assert.True(session.State == DesktopSessionState.Ready, session.StartupError);
         Assert.True(main.StartupProfileDecision.IsCompletedSuccessfully);
