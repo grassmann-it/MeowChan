@@ -105,7 +105,7 @@ public sealed partial class MediaPage : UserControl
     private int _archiveProgressPosted;
     private CancellationTokenSource? _building;
     private bool _validatingIndex;
-    private bool IndexActionsBlocked => _archiveCachePreview || _shownArchiveCachePreview || (_building != null && !_validatingIndex);
+    private bool IndexActionsBlocked => SourcesOutdated || _archiveCachePreview || _shownArchiveCachePreview || (_building != null && !_validatingIndex);
     internal bool IsIndexBlockingActions => IndexActionsBlocked;
     // The saved index is read once per page, off the UI thread; while it loads the status says so.
     private bool _cacheTried;
@@ -511,9 +511,10 @@ public sealed partial class MediaPage : UserControl
             SetSnapshot(MediaLibrarySnapshot.Empty, providerEntries: 0);
             Present(keepView: true, boundaryChanged: true);
         }
-        else if (visible && (_archiveIndexShown?.TryGetTarget(out var shown) != true || !ReferenceEquals(snapshot, shown)))
+        else if (_archiveIndexShown?.TryGetTarget(out var shown) != true || !ReferenceEquals(snapshot, shown))
         {
-            if (_building != null) _archiveIndexPending = true;
+            if (!visible) MarkParkedSourcesChanged();
+            else if (_building != null) _archiveIndexPending = true;
             else BuildTask = BuildAsync(force: false, refresh: true);
         }
         else if (visible) UpdateStatusText();
@@ -558,6 +559,7 @@ public sealed partial class MediaPage : UserControl
         _building?.Cancel();
         CancellationTokenSource building = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _building = building;
+        long sourceRevision = _sourceRevision;
         ArchiveIndexSession? archive = ArchiveIndex;
         if (!force && _snapshot == null && archive?.Current is { } warmCurrent && _manifests.HasNoReservationsWithoutIo)
         {
@@ -702,15 +704,18 @@ public sealed partial class MediaPage : UserControl
             bool managedChanged = await managed;
             using (PerformanceDiagnostics.Measure("media.page.dataCallback.publish"))
             {
-                if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
+                if (!ReferenceEquals(_building, building) || building.IsCancellationRequested || sourceRevision != _sourceRevision) return;
                 _progress = null;
+                bool revalidatedSources = SourcesOutdated;
+                _validatedSourceRevision = sourceRevision;
                 if (archive != null)
                 {
                     _archiveIndexShown = usedArchive == null ? null : new(usedArchive);
                     _cacheWrite = archive.CacheWrite;
                 }
                 if (changed) SetSnapshot(built, providers);
-                if (changed || managedChanged) Present(keepView: true, background: archive != null);
+                if (revalidatedSources) RefreshFilterOptionsControls();
+                if (changed || managedChanged || revalidatedSources) Present(keepView: true, background: archive != null);
             }
             if (_cacheFile is { } file)
             {
@@ -741,7 +746,12 @@ public sealed partial class MediaPage : UserControl
             if (ReferenceEquals(_building, building))
             {
                 _building = null; _progress = null; UpdateStatus();
-                if (_archiveIndexPending)
+                if (sourceRevision != _sourceRevision && !_filterOptionsHidden && !_lifetime.IsCancellationRequested)
+                {
+                    _archiveIndexPending = false;
+                    await BuildAsync(force: false, refresh: true);
+                }
+                else if (_archiveIndexPending)
                 {
                     _archiveIndexPending = false;
                     Dispatcher.UIThread.Post(() =>

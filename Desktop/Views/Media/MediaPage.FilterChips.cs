@@ -317,7 +317,7 @@ public sealed partial class MediaPage
     // "Edit…" on a chip: the picker opens on that field's entries (another type, another rating, …).
     private void EditFilterChip(MediaFilterField field)
     {
-        if (_lifetime.IsCancellationRequested || !_filterAdd.IsEffectivelyVisible) return;
+        if (_lifetime.IsCancellationRequested || !_filterAdd.IsEffectivelyVisible || !_filterAdd.IsEnabled) return;
         _filterAdd.OpenFor(field);
     }
 

@@ -85,7 +85,7 @@ public partial class MainWindow
     private void RebuildMediaAfterLegacyReturn()
     {
         // Batch returns while the bin is open. Also try on completion if the owner closed first.
-        if (_legacyTrashDialog == null && _selectedPage == WorkspacePage.Media && _mediaPage is { } page
+        if (_legacyTrashDialog == null && !ShellHiddenNow && _selectedPage == WorkspacePage.Media && _mediaPage is { } page
             && TakePendingLegacyMediaRebuild())
             OpenActions.Start(page.RebuildAsync, "legacy-trash.media-refresh");
     }

@@ -126,14 +126,15 @@ public partial class MainWindow
         void RefreshAfterImport()
         {
             // A finished import changes the library: the Media page reads it again (imports are always derived fresh).
-            if (session.Stage == ManualImportStage.Done && session.Outcome is { } outcome)
+            if (!notifiedCompletion && session.Stage == ManualImportStage.Done && session.Outcome is { } outcome)
             {
-                _ = _mediaPage?.RebuildAsync();
-                if (!notifiedCompletion)
+                notifiedCompletion = true;
+                if (_mediaPage is { } page)
                 {
-                    notifiedCompletion = true;
-                    NotifyBackgroundManualImportCompleted(outcome);
+                    if (ShellHiddenNow || _selectedPage != WorkspacePage.Media) page.MarkParkedSourcesChanged();
+                    else _ = page.RebuildAsync();
                 }
+                NotifyBackgroundManualImportCompleted(outcome);
             }
         }
         session.Updated += RefreshAfterImport;

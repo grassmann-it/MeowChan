@@ -9,6 +9,19 @@ public sealed partial class MediaPage
     private bool _filterOptionsHidden;
     private bool _filterOptionsControlsPending;
 
+    private long _sourceRevision, _validatedSourceRevision;
+    internal bool SourcesOutdated => _sourceRevision != _validatedSourceRevision;
+
+    internal void MarkParkedSourcesChanged()
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        _sourceRevision++;
+        _presenting?.Cancel();
+        InvalidateFilterOptions();
+        if (_filterOptionsHidden) _filterOptionsControlsPending = true;
+        else RefreshFilterOptionsControls();
+    }
+
     // ThumbnailViewport releases leases held by realized tiles. The sidebar, hover and handover
     // own separate leases. A workspace switch keeps the filter catalog for this presentation too.
     internal void ReleaseHiddenState(bool deferAudioProbe, bool discardFilterOptions = true)

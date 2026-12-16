@@ -99,4 +99,62 @@ public sealed class MediaWorkspaceParkingTests
             config.FolderSourceBackgroundHashing = false;
             config.FolderSourceRescanMinutes = 0;
         });
+    [Fact]
+    public void ParkedFolderChangesInvalidateAReadAlreadyInFlight() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
+        {
+            string folder = Path.Combine(Path.GetDirectoryName(host.ProfileDirectory)!, "source");
+            Directory.CreateDirectory(folder);
+            await File.WriteAllBytesAsync(Path.Combine(folder, "file.png"), [1, 2, 3, 4]);
+            var catalog = host.FolderSourceCatalogForTests;
+            var root = catalog.AddRoot(folder, "Before rename", false, DateTimeOffset.UnixEpoch);
+            catalog.ApplyScan(root.Id, FolderSources.FolderSourceScanner.Scan(folder, false, 10, []), DateTimeOffset.UtcNow);
+            Click("Media");
+            MediaPage page = Assert.IsType<MediaPage>(shell.MediaPageForTests);
+            await page.BuildTask;
+            await page.PresentTask;
+            page.GetLogicalDescendants().OfType<ToggleButton>().Single(control => control.Name == "MediaFilters").IsChecked = true;
+            var board = page.GetLogicalDescendants().OfType<ComboBox>().Single(control => control.Name == "MediaBoardFilter");
+            Assert.Contains(board.Items, item => item?.ToString()?.Contains("Before rename", StringComparison.Ordinal) == true);
+
+            var read = page.ReadFolderSources!;
+            var captured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int reads = 0;
+            page.ReadFolderSources = () =>
+            {
+                var snapshot = read();
+                if (Interlocked.Increment(ref reads) == 1)
+                {
+                    captured.SetResult();
+                    release.Task.GetAwaiter().GetResult();
+                }
+                return snapshot;
+            };
+            Task refreshing = page.ActivateAsync();
+            try
+            {
+                await captured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Click("Downloads");
+                await host.RenameFolderSourceAsync(root.Id, "After rename");
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Click("Media");
+                Assert.False(board.IsEnabled);
+                Assert.DoesNotContain(board.Items, item => item?.ToString()?.Contains("Before rename", StringComparison.Ordinal) == true);
+            }
+            finally { release.TrySetResult(); }
+            await refreshing;
+            await page.BuildTask;
+            await page.PresentTask;
+            Assert.True(board.IsEnabled);
+            Assert.Contains(board.Items, item => item?.ToString()?.Contains("After rename", StringComparison.Ordinal) == true);
+            Assert.Equal(2, reads);
+
+            void Click(string pageName) => shell.FindControl<Button>(pageName + "NavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }, configure: config =>
+        {
+            config.FolderSourceBackgroundHashing = false;
+            config.FolderSourceRescanMinutes = 0;
+        });
+
 }

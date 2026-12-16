@@ -42,7 +42,7 @@ public sealed partial class MediaPage
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
         // A build started meanwhile (or another patch) owns the newer state; it reads the catalog itself.
-        if (_lifetime.IsCancellationRequested || _building != null || !ReferenceEquals(_snapshot, current)) return;
+        if (_lifetime.IsCancellationRequested || SourcesOutdated || _building != null || !ReferenceEquals(_snapshot, current)) return;
         if (patched == null) { await RebuildAsync(); return; }
         if (ReferenceEquals(patched, current)) return;
         FolderPatchCount++;

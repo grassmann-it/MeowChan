@@ -52,7 +52,9 @@ public partial class MainWindow
     {
         if (_isClosing) return;
         RefreshVisibleFolderSourceList();
-        QueueFolderMediaRebuild();
+        if (_mediaPage is { } page && (ShellHiddenNow || _selectedPage != WorkspacePage.Media || page.SourcesOutdated))
+            page.MarkParkedSourcesChanged();
+        else QueueFolderMediaRebuild();
     });
 
     private void RefreshVisibleFolderSourceList()

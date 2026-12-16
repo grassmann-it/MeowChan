@@ -926,14 +926,14 @@ public sealed partial class MediaPage
 
     private Lazy<FilterOptions>? CaptureFilterOptions(PresentIndexHolder? holder)
     {
-        if (_filterOptionsHidden || _filterOptions != null || holder == null || !ReferenceEquals(holder.Snapshot, _snapshot)) return null;
+        if (_filterOptionsHidden || SourcesOutdated || _filterOptions != null || holder == null || !ReferenceEquals(holder.Snapshot, _snapshot)) return null;
         if (IndexActionsBlocked && _snapshot is { Complete: false }) return null;
         return _filterOptionsWork ??= new(() => new FilterOptions(holder.Visible.Entries));
     }
 
     private void PublishFilterOptions(Lazy<FilterOptions>? work, FilterOptions? options)
     {
-        if (options == null || !ReferenceEquals(work, _filterOptionsWork)) return;
+        if (SourcesOutdated || options == null || !ReferenceEquals(work, _filterOptionsWork)) return;
         _filterOptionsWork = null;
         _filterOptions = options;
         RefreshFilterOptionsControls();
@@ -953,6 +953,7 @@ public sealed partial class MediaPage
     {
         if (DeferFilterOptionsControls()) return;
         _filterOptionsControlsPending = false;
+        _sourceFilter.IsEnabled = _boardFilter.IsEnabled = _filterAdd.IsEnabled = !SourcesOutdated;
         RenderSourceOptions();
         if (!_deferSetupPending && (ShowFilterAdd || _filterAdd.IsPopoverOpen)) _filterAdd.Refresh();
         if (HasField(MediaFilterField.Threads)) RenderFilterChips();

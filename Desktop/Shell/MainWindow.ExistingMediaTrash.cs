@@ -325,6 +325,7 @@ public partial class MainWindow
             ? owner!.Occurrence.Thread : null).OfType<ResourceId>().Distinct().ToArray();
         _archiveIndex?.MarkDirty(threads);
         _legacyMediaRebuildPending = true;
+        if (ShellHiddenNow || _selectedPage != WorkspacePage.Media) _mediaPage?.MarkParkedSourcesChanged();
         RebuildMediaAfterLegacyReturn();
         _archivePage?.RefreshParkedMedia(threads);
         if (_inspectorMediaStamp is { } stamp && threads.Contains(stamp.Thread))
