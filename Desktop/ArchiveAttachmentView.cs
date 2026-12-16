@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
@@ -465,6 +466,42 @@ public sealed class ArchiveAttachmentView : UserControl
         _enlarged = null; _enlargedWidth = 0;
     }
 
+    private static int s_textsRevision;
+
+    static ArchiveAttachmentView()
+    {
+        Texts.Changed += static (_, _) => { Interlocked.Increment(ref s_textsRevision); };
+    }
+
+    private readonly record struct CompactLabelState(
+        ArchiveAttachmentRow Row,
+        CapturedAttachment Shown,
+        MediaAttachmentBinding? Binding,
+        bool IsPreviewOnly,
+        bool IsDifferentSavedVersion,
+        bool Missing,
+        bool InTrash,
+        bool InlineVideo,
+        double? KnownAspect,
+        int PreviewSize,
+        string Language,
+        int TextsRevision)
+    {
+        internal bool Matches(CompactLabelState other) =>
+            ReferenceEquals(Row, other.Row)
+            && ReferenceEquals(Shown, other.Shown)
+            && ReferenceEquals(Binding, other.Binding)
+            && IsPreviewOnly == other.IsPreviewOnly
+            && IsDifferentSavedVersion == other.IsDifferentSavedVersion
+            && Missing == other.Missing
+            && InTrash == other.InTrash
+            && InlineVideo == other.InlineVideo
+            && Nullable.Equals(KnownAspect, other.KnownAspect)
+            && PreviewSize == other.PreviewSize
+            && string.Equals(Language, other.Language, StringComparison.Ordinal)
+            && TextsRevision == other.TextsRevision;
+    }
+
     private CancellationTokenSource? _loading;
     private bool _reloadAfterDrain;
     private Bitmap? _bitmap;
@@ -472,6 +509,8 @@ public sealed class ArchiveAttachmentView : UserControl
     private bool _wasEffectivelyVisible;
     private bool? _placeholderCompact;
     private int _request;
+    private CompactLabelState? _compactLabel;
+    private bool _favoriteConfigured;
     internal TimeSpan LoadTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
     public ArchiveAttachmentView() : this(threadStripPreview: false) { }
@@ -701,6 +740,11 @@ public sealed class ArchiveAttachmentView : UserControl
             return;
         }
         if (DataContext is not ArchiveAttachmentRow row || !ReferenceEquals(row, _aspectSource)) return;
+        if (row.Compact)
+        {
+            UpdateLabel();
+            return;
+        }
         UpdateIntegrity(row);
         UpdateButtonName(row);
         if (row.IsDifferentSavedVersion && InlineVideoOffered) _status.IsVisible = false;
@@ -827,10 +871,27 @@ public sealed class ArchiveAttachmentView : UserControl
         this.GetVisualAncestors().OfType<ListBoxItem>().FirstOrDefault()?.DataContext is not ArchivePostRow post
         || ReferenceEquals(post.Attachments.FirstOrDefault(item => ReaderInlineVideoRules.IsVideo(item.Attachment.OriginalFileName ?? item.Attachment.MediaId)), DataContext);
 
+    private void ConfigureFavorite(ArchiveAttachmentRow? row, bool compact)
+    {
+        bool show = !compact && row != null;
+        _favorite.IsVisible = show;
+        if (show)
+        {
+            _favorite.Configure(row);
+            _favoriteConfigured = true;
+        }
+        else if (_favoriteConfigured)
+        {
+            // A view that was a reader file line must not keep the old row's callbacks while it is a list row or empty.
+            _favorite.Configure((ArchiveAttachmentRow?)null);
+            _favoriteConfigured = false;
+        }
+    }
+
     internal void RefreshFavorite()
     {
         ArchiveAttachmentRow? row = DataContext as ArchiveAttachmentRow;
-        _favorite.Configure(row);
+        ConfigureFavorite(row, row?.Compact == true);
         UpdateBadges(row);
         UpdateButtonName(row);
     }
@@ -860,27 +921,56 @@ public sealed class ArchiveAttachmentView : UserControl
         _placeholder[!Border.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(compact ? "Workspace.CardEdge" : "Reader.Edge");
     }
 
+    private CompactLabelState CaptureCompactLabel(ArchiveAttachmentRow row) => new(
+        row,
+        row.Shown,
+        row.Binding,
+        row.IsPreviewOnly,
+        row.IsDifferentSavedVersion,
+        _missing,
+        _inTrash,
+        InlineVideoOffered,
+        row.KnownAspect,
+        GetValue(ThreadListPreviewSizeProperty),
+        Texts.Language,
+        Volatile.Read(ref s_textsRevision));
+
+    private bool NeedsCompactLabelUpdate(ArchiveAttachmentRow? row) =>
+        row is not { Compact: true }
+        || _compactLabel is not { } labeled
+        || !labeled.Matches(CaptureCompactLabel(row));
+
     private void UpdateLabel()
     {
         ArchiveAttachmentRow? row = DataContext as ArchiveAttachmentRow;
         bool compact = row?.Compact == true;
         ApplyPlaceholderSurface(compact);
-        _favorite.Configure(row);
+        ConfigureFavorite(row, compact);
         bool large = row?.LargePreview == true;
         _column.Lead.IsVisible = !compact;
         _preview.PictureUsesSlot = compact;
         _image.Stretch = _threadStripPreview ? Stretch.UniformToFill : compact ? Stretch.Uniform : Stretch.Fill;
         ApplyFrameLimits(row, large);
         SetFrame(large, row?.KnownAspect);
-        if (!compact) _slot.InvalidateMeasure();
         _label.Text = row?.FileLine ?? string.Empty;
-        bool mismatch = UpdateIntegrity(row);
+        bool mismatch;
+        if (compact)
+        {
+            // The file line's integrity badge and star are hidden in a thread-list row; skip updating them.
+            mismatch = row?.Binding?.Acceptance.Kind == MediaAcceptanceKind.ExplicitProviderMismatch;
+        }
+        else
+        {
+            _slot.InvalidateMeasure();
+            mismatch = UpdateIntegrity(row);
+        }
         _provenance.Text = MediaProvenanceText.Summary(mismatch ? null : row?.Binding, row?.IsPreviewOnly == true);
         _provenance.IsVisible = !compact && !string.IsNullOrEmpty(_provenance.Text);
         UpdateBadges(row);
         if (row?.IsDifferentSavedVersion == true && InlineVideoOffered) _status.IsVisible = false;
         ToolTip.SetTip(_button, compact ? ArchiveMediaBadges.Append(row!.FileLine, _provenance.Text ?? string.Empty, "\n") : row?.Label);
         UpdateButtonName(row);
+        _compactLabel = compact && row != null ? CaptureCompactLabel(row) : null;
     }
 
     private bool UpdateIntegrity(ArchiveAttachmentRow? row)
@@ -941,7 +1031,13 @@ public sealed class ArchiveAttachmentView : UserControl
     {
         if (_visible == visible) return;
         _visible = visible;
-        if (visible) { UpdateLabel(); OpenActions.Start(LoadAsync, "reader.preview.load"); }
+        if (visible)
+        {
+            // A compact row was fully labeled when it was bound; only relabel when its displayed state or language changed.
+            if (NeedsCompactLabelUpdate(DataContext as ArchiveAttachmentRow))
+                UpdateLabel();
+            OpenActions.Start(LoadAsync, "reader.preview.load");
+        }
         else
         {
             Reset();
@@ -977,7 +1073,8 @@ public sealed class ArchiveAttachmentView : UserControl
         }
         _reloadAfterDrain = false;
         ClearPreviewStatus();
-        _status.Text = Texts.T("archive.loadingThumbnail");
+        // The compact slot already shows its loading placeholder; a text line would force a second text layout after Arrange.
+        if (!row.Compact) _status.Text = Texts.T("archive.loadingThumbnail");
         int request = _request;
         using CancellationTokenSource loading = new();
         _loading = loading;
@@ -1005,7 +1102,9 @@ public sealed class ArchiveAttachmentView : UserControl
                 bitmap = null;
             }
             _missing = _inTrash = false;
-            UpdateLabel();
+            // A compact row only needs a relabel when its shown attachment, integrity, error state or language changed.
+            if (NeedsCompactLabelUpdate(row))
+                UpdateLabel();
             // A reserved size this picture agrees with stays exact (no fractional move); only a different picture changes the frame.
             if (bitmap != null && ReaderPreviewReservation.Settle(row.KnownAspect, bitmap.PixelSize.Width, bitmap.PixelSize.Height) is { } aspect)
             { row.KnownAspect = aspect; SetFrame(row.LargePreview, aspect); }
@@ -1103,7 +1202,7 @@ public sealed class ArchiveAttachmentView : UserControl
 
     private void ClearPreviewStatus()
     {
-        if (_missing) { _missing = false; UpdateLabel(); }
+        if (_missing || _inTrash) { _missing = _inTrash = false; UpdateLabel(); }
         _status.Text = string.Empty;
         _status.IsVisible = true;
         _retry.IsVisible = false;
