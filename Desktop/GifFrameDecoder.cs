@@ -210,7 +210,8 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         try
         {
             byte[] bytes;
-            await using (Stream raw = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false))
+            await using (Stream raw = await entry.Manifest.OpenSessionVerifiedReadAsync(
+                entry.Asset.AssetId, GalleryImageCache.Shared.VerifiedFiles, token).ConfigureAwait(false))
             {
                 using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
                 Stream source = metered ?? raw;
