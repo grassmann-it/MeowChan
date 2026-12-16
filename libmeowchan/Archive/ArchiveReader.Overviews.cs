@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Diagnostics;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Archive;
@@ -34,6 +37,47 @@ public sealed partial class ArchiveReader
     // preview read small for imported data with an extreme attachment count.
     private const int MaximumPreviewAttachments = 32;
 
+    // Both the list and its thumbnail must prefer the thread ID, then the first stored post.
+    // The fallback walks the covering archive_post_order index only to its first match.
+    private const string ListPreviewPostIdSql = """
+        COALESCE(
+            (SELECT op.post FROM archive_posts op
+                WHERE op.source=t.source AND op.board=t.board AND op.thread=t.thread AND op.post=t.thread),
+            (SELECT first.post FROM archive_posts first
+                WHERE first.source=t.source AND first.board=t.board AND first.thread=t.thread
+                ORDER BY first.ordinal,first.post LIMIT 1))
+        """;
+
+    internal sealed record ListPreviewPost(CapturedPost Post, IReadOnlyList<string> MediaDirectories, string? ProfileDirectory)
+    {
+        internal IEnumerable<CapturedAttachment> Candidates =>
+            (Post.Attachments ?? Array.Empty<CapturedAttachment>()).Take(MaximumPreviewAttachments);
+    }
+
+    internal Task<ListPreviewPost?> ReadListPreviewPostAsync(ResourceId id, string postId, CancellationToken cancellationToken)
+    {
+        ArchiveValidation.ValidateId(id);
+        return ReadAsync<ListPreviewPost?>((connection, transaction) =>
+        {
+            // Recheck the selected identity even when the ordinal or revision could have been reused.
+            // A card for a former opening post must never show a different post's medium.
+            using SqliteCommand selection = ArchiveSql.Command(connection, transaction, $"""
+                SELECT t.revision FROM archive_threads t
+                WHERE t.source=$source AND t.board=$board AND t.thread=$thread AND $post={ListPreviewPostIdSql}
+                """);
+            ArchiveSql.AddId(selection, id);
+            selection.Parameters.AddWithValue("$post", postId);
+            if (selection.ExecuteScalar() is not long revision) return null;
+
+            var posts = ArchiveSql.ReadPostsById(connection, transaction, id, [postId], cancellationToken);
+            if (!posts.TryGetValue(postId, out CapturedPost? post)) return null;
+            var directories = ArchiveSql.ReadMediaDirectories(connection, transaction, id);
+            PerformanceDiagnostics.Record("archive.posts.read", "list-preview", revision: revision, value: posts.Count);
+            return new ListPreviewPost(post, directories,
+                Path.IsPathFullyQualified(connection.DataSource) ? Path.GetDirectoryName(connection.DataSource) : null);
+        }, cancellationToken);
+    }
+
     /// <summary>
     /// Reads at most 100 list previews from one local catalog snapshot. Missing thread IDs are omitted.
     /// This never reads media directories, manifests, files or the network.
@@ -59,18 +103,13 @@ public sealed partial class ArchiveReader
         Dictionary<ResourceId, ArchiveThreadPreview> previews = new();
         int version = ArchiveSql.GetPragma(connection, "user_version", transaction);
         // Decimal sources can share ordinals across posts. Their text IDs do not sort in numeric order.
-        using SqliteCommand postCommand = ArchiveSql.Command(connection, transaction, """
+        using SqliteCommand postCommand = ArchiveSql.Command(connection, transaction, $"""
             SELECT p.post, substr(p.html,1,8192),
                 CASE WHEN $title AND (p.post=t.thread OR (NOT $byNumber AND p.ordinal=0))
                     AND (p.fields & $htmlField) != 0 THEN p.html END, p.ordinal
             FROM archive_threads t
             LEFT JOIN archive_posts p ON p.source=t.source AND p.board=t.board AND p.thread=t.thread
-                AND p.post=COALESCE(
-                    (SELECT op.post FROM archive_posts op
-                        WHERE op.source=t.source AND op.board=t.board AND op.thread=t.thread AND op.post=t.thread),
-                    (SELECT first.post FROM archive_posts first
-                        WHERE first.source=t.source AND first.board=t.board AND first.thread=t.thread
-                        ORDER BY first.ordinal,first.post LIMIT 1))
+                AND p.post={ListPreviewPostIdSql}
             WHERE t.source=$source AND t.board=$board AND t.thread=$thread
             """);
         postCommand.Parameters.Add("$source", SqliteType.Text);

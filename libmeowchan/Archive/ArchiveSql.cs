@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using Microsoft.Data.Sqlite;
+using MeowChan.Diagnostics;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 
@@ -379,6 +380,7 @@ internal static partial class ArchiveSql
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
+        PerformanceDiagnostics.Record("archive.posts.read", "thread", value: posts.Count);
         return new ArchivedThreadView(summary, posts, ReadMediaDirectories(connection, transaction, id, session),
             ReadPostOrder(connection, transaction, id, version, session),
             Path.IsPathFullyQualified(connection.DataSource) ? Path.GetDirectoryName(connection.DataSource) : null);

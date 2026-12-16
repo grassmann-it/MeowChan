@@ -1410,20 +1410,23 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
         if (postId == null || openReader == null || candidates.All(item => item.IsDeleted)) return null;
         using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         await using ArchiveReader reader = await openReader(loading.Token);
-        ArchivedThreadView? thread = await reader.ReadThreadAsync(summary.Id, loading.Token);
-        if (thread == null) return null;
-        var chosen = await ReadListPreviewAsync(thread, postId, candidates, loading.Token);
-        loading.Token.ThrowIfCancellationRequested();
+        ArchiveReader.ListPreviewPost? preview = await reader.ReadListPreviewPostAsync(summary.Id, postId, loading.Token);
         GalleryEntry? entry = null;
         Bitmap? bitmap = null;
-        if (chosen is { } selected && thread.Posts.FirstOrDefault(post => post.PostId == postId) is { } post)
+        if (preview != null)
         {
-            ResolvedMediaAttachment resolved = selected.Resolved;
-            entry = new GalleryEntry(new(summary.Id, resolved.Snapshot.Directory, resolved.Asset.AssetId),
-                resolved.Snapshot, resolved.Asset, post, selected.Attachment, !resolved.Asset.IsCurrent, false)
-            { AttachmentResolution = resolved };
-            bitmap = await ArchiveListThumbnails.LoadAsync(new(resolved.Snapshot, resolved.Asset),
-                posterCacheDirectory: null, loading.Token, _thumbnailGate, target: size);
+            var chosen = await ReadListPreviewAsync(summary.Id, preview.MediaDirectories, preview.ProfileDirectory,
+                postId, preview.Candidates, loading.Token);
+            loading.Token.ThrowIfCancellationRequested();
+            if (chosen is { } selected)
+            {
+                ResolvedMediaAttachment resolved = selected.Resolved;
+                entry = new GalleryEntry(new(summary.Id, resolved.Snapshot.Directory, resolved.Asset.AssetId),
+                    resolved.Snapshot, resolved.Asset, preview.Post, selected.Attachment, !resolved.Asset.IsCurrent, false)
+                { AttachmentResolution = resolved };
+                bitmap = await ArchiveListThumbnails.LoadAsync(new(resolved.Snapshot, resolved.Asset),
+                    posterCacheDirectory: null, loading.Token, _thumbnailGate, target: size);
+            }
         }
         try
         {
@@ -1442,16 +1445,17 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     }, cancellationToken);
 
     internal static async Task<(CapturedAttachment Attachment, ResolvedMediaAttachment Resolved)?> ReadListPreviewAsync(
-        ArchivedThreadView thread, string postId, IReadOnlyList<CapturedAttachment> candidates, CancellationToken token)
+        ResourceId resource, IReadOnlyList<string> directories, string? profileDirectory, string postId,
+        IEnumerable<CapturedAttachment> candidates, CancellationToken token)
     {
         List<MediaAssetSnapshot> manifests = new();
-        foreach (string directory in thread.MediaDirectories)
+        foreach (string directory in directories)
         {
-            try { manifests.Add(await MediaAssetReader.OpenAsync(directory, thread.ProfileDirectory, token).ConfigureAwait(false)); }
+            try { manifests.Add(await MediaAssetReader.OpenAsync(directory, profileDirectory, token).ConfigureAwait(false)); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
         }
         token.ThrowIfCancellationRequested();
-        return SelectListPreview(manifests, thread.Summary.Id, postId, candidates);
+        return SelectListPreview(manifests, resource, postId, candidates);
     }
 
     /// <summary>
@@ -1460,7 +1464,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     /// A deleted attachment is skipped. A single medium behaves as before: shown when saved, otherwise nothing.
     /// </summary>
     internal static (CapturedAttachment Attachment, ResolvedMediaAttachment Resolved)? SelectListPreview(
-        IReadOnlyList<MediaAssetSnapshot> manifests, ResourceId resource, string postId, IReadOnlyList<CapturedAttachment> candidates)
+        IReadOnlyList<MediaAssetSnapshot> manifests, ResourceId resource, string postId, IEnumerable<CapturedAttachment> candidates)
     {
         (CapturedAttachment Attachment, ResolvedMediaAttachment Resolved)? firstSaved = null;
         foreach (CapturedAttachment candidate in candidates.OrderBy(item => item.Position))
