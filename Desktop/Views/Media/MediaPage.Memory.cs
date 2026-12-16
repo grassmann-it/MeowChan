@@ -7,20 +7,29 @@ namespace MeowChan;
 public sealed partial class MediaPage
 {
     private bool _filterOptionsHidden;
+    private bool _filterOptionsControlsPending;
 
     // ThumbnailViewport releases leases held by realized tiles. The sidebar, hover and handover
-    // own separate leases. Keep the published rows, selection and sort indexes across both kinds of hide.
-    internal void ReleaseHiddenState(bool deferAudioProbe)
+    // own separate leases. A workspace switch keeps the filter catalog for this presentation too.
+    internal void ReleaseHiddenState(bool deferAudioProbe, bool discardFilterOptions = true)
     {
         if (_lifetime.IsCancellationRequested) return;
-        _filterOptionsHidden = true;
         _filterAdd.Close();
         _sourceFilter.IsDropDownOpen = _boardFilter.IsDropDownOpen = false;
-        InvalidateFilterOptions();
+        if (discardFilterOptions) InvalidateFilterOptions();
+        _filterOptionsHidden = true;
         InvalidateSharedMediaMenu();
         SuspendHiddenPanel();
         _ = ReleasePanelVideos();
         if (deferAudioProbe) DeferAudioProbe();
+    }
+
+    private bool DeferFilterOptionsControls()
+    {
+        if (!_filterOptionsHidden) return false;
+        // A data or language change can invalidate the options while their controls are parked.
+        _filterOptionsControlsPending = true;
+        return true;
     }
 
     private async Task RestoreFilterOptionsAsync()

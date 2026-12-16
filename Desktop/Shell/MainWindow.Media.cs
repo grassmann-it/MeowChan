@@ -339,7 +339,7 @@ public partial class MainWindow
             if (e.NewValue is false)
             {
                 _mediaPage?.CloseSizeOverview();
-                _mediaPage?.ReleaseHiddenState(deferAudioProbe: false);
+                _mediaPage?.ReleaseHiddenState(deferAudioProbe: false, discardFilterOptions: false);
             }
             else if (e.NewValue is true && !ShellHiddenNow)
             {

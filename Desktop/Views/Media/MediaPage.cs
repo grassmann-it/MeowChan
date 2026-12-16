@@ -460,16 +460,17 @@ public sealed partial class MediaPage : UserControl
     internal Task ActivateAsync(bool rebuild = false)
     {
         using var phase = PerformanceDiagnostics.Measure("media.page.activate");
-        bool restoreFilterOptions = _filterOptionsHidden;
+        bool wasHidden = _filterOptionsHidden;
         _filterOptionsHidden = false;
-        if (restoreFilterOptions) TilePanel()?.ResumeInitialMediaViewport();
+        if (wasHidden) TilePanel()?.ResumeInitialMediaViewport();
         RefreshContentBoundary();
         RefreshUserData();
         UpdateSearchTip();
         RefreshTagQueue(load: true);
+        if (_filterOptionsControlsPending) RefreshFilterOptionsControls();
         // A known change may have happened after the in-flight build read its inputs.
         Task build = _building != null && !rebuild ? BuildTask : (BuildTask = BuildAsync(force: false, refresh: !rebuild));
-        return restoreFilterOptions ? Task.WhenAll(build, RestoreVisibleFilterOptionsAsync()) : build;
+        return wasHidden && _filterOptions == null ? Task.WhenAll(build, RestoreVisibleFilterOptionsAsync()) : build;
     }
 
     private async Task RestoreVisibleFilterOptionsAsync()
@@ -993,13 +994,13 @@ public sealed partial class MediaPage : UserControl
 
     private async Task PublishDeferredFilterOptionsAsync(Lazy<FilterOptions> work, CancellationToken token)
     {
-        bool Current() => !_lifetime.IsCancellationRequested && !token.IsCancellationRequested && !_filterOptionsHidden
+        bool Current() => !_lifetime.IsCancellationRequested && !token.IsCancellationRequested
             && ReferenceEquals(work, _filterOptionsWork);
 
         bool deferOptions = DeferHiddenFilterOptions;
         if (deferOptions)
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background, token);
-        if (!Current()) return;
+        if (_filterOptionsHidden || !Current()) return;
         FilterOptions options = await Task.Run(() => work.Value, token);
         if (deferOptions) await Dispatcher.UIThread.InvokeAsync(PublishIfCurrent, DispatcherPriority.Background, token);
         else PublishIfCurrent();
