@@ -221,17 +221,18 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(inset.Top + (wraps ? 3 : 2) * row, Bounds(view.Gallery.Stage).Top);
                 Near(page.Bounds.Width - inset.Right, Bounds(toggle).Right);
                 Assert.True(input.Bounds.Width >= (width < 1000 ? 160 : 320) - tolerance, $"Field width: {input.Bounds.Width} DIP");
-                // The mode is the first to move into the filter menu; only the widest page can keep it beside a long source name.
-                if (width < 1920) Assert.False(mode.IsEffectivelyVisible);
+                // View/details shrink to icons before the search mode moves into the filter menu;
+                // wide pages keep the mode beside a capped long source name, narrow pages move it out.
+                if (width >= 1920) Assert.True(mode.IsEffectivelyVisible);
+                else if (width < 1000) Assert.False(mode.IsEffectivelyVisible);
                 Near(8, Bounds(input).Left - (mode.IsEffectivelyVisible ? Bounds(mode) : Bounds(source)).Right);
                 Near(8, Bounds(submit).Left - Bounds(input).Right);
                 Near(8, Bounds(filter).Left - Bounds(submit).Right);
                 Near(Bounds(searchToolbar).Right, Bounds(filter).Right);
                 TrimTipTextBlock sourceLabel = Assert.Single(source.GetVisualDescendants().OfType<TrimTipTextBlock>(),
                     label => label.Text == search.ProviderName);
-                if (width == 1920 && mode.IsEffectivelyVisible)
+                if (width == 1920 && source.Bounds.Width > 180 + tolerance)
                 {
-                    Assert.True(source.Bounds.Width > 168, $"Source width: {source.Bounds.Width} DIP");
                     Assert.False(sourceLabel.IsTrimmed, $"Source '{sourceLabel.Text}' is trimmed at {source.Bounds.Width} DIP");
                 }
                 else

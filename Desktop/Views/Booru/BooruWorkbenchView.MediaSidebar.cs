@@ -68,7 +68,7 @@ internal sealed partial class BooruWorkbenchView
     private (BooruResultTarget Target, string Language, long Shortcuts, bool Gallery, BooruRowLoad Load, bool CanLoad, bool CanView)? _sidebarActionsKey;
     private ResultCommand[] _sidebarActionCommands = [];
     private int _savingSidebarSections;
-    private (BooruResultRevision Revision, BooruResultRowView Row, string Language, bool Saved, bool CanFindSimilar, long ShortcutsVersion, int MaximumPixels)? _sidebarContent;
+    private (BooruResultRevision Revision, BooruResultRowView Row, string Language, bool Saved, bool CanFindSimilar, long ShortcutsVersion, (int Bytes, int MaximumPixels, int MaximumWidth) DisplayLimits)? _sidebarContent;
     private static readonly BooruTagCategory[] SidebarTagOrder =
     [
         BooruTagCategory.Artist, BooruTagCategory.Copyright, BooruTagCategory.Character,
@@ -736,17 +736,17 @@ internal sealed partial class BooruWorkbenchView
         BooruResultTarget target = BooruResultTarget.From(view, row);
         ResultActions result = new(this, target);
         _mediaSidebar.PresentSelection(_selectedResults.Contains(result.PostId), result.PostId);
-        int maximumPixels = ReadGallerySampleSettings().MaximumPixels;
+        BooruGallerySampleLimits limits = ReadGallerySampleSettings();
         bool saved = row.Load == BooruRowLoad.AlreadyLoaded;
         bool canSimilar = result.IsAvailable(ResultAction.FindSimilar, row);
-        var content = (view.ResultRevision, row, Texts.Language, saved, canSimilar, ShortcutService.Current.Version, maximumPixels);
+        var content = (view.ResultRevision, row, Texts.Language, saved, canSimilar, ShortcutService.Current.Version, limits.DisplayLimits);
         if (_sidebarContent != content)
         {
             if (_sidebarContent is { } previousContent
                 && (previousContent.Revision != view.ResultRevision || !ReferenceEquals(previousContent.Row.Post, row.Post)))
                 _sidebarPictureMenu?.Close();
             _sidebarContent = content;
-            _mediaSidebar.Present(target, row, saved, maximumPixels, view.ProviderName);
+            _mediaSidebar.Present(target, row, saved, limits, view.ProviderName);
         }
         var actionsKey = (target, Texts.Language, ShortcutService.Current.Version, gallery, row.Load, row.CanLoad, CanOpenResultMedia(result));
         ResultCommand[] commands = result.Commands(row).ToArray();
@@ -773,7 +773,7 @@ internal sealed partial class BooruWorkbenchView
                 {
                     if (SidebarResultIsCurrent(result) && result.CurrentRow() is { } current)
                         _mediaSidebar.Present(target, current, current.Load == BooruRowLoad.AlreadyLoaded,
-                            ReadGallerySampleSettings().MaximumPixels, _model.Search.View.ProviderName);
+                            ReadGallerySampleSettings(), _model.Search.View.ProviderName);
                 });
     }
 

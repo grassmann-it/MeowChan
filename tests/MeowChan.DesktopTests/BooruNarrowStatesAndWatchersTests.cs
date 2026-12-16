@@ -351,6 +351,84 @@ public sealed class BooruNarrowStatesAndWatchersTests
         Assert.Contains(view.Tabs.Items.OfType<TabItem>(), item => item.Name == BooruWorkbenchView.WatchersTabName);
     });
 
+    [Theory]
+    [InlineData("en", false, 2)]
+    [InlineData("de", true, 12)]
+    public void At1380ViewAndDetailsShrinkToIconsWhileSearchModeAndWatcherCountStayVisible(
+        string language, bool multipleSources, int watcherCount) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.SetLanguage(language);
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 2, perPage: 3);
+        harness.Watchers.Seed(Enumerable.Range(1, watcherCount)
+            .Select(index => BooruUiFixtures.Watcher($"w{index}", $"cat_{index}", BooruWatcherStatus.Active, harness.Clock))
+            .ToArray());
+        BooruWorkbenchServices alternate = new(
+            new FakeBooruSearchPort { ProviderId = "konachan", ProviderName = "Konachan" },
+            harness.Queue, harness.Watchers, harness.Previews, harness.Clock);
+        using BooruPage page = multipleSources
+            ? new(harness.Services, [harness.Services, alternate])
+            : new(harness.Services);
+        Window window = new() { Content = page, Width = 1380, Height = 860 };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
+            Settle(window);
+
+            BooruWorkbenchView view = page.View;
+            ComboBox mode = ById<ComboBox>(view, BooruWorkbenchView.ModeName);
+            TextBox input = ById<TextBox>(view, BooruWorkbenchView.InputName);
+            ToggleButton details = ById<ToggleButton>(view, "BooruMediaToggle");
+            Button watchers = ById<Button>(view, BooruWorkbenchView.OpenWatchersName);
+            IconLabel detailsLabel = Assert.IsAssignableFrom<IconLabel>(details.Content);
+            IconLabel watcherLabel = Assert.IsAssignableFrom<IconLabel>(watchers.Content);
+
+            Assert.True(mode.IsEffectivelyVisible);
+            Assert.True(input.Bounds.Width >= 320 - 1, $"Field width at 1380 DIP: {input.Bounds.Width} DIP");
+            Assert.False(detailsLabel.ShowLabel);
+            Assert.Equal(0d, detailsLabel.Label.Opacity);
+            foreach (ToggleButton segment in new[] { view.ViewToggle.First, view.ViewToggle.Second, view.ViewToggle.Third })
+            {
+                IconLabel segmentLabel = Assert.IsAssignableFrom<IconLabel>(segment.Content);
+                Assert.False(segmentLabel.ShowLabel);
+                Assert.Equal(0d, segmentLabel.Label.Opacity);
+            }
+
+            string compactCount = "(" + watcherCount.ToString(Texts.Culture) + ")";
+            Assert.True(watcherLabel.ShowLabel);
+            Assert.Equal(compactCount, watcherLabel.Text);
+            Assert.Equal(1d, watcherLabel.Label.Opacity);
+            Assert.True(watcherLabel.Label.Bounds.Width > 0);
+            Assert.DoesNotContain(watcherLabel.Label.TextLayout.TextLines, line => line.HasCollapsed);
+            Assert.Equal(Texts.Count("booru.ui.tab.watchers", watcherCount), AutomationProperties.GetName(watchers));
+
+            // At 1920 DIP the view/details labels and the full watcher caption return while mode remains visible.
+            Resize(window, 1920);
+            Assert.True(mode.IsEffectivelyVisible);
+            Assert.True(detailsLabel.ShowLabel);
+            Assert.Equal(1d, detailsLabel.Label.Opacity);
+            foreach (ToggleButton segment in new[] { view.ViewToggle.First, view.ViewToggle.Second, view.ViewToggle.Third })
+            {
+                IconLabel segmentLabel = Assert.IsAssignableFrom<IconLabel>(segment.Content);
+                Assert.True(segmentLabel.ShowLabel);
+                Assert.Equal(1d, segmentLabel.Label.Opacity);
+            }
+            Assert.True(watcherLabel.ShowLabel);
+            Assert.Equal(Texts.Count("booru.ui.tab.watchers", watcherCount), watcherLabel.Text);
+            Assert.Equal(Texts.Count("booru.ui.tab.watchers", watcherCount), AutomationProperties.GetName(watchers));
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
     // With search memory private the new tab offers only pinned searches, never the history.
     [Fact]
     public void APrivateSearchMemoryOffersOnlyPinnedChipsOnTheNewTab() => BooruComponentDispatcher.Run(async () =>

@@ -21,6 +21,8 @@ internal sealed partial class BooruWorkbenchView
     private readonly StackPanel _pageActions = new() { Name = "BooruPageActions", Orientation = Orientation.Horizontal, Spacing = ToolbarGap };
     private readonly Grid _searchHead = new() { Name = "BooruSearchToolbar" };
     private readonly ToolbarLabel _watcherLabel = new("eye");
+    private string _watcherFullLabel = string.Empty;
+    private int _watcherCount;
     private readonly ToolbarLabel _privacyLabel = new(CommandCatalog.Get(PreviewPrivacyCommand).Icon);
     private readonly ToolbarLabel _submitLabel = new("search");
     private readonly ToolbarLabel _cancelLabel = new(CardMenuIcons.Cancel);
@@ -52,6 +54,15 @@ internal sealed partial class BooruWorkbenchView
         if (_searchHead.Parent is SearchHeaderLayout header) header.InvalidateMeasure();
     }
 
+    private void SetWatcherCaption(string fullLabel, int count)
+    {
+        if (_watcherFullLabel == fullLabel && _watcherCount == count) return;
+        _watcherFullLabel = fullLabel;
+        _watcherCount = count;
+        _openWatchers.InvalidateMeasure();
+        if (_searchHead.Parent is SearchHeaderLayout header) header.InvalidateMeasure();
+    }
+
     private Control BuildToolbarHeader()
     {
         _tabs.Classes.Add("booru-page-tabs");
@@ -77,6 +88,7 @@ internal sealed partial class BooruWorkbenchView
         BuildSearchToolbar();
 
         _searchOverflow.Classes.Remove("icon-square");
+        _watcherLabel.Label.Classes.Add("tnum");
         _openWatchers.Content = _watcherLabel;
         IconButtons.Record(_openWatchers, "eye");
         _previewPrivacyButton.Content = _privacyLabel;
@@ -184,7 +196,8 @@ internal sealed partial class BooruWorkbenchView
         private const double TightGapPage = 900;
         private const double WrapPage = 640;
         private const double CompactSearchPage = 360;
-        internal const int ModeTier = 1, IconViewTier = 2, IconDetailsTier = 3, IconSearchTier = 4, CompactTier = 5, ShortSourceTier = 6;
+        internal const int CapSourceTier = 1, IconViewTier = 2, IconDetailsTier = 3, CompactNavTier = 4,
+            IconSearchTier = 5, CompactTier = 6, ModeTier = 7, ShortSourceTier = 8;
         private readonly BooruWorkbenchView _view;
         private readonly TextBlock _sourceMeasure = new();
         private int _actionTier = -1;
@@ -203,11 +216,12 @@ internal sealed partial class BooruWorkbenchView
         {
             Name = "BooruPageToolbar";
             _view = view;
-            // The options button keeps the outer slot visible even when the segments disappear.
-            view._viewToggle.PropertyChanged += (_, change) =>
-            {
-                if (change.Property == IsVisibleProperty) InvalidateMeasure();
-            };
+            // Result slots expand once hits exist and keep fixed widths across marks and view switches.
+            foreach (Control slotTrigger in new Control[] { view._viewToggle, view._pager, view._resultSelection, view._mediaToggle })
+                slotTrigger.PropertyChanged += (_, change) =>
+                {
+                    if (change.Property == IsVisibleProperty) InvalidateMeasure();
+                };
             Children.AddRange([view._title, view._tabRow, view._pageActions, view._searchHead, view._refreshSlot, view._resultSlots]);
         }
 
@@ -236,8 +250,7 @@ internal sealed partial class BooruWorkbenchView
             }
 
             _actionTier = ToolbarLabelTiers.Resolve(width, _actionTier, [1476, 1056]);
-            _view._watcherLabel.ShowLabel = _actionTier == 0;
-            _view._openWatchers.Width = _actionTier == 0 ? Math.Min(_view._watcherLabel.NaturalWidth(_view._openWatchers, _height), 136) : _height;
+            MeasureWatcherAction();
             MeasurePrivacyAction();
             _view._pageActions.Measure(Avalonia.Size.Infinity);
             _tabBudget = Math.Max(0, width - _view._pageActions.DesiredSize.Width - ToolbarGroupGap);
@@ -259,6 +272,19 @@ internal sealed partial class BooruWorkbenchView
             bool secondSearchRow = _wrap && (hasRefresh || hasResultTools);
             double rows = search ? (secondSearchRow ? 3 : 2) : 1;
             return new Size(width, rows * _height + (rows - 1) * WorkspaceTokens.Space(8));
+        }
+
+        private void MeasureWatcherAction()
+        {
+            ToolbarLabel face = _view._watcherLabel;
+            Button button = _view._openWatchers;
+            string label = _actionTier == 0
+                ? _view._watcherFullLabel
+                : "(" + _view._watcherCount.ToString(Texts.Culture) + ")";
+            face.Text = label;
+            face.ShowLabel = true;
+            double width = Math.Ceiling(face.NaturalWidth(button, _height, labelText: label));
+            button.Width = _actionTier == 0 ? Math.Min(width, 136) : Math.Max(_height, width);
         }
 
         private void MeasurePrivacyAction()
@@ -313,23 +339,29 @@ internal sealed partial class BooruWorkbenchView
                 + optionsWidth;
             double wideGap = Snap(page < TightGapPage ? WorkspaceTokens.Space(8) : ToolbarGroupGap);
 
+            bool hasResultBar = _view._viewToggle.IsVisible || _view._pager.IsVisible
+                || _view._resultSelection.IsVisible || _view._mediaToggle.IsVisible;
             _view._itemStepper.SyncCompact(_height);
             _view._pageStepper.SyncCompact(_height);
             double center = Reserve(Math.Max(_view._itemStepper.NaturalCenter(), _view._pageStepper.NaturalCenter()));
-            double Navigation(int tier) => 2 * _view._itemStepper.NaturalWidth(h, center, showGroupIcon: tier < CompactTier) + _itemGap;
+            double Navigation(int tier) => hasResultBar
+                ? 2 * _view._itemStepper.NaturalWidth(h, center, showGroupIcon: tier < CompactNavTier) + _itemGap : 0;
+            double DetailsWidth(int tier) => hasResultBar ? (tier >= IconDetailsTier ? h : detailsText) : 0;
 
             Slots SlotsFor(int tier) => new(
-                Source: !hasSource ? 0 : Reserve(tier == 0 ? sourceNatural : Math.Min(sourceNatural, 180)),
+                Source: !hasSource ? 0 : Reserve(tier < CapSourceTier ? sourceNatural
+                    : tier >= CompactTier ? Math.Min(sourceNatural, 168) : Math.Min(sourceNatural, 180)),
                 Mode: tier >= ModeTier ? 0 : Reserve(136),
                 Submit: tier >= IconSearchTier ? h : submitText,
                 Filter: tier >= IconSearchTier ? compactFilter : filterText,
                 Refresh: h,
                 Navigation: Navigation(tier),
-                Chip: Reserve(tier >= CompactTier ? 56 : 80),
+                Chip: hasResultBar ? Reserve(tier >= CompactTier ? 56 : 80) : 0,
                 View: ViewWidth(tier),
-                Details: tier >= IconDetailsTier ? h : detailsText,
+                Details: DetailsWidth(tier),
                 Gap: tier >= CompactTier ? Snap(WorkspaceTokens.Space(8)) : wideGap,
-                ItemGap: _itemGap);
+                ItemGap: _itemGap,
+                HasResultBar: hasResultBar);
 
             double[] needs = new double[ShortSourceTier];
             for (int tier = 0; tier < ShortSourceTier; tier++)
@@ -380,15 +412,17 @@ internal sealed partial class BooruWorkbenchView
                 if (i < search.Length - 1) columns[2 * i + 1].Width = new GridLength(i == 2 || search[i] > 0 ? _itemGap : 0);
             }
 
-            // The result slots keep their widths whatever they show, so a view switch or the first mark moves nothing.
-            _view._itemStepper.ShowGroupIcon = _view._pageStepper.ShowGroupIcon = _searchTier < CompactTier;
+            // The result slots keep their widths once hits exist, so a view switch or the first mark moves nothing.
+            _view._itemStepper.ShowGroupIcon = _view._pageStepper.ShowGroupIcon = _searchTier < CompactNavTier;
             _view._itemStepper.CenterWidth = center;
             _view._pageStepper.CenterWidth = center;
             _view._resultSlots.Spacing = slots.Gap;
+            _view._selectionSlot.IsVisible = hasResultBar;
+            _view._navigationSlot.IsVisible = hasResultBar;
             _view._navigationSlot.Width = slots.Navigation;
             _view._selectionSlot.Width = slots.Chip;
             _view._viewBar.Spacing = _itemGap;
-            _view._viewSlot.Width = slots.View + _itemGap + slots.Details;
+            _view._viewSlot.Width = slots.ViewSlotWidth;
             _resultsWidth = hasResultTools ? slots.ResultWidth : 0;
             for (int i = 0; i < segments.Length; i++)
             {
@@ -403,9 +437,10 @@ internal sealed partial class BooruWorkbenchView
         }
 
         private readonly record struct Slots(double Source, double Mode, double Submit, double Filter, double Refresh, double Navigation, double Chip,
-            double View, double Details, double Gap, double ItemGap)
+            double View, double Details, double Gap, double ItemGap, bool HasResultBar)
         {
-            internal double ResultWidth => Chip + Navigation + View + ItemGap + Details + 2 * Gap;
+            internal double ViewSlotWidth => View + (HasResultBar ? ItemGap + Details : 0);
+            internal double ResultWidth => HasResultBar ? Chip + Navigation + ViewSlotWidth + 2 * Gap : ViewSlotWidth;
 
             // Everything of row 2 but the field, including the gaps next to Refresh and Details.
             internal double Fixed => Source + (Source > 0 ? ItemGap : 0) + Mode + (Mode > 0 ? ItemGap : 0) + ItemGap + Submit
