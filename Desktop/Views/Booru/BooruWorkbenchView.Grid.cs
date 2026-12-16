@@ -196,6 +196,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly TileHoverPreview _tileHoverPreview = new();
     private TopLevel? _gridPreviewScaleOwner;
     private (double Width, int Columns, int Rows, double Scale, int BudgetMiB, MediaTileSize Size, BooruTileFit Fit)? _gridPreviewLayout;
+    private (BooruTilePanel Panel, BooruResultRevision Revision, Control Tile, IInputElement Focused)? _pendingFocusedTileReveal;
     private IDisposable? _gridPreviewResize;
     private bool _syncingView;
 
@@ -280,7 +281,9 @@ internal sealed partial class BooruWorkbenchView
     }
 
     /// <summary>Sets the tile size (shown at once, saved once); false when it is the current one.</summary>
-    internal bool ChooseTileSize(MediaTileSize size)
+    internal bool ChooseTileSize(MediaTileSize size) => ChooseTileSize(size, revealFocusedTile: false);
+
+    private bool ChooseTileSize(MediaTileSize size, bool revealFocusedTile)
     {
         if (_closed || !Enum.IsDefined(size) || size == _tileSize) { SyncViewBar(); return false; }
         bool wasLarge = _tileSize == MediaTileSize.Large;
@@ -288,6 +291,7 @@ internal sealed partial class BooruWorkbenchView
         BooruSearchView view = _model.Search.View;
         if (!CanUpdateGridInPlace(view))
         {
+            _pendingFocusedTileReveal = null;
             Render(force: true);
         }
         else
@@ -296,9 +300,18 @@ internal sealed partial class BooruWorkbenchView
             _resultMiddleClick.Cancel();
             if (_resultView == BooruResultView.Grid && _tiles is { } tiles)
             {
+                _pendingFocusedTileReveal = revealFocusedTile
+                    && FocusedResultTile(tiles, out IInputElement? focused) is { } focusedTile
+                    && focused is not null
+                    ? (tiles, _renderedResultRevision, focusedTile, focused)
+                    : null;
                 tiles.MinimumColumnWidth = BooruTileMetrics.CellWidth(_tileSize);
                 ResetGridPreviewLayout();
                 if (wasLarge && _tileSize != MediaTileSize.Large) ReleaseSavedTileOriginalsAndRebind();
+            }
+            else
+            {
+                _pendingFocusedTileReveal = null;
             }
             SyncViewBar();
             _booruView?.Refresh();
@@ -432,6 +445,7 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>Builds the hits of <paramref name="view"/> into the results panel: the cards of the list, or the one tile panel.</summary>
     private void RebuildResults(BooruSearchView view, bool preserveFocus)
     {
+        _pendingFocusedTileReveal = null;
         ResetGridPreviewLayout();
         _tileHoverPreview.Clear();
         _resultMiddleClick.Cancel();
@@ -457,7 +471,9 @@ internal sealed partial class BooruWorkbenchView
             FillSingleRow = view.Rows.Length >= view.PagerLimits.PostsPerPage
         };
         // The size keys and Ctrl+wheel answer only over these tiles (the handlers sit on the panel, which is made again with every rebuild).
-        TileSizeInput.Install(tiles, TileSizeCommands.Media, () => _tileSize, ChooseTileSize);
+        TileSizeInput? sizeInput = null;
+        sizeInput = TileSizeInput.Install(tiles, TileSizeCommands.Media, () => _tileSize,
+            size => ChooseTileSize(size, revealFocusedTile: sizeInput?.IsHandlingKey == true));
         AutomationProperties.SetName(tiles, Texts.T("booru.ui.tile.listName"));
         AutomationProperties.SetControlTypeOverride(tiles, Avalonia.Automation.Peers.AutomationControlType.List);
         _tiles = tiles;
@@ -481,6 +497,7 @@ internal sealed partial class BooruWorkbenchView
         LayoutUpdated -= OnGridPreviewLayoutChanged;
         if (_gridPreviewScaleOwner is not null) _gridPreviewScaleOwner.ScalingChanged -= OnGridPreviewLayoutChanged;
         _gridPreviewScaleOwner = null;
+        _pendingFocusedTileReveal = null;
         ResetGridPreviewLayout();
     }
 
@@ -494,6 +511,7 @@ internal sealed partial class BooruWorkbenchView
     private void OnGridPreviewLayoutChanged(object? sender, EventArgs e)
     {
         if (_closed || _tiles is not { IsArrangeValid: true, Bounds.Width: > 0 } tiles) return;
+        TryRevealPendingFocusedTile(tiles);
         var layout = (Width: tiles.Bounds.Width, Columns: tiles.MeasuredColumns, Rows: tiles.MeasuredRows, Scale: _gridPreviewScaleOwner?.RenderScaling ?? 1,
             BudgetMiB: Config.MediaDecoderOptions.Current.ActivePreviewMiB, Size: _tileSize, Fit: _tileFit);
         if (_gridPreviewLayout == layout) return;
@@ -554,6 +572,29 @@ internal sealed partial class BooruWorkbenchView
             }
         }
         PruneBitmaps();
+    }
+
+    private Control? FocusedResultTile(BooruTilePanel tiles, out IInputElement? focused)
+    {
+        focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        if (focused is not Visual visual) return null;
+        return visual.GetSelfAndVisualAncestors().OfType<Control>()
+            .FirstOrDefault(control => ReferenceEquals(control.Parent, tiles));
+    }
+
+    private void TryRevealPendingFocusedTile(BooruTilePanel tiles)
+    {
+        if (_pendingFocusedTileReveal is not { } pending) return;
+        _pendingFocusedTileReveal = null;
+        if (_closed || _resultView != BooruResultView.Grid
+            || !ReferenceEquals(_tiles, pending.Panel) || !ReferenceEquals(tiles, pending.Panel)
+            || !ReferenceEquals(tiles.Parent, _results)
+            || _renderedResultRevision != pending.Revision || _model.Search.View.ResultRevision != pending.Revision
+            || !ReferenceEquals(pending.Tile.Parent, tiles) || !pending.Tile.IsEffectivelyVisible)
+            return;
+        IInputElement? currentFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        if (!ReferenceEquals(currentFocus, pending.Focused)) return;
+        pending.Tile.BringIntoView();
     }
 
     private Control CreateResultTile(BooruResultRowView row, ResultActions result)

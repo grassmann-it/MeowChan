@@ -83,13 +83,20 @@ internal sealed class TileSizeInput
         if (steps != 0) StepBy(steps);
     }
 
+    internal bool IsHandlingKey { get; private set; }
+
     private void OnKey(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key)) return;
-        if (CommandBindings.Matches(e, _commands.Larger)) StepBy(1);
-        else if (CommandBindings.Matches(e, _commands.Smaller)) StepBy(-1);
-        else if (CommandBindings.Matches(e, _commands.Reset)) Reset();
-        else return;
-        e.Handled = true;
+        IsHandlingKey = true;
+        try
+        {
+            if (CommandBindings.Matches(e, _commands.Larger)) StepBy(1);
+            else if (CommandBindings.Matches(e, _commands.Smaller)) StepBy(-1);
+            else if (CommandBindings.Matches(e, _commands.Reset)) Reset();
+            else return;
+            e.Handled = true;
+        }
+        finally { IsHandlingKey = false; }
     }
 }

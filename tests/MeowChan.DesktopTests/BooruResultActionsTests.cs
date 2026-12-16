@@ -4,6 +4,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -682,6 +683,78 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             preview103.TrySetResult(null);
             Config.MediaDecoderOptions.Configure(prior);
         }
+    });
+
+    [Fact]
+    public void GridKeyboardTileSizeChangeKeepsFocusedMiddleCardInViewportWithoutRefocusing() => Run(() =>
+    {
+        using var fixture = new Fixture(grid: true);
+        fixture.View.RestoreMediaSidebar(false);
+        fixture.View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Small);
+        fixture.Settle();
+
+        BooruPostView[] posts = Enumerable.Range(101, 100)
+            .Select(id => BooruUiFixtures.Post(id.ToString(), preview: false))
+            .ToArray();
+        fixture.RestoreResults(posts);
+        BooruTilePanel panel = Assert.IsType<BooruTilePanel>(fixture.View.TilePanel);
+        Assert.Equal(100, panel.Children.Count);
+
+        Border middle = fixture.Hit("150");
+        ScrollViewer scroll = Assert.IsType<ScrollViewer>(panel.FindAncestorOfType<ScrollViewer>());
+        ScrollContentPresenter presenter = middle.GetVisualAncestors().OfType<ScrollContentPresenter>().First();
+
+        static bool IntersectsScrollViewport(Control tile, ScrollContentPresenter viewport) =>
+            Bounds(tile, viewport).Intersects(new Rect(default, viewport.Bounds.Size));
+
+        middle.BringIntoView();
+        fixture.Settle();
+        Assert.True(middle.Focus(NavigationMethod.Directional));
+        fixture.Settle();
+        Assert.Same(middle, fixture.Window.FocusManager!.GetFocusedElement());
+        Assert.True(IntersectsScrollViewport(middle, presenter));
+
+        int gotFocusCount = 0;
+        middle.GotFocus += (_, _) => gotFocusCount++;
+        KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+
+        void SendSizeKey(Avalonia.Input.Key key)
+        {
+            KeyEventArgs args = new() { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = primary, Source = middle };
+            middle.RaiseEvent(args);
+            Assert.True(args.Handled);
+        }
+
+        // Enlarge Small -> Medium -> Large and shrink Large -> Medium -> Small via keyboard shortcuts.
+        foreach ((Avalonia.Input.Key key, MediaTileSize expected) in new[]
+        {
+            (Avalonia.Input.Key.Add, MediaTileSize.Medium),
+            (Avalonia.Input.Key.Add, MediaTileSize.Large),
+            (Avalonia.Input.Key.Subtract, MediaTileSize.Medium),
+            (Avalonia.Input.Key.Subtract, MediaTileSize.Small)
+        })
+        {
+            SendSizeKey(key);
+            fixture.Settle();
+            Assert.Equal(expected, fixture.View.TileSize);
+            Assert.Same(panel, fixture.View.TilePanel);
+            Assert.Same(middle, fixture.Hit("150"));
+            Assert.Same(middle, fixture.Window.FocusManager!.GetFocusedElement());
+            Assert.Equal(0, gotFocusCount);
+            Assert.True(IntersectsScrollViewport(middle, presenter),
+                $"Expected focused card 150 to intersect scroll viewport at {expected}, rect={Bounds(middle, presenter)}, viewport={presenter.Bounds.Size}.");
+        }
+
+        // If focus moves elsewhere before arrange runs, the old card must not be scrolled back into view.
+        double offsetBefore = scroll.Offset.Y;
+        SendSizeKey(Avalonia.Input.Key.Add);
+        TextBox input = Find<TextBox>(fixture.View, BooruWorkbenchView.InputName);
+        Assert.True(input.Focus(NavigationMethod.Directional));
+        fixture.Settle();
+        Assert.Equal(MediaTileSize.Medium, fixture.View.TileSize);
+        Assert.Same(input, fixture.Window.FocusManager!.GetFocusedElement());
+        Assert.False(IntersectsScrollViewport(middle, presenter));
+        Assert.InRange(Math.Abs(scroll.Offset.Y - offsetBefore), 0, 1);
     });
 
     [Fact]
