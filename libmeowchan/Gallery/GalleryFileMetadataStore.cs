@@ -65,11 +65,9 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
 
         RotationIndex? previous = _rotations;
         _rotations = null;
-        FileStream file;
-        try { file = RegularProfileFile.OpenRead(_path); }
-        catch (FileNotFoundException) { return 0; }
-        catch (DirectoryNotFoundException) { return 0; }
-        using (file)
+        using FileStream? file = TryOpenRotationDocument();
+        if (file is null)
+            return 0;
         {
             var stable = windows ? RegularProfileFile.TryGetStableWindowsHandleIdentity(file, deniesWriters: true) : null;
             RegularProfileFileIdentity? opened = windows ? stable?.Identity : RegularProfileFile.TryGetIdentity(file);
@@ -95,6 +93,13 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
             }
             return entries.Find(metadata => metadata.File.ComparisonKey == key)?.Rotation ?? 0;
         }
+    }
+
+    private FileStream? TryOpenRotationDocument()
+    {
+        try { return RegularProfileFile.OpenRead(_path); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
     }
 
     internal Task SetRotationAsync(GalleryEntry entry, int degrees, CancellationToken token)

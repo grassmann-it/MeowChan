@@ -474,6 +474,7 @@ public partial class MainWindow
     }
 
     private long _mediaGalleryResolutionRequest;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "Borrowed reference: OpenMediaLibraryGalleryAsync owns and disposes the source with a using declaration; this field only lets a newer request cancel it.")]
     private CancellationTokenSource? _mediaGalleryResolution;
     private Action? _detachMediaGalleryPresentation;
     internal Func<CancellationToken, Task<ArchiveReader>>? OpenMediaGalleryArchiveForTests { get; set; }

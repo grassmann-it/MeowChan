@@ -1020,6 +1020,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         return loading;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "Reference-counted: the tile and the async load each hold one reference; Release() disposes the token source when the last one drops.")]
     private sealed class ThumbnailLoadRequest
     {
         private readonly CancellationTokenSource _cts = new();
