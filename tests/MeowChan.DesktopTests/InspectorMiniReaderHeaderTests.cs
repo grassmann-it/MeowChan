@@ -64,6 +64,8 @@ public sealed class InspectorMiniReaderHeaderTests
             int afterWarmUpdate = writeHandle == null ? 1 : 2;
             Assert.Equal(afterWarmUpdate, fixture.Window.InspectorOpeningFullReads);
 
+            // The fallback check is finished. Bootstrap needs to quiesce the current WAL before reopening the archive.
+            writeHandle?.Close();
             var lease = (ProfileLease)typeof(DesktopSessionHost)
                 .GetField("_profileLease", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
             await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(host.ProfileDirectory, lease))
