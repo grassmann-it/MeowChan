@@ -1,12 +1,14 @@
 using System.Security.Cryptography;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using Microsoft.Data.Sqlite;
 
 namespace MeowChan.DesktopTests;
 
@@ -109,6 +111,50 @@ public sealed class MediaOriginalDragTests
         Assert.False(await RegistrationCurrent(default));
         Assert.Null(item.TryGetRaw(DataFormat.File));
         Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task AnArchiveRegistrationRemovedBeforeDropRefusesTheStillPresentOriginal()
+    {
+        using TempDirectory folder = new();
+        string profile = Path.Combine(folder.Path, "profile");
+        string downloads = Directory.CreateDirectory(Path.Combine(folder.Path, "downloads")).FullName;
+        string directory = Path.Combine(downloads, "archive");
+        ResourceId thread = new("4chan", "g", "100");
+        byte[] bytes = BooruFavoritesCatalogReadTests.PngBytes(1);
+        MediaAssetReference asset = await BooruFavoritesCatalogReadTests.WriteOriginalFileManifestAsync(directory, "m1", "a.png", bytes);
+        new Config { DownloadPath = downloads, DownloadsPaused = true, AutomaticUpdateChecks = false }.SaveConfig(profile);
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+            await catalog.RegisterThreadAsync(new(thread, "https://offline.invalid/g/thread/100", "Archive", directory, true));
+        }
+
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+        ArchivedThreadView view = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(thread));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenForPreviewAsync(directory);
+        MediaLibraryEntry indexed = Assert.Single(MediaLibraryIndexBuilder.EntriesOf(view, [manifest]));
+        MediaOriginalDragFile offer = Assert.IsType<MediaOriginalDragFile>(await MediaOriginalDragFile.VerifyAsync(manifest, asset, default));
+        using DragStorageFile nativeFile = new(asset.Path);
+        Task<bool> RegistrationCurrent(CancellationToken token) => MediaOriginalDragFile.IsRegistrationCurrentAsync(host, indexed, asset, token);
+        Assert.True(await offer.CanHandoffAsync(manifest, RegistrationCurrent, default));
+        DataTransferItem item = offer.CreateHandoffItem(nativeFile, manifest, () => true, RegistrationCurrent);
+
+        // Change just the directory evidence without changing the saved bytes or the thread revision.
+        using (SqliteConnection connection = new($"Data Source={Path.Combine(profile, "archive.db")};Pooling=False"))
+        {
+            connection.Open();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM archive_media_directories WHERE source='4chan' AND board='g' AND thread='100' AND directory=$directory";
+            command.Parameters.AddWithValue("$directory", directory);
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+        Assert.Equal(indexed.ThreadRevision, (await reader.ReadThreadSummaryAsync(thread))!.Revision);
+        Assert.True(offer.StillNamesVerifiedFile());
+        Assert.Null(item.TryGetRaw(DataFormat.File));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(asset.Path));
     }
 
     [Fact]

@@ -897,7 +897,7 @@ internal static class MediaMenuIdentity
             ArchivedThreadView? thread = await reader.ReadThreadAsync(indexed.Thread, token);
             // A queue entry persists the occurrence, independently of later captures of its thread.
             if (!isCurrent() || thread == null || (!fromTagQueue && thread.Summary.Revision != indexed.ThreadRevision)) return null;
-            IReadOnlyList<string> directories = await reader.GetMediaDirectoriesAsync(indexed.Thread, token);
+            IReadOnlyList<string> directories = thread.MediaDirectories;
             if (!isCurrent() || !directories.Contains(indexed.Directory, StringComparer.Ordinal)) return null;
             List<MediaAssetSnapshot> manifests = new();
             foreach (string directory in directories.Distinct(StringComparer.Ordinal))

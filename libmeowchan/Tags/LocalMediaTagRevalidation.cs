@@ -210,9 +210,8 @@ internal static class LocalMediaTagRevalidation
     {
         ArchivedThreadView? thread = await reader.ReadThreadAsync(id, token).ConfigureAwait(false);
         if (thread == null) return new(false, Array.Empty<MediaAssetSnapshot>(), Array.Empty<GalleryEntry>());
-        IReadOnlyList<string> directories = await reader.GetMediaDirectoriesAsync(id, token).ConfigureAwait(false);
         List<MediaAssetSnapshot> manifests = new();
-        foreach (string directory in directories.Distinct(StringComparer.Ordinal))
+        foreach (string directory in thread.MediaDirectories.Distinct(StringComparer.Ordinal))
         {
             token.ThrowIfCancellationRequested();
             manifests.Add(await openManifest(directory, token).ConfigureAwait(false));

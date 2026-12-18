@@ -460,6 +460,101 @@ public sealed class BooruFavoritesCatalogReadTests
             access => access.Name.Identifier.ValueText == nameof(ArchivedThreadView.MediaDirectories));
     }
 
+    [Fact]
+    public async Task ArchivedMenuResolvesBothRootsWithOneDirectoryReadAndKeepsQueueAndVersionChecks()
+    {
+        using TempDirectory temp = new();
+        string first = Path.Combine(temp.Path, "one", "media"), second = Path.Combine(temp.Path, "two", "media");
+        byte[] bytes = PngBytes(1);
+        await WriteOriginalFileManifestAsync(first, "media", "a.png", bytes);
+        await WriteOriginalFileManifestAsync(second, "other", "b.png", PngBytes(2));
+        ResourceId id = new("4chan", "g", "100");
+        const string url = "https://offline.invalid/g/thread/100";
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease);
+        await catalog.RegisterThreadAsync(new(id, url, "Test", second, true));
+        CapturedPost post = new("100", 0, PostFieldPresence.All, Html: "text",
+            Attachments: [new CapturedAttachment(0, "media", ExpectedSize: bytes.Length)]);
+        await catalog.CapturePreservingRevisionsAsync(new(id, url, "Test", ThreadSourceState.Archived, Observed, first, [post]));
+        Task<ArchiveReader> Reader(CancellationToken token) => ArchiveReader.OpenAsync(temp.Path, token);
+        await using ArchiveReader reader = await Reader(default);
+        var view = (await reader.ReadThreadAsync(id))!;
+        MediaLibraryEntry indexed = Assert.Single(MediaLibraryIndexBuilder.EntriesOf(view,
+            [await MediaAssetReader.OpenAsync(first), await MediaAssetReader.OpenAsync(second)]), item => item.PostId == "100");
+        Assert.Equal(first, indexed.Directory);
+
+        int opens = 0, selects = 0;
+        List<string> manifests = new();
+        var observer = ArchiveSql.ConnectionOpenedForTests;
+        var prior = observer.Value;
+        try
+        {
+            observer.Value = connection =>
+            {
+                Interlocked.Increment(ref opens);
+                SQLitePCL.raw.sqlite3_trace(connection.Handle!, (SQLitePCL.strdelegate_trace)((_, sql) =>
+                {
+                    if (sql.Contains("SELECT directory FROM archive_media_directories WHERE", StringComparison.OrdinalIgnoreCase))
+                        Interlocked.Increment(ref selects);
+                }), null);
+            };
+            Assert.NotNull(await MediaMenuIdentity.ResolveAsync(indexed, Reader, (path, token) =>
+            {
+                manifests.Add(path);
+                return MediaAssetReader.OpenAsync(path, token);
+            }, () => true, default));
+        }
+        finally { observer.Value = prior; }
+        Assert.Equal(new[] { first, second }, manifests);
+        Assert.Equal(2, opens);
+        Assert.Equal(1, selects);
+
+        await catalog.CapturePreservingRevisionsAsync(new(id, url, "Test", ThreadSourceState.Archived, Observed.AddMinutes(1), first,
+            [post with { Html = "changed" }]));
+        Assert.Null(await ResolveAsync());
+        Assert.NotNull(await ResolveAsync(fromQueue: true));
+
+        byte[] changed = PngBytes(3);
+        await WriteOriginalFileManifestAsync(second, "media", "a.png", changed);
+        Assert.Null(await ResolveAsync(fromQueue: true)); // Two different legacy originals now claim the same attachment.
+        await WriteOriginalFileManifestAsync(second, "other", "b.png", PngBytes(2));
+        await File.WriteAllBytesAsync(Path.Combine(first, "a.png"), changed);
+        // The indexed hash still matches the manifest. The original byte check rejects the changed file.
+        await Assert.ThrowsAsync<InvalidDataException>(() => ResolveAsync(fromQueue: true));
+        await File.WriteAllBytesAsync(Path.Combine(first, "a.png"), bytes);
+        await catalog.DeleteThreadsAsync([id]);
+        Assert.Null(await ResolveAsync(fromQueue: true));
+
+        Task<GalleryEntry?> ResolveAsync(bool fromQueue = false) =>
+            MediaMenuIdentity.ResolveAsync(indexed, Reader, MediaAssetReader.OpenAsync, () => true, default, fromTagQueue: fromQueue);
+    }
+
+    [Fact]
+    public async Task ArchivedMenuStillResolvesAnOlderQueueEntryWithoutTheBindingRevision()
+    {
+        using TempDirectory temp = new();
+        ResourceId id = new("4chan", "g", "100");
+        string directory = Path.Combine(temp.Path, "media");
+        var (_, _, _, binding) = await WriteHandoverChainManifestAsync(directory, id, "100", "m1", "a.png", PngBytes(1));
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease);
+        MediaProviderMetadata provider = binding.Provider;
+        CapturedAttachment attachment = new(0, provider.MediaId, provider.Variant, provider.Url, provider.OriginalFileName,
+            ExpectedSize: provider.ExpectedSize) { ExpectedSha256 = provider.ExpectedSha256, AttachmentRevisionKey = binding.Reference.RevisionKey };
+        await catalog.CapturePreservingRevisionsAsync(new(id, "https://offline.invalid/g/thread/100", "Test", ThreadSourceState.Archived,
+            Observed, directory, [new("100", 0, PostFieldPresence.All, Attachments: [attachment])]));
+        Task<ArchiveReader> Reader(CancellationToken token) => ArchiveReader.OpenAsync(temp.Path, token);
+        await using ArchiveReader reader = await Reader(default);
+        var view = (await reader.ReadThreadAsync(id))!;
+        var indexed = Assert.Single(MediaLibraryIndexBuilder.EntriesOf(view, [await MediaAssetReader.OpenAsync(directory)]));
+        Assert.Equal(binding.Reference.RevisionKey, indexed.AttachmentRevisionKey);
+        MediaLibraryEntry legacy = indexed with { AttachmentRevisionKey = null };
+        Assert.Null(await MediaMenuIdentity.ResolveAsync(legacy, Reader, MediaAssetReader.OpenAsync, () => true, default));
+        GalleryEntry resolved = Assert.IsType<GalleryEntry>(await MediaMenuIdentity.ResolveAsync(legacy,
+            Reader, MediaAssetReader.OpenAsync, () => true, default, fromTagQueue: true));
+        Assert.Equal(binding.Reference.RevisionKey, resolved.AttachmentResolution?.Binding?.Reference.RevisionKey);
+    }
+
     internal static byte[] PngBytes(int seed)
     {
         byte[] bytes = new byte[ValidPngPrefix.Length + 4];

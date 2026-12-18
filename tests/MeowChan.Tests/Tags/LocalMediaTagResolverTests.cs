@@ -219,8 +219,26 @@ public sealed class LocalMediaTagResolverTests
         Assert.True(LocalMediaObservation.TryCreate(Loose, first, "b.png", a.AssetId, a.Length, a.Sha256, out LocalMediaObservation? wrongSlot));
         Assert.True(LocalMediaObservation.TryCreate(Loose, Path.Combine(temp.Path, "moved"), "a.png", a.AssetId, a.Length, a.Sha256, out LocalMediaObservation? moved));
 
-        Assert.Equal(Enumerable.Repeat(LocalMediaCheck.Verified, 4),
-            await LocalMediaTagRevalidation.CheckAsync([a, b, c, old], Reader(temp.Path), MediaAssetReader.OpenAsync, true, default));
+        int opens = 0, directorySelects = 0;
+        var observer = ArchiveSql.ConnectionOpenedForTests;
+        var prior = observer.Value;
+        try
+        {
+            observer.Value = connection =>
+            {
+                Interlocked.Increment(ref opens);
+                SQLitePCL.raw.sqlite3_trace(connection.Handle!, (SQLitePCL.strdelegate_trace)((_, sql) =>
+                {
+                    if (sql.Contains("SELECT directory FROM archive_media_directories WHERE", StringComparison.OrdinalIgnoreCase))
+                        Interlocked.Increment(ref directorySelects);
+                }), null);
+            };
+            Assert.Equal(Enumerable.Repeat(LocalMediaCheck.Verified, 4),
+                await LocalMediaTagRevalidation.CheckAsync([a, b, c, old], Reader(temp.Path), MediaAssetReader.OpenAsync, true, default));
+        }
+        finally { observer.Value = prior; }
+        Assert.Equal(2, opens);
+        Assert.Equal(1, directorySelects);
         Assert.Equal(new[] { LocalMediaCheck.Missing, LocalMediaCheck.Missing, LocalMediaCheck.NotLoose, LocalMediaCheck.Missing },
             await LocalMediaTagRevalidation.CheckAsync([foreignThread!, unknownAsset!, wrongSlot!, moved!], Reader(temp.Path), MediaAssetReader.OpenAsync, true, default));
 
