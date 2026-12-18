@@ -2408,11 +2408,7 @@ public sealed partial class MediaPage : UserControl
         {
             try
             {
-                await using ArchiveReader reader = await _openReader(token);
-                ArchivedThreadView? thread = await reader.ReadThreadAsync(entry.Thread, token);
-                if (thread?.Summary.Revision == entry.ThreadRevision &&
-                    PostMenuText.Link(entry.Thread, thread.Summary.Url, entry.PostId!) is { } link)
-                    archivePost = new Uri(link);
+                archivePost = await ReadCurrentArchivePostSourceAsync(entry, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException

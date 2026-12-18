@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using MeowChan.Archive;
@@ -32,18 +33,28 @@ public sealed partial class MediaPage
             });
     }
 
-    private async Task UseThreadSourceAsync(Control origin, MediaLibraryEntry entry, Func<bool> current, bool copy)
+    internal async Task UseThreadSourceAsync(Control origin, MediaLibraryEntry entry, Func<bool> current, bool copy)
     {
         if (!current()) return;
         string? address = PanelThreadAddress(entry.Thread);
         if (address == null)
-        {
-            await using ArchiveReader reader = await _openReader(_lifetime);
-            address = OriginLinkMenus.WebAddress((await reader.ReadThreadAsync(entry.Thread, _lifetime))?.Summary.Url);
-        }
+            address = OriginLinkMenus.WebAddress((await ReadArchiveLinkSummaryAsync(entry.Thread, _lifetime))?.Url);
         if (!current() || address == null) return;
         if (copy) await MenuClipboard.CopyAsync(origin, PanelPostAddress(entry, address) ?? address);
         else await ExternalLauncher.OpenAsync(address);
+    }
+
+    private async Task<ArchiveThreadSummary?> ReadArchiveLinkSummaryAsync(ResourceId thread, CancellationToken token)
+    {
+        await using ArchiveReader reader = await _openReader(token);
+        return await reader.ReadThreadSummaryAsync(thread, token);
+    }
+
+    internal async Task<Uri?> ReadCurrentArchivePostSourceAsync(MediaLibraryEntry entry, CancellationToken token)
+    {
+        ArchiveThreadSummary? thread = await ReadArchiveLinkSummaryAsync(entry.Thread, token);
+        return thread?.Revision == entry.ThreadRevision && PostMenuText.Link(entry.Thread, thread.Url, entry.PostId!) is { } link
+            ? new Uri(link) : null;
     }
 
     private string? PanelThreadAddress(ResourceId thread) => OriginLinkMenus.WebAddress(

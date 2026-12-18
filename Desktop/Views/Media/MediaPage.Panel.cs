@@ -1063,9 +1063,7 @@ public sealed partial class MediaPage
                 string? address = providerUrl?.AbsoluteUri;
                 if (fromThread)
                 {
-                    await using ArchiveReader reader = await _openReader(_lifetime);
-                    ArchivedThreadView? thread = await reader.ReadThreadAsync(entry.Thread, _lifetime);
-                    address = thread?.Summary.Url;
+                    address = (await ReadArchiveLinkSummaryAsync(entry.Thread, _lifetime))?.Url;
                     if (copy && entry.PostId is { } postId)
                         address = PostMenuText.Link(entry.Thread, address, postId) ?? address;
                 }

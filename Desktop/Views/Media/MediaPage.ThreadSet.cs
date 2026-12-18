@@ -59,7 +59,7 @@ public sealed partial class MediaPage
             media = await Task.Run(async () =>
             {
                 await using ArchiveReader reader = await _openReader(token).ConfigureAwait(false);
-                ArchivedThreadView? view = await reader.ReadThreadAsync(thread, token).ConfigureAwait(false);
+                ArchivedThreadView? view = await reader.ReadThreadMediaAsync(thread, token).ConfigureAwait(false);
                 return view?.MediaPositions;
             }, token);
         }
