@@ -377,13 +377,9 @@ public partial class MainWindow
             }
             _downloadsWatcherDetails = null;
             ResetDownloadsWatcherGrid();
-            ReadDownloadsWatcherDetails();
         }
-        if (entering)
-        {
-            _downloadsWatcherClock?.Start();
-            ReadDownloadsWatcherDetails();
-        }
+        if (entering) _downloadsWatcherClock?.Start();
+        if (entering || contentChanged) ReadDownloadsWatcherDetails();
         if (coalesceProgress && !entering && !contentChanged) _downloadsWatcherUpdate?.Request();
         else RenderDownloadsWatchers();
     }
@@ -714,6 +710,8 @@ public partial class MainWindow
     private static BooruWatcherRowView? FindDownloadsWatcher(WatcherRow target, BooruWatcherListView view) =>
         view.Rows.FirstOrDefault(row => row.WatcherId == target.Key.WatcherId && row.Watcher.Status != BooruWatcherStatus.Removed);
 
+    internal Action? BeforeDownloadsWatcherScanForTests { get; set; }
+
     private void ReadDownloadsWatcherDetails()
     {
         ++_downloadsWatcherDetailsRevision;
@@ -749,6 +747,7 @@ public partial class MainWindow
                 {
                     findings = await Task.Run(() =>
                     {
+                        BeforeDownloadsWatcherScanForTests?.Invoke();
                         catalog = session.ReadBooruCatalog();
                         return DownloadsWatcherProjection.Findings(catalog, selected.Key, filter, token,
                             Storage.LegacyTrashStore.ReadReservations(session.ProfileDirectory), selected.Owner.Services.Queue, report,

@@ -306,6 +306,75 @@ public sealed class DownloadsBooruWatcherTests
     });
 
     [Fact]
+    public void ReenteringTheWatcherTabDoesNotInvalidateItsOwnBlockedScan() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+            ShowBooruTools = true, AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("one", "sky", clock: harness.Clock),
+            BooruUiFixtures.Watcher("two", "landscape", clock: harness.Clock));
+        BooruContentSettings settings = new(BooruPostClaimRating.General, string.Empty, []);
+        session.BooruServices = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock)
+        {
+            Content = new(new(BooruContentProfileState.Ready, settings, new(1, settings)))
+        };
+        await using MainWindow window = new(session) { Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask;
+
+        TabControl tabs = window.FindControl<TabControl>("DownloadsTabs")!;
+        TabItem watcherTab = window.FindControl<TabItem>("BooruWatchersTab")!;
+        object threads = tabs.SelectedItem!;
+        ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
+        var reading = typeof(MainWindow).GetField("_readingDownloadsWatcherDetails", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        bool IsReading() => (bool)reading.GetValue(window)!;
+        int scans = 0;
+        window.BeforeDownloadsWatcherScanForTests = () => Interlocked.Increment(ref scans);
+        tabs.SelectedItem = watcherTab;
+        await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 2, "the watcher rows");
+        Assert.Null(watchers.SelectedItem);
+        Assert.Equal(0, Volatile.Read(ref scans));
+        watchers.SelectedIndex = 0;
+        await BooruTestSupport.WaitAsync(() => Volatile.Read(ref scans) > 0 && !IsReading(), "the initial selection scan");
+        object selected = watchers.SelectedItem!;
+        tabs.SelectedItem = threads;
+        Volatile.Write(ref scans, 0);
+
+        using ManualResetEventSlim release = new();
+        try
+        {
+            window.BeforeDownloadsWatcherScanForTests = () =>
+            {
+                if (Interlocked.Increment(ref scans) == 1 && !release.Wait(TimeSpan.FromSeconds(10)))
+                    throw new TimeoutException("The test did not release the watcher scan.");
+            };
+            tabs.SelectedItem = watcherTab;
+            await BooruTestSupport.WaitAsync(() => Volatile.Read(ref scans) > 0, "the retained selection scan");
+            Assert.Same(selected, watchers.SelectedItem);
+            Assert.True(IsReading());
+            release.Set();
+            await BooruTestSupport.WaitAsync(() => !IsReading(), "the completed reentry scan");
+            Assert.Equal(1, Volatile.Read(ref scans));
+            watchers.SelectedIndex = 1;
+            await BooruTestSupport.WaitAsync(() => Volatile.Read(ref scans) > 1 && !IsReading(), "the new selection scan");
+            Assert.Equal(2, Volatile.Read(ref scans));
+        }
+        finally
+        {
+            release.Set();
+            window.BeforeDownloadsWatcherScanForTests = null;
+        }
+    });
+
+    [Fact]
     public void OpenFindingsRefreshOnRuleChangeAndClearWhenTheirSourceIsReplaced() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
