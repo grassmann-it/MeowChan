@@ -142,7 +142,8 @@ public sealed class ProfileActivationTests
     {
         if (!OperatingSystem.IsLinux()) return;
         const string url = "https://boards.4chan.org/g/thread/123";
-        using var http = new HttpClient(new OfflineHandler());
+        using var handler = new OfflineHandler();
+        using var http = new HttpClient(handler, disposeHandler: false);
         HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, main) =>
         {
             ClassicDesktopStyleApplicationLifetime lifetime = new()
