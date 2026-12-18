@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using MeowChan.Desktop.Commands;
 
@@ -9,6 +10,40 @@ public sealed class ShortcutDraftSessionTests
     private const string Archive = "navigation.archive";
     private const string Rules = "navigation.rules";
     private static ShortcutGesture G(string text) => ShortcutGesture.Parse(text);
+
+    [Fact]
+    public void SettingsSaveReusesTheValidatedDraftAndInvalidatesItOnEditPlatformChangeAndLoad()
+    {
+        string source = ReadSettingsSource();
+        int start = source.IndexOf("private async void OnSaveButtonClick(", StringComparison.Ordinal);
+        int end = source.IndexOf("if (!ShortcutsEditor.ValidateDraft())", start, StringComparison.Ordinal);
+        string errorCategoryCheck = source[start..end];
+        Assert.Contains("if (ShortcutsEditor.Session.HasBlockingIssues)", errorCategoryCheck);
+        Assert.Contains("SelectCategory(\"settings.shortcuts\");", errorCategoryCheck);
+        Assert.DoesNotContain("EffectiveShortcutBindings.Build(", errorCategoryCheck);
+
+        var session = new ShortcutDraftSession();
+        var initial = session.Snapshot();
+        Assert.False(session.HasBlockingIssues);
+        Assert.Same(initial, session.Snapshot());
+
+        session.Set(Archive, [G("Alt+F4")]);
+        Assert.True(session.HasBlockingIssues);
+        var edited = session.Snapshot();
+        Assert.NotSame(initial, edited);
+        ShortcutPlatform other = EffectiveShortcutBindings.CurrentPlatform == ShortcutPlatform.MacOS
+            ? ShortcutPlatform.Linux : ShortcutPlatform.MacOS;
+        Assert.NotSame(edited, session.Snapshot(other));
+        Assert.NotSame(edited, session.Snapshot());
+
+        session.Load(new ShortcutBindingsSection());
+        Assert.False(session.HasBlockingIssues);
+        Assert.NotSame(initial, session.Snapshot());
+    }
+
+    private static string ReadSettingsSource([CallerFilePath] string caller = "") =>
+        File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(caller)!,
+            "../../Desktop/Views/Settings/SettingsEditor.axaml.cs")));
 
     [Fact]
     public void LoadIsCleanAndEveryEditMarksDirtyAndRaisesEdited()

@@ -1914,7 +1914,7 @@ namespace MeowChan
 
                 // Reveal before shortcut validation captures focus for its guarded
                 // deferred error reveal. A valid draft keeps the current page.
-                if (EffectiveShortcutBindings.Build(ShortcutsEditor.Draft).Issues.Any(issue => issue.BlocksSave))
+                if (ShortcutsEditor.Session.HasBlockingIssues)
                     SelectCategory("settings.shortcuts");
                 if (!ShortcutsEditor.ValidateDraft())
                 {
