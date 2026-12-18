@@ -46,9 +46,10 @@ internal sealed record MediaTextCounts(int All, int Name, int Title, int Board, 
         foreach (MediaTextTally item in tally)
         {
             if (item.Entry.Presence != MediaLibraryPresence.Present && !includeMissing) continue;
-            all.Add(item.Entry);
+            string? key = MediaLibraryGrouping.ByteKey(item.Entry);
+            all.Add(key);
             for (int i = 0; i < fields.Length; i++)
-                if ((item.Fields & MediaTextBreakdown.Fields[i]) != 0) fields[i].Add(item.Entry);
+                if ((item.Fields & MediaTextBreakdown.Fields[i]) != 0) fields[i].Add(key);
         }
         return new MediaTextCounts(all.Count, fields[0].Count, fields[1].Count, fields[2].Count, fields[3].Count, fields[4].Count, scope, inScope);
     }
@@ -59,9 +60,9 @@ internal sealed record MediaTextCounts(int All, int Name, int Title, int Board, 
         private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
         private int _loose;
         internal int Count => _keys.Count + _loose;
-        internal void Add(MediaLibraryEntry entry)
+        internal void Add(string? key)
         {
-            if (MediaLibraryGrouping.ByteKey(entry) is { } key) _keys.Add(key);
+            if (key != null) _keys.Add(key);
             else _loose++;
         }
     }

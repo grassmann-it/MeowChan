@@ -30,6 +30,27 @@ public sealed class MediaTextBreakdownTests : IDisposable
     // ---- the counts are tiles ----------------------------------------------------------------------------------------
 
     [Fact]
+    public void TwoMatchingFieldsAllocateOnlyOneByteKeyPerPresentOccurrence()
+    {
+        MediaLibraryEntry shared = Entry("shared", new string('A', 64));
+        MediaLibraryEntry loose = Entry("loose", null);
+        MediaLibraryEntry missing = Entry("missing", shared.Sha256, MediaLibraryPresence.Missing);
+        MediaTextTally[] tally = Enumerable.Range(0, 100).Select(_ => new MediaTextTally(shared, Name | Title))
+            .Concat([new(loose, Name | Title), new(loose, Name), new(missing, All)]).ToArray();
+        // All three sets have constant cardinality. The only per-occurrence allocation is the byte key.
+        MediaTextCounts Count() => MediaTextCounts.Of(tally, includeMissing: false, All, 3);
+        for (int i = 0; i < 16; i++) Count();
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) GC.KeepAlive(MediaLibraryGrouping.ByteKey(shared));
+        long keys = GC.GetAllocatedBytesForCurrentThread() - start;
+        start = GC.GetAllocatedBytesForCurrentThread();
+        MediaTextCounts result = Count();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(Counts(all: 3, name: 3, title: 2, inScope: 3), result);
+        Assert.True(allocated < 2 * keys, $"100 keys allocate {keys} bytes. Tally allocated {allocated} bytes.");
+    }
+
+    [Fact]
     public void CountsAreTilesAndATileCountsOncePerFieldHoweverManyOccurrencesHit()
     {
         MediaLibraryEntry a = Entry("a", new string('a', 64)), b = Entry("b", new string('a', 64)), c = Entry("c", new string('c', 64)), loose = Entry("d", null);
