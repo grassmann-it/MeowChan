@@ -3161,6 +3161,7 @@ namespace MeowChan
 
         public Config Clone()
         {
+            Desktop.MediaPageLayout mediaBaseline = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);
             return new Config
             {
                 SchemaVersion = SchemaVersion,
@@ -3738,10 +3739,10 @@ namespace MeowChan
                 SettingsBaselineWorkspaceMode = WorkspaceMode,
                 SettingsBaselineVideoVolume = VideoVolume,
                 SettingsBaselineGalleryFilmstrip = GalleryFilmstrip,
-                SettingsBaselineMediaTagListWidth = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).TagListWidth,
-                SettingsBaselineMediaTagListHeight = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).TagListHeight,
-                SettingsBaselineMediaPanelWidth = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).PanelWidth,
-                SettingsBaselineMediaTileGap = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode).TileGap,
+                SettingsBaselineMediaTagListWidth = mediaBaseline.TagListWidth,
+                SettingsBaselineMediaTagListHeight = mediaBaseline.TagListHeight,
+                SettingsBaselineMediaPanelWidth = mediaBaseline.PanelWidth,
+                SettingsBaselineMediaTileGap = mediaBaseline.TileGap,
                 // A fresh draft captures the current normalized state. Session admission
                 // restores the editor's original baseline after freezing via Clone().
                 SettingsBaselineGalleryPlayback = GalleryPlaybackPreferences.FromConfig(this),

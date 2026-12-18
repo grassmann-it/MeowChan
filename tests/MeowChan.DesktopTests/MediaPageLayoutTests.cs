@@ -28,6 +28,35 @@ public sealed class MediaPageLayoutTests : IDisposable
     private static string Read(string relative, [CallerFilePath] string caller = "") =>
         File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(caller)!, "../..", relative))).ReplaceLineEndings("\n");
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CloneParsesTheFourMediaBaselinesTogetherAndStillCanonicalizesTheCopy(bool tagList)
+    {
+        string source = Read("Desktop/Config.cs");
+        int start = source.IndexOf("public Config Clone()", StringComparison.Ordinal);
+        int end = source.IndexOf("SettingsBaselineGalleryPlayback =", start, StringComparison.Ordinal);
+        string clone = source[start..end];
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(clone, @"MediaPageLayout\.Parse\(").Count);
+        Assert.Contains("MediaLayout = MediaLayout,", clone); // the canonicalizing setter remains separate
+
+        Config config = new() { MediaBooruMode = tagList };
+        config.MediaLayout = (MediaPageLayout.Standard with
+        {
+            TagListWidth = 399, TagListHeight = 377, PanelWidth = 391, TileGap = 9
+        }).Format();
+        var original = MediaPageLayout.Parse(config.MediaLayout, tagList);
+        Config copy = config.Clone();
+        Assert.Equal(config.MediaLayout, copy.MediaLayout);
+        Assert.Equal((original.TagListWidth, original.TagListHeight, original.PanelWidth, original.TileGap),
+            (copy.SettingsBaselineMediaTagListWidth, copy.SettingsBaselineMediaTagListHeight,
+                copy.SettingsBaselineMediaPanelWidth, copy.SettingsBaselineMediaTileGap));
+
+        config.MediaLayout = (original with { PanelWidth = 480 }).Format();
+        Assert.Equal(original.PanelWidth, copy.SettingsBaselineMediaPanelWidth);
+        Assert.Equal(480, config.Clone().SettingsBaselineMediaPanelWidth);
+    }
+
     // ---- The value and its presets ----
 
     [Theory]
