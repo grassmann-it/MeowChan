@@ -9,7 +9,8 @@ internal sealed partial class DesktopSessionHost
     private readonly Guid _experimentalActivationSessionId = Guid.NewGuid();
 
     internal Task<ExperimentalSourceActivationProjection> ProjectExperimentalSourceActivationAsync(string url)
-        => RunInteractiveAsync(nameof(ProjectExperimentalSourceActivationAsync), url, () => ProjectExperimentalSourceActivationAdmittedCoreAsync(url));
+        => RunInteractiveAsync(nameof(ProjectExperimentalSourceActivationAsync), url,
+            () => ProjectExperimentalSourceActivationAdmittedCoreAsync(url), captureAfter: false);
 
     private async Task<ExperimentalSourceActivationProjection> ProjectExperimentalSourceActivationAdmittedCoreAsync(string url)
     {

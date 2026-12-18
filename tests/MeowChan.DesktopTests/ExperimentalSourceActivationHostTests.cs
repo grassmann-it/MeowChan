@@ -35,11 +35,38 @@ public sealed class ExperimentalSourceActivationHostTests
         var lookup = Assert.IsType<DownloadLinkResolution>(Assert.Single(await host.ReadDownloadLinkTargetsAsync([input], CancellationToken.None)));
         Assert.Equal(DownloadLinkState.Ready, lookup.State);
         Assert.Equal(new DownloadLinkTarget(canonical, name, "demo"), lookup.Target);
-        Assert.Equal(AdmissionStatus.Added, (await host.AddAsync(input)).Status);
+        DesktopAdmissionResult add = await host.AddAsync(input);
+        Assert.Equal(AdmissionStatus.Added, add.Status);
         var watch = Assert.Single(host.GetView().Threads);
+        Assert.Equal(watch.WatchId, add.WatchId);
+        DesktopAdmissionResult duplicate = await host.AddAsync(input);
+        Assert.Equal(AdmissionStatus.AlreadyPresent, duplicate.Status);
+        Assert.Equal(watch.WatchId, duplicate.WatchId);
         Assert.Equal(sourceId, watch.Snapshot.Id.Source);
         Assert.Equal(canonical, watch.Snapshot.Url);
         Assert.Empty(network.Requests);
+    }
+
+    [Fact]
+    public async Task FiftyReadOnlyPreflightsRequestNoCapturesAndLeavingConfirmationDoesNotEnableTheSource()
+    {
+        using TempDirectory profile = new();
+        using DesktopPluginFixtures network = new() { RejectAll = true };
+        await using DesktopSessionHost host = await StartAsync(profile.Path, network);
+        await host.CaptureProjectionAsync();
+        DesktopProjectionStats before = host.ProjectionStats;
+        for (int i = 1; i <= 50; i++)
+        {
+            var result = await host.ProjectExperimentalSourceActivationAsync($"https://endchan.net/demo/res/{i}.html");
+            Assert.Equal(ExperimentalSourceActivationProjectionStatus.ConfirmationRequired, result.Status);
+            Assert.False(result.Target!.IsEnabled);
+        }
+
+        Assert.Equal(before, host.ProjectionStats);
+        Assert.Empty(host.GetView().Threads);
+        Assert.Empty(network.Requests);
+        var saved = await host.Plugins!.ProfileStore.ReadAsync();
+        Assert.False(Assert.Single(saved.Plugins, plugin => plugin.PluginId == "meowchan.source.endchan").Enabled);
     }
 
     [Fact]
