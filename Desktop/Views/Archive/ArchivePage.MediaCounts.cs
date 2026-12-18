@@ -67,6 +67,7 @@ public partial class ArchivePage
     internal long ArchiveMediaCountCacheHits { get; private set; }
     /// <summary>Count requests fully answered from the cache: no reader, no scan.</summary>
     internal long ArchiveMediaCountCachedApplications { get; private set; }
+    internal long ArchiveMediaCountStampMaps { get; private set; }
     internal ArchiveMediaCountCache ArchiveMediaCountCache => _archiveMediaCountCache;
     /// <summary>LayoutUpdated is observed only while a visibility request is open (pending hidden work or a running scan).</summary>
     internal bool ArchiveMediaCountLayoutSubscribed => _archiveMediaCountLayoutSubscribed;
@@ -141,8 +142,11 @@ public partial class ArchivePage
             .GroupBy(work => work.Url, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
     }
     // Unchanged work snapshot instances keep their stamp: a frame does not restamp every row's media.
-    private IReadOnlyDictionary<string, ArchiveMediaCountWorkStamp> MediaCountWorkStamps(IReadOnlyDictionary<string, ThreadWorkSnapshot> work) =>
-        work.ToDictionary(pair => pair.Key, pair => _archiveMediaCountCache.Stamp(pair.Value)!, StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, ArchiveMediaCountWorkStamp> MediaCountWorkStamps(IReadOnlyDictionary<string, ThreadWorkSnapshot> work)
+    {
+        ArchiveMediaCountStampMaps++;
+        return work.ToDictionary(pair => pair.Key, pair => _archiveMediaCountCache.Stamp(pair.Value)!, StringComparer.Ordinal);
+    }
 
     /// <summary>Explicit refresh: the next count re-reads every shown row (catches files lost outside the work journal).</summary>
     internal void InvalidateArchiveMediaCountCache()
@@ -179,11 +183,16 @@ public partial class ArchivePage
             return;
         }
         ArchiveThreadRow[] rows = ArchiveVisibleRows;
+        if (_archiveMediaCountsDirty)
+        {
+            BeginArchiveMediaCounts(rows);
+            return;
+        }
         var work = CurrentMediaCountWork(rows);
         var stamps = MediaCountWorkStamps(work);
         bool sameWork = stamps.Count == _archiveMediaCountWork.Count
             && stamps.All(pair => _archiveMediaCountWork.TryGetValue(pair.Key, out var prior) && pair.Value.SameAs(prior));
-        if (!_archiveMediaCountsDirty && sameWork && ReferenceEquals(_archiveMediaCountQuery, _appliedSearch)
+        if (sameWork && ReferenceEquals(_archiveMediaCountQuery, _appliedSearch)
             && rows.SequenceEqual(_archiveMediaCountRows, ReferenceEqualityComparer.Instance)) return;
         BeginArchiveMediaCounts(rows, work);
     }

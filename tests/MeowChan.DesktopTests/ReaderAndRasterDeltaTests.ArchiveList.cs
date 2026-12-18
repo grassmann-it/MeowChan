@@ -128,6 +128,98 @@ public partial class ReaderAndRasterDeltaTests
     }
 
     [Fact]
+    public void ArchiveListDirtyVisibilityBuildsOneStampMapForFiftyWorkRows()
+    {
+        using TempDirectory profile = new();
+        ResourceId[] ids = Enumerable.Range(0, 50).Select(i => new ResourceId("count-fixture", "g", (9000 + i).ToString())).ToArray();
+        var work = ids.Select(id => ArchiveListWork(id, Path.Combine(profile.Path, id.Thread + ".png"), MediaWorkStatus.Waiting)).ToArray();
+        ArchiveListRun(profile.Path, profile.Path, profile.Path, (page, window, _, catalog) =>
+        {
+            foreach (ResourceId id in ids)
+                BooruComponentDispatcher.Wait(catalog.CaptureAsync(ArchiveListSnapshot(id, profile.Path, posts: 1)));
+            page.ArchivePageSizePreference = 50;
+            page.GetWorkSnapshots = () => work;
+            page.ReadArchiveMediaInventoryAsync = (_, _) => Task.FromResult(new ArchiveThreadMediaCount(0));
+            Assert.True(BooruComponentDispatcher.Wait(page.ApplySearchSpecAsync(new(sources: ["count-fixture"], hasPosts: true))));
+            ArchiveListSettle(page, window);
+            Assert.Equal(50, page.ArchiveMediaCountCache.RetainedWorkSnapshotCount);
+            Assert.Equal(50, page.ArchiveMediaCountCache.Count);
+
+            var cache = page.ArchiveMediaCountCache;
+            (long Maps, long Built, long Reused) Before() => (page.ArchiveMediaCountStampMaps, cache.StampsBuilt, cache.StampsReused);
+            var before = Before();
+            int epoch = cache.Epoch;
+            long starts = page.ArchiveMediaCountScanStarts;
+            page.SetObscuredByGallery(true);
+            page.NotifyArchiveMediaCountsChanged();
+            Assert.Equal(before, Before());
+            page.SetObscuredByGallery(false);
+            Assert.Equal((before.Maps + 1, before.Built, before.Reused + 50), Before());
+            Assert.Equal(starts, page.ArchiveMediaCountScanStarts);
+            Assert.Equal(epoch, cache.Epoch);
+
+            before = Before();
+            page.NotifyArchiveMediaCountsChanged();
+            Assert.Equal((before.Maps + 1, before.Built, before.Reused + 50), Before());
+            Assert.Equal(starts, page.ArchiveMediaCountScanStarts);
+
+            // Explicit refresh and an intervening work generation are both visible after uncovering.
+            page.SetObscuredByGallery(true);
+            work[0] = ArchiveListWork(ids[0], Path.Combine(profile.Path, "new.png"), MediaWorkStatus.Succeeded);
+            page.InvalidateArchiveMediaCountCache();
+            before = Before();
+            page.SetObscuredByGallery(false);
+            ArchiveListSettle(page, window);
+            Assert.Equal((before.Maps + 1, before.Built + 50, before.Reused), Before());
+            Assert.Equal(epoch + 1, cache.Epoch);
+            Assert.Equal(starts + 1, page.ArchiveMediaCountScanStarts);
+            Assert.Equal(0, ArchiveListRow(page, ids[0]).SavedMediaCount);
+
+            epoch = cache.Epoch;
+            Assert.True(BooruComponentDispatcher.Wait(page.ApplySearchSpecAsync(new(sources: ["absent"]))));
+            ArchiveListSettle(page, window);
+            Assert.Empty(page.FindControl<DataGrid>("ArchiveThreadTable")!.ItemsSource!.Cast<ArchiveThreadRow>());
+            // Applying a nonempty new query scopes the next stamp to the new epoch.
+            Assert.True(BooruComponentDispatcher.Wait(page.ApplySearchSpecAsync(new(sources: ["count-fixture"], sort: ArchiveThreadSort.OldestFirst))));
+            ArchiveListSettle(page, window);
+            Assert.True(cache.Epoch > epoch);
+            Assert.Equal(50, cache.Count);
+        });
+    }
+
+    [Fact]
+    public void ArchiveListRecountsAnEqualRowWhenTheDatabaseScopeChanges()
+    {
+        using TempDirectory first = new(), second = new();
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using ProfileLease secondLease = ProfileLease.Acquire(second.Path);
+            await using ArchiveCatalog secondCatalog = await ArchiveCatalog.OpenAsync(second.Path, secondLease);
+            await secondCatalog.CaptureAsync(ArchiveListSnapshot(ArchiveListMediaThread, first.Path, posts: 1));
+        });
+        bool secondScope = false;
+        ArchiveListRun(first.Path, first.Path, first.Path, (page, window, _, _) =>
+        {
+            page.ReadArchiveMediaInventoryAsync = (_, _) => Task.FromResult(new ArchiveThreadMediaCount(secondScope ? 3 : 1));
+            Assert.True(BooruComponentDispatcher.Wait(page.ApplySearchSpecAsync(new())));
+            ArchiveListSettle(page, window);
+            Assert.Equal(1, ArchiveListRow(page, ArchiveListMediaThread).SavedMediaCount);
+            ArchiveSearchSpec applied = page.AppliedSearchSpec!;
+            var oldSummary = ArchiveListRow(page, ArchiveListMediaThread).Summary;
+            int epoch = page.ArchiveMediaCountCache.Epoch;
+
+            secondScope = true;
+            Assert.True(BooruComponentDispatcher.Wait(ArchiveListReload(page)));
+            ArchiveListSettle(page, window);
+            var current = ArchiveListRow(page, ArchiveListMediaThread);
+            Assert.Same(applied, page.AppliedSearchSpec);
+            Assert.True(ArchiveMediaCountCache.SameSummary(oldSummary, current.Summary));
+            Assert.Equal(epoch + 1, page.ArchiveMediaCountCache.Epoch);
+            Assert.Equal(3, current.SavedMediaCount);
+        }, token => ArchiveReader.OpenAsync(secondScope ? second.Path : first.Path, token));
+    }
+
+    [Fact]
     public void ArchiveListObservesLayoutOnlyWhileAVisibilityRequestIsOpen()
     {
         using TempDirectory profile = new();
@@ -146,6 +238,11 @@ public partial class ReaderAndRasterDeltaTests
             for (int frame = 0; frame < 5; frame++) { page.NotifyArchiveMediaCountsChanged(); ArchiveListSettle(page, window); }
             Assert.False(page.ArchiveMediaCountLayoutSubscribed); // ordinary frames do not observe layout
             Assert.Equal(subscriptions, page.ArchiveMediaCountLayoutSubscriptions);
+
+            long maps = page.ArchiveMediaCountStampMaps;
+            page.SetObscuredByGallery(true);
+            page.SetObscuredByGallery(false);
+            Assert.Equal(maps + 1, page.ArchiveMediaCountStampMaps); // nonempty list, no intersecting work
 
             // Hidden by an ancestor: a change opens a visibility request and waits without inventory.
             long inventories = page.ArchiveMediaCountInventories;
@@ -192,7 +289,8 @@ public partial class ReaderAndRasterDeltaTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    private static void ArchiveListRun(string profile, string media, string empty, Action<ArchivePage, Window, Border, ArchiveCatalog> test) =>
+    private static void ArchiveListRun(string profile, string media, string empty, Action<ArchivePage, Window, Border, ArchiveCatalog> test,
+        Func<CancellationToken, Task<ArchiveReader>>? openReader = null) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable scope = AvaloniaLocator.EnterScope();
@@ -202,7 +300,7 @@ public partial class ReaderAndRasterDeltaTests
             ArchiveCatalog catalog = BooruComponentDispatcher.Wait(ArchiveCatalog.OpenAsync(profile, lease));
             BooruComponentDispatcher.Wait(catalog.CaptureAsync(ArchiveListSnapshot(ArchiveListMediaThread, media, posts: 1)));
             BooruComponentDispatcher.Wait(catalog.CaptureAsync(ArchiveListSnapshot(ArchiveListEmptyThread, empty, posts: 1)));
-            ArchivePage page = new(token => ArchiveReader.OpenAsync(profile, token), (_, _) => Task.CompletedTask, _ => { })
+            ArchivePage page = new(openReader ?? (token => ArchiveReader.OpenAsync(profile, token)), (_, _) => Task.CompletedTask, _ => { })
             { ArchiveLayoutPreference = "Table" };
             Border border = new() { Child = page };
             Window window = new() { Width = 1500, Height = 900, Content = border };
