@@ -113,7 +113,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
     public BoardAdmissionWindow(IEnumerable<string> urls, Func<string, BoardAdmissionPolicy> readPolicy,
         Func<string, CancellationToken, Task<BoardAdmissionPreview>> preview, bool showWizard, WorkView view = WorkView.Simple,
         Func<string, CancellationToken, Task<BoardTitleSuggestions>>? suggest = null, bool alreadyWatching = false,
-        int defaultWatcherInterval = Config.BoardWatcherIntervalMinutesDefault)
+        int defaultWatcherInterval = Config.BoardWatcherIntervalMinutesDefault, bool allowPreferenceChange = true)
     {
         _preview = preview;
         _view = view;
@@ -254,7 +254,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         body.Children.Add(selectionHelp);
         // The apply rules are the Apply button's accessible help (RefreshTotal); the footer shows only the joint total, so the dialog does
         // not explain itself twice (UX round 3). The direct-future choice stays fixed below the preview.
-        _direct = Localized(new CheckBox { Name = "BoardAdmissionDirectFuture", IsChecked = !showWizard, TabIndex = 2 }, c =>
+        _direct = Localized(new CheckBox { Name = "BoardAdmissionDirectFuture", IsChecked = !showWizard, IsVisible = allowPreferenceChange, TabIndex = 2 }, c =>
         {
             c.Content = Wrapped(Texts.T("wizard.directFuture"));
             AutomationProperties.SetName(c, Texts.T("wizard.directFuture"));

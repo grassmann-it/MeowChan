@@ -16,6 +16,7 @@ using MeowChan.PluginHost.Http;
 using Serilog;
 using System;
 using System.Globalization;
+using System.Diagnostics;
 using System.Linq;
 using System.IO;
 using System.Threading;
@@ -166,9 +167,19 @@ public partial class App : Application
                 await ShowPreparedMainWindowAsync(desktop, progress, host, startup, allowStartInTray: true);
                 shown = true;
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException) { ProfileStartup.UrlRequest?.Fail(UrlResult.Canceled); }
             catch (Exception error)
             {
+                if (error is IOException conflict && ProfileLease.IsLockConflict(conflict) &&
+                    ProfileStartup.UrlRequest is { } urls && ProfileActivation.ResolveStartupWorkingProfile() is { } owner)
+                {
+                    long started = Stopwatch.GetTimestamp();
+                    await urls.RunAsync(Task.FromResult<UrlResult?>(null), commands => Task.Run(() =>
+                        ProfileActivation.ForwardAsync(owner, commands, Config.ReadProfileUrlLimits(owner), started)));
+                    activated = true;
+                    desktop.Shutdown();
+                    return;
+                }
                 if (error is IOException io && ProfileLease.IsLockConflict(io) && ProfileStartup.TryActivationOnLockConflict &&
                     ProfileActivation.ResolveStartupWorkingProfile() is { } working && await ProfileActivation.TryActivateAsync(working))
                 {
@@ -262,9 +273,12 @@ public partial class App : Application
             await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
         SetMainWindow(desktop, main);
         EnableProfileActivation(desktop, main);
-        if (allowStartInTray) main.PrepareStartInTray();
+        StartupUrlRequest? urlRequest = ProfileStartup.UrlRequest;
+        if (urlRequest != null) main.EnsureVisibleForStartupDialog();
+        else if (allowStartInTray) main.PrepareStartInTray();
         progress.SetStartupPhase("profile.startup.rendering");
         using (startup.Measure("shell-show")) main.Show();
+        if (urlRequest != null) OpenActions.Start(() => main.RunStartupUrlsAsync(urlRequest), "profile.activation.startup");
         await startup.ObserveFirstFrameAsync(main);
     }
 
@@ -446,7 +460,11 @@ public partial class App : Application
 
     internal static void EnableProfileActivation(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main) =>
         main.SessionHost.EnableProfileActivation(async token => await Dispatcher.UIThread.InvokeAsync(
-            () => desktop.MainWindow == main && main.RestoreFromReopen(activateVisible: true), DispatcherPriority.Normal, token));
+            () => desktop.MainWindow == main && main.RestoreFromReopen(activateVisible: true), DispatcherPriority.Normal, token),
+            async (commands, token) => await (await Dispatcher.UIThread.InvokeAsync<Task<UrlResult[]>>(
+                () => desktop.MainWindow == main ? main.DispatchUrlCommandsAsync(commands, token)
+                    : Task.FromResult(ProfileActivation.Repeat(UrlResult.Unavailable, Math.Max(1, commands.Length))),
+                DispatcherPriority.Normal, token)));
 
     private sealed class ReopenActivationSubscription(IActivatableLifetime activatable, EventHandler<ActivatedEventArgs> handler) : IDisposable
     {
@@ -589,6 +607,7 @@ public partial class App : Application
 
     private static void ShowStartupFailure(IClassicDesktopStyleApplicationLifetime desktop, StartupErrorWindow error)
     {
+        ProfileStartup.UrlRequest?.Fail(UrlResult.StartupFailed);
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         error.Closed += (_, _) => desktop.Shutdown(2);
         desktop.MainWindow = error;

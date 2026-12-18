@@ -1194,7 +1194,8 @@ public partial class MainWindow
             || control is ComboBox { IsDropDownOpen: true });
 
     // Modeless shortcuts help and Booru previews leave the main window interactive.
-    private bool HasVisibleShellDialog() => OwnedWindows.Any(window => window.IsVisible && window is not BooruResultViewerWindow
+    private bool HasVisibleShellDialog(Window? except = null) => OwnedWindows.Any(window => window.IsVisible &&
+        !ReferenceEquals(window, except) && window is not BooruResultViewerWindow
         && !(_gallery?.OwnsOverlayWindow(window) ?? false) && !MeowChan.Desktop.Views.Shortcuts.ShortcutsWindow.IsPassive(window));
 
     private void RefreshFullscreenButton()

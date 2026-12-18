@@ -9019,6 +9019,11 @@
     "settings.downloads.posts.replyPreviewMaxLines": "다운로드 답글당 미리보기 줄 수",
     "settings.downloads.posts.initialVisibleReplies": "게시물당 처음 표시할 답글 수",
     "settings.downloads.posts.filterActionLabelsWidth": "게시물 도구 모음 레이블 표시 최소 너비",
-    "settings.downloads.posts.filterSearchMinWidth": "한 줄 게시물 검색 최소 너비"
+    "settings.downloads.posts.filterSearchMinWidth": "한 줄 게시물 검색 최소 너비",
+    "urlLaunch.preview": "URL 미리보기",
+    "urlLaunch.opened": "열림",
+    "urlLaunch.openedCount": "링크 {0}개 열림",
+    "urlLaunch.confirmInDownloads": "소스를 검토하고 허용하려면 다운로드 화면에서 주소를 다시 입력하세요.",
+    "urlLaunch.setupRequired": "초기 설정을 완료한 뒤 링크를 다시 여세요."
   }
 }

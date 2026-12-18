@@ -65,7 +65,7 @@ public partial class MainWindow : Window
     private IPlatformSettings? _trayPlatformSettings;
     private readonly List<AdmissionFeedback> _admissionResults = new List<AdmissionFeedback>();
 
-    private sealed record AdmissionFeedback(string Url, AdmissionStatus? Status, string? Error, bool Skipped = false, long? WatchId = null);
+    private sealed record AdmissionFeedback(string Url, AdmissionStatus? Status, string? Error, bool Skipped = false, long? WatchId = null, bool Opened = false);
 
     public ObservableCollection<ThreadRow> UrlList { get; } = new ObservableCollection<ThreadRow>();
     public ObservableCollection<BoardRow> BoardsList { get; } = new ObservableCollection<BoardRow>();
@@ -610,6 +610,7 @@ public partial class MainWindow : Window
     }
 
     private bool _firstRunSetupScheduled;
+    private Task? _firstRunSetupSettled;
     private Task _startupProfileDecision = Task.CompletedTask;
     internal Task StartupProfileDecision
     {
@@ -638,6 +639,8 @@ public partial class MainWindow : Window
         if (_firstRunSetupScheduled || !_hasOpened || !_restoreCompleted || _isClosing
             || !FirstRunSetupCoordinator.CanOffer(_config, _session.State)) return;
         _firstRunSetupScheduled = true;
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _firstRunSetupSettled = settled.Task;
         // Setup is not part of the restore task that shutdown must drain.
         Dispatcher.UIThread.Post(async () =>
         {
@@ -668,6 +671,7 @@ public partial class MainWindow : Window
                 Log.Warning(error, "First-run setup could not be displayed.");
                 if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("setup.prepareFailed"), NotificationType.Error, operation: "setup.prepare");
             }
+            finally { settled.TrySetResult(); }
         }, DispatcherPriority.Background);
     }
 
@@ -746,7 +750,8 @@ public partial class MainWindow : Window
         if (focused == null || ReferenceEquals(focused, AddUrlButton)) urlInput.Focus();
     }
 
-    private async Task<bool> SubmitInputAsync(string? input, InlineExperimentalAdmissions? inline = null)
+    private async Task<bool> SubmitInputAsync(string? input, InlineExperimentalAdmissions? inline = null,
+        ExternalUrlAdmission? external = null)
     {
         if (!_restoreCompleted || _isClosing) return false;
         NoteAdmissionStart();
@@ -763,8 +768,8 @@ public partial class MainWindow : Window
         bool allAccepted = true;
         try
         {
-            allAccepted = await SubmitAdmissionBatchAsync(input, inline);
-            bool fromClipboard = string.IsNullOrWhiteSpace(input);
+            allAccepted = await SubmitAdmissionBatchAsync(input, inline, external);
+            bool fromClipboard = external == null && string.IsNullOrWhiteSpace(input);
             bool noUrls = _admissionResults.Count == 0
                 || fromClipboard && _admissionResults.All(result => result.Status == AdmissionStatus.Invalid);
             if (noUrls && !_isClosing && !_admissionBatchCanceled && !_admissionBooruOpened && !_admissionArchiveOpened && !_admissionDisabledSourceOffered)
@@ -776,6 +781,10 @@ public partial class MainWindow : Window
             }
             return allAccepted && (_admissionResults.Count != 0 || _admissionBooruOpened || _admissionArchiveOpened);
         }
+        catch (OperationCanceledException) when (external?.Token.IsCancellationRequested == true)
+        {
+            throw;
+        }
         catch (OperationCanceledException) when (_isClosing)
         {
             return false;
@@ -783,6 +792,7 @@ public partial class MainWindow : Window
         catch (DesktopSessionBusyException exception)
         {
             _admissionFailure = true;
+            external?.Finish(UrlResult.Busy);
             Log.Warning(exception, "The session was busy while adding URLs.");
             ShowNotification(Texts.T("notification.error"), Texts.T("admission.sessionBusy"), NotificationType.Error,
                 context: DesktopLog.RedactText(MeowChan.Booru.DanbooruAddress.RedactForLog(input)), operation: "admission.busy");
@@ -790,10 +800,13 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            Log.Error(exception, "Failed to read URLs from the clipboard.");
+            Log.Error(exception, external == null ? "Failed to read URLs from the clipboard." : "External URL admission failed.");
             if (_isClosing) return false;
             _admissionFailure = true;
-            ShowNotification(Texts.T("notification.error"), Texts.T("clipboard.readFailed"), NotificationType.Error, operation: "clipboard.read");
+            if (external == null)
+                ShowNotification(Texts.T("notification.error"), Texts.T("clipboard.readFailed"), NotificationType.Error, operation: "clipboard.read");
+            else
+                ShowNotification(Texts.T("notification.error"), Texts.T("admission.failed"), NotificationType.Error, operation: "profile.activation.add");
             return false;
         }
         finally

@@ -9259,6 +9259,11 @@
     "settings.downloads.posts.replyPreviewMaxLines": "Liczba wierszy podglądu odpowiedzi w Pobieraniu",
     "settings.downloads.posts.initialVisibleReplies": "Początkowo widoczne odpowiedzi na post",
     "settings.downloads.posts.filterActionLabelsWidth": "Minimalna szerokość etykiet na pasku postów",
-    "settings.downloads.posts.filterSearchMinWidth": "Minimalna szerokość jednowierszowego wyszukiwania postów"
+    "settings.downloads.posts.filterSearchMinWidth": "Minimalna szerokość jednowierszowego wyszukiwania postów",
+    "urlLaunch.preview": "Podgląd adresu URL",
+    "urlLaunch.opened": "Otwarto",
+    "urlLaunch.openedCount": "Liczba otwartych odnośników: {0}",
+    "urlLaunch.confirmInDownloads": "Wpisz adres ponownie w sekcji Pobrane, aby sprawdzić i zatwierdzić źródło.",
+    "urlLaunch.setupRequired": "Ukończ konfigurację początkową, a następnie otwórz odnośnik ponownie."
   }
 }

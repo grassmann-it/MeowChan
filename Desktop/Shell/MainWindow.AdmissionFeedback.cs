@@ -187,7 +187,7 @@ public partial class MainWindow
         _admissionPending = false;
         _admissionAdded = _admissionResults.Count(item => item.Status == AdmissionStatus.Added);
         _admissionDuplicate = _admissionResults.Count(item => item.Status == AdmissionStatus.AlreadyPresent);
-        _admissionRejected = _admissionResults.Count - _admissionAdded - _admissionDuplicate;
+        _admissionRejected = _admissionResults.Count(IsRejectedAdmission);
         _showAdmissionStatus = _admissionResults.Count > 0 || _admissionFailure;
         OfferArchiveBridgeHint(_admissionAdded);
         RefreshAdmissionStatus(announce: true);
@@ -201,11 +201,17 @@ public partial class MainWindow
         bool warning = details && _admissionRejected > 0;
         bool oneDuplicate = details && _admissionAdded == 0 && _admissionDuplicate == 1 && !warning
             && _admissionResults[0].WatchId.HasValue;
-        int count = warning ? _admissionRejected : _admissionAdded > 0 ? _admissionAdded : _admissionDuplicate;
+        int opened = details ? _admissionResults.Count(item => item.Opened) : 0;
+        int count = warning ? _admissionRejected : _admissionAdded > 0 ? _admissionAdded : Math.Max(_admissionDuplicate, opened);
         bool failed = _admissionFailure && !warning;
         string full = _admissionPending ? Texts.T("admission.status.busy") : details
             ? CountPhrases.AdmissionSummary(_admissionAdded, _admissionDuplicate, _admissionRejected)
             : Texts.T("admission.status.failed");
+        if (opened > 0)
+        {
+            string openedText = Texts.T("urlLaunch.openedCount", opened);
+            full = _admissionAdded + _admissionDuplicate + _admissionRejected == 0 ? openedText : full + " · " + openedText;
+        }
         if (failed && details) full = Texts.T("admission.status.failed") + " · " + full;
         string accessible = details ? PlatformKeyNames.AdmissionDetailsOpen(full) : full;
         string display = details && _intakeCompact && !failed ? count.ToString(CultureInfo.CurrentCulture) : full;
@@ -267,7 +273,7 @@ public partial class MainWindow
         report.Text = string.Join(Environment.NewLine, _admissionResults
             .Where(item => !_admissionProblemsOnly || IsRejectedAdmission(item)).Select(item =>
             {
-                string key = item.Skipped ? "activation.skippedLabel" : item.Status switch
+                string key = item.Opened ? "urlLaunch.opened" : item.Skipped ? "activation.skippedLabel" : item.Status switch
                 {
                     AdmissionStatus.Added => "admission.added",
                     AdmissionStatus.AlreadyPresent => "admission.alreadyPresent",

@@ -11,14 +11,17 @@ public partial class MainWindow
 {
     private bool _admissionArchiveOpened;
 
-    private async Task ShowBoardArchiveAsync(BoardArchiveLocation initial, IEnumerable<BoardArchiveLocation> additional)
+    private async Task ShowBoardArchiveAsync(BoardArchiveLocation initial, IEnumerable<BoardArchiveLocation> additional,
+        bool waitUntilClosed = true)
     {
         BoardArchiveLocation[] boards = additional.Concat(BoardsList
                 .Select(row => _session.FindBoardArchive(row.Url, fromBoard: true)).OfType<BoardArchiveLocation>())
             .Prepend(initial).DistinctBy(board => board.Uri).ToArray();
         var window = new BoardArchiveWindow(boards, _session.ReadBoardArchiveAsync, _session.ReadBoardArchiveThreadAsync,
             thread => _session.AddAsync(thread.Url), thread => OpenTarget(thread.Url));
-        await window.ShowOwnedAsync(this);
+        Task opened = window.ShowOwnedAsync(this);
+        if (waitUntilClosed || opened.IsCompleted) await opened;
+        else OpenActions.Start(() => opened, "profile.activation.board-archive");
     }
 
     private async Task OpenBoardArchiveAsync(BoardArchiveLocation archive, Control origin, Action? restoreOrigin = null)

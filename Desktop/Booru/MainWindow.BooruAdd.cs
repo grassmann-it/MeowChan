@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls.Notifications;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -46,16 +47,16 @@ public partial class MainWindow
     /// <paramref name="ignoredSearches"/> is the number of earlier search addresses of the same input that were not used;
     /// the one toast of the search that is used names them.
     /// </summary>
-    private async Task<bool> AdmitBooruAddressAsync(string entry, BooruSourceAddress address, int ignoredSearches = 0)
+    private async Task<UrlResult> AdmitBooruAddressAsync(BooruSourceAddress address, int ignoredSearches, ExternalUrlAdmission? external)
     {
-        if (_isClosing) return false;
-        Task<bool> work = AdmitBooruAddressCoreAsync(entry, address, ignoredSearches);
+        if (_isClosing) return UrlResult.Canceled;
+        Task<UrlResult> work = AdmitBooruAddressCoreAsync(address, ignoredSearches, external);
         _booruAdmissionWork.Add(work);
         try { return await work; }
         finally { _booruAdmissionWork.Remove(work); }
     }
 
-    private async Task<bool> AdmitBooruAddressCoreAsync(string entry, BooruSourceAddress address, int ignoredSearches)
+    private async Task<UrlResult> AdmitBooruAddressCoreAsync(BooruSourceAddress address, int ignoredSearches, ExternalUrlAdmission? external)
     {
         BooruWorkbenchServices? services = CanOpenBooru ? _session.ActiveBooruServices.FirstOrDefault(candidate =>
             candidate.Search.ProviderId == address.SourceId) : null;
@@ -64,7 +65,12 @@ public partial class MainWindow
         if (services is null)
         {
             _admissionResults.Add(new AdmissionFeedback(address.CanonicalText, AdmissionStatus.Unsupported, unavailable));
-            return false;
+            return UrlResult.Unsupported;
+        }
+        if (external != null && services.Content?.HasChoice != true)
+        {
+            _admissionResults.Add(new AdmissionFeedback(address.CanonicalText, null, Texts.T("urlLaunch.confirmInDownloads"), Skipped: true));
+            return UrlResult.ConfirmationRequired;
         }
         if (address.Kind == DanbooruAddressKind.Post)
         {
@@ -77,26 +83,28 @@ public partial class MainWindow
             {
                 _admissionResults.Add(new AdmissionFeedback(url, AdmissionStatus.Unsupported,
                     BooruText.CodeText(BooruCodes.ContentBlocked)));
-                return false;
+                return UrlResult.Unsupported;
             }
-            BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, address.PostId!, _booruAddLifetime.Token);
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_booruAddLifetime.Token, external?.Token ?? default);
+            BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, address.PostId!, lifetime.Token);
             _admissionResults.Add(new AdmissionFeedback(url, outcome.Status, outcome.Text));
-            return outcome.Status is AdmissionStatus.Added or AdmissionStatus.AlreadyPresent;
+            return ToUrlResult(outcome.Status);
         }
         string query = address.PrefilledQuery(out bool addedSafeRating);
-        (bool opened, int? limit) = await OpenBooruSearchDraftAsync(query, services, address.IsSafebooru);
+        (bool opened, int? limit) = await OpenBooruSearchDraftAsync(query, services, address.IsSafebooru, external?.Token);
         if (!opened)
         {
             string reason = limit is { } count ? Texts.T("booru.tabs.limit", count) : unavailable;
             _admissionResults.Add(new AdmissionFeedback(address.CanonicalText, AdmissionStatus.Unsupported, reason));
-            return false;
+            return UrlResult.Unsupported;
         }
+        if (external != null) _admissionResults.Add(new AdmissionFeedback(address.CanonicalText, null, null, Opened: true));
         _admissionBooruOpened = true;
         string message = Texts.T(addedSafeRating ? "booru.ui.add.openedSafe" : "booru.ui.add.opened");
         if (ignoredSearches > 0) message += " " + Texts.T("booru.ui.add.ignored", ignoredSearches);
         string title = address.SourceId == DanbooruPostReference.ProviderId ? Texts.T("booru.ui.title") : address.SourceName;
         ShowNotification(title, message, ignoredSearches > 0 ? NotificationType.Information : NotificationType.Success, operation: "booru.add.search");
-        return true;
+        return UrlResult.Opened;
     }
 
     /// <summary>Lists a search address of this input that is not used because a later one is. Its query stays out of the text.</summary>

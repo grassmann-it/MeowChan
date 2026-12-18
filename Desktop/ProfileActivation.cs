@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -13,7 +14,7 @@ using Serilog;
 
 namespace MeowChan.Desktop;
 
-/// <summary>Local same-user IPC for a single command: bring the window owning this profile forward.</summary>
+/// <summary>Same-user IPC for the window holding a profile lease.</summary>
 internal sealed class ProfileActivation : IDisposable
 {
     private const PipeOptions Options = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
@@ -22,15 +23,29 @@ internal sealed class ProfileActivation : IDisposable
     private readonly NamedPipeServerStream _pipe;
     private volatile bool _disposed;
 
-    private ProfileActivation(string name, Func<CancellationToken, Task<bool>> activate)
+    private ProfileActivation(string name, Func<CancellationToken, Task<bool>> activate,
+        Func<UrlCommandLimits>? limits, Func<UrlCommand[], CancellationToken, Task<UrlResult[]>>? dispatch)
     {
         _pipe = new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, Options | PipeOptions.FirstPipeInstance);
-        OpenActions.Start(() => ListenAsync(activate), "profile.activation.listen");
+        try
+        {
+            // In .NET 10 CurrentUserOnly checks peer credentials but does not set the filesystem mode.
+            // Use the existing socket path so old launchers can still activate this instance.
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(UnixSocketPath(name), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            OpenActions.Start(() => ListenAsync(activate, limits, dispatch), "profile.activation.listen");
+        }
+        catch
+        {
+            _pipe.Dispose();
+            throw;
+        }
     }
 
-    internal static ProfileActivation? TryListen(string workingProfile, Func<CancellationToken, Task<bool>> activate)
+    internal static ProfileActivation? TryListen(string workingProfile, Func<CancellationToken, Task<bool>> activate,
+        Func<UrlCommandLimits>? limits = null, Func<UrlCommand[], CancellationToken, Task<UrlResult[]>>? dispatch = null)
     {
-        try { return new(PipeName(workingProfile), activate); }
+        try { return new(PipeName(workingProfile), activate, limits, dispatch); }
         catch (Exception error) when (IsUnavailable(error))
         {
             Log.Debug(error, "Could not open the profile activation channel.");
@@ -87,10 +102,7 @@ internal sealed class ProfileActivation : IDisposable
         {
             using NamedPipeClientStream pipe = new(".", PipeName(workingProfile), PipeDirection.InOut, Options);
             await pipe.ConnectAsync(token).ConfigureAwait(false);
-            // Windows can deny a background process foreground focus. The launching process
-            // can pass its own foreground permission to this pipe's server, if it has any.
-            if (OperatingSystem.IsWindows() && GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint owner))
-                _ = AllowSetForegroundWindow(owner);
+            AllowForegroundActivation(pipe);
             await pipe.WriteAsync(new byte[] { Activate }, token).ConfigureAwait(false);
             byte[] reply = new byte[1];
             return await pipe.ReadAsync(reply, token).ConfigureAwait(false) == 1 && reply[0] == Acknowledged;
@@ -101,7 +113,74 @@ internal sealed class ProfileActivation : IDisposable
         }
     }
 
-    private async Task ListenAsync(Func<CancellationToken, Task<bool>> activate)
+    internal static async Task<UrlResult[]> ForwardAsync(string workingProfile, UrlCommand[] commands,
+        UrlCommandLimits limits, long startedTimestamp, CancellationToken cancellation = default)
+    {
+        if (commands.Length == 0)
+            return await ExchangeAsync(workingProfile, commands, limits, startedTimestamp, cancellation).ConfigureAwait(false);
+        return await DispatchValidatedAsync(commands, limits, cancellation,
+            (validated, token) => ExchangeAsync(workingProfile, validated, limits, startedTimestamp, token)).ConfigureAwait(false);
+    }
+
+    // Validation is also at the receiving boundary. The socket can be used without the launcher.
+    internal static async Task<UrlResult[]> DispatchValidatedAsync(UrlCommand[] commands, UrlCommandLimits limits,
+        CancellationToken token, Func<UrlCommand[], CancellationToken, Task<UrlResult[]>> dispatch)
+    {
+        if (commands.Length > limits.Count) return Repeat(UrlResult.TooManyUrls, commands.Length);
+        if (commands.Length == 0) return await dispatch(commands, token).ConfigureAwait(false);
+        var results = new UrlResult[commands.Length];
+        var valid = new List<UrlCommand>();
+        var positions = new List<int>();
+        for (int index = 0; index < commands.Length; index++)
+        {
+            if (UrlCommandParser.Validate(commands[index].Url, limits) is { } problem)
+                results[index] = problem;
+            else
+            {
+                valid.Add(commands[index]);
+                positions.Add(index);
+            }
+        }
+        if (valid.Count > 0)
+        {
+            UrlResult[] received = await dispatch(valid.ToArray(), token).ConfigureAwait(false);
+            for (int index = 0; index < received.Length; index++) results[positions[index]] = received[index];
+        }
+        return results;
+    }
+
+    private static async Task<UrlResult[]> ExchangeAsync(string workingProfile, UrlCommand[] commands,
+        UrlCommandLimits limits, long startedTimestamp, CancellationToken cancellation)
+    {
+        int count = Math.Max(1, commands.Length);
+        TimeSpan remaining = TimeSpan.FromMilliseconds(limits.TimeoutMilliseconds) - Stopwatch.GetElapsedTime(startedTimestamp);
+        if (remaining <= TimeSpan.Zero) return Repeat(UrlResult.Unavailable, count);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(remaining);
+        CancellationToken token = deadline.Token;
+        bool sending = false;
+        try
+        {
+            using NamedPipeClientStream pipe = new(".", PipeName(workingProfile), PipeDirection.InOut, Options);
+            await pipe.ConnectAsync(token).ConfigureAwait(false);
+            if (commands.Length != 0) AllowForegroundActivation(pipe);
+            await pipe.WriteAsync(new byte[] { UrlCommandProtocol.Request }, token).ConfigureAwait(false);
+            byte[] handshake = new byte[1];
+            if (await pipe.ReadAsync(handshake, token).ConfigureAwait(false) != 1 || handshake[0] != UrlCommandProtocol.Supported)
+                return Repeat(UrlResult.Unavailable, count);
+            sending = true;
+            await UrlCommandProtocol.WriteRequestAsync(pipe, commands, token).ConfigureAwait(false);
+            return await UrlCommandProtocol.ReadReplyAsync(pipe, count, token).ConfigureAwait(false)
+                ?? Repeat(commands.Length == 0 ? UrlResult.Unavailable : UrlResult.OutcomeUnknown, count);
+        }
+        catch (Exception error) when (IsUnavailable(error) || error is OperationCanceledException or TimeoutException)
+        {
+            return Repeat(sending && commands.Length != 0 ? UrlResult.OutcomeUnknown : UrlResult.Unavailable, count);
+        }
+    }
+
+    private async Task ListenAsync(Func<CancellationToken, Task<bool>> activate, Func<UrlCommandLimits>? limits,
+        Func<UrlCommand[], CancellationToken, Task<UrlResult[]>>? dispatch)
     {
         try
         {
@@ -109,20 +188,39 @@ internal sealed class ProfileActivation : IDisposable
             byte[] reply = [Acknowledged];
             while (!_disposed)
             {
-                await _pipe.WaitForConnectionAsync().ConfigureAwait(false);
+                try { await _pipe.WaitForConnectionAsync().ConfigureAwait(false); }
+                catch (UnauthorizedAccessException) when (!_disposed)
+                {
+                    // A rejected peer leaves the pipe disconnected and ready to accept the next client.
+                    continue;
+                }
                 try
                 {
-                    // A same-user peer that connects but doesn't send a command must not occupy the listener indefinitely.
+                    long connected = Stopwatch.GetTimestamp();
+                    // A client must identify the protocol within the legacy activation budget.
                     using CancellationTokenSource deadline = new(Config.ProfileActivationTimeoutMillisecondsMaximum);
                     CancellationToken token = deadline.Token;
-                    if (await _pipe.ReadAsync(request, token).ConfigureAwait(false) == 1 && request[0] == Activate &&
-                        !_disposed && await activate(token).ConfigureAwait(false))
+                    if (await _pipe.ReadAsync(request, token).ConfigureAwait(false) != 1 || _disposed) continue;
+                    if (request[0] == Activate && await activate(token).ConfigureAwait(false))
                         await _pipe.WriteAsync(reply, token).ConfigureAwait(false);
+                    else if (request[0] == UrlCommandProtocol.Request && limits != null && dispatch != null)
+                    {
+                        UrlCommandLimits current = limits();
+                        TimeSpan remaining = TimeSpan.FromMilliseconds(current.TimeoutMilliseconds) - Stopwatch.GetElapsedTime(connected);
+                        if (remaining <= TimeSpan.Zero) continue;
+                        deadline.CancelAfter(remaining);
+                        await _pipe.WriteAsync(new byte[] { UrlCommandProtocol.Supported }, token).ConfigureAwait(false);
+                        if (await UrlCommandProtocol.ReadRequestAsync(_pipe, token).ConfigureAwait(false) is { } commands)
+                        {
+                            UrlResult[] result = await DispatchValidatedAsync(commands, current, token, dispatch)
+                                .WaitAsync(token).ConfigureAwait(false);
+                            await UrlCommandProtocol.WriteReplyAsync(_pipe, result, token).ConfigureAwait(false);
+                        }
+                    }
                 }
                 catch (Exception error) when (error is IOException or OperationCanceledException) { }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {
-                    // A failing window callback fails only this request; the listener must keep serving later ones.
                     Log.Debug(error, "A profile activation request failed.");
                 }
                 finally
@@ -139,6 +237,24 @@ internal sealed class ProfileActivation : IDisposable
         {
             if (!_disposed) Log.Debug(error, "The profile activation listener stopped.");
         }
+    }
+
+    internal static UrlResult[] Repeat(UrlResult code, int count)
+    {
+        var results = new UrlResult[count];
+        Array.Fill(results, code);
+        return results;
+    }
+
+    internal static string SocketPath(string workingProfile) => UnixSocketPath(PipeName(workingProfile));
+
+    private static string UnixSocketPath(string name) => Path.Combine(Path.GetTempPath(), "CoreFxPipe_" + name);
+
+    private static void AllowForegroundActivation(NamedPipeClientStream pipe)
+    {
+        // The launcher can pass its foreground permission to the window owner on Windows.
+        if (OperatingSystem.IsWindows() && GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint owner))
+            _ = AllowSetForegroundWindow(owner);
     }
 
     private static string PipeName(string workingProfile)

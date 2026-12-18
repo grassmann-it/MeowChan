@@ -152,6 +152,7 @@ internal static class StartupMediaFolderCommandLine
 internal static class ProfileStartup
 {
     internal static StartupFolderSession? FolderSession { get; set; }
+    internal static StartupUrlRequest? UrlRequest { get; set; }
     internal static bool AcceptBundledPlugins { get; set; }
     // A real lease conflict can still arise between the entry-point probe and opening the profile.
     internal static bool TryActivationOnLockConflict { get; set; }

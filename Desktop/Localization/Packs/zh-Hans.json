@@ -9019,6 +9019,11 @@
     "settings.downloads.posts.replyPreviewMaxLines": "下载页每条回复的预览行数",
     "settings.downloads.posts.initialVisibleReplies": "每个帖子默认显示的回复数",
     "settings.downloads.posts.filterActionLabelsWidth": "帖子工具栏显示按钮文字的最小宽度",
-    "settings.downloads.posts.filterSearchMinWidth": "帖子搜索保持单行的最小宽度"
+    "settings.downloads.posts.filterSearchMinWidth": "帖子搜索保持单行的最小宽度",
+    "urlLaunch.preview": "网址预览",
+    "urlLaunch.opened": "已打开",
+    "urlLaunch.openedCount": "已打开 {0} 个链接",
+    "urlLaunch.confirmInDownloads": "请在“下载”中重新输入网址，以检查并授权来源。",
+    "urlLaunch.setupRequired": "请完成初始设置，然后重新打开链接。"
   }
 }

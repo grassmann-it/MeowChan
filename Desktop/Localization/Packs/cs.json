@@ -9259,6 +9259,11 @@
     "settings.downloads.posts.replyPreviewMaxLines": "Řádky náhledu na odpověď ve Stahování",
     "settings.downloads.posts.initialVisibleReplies": "Počáteční počet zobrazených odpovědí u příspěvku",
     "settings.downloads.posts.filterActionLabelsWidth": "Minimální šířka pro popisky lišty příspěvků",
-    "settings.downloads.posts.filterSearchMinWidth": "Minimální šířka jednořádkového vyhledávání příspěvků"
+    "settings.downloads.posts.filterSearchMinWidth": "Minimální šířka jednořádkového vyhledávání příspěvků",
+    "urlLaunch.preview": "Náhled adresy URL",
+    "urlLaunch.opened": "Otevřeno",
+    "urlLaunch.openedCount": "Otevřené adresy: {0}",
+    "urlLaunch.confirmInDownloads": "Znovu zadejte adresu v části Stahování, kde ji můžete zkontrolovat a povolit zdroj.",
+    "urlLaunch.setupRequired": "Dokončete úvodní nastavení a poté odkaz otevřete znovu."
   }
 }

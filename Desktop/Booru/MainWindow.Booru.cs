@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.Controls.Notifications;
 using System.Threading.Tasks;
+using System.Threading;
 using System.Linq;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop;
@@ -63,16 +64,18 @@ public partial class MainWindow
 
     internal async Task<bool> UseAsBooruSearch(string query) => (await OpenBooruSearchDraftAsync(query)).Opened;
 
-    private async Task<(bool Opened, int? Limit)> OpenBooruSearchDraftAsync(string query, BooruWorkbenchServices? source = null, bool isSafebooru = false)
+    private async Task<(bool Opened, int? Limit)> OpenBooruSearchDraftAsync(string query, BooruWorkbenchServices? source = null, bool isSafebooru = false,
+        CancellationToken? external = null)
     {
-        if (CanOpenBooru && _session.BooruServices != null && _session.BooruContent?.HasChoice == false)
+        if (external == null && CanOpenBooru && _session.BooruServices != null && _session.BooruContent?.HasChoice == false)
         {
             RequestBooruContentChoice(() => OpenActions.Start(() => OpenBooruSearchDraftAsync(query, source, isSafebooru), "booru.search.open"));
             return (true, null);
         }
-        if (!CanOpenBooru || !NavigateWorkspace(WorkspacePage.Booru) || _booruPage is not { } page)
+        if (!CanOpenBooru || !NavigateWorkspaceCore(WorkspacePage.Booru, activateArchive: true, openDisabledBooru: false,
+                rememberPage: external == null) || _booruPage is not { } page)
             return default;
-        await page.SearchTabsReady;
+        await page.SearchTabsReady.WaitAsync(external ?? default);
         return !_isClosing && _selectedPage == WorkspacePage.Booru && ReferenceEquals(_booruPage, page)
             ? OpenBooruSearchDraft(page, query, source, isSafebooru) : default;
     }

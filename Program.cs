@@ -41,38 +41,50 @@ internal static partial class Program
         }
 
         string? startupFolder;
+        UrlLaunch? urlLaunch;
+        bool conflictingUrlOptions;
         try
         {
             args = BundledPluginCommandLine.Extract(args, out bool acceptBundledPlugins);
             args = MinimizedStartupCommandLine.Extract(args, out bool startMinimized);
-            startupFolder = StartupFolderSession.ReadPositionalPath(args);
-            // --profile <folder> chooses the profile like MEOWCHAN_PROFILE (PR1); it is removed before the remaining
-            // arguments are read.
+            string[] folderOperands = args;
+            // Keep the positional-folder startup contract while removing the profile option for URL commands.
             args = ProfileCommandLine.Extract(args, out string? profile);
-            // --media-folder <folder> comes from the "New profile" dialog: the new window adds it as a read-only folder source on
-            // its first start. A problem with it never stops the start; the window explains it (see StartupMediaFolderRegistration).
-            args = StartupMediaFolderCommandLine.Extract(args, hasProfile: profile != null, out StartupMediaFolderArgument? mediaFolder);
+            urlLaunch = UrlLaunch.Parse(args);
+            startupFolder = urlLaunch == null ? StartupFolderSession.ReadPositionalPath(folderOperands) : null;
+            conflictingUrlOptions = acceptBundledPlugins || startMinimized;
+            // --media-folder comes from the "New profile" dialog. URL commands never carry this registration.
+            StartupMediaFolderArgument? mediaFolder = null;
+            if (urlLaunch == null)
+                args = StartupMediaFolderCommandLine.Extract(args, hasProfile: profile != null, out mediaFolder);
+
             Config.CommandLineProfile = profile;
             ProfileStartup.MediaFolder = mediaFolder;
-            ProfileStartup.AcceptBundledPlugins = acceptBundledPlugins;
-            // Don't claim to have handled startup actions that the activation-only protocol cannot forward.
-            ProfileStartup.TryActivationOnLockConflict = startupFolder == null && mediaFolder == null && !acceptBundledPlugins &&
+            ProfileStartup.AcceptBundledPlugins = urlLaunch == null && acceptBundledPlugins;
+            ProfileStartup.TryActivationOnLockConflict = urlLaunch == null && startupFolder == null && mediaFolder == null && !acceptBundledPlugins &&
                 (args.Length == 0 || OperatingSystem.IsMacOS() && args is [string launchArgument] &&
                     launchArgument.StartsWith("-psn_", StringComparison.Ordinal));
-            ProfileStartup.StartMinimized = startMinimized;
-            ProfileStartup.RecordsInProfileList = !ProfileStartup.SelectedByEnvironment(
+            ProfileStartup.StartMinimized = urlLaunch == null && startMinimized;
+            ProfileStartup.RecordsInProfileList = urlLaunch == null && !ProfileStartup.SelectedByEnvironment(
                 Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE"), Environment.GetEnvironmentVariable("OCHAN_PROFILE"), profile);
             if (startupFolder != null)
             {
-                args = Array.Empty<string>();
+                args = [];
                 ProfileStartup.RecordsInProfileList = false;
             }
         }
-        catch (Exception exception) when (exception is ArgumentException or System.IO.IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine(exception.Message);
+            if (!UrlLaunch.TryReportJsonUsage(args)) Console.Error.WriteLine(exception.Message);
             return 2;
         }
+        if (urlLaunch != null)
+        {
+            ProfileStartup.UrlRequest = urlLaunch.Prepare(conflictingUrlOptions);
+            if (urlLaunch.ExitCode is int urlExitCode) return urlExitCode;
+            args = [];
+        }
+
         // Successful handoff needs neither Avalonia nor a secondary log writer. Keep the usual startup/error
         // path if the owner cannot acknowledge, including when an older version holds the profile lease.
         if (ProfileStartup.TryActivationOnLockConflict)
@@ -84,8 +96,10 @@ internal static partial class Program
         StartupFolderSession? folderSession = startupFolder == null ? null : new StartupFolderSession(startupFolder);
         ProfileStartup.FolderSession = folderSession;
         // The desktop host owns logging; constructing a library session never changes it.
-        var logging = new LoggerConfiguration().MinimumLevel.Is(DesktopLog.ResolveMinimumLevel()).WriteTo.Console(DesktopLog.ConsoleFormatter);
-        Log.Logger = (folderSession == null ? DesktopLog.Configure(logging, DesktopLog.ResolveDirectory()) : logging).CreateLogger();
+        var logging = new LoggerConfiguration().MinimumLevel.Is(DesktopLog.ResolveMinimumLevel()).WriteTo.Console(DesktopLog.ConsoleFormatter,
+            standardErrorFromLevel: urlLaunch == null ? null : Serilog.Events.LogEventLevel.Verbose);
+        Log.Logger = (folderSession == null && urlLaunch == null
+            ? DesktopLog.Configure(logging, DesktopLog.ResolveDirectory()) : logging).CreateLogger();
         // The buffered file sink holds routine lines for up to a second: write them when the process ends.
         EventHandler processExit = (_, _) => { DesktopLog.Flush(); Log.CloseAndFlush(); };
         AppDomain.CurrentDomain.ProcessExit += processExit;
@@ -107,13 +121,15 @@ internal static partial class Program
             removed = folderSession?.RemoveTemporaryProfile() != false;
             watchdog?.Arm(ShutdownExit.WatchdogGrace, () => "the folder session ended, but the process did not exit");
             ProfileStartup.FolderSession = null;
+            ProfileStartup.UrlRequest?.Fail(UrlResult.Canceled);
+            ProfileStartup.UrlRequest = null;
             ProfileStartup.TryActivationOnLockConflict = false;
             ProfileStartup.StartMinimized = false;
             AppDomain.CurrentDomain.ProcessExit -= processExit;
             DesktopLog.Flush();
             Log.CloseAndFlush();
         }
-        return !removed && exitCode == 0 ? 2 : exitCode;
+        return !removed && exitCode == 0 ? 2 : urlLaunch?.ExitCode ?? exitCode;
     }
 
     public static AppBuilder BuildAvaloniaApp()

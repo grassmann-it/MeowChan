@@ -438,7 +438,7 @@ internal sealed partial class BooruWorkbenchView
             && current.Parsed.Kind == BooruInputKind.Post && current.Input == input && openGalleryWhen() && OpenGallery(input);
     }
 
-    private bool TryPrepareExactInput(IBooruSearchPort source, BooruInputMode mode, string input)
+    internal bool TryPrepareExactInput(IBooruSearchPort source, BooruInputMode mode, string input)
     {
         if (_closed) return false;
         if (!_model.Sources.Any(item => ReferenceEquals(item.Search, source)))
