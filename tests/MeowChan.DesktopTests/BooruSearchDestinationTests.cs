@@ -288,6 +288,7 @@ public sealed class BooruSearchDestinationTests
     [Fact]
     public void WatchersButtonCountsActiveLocalWatchersAndFollowsLanguageChanges() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
         DateTimeOffset now = harness.Clock.GetUtcNow();
         harness.Watchers.Seed(Enumerable.Range(1, 12)
@@ -295,25 +296,29 @@ public sealed class BooruSearchDestinationTests
         harness.Watchers.Seed(new BooruWatcherView("paused", "dog", BooruWatcherStatus.Paused, now),
             new BooruWatcherView("removed", "sky", BooruWatcherStatus.Removed, now));
         using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1920, Height = 760 };
         Button button = FindWatchersButton(page);
-        Assert.Equal("eye", IconButtons.KeyOf(button));
-        AssertLabel("Watchers (0)", 0, 0);
+        try
+        {
+            window.Show();
+            Assert.Equal("eye", IconButtons.KeyOf(button));
+            AssertLabel("Watchers (0)", 0, 0);
 
-        BooruComponentDispatcher.Wait(page.ActivateAsync());
-        Dispatcher.UIThread.RunJobs();
-        AssertLabel("Watchers (13)", 13, 12);
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            AssertLabel("Watchers (13)", 13, 12);
 
-        BooruComponentDispatcher.Wait(page.Model.Watchers.PauseAsync("watcher-1"));
-        Dispatcher.UIThread.RunJobs();
-        AssertLabel("Watchers (13)", 13, 11);
+            BooruComponentDispatcher.Wait(page.Model.Watchers.PauseAsync("watcher-1"));
+            AssertLabel("Watchers (13)", 13, 11);
 
-        Texts.SetLanguage("de");
-        Dispatcher.UIThread.RunJobs();
-        AssertLabel("Suchbeobachtungen (13)", 13, 11);
-        Assert.Equal(0, harness.ProviderRequests);
+            Texts.SetLanguage("de");
+            AssertLabel("Suchbeobachtungen (13)", 13, 11);
+            Assert.Equal(0, harness.ProviderRequests);
+        }
+        finally { window.Close(); }
 
         void AssertLabel(string label, int total, int active)
         {
+            Settle(window);
             Assert.Equal(label, Assert.Single(Assert.IsAssignableFrom<Panel>(button.Content).Children.OfType<TextBlock>()).Text);
             Assert.Equal(label, AutomationProperties.GetName(button));
             string tip = Texts.T("booru.tabs.watchersSummary", harness.Search.ProviderName, total, active);

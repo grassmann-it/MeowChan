@@ -166,21 +166,22 @@ public sealed class ArchiveAttachmentMatchingTests
                 ContextGestures.Settle(window);
                 double normalHeight = view.Bounds.Height;
                 Assert.True(normalHeight > 0);
-                Assert.False(badge.IsVisible);
+                Assert.False(badge.IsEffectivelyVisible);
                 Assert.Null(ToolTip.GetTip(badge));
 
                 view.DataContext = regular with { Binding = fixture.Binding };
                 ContextGestures.Settle(window);
-                Assert.True(badge.IsVisible);
                 string warning = Texts.T("media.provenance.providerMismatch");
-                Assert.Equal(warning, ToolTip.GetTip(badge));
+                Assert.Equal(!compact, badge.IsEffectivelyVisible);
+                if (!compact) Assert.Equal(warning, ToolTip.GetTip(badge));
                 Assert.Contains(warning, Avalonia.Automation.AutomationProperties.GetName(view.PreviewButton));
                 Assert.Equal(normalHeight, view.Bounds.Height, precision: 1);
 
                 view.DataContext = regular;
                 ContextGestures.Settle(window);
-                Assert.False(badge.IsVisible);
+                Assert.False(badge.IsEffectivelyVisible);
                 Assert.Null(ToolTip.GetTip(badge));
+                Assert.DoesNotContain(warning, Avalonia.Automation.AutomationProperties.GetName(view.PreviewButton));
                 Assert.Equal(normalHeight, view.Bounds.Height, precision: 1);
             }
             finally { window.Close(); }

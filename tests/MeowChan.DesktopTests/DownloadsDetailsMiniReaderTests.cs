@@ -307,6 +307,15 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
 
         BooruReviewTestPlatform.Resize(window, 1380);
         fixture.Layout();
+        if (!horizontal)
+        {
+            AssertStageGeometry(stacked: false);
+            // The right dock still has room beside Posts after the window resize. Shrink the dock itself to cross its threshold.
+            width.Width = new GridLength(620);
+            fixture.Layout();
+            Assert.InRange(width.ActualWidth, ThreadPreviewRules.SplitAutoWidth,
+                Config.InspectorStageRightSideBySideMinimumWidth - 1);
+        }
         AssertStageGeometry(stacked: !horizontal);
         Assert.Equal(Config.InspectorStagePercentDefault(horizontal, stacked: false, posts: true),
             config.InspectorStagePercent(horizontal, stacked: false, posts: true));
