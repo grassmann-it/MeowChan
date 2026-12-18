@@ -1725,6 +1725,9 @@ namespace MeowChan
             SetDialogPageLimitOptions(GetDialogPageLimitOptions().Clamped());
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
             ProfileActivationTimeoutMilliseconds = ClampProfileActivationTimeout(ProfileActivationTimeoutMilliseconds);
+            UrlCommandLimits urlLimits = GetProfileUrlLimits();
+            (ProfileUrlCount, ProfileUrlLengthKiB, ProfileUrlTimeoutMilliseconds) =
+                (urlLimits.Count, urlLimits.LengthKiB, urlLimits.TimeoutMilliseconds);
             CompletionScanVisibleMilliseconds = Math.Clamp(CompletionScanVisibleMilliseconds,
                 Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
             CompletionScanTrayMilliseconds = Math.Clamp(CompletionScanTrayMilliseconds,
@@ -2756,6 +2759,10 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(TrayHostProbeMinutes), $"The tray host control probe must be between {TrayHostProbeMinutesMinimum} and {TrayHostProbeMinutesMaximum} minutes.");
             if (ProfileActivationTimeoutMilliseconds != ClampProfileActivationTimeout(ProfileActivationTimeoutMilliseconds))
                 throw new ArgumentOutOfRangeException(nameof(ProfileActivationTimeoutMilliseconds));
+            UrlCommandLimits urlLimits = GetProfileUrlLimits();
+            if (ProfileUrlCount != urlLimits.Count) throw new ArgumentOutOfRangeException(nameof(ProfileUrlCount));
+            if (ProfileUrlLengthKiB != urlLimits.LengthKiB) throw new ArgumentOutOfRangeException(nameof(ProfileUrlLengthKiB));
+            if (ProfileUrlTimeoutMilliseconds != urlLimits.TimeoutMilliseconds) throw new ArgumentOutOfRangeException(nameof(ProfileUrlTimeoutMilliseconds));
             if (CompletionScanVisibleMilliseconds is < Registry.CompletionScanVisibleMillisecondsMinimum or > Registry.CompletionScanVisibleMillisecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(CompletionScanVisibleMilliseconds), $"Visible completion scan spacing must be between {Registry.CompletionScanVisibleMillisecondsMinimum} and {Registry.CompletionScanVisibleMillisecondsMaximum} milliseconds.");
             if (CompletionScanTrayMilliseconds is < Registry.CompletionScanTrayMillisecondsMinimum or > Registry.CompletionScanTrayMillisecondsMaximum)
@@ -3316,6 +3323,9 @@ namespace MeowChan
                 CompletedMediaVerificationReadMiBPerMinute = CompletedMediaVerificationReadMiBPerMinute,
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
                 ProfileActivationTimeoutMilliseconds = ProfileActivationTimeoutMilliseconds,
+                ProfileUrlCount = ProfileUrlCount,
+                ProfileUrlLengthKiB = ProfileUrlLengthKiB,
+                ProfileUrlTimeoutMilliseconds = ProfileUrlTimeoutMilliseconds,
                 CompletionScanVisibleMilliseconds = CompletionScanVisibleMilliseconds,
                 CompletionScanTrayMilliseconds = CompletionScanTrayMilliseconds,
                 DownloadTrimAfterJobs = DownloadTrimAfterJobs,
@@ -3971,6 +3981,9 @@ namespace MeowChan
             CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds;
+            ProfileUrlCount = source.ProfileUrlCount;
+            ProfileUrlLengthKiB = source.ProfileUrlLengthKiB;
+            ProfileUrlTimeoutMilliseconds = source.ProfileUrlTimeoutMilliseconds;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
@@ -4496,6 +4509,9 @@ namespace MeowChan
             CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds;
+            ProfileUrlCount = source.ProfileUrlCount;
+            ProfileUrlLengthKiB = source.ProfileUrlLengthKiB;
+            ProfileUrlTimeoutMilliseconds = source.ProfileUrlTimeoutMilliseconds;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;

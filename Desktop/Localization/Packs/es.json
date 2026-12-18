@@ -9173,6 +9173,11 @@
     "settings.downloads.posts.replyPreviewMaxLines": "Líneas de vista previa por respuesta en Descargas",
     "settings.downloads.posts.initialVisibleReplies": "Respuestas visibles inicialmente por publicación",
     "settings.downloads.posts.filterActionLabelsWidth": "Ancho mínimo para las etiquetas de la barra de publicaciones",
-    "settings.downloads.posts.filterSearchMinWidth": "Ancho mínimo para la búsqueda en una línea"
+    "settings.downloads.posts.filterSearchMinWidth": "Ancho mínimo para la búsqueda en una línea",
+    "urlLaunch.preview": "Vista previa del enlace",
+    "urlLaunch.opened": "Abierto",
+    "urlLaunch.openedCount": "{0} enlaces abiertos",
+    "urlLaunch.confirmInDownloads": "Vuelve a introducir la dirección en Descargas para revisar y autorizar la fuente.",
+    "urlLaunch.setupRequired": "Completa la configuración inicial y vuelve a abrir el enlace."
   }
 }

@@ -23,7 +23,7 @@ public partial class MainWindow
 
     internal StackPanel? AdmissionProblemToolsForTests => _admissionProblemTools;
 
-    private static bool IsRejectedAdmission(AdmissionFeedback item) => item.Status is not (AdmissionStatus.Added or AdmissionStatus.AlreadyPresent);
+    private static bool IsRejectedAdmission(AdmissionFeedback item) => !item.Opened && item.Status is not (AdmissionStatus.Added or AdmissionStatus.AlreadyPresent);
 
     private void InitializeAdmissionProblemTools()
     {

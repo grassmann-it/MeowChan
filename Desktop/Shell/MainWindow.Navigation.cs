@@ -802,7 +802,7 @@ public partial class MainWindow
         NavigateWorkspaceCore(page, activateArchive, openDisabledBooru: false, sourcesFilter: sourcesFilter);
 
     private bool NavigateWorkspaceCore(WorkspacePage page, bool activateArchive, bool openDisabledBooru, bool preserveReader = false,
-        SourcesPluginsFilter? sourcesFilter = null, bool deferSettingsEditor = false)
+        SourcesPluginsFilter? sourcesFilter = null, bool deferSettingsEditor = false, bool rememberPage = true)
     {
         bool recoveryStatusRoute = page == WorkspacePage.Status && _session.Projection.View.State == DesktopSessionState.RecoveryFailed;
         if ((!CanSelectPage(page) && !(recoveryStatusRoute && !_isClosing && !_applyingPreferences && !HasBlockingProfileDecision))
@@ -852,7 +852,7 @@ public partial class MainWindow
         if (page != WorkspacePage.Archive && !preserveReader && _readerSettingsVisit == null) ForgetMediaReturn();
         if (page != _selectedPage)
         {
-            if (_selectedPage == WorkspacePage.Downloads && _workspaceInitialized) SaveInspectorPostPlacement();
+            if (rememberPage && _selectedPage == WorkspacePage.Downloads && _workspaceInitialized) SaveInspectorPostPlacement();
             if (_selectedPage == WorkspacePage.Media)
             {
                 CancelPendingMediaGalleryResolution();
@@ -889,7 +889,7 @@ public partial class MainWindow
         }
         if (_selectedPage == WorkspacePage.Rules && page != WorkspacePage.Rules) _rulesPage?.DeactivateRuleDecisions();
         _selectedPage = page;
-        RememberLastWorkspacePage(page);
+        if (rememberPage) RememberLastWorkspacePage(page);
         UpdateMediaPerformancePhase();
         _mediaWorkspaceSelected = page == WorkspacePage.Media;
         UpdateNextCheckTimer();

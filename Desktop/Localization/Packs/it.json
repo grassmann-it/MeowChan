@@ -9179,6 +9179,11 @@
     "settings.downloads.posts.replyPreviewMaxLines": "Righe di anteprima per risposta in Download",
     "settings.downloads.posts.initialVisibleReplies": "Risposte visibili inizialmente per post",
     "settings.downloads.posts.filterActionLabelsWidth": "Larghezza minima per le etichette della barra dei post",
-    "settings.downloads.posts.filterSearchMinWidth": "Larghezza minima per la ricerca su una riga"
+    "settings.downloads.posts.filterSearchMinWidth": "Larghezza minima per la ricerca su una riga",
+    "urlLaunch.preview": "Anteprima del link",
+    "urlLaunch.opened": "Aperto",
+    "urlLaunch.openedCount": "Link aperti ({0})",
+    "urlLaunch.confirmInDownloads": "Inserisci di nuovo l’indirizzo in Download per esaminare e autorizzare la fonte.",
+    "urlLaunch.setupRequired": "Completa la configurazione iniziale e riapri il link."
   }
 }

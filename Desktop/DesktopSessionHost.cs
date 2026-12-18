@@ -146,10 +146,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     internal VideoDecodingSession VideoDecoding { get; }
     public string ProfileDirectory => _profileLease.ProfileDirectory;
 
-    internal void EnableProfileActivation(Func<CancellationToken, Task<bool>> activate) => _profileLease.RunExclusive(() =>
+    internal void EnableProfileActivation(Func<CancellationToken, Task<bool>> activate,
+        Func<UrlCommand[], CancellationToken, Task<UrlResult[]>> dispatch) => _profileLease.RunExclusive(() =>
     {
 #pragma warning disable CA2000 // The lease's Closing event owns the listener and closes it before the OS lock is released.
-        if (ProfileActivation.TryListen(ProfileDirectory, activate) is { } listener)
+        if (ProfileActivation.TryListen(ProfileDirectory, activate, () => Config.GetProfileUrlLimits(), dispatch) is { } listener)
             _profileLease.Closing += listener.Dispose;
 #pragma warning restore CA2000
         return true;

@@ -9019,6 +9019,11 @@
     "settings.downloads.posts.replyPreviewMaxLines": "ダウンロードでの返信プレビュー行数",
     "settings.downloads.posts.initialVisibleReplies": "投稿ごとに最初に表示する返信数",
     "settings.downloads.posts.filterActionLabelsWidth": "投稿ツールバーのラベル表示最小幅",
-    "settings.downloads.posts.filterSearchMinWidth": "投稿検索を1行に保つ最小幅"
+    "settings.downloads.posts.filterSearchMinWidth": "投稿検索を1行に保つ最小幅",
+    "urlLaunch.preview": "URL のプレビュー",
+    "urlLaunch.opened": "開きました",
+    "urlLaunch.openedCount": "{0} 件のリンクを開きました",
+    "urlLaunch.confirmInDownloads": "ソースを確認して許可するには、ダウンロード画面で URL を再入力してください。",
+    "urlLaunch.setupRequired": "初回設定を完了してから、リンクをもう一度開いてください。"
   }
 }

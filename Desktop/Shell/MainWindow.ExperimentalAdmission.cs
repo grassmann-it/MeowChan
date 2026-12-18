@@ -149,7 +149,7 @@ public partial class MainWindow
     }
 
     private async Task<IReadOnlyDictionary<int, string>> FilterExperimentalAdmissionsAsync(IReadOnlyList<string> entries,
-        IEnumerable<int> ignoredIndexes, InlineExperimentalAdmissions? inline)
+        IEnumerable<int> ignoredIndexes, InlineExperimentalAdmissions? inline, ExternalUrlAdmission? external = null)
     {
         var skipped = new Dictionary<int, string>();
         HashSet<int> ignored = new(ignoredIndexes);
@@ -158,6 +158,7 @@ public partial class MainWindow
         // Invalid/unsupported URLs and existing watches keep normal per-entry feedback.
         for (int index = 0; index < entries.Count; index++)
         {
+            external?.Token.ThrowIfCancellationRequested();
             if (_isClosing) throw new OperationCanceledException();
             if (ignored.Contains(index)) continue;
             if (await _session.ClassifyAdmissionAsync(entries[index]) is { AlreadyWatching: true }) continue;
@@ -174,6 +175,11 @@ public partial class MainWindow
             }
             if (projection.Status == ExperimentalSourceActivationProjectionStatus.NotRequired
                 && before?.Status != ExperimentalSourceActivationProjectionStatus.ConfirmationRequired) continue;
+            if (external != null)
+            {
+                skipped[index] = Texts.T("urlLaunch.confirmInDownloads");
+                continue;
+            }
             if (projection.Status == ExperimentalSourceActivationProjectionStatus.Unavailable || projection.Target is not { } target)
             {
                 skipped[index] = Texts.T("activation.unavailable", projection.Error ?? "");

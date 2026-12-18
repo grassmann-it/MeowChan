@@ -9238,6 +9238,11 @@
     "settings.downloads.posts.replyPreviewMaxLines": "Строк предпросмотра на ответ в Загрузках",
     "settings.downloads.posts.initialVisibleReplies": "Изначально видимых ответов на сообщение",
     "settings.downloads.posts.filterActionLabelsWidth": "Минимальная ширина для подписей панели сообщений",
-    "settings.downloads.posts.filterSearchMinWidth": "Минимальная ширина однострочного поиска сообщений"
+    "settings.downloads.posts.filterSearchMinWidth": "Минимальная ширина однострочного поиска сообщений",
+    "urlLaunch.preview": "Предпросмотр ссылки",
+    "urlLaunch.opened": "Открыто",
+    "urlLaunch.openedCount": "Открыто ссылок: {0}",
+    "urlLaunch.confirmInDownloads": "Введите адрес снова в разделе «Загрузки», чтобы проверить и разрешить источник.",
+    "urlLaunch.setupRequired": "Завершите первоначальную настройку, затем откройте ссылку повторно."
   }
 }

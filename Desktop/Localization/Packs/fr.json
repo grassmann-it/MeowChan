@@ -9173,6 +9173,11 @@
     "settings.downloads.posts.replyPreviewMaxLines": "Lignes d’aperçu par réponse dans Téléchargements",
     "settings.downloads.posts.initialVisibleReplies": "Réponses visibles initialement par message",
     "settings.downloads.posts.filterActionLabelsWidth": "Largeur minimale pour les libellés de la barre des messages",
-    "settings.downloads.posts.filterSearchMinWidth": "Largeur minimale pour la recherche sur une ligne"
+    "settings.downloads.posts.filterSearchMinWidth": "Largeur minimale pour la recherche sur une ligne",
+    "urlLaunch.preview": "Aperçu du lien",
+    "urlLaunch.opened": "Ouvert",
+    "urlLaunch.openedCount": "Liens ouverts ({0})",
+    "urlLaunch.confirmInDownloads": "Saisissez à nouveau l’adresse dans Téléchargements pour examiner et autoriser la source.",
+    "urlLaunch.setupRequired": "Terminez la configuration initiale, puis ouvrez de nouveau le lien."
   }
 }

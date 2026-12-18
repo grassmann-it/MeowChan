@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Persistence;
 
@@ -136,7 +137,75 @@ public sealed class ProfileActivationTests
             .ProfileActivationTimeoutMilliseconds);
     }
 
+    [Fact]
+    public void UriAndCliReachTheDownloadsAdmissionAndReadOnlyPreview()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        const string url = "https://boards.4chan.org/g/thread/123";
+        using var http = new HttpClient(new OfflineHandler());
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, main) =>
+        {
+            ClassicDesktopStyleApplicationLifetime lifetime = new()
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown,
+                MainWindow = main
+            };
+            App.EnableProfileActivation(lifetime, main);
+            try
+            {
+                Assert.Equal(MainWindow.WorkspacePage.Status, main.SelectedPage);
+                var (openExit, openJson, _, _) = await LaunchAsync(host.ProfileDirectory, "open", url, "--json");
+                Assert.Equal(0, openExit);
+                using (JsonDocument result = JsonDocument.Parse(openJson))
+                    Assert.Equal("preview", result.RootElement.GetProperty("results")[0].GetProperty("code").GetString());
+                Assert.Empty(host.Projection.View.Threads);
+
+                string link = $"meowchan://add?url={Uri.EscapeDataString(url)}&url=https%3A%2F%2Fexample.invalid%2F";
+                var (addExit, addJson, _, _) = await LaunchAsync(host.ProfileDirectory, link, "--json");
+                Assert.Equal(1, addExit);
+                using (JsonDocument result = JsonDocument.Parse(addJson))
+                {
+                    Assert.Equal(1, result.RootElement.GetProperty("schemaVersion").GetInt32());
+                    JsonElement entries = result.RootElement.GetProperty("results");
+                    Assert.True(entries[0].GetProperty("accepted").GetBoolean());
+                    Assert.Equal("added", entries[0].GetProperty("code").GetString());
+                    Assert.False(entries[1].GetProperty("accepted").GetBoolean());
+                    Assert.Equal("unsupported", entries[1].GetProperty("code").GetString());
+                }
+                Assert.Single(host.Projection.View.Threads);
+                Assert.True(main.FindControl<Button>("AdmissionStatusButton")!.IsEffectivelyVisible);
+                Assert.Equal(MainWindow.WorkspacePage.Downloads, main.SelectedPage);
+                await host.FlushPreferencesAsync();
+                Assert.Equal(Config.LastWorkspacePageStatus, Config.LoadConfig(host.ProfileDirectory).LastWorkspacePage);
+
+                var (statusExit, statusJson, _, _) = await LaunchAsync(host.ProfileDirectory, "status", "--json");
+                Assert.Equal(0, statusExit);
+                using JsonDocument status = JsonDocument.Parse(statusJson);
+                Assert.Equal("ready", status.RootElement.GetProperty("status").GetString());
+            }
+            finally { lifetime.MainWindow = null; }
+        }, configure: config => config.LastWorkspacePage = Config.LastWorkspacePageStatus,
+            providers: [new FourChanImageBoard(http)]);
+    }
+
+    private sealed class OfflineHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The paused test profile must not make network requests.");
+    }
+
     private static async Task AssertLaunchAsync(string profile)
+    {
+        var (exit, stdout, stderr, elapsed) = await LaunchAsync(profile);
+        string output = stdout + stderr;
+        Assert.True(exit == 0, $"Secondary launch exited with {exit}: {output}");
+        Assert.True(elapsed <= TimeSpan.FromSeconds(2), $"Secondary launch took {elapsed}.");
+        Assert.Empty(output);
+        Assert.False(Directory.Exists(Path.Combine(Path.GetDirectoryName(profile)!, "xdg-state")));
+    }
+
+    private static async Task<(int ExitCode, string Stdout, string Stderr, TimeSpan Elapsed)> LaunchAsync(string profile,
+        params string[] operands)
     {
         string tests = typeof(ProfileActivationTests).Assembly.Location;
         string xdgState = Path.Combine(Path.GetDirectoryName(profile)!, "xdg-state");
@@ -149,6 +218,7 @@ public sealed class ProfileActivationTests
         foreach (string arg in new[] { "exec", "--runtimeconfig", Path.ChangeExtension(tests, ".runtimeconfig.json"),
             "--depsfile", Path.ChangeExtension(tests, ".deps.json"), typeof(App).Assembly.Location, "--profile", profile })
             start.ArgumentList.Add(arg);
+        foreach (string operand in operands) start.ArgumentList.Add(operand);
         start.Environment.Remove("MEOWCHAN_PROFILE");
         start.Environment.Remove("OCHAN_PROFILE");
         start.Environment.Remove("DISPLAY");
@@ -163,11 +233,7 @@ public sealed class ProfileActivationTests
         {
             // Measure real process exit, not the eventual resumption of the UI continuation.
             TimeSpan exited = await ObserveExitAsync();
-            string output = await stdout + await stderr;
-            Assert.True(child.ExitCode == 0, $"Secondary launch exited with {child.ExitCode}: {output}");
-            Assert.True(exited <= TimeSpan.FromSeconds(2), $"Secondary launch took {exited}.");
-            Assert.Empty(output);
-            Assert.False(Directory.Exists(xdgState));
+            return (child.ExitCode, await stdout, await stderr, exited);
         }
         finally
         {
