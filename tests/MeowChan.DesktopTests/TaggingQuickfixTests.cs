@@ -267,6 +267,63 @@ public sealed class TaggingQuickfixTests : IDisposable
             page.GroupBox.SelectedItem = page.GroupBox.Items.OfType<TaggingGroupChoice>().Single(choice => choice.Id == id);
     });
 
+    [Fact]
+    public void GroupChoicesStayBoundThroughStatusAndScopeChangesAndRebindOnRenameOrTranslation() => WithPage(page =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var window = new Window { Content = page, Width = 1000, Height = 750 };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            var group = new TagQueueGroup("review", "Review", 0, []);
+            var other = new TagQueueGroup("other", "Other", 1, []);
+            TagQueueItem first = Item(1) with { GroupId = group.Id };
+            TagQueueItem second = Item(2) with { GroupId = group.Id };
+            TagQueueItem ungrouped = Item(3);
+            var queue = new TagQueueSnapshot(1, 0, [], [first, second, ungrouped], TagQueueLoadState.Ready, [group, other]);
+            Render(page, queue);
+            ComboBox box = page.GroupBox;
+            box.SelectedItem = box.Items.OfType<TaggingGroupChoice>().Single(choice => choice.Id == group.Id);
+            object? selection = box.SelectedItem;
+            window.UpdateLayout();
+            Assert.True(box.Focus());
+            int rebinds = 0;
+            box.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == ItemsControl.ItemsSourceProperty) rebinds++;
+            };
+
+            queue = new(2, 0, [], [first with { State = TagQueueState.Done }, second, ungrouped], TagQueueLoadState.Ready, [group, other]);
+            page.Scope = item => item.Key != first.Key;
+            Render(page, queue);
+            Assert.Equal(0, rebinds);
+            Assert.Same(selection, box.SelectedItem);
+            Assert.True(box.IsFocused);
+            Assert.Equal(second.Key, Assert.Single(page.Rows).Key);
+
+            queue = new(3, 0, [], queue.Items, TagQueueLoadState.Ready, [group with { Name = "Renamed", Order = 2 }, other]);
+            Render(page, queue);
+            Assert.Equal(1, rebinds);
+            Assert.Equal(["Other", "Renamed"], box.Items.OfType<TaggingGroupChoice>().Skip(2).Select(choice => choice.Label));
+            Assert.Equal("Renamed", Assert.IsType<TaggingGroupChoice>(box.SelectedItem).Label);
+            Assert.Equal("Renamed", AutomationProperties.GetHelpText(box));
+
+            box.SelectedItem = box.Items.OfType<TaggingGroupChoice>().Single(choice => choice.Ungrouped);
+            object? ungroupedSelection = box.SelectedItem;
+            Render(page, queue);
+            Assert.Same(ungroupedSelection, box.SelectedItem);
+            Assert.Equal(ungrouped.Key, Assert.Single(page.Rows).Key);
+            Texts.SetLanguage("de");
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, rebinds);
+            Assert.True(page.UngroupedGroupSelected);
+            Assert.Null(page.SelectedGroupId);
+            Assert.Equal(Texts.T("tagging.page.group.ungrouped"), Assert.IsType<TaggingGroupChoice>(box.SelectedItem).Label);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData("en", "1,234 of 5,678 reviewed")]
     [InlineData("de", "1.234 von 5.678 bearbeitet")]

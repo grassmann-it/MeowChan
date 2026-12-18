@@ -93,7 +93,9 @@ public sealed partial class TaggingPage
     private void RenderGroups()
     {
         IReadOnlyList<TaggingGroupChoice> choices = GroupChoices;
-        TaggingGroupChoice? selected = choices.FirstOrDefault(choice => choice.Id == _selectedGroupId && choice.Ungrouped == _ungroupedSelected)
+        if (_group.ItemsSource is IReadOnlyList<TaggingGroupChoice> displayed && displayed.SequenceEqual(choices))
+            choices = displayed;
+        TaggingGroupChoice selected = choices.FirstOrDefault(choice => choice.Id == _selectedGroupId && choice.Ungrouped == _ungroupedSelected)
             ?? choices[0];
         _selectedGroupId = selected.Id;
         _ungroupedSelected = selected.Ungrouped;
@@ -101,8 +103,8 @@ public sealed partial class TaggingPage
         _groupLocalizing = true;
         try
         {
-            _group.ItemsSource = choices;
-            _group.SelectedItem = selected;
+            if (!ReferenceEquals(_group.ItemsSource, choices)) _group.ItemsSource = choices;
+            if (!ReferenceEquals(_group.SelectedItem, selected)) _group.SelectedItem = selected;
         }
         finally { _groupLocalizing = false; }
         // The button stays usable while "New group" is: the entries inside the menu carry their own enabled rules.
