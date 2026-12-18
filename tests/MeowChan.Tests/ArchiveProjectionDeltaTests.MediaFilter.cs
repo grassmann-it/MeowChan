@@ -1,4 +1,5 @@
 using MeowChan.Archive;
+using MeowChan.Diagnostics;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Ratings;
@@ -7,6 +8,7 @@ using MeowChan.Tags;
 namespace MeowChan.Tests;
 
 // P-058: the media filter stops an obsolete scan inside its loop, and a tag delta is judged for the touched occurrences only.
+[Collection("PerformanceDiagnostics")]
 public partial class ArchiveProjectionDeltaTests
 {
     private static readonly DateTimeOffset MediaFilterDay = new(2026, 12, 4, 0, 0, 0, TimeSpan.Zero);
@@ -103,6 +105,30 @@ public partial class ArchiveProjectionDeltaTests
         // A type filter does not read tags; a text is refused (its tally would change).
         Assert.False(MediaLibraryFilterEngine.DependsOnTags(new MediaLibraryFilter(kind: MediaLibraryKindFilter.Image)));
         Assert.Null(MediaLibraryFilterEngine.Patch(new MediaLibraryFilter(nameContains: "file"), before, after, touched));
+    }
+
+    [Fact]
+    public void MediaFilterPatchResolvesEachRevisionOnceAndUsesItsOwnMergedTag()
+    {
+        MediaLibraryEntry[] entries = MediaFilterEntries(2);
+        Guid former = Guid.NewGuid();
+        PrivateTagDefinition cat = MediaFilterDefinition(MediaFilterCat, "cat"), dog = MediaFilterDefinition(MediaFilterDog, "dog");
+        PrivateTagName oldName = MediaFilterDefinition(former, "old tag").Name;
+        MediaLibraryUserData Data(long revision, TagId target) => new(new PrivateTagStoreSnapshot(revision, "fp", [cat, dog], [],
+            [MediaFilterTag(MediaFilterCat, entries[0]), MediaFilterTag(MediaFilterDog, entries[1])],
+            formatVersion: 3, aliases: [new(oldName, target, new(former))]), MediaFilterFavorites, MediaFilterRatings);
+        MediaLibraryFilter filter = new(tags: new ArchiveTagFilter([former], null));
+        MediaLibraryUserData before = Data(11, cat.Id), after = Data(12, dog.Id);
+
+        using (var run = PerformanceDiagnostics.BeginRun("media-filter-patch-resolve", "", "", countEveryEvent: true))
+        {
+            var patch = Assert.IsType<MediaLibraryFilterPatch>(MediaLibraryFilterEngine.Patch(filter, before, after, entries));
+            Assert.Same(entries[0], Assert.Single(patch.Left));
+            Assert.Same(entries[1], Assert.Single(patch.Joined));
+            Assert.Equal([11L, 12L], run.Snapshot().Events.Where(item => item.Phase == "archive.tags.resolve").Select(item => item.Revision));
+        }
+        Assert.Null(MediaLibraryFilterEngine.Patch(filter, before, MediaFilterData(13, []), entries));
+        Assert.Null(MediaLibraryFilterEngine.Patch(filter, MediaLibraryUserData.Unavailable, after, entries));
     }
 
     private static MediaLibraryEntry[] MediaFilterEntries(int count) => Enumerable.Range(0, count).Select(index =>

@@ -1,4 +1,5 @@
 using MeowChan.Archive;
+using MeowChan.Diagnostics;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Lifecycle;
@@ -9,6 +10,7 @@ using MeowChan.Transfer;
 
 namespace MeowChan.Tests;
 
+[Collection("PerformanceDiagnostics")]
 public sealed class MediaLibraryFilterTests
 {
     private static readonly DateTimeOffset Day = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
@@ -171,6 +173,31 @@ public sealed class MediaLibraryFilterTests
             MediaLibraryFilterEngine.Apply([entry], new(minimumRating: 3), MediaLibraryUserData.Unavailable)).Error);
         // Filters that need no store still work while a store is unavailable.
         Assert.Single(MediaLibraryFilterEngine.Apply([entry], new(nameContains: "F."), MediaLibraryUserData.Unavailable));
+    }
+
+    [Fact]
+    public void EvaluationResolvesTheTagListsOnceAndKeepsValidationOrder()
+    {
+        Guid[] ids = Enumerable.Range(0, 64).Select(_ => Guid.NewGuid()).ToArray();
+        MediaLibraryEntry entry = Entry("a", "1", 'a');
+        PrivateTagStoreSnapshot snapshot = new(7, "fp", ids.Select((id, index) => Tag(id, "tag" + index)),
+            [new(new TagId(ids[0]), entry.Thread)], []);
+        ArchiveTagFilter tags = new(ids[..32], ids[32..], ArchiveTagMatch.Any);
+        MediaLibraryUserData data = new(snapshot, null, null);
+        using (var run = PerformanceDiagnostics.BeginRun("media-filter-resolve", "", "", countEveryEvent: true))
+        {
+            Assert.Same(entry, Assert.Single(MediaLibraryFilterEngine.Evaluate([entry], new(tags: tags), data).Passing));
+            Assert.Equal(7, Assert.Single(run.Snapshot().Events, item => item.Phase == "archive.tags.resolve").Revision);
+        }
+
+        Assert.Equal(MediaLibraryFilterError.PeopleUnavailable, Assert.Throws<MediaLibraryFilterException>(() =>
+            MediaLibraryFilterEngine.Evaluate([entry], new(tags: tags, personIds: [Rpt], favoritesOnly: true), MediaLibraryUserData.Unavailable)).Error);
+        Assert.Equal(MediaLibraryFilterError.TagsUnavailable, Assert.Throws<MediaLibraryFilterException>(() =>
+            MediaLibraryFilterEngine.Evaluate([entry], new(tags: tags, favoritesOnly: true), MediaLibraryUserData.Unavailable)).Error);
+        Assert.Equal(MediaLibraryFilterError.UnknownTag, Assert.Throws<MediaLibraryFilterException>(() =>
+            MediaLibraryFilterEngine.Evaluate([entry], new(tags: new([Rpt], null), favoritesOnly: true), data)).Error);
+        Assert.Equal(MediaLibraryFilterError.FavoritesUnavailable, Assert.Throws<MediaLibraryFilterException>(() =>
+            MediaLibraryFilterEngine.Evaluate([entry], new(tags: tags, favoritesOnly: true), data)).Error);
     }
 
     [Fact]

@@ -708,8 +708,7 @@ internal static partial class MediaLibraryFilterEngine
         ArgumentNullException.ThrowIfNull(data);
         cancellationToken.ThrowIfCancellationRequested();
         if (filter.IsEmpty) return new(entries as IReadOnlyList<MediaLibraryEntry> ?? entries.ToArray(), 0);
-        Validate(filter, data);
-        ArchiveTagFilter.Resolved? tags = filter.Tags is { } wanted && data.TagSnapshot is { } snapshot ? wanted.Resolve(snapshot) : null;
+        ArchiveTagFilter.Resolved? tags = Validate(filter, data);
         List<MediaLibraryEntry> passing = new();
         HashSet<string> unknown = new(StringComparer.Ordinal);
         TextMatch? text = filter.TextWords.Count > 0 ? new TextMatch(filter.TextWords, filter.TextFields, data) : null;
@@ -728,20 +727,20 @@ internal static partial class MediaLibraryFilterEngine
         return new(passing, unknown.Count, tally);
     }
 
-    /// <summary>Checks that every store the filter needs is available and every tag still exists.</summary>
-    internal static void Validate(MediaLibraryFilter filter, MediaLibraryUserData data)
+    /// <summary>Checks that the stores are available and returns the resolved tag IDs for this data snapshot.</summary>
+    private static ArchiveTagFilter.Resolved? Validate(MediaLibraryFilter filter, MediaLibraryUserData data)
     {
         if (filter.PersonIds.Count > 0)
         {
             if (data.PersonSnapshot is not { } people) throw new MediaLibraryFilterException(MediaLibraryFilterError.PeopleUnavailable);
             if (filter.PersonIds.Any(id => people.Find(id) == null)) throw new MediaLibraryFilterException(MediaLibraryFilterError.UnknownPerson);
         }
+        ArchiveTagFilter.Resolved? resolved = null;
         if (filter.Tags is { } tags)
         {
             if (data.TagSnapshot is not { } snapshot) throw new MediaLibraryFilterException(MediaLibraryFilterError.TagsUnavailable);
             // A tag that was merged into another one still exists as that tag (the same rule as the thread filter), so a saved chip keeps working.
-            if (tags.Resolve(snapshot) == null)
-                throw new MediaLibraryFilterException(MediaLibraryFilterError.UnknownTag);
+            resolved = tags.Resolve(snapshot) ?? throw new MediaLibraryFilterException(MediaLibraryFilterError.UnknownTag);
         }
         // "Without media tags" needs the tags as much as a tag filter: unavailable tags never read as "no tags".
         if (filter.WithoutMediaTags && data.TagSnapshot == null) throw new MediaLibraryFilterException(MediaLibraryFilterError.TagsUnavailable);
@@ -752,6 +751,7 @@ internal static partial class MediaLibraryFilterEngine
         if (filter.FavoritesOnly && data.FavoriteSource == null) throw new MediaLibraryFilterException(MediaLibraryFilterError.FavoritesUnavailable);
         if (filter.FiltersRatings && data.RatingSource == null) throw new MediaLibraryFilterException(MediaLibraryFilterError.RatingsUnavailable);
         if (filter.Label != null && data.LabelSource == null) throw new MediaLibraryFilterException(MediaLibraryFilterError.LabelsUnavailable);
+        return resolved;
     }
 
     private enum Judgement { Fail, Pass, SoundUnknown }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MeowChan.Diagnostics;
 using MeowChan.Tags;
 
 namespace MeowChan.Archive;
@@ -70,6 +71,7 @@ internal sealed class ArchiveTagFilter : IEquatable<ArchiveTagFilter>
     internal Resolved? Resolve(PrivateTagStoreSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
+        PerformanceDiagnostics.Record("archive.tags.resolve", revision: snapshot.Revision);
         Guid[]? include = Map(Include, snapshot), exclude = Map(Exclude, snapshot);
         return include == null || exclude == null ? null : new Resolved(include, exclude, Match == ArchiveTagMatch.Any);
     }

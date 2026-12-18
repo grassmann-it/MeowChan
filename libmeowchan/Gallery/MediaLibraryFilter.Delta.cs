@@ -112,15 +112,13 @@ internal static partial class MediaLibraryFilterEngine
         if (filter.TextWords.Count > 0) return null;
         HashSet<MediaLibraryEntry> left = new(ReferenceEqualityComparer.Instance), joined = new(ReferenceEqualityComparer.Instance);
         if (filter.IsEmpty) return new MediaLibraryFilterPatch(left, joined, 0);
+        ArchiveTagFilter.Resolved? tagsBefore, tagsAfter;
         try
         {
-            Validate(filter, before);
-            Validate(filter, after);
+            tagsBefore = Validate(filter, before);
+            tagsAfter = Validate(filter, after);
         }
         catch (MediaLibraryFilterException) { return null; }
-        ArchiveTagFilter.Resolved? tagsBefore = filter.Tags is { } wanted && before.TagSnapshot is { } old ? wanted.Resolve(old) : null;
-        ArchiveTagFilter.Resolved? tagsAfter = filter.Tags is { } wantedNow && after.TagSnapshot is { } currentTags
-            ? wantedNow.Resolve(currentTags) : null;
         int judged = 0;
         HashSet<MediaLibraryEntry> seen = new(ReferenceEqualityComparer.Instance);
         try
