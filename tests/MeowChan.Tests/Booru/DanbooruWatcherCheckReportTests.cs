@@ -267,6 +267,66 @@ public sealed class DanbooruWatcherCheckReportTests
         BooruWatcherRecord assigned = Assert.Single(BooruWatcherCheckReportStore.ReadCatalog(profile.Catalog).Watchers,
             watcher => watcher.WatcherId == second);
         Assert.Null(assigned.LastCheckReport);
+        BooruWatcherCheckReport originalReport = new(Start, DanbooruWatcherCheckKind.Completed, []);
+        BooruWatcherCheckReportStore.Record(profile.Catalog, original.SourceId, original.WatcherId, originalReport, null);
+        var watchers = BooruWatcherCheckReportStore.ReadCatalog(profile.Catalog).Watchers;
+        Assert.NotNull(Assert.Single(watchers, watcher => watcher.WatcherId == original.WatcherId).LastCheckReport);
+        Assert.Null(Assert.Single(watchers, watcher => watcher.WatcherId == second).LastCheckReport);
+    }
+
+    [Fact]
+    public async Task WriterReusesOnlyTheTargetCheckpointAndPreservesEmptyReportsAndEntryOrder()
+    {
+        using TempDirectory directory = new();
+        await using SchedulerProfile profile = new(directory.Path);
+        BooruCatalogStore catalog = profile.Catalog;
+        var watchers = Enumerable.Range(0, 10)
+            .Select(i => catalog.UpsertWatcher(new($"watcher-{i}", "danbooru", "cat", "Active", Start)))
+            .ToArray();
+        var report = new BooruWatcherCheckReport(Start, DanbooruWatcherCheckKind.Completed,
+            [new("123", DanbooruWatcherAdmissionResult.Queued)]);
+        void Write(BooruWatcherRecord watcher, BooruWatcherCheckReport value) =>
+            BooruWatcherCheckReportStore.Record(catalog, watcher.SourceId, watcher.WatcherId, value, null);
+        long Hashes() => BooruWatcherCheckReportStore.ReadCountersForTests(catalog.ProfileLease).WriterCheckpointHashes;
+
+        Write(watchers[0], report);
+        Assert.Equal(1, Hashes());
+        foreach (var watcher in watchers.Skip(1)) Write(watcher, report);
+        long before = Hashes();
+        Write(watchers[0], report with { Posts = [] });
+        Assert.Equal(10, Hashes() - before);
+        var entries = JsonNode.Parse(File.ReadAllText(ReportPath(profile)))!["entries"]!.AsArray();
+        Assert.Equal(watchers.Select(w => w.WatcherId), entries.Select(entry => entry!["watcherId"]!.GetValue<string>()));
+        var saved = BooruWatcherCheckReportStore.ReadCatalog(catalog).Watchers.ToDictionary(watcher => watcher.WatcherId);
+        Assert.Empty(saved[watchers[0].WatcherId].LastCheckReport!.Posts);
+        Assert.All(watchers.Skip(1), watcher => Assert.Single(saved[watcher.WatcherId].LastCheckReport!.Posts));
+
+        var emptyDocument = JsonNode.Parse(File.ReadAllText(ReportPath(profile)))!.AsObject();
+        emptyDocument["entries"] = new JsonArray();
+        File.WriteAllText(ReportPath(profile), emptyDocument.ToJsonString());
+        before = Hashes();
+        Write(watchers[1], report);
+        Assert.Equal(1, Hashes() - before);
+        var restored = Assert.Single(BooruWatcherCheckReportStore.ReadCatalog(catalog).Watchers,
+            watcher => watcher.LastCheckReport is not null);
+        Assert.Equal(watchers[1].WatcherId, restored.WatcherId);
+    }
+
+    [Fact]
+    public async Task WriterChecksTheExistingVersionBeforeReplacingTheReport()
+    {
+        using TempDirectory directory = new();
+        await using SchedulerProfile profile = new(directory.Path);
+        await RunCheckWithFindingAsync(profile);
+        var watcher = ReadWatcher(profile.Catalog);
+        var document = JsonNode.Parse(File.ReadAllText(ReportPath(profile)))!.AsObject();
+        document["version"] = 2;
+        string future = document.ToJsonString();
+        File.WriteAllText(ReportPath(profile), future);
+
+        Assert.Throws<InvalidDataException>(() => BooruWatcherCheckReportStore.Record(profile.Catalog, watcher.SourceId,
+            watcher.WatcherId, watcher.LastCheckReport!, null));
+        Assert.Equal(future, File.ReadAllText(ReportPath(profile)));
     }
 
     [Fact]

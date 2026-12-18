@@ -36,7 +36,7 @@ internal static class BooruWatcherCheckReportStore
 
     private sealed record Document(int Version, Guid ProfileId, Entry[] Entries);
 
-    internal readonly record struct ReportCacheCounters(long DiskReads, long CacheHits);
+    internal readonly record struct ReportCacheCounters(long DiskReads, long CacheHits, long WriterCheckpointHashes);
 
     private sealed class ReportCache
     {
@@ -51,6 +51,7 @@ internal static class BooruWatcherCheckReportStore
         internal bool ResolvedHadReports;
         internal long DiskReads;
         internal long CacheHits;
+        internal long WriterCheckpointHashes;
 
         internal void ClearLocked()
         {
@@ -79,7 +80,7 @@ internal static class BooruWatcherCheckReportStore
     {
         ArgumentNullException.ThrowIfNull(lease);
         if (!Caches.TryGetValue(lease, out ReportCache? cache)) return default;
-        lock (cache.Sync) return new(cache.DiskReads, cache.CacheHits);
+        lock (cache.Sync) return new(cache.DiskReads, cache.CacheHits, Interlocked.Read(ref cache.WriterCheckpointHashes));
     }
 
     /// <summary>Reads useful reports against one catalog snapshot under the same profile lease.</summary>
@@ -184,9 +185,10 @@ internal static class BooruWatcherCheckReportStore
             Entry[] existing = data is null
                 ? Array.Empty<Entry>()
                 : ParseDocumentEntries(RegularProfileFile.Utf8JsonMemory(data), profileId);
-            Dictionary<string, Entry> entries = MatchEntries(existing, profileId, watchers);
+            string checkpoint = Checkpoint(profileId, watcher, cache);
+            Dictionary<string, Entry> entries = MatchEntries(existing, profileId, watchers, (watcher, checkpoint), cache);
             entries[watcher.WatcherId] = new(watcher.SourceId, Instance, watcher.WatcherId,
-                Checkpoint(profileId, watcher), Freeze(report));
+                checkpoint, Freeze(report));
             Entry[] nextEntries = entries.Values.ToArray();
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, profileId, nextEntries), Json);
             if (bytes.Length > MaximumBytes) throw new InvalidDataException("Booru watcher check reports exceed the profile limit.");
@@ -250,7 +252,8 @@ internal static class BooruWatcherCheckReportStore
     }
 
     private static Dictionary<string, Entry> MatchEntries(Entry[] parsedEntries, Guid profileId,
-        IReadOnlyList<BooruWatcherRecord> catalogWatchers)
+        IReadOnlyList<BooruWatcherRecord> catalogWatchers,
+        (BooruWatcherRecord Watcher, string Checkpoint)? target = null, ReportCache? writer = null)
     {
         Dictionary<string, Entry> matched = new(StringComparer.Ordinal);
         if (parsedEntries.Length == 0 || catalogWatchers.Count == 0) return matched;
@@ -264,7 +267,8 @@ internal static class BooruWatcherCheckReportStore
             Entry entry = parsedEntries[i];
             if (watchers.TryGetValue(entry.WatcherId, out BooruWatcherRecord? watcher)
                 && watcher.SourceId == entry.SourceId && watcher.State != "Removed"
-                && entry.Checkpoint == Checkpoint(profileId, watcher))
+                && entry.Checkpoint == (target is { } known && ReferenceEquals(watcher, known.Watcher)
+                    ? known.Checkpoint : Checkpoint(profileId, watcher, writer)))
                 matched.Add(entry.WatcherId, entry);
         }
         return matched;
@@ -288,8 +292,10 @@ internal static class BooruWatcherCheckReportStore
 
     // Bind to the persisted observation and traversal. State-only actions such as Pause and Resume
     // have no effect on a finished check. An older reader advancing the traversal invalidates the report.
-    private static string Checkpoint(Guid profileId, BooruWatcherRecord watcher) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    private static string Checkpoint(Guid profileId, BooruWatcherRecord watcher, ReportCache? writer = null)
+    {
+        if (writer is not null) Interlocked.Increment(ref writer.WriterCheckpointHashes);
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             ProfileId = profileId,
             watcher.SourceId,
@@ -305,6 +311,7 @@ internal static class BooruWatcherCheckReportStore
             Fence = watcher.CursorBeforePostId is null ? null : watcher.CheckStartHighWaterMark,
             FenceCaptured = watcher.CursorBeforePostId is not null && watcher.CheckStartHighWaterMarkCaptured
         }, Json)));
+    }
 
     private static bool IsValidReport(BooruWatcherCheckReport? report)
     {
