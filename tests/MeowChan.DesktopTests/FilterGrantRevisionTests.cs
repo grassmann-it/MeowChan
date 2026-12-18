@@ -57,6 +57,52 @@ public sealed class FilterGrantRevisionTests
     }
 
     [Fact]
+    public void FullCacheKeepsHitsUntilTheNextDistinctKey()
+    {
+        FilterGrantCache cache = new();
+        PluginProfileSnapshot profile = Profile(Grant("4chan", Image, 1));
+        PluginGrantAuthorizationSnapshot bound = Fill(cache, profile);
+        Assert.Same(bound, cache.Resolve(profile, Plugin, Key, "4chan", "g", "rule-0"));
+        Assert.Equal(256, cache.Resolutions);
+
+        Assert.True(cache.Resolve(profile, Plugin, Key, "4chan", "g", "rule-256").Allows(Image));
+        Assert.Equal(257, cache.Resolutions);
+        var rebound = cache.Resolve(profile, Plugin, Key, "4chan", "g", "rule-0");
+        Assert.NotSame(bound, rebound);
+        Assert.Equal(bound.Revision, rebound.Revision);
+        Assert.Equal(258, cache.Resolutions);
+    }
+
+    [Fact]
+    public void FullCacheResolvesTheSameKeyAgainOnRevokeAndRegrant()
+    {
+        FilterGrantCache cache = new();
+        var granted = Grant("4chan", Image, 1);
+        var before = Profile(granted);
+        PluginGrantAuthorizationSnapshot bound = Fill(cache, before);
+        var revoked = before with { Grants = new[] { granted with { Access = FilterDataAccess.None, Revision = 2 } } };
+        var denied = Fill(cache, revoked);
+        Assert.False(denied.Allows(Image));
+        Assert.NotEqual(bound.Revision, denied.Revision);
+        Assert.Equal(512, cache.Resolutions);
+
+        var regranted = before with { Grants = new[] { granted with { Revision = 3 } } };
+        var allowed = cache.Resolve(regranted, Plugin, Key, "4chan", "g", "rule-0");
+        Assert.True(allowed.Allows(Image));
+        Assert.NotEqual(bound.Revision, allowed.Revision);
+        Assert.NotEqual(denied.Revision, allowed.Revision);
+        Assert.Equal(513, cache.Resolutions);
+    }
+
+    private static PluginGrantAuthorizationSnapshot Fill(FilterGrantCache cache, PluginProfileSnapshot profile)
+    {
+        var first = cache.Resolve(profile, Plugin, Key, "4chan", "g", "rule-0");
+        for (int index = 1; index < 256; index++)
+            cache.Resolve(profile, Plugin, Key, "4chan", "g", "rule-" + index);
+        return first;
+    }
+
+    [Fact]
     public void AnUnrelatedGrantChangeKeepsTheBindingRevision()
     {
         FilterGrantCache cache = new();

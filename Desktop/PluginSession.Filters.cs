@@ -89,16 +89,18 @@ internal sealed class FilterGrantCache
     internal PluginGrantAuthorizationSnapshot Resolve(PluginProfileSnapshot profile, string plugin, string key,
         string source, string? board, string? rule)
     {
-        if (!ReferenceEquals(profile, _snapshot) || _entries.Count >= MaximumEntries)
+        if (!ReferenceEquals(profile, _snapshot))
         {
             _entries.Clear();
             _snapshot = profile;
         }
 
-        if (_entries.TryGetValue((plugin, key, source, board, rule), out PluginGrantAuthorizationSnapshot? cached)) return cached;
+        var cacheKey = (plugin, key, source, board, rule);
+        if (_entries.TryGetValue(cacheKey, out PluginGrantAuthorizationSnapshot? cached)) return cached;
+        if (_entries.Count >= MaximumEntries) _entries.Clear();
         PluginGrantAuthorizationSnapshot resolved = PluginGrantAuthorization.Resolve(profile, plugin, key, source, board, rule);
         Resolutions++;
-        _entries[(plugin, key, source, board, rule)] = resolved;
+        _entries[cacheKey] = resolved;
         return resolved;
     }
 }
