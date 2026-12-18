@@ -8,7 +8,9 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 
@@ -110,14 +112,15 @@ public partial class ArchivePage
             await Task.Run(() =>
             {
                 using var reads = MeasurePreviewReads?.Invoke();
-                MediaAssetSnapshot[] manifests = assets.Select(asset => asset.Manifest).Distinct().ToArray();
+                ArchiveAssetInventory? inventory = assets as ArchiveAssetInventory;
+                MediaAssetSnapshot[] manifests = inventory == null ? assets.Select(asset => asset.Manifest).Distinct().ToArray() : [];
                 List<(ArchiveAttachmentRow Row, double Aspect)> batch = new();
                 foreach (PendingSize item in pending)
                 {
                     token.ThrowIfCancellationRequested();
-                    ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(manifests, resource, item.PostId, item.Row.Attachment);
-                    if (resolved == null
-                        || ReaderPreviewHeaderProbe.TryReadAspect(resolved.Asset.Path, resolved.Asset.Length, token) is not { } aspect) continue;
+                    MediaAssetReference? asset = ResolvePreviewSizeAsset(resource, item.PostId, item.Row.Attachment, inventory, manifests);
+                    if (asset == null || ReaderPreviewHeaderProbe.TryReadAspect(asset.Path, asset.Length, token) is not { } aspect) continue;
+                    token.ThrowIfCancellationRequested();
                     ReaderPreviewAspectMemo.Shared.Remember(item.Key, aspect);
                     batch.Add((item.Row, aspect));
                     // Small batches: the nearest rows are reserved within a few header reads, the rest without a post per file.
@@ -128,6 +131,14 @@ public partial class ArchivePage
         }
         catch (OperationCanceledException) { }
         catch (Exception) { } // A reservation is only a hint: the visible preview still loads and reports its own problems.
+    }
+
+    internal static MediaAssetReference? ResolvePreviewSizeAsset(ResourceId resource, string postId,
+        CapturedAttachment attachment, ArchiveAssetInventory? inventory, MediaAssetSnapshot[] manifests)
+    {
+        if (inventory != null) return inventory.FindAttachment(resource, postId, attachment)?.Asset;
+        PerformanceDiagnostics.Record("archive.reader.preview-size.resolver", "snapshot-set");
+        return MediaAttachmentResolver.ResolveOrPreview(manifests, resource, postId, attachment)?.Asset;
     }
 
     // A size the decoded thumbnail set meanwhile stays (it is the picture that is drawn).

@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Diagnostics;
 using MeowChan.Downloader;
+using MeowChan.Interfaces;
 using MeowChan.Storage;
 using Microsoft.Extensions.Time.Testing;
 using SkiaSharp;
@@ -12,6 +14,7 @@ namespace MeowChan.DesktopTests;
 // Stable reader previews: the frame is reserved at the picture's size before its pixels exist (size memory, header read), the decoded
 // thumbnail keeps that reservation exactly, preloading picks a bounded window around the viewport. The GUI evidence is the
 // reader-preview smoke (post height before and after the preview arrives).
+[Collection("Avalonia global state")]
 public sealed class ReaderPreviewReservationTests
 {
     [Theory]
@@ -176,6 +179,60 @@ public sealed class ReaderPreviewReservationTests
         Assert.NotEqual(key, ReaderPreviewReservation.AspectKey(thread, "5", legacy with { AttachmentRevisionKey = "revision" }));
         Assert.Null(ReaderPreviewReservation.AspectKey(thread, "5", new CapturedAttachment(0, null, IsDeleted: true)));
         Assert.Null(ReaderPreviewReservation.AspectKey(thread, "5", new CapturedAttachment(0, null)));
+    }
+
+    [Fact]
+    public void ReadyPreviewSizeInventoryAvoidsNineTemporarySetsAndKeepsTheSameAsset()
+    {
+        ResourceId thread = new("4chan", "g", "500");
+        const string postId = "500", file = "bound.png";
+        const string url = "https://offline.invalid/g/image.png";
+        var provider = new MediaProviderMetadata("bound", "original", url, file, 3, null, null);
+        var actual = new MediaActualIntegrity(3, Convert.ToBase64String(new byte[16]), new string('a', 64));
+        string revision = MediaRevisionKeys.CreateAttachmentKey(thread, postId, 0, provider);
+        MediaAssetReference Asset(string media, char identity, string variant = "original") =>
+            new(new string(identity, 64), media, variant, media + ".png", Path.Combine("/media/a", media + ".png"),
+                3, new string(identity, 64), url, media + ".png", true) { Md5 = actual.Md5 };
+        MediaAssetReference bound = Asset("bound", 'a');
+        var binding = new MediaAttachmentBinding(new(thread, postId, 0, revision),
+            MediaRevisionKeys.CreateAcquisitionKey(thread, provider), bound.AssetId, provider, actual,
+            new(MediaAcceptanceKind.Strict, false, false, DateTimeOffset.UnixEpoch, "fixture", "owner", thread.Source, 1));
+        var boundAttachment = new CapturedAttachment(0, "bound", "original", url, file, ExpectedSize: 3)
+        { AttachmentRevisionKey = revision };
+        MediaAssetReference legacy = Asset("legacy", 'b');
+        MediaAssetReference preview = Asset("preview", 'e', ArchivePreviewMedia.Variant) with { PreviewOnly = true };
+        var previewProvider = provider with { MediaId = "bound-preview" };
+        string previewRevision = MediaRevisionKeys.CreateAttachmentKey(thread, postId, 8, previewProvider);
+        MediaAssetReference boundPreview = Asset("bound-preview", 'f', ArchivePreviewMedia.Variant)
+            with { PreviewOnly = true, PreviewForRevisionKeys = previewRevision };
+        MediaAssetSnapshot manifest = new("/media/a", MediaManifestStatus.Available, 3, "fixture",
+            [bound, legacy, Asset("ambiguous", 'c'), Asset("ambiguous", 'd'), preview, boundPreview],
+            attachmentBindings: new Dictionary<string, MediaAttachmentBinding> { [revision] = binding });
+        (CapturedAttachment Attachment, MediaAssetReference? Expected)[] cases =
+        [
+            (boundAttachment, bound),
+            (new(1, "legacy", ExpectedSize: 3), legacy),
+            (new(2, "ambiguous", ExpectedSize: 3), null),
+            (new(3, "preview"), preview),
+            (new(4, "preview", IsDeleted: true), null),
+            (new(5, "legacy", ExpectedSize: 4), null),
+            (new(6, "missing"), null),
+            (new(7, "legacy", Url: url), legacy),
+            (new CapturedAttachment(8, "bound-preview", Url: url, OriginalFileName: file, ExpectedSize: 3)
+                { AttachmentRevisionKey = previewRevision }, boundPreview)
+        ];
+        var view = new ArchivedThreadView(new(thread, url, "", manifest.Directory, ThreadSourceState.Active,
+            true, default, null, 1, 1), [new(postId, 0, PostFieldPresence.Attachments, Attachments: cases.Select(item => item.Attachment).ToArray())]);
+        var inventory = new ArchiveAssetInventory(view, manifest.GetPage().Select(asset => new ArchiveAssetRow(manifest, asset)).ToArray(),
+            new ArchiveAssetRatings(), CancellationToken.None);
+        using var trace = PerformanceDiagnostics.BeginRun("preview-size-ready", "", "", countEveryEvent: true);
+        int Sets() => trace.Snapshot().Events.Count(item => item.Phase == "archive.reader.preview-size.resolver" && item.Outcome == "snapshot-set");
+        foreach (var (attachment, expected) in cases)
+            Assert.Same(expected, ArchivePage.ResolvePreviewSizeAsset(thread, postId, attachment, null, [manifest]));
+        Assert.Equal(9, Sets());
+        foreach (var (attachment, expected) in cases)
+            Assert.Same(expected, ArchivePage.ResolvePreviewSizeAsset(thread, postId, attachment, inventory, []));
+        Assert.Equal(9, Sets());
     }
 
     [Fact]

@@ -844,14 +844,17 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     {
         if (_ended || !ReferenceEquals(read, _mediaRead) || !read.Attempt.Incomplete || _mediaLoading || _thread is not { } thread) return;
         CancelReaderMediaActivation();
+        CancelPreviewSizePass();
         read.Attempt = new();
         MediaLoadTask = LoadMediaAsync(thread);
+        SchedulePreviewPrefetch();
         RefreshMediaSidebar();
     }
 
     private void CancelMediaLoad()
     {
         CancelReaderMediaActivation();
+        CancelPreviewSizePass();
         ClearOperationError("media");
         ++_mediaRequest;
         CancelMediaSelectionProjection();
