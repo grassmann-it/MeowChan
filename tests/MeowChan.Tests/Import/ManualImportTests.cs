@@ -839,6 +839,69 @@ public sealed class ManualImportTests
     }
 
     [Fact]
+    public async Task ImportTagRevalidationScansTheBatchOnceAndKeepsTheFirstCommittedItemForEachAsset()
+    {
+        using Fixture fixture = new();
+        for (int i = 0; i < 100; i++) fixture.Write($"file-{i:D3}.png", [.. Png, (byte)i]);
+        ManualImportBatch batch = await ImportAsync(fixture, await fixture.PlanAsync(), "A hundred targets");
+        LocalMediaObservation[] observations = ManualImportExecutor.TagSubjects(batch).Cast<MediaTagSubject.Local>()
+            .Select(subject => subject.Observation).ToArray();
+        Assert.Equal(100, observations.Length);
+        var originalScan = new CountedImportItems(batch.Items);
+        foreach (LocalMediaObservation observation in observations)
+            Assert.NotNull(originalScan.FirstOrDefault(candidate => candidate.State == ManualImportItemState.Committed
+                && candidate.AssetId == observation.AssetId));
+        Assert.Equal(5_050, originalScan.Visits);
+
+        var counted = new CountedImportItems(batch.Items);
+        int manifestReads = 0;
+
+        Assert.All(await Check(observations, batch with { Items = counted }), status => Assert.Equal(LocalMediaCheck.Verified, status));
+        Assert.Equal(100, counted.Visits);
+        Assert.Equal(1, manifestReads);
+
+        var single = new CountedImportItems(batch.Items);
+        Assert.Equal(LocalMediaCheck.Verified, Assert.Single(await Check([observations[0]], batch with { Items = single })));
+        Assert.Equal(1, single.Visits);
+
+        ManualImportItem first = batch.Items[0];
+        ManualImportItem failed = first with { Id = Guid.NewGuid(), State = ManualImportItemState.Failed };
+        ManualImportItem wrongSlot = first with { Id = Guid.NewGuid() };
+        LocalMediaObservation[] repeated = [observations[0], observations[0]];
+        Assert.All(await Check(repeated, batch with { Items = [failed, first, wrongSlot] }),
+            status => Assert.Equal(LocalMediaCheck.Verified, status));
+        Assert.All(await Check(repeated, batch with { Items = [failed, wrongSlot, first] }),
+            status => Assert.Equal(LocalMediaCheck.NotLoose, status));
+        Assert.All(await Check(repeated, batch with { Items = [failed] }),
+            status => Assert.Equal(LocalMediaCheck.Missing, status));
+        Assert.All(await Check(repeated, batch with { Directory = fixture.Source }),
+            status => Assert.Equal(LocalMediaCheck.Missing, status));
+
+        File.WriteAllBytes(Path.Combine(batch.Directory, first.RequestedFileName), new byte[first.Length]);
+        Assert.All(await Check(repeated, batch), status => Assert.Equal(LocalMediaCheck.Changed, status));
+
+        Task<IReadOnlyList<LocalMediaCheck>> Check(LocalMediaObservation[] targets, ManualImportBatch current) =>
+            LocalMediaTagRevalidation.CheckAsync(targets, _ => throw new InvalidOperationException("archive opened"),
+                (directory, token) => { manifestReads++; return MediaAssetReader.OpenAsync(directory, token); },
+                verifyBytes: true, default, () => new ManualImportCatalogSnapshot(1, [current]));
+    }
+
+    private sealed class CountedImportItems(IReadOnlyList<ManualImportItem> items) : IReadOnlyList<ManualImportItem>
+    {
+        public int Visits { get; private set; }
+        public int Count => items.Count;
+        public ManualImportItem this[int index]
+        {
+            get { Visits++; return items[index]; }
+        }
+        public IEnumerator<ManualImportItem> GetEnumerator()
+        {
+            for (int index = 0; index < Count; index++) yield return this[index];
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
     public async Task UnchangedImportBatchesAreKeptByManifestIdentityAndNeverPinnedInTheCache()
     {
         using Fixture fixture = new();

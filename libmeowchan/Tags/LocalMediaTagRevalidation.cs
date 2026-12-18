@@ -97,16 +97,41 @@ internal static class LocalMediaTagRevalidation
         catch (Exception error) when (Evidence(error) || error is ManualImportException or ObjectDisposedException) { return; }
         if (catalog == null) return;
         Dictionary<string, MediaAssetSnapshot?> manifests = new(StringComparer.Ordinal);
+        HashSet<ResourceId>? repeatedBatches = indexes.Count == 1 ? null : indexes
+            .CountBy(index => observations[index].Locator.Thread)
+            .Where(count => count.Value > 1).Select(count => count.Key).ToHashSet();
+        Dictionary<Guid, Dictionary<string, ManualImportItem>>? assetsByBatch = null;
         foreach (int index in indexes)
         {
             token.ThrowIfCancellationRequested();
             LocalMediaObservation observation = observations[index];
             ManualImportIdentity.TryGetBatchId(observation.Locator.Thread, out Guid batchId);
             ManualImportBatch? batch = catalog.Find(batchId);
-            ManualImportItem? item = batch?.Items.FirstOrDefault(candidate => candidate.State == ManualImportItemState.Committed
-                && candidate.AssetId == observation.AssetId);
-            if (batch == null || item == null || !string.Equals(batch.Directory, observation.Locator.Directory, StringComparison.Ordinal))
+            if (batch == null || !string.Equals(batch.Directory, observation.Locator.Directory, StringComparison.Ordinal))
             { results[index] = LocalMediaCheck.Missing; continue; }
+
+            ManualImportItem? item;
+            if (repeatedBatches?.Contains(observation.Locator.Thread) == true)
+            {
+                assetsByBatch ??= new();
+                if (!assetsByBatch.TryGetValue(batchId, out Dictionary<string, ManualImportItem>? assets))
+                {
+                    assets = new(StringComparer.Ordinal);
+                    foreach (ManualImportItem candidate in batch.Items)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (candidate.State == ManualImportItemState.Committed && candidate.AssetId is { } id)
+                            assets.TryAdd(id, candidate);
+                    }
+                    assetsByBatch.Add(batchId, assets);
+                }
+                assets.TryGetValue(observation.AssetId, out item);
+            }
+            else
+                item = batch.Items.FirstOrDefault(candidate => candidate.State == ManualImportItemState.Committed
+                    && candidate.AssetId == observation.AssetId);
+            if (item == null) { results[index] = LocalMediaCheck.Missing; continue; }
+
             if (!manifests.TryGetValue(batch.Directory, out MediaAssetSnapshot? manifest))
             {
                 try { manifest = await openManifest(batch.Directory, token).ConfigureAwait(false); }
