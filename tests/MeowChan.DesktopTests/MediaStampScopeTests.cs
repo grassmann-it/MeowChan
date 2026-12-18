@@ -27,6 +27,70 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class MediaStampScopeTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ShowOnlyThreadsPresentsTheFinalFilterOnce(bool background, bool emptySet) => WithProfile(async (window, _, fixture) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        page.BackgroundPresentEntries = background ? 0 : int.MaxValue;
+        typeof(MediaPage).GetMethod("ChangeAlbumScope", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(page, [new SavedMediaAlbum(Guid.NewGuid(), "Scoped album", [])]);
+        await page.PresentTask;
+        Button album = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaAlbumScope");
+        Assert.True(album.IsVisible);
+
+        page.NameFilter.Text = "in:title type:image old search";
+        Assert.True(page.SubmitQuery());
+        await page.PresentTask;
+        Assert.Contains(page.FilterTerms, term => term.Field == MediaFilterField.In);
+        Assert.Contains(page.FilterTerms, term => term.Field == MediaFilterField.Type);
+        Assert.Contains(page.FilterTerms, term => term.Field == MediaFilterField.Name);
+        page.NameFilter.Debounce = TimeSpan.FromMinutes(1);
+        page.NameFilter.Text = "pending edit";
+        Assert.True(page.NameFilter.IsQueryPending);
+
+        int started = page.PresentRunCount, published = page.PresentCount;
+        ResourceId thread = fixture.Entries[0].Key.Thread;
+        MediaThreadSet target = new(emptySet ? [] : [thread], MediaThreadSetOrigin.ArchiveSearch);
+        page.ShowOnlyThreads(target);
+        await page.PresentTask;
+
+        Assert.Equal(background ? 1 : 0, page.PresentRunCount - started);
+        Assert.Equal(1, page.PresentCount - published);
+        Assert.False(album.IsVisible);
+        Assert.Equal(string.Empty, page.NameFilter.Text);
+        Assert.False(page.NameFilter.IsQueryPending);
+        MediaFilterTerm only = Assert.Single(page.FilterTerms);
+        Control chip = Assert.Single(page.FilterChips.Children);
+        Assert.Equal(MediaFilterField.Threads, only.Field);
+        Assert.Same(target, only.ThreadSet);
+        Assert.Contains(MediaPage.ThreadSetChipText(target), AutomationProperties.GetName(chip));
+        if (emptySet) Assert.Empty(page.Tiles);
+        else Assert.Equal(thread, Assert.Single(page.Tiles).Entry.Thread);
+
+        ResourceId imageboard = new("4chan", "g", "123");
+        foreach (string title in new[] { "Explicit title", string.Empty })
+        {
+            started = page.PresentRunCount;
+            published = page.PresentCount;
+            page.ShowOnlyThread(imageboard, title);
+            await page.PresentTask;
+            Assert.Equal(background ? 1 : 0, page.PresentRunCount - started);
+            Assert.Equal(1, page.PresentCount - published);
+            Assert.Equal(imageboard, Assert.Single(page.FilterTerms).Resource);
+            string label = title.Length > 0 ? title : Texts.T("reader.postNumber", imageboard.Thread);
+            Assert.Contains(Texts.T("media.filter.threadChip", label), AutomationProperties.GetName(Assert.Single(page.FilterChips.Children)));
+        }
+        page.NameFilter.Text = "new search";
+        Assert.DoesNotContain(page.FilterTerms, term => term.Field == MediaFilterField.In);
+    });
+
     [Fact]
     public void LiveContentWithdrawalClearsTheOpenGalleryAndThreadDock() => WithProfile(async (window, session, fixture) =>
     {

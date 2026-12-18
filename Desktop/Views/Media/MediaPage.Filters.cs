@@ -585,8 +585,8 @@ public sealed partial class MediaPage
     /// <summary>"Show in Media" of a thread menu: the thread: chip becomes the only filter (a clean view of this thread's media).</summary>
     internal void ShowOnlyThread(ResourceId thread, string title)
     {
-        ResetFilters();
-        FilterToThread(thread, title);
+        ArgumentNullException.ThrowIfNull(thread);
+        ResetFilters(MediaFilterTerm.InThread(thread), ThreadTitlePresentation.Display(thread, title));
     }
 
     internal void FilterToThread(MediaLibraryEntry entry)
@@ -595,9 +595,13 @@ public sealed partial class MediaPage
         FilterToThread(entry.Thread, entry.ThreadTitle ?? string.Empty);
     }
 
-    internal void ResetFilters()
+    internal void ResetFilters() => ResetFilters(null);
+
+    private void ResetFilters(MediaFilterTerm? target, string? threadTitle = null)
     {
         SetAlbumScope(null);
+        // A fresh navigation re-reads the captured positions even when its destination is the current thread.
+        if (target != null) RefreshThreadMedia(null);
         _localizing = true;
         try
         {
@@ -605,7 +609,8 @@ public sealed partial class MediaPage
             _textScope = MediaTextFields.All;
             _tagMode.SelectedIndex = 0;
             _terms.Clear();
-            _threadTitle = null;
+            if (target != null) _terms.Add(target);
+            _threadTitle = threadTitle;
             SyncFilterControls();
         }
         finally { _localizing = false; }

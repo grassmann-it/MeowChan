@@ -125,8 +125,7 @@ public sealed partial class MediaPage
     internal void ShowOnlyThreads(MediaThreadSet threads)
     {
         ArgumentNullException.ThrowIfNull(threads);
-        ResetFilters();
-        EditTerms(terms => MediaFilterTermSet.With(terms, MediaFilterTerm.InThreads(threads)));
+        ResetFilters(MediaFilterTerm.InThreads(threads));
     }
 
     /// <summary>The chip text of a thread set: "12 threads from Archive search" or "3 selected threads" (the plural forms of the language).</summary>

@@ -146,6 +146,8 @@ public sealed class ThreadMediaCountTests
                 Await(CaptureAsync(catalog, directory, [Post("100", new CapturedAttachment(0, null, IsDeleted: true)),
                     Post("200", new CapturedAttachment(0, "b"), new CapturedAttachment(1, "c"))]));
                 Assert.Equal(100, view.MediaPositions.Count);
+                media.ShowOnlyThread(ThreadId, "Captured media");
+                WaitUntil(() => status.Text?.Contains(Texts.T("thread.media.total", 101), StringComparison.Ordinal) == true);
                 Await(media.RebuildAsync());
                 WaitUntil(() => status.Text?.Contains(Texts.T("thread.media.total", 101), StringComparison.Ordinal) == true);
                 media.ResetFilters();
