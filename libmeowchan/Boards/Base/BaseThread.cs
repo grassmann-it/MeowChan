@@ -319,6 +319,31 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 : attachment).ToArray()
         }).ToArray() };
 
+    internal CapturedThreadSnapshot RouteFrozenObservedCapture(CapturedThreadSnapshot snapshot, string outputRoot)
+    {
+        CapturedPost[]? routedPosts = null;
+        for (int postIndex = 0; postIndex < snapshot.Posts.Count; postIndex++)
+        {
+            CapturedPost post = snapshot.Posts[postIndex];
+            if (post.Attachments is not { Count: > 0 } attachments) continue;
+
+            CapturedAttachment[]? routedAttachments = null;
+            for (int index = 0; index < attachments.Count; index++)
+            {
+                CapturedAttachment attachment = attachments[index];
+                if (attachment is not { MediaId: { } id, PlannedPath: { } path }) continue;
+                string destination = ResolveObservedMediaPath(id, attachment.Variant, path, null, outputRoot).Destination;
+                if (string.Equals(destination, path, StringComparison.Ordinal)) continue;
+                routedAttachments ??= attachments.ToArray();
+                routedAttachments[index] = attachment with { PlannedPath = destination };
+            }
+            if (routedAttachments is null) continue;
+            routedPosts ??= snapshot.Posts.ToArray();
+            routedPosts[postIndex] = post with { Attachments = Array.AsReadOnly(routedAttachments) };
+        }
+        return routedPosts is null ? snapshot : snapshot with { Posts = Array.AsReadOnly(routedPosts) };
+    }
+
     private void RememberFinalSnapshot(CapturedThreadSnapshot? snapshot)
     {
         _restoredFinalSnapshot = snapshot;
@@ -992,12 +1017,13 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         }
     }
 
-    private Func<CapturedThreadSnapshot, CapturedThreadSnapshot>? CaptureRoute(string? root) =>
-        root == null ? null : snapshot => RouteObservedCapture(snapshot, root);
+    private Func<CapturedThreadSnapshot, bool, CapturedThreadSnapshot>? CaptureRoute(string? root) =>
+        root == null ? null : (snapshot, freshlyFrozen) => freshlyFrozen && !ArchivesOnce && snapshot.SourceState == ThreadSourceState.Active
+            ? RouteFrozenObservedCapture(snapshot, root) : RouteObservedCapture(snapshot, root);
 
     private async Task CaptureContentCoreAsync(ProfileAdmissionToken? admission, ThreadContentContext? content,
         CapturedThreadSnapshot? observed, CancellationToken cancellationToken, CancellationToken monitorToken,
-        Func<CapturedThreadSnapshot, CapturedThreadSnapshot>? route)
+        Func<CapturedThreadSnapshot, bool, CapturedThreadSnapshot>? route)
     {
         if (content != null) content.ValidateAdmission(admission!);
         bool restoredObservation = observed == null;
@@ -1009,7 +1035,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             cancellationToken.ThrowIfCancellationRequested();
             if (ArchivesOnce && !restoredObservation && _restoredFinalSnapshot == null)
             {
-                CapturedThreadSnapshot frozen = ArchiveCatalog.StampObservedAttachments(route?.Invoke(observed) ?? observed);
+                CapturedThreadSnapshot frozen = ArchiveCatalog.StampObservedAttachments(route?.Invoke(observed, false) ?? observed);
                 await PublishArchiveOnceProgressAsync(frozen, null, settled: false, cancellationToken).ConfigureAwait(false);
                 RememberFinalSnapshot(frozen);
             }

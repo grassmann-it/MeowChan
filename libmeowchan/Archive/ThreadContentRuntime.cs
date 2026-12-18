@@ -269,7 +269,7 @@ internal sealed class ThreadContentContext
         => _runtime.WithStoreWriterAsync(admission => SetCaptureEnabledAdmittedAsync(admission, enabled, cancellationToken), cancellationToken);
 
     internal async Task SetCaptureEnabledAdmittedAsync(ProfileAdmissionToken admission, bool enabled, CancellationToken cancellationToken,
-        Func<CapturedThreadSnapshot, CapturedThreadSnapshot>? route = null)
+        Func<CapturedThreadSnapshot, bool, CapturedThreadSnapshot>? route = null)
     {
         ValidateAdmission(admission);
         await _runtime.Catalog.SetCaptureEnabledAdmittedAsync(admission, _id, enabled, cancellationToken).ConfigureAwait(false);
@@ -284,7 +284,7 @@ internal sealed class ThreadContentContext
 
     internal async Task CaptureAdmittedAsync(ProfileAdmissionToken admission, CapturedThreadSnapshot? observed,
         CancellationToken cancellationToken, bool forceLatest = false, bool restoredObservation = false,
-        Func<CapturedThreadSnapshot, CapturedThreadSnapshot>? route = null)
+        Func<CapturedThreadSnapshot, bool, CapturedThreadSnapshot>? route = null)
     {
         ValidateAdmission(admission);
         await _captureGate.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
@@ -293,10 +293,11 @@ internal sealed class ThreadContentContext
         ValidateAdmission(admission);
         bool enabled;
         lock (_state) enabled = _enabled || _captureOnce;
+        CapturedThreadSnapshot? freshlyFrozen = null;
         if (observed != null)
         {
             if (observed.Id != _id) throw new ArgumentException("Observation belongs to another thread.", nameof(observed));
-            if (!restoredObservation) observed = ArchiveCatalog.StampObservedAttachments(observed);
+            if (!restoredObservation) freshlyFrozen = observed = ArchiveCatalog.StampObservedAttachments(observed);
             // A replay is not a new source observation and must not replace newer
             // metadata already bound from the catalog.
             if ((!restoredObservation || string.IsNullOrWhiteSpace(_savedTitle)) && !string.IsNullOrWhiteSpace(observed.Title))
@@ -329,7 +330,7 @@ internal sealed class ThreadContentContext
         {
             // Pending post captures can predate later metadata-only observations.
             string title = _pendingTitle ?? _savedTitle;
-            CapturedThreadSnapshot capture = route?.Invoke(_pending) ?? _pending;
+            CapturedThreadSnapshot capture = route?.Invoke(_pending, ReferenceEquals(_pending, freshlyFrozen)) ?? _pending;
             await _runtime.Catalog.CapturePreservingRevisionsAdmittedAsync(admission, capture with {
                 Title = title, SourceState = _lastObservedSourceState ?? _pending.SourceState
             }, cancellationToken).ConfigureAwait(false);

@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan.Archive;
+using MeowChan.Boards.Base;
 using MeowChan.Boards.EightKun;
 using MeowChan.Boards.FourChan;
 using MeowChan.Downloader;
@@ -18,6 +20,61 @@ public sealed partial class DownloadRoutingTests
     private static readonly ResourceId ThreadId = new("4chan", "g", "123");
     private static readonly byte[] Bytes = ChanImageFixture.Png;
     private static readonly string Md5 = Convert.ToBase64String(MD5.HashData(Bytes));
+
+    [Fact]
+    public void FrozenCaptureCopiesOnlyPostsAndAttachmentsWhoseDestinationsChange()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard source = new();
+        ProbeThread thread = new(source.Board, new Uri("https://stub.test/g/thread/123"));
+        ResourceId id = new(source.Name, "g", "123");
+        string oldRoot = Path.Combine(directory.Path, "old");
+        string newRoot = Path.Combine(directory.Path, "new");
+        string MediaPath(string root, string media) => StorageLayout.GetMediaPath(root, id.Source, id.Board, id.Thread!, media, ".png");
+
+        var posts = Enumerable.Range(0, 300).Select(i =>
+        {
+            string media = (1000 + i).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return new CapturedPost((123 + i).ToString(System.Globalization.CultureInfo.InvariantCulture), i,
+                PostFieldPresence.Html | PostFieldPresence.Attachments, Html: "observed",
+                Attachments: i % 2 == 0 ? [new(0, media, Url: "https://stub.test/media.png", PlannedPath: MediaPath(oldRoot, media))] : []);
+        }).ToArray();
+        var snapshot = ArchiveCatalog.StampObservedAttachments(new(id, thread.Url, "", ThreadSourceState.Active,
+            DateTimeOffset.UtcNow, StorageLayout.GetThreadDirectory(oldRoot, thread), posts));
+        MethodInfo legacyRoute = typeof(BaseThread).GetMethod("RouteObservedCapture", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var original = Assert.IsType<CapturedThreadSnapshot>(legacyRoute.Invoke(thread, [snapshot, oldRoot]));
+        Assert.Equal(300, snapshot.Posts.Zip(original.Posts).Count(pair => !ReferenceEquals(pair.First, pair.Second)));
+        Assert.Equal(150, snapshot.Posts.SelectMany(post => post.Attachments!)
+            .Zip(original.Posts.SelectMany(post => post.Attachments!)).Count(pair => !ReferenceEquals(pair.First, pair.Second)));
+        var same = thread.RouteFrozenObservedCapture(snapshot, oldRoot);
+        Assert.Same(snapshot, same);
+        Assert.Equal(300, same.Posts.Count);
+        Assert.Equal(150, same.Posts.Sum(post => post.Attachments!.Count));
+
+        // A prior admission retains its exact target when the default root moves.
+        thread.RememberJournalDestination(new DownloadItem(new Uri("https://stub.test/media.png"),
+            MediaPath(oldRoot, "1000"), source, thread, "1000"));
+        var rebased = thread.RouteFrozenObservedCapture(snapshot, newRoot);
+        var originalRebased = Assert.IsType<CapturedThreadSnapshot>(legacyRoute.Invoke(thread, [snapshot, newRoot]));
+        int copiedPosts = 0, copiedAttachments = 0;
+        for (int i = 0; i < snapshot.Posts.Count; i++)
+        {
+            CapturedPost before = snapshot.Posts[i], after = rebased.Posts[i];
+            if (!ReferenceEquals(before, after)) copiedPosts++;
+            if (before.Attachments!.Count == 0)
+            {
+                Assert.Same(before, after);
+                continue;
+            }
+            CapturedAttachment previous = Assert.Single(before.Attachments), current = Assert.Single(after.Attachments!);
+            if (!ReferenceEquals(previous, current)) copiedAttachments++;
+            string expected = MediaPath(i == 0 ? oldRoot : newRoot, previous.MediaId!);
+            Assert.Equal(MediaPath(oldRoot, previous.MediaId!), previous.PlannedPath);
+            Assert.Equal(previous with { PlannedPath = expected }, current);
+            Assert.Equal(Assert.Single(originalRebased.Posts[i].Attachments!), current);
+        }
+        Assert.Equal((149, 149), (copiedPosts, copiedAttachments));
+    }
 
     [Theory]
     [InlineData(false, true, false)]
