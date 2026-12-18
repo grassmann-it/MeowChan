@@ -1,5 +1,6 @@
 using System;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
 
 namespace MeowChan.Desktop;
 
@@ -74,6 +75,9 @@ internal static class ReaderDateText
 /// </summary>
 internal static class DisplayTime
 {
+    [ThreadStatic] private static (string Input, string Pattern) _datePattern;
+    [ThreadStatic] private static (string Input, string Pattern) _monthDayPattern;
+
     /// <summary>
     /// A point in time for a sentence or a column: the time alone today, day and abbreviated month without the year in the current year,
     /// otherwise with the year ("15:55", "4. Dez. 15:55", "4. Dez. 2025 15:55").
@@ -107,13 +111,26 @@ internal static class DisplayTime
     }
 
     /// <summary>The culture's day and month with the abbreviated month name ("MMM d", "d. MMM", "M月d日").</summary>
-    internal static string MonthDayPattern(System.Globalization.CultureInfo culture) => Abbreviate(culture.DateTimeFormat.MonthDayPattern);
+    internal static string MonthDayPattern(System.Globalization.CultureInfo culture)
+    {
+        string input = culture.DateTimeFormat.MonthDayPattern;
+        if (_monthDayPattern.Input == input) return _monthDayPattern.Pattern;
+        string pattern = Abbreviate(input);
+        _monthDayPattern = (input, pattern);
+        PerformanceDiagnostics.Record("displaytime.pattern.build", value: 1);
+        return pattern;
+    }
 
     /// <summary>The culture's long date without the weekday and with the abbreviated month name ("MMM d, yyyy", "d. MMM yyyy").</summary>
     internal static string DatePattern(System.Globalization.CultureInfo culture)
     {
-        string pattern = System.Text.RegularExpressions.Regex.Replace(culture.DateTimeFormat.LongDatePattern, @"\s*,?\s*dddd\s*,?\s*", " ").Trim();
-        return Abbreviate(pattern);
+        string input = culture.DateTimeFormat.LongDatePattern;
+        if (_datePattern.Input == input) return _datePattern.Pattern;
+        string pattern = System.Text.RegularExpressions.Regex.Replace(input, @"\s*,?\s*dddd\s*,?\s*", " ").Trim();
+        pattern = Abbreviate(pattern);
+        _datePattern = (input, pattern);
+        PerformanceDiagnostics.Record("displaytime.pattern.build", value: 2);
+        return pattern;
     }
 
     private static string Abbreviate(string pattern) => pattern.Replace("MMMM", "MMM", StringComparison.Ordinal);

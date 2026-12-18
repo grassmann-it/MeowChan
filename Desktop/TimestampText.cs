@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
 
 namespace MeowChan.Desktop;
 
@@ -11,6 +12,10 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static partial class TimestampText
 {
+    // Keep only the last input for each transformation on the calling thread. Culture and calendar still format each value.
+    [ThreadStatic] private static (string Input, string Pattern) _datePattern;
+    [ThreadStatic] private static (string Input, string Pattern) _monthDayPattern;
+
     /// <summary>
     /// Formats a timestamp for detail views and tooltips: converts UTC/offset to local time and renders an
     /// unambiguous month name (or CJK date characters) with a localized time, optionally including seconds.
@@ -72,14 +77,24 @@ internal static partial class TimestampText
 
     private static string UnambiguousDatePattern(string longDatePattern)
     {
+        if (_datePattern.Input == longDatePattern) return _datePattern.Pattern;
         string withoutWeekday = LeadingWeekdayRegex().Replace(longDatePattern, string.Empty);
         withoutWeekday = TrailingWeekdayRegex().Replace(withoutWeekday, string.Empty).Trim();
         if (withoutWeekday.Length == 0) withoutWeekday = longDatePattern;
-        return FullMonthTokenRegex().Replace(withoutWeekday, "MMM");
+        string pattern = FullMonthTokenRegex().Replace(withoutWeekday, "MMM");
+        _datePattern = (longDatePattern, pattern);
+        PerformanceDiagnostics.Record("timestamp.pattern.build", value: 3);
+        return pattern;
     }
 
-    private static string UnambiguousMonthDayPattern(string monthDayPattern) =>
-        FullMonthTokenRegex().Replace(monthDayPattern, "MMM");
+    private static string UnambiguousMonthDayPattern(string monthDayPattern)
+    {
+        if (_monthDayPattern.Input == monthDayPattern) return _monthDayPattern.Pattern;
+        string pattern = FullMonthTokenRegex().Replace(monthDayPattern, "MMM");
+        _monthDayPattern = (monthDayPattern, pattern);
+        PerformanceDiagnostics.Record("timestamp.pattern.build", value: 1);
+        return pattern;
+    }
 
     private static string DateTimeSeparator(CultureInfo culture) =>
         culture.TwoLetterISOLanguageName is "ja" or "zh" or "ko" ? " " : ", ";

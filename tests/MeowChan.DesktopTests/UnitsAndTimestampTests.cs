@@ -13,6 +13,7 @@ using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Booru;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.PluginSdk;
@@ -104,6 +105,61 @@ public sealed class UnitsAndTimestampTests : IDisposable
             Assert.Contains(expectedMonth, formattedUtc);
             Assert.Contains("2026", formattedUtc);
         }
+    }
+
+    [Fact]
+    public void RepeatedDetailDatesBuildOnePatternAndStillUseTheCurrentCultureCalendarAndTime()
+    {
+        CultureInfo culture = new("en-US");
+        culture.DateTimeFormat.LongDatePattern = "dddd, MMMM d, yyyy 'fixture'";
+        culture.DateTimeFormat.ShortTimePattern = "HH:mm";
+        DateTime date = new(2026, 11, 12, 14, 30, 45);
+        using (var run = PerformanceDiagnostics.BeginRun("timestamp-detail-pattern", "", "", countEveryEvent: true))
+        {
+            for (int minute = 0; minute < 100; minute++)
+            {
+                DateTime value = date.AddMinutes(minute);
+                Assert.Equal(value.ToString("MMM d, yyyy 'fixture', HH:mm", culture), TimestampText.Detail(value, culture));
+            }
+            Assert.Equal(3, Assert.Single(run.Snapshot().Events, item => item.Phase == "timestamp.pattern.build").Value);
+        }
+
+        culture.DateTimeFormat.ShortTimePattern = "h:mm tt";
+        culture.DateTimeFormat.LongTimePattern = "HH:mm:ss";
+        Assert.Equal(date.ToString("MMM d, yyyy 'fixture', h:mm tt", culture), TimestampText.Detail(date, culture));
+        Assert.Equal(date.ToString("MMM d, yyyy 'fixture', HH:mm:ss", culture), TimestampText.Detail(date, culture, includeSeconds: true));
+        culture.DateTimeFormat.LongDatePattern = "yyyy MMMM d, dddd";
+        Assert.Equal(date.ToString("yyyy MMM d, h:mm tt", culture), TimestampText.Detail(date, culture));
+
+        CultureInfo japanese = new("ja-JP");
+        japanese.DateTimeFormat.LongDatePattern = "gg y MMMM d";
+        string western = TimestampText.Detail(date, japanese);
+        japanese.DateTimeFormat.Calendar = new JapaneseCalendar();
+        japanese.DateTimeFormat.LongDatePattern = "gg y MMMM d";
+        Assert.NotEqual(western, TimestampText.Detail(date, japanese));
+        Assert.Equal(date.ToString("gg y MMM d " + japanese.DateTimeFormat.ShortTimePattern, japanese), TimestampText.Detail(date, japanese));
+
+        DateTimeOffset instant = new(date, TimeSpan.Zero);
+        Texts.SetLanguage("en");
+        Assert.Equal("59 s ago", TimestampText.List(instant, instant.AddSeconds(59)));
+        Assert.Equal("1 min ago", TimestampText.List(instant, instant.AddMinutes(1)));
+        Assert.Equal("59 s ago", DisplayTime.List(instant, instant.AddSeconds(59)));
+        Texts.SetLanguage("de");
+        Assert.Equal("vor 1 Min.", DisplayTime.List(instant, instant.AddMinutes(1)));
+    }
+
+    [Fact]
+    public void DisplayTimeReusesItsOwnDateAndMonthDayTransformations()
+    {
+        CultureInfo culture = new("en-US");
+        culture.DateTimeFormat.LongDatePattern = culture.DateTimeFormat.MonthDayPattern = "dddd, MMMM d 'display fixture'";
+        using var run = PerformanceDiagnostics.BeginRun("displaytime-pattern", "", "", countEveryEvent: true);
+        for (int index = 0; index < 100; index++)
+        {
+            Assert.Equal("MMM d 'display fixture'", DisplayTime.DatePattern(culture));
+            Assert.Equal("dddd, MMM d 'display fixture'", DisplayTime.MonthDayPattern(culture));
+        }
+        Assert.Equal(new long[] { 2, 1 }, run.Snapshot().Events.Where(item => item.Phase == "displaytime.pattern.build").Select(item => item.Value));
     }
 
     [Theory]
