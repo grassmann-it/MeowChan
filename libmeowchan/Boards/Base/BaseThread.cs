@@ -410,6 +410,12 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
 
     internal void SetOpeningTitle(string? plainText, bool restoreOnly = false, string? html = null)
     {
+        if (restoreOnly)
+        {
+            lock (_stateLock)
+                if (_openingTitle.Length > 0) return;
+        }
+
         string display = ThreadTitleText.FromPlainText(plainText);
         string visible = html == null ? ThreadTitleText.FromVisiblePlainText(plainText) : ThreadTitleText.FromHtml(html);
         string revealed = html == null ? visible : ThreadTitleText.FromHtml(html, showSpoilers: true);
