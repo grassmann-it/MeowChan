@@ -22,7 +22,7 @@ public partial class ArchivePage
 {
     internal Func<IntegrityReadMeter.Scope>? MeasurePreviewReads { get; set; }
 
-    private readonly record struct PendingSize(string PostId, string Key, ArchiveAttachmentRow Row);
+    internal readonly record struct PendingSize(string PostId, ulong Hash, ArchiveAttachmentRow Row);
 
     private int _readerPreviewPrefetchPosts = ReaderPreviewReservation.PrefetchPostsDefault;
     private CancellationTokenSource? _previewSizePass;
@@ -60,13 +60,15 @@ public partial class ArchivePage
         _inlineVideo.ExpandedImages.BeginThread(string.Join('/', resource.Source, resource.Board, resource.Thread));
     }
 
-    private static void ReservePreviewSize(ResourceId resource, string postId, ArchiveAttachmentRow row)
+    internal static void ReservePreviewSize(ResourceId resource, string postId, ArchiveAttachmentRow row)
     {
         if (ReaderPreviewReservation.AspectKey(resource, postId, row.Attachment) is not { } key) return;
         ReaderPreviewAspectMemo memo = ReaderPreviewAspectMemo.Shared;
-        row.RememberAspect = aspect => memo.Remember(key, aspect);
+        ulong hash = ReaderPreviewAspectMemo.Hash(key);
+        row.RememberAspect = aspect => memo.Remember(hash, aspect);
         row.ExpandKey = key;
-        if (row.KnownAspect == null && memo.TryGet(key, out double aspect)) row.KnownAspect = aspect;
+        row.PreviewAspectHash = hash;
+        if (row.KnownAspect == null && memo.TryGet(hash, out double aspect)) row.KnownAspect = aspect;
     }
 
     private void ReserveViewportPreviewSizes(IReadOnlyList<ArchivePostRow> rows, int first, int last,
@@ -85,7 +87,7 @@ public partial class ArchivePage
             ArchivePostRow post = rows[index];
             if (!post.ShowsMedia) return;
             foreach (ArchiveAttachmentRow row in post.Attachments)
-                if (row.KnownAspect == null && row.ExpandKey is { } key) unknown.Add(new(post.Id, key, row));
+                if (row.KnownAspect == null && row.ExpandKey != null) unknown.Add(new(post.Id, row.PreviewAspectHash, row));
         }
 
         for (int index = first; index <= last; index++) Collect(index);
@@ -102,7 +104,7 @@ public partial class ArchivePage
             });
     }
 
-    private async Task ReadPreviewSizesAsync(ResourceId resource, PendingSize[] pending,
+    internal async Task ReadPreviewSizesAsync(ResourceId resource, PendingSize[] pending,
         Task<IReadOnlyList<ArchiveAssetRow>> ready, CancellationToken token)
     {
         try
@@ -121,7 +123,7 @@ public partial class ArchivePage
                     MediaAssetReference? asset = ResolvePreviewSizeAsset(resource, item.PostId, item.Row.Attachment, inventory, manifests);
                     if (asset == null || ReaderPreviewHeaderProbe.TryReadAspect(asset.Path, asset.Length, token) is not { } aspect) continue;
                     token.ThrowIfCancellationRequested();
-                    ReaderPreviewAspectMemo.Shared.Remember(item.Key, aspect);
+                    ReaderPreviewAspectMemo.Shared.Remember(item.Hash, aspect);
                     batch.Add((item.Row, aspect));
                     // Small batches: the nearest rows are reserved within a few header reads, the rest without a post per file.
                     if (batch.Count >= 8) { PublishPreviewSizes(batch.ToArray(), token); batch.Clear(); }

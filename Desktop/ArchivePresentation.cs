@@ -157,6 +157,7 @@ internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
     /// an attachment without a media identity): a recycled or rebuilt post finds its expanded image again by it.
     /// </summary>
     public string? ExpandKey { get; set; }
+    internal ulong PreviewAspectHash { get; set; }
     /// <summary>
     /// Decodes the ordinary preview ahead of time at background priority, kept in the shared preview cache like a visible one; null where
     /// nothing is preloaded (the lists, the large reader). The caller releases the result through <see cref="MediaTileThumbnails.Release"/>.

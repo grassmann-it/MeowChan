@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using Avalonia;
 using MeowChan.Archive;
+using MeowChan.Diagnostics;
 using MeowChan.Storage;
 using MeowChan.Http;
 using SkiaSharp;
@@ -161,9 +162,8 @@ internal sealed class ReaderPreviewAspectMemo
 
     internal int Count { get { lock (_gate) return _young.Count + _old.Count; } }
 
-    internal bool TryGet(string key, out double aspect)
+    internal bool TryGet(ulong hash, out double aspect)
     {
-        ulong hash = Hash(key);
         lock (_gate)
         {
             if (_young.TryGetValue(hash, out float young)) { aspect = young; return true; }
@@ -173,10 +173,9 @@ internal sealed class ReaderPreviewAspectMemo
         return false;
     }
 
-    internal void Remember(string key, double aspect)
+    internal void Remember(ulong hash, double aspect)
     {
         if (!(aspect > 0) || !double.IsFinite(aspect) || aspect > float.MaxValue) return;
-        ulong hash = Hash(key);
         lock (_gate)
         {
             if (_young.ContainsKey(hash)) { _young[hash] = (float)aspect; return; }
@@ -197,6 +196,7 @@ internal sealed class ReaderPreviewAspectMemo
     /// <summary>FNV-1a over the UTF-16 code units: stable for the session, no allocation.</summary>
     internal static ulong Hash(string key)
     {
+        PerformanceDiagnostics.Record("archive.reader.preview-size.hash", "fnv");
         ulong hash = 14695981039346656037UL;
         foreach (char c in key) { hash ^= c; hash *= 1099511628211UL; }
         return hash;

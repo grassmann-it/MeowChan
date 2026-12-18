@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Diagnostics;
@@ -145,25 +146,110 @@ public sealed class ReaderPreviewReservationTests
     public void TheSizeMemoryNeverHoldsMoreThanItsBoundAndKeepsWhatIsUsed()
     {
         ReaderPreviewAspectMemo memo = new(10);
-        memo.Remember("kept", 2);
+        ulong keptKey = ReaderPreviewAspectMemo.Hash("kept");
+        memo.Remember(keptKey, 2);
         for (int index = 0; index < 100; index++)
         {
-            memo.Remember("item" + index, 1 + index / 100d);
+            memo.Remember(ReaderPreviewAspectMemo.Hash("item" + index), 1 + index / 100d);
             Assert.True(memo.Count <= 10);
-            Assert.True(memo.TryGet("kept", out double kept)); // used all along: never forgotten
+            Assert.True(memo.TryGet(keptKey, out double kept)); // used all along: never forgotten
             Assert.Equal(2, kept);
         }
-        Assert.False(memo.TryGet("item0", out _));
-        Assert.True(memo.TryGet("item99", out double last));
+        Assert.False(memo.TryGet(ReaderPreviewAspectMemo.Hash("item0"), out _));
+        Assert.True(memo.TryGet(ReaderPreviewAspectMemo.Hash("item99"), out double last));
         Assert.Equal(1.99, last, 5);
 
         memo.Capacity = 4;
         Assert.True(memo.Count <= 4);
-        memo.Remember("bad", double.NaN); memo.Remember("zero", 0); memo.Remember("negative", -1);
-        Assert.False(memo.TryGet("bad", out _) || memo.TryGet("zero", out _) || memo.TryGet("negative", out _));
+        ulong bad = ReaderPreviewAspectMemo.Hash("bad"), zero = ReaderPreviewAspectMemo.Hash("zero"),
+            negative = ReaderPreviewAspectMemo.Hash("negative");
+        memo.Remember(bad, double.NaN); memo.Remember(zero, 0); memo.Remember(negative, -1);
+        Assert.False(memo.TryGet(bad, out _) || memo.TryGet(zero, out _) || memo.TryGet(negative, out _));
         memo.Clear();
         Assert.Equal(0, memo.Count);
     }
+
+    [Fact]
+    public void SixtyColdReservationsHashOnceEachAndRememberAtBothPublicationPoints() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory directory = new();
+        ArchivePage page = new();
+        try
+        {
+            string path = Path.Combine(directory.Path, "wide.png");
+            byte[] bytes = Encode(300, 200, SKEncodedImageFormat.Png);
+            File.WriteAllBytes(path, bytes);
+            ResourceId resource = new("fixture", "g", Guid.NewGuid().ToString("N"));
+            const string url = "https://offline.invalid/g/wide.png";
+            var attachment = new CapturedAttachment(0, "wide", Url: url, ExpectedSize: bytes.Length);
+            var asset = new MediaAssetReference(new string('a', 64), "wide", "original", "wide.png",
+                path, bytes.Length, new string('b', 64), url, "wide.png", true);
+            MediaAssetSnapshot manifest = new(directory.Path, MediaManifestStatus.Available, 3, "fixture", [asset]);
+            CapturedPost[] posts = Enumerable.Range(1, 63).Select(i =>
+                new CapturedPost(i.ToString(), i, PostFieldPresence.Attachments, Attachments: [attachment])).ToArray();
+            var thread = new ArchivedThreadView(new(resource, url, "", directory.Path, ThreadSourceState.Active,
+                true, default, null, posts.Length, 1), posts);
+            Task<IReadOnlyList<ArchiveAssetRow>> ready = Task.FromResult<IReadOnlyList<ArchiveAssetRow>>(
+                new ArchiveAssetInventory(thread, [new(manifest, asset)], new ArchiveAssetRatings(), CancellationToken.None));
+            ReaderPreviewAspectMemo memo = ReaderPreviewAspectMemo.Shared;
+
+            ArchivePage.PendingSize Pending(CapturedPost post)
+            {
+                ArchiveAttachmentRow row = new(attachment);
+                ArchivePage.ReservePreviewSize(resource, post.PostId, row);
+                Assert.Null(row.KnownAspect);
+                Assert.Equal(ReaderPreviewReservation.AspectKey(resource, post.PostId, attachment), row.ExpandKey);
+                return new(post.PostId, row.PreviewAspectHash, row);
+            }
+
+            // Hold the dispatcher until the worker has queued every batch.
+            void Read(ArchivePage.PendingSize[] pending, CancellationToken token = default) =>
+                page.ReadPreviewSizesAsync(resource, pending, ready, token).GetAwaiter().GetResult();
+
+            using var trace = PerformanceDiagnostics.BeginRun("preview-aspect-hash", "", "", countEveryEvent: true);
+            ArchivePage.PendingSize[] cold = posts.Take(60).Select(Pending).ToArray();
+            Read(cold);
+            foreach (var item in cold)
+            {
+                Assert.Null(item.Row.KnownAspect);
+                Assert.True(memo.TryGet(item.Hash, out double worker));
+                Assert.Equal(1.5, worker);
+                // Force the subsequent dispatcher store to be observable independently of the worker store.
+                memo.Remember(item.Hash, 2);
+            }
+            Dispatcher.UIThread.RunJobs();
+            foreach (var item in cold)
+            {
+                Assert.Equal(1.5, item.Row.KnownAspect);
+                Assert.True(memo.TryGet(item.Hash, out double published));
+                Assert.Equal(1.5, published);
+            }
+            Assert.Equal(60, trace.Snapshot().Events.Count(item => item.Phase == "archive.reader.preview-size.hash"));
+            Assert.DoesNotContain(trace.Snapshot().Events, item => item.Phase == "archive.reader.preview-size.resolver");
+
+            var late = Pending(posts[60]);
+            Read([late]);
+            late.Row.KnownAspect = 2; // The decoded image arrived first.
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, late.Row.KnownAspect);
+            Assert.True(memo.TryGet(late.Hash, out double decoded));
+            Assert.Equal(2, decoded);
+
+            var cancelled = Pending(posts[61]);
+            using CancellationTokenSource stop = new();
+            Read([cancelled], stop.Token);
+            stop.Cancel();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(cancelled.Row.KnownAspect);
+            Assert.True(memo.TryGet(cancelled.Hash, out double learned));
+            Assert.Equal(1.5, learned);
+            var neverRead = Pending(posts[62]);
+            Read([neverRead], stop.Token);
+            Assert.False(memo.TryGet(neverRead.Hash, out _));
+        }
+        finally { page.EndLifetime(); }
+    });
 
     [Fact]
     public void TheIdentityOfAnAttachmentsBytesKeysItsSize()
