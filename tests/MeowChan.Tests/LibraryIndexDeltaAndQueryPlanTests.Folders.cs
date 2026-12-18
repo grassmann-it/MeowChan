@@ -123,6 +123,35 @@ public sealed partial class LibraryIndexDeltaAndQueryPlanTests
     }
 
     [Fact]
+    public void ReplacingFolderEntriesAllocatesOneReferenceArray()
+    {
+        const int count = 50_000;
+        var archived = new MediaLibraryEntry(new("s", "b", "1"), "T", 1, FolderNow, FolderNow, "1", 1, null, 0,
+            null, "/dir", "a1", null, 1, "m", "original", "x.png", SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
+        MediaLibraryEntry folder = archived with { FolderItemId = "folder", Sha256 = FolderDigest("file") };
+        var previous = new MediaLibrarySnapshot(Enumerable.Repeat(archived, count - 2).Append(folder),
+            [new(archived.Thread, 1, [new("/dir", "generation")], true)], ["unrelated warning"], false, [new("/provider", "hash")]);
+        MediaLibraryEntry added = folder with { FolderItemId = "added", Sha256 = null };
+        MediaLibraryEntry[] replacement = [folder, added];
+        MediaLibraryIndexBuilder.WithFolderSources(previous, replacement);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        MediaLibrarySnapshot next = MediaLibraryIndexBuilder.WithFolderSources(previous, replacement)!;
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.InRange(bytes, count * IntPtr.Size, count * IntPtr.Size + 4096L);
+        Assert.Equal(count, next.Entries.Count);
+        Assert.Same(archived, next.Entries[count - 3]);
+        Assert.Same(folder, next.Entries[count - 2]);
+        Assert.Same(added, next.Entries[^1]);
+        replacement[1] = folder;
+        Assert.Same(added, next.Entries[^1]);
+        Assert.Throws<NotSupportedException>(() => ((IList<MediaLibraryEntry>)next.Entries)[0] = added);
+        Assert.Equal(previous.Threads, next.Threads);
+        Assert.Equal(previous.Warnings, next.Warnings);
+        Assert.Equal(previous.ProviderManifests, next.ProviderManifests);
+        Assert.Equal(previous.Complete, next.Complete);
+    }
+
+    [Fact]
     public void AFolderHashPatchesOneEntryOfTheProjectionAndTheIndex()
     {
         using FolderFixture fixture = new();

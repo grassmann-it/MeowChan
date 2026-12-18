@@ -628,10 +628,11 @@ internal static class MediaLibraryIndexBuilder
         bool same = previous.Entries.Count - first == folderEntries.Count;
         for (int index = 0; same && index < folderEntries.Count; index++) same = ReferenceEquals(previous.Entries[first + index], folderEntries[index]);
         if (same) return previous;
-        List<MediaLibraryEntry> entries = new(first + folderEntries.Count);
-        for (int index = 0; index < first; index++) entries.Add(previous.Entries[index]);
-        entries.AddRange(folderEntries);
-        return new MediaLibrarySnapshot(entries, previous.Threads, previous.Warnings, previous.Complete, previous.ProviderManifests);
+        MediaLibraryEntry[] entries = new MediaLibraryEntry[first + folderEntries.Count];
+        for (int index = 0; index < first; index++) entries[index] = previous.Entries[index];
+        for (int index = 0; index < folderEntries.Count; index++) entries[first + index] = folderEntries[index];
+        return MediaLibrarySnapshot.FromSharedEntries(Array.AsReadOnly(entries), previous.Threads, previous.Warnings,
+            previous.Complete, previous.ProviderManifests, Array.Empty<ArchiveThreadSummary>());
     }
 
     // Reuse by generation: the identity is bookkeeping about how the generation was learned, not part of what was read.
