@@ -124,6 +124,7 @@ internal sealed class ManualImportExecutor
         targetVolume?.Require(directory);
         catalog = _catalog.PutBatchAdmitted(batch, catalog.Revision, admission, token);
 
+        HashSet<string>? committedDigests = twins.Count == 0 ? null : new(StringComparer.Ordinal);
         int done = 0, unflushed = 0;
         long bytesDone = 0;
         bool cancelled = false, stopped = false;
@@ -134,7 +135,7 @@ internal sealed class ManualImportExecutor
         {
             ManualImportItem item = items[index];
             bool twin = item.State == ManualImportItemState.Duplicate && twins.ContainsKey(item.Id)
-                && !items.Any(other => other.State == ManualImportItemState.Committed && other.Sha256 == item.Sha256);
+                && !committedDigests!.Contains(item.Sha256);
             if (item.State != ManualImportItemState.Planned && !twin) continue;
             if (stopped || token.IsCancellationRequested) { cancelled |= token.IsCancellationRequested; break; }
             ManualImportCandidate source = twin ? twins[item.Id] : sources[item.Id];
@@ -158,6 +159,7 @@ internal sealed class ManualImportExecutor
             }
             if (outcome.Failure == ManualImportFailure.NoSpace) stopped = true; // Every later copy would fail the same way.
             items[index] = outcome;
+            if (outcome.State == ManualImportItemState.Committed) committedDigests?.Add(outcome.Sha256);
             if (twin) { unflushed++; continue; }
             done++;
             unflushed++;
@@ -176,7 +178,7 @@ internal sealed class ManualImportExecutor
         // A twin whose first file was never published (cancelled or stopped before its turn) is not linked to anything: left out too.
         ManualImportItem[] final = items.Where(item => item.State != ManualImportItemState.Planned
             && !(twins.ContainsKey(item.Id) && item.State == ManualImportItemState.Duplicate
-                && !items.Any(other => other.State == ManualImportItemState.Committed && other.Sha256 == item.Sha256))).ToArray();
+                && !committedDigests!.Contains(item.Sha256))).ToArray();
         batch = batch with
         {
             Items = final, State = ManualImportBatchState.Completed, CompletedAtUtc = Max(Now(), batch.CreatedAtUtc), Cancelled = cancelled,

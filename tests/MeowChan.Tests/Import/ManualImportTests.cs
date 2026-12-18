@@ -549,6 +549,59 @@ public sealed class ManualImportTests
     }
 
     [Fact]
+    public async Task FiftyNewImportsLinkTheirFiftySameSelectionTwinsInOrder()
+    {
+        using Fixture fixture = new();
+        string[] fresh = Enumerable.Range(0, 50).Select(i => fixture.Write($"new-{i:D2}.png", [.. Png, (byte)i])).ToArray();
+        string[] twins = Enumerable.Range(0, 50).Select(i => fixture.Write($"twin-{i:D2}.png", [.. Png, (byte)i])).ToArray();
+        ManualImportPlan plan = await fixture.PlanAsync(new ManualImportRequest([.. fresh, .. twins]));
+        Assert.All(plan.Items.Take(50), item => Assert.Equal(ManualImportDisposition.New, item.Disposition));
+        Assert.All(plan.Items.Skip(50), item => Assert.Equal(ManualImportDisposition.DuplicateInSelection, item.Disposition));
+
+        ManualImportBatch batch = await ImportAsync(fixture, plan, "Fifty pairs");
+        Assert.Equal(100, batch.Items.Count);
+        Assert.All(batch.Items.Take(50), item => Assert.Equal(ManualImportItemState.Committed, item.State));
+        Assert.All(batch.Items.Skip(50), item => Assert.Equal(ManualImportItemState.Duplicate, item.State));
+        Assert.Equal(batch.Items.Take(50).Select(item => item.Sha256), batch.Items.Skip(50).Select(item => item.Sha256));
+        Assert.Equal(plan.Items.Select(item => item.Name), batch.Items.Select(item => item.Name));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReplacementTwinsBecomeLinkTargetsAndUnstartedTwinsAreOmitted(bool cancel)
+    {
+        using Fixture fixture = new();
+        string first = fixture.Write("a.png", Png);
+        string other = fixture.Write("b.jpg", Jpg);
+        string replacement = fixture.Write("c.png", Png);
+        string laterTwin = fixture.Write("d.png", Png);
+        string otherTwin = fixture.Write("e.jpg", Jpg);
+        ManualImportPlan plan = await fixture.PlanAsync(new ManualImportRequest([first, other, replacement, laterTwin, otherTwin]));
+        File.WriteAllBytes(first, [.. Png, 42]);
+
+        using CancellationTokenSource cancellation = new();
+        using ProfileAdmissionToken admission = fixture.Lease.Admission.EnterStoreWriter();
+        ManualImportResult result = await fixture.Executor().ExecuteAsync(plan, new ManualImportOptions("Replacement", []),
+            fixture.Downloads, admission, new SynchronousProgress<ManualImportCopyProgress>(progress =>
+            {
+                if (cancel && progress.FilesDone == 1) cancellation.Cancel();
+            }), cancellation.Token);
+
+        Assert.Equal(cancel, result.Batch.Cancelled);
+        Assert.Equal(ManualImportFailure.Changed, result.Batch.Items[0].Failure);
+        if (cancel)
+            Assert.Equal(["a.png"], result.Batch.Items.Select(item => item.Name));
+        else
+        {
+            Assert.Equal([ManualImportItemState.Failed, ManualImportItemState.Committed, ManualImportItemState.Committed,
+                ManualImportItemState.Duplicate, ManualImportItemState.Duplicate], result.Batch.Items.Select(item => item.State));
+            Assert.Equal(2, result.Copied);
+            Assert.Equal(2, result.Linked);
+        }
+    }
+
+    [Fact]
     public async Task AChangedSourceFailsAloneAndAForeignFileAtTheDestinationIsNeverOverwritten()
     {
         using Fixture fixture = new();
