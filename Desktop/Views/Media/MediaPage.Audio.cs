@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -109,7 +108,7 @@ public sealed partial class MediaPage
     }
 
     /// <summary>The index without provider videos the current content boundary withholds: never open, count or cache those.</summary>
-    private static MediaLibrarySnapshot SoundProbeSnapshot(MediaLibrarySnapshot snapshot,
+    internal static MediaLibrarySnapshot SoundProbeSnapshot(MediaLibrarySnapshot snapshot,
         Func<BooruContentProfileSnapshot>? readProfile, Func<BooruCatalogSnapshot?>? readCatalog)
     {
         BooruContentFilter? filter = null;
@@ -129,9 +128,20 @@ public sealed partial class MediaPage
                 { return null; }
             };
         MediaContentBoundary boundary = new(filter, safeCatalog);
-        if (snapshot.Entries.All(boundary.Allows)) return snapshot;
-        return new MediaLibrarySnapshot(snapshot.Entries.Where(boundary.Allows),
-            snapshot.Threads, snapshot.Warnings, snapshot.Complete, snapshot.ProviderManifests);
+        IReadOnlyList<MediaLibraryEntry> entries = snapshot.Entries;
+        List<MediaLibraryEntry>? allowed = null;
+        for (int index = 0; index < entries.Count; index++)
+        {
+            MediaLibraryEntry entry = entries[index];
+            if (boundary.Allows(entry)) allowed?.Add(entry);
+            else if (allowed == null)
+            {
+                allowed = new List<MediaLibraryEntry>(entries.Count - 1);
+                for (int previous = 0; previous < index; previous++) allowed.Add(entries[previous]);
+            }
+        }
+        return allowed == null ? snapshot : MediaLibrarySnapshot.FromSharedEntries(allowed.AsReadOnly(),
+            snapshot.Threads, snapshot.Warnings, snapshot.Complete, snapshot.ProviderManifests, snapshot.ArchiveThreads);
     }
 
     // Runs on the thread pool without blocking it; everything it shows goes through the dispatcher.

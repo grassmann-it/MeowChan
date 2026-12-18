@@ -10,6 +10,67 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaAudioContentBoundaryTests
 {
     [Theory]
+    [InlineData(0, false)]
+    [InlineData(89999, false)]
+    [InlineData(99999, false)]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    public async Task ProbeFiltersEachOccurrenceOnceAndNeverOpensAWithheldVideo(int withheldAt, bool profileFails)
+    {
+        const int count = 100000;
+        MediaLibraryEntry ordinary = new(new ResourceId("src", "g", "100"), "Archive", 0, DateTimeOffset.UnixEpoch, null,
+            null, null, null, null, null, "/media", "a", new string('a', 64), 1,
+            "a", "original", "a.png", SavedMediaKind.Image, MediaLibraryPresence.Present, true, false);
+        MediaLibraryEntry allowed = profileFails ? ordinary : ordinary with { Thread = BooruMediaIdentity.Thread("41"), BooruPostId = "41" };
+        MediaLibraryEntry allowedVideo = allowed with { Kind = SavedMediaKind.Video, Name = "a.webm" };
+        MediaLibraryEntry withheld = allowedVideo with { Thread = BooruMediaIdentity.Thread("42"), BooruPostId = "42", Sha256 = new string('b', 64) };
+        MediaLibraryEntry[] items = Enumerable.Repeat(allowed, count).ToArray();
+        items[withheldAt == 0 ? 1 : 0] = allowedVideo;
+        if (withheldAt >= 0) items[withheldAt] = withheld;
+        MediaLibrarySnapshot empty = MediaLibrarySnapshot.Empty;
+        MediaLibrarySnapshot snapshot = MediaLibrarySnapshot.FromSharedEntries(Array.AsReadOnly(items), empty.Threads, empty.Warnings, true,
+            empty.ProviderManifests, empty.ArchiveThreads);
+        BooruContentSettings rules = new(BooruPostClaimRating.General, "", []);
+        int catalogReads = 0, contentChecks = 0;
+        BooruCatalogSnapshot catalog = new(1, [Post("41", BooruPostClaimRating.General), Post("42", BooruPostClaimRating.Explicit)], [])
+        {
+            ContentUnconfirmed = _ => { contentChecks++; return false; }
+        };
+        if (!profileFails)
+        {
+            MediaContentBoundary originalBoundary = new(new BooruContentFilter(1, rules), () => catalog);
+            IReadOnlyList<MediaLibraryEntry> original = snapshot.Entries.All(originalBoundary.Allows) ? snapshot.Entries
+                : snapshot.Entries.Where(originalBoundary.Allows).ToArray();
+            Assert.Equal(withheldAt < 0 ? count : count - 1, original.Count);
+            Assert.Equal(count + (withheldAt < 0 ? 0 : withheldAt + 1), contentChecks);
+            contentChecks = 0;
+        }
+        MediaLibrarySnapshot candidate = MediaPage.SoundProbeSnapshot(snapshot,
+            () => profileFails ? throw new IOException("profile unavailable") : new(BooruContentProfileState.Ready, rules, new(1, rules)),
+            () => { catalogReads++; return catalog; });
+
+        Assert.Equal(profileFails ? 0 : count, contentChecks);
+        Assert.Equal(profileFails ? 0 : 1, catalogReads);
+        if (withheldAt < 0) Assert.Same(snapshot, candidate);
+        else Assert.Equal(items.Where(entry => !ReferenceEquals(entry, withheld)), candidate.Entries);
+        Assert.Same(snapshot.Threads, candidate.Threads);
+        Assert.Same(snapshot.Warnings, candidate.Warnings);
+        Assert.Same(snapshot.ProviderManifests, candidate.ProviderManifests);
+        Assert.True(candidate.Complete);
+
+        List<MediaLibraryEntry> opens = new();
+        await MediaLibraryAudioScanner.ScanAsync(candidate, MediaAudioMap.Empty, (entry, _) =>
+        {
+            opens.Add(entry);
+            return Task.FromResult<Stream?>(null);
+        });
+        Assert.Same(allowedVideo, Assert.Single(opens));
+
+        static BooruPostRecord Post(string id, BooruPostClaimRating rating) => new("danbooru", id,
+            new("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating), DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(false, false)]
