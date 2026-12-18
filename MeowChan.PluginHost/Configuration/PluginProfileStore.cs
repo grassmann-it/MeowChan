@@ -276,6 +276,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     }
                     bool canSerializePermissions = repairRestrictedSources is null || repairPermissionGate is not null;
                     bool booruFamily = BundledBooruStartup.IsFamily(pluginId);
+                    PluginReleaseSnapshot? relocatedRepair = null;
                     if (movedLocalBasis is null && !localMoveNeedsReview && canSerializePermissions && present.Length == 1)
                     {
                         PluginCandidateSnapshot replacement = ToSnapshot(present[0]);
@@ -286,6 +287,16 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         {
                             candidate = replacement;
                             movedBundle = replacement.CandidateId != selected;
+                        }
+                        else if (binding is not null && candidate?.IsPresent != true && proofs is not null &&
+                            BundledCandidateMigration.RelocatedRepairTarget(document, old, binding, replacement, proofs) is { } relocated)
+                        {
+                            // Keep the original selection and consent. Publish the new physical target
+                            // only after verification, permission checks and successful activation.
+                            candidate = replacement;
+                            relocatedRepair = relocated;
+                            binding = binding with { TargetCandidateId = replacement.CandidateId };
+                            automaticBinding = binding;
                         }
                     }
                     bool buildChanged = candidate?.Artifact is not null && previous.HasHistory &&
@@ -325,29 +336,32 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         {
                             // Do not fall back to generic settings migration if the reviewed Pending
                             // release was replaced or lost before the first successful activation.
-                            bindingMatches = canSerializePermissions && MatchingBasis(old, candidate!.CandidateId) is { } reviewed &&
+                            bindingMatches = canSerializePermissions && (relocatedRepair ?? MatchingBasis(old, candidate!.CandidateId)) is { } reviewed &&
                                 reviewed.ExecutionRevision == binding.TargetExecutionRevision &&
                                 BundledCandidateMigration.DescriptionHash(reviewed.Description) == binding.ReviewedDescriptionFingerprint;
                         }
-                        if (bindingMatches && buildChanged)
-                        {
-                            try
-                            {
-                                await PluginInstallationInventory.VerifyRepairTargetAsync(currentSlot![0], candidate!.Artifact!,
-                                    candidate.Description!, cancellationToken).ConfigureAwait(false);
-                                document = WithCurrentRepairRestrictions(document);
-                                bindingMatches = !BundledFamilyExpansion.HasPriorAuthority(document, added) &&
-                                    !BundledCandidateMigration.HasOwnerConflict(state, pluginId, candidate.Description!);
-                            }
-                            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException)
-                            { bindingMatches = false; }
-                        }
                     }
-                    sdkUpgrade = !booruFamily && !movedBundle && buildChanged && canSerializePermissions && candidate?.Description is { } sdkDescription &&
+                    if (bindingMatches && binding is not null && (relocatedRepair is not null || binding.AddedSourceId is not null && buildChanged))
+                    {
+                        try
+                        {
+                            var current = proofs!.Single(p => p.SlotId == binding.SlotId);
+                            await PluginInstallationInventory.VerifyRepairTargetAsync(current, candidate!.Artifact!,
+                                candidate.Description!, cancellationToken).ConfigureAwait(false);
+                            document = WithCurrentRepairRestrictions(document);
+                            if (binding.AddedSourceId is { } source && buildChanged)
+                                bindingMatches = !BundledFamilyExpansion.HasPriorAuthority(document, source) &&
+                                    !BundledCandidateMigration.HasOwnerConflict(state, pluginId, candidate.Description!);
+                        }
+                        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException)
+                        { bindingMatches = false; }
+                    }
+                    bool considerInPlaceUpdate = relocatedRepair is null && !booruFamily && !movedBundle && buildChanged && canSerializePermissions;
+                    sdkUpgrade = considerInPlaceUpdate && candidate?.Description is { } sdkDescription &&
                         !startup.Any(other => other.PluginId != pluginId && other.Description is { } otherDescription &&
                             sdkDescription.Sources.Any(source => otherDescription.Sources.Any(item => item.SourceId == source.SourceId))) &&
                         BundledCandidateMigration.CanAutomaticallyUpgradeSdk(document, old, candidate, previous, proofs, present.Length);
-                    bool automaticBundleUpdate = booruUpdate is not null || movedBundle || sdkUpgrade || !booruFamily && buildChanged && canSerializePermissions &&
+                    bool automaticBundleUpdate = booruUpdate is not null || movedBundle || sdkUpgrade || considerInPlaceUpdate &&
                         BundledCandidateMigration.CanAutomaticallyUpdateKnownBundle(document, old, candidate, previous, proofs, present.Length);
                     string? sdkPermissions = sdkUpgrade
                         ? BundledRepairPermissionReview.Json(document, old, candidate!) : null;
@@ -451,12 +465,14 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     // An accepted automatic update (SDK bridge or #130 in-place carry-over) rechecked its rights above.
                     else if (deliveredCandidate && !automaticBundleUpdate && (repairRestrictedSources is not null && repairPermissionGate is null
                         ? BundledCandidateMigration.HasInheritedRights(document, old, candidate, buildChanged)
-                        : BundledCandidateMigration.HasUnreviewedInheritedRights(document, old, candidate, buildChanged)))
+                        : BundledCandidateMigration.HasUnreviewedInheritedRights(document, old, candidate, binding, buildChanged)))
                         next = next with { Problem = PluginActivationProblems.InheritedGrantsBlocked };
                     else
                     {
                         PluginReleaseSnapshot? basis = MatchingBasis(old, candidate.CandidateId);
-                        if (movedLocalBasis is not null)
+                        if (relocatedRepair is not null)
+                            release = relocatedRepair;
+                        else if (movedLocalBasis is not null)
                             release = new(candidate.CandidateId, candidate.Artifact, candidate.Description, movedLocalBasis.Configuration);
                         else if (automaticBundleUpdate)
                             release = new(candidate.CandidateId, candidate.Artifact, candidate.Description,

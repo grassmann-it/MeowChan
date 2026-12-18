@@ -59,7 +59,7 @@ internal sealed record BundledRepairBinding(string PluginId, string SelectedCand
     // Confirmation can replace the only Pending snapshot before any successful activation.
     // Retain the exact proven OLD release, not merely NEW Pending as the comparison basis.
     public PluginReleaseSnapshot? OriginalRelease { get; init; }
-    // Explicit UI consent is scoped to TargetCandidateId + TargetExecutionRevision
+    // Explicit UI consent is scoped to the proven delivery at TargetCandidateId + TargetExecutionRevision
     // and the exact effective permissions (including filter-grant revisions).
     public string? ReauthorizedPermissionFingerprint { get; init; }
     // Optional on legacy bindings. Material declaration consent is exact, even if a provider
@@ -231,7 +231,7 @@ internal static class BundledCandidateMigration
                      (b.AddedSourceId is null || b.OriginalRelease is { } original && c.Description is { } targetDescription &&
                           BundledFamilyExpansion.AddedSource(b.SlotId, original.Description, targetDescription) == b.AddedSourceId &&
                           !BundledFamilyExpansion.HasPriorAuthority(document, b.AddedSourceId)) &&
-                    !HasUnreviewedInheritedRights(document, plugin, c, previous.ExecutionRevision != c.Artifact.ExecutionRevision)))) continue;
+                    !HasUnreviewedInheritedRights(document, plugin, c, b, previous.ExecutionRevision != c.Artifact.ExecutionRevision)))) continue;
             if (!previous.Missing && plugin.Active is not null && document.Bindings.Any(b => b.PluginId == plugin.PluginId &&
                 b.SelectedCandidateId == selected && b.TargetCandidateId == plugin.Active.CandidateId &&
                 b.TargetExecutionRevision == plugin.Active.ExecutionRevision && plugin.Candidates.Any(c =>
@@ -305,18 +305,45 @@ internal static class BundledCandidateMigration
         IReadOnlyList<DeliveredCandidateProvenance>? currentDelivery, int presentCount) =>
         plugin.Pinned is null && CanCarryKnownBundleInPlace(document, plugin, candidate, previous, currentDelivery, presentCount, pinnedRelease: false);
 
+    // A repair may be pending on a vanished AppImage mount, or already active before
+    // an installation moved. Only the physical root may change. The pending settings
+    // belong to the reviewed target, never to an unrelated old selection.
+    internal static PluginReleaseSnapshot? RelocatedRepairTarget(BundledProfileDocument document,
+        PluginActivationSnapshot plugin, BundledRepairBinding binding, PluginCandidateSnapshot candidate,
+        IReadOnlyList<DeliveredCandidateProvenance> currentDelivery)
+    {
+        if ((plugin.Pending ?? plugin.Active ?? plugin.LastGood) is not { } reviewed ||
+            reviewed.CandidateId != binding.TargetCandidateId || reviewed.ExecutionRevision != binding.TargetExecutionRevision ||
+            candidate is not { IsPresent: true, Problem: null, Artifact: { } artifact, Description: { } description } ||
+            !SameExecutableAndDescription(reviewed, candidate) ||
+            HasOwnerConflict(document.Profile, plugin.PluginId, description) ||
+            SdkValidation.ValidateConfiguration(description, reviewed.Configuration).Count != 0 ||
+            currentDelivery.Where(p => p.SlotId == binding.SlotId).ToArray() is not [var current] ||
+            !Matches(current, candidate)) return null;
+
+        var prior = document.Provenance.SingleOrDefault(p => p.CandidateId == binding.TargetCandidateId &&
+            p.ExecutionRevision == binding.TargetExecutionRevision);
+        if (prior is null || prior != (current with { CandidateId = prior.CandidateId, CandidatePath = prior.CandidatePath }))
+            return null;
+        return new(candidate.CandidateId, artifact, description, reviewed.Configuration);
+    }
+
     // A versioned install directory (or Debug/Release output) changes the path-derived candidate ID.
     // Only the exact old delivered release can follow its slot. Relocation cannot carry special
     // permissions, authorizations from a previous repair, or a changed declaration.
     internal static bool CanAutomaticallyFollowMovedBundle(BundledProfileDocument document, PluginActivationSnapshot plugin,
         PluginCandidateSnapshot candidate, PreReplacementBasis previous, IReadOnlyList<DeliveredCandidateProvenance>? currentDelivery)
     {
+        // An explicitly reselected legacy plugin has only Pending before its first start.
+        // Its proven selection may follow the identical executable, never a rebuild.
         PluginReleaseSnapshot? established = plugin.Active ?? plugin.LastGood;
+        PluginReleaseSnapshot? selected = established ?? plugin.Pending;
         if (currentDelivery is null || plugin.Pinned is not null || previous.Missing ||
-            previous.Provenance is not { } oldProof || previous.Release is not { } oldRelease || established is null ||
-            established.CandidateId != plugin.SelectedCandidateId || established.CandidateId != previous.CandidateId ||
-            established.ExecutionRevision != previous.ExecutionRevision || candidate.CandidateId == established.CandidateId ||
-            plugin.Pending is { } pending && (pending.CandidateId != established.CandidateId || pending.ExecutionRevision != established.ExecutionRevision) ||
+            previous.Provenance is not { } oldProof || previous.Release is not { } oldRelease || selected is null ||
+            selected.CandidateId != plugin.SelectedCandidateId || selected.CandidateId != previous.CandidateId ||
+            selected.ExecutionRevision != previous.ExecutionRevision || candidate.CandidateId == selected.CandidateId ||
+            established is null && !SameExecutableAndDescription(selected, candidate) ||
+            plugin.Pending is { } pending && (pending.CandidateId != selected.CandidateId || pending.ExecutionRevision != selected.ExecutionRevision) ||
             document.Bindings.Any(binding => binding.PluginId == plugin.PluginId) ||
             candidate is not { IsPresent: true, Problem: null, Artifact: not null, Description: { } description } ||
             HasInheritedRights(document, plugin, candidate, changed: true) ||
@@ -622,13 +649,12 @@ internal static class BundledCandidateMigration
          (target.Description?.Sources.Any(s => document.RestrictedSourceIds.Contains(s.SourceId, StringComparer.Ordinal)) ?? false));
 
     internal static bool HasUnreviewedInheritedRights(BundledProfileDocument document, PluginActivationSnapshot plugin,
-        PluginCandidateSnapshot target, bool changed)
+        PluginCandidateSnapshot target, BundledRepairBinding? binding, bool changed)
     {
         if (!HasInheritedRights(document, plugin, target, changed)) return false;
-        BundledRepairBinding? binding = document.Bindings.SingleOrDefault(b => b.PluginId == plugin.PluginId &&
-            b.SelectedCandidateId == plugin.SelectedCandidateId && b.TargetCandidateId == target.CandidateId &&
-            b.TargetExecutionRevision == target.Artifact?.ExecutionRevision);
-        return binding?.ReauthorizedPermissionFingerprint is not { } fingerprint ||
+        return binding?.ReauthorizedPermissionFingerprint is not { } fingerprint || binding.PluginId != plugin.PluginId ||
+            binding.SelectedCandidateId != plugin.SelectedCandidateId || binding.TargetCandidateId != target.CandidateId ||
+            binding.TargetExecutionRevision != target.Artifact?.ExecutionRevision ||
             fingerprint != BundledRepairPermissionReview.Fingerprint(BundledRepairPermissionReview.Json(document, plugin, target));
     }
 

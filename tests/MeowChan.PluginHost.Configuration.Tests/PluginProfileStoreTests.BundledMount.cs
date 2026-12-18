@@ -76,6 +76,93 @@ public sealed partial class PluginProfileStoreTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BundledMountLegacyReselectionFollowsOnlyTheSameBuildBeforeFirstActivation(bool identical)
+    {
+        var legacy = await Delivered("legacy", "old");
+        var state = await Store().ApplyStartupAsync([legacy.Candidate], 0);
+        var selected = await Delivered("first", "new");
+        state = await Store().ApplyBundledStartupAsync([selected.Candidate], [selected.Proof], [], state.Revision);
+        var row = Assert.Single((await Store().PreviewBundledReselectionsAsync()).Rows);
+        state = await Store().ConfirmBundledReselectionAsync(row, state.Revision);
+        Assert.Null(state.Plugins[0].LastGood);
+        var next = await Delivered("second", identical ? "new" : "another");
+        state = await Store().ApplyBundledStartupAsync([next.Candidate], [next.Proof], [], state.Revision);
+        if (identical)
+        {
+            await AssertRepairedMountAsync(state, next.Proof);
+            Assert.Equal(next.Proof.CandidateId, state.Plugins[0].SelectedCandidateId);
+        }
+        else
+        {
+            Assert.Null(state.Plugins[0].Active);
+            Assert.Equal(selected.Proof.CandidateId, state.Plugins[0].Pending!.CandidateId);
+            Assert.True(Assert.Single((await Store().PreviewBundledRepairsAsync()).Rows).CanConfirm);
+        }
+    }
+
+    [Theory]
+    [InlineData("build")]
+    [InlineData("slot")]
+    [InlineData("description")]
+    [InlineData("local")]
+    [InlineData("ambiguous")]
+    [InlineData("cache")]
+    [InlineData("assembly")]
+    [InlineData("permission")]
+    public async Task BundledMountDoesNotRedirectConsentToUnverifiedOrChangedTargets(string change)
+    {
+        var old = await SdkDelivery("dev", "old", "1.1.0");
+        var state = await Store().ApplyBundledStartupAsync([old.Candidate], [old.Proof], [], 0);
+        var reviewed = await SdkDelivery("first", "new", "1.2.0");
+        state = await Store().ApplyBundledStartupAsync([reviewed.Candidate], [reviewed.Proof], [], state.Revision);
+        var row = Assert.Single((await Store().PreviewBundledRepairsAsync()).Rows);
+        state = await Store().ConfirmBundledRepairAsync(row, state.Revision);
+        var next = await SdkDelivery("second", change == "build" ? "another" : "new", "1.2.0",
+            fileName: change == "slot" ? "other.plugin.json" : "fixture.plugin.json");
+        if (change == "description") next = await Redeclared(next, d => d with { Name = "Unreviewed" });
+        if (change == "cache") await File.WriteAllTextAsync(next.Candidate.Artifact!.AssemblyPath, "corrupt");
+        if (change == "assembly") await File.WriteAllTextAsync(Path.Combine(profile, "second", "plugins", "fixture.dll"), "corrupt");
+        var candidates = new List<PluginCandidateObservation> { next.Candidate };
+        if (change == "ambiguous") candidates.Add((await Delivered("extra", "new", source: true)).Candidate);
+        state = await Store().ApplyBundledStartupAsync(candidates, change == "local" ? [] : [next.Proof],
+            change == "permission" ? ["shared"] : [], state.Revision);
+        var plugin = Assert.Single(state.Plugins);
+        Assert.Null(plugin.Active);
+        Assert.Equal(reviewed.Proof.CandidateId, plugin.Pending!.CandidateId);
+        Assert.Equal(old.Proof.CandidateId, plugin.LastGood!.CandidateId);
+        Assert.Equal(reviewed.Proof.CandidateId, (await StoredSdkBinding(Store())).GetProperty("targetCandidateId").GetString());
+        if (change == "permission") Assert.True(Assert.Single((await Store().PreviewBundledRepairsAsync()).Rows).CanReauthorize);
+        if (change == "build") Assert.True(Assert.Single((await Store().PreviewBundledRepairsAsync()).Rows).CanConfirm);
+    }
+
+    [Fact]
+    public async Task BundledMountKeepsExplicitlyReviewedSettingsAndRejectsChangedGrants()
+    {
+        var old = await Delivered("dev", "old");
+        var state = await Store().ApplyBundledStartupAsync([old.Candidate], [old.Proof], [], 0);
+        state = await Store().SetGrantAsync("test.plugin", "dimensions", new("source"), FilterDataAccess.OriginalImage, state.Revision);
+        var reviewed = await Delivered("first", "new", settings: NumberSchema("2", 5));
+        state = await Store().ApplyBundledStartupAsync([reviewed.Candidate], [reviewed.Proof], [], state.Revision);
+        var row = Assert.Single((await Store().PreviewBundledRepairsAsync()).Rows);
+        var settings = state.Plugins[0].LastGood!.Configuration with { PluginSettings = Values("2", 73) };
+        state = await Store().ConfirmBundledChangeAsync(row, settings, true, true, state.Revision);
+        state = await Store().SetGrantAsync("test.plugin", "dimensions", new("other"), FilterDataAccess.OriginalImage, state.Revision);
+        var next = await Delivered("second", "new", settings: NumberSchema("2", 5));
+        state = await Store().ApplyBundledStartupAsync([next.Candidate], [next.Proof], [], state.Revision);
+        Assert.Null(state.Plugins[0].Active);
+        Assert.Equal(73, Number(state.Plugins[0].Pending!));
+        row = Assert.Single((await Store().PreviewBundledRepairsAsync()).Rows);
+        state = await Store().ConfirmBundledChangeAsync(row, settings, true, true, state.Revision);
+        var final = await Delivered("third", "new", settings: NumberSchema("2", 5));
+        state = await Store().ApplyBundledStartupAsync([final.Candidate], [final.Proof], [], state.Revision);
+        await AssertRepairedMountAsync(state, final.Proof);
+        Assert.Equal(73, Number(Active(state)));
+        Assert.Equal(2, state.Grants.Count);
+    }
+
     private async Task AssertRepairedMountAsync(PluginProfileSnapshot state, DeliveredCandidateProvenance current)
     {
         var plugin = Assert.Single(state.Plugins);
