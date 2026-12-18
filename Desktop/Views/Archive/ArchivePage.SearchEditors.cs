@@ -363,7 +363,7 @@ public partial class ArchivePage
     {
         get
         {
-            try { return AppliedSearchSpec == null || ArchiveSearchSpecJson.Serialize(ReadSearchDraft(validateFields: false)) != ArchiveSearchSpecJson.Serialize(AppliedSearchSpec); }
+            try { return AppliedSearchSpec == null || !ReadSearchDraft(validateFields: false).HasSameSerializedValues(AppliedSearchSpec); }
             catch { return true; }
         }
     }

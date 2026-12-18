@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using MeowChan.Interfaces;
 
 namespace MeowChan.Archive;
@@ -128,10 +129,40 @@ public sealed class ArchiveSearchSpec : IEquatable<ArchiveSearchSpec>
         _ => throw new ArgumentOutOfRangeException(nameof(filter))
     };
 
-    public bool Equals(ArchiveSearchSpec? other) => other != null && SchemaVersion == other.SchemaVersion && Text == other.Text
-        && Sources.SequenceEqual(other.Sources) && Boards.SequenceEqual(other.Boards) && SourceStates.SequenceEqual(other.SourceStates)
+    public bool Equals(ArchiveSearchSpec? other) => Equals(other, serializedText: false);
+
+    // The draft marker historically compares the wire values. JSON replaces unpaired UTF-16
+    // surrogates with U+FFFD, including in exact catalog identities.
+    internal bool HasSameSerializedValues(ArchiveSearchSpec? other) => Equals(other, serializedText: true);
+
+    private bool Equals(ArchiveSearchSpec? other, bool serializedText) => other != null && SchemaVersion == other.SchemaVersion
+        && (serializedText
+            ? JsonTextEquals(Text, other.Text)
+                && SameSequence(Sources, other.Sources, JsonTextEquals)
+                && SameSequence(Boards, other.Boards, static (left, right) =>
+                    JsonTextEquals(left.Source, right.Source) && JsonTextEquals(left.Board, right.Board))
+            : Text == other.Text && Sources.SequenceEqual(other.Sources) && Boards.SequenceEqual(other.Boards))
+        && SourceStates.SequenceEqual(other.SourceStates)
         && CaptureEnabled == other.CaptureEnabled && HasPosts == other.HasPosts && Sort == other.Sort
         && WorkFilter == other.WorkFilter && Equals(DateRange, other.DateRange) && Equals(Tags, other.Tags) && Scope == other.Scope;
+
+    private static bool SameSequence<T>(IReadOnlyList<T> left, IReadOnlyList<T> right, Func<T, T, bool> same)
+    {
+        if (left.Count != right.Count) return false;
+        for (int i = 0; i < left.Count; i++)
+            if (!same(left[i], right[i])) return false;
+        return true;
+    }
+
+    private static bool JsonTextEquals(string? left, string? right)
+    {
+        if (left == right) return true;
+        if (left == null || right == null || left.Length != right.Length) return false;
+        StringRuneEnumerator first = left.EnumerateRunes(), second = right.EnumerateRunes();
+        while (first.MoveNext())
+            if (!second.MoveNext() || first.Current != second.Current) return false;
+        return !second.MoveNext();
+    }
     public override bool Equals(object? obj) => obj is ArchiveSearchSpec other && Equals(other);
     public override int GetHashCode()
     {
