@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -29,6 +30,50 @@ namespace MeowChan.DesktopTests;
 public sealed class DownloadsBooruWatcherTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 2, 15, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void SegmentCountsVisitEachRawFindingOnceAndKeepTheSelectedSpecialCountBeforeWithdrawals()
+    {
+        const string source = "danbooru";
+        DownloadsWatcherFinding[] findings = Enumerable.Range(1, 500)
+            .Select(id => new DownloadsWatcherFinding(BooruPostKey.FromLegacy(source, id.ToString()), Now,
+                (DownloadsWatcherFindingState)((id - 1) % 5))).ToArray();
+        CountingFindings rows = new(findings);
+        HashSet<BooruPostKey> withdrawn = [findings[0].Post, findings[1].Post, findings[3].Post];
+        Span<int> counts = stackalloc int[7];
+
+        Assert.Equal(100, MainWindow.CountWatcherFindings(rows, withdrawn, MainWindow.FindingFilter.Found, counts));
+        Assert.Equal(500, rows.Reads);
+        Assert.Equal(new[] { 497, 99, 99, 299, 99, 100, 100 }, counts.ToArray());
+
+        Assert.Null(MainWindow.CountWatcherFindings(null, withdrawn, MainWindow.FindingFilter.Found, counts));
+        Assert.Equal(0, MainWindow.CountWatcherFindings([], withdrawn, MainWindow.FindingFilter.Other, counts));
+        Assert.All(counts.ToArray(), count => Assert.Equal(0, count));
+        Assert.Equal(0, MainWindow.CountWatcherFindings([findings[4] with { State = (DownloadsWatcherFindingState)99 }],
+            withdrawn, MainWindow.FindingFilter.Other, counts));
+        Assert.Equal(new[] { 1, 0, 0, 1, 0, 0, 0 }, counts.ToArray());
+    }
+
+    private sealed class CountingFindings(DownloadsWatcherFinding[] rows) : IReadOnlyList<DownloadsWatcherFinding>
+    {
+        public int Reads { get; private set; }
+        public int Count => rows.Length;
+        public DownloadsWatcherFinding this[int index]
+        {
+            get
+            {
+                Reads++;
+                return rows[index];
+            }
+        }
+
+        public IEnumerator<DownloadsWatcherFinding> GetEnumerator()
+        {
+            for (int i = 0; i < Count; i++) yield return this[i];
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 
     [Fact]
     public void FilterDistinguishesUserPauseCheckRetryAndBlocking()
@@ -544,11 +589,19 @@ public sealed class DownloadsBooruWatcherTests
             Assert.False(onlyNew.IsChecked ?? false);
             Assert.Equal("8", Assert.IsType<InspectorKeyedMediaItem>(findings.Items[0]).Key.PostId);
             Assert.Contains(findings.Items.Cast<InspectorKeyedMediaItem>(), row => row.Key.PostId == "10");
+            var stateFilter = window.FindControl<SelectingItemsControl>("DownloadsWatcherStateFilter")!;
+            var all = Assert.IsType<CountedPopupOption>(stateFilter.Items[(int)MainWindow.FindingFilter.All]);
+            var other = Assert.IsType<CountedPopupOption>(stateFilter.Items[(int)MainWindow.FindingFilter.Other]);
+            string total = 11.ToString("N0", Texts.Culture);
+            Assert.Equal(total, all.Count);
+            Assert.Equal(total, other.Count);
 
             onlyNew.IsChecked = true;
             onlyNew.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             DownloadsWatcherFinding added = Assert.Single(findings.Items.Cast<InspectorKeyedMediaItem>()).Finding;
             Assert.Equal(("8", DownloadsWatcherFindingState.Found), (added.Post.PostId, added.State));
+            Assert.Equal(total, all.Count);
+            Assert.Equal(total, other.Count);
             await BooruTestSupport.WaitAsync(() => History(session, watcher).PostIds.Contains("8"), "new finding committed");
             Assert.DoesNotContain("90", History(session, watcher).PostIds);
 

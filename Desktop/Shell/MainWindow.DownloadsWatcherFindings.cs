@@ -28,7 +28,7 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private enum FindingFilter { All, Saved, Pending, Other, Found, Cancelled, Unavailable }
+    internal enum FindingFilter { All, Saved, Pending, Other, Found, Cancelled, Unavailable }
     private sealed class FindingSegments() : WorkspaceSegments(4, equalWidth: true)
     {
         private readonly TrimTipTextBlock _menuLabel = new();
@@ -279,16 +279,42 @@ public partial class MainWindow
         read?.Dispose();
     }
 
+    private static FindingFilter FindingCategory(DownloadsWatcherFindingState state) => state switch
+    {
+        DownloadsWatcherFindingState.Local => FindingFilter.Saved,
+        DownloadsWatcherFindingState.Pending => FindingFilter.Pending,
+        DownloadsWatcherFindingState.Found => FindingFilter.Found,
+        DownloadsWatcherFindingState.Cancelled => FindingFilter.Cancelled,
+        DownloadsWatcherFindingState.LocalUnavailable => FindingFilter.Unavailable,
+        _ => FindingFilter.Other
+    };
+
     private static bool MatchesFindingFilter(DownloadsWatcherFinding finding, FindingFilter filter) => filter switch
     {
-        FindingFilter.Saved => finding.State == DownloadsWatcherFindingState.Local,
-        FindingFilter.Pending => finding.State == DownloadsWatcherFindingState.Pending,
-        FindingFilter.Other => finding.State is not (DownloadsWatcherFindingState.Local or DownloadsWatcherFindingState.Pending),
-        FindingFilter.Found => finding.State == DownloadsWatcherFindingState.Found,
-        FindingFilter.Cancelled => finding.State == DownloadsWatcherFindingState.Cancelled,
-        FindingFilter.Unavailable => finding.State == DownloadsWatcherFindingState.LocalUnavailable,
+        FindingFilter.Other => FindingCategory(finding.State) >= FindingFilter.Other,
+        FindingFilter.Saved or FindingFilter.Pending or FindingFilter.Found or FindingFilter.Cancelled or FindingFilter.Unavailable =>
+            FindingCategory(finding.State) == filter,
         _ => true
     };
+
+    internal static int? CountWatcherFindings(IReadOnlyList<DownloadsWatcherFinding>? rows,
+        IReadOnlySet<BooruPostKey> withdrawn, FindingFilter selected, Span<int> counts)
+    {
+        counts.Clear();
+        if (rows is null) return null;
+
+        int selectedRaw = 0;
+        foreach (var row in rows)
+        {
+            FindingFilter category = FindingCategory(row.State);
+            if (selected > FindingFilter.Other && category == selected) selectedRaw++;
+            if (withdrawn.Contains(row.Post)) continue;
+            counts[(int)FindingFilter.All]++;
+            counts[(int)category]++;
+            if (category > FindingFilter.Other) counts[(int)FindingFilter.Other]++;
+        }
+        return selectedRaw;
+    }
 
     private static string FindingFilterText(FindingFilter filter) => Texts.T(filter switch
     {
@@ -329,12 +355,14 @@ public partial class MainWindow
         var rows = RenderDownloadsWatcherVisit(target, findings, watcher);
         var visible = rows.Where(row => !_withdrawnWatcherFindings.Contains(row.Post) && MatchesFindingFilter(row, _findingFilter)
             && (_watcherReportPosts is null || _watcherReportPosts.Contains(row.Post.PostId))).ToArray();
+        Span<int> counts = stackalloc int[(int)FindingFilter.Unavailable + 1];
+        int? selectedRawCount = CountWatcherFindings(findings?.Rows, _withdrawnWatcherFindings, _findingFilter, counts);
         _switchingFindingFilter = true;
         try
         {
             foreach (FindingFilter filter in Enum.GetValues<FindingFilter>())
             {
-                int? count = findings?.Rows.Count(row => !_withdrawnWatcherFindings.Contains(row.Post) && MatchesFindingFilter(row, filter));
+                int? count = selectedRawCount.HasValue ? counts[(int)filter] : null;
                 string label = FindingFilterText(filter);
                 string counted = label + " " + (count?.ToString("N0", Texts.Culture) ?? "…");
                 _findingFilterOptions[(int)filter].Update(label, count);
@@ -342,7 +370,7 @@ public partial class MainWindow
                 if (filter == FindingFilter.Other)
                 {
                     var current = _findingFilter > FindingFilter.Other ? _findingFilter : filter;
-                    var stateCount = current == filter ? count : findings?.Rows.Count(row => MatchesFindingFilter(row, current));
+                    var stateCount = current == filter ? count : selectedRawCount;
                     _findingSegments.Present((int)filter, FindingFilterText(current) + " "
                         + (stateCount?.ToString("N0", Texts.Culture) ?? "…"), count != 0);
                 }
