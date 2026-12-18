@@ -2347,34 +2347,22 @@ public partial class DownloadQueue : IAsyncDisposable
             if (expectedLease != null)
                 job.Item.WithProfileWriteAdmission(producerAdmission!, expectedLease)
                     .RequireProfileWriteAdmission(expectedLease);
-            MediaWork? returned = null;
-            string? returnedRoot = null;
+            (MediaWork Work, string Root)? returned;
             using (await EnterDurableAsync(job.Item, producerAdmission, continuation: true, cancellationToken: cancellation.Token).ConfigureAwait(false))
             {
-                if (!CanRunDurableLocked(job.Item, producerAdmission, job.Verification?.Work)) return;
-                if (job.Verification == null && JournalFor(job.Item) is { } journal && File.Exists(job.Item.DestinationPath))
-                {
-                    WorkResource? owner;
-                    lock (_stateLock) _workOwners.TryGetValue(job.Item.Thread, out owner);
-                    if (owner != null && FindMedia(journal, owner, job.Item) is { NeedsStorageCheck: true } row
-                        && (row.IsStorageConfirmationCandidate || row.Attempts > 0))
-                    {
-                        returned = row;
-                        returnedRoot = owner.OutputRoot;
-                    }
-                }
+                if (!TryBeginDurableJobLocked(job.Item, producerAdmission, job.Verification?.Work, out returned)) return;
             }
-            if (returned != null)
+            if (returned is { } returnedTarget)
             {
                 var thread = job.Item.Thread as BaseThread;
                 var root = job.Item.ConfirmedChanRoot ?? thread?.ConfirmedChanRoot;
-                string path = thread?.MediaOutputRoot ?? returnedRoot!;
-                var measured = await MeasureStorageTargetAsync(returned, root, path, cancellation.Token).ConfigureAwait(false);
+                string path = thread?.MediaOutputRoot ?? returnedTarget.Root;
+                var measured = await MeasureStorageTargetAsync(returnedTarget.Work, root, path, cancellation.Token).ConfigureAwait(false);
                 using var transition = await EnterDurableAsync(job.Item, producerAdmission, continuation: true,
                     cancellationToken: cancellation.Token).ConfigureAwait(false);
-                if (!CanRunDurableLocked(job.Item, producerAdmission, returned)) return;
-                if (measured.Next != returned && CanPublishStorageCheck(measured.Next, path, root)
-                    && PublishObservedTarget(job.Item, returned, measured.Next, job.Identity, producerAdmission)) return;
+                if (!CanRunDurableLocked(job.Item, producerAdmission, returnedTarget.Work)) return;
+                if (measured.Next != returnedTarget.Work && CanPublishStorageCheck(measured.Next, path, root)
+                    && PublishObservedTarget(job.Item, returnedTarget.Work, measured.Next, job.Identity, producerAdmission)) return;
             }
             // The source may retire or become unavailable after the renewal was scheduled. A migration job binds new
             // evidence once and also runs for a watch that no longer polls.
@@ -2829,8 +2817,31 @@ public partial class DownloadQueue : IAsyncDisposable
         catch (Exception observer) { _logger.Error(observer, "Download queue failure observer failed"); }
     }
 
-    private bool CanRunDurableLocked(DownloadItem item, ProfileAdmissionToken? admission = null, MediaWork? expected = null)
+    // Both the guard and existing-file check run inside the worker's first URL fence.
+    internal bool TryBeginDurableJobLocked(DownloadItem item, ProfileAdmissionToken? admission, MediaWork? expected,
+        out (MediaWork Work, string Root)? returned)
     {
+        returned = null;
+        if (!CanRunDurableLocked(item, admission, expected, out MediaWork? checkedRow)) return false;
+        if (expected != null || checkedRow == null || !File.Exists(item.DestinationPath)) return true;
+
+        WorkResource? owner;
+        lock (_stateLock) _workOwners.TryGetValue(item.Thread, out owner);
+        if (owner == null) return true;
+        // An owner can be rebound independently of this check. Use the existing lookup if its key differs.
+        MediaWork? row = checkedRow.ResourceUrl == owner.Url && checkedRow.Generation == owner.Generation
+            ? checkedRow : FindMedia(JournalFor(item)!, owner, item);
+        if (row is { NeedsStorageCheck: true } && (row.IsStorageConfirmationCandidate || row.Attempts > 0))
+            returned = (row, owner.OutputRoot);
+        return true;
+    }
+
+    private bool CanRunDurableLocked(DownloadItem item, ProfileAdmissionToken? admission = null, MediaWork? expected = null)
+        => CanRunDurableLocked(item, admission, expected, out _);
+
+    private bool CanRunDurableLocked(DownloadItem item, ProfileAdmissionToken? admission, MediaWork? expected, out MediaWork? checkedRow)
+    {
+        checkedRow = null;
         if (_mediaStore.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
             return false;
         IWorkStateStore? store = JournalFor(item);
@@ -2863,8 +2874,10 @@ public partial class DownloadQueue : IAsyncDisposable
             return false;
         }
         lock (_stateLock) if (!ItemOwnerCurrentLocked(item, owner)) return false;
-        return media.Status is not (MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired or MediaWorkStatus.Excluded)
-            && (media.DueAt == null || media.DueAt <= now);
+        if (media.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired or MediaWorkStatus.Excluded
+            || media.DueAt > now) return false;
+        checkedRow = media;
+        return true;
     }
 
     private DownloadRetryPolicy _downloadRetryPolicy = DownloadRetryPolicy.Default;

@@ -14,6 +14,75 @@ public sealed class CompletedMediaRepairRoutingTests
     private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WorkerStartReadsOnlyTheFencedOwnerAndExactMediaRow(bool existingFile)
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore store = new(directory.Path, lease);
+        using StubImageBoard board = new();
+        await using DownloadQueue queue = new(1, 1L << 30);
+        queue.SetPaused(true);
+        queue.ConfigureWorkState(store);
+        ProbeThread thread = new(board.Board, new Uri(Url));
+        WorkResource owner = store.CommitIntent(new()
+            { Url = Url, OutputRoot = directory.Path, Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
+        queue.BindWork(thread, owner);
+        string path = Path.Combine(directory.Path, "m1.bin");
+        string alternatePath = Path.Combine(directory.Path, "m1-other.bin");
+        if (existingFile) await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        var row = new MediaWork
+        {
+            ResourceUrl = Url, Generation = 1, MediaIdentifier = "m1", DestinationPath = path, DownloadUrl = Download,
+            TargetVolume = DownloadVolumeIdentity.Read(directory.Path) ?? "fixture-volume", ExpectedSize = 3,
+            Status = MediaWorkStatus.Ready, Attempts = 1, LastAttemptAt = DateTimeOffset.UtcNow
+        };
+        Assert.True(store.CommitMedia(row));
+        Assert.True(store.CommitMedia(row with { Variant = "archive-preview", Attempts = 2 }));
+        Assert.True(store.CommitMedia(row with { DestinationPath = alternatePath, Attempts = 3 }));
+        DownloadItem Item(string destination, long generation, string variant = "original") =>
+            new DownloadItem(new(Download), destination, board, thread, "m1", 3, null, null, null, variant)
+                .WithWorkAuthority(Url, generation).WithTargetVolume(row.TargetVolume);
+        var item = Item(path, 1);
+        var access = WorkStateAccess.For(store);
+
+        using (access.Enter(Url))
+        {
+            long media = store.QueryCounts.MediaPointReads, owners = store.OwnerFactReads;
+            Assert.True(queue.TryBeginDurableJobLocked(item, null, null, out var returned));
+            Assert.Equal(1, store.QueryCounts.MediaPointReads - media);
+            Assert.Equal(1, store.OwnerFactReads - owners);
+            if (existingFile) Assert.Equal((row, owner.OutputRoot), returned!.Value);
+            else Assert.Null(returned);
+
+            Assert.True(queue.TryBeginDurableJobLocked(Item(path, 1, "archive-preview"), null, null, out var preview));
+            if (existingFile) Assert.Equal(row with { Variant = "archive-preview", Attempts = 2 }, preview!.Value.Work);
+            else Assert.Null(preview);
+            Assert.False(queue.TryBeginDurableJobLocked(Item(path, 2), null, null, out _));
+            Assert.False(queue.TryBeginDurableJobLocked(Item(path, 1, "different"), null, null, out _));
+            Assert.False(queue.TryBeginDurableJobLocked(Item(Path.Combine(directory.Path, "absent-row.bin"), 1), null, null, out _));
+        }
+
+        // A replacement made while measurement owns no URL fence must be rejected on reentry.
+        Assert.True(store.CommitMedia(row with { TargetVolume = "different-volume" }));
+        Assert.True(store.CommitMedia(row with { DestinationPath = alternatePath, TargetVolume = "different-volume" }));
+        using (access.Enter(Url))
+        {
+            Assert.False(queue.TryBeginDurableJobLocked(item, null, row, out _));
+            Assert.False(queue.TryBeginDurableJobLocked(item.WithTargetVolume("different-volume"), null, row, out _));
+            Assert.False(queue.TryBeginDurableJobLocked(Item(alternatePath, 1), null, row, out _));
+        }
+        queue.RetireWorkOwner(thread);
+        using (access.Enter(Url))
+        {
+            long owners = store.OwnerFactReads;
+            Assert.False(queue.TryBeginDurableJobLocked(item, null, null, out _));
+            Assert.Equal(owners, store.OwnerFactReads);
+        }
+    }
+
+    [Theory]
     [InlineData(3, false)] // expected size, no receipt: an ordinary renewal for the lane
     [InlineData(2, true)]  // truncated without a receipt: no restore accepts it, so it is repaired at once
     [InlineData(5, true)]  // extended without a receipt
