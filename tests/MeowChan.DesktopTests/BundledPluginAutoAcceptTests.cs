@@ -313,6 +313,55 @@ public sealed class BundledPluginAutoAcceptTests
         }
     }
 
+    [Fact]
+    public async Task BundledMountDesktopSessionRestoresReviewedSourceWithoutBannerOrAutoAccept()
+    {
+        using TempDirectory root = new();
+        string reference = Directory.CreateDirectory(Path.Combine(root.Path, "reference")).FullName;
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
+        Configure(reference);
+        Config settings = Configure(profile);
+        var permission = new SourceMediaIntegrityPermission(RepairPlugin, "kohlchan", true, 5);
+        settings.SourceMediaIntegrityPermissions[SourceMediaIntegrityPermission.CreateKey(RepairPlugin, "kohlchan")] = permission;
+        settings.SaveConfig(profile);
+        using DesktopPluginFixtures offline = new() { RejectAll = true };
+        string mount = Path.Combine(root.Path, ".mount_MeowChA", "plugins");
+        PluginProfileStore store = new(profile);
+        string currentId;
+        await using (DesktopSessionHost host = CreateHost(reference, offline, acceptBundledPlugins: false))
+        {
+            await host.StartAsync().WaitAsync(Deadline);
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+            var session = Assert.IsType<PluginSession>(host.Plugins);
+            var shipped = Plugin(await session.ProfileStore.ReadAsync(), RepairPlugin);
+            string manifest = Assert.Single(shipped.Candidates).CandidatePath!;
+            currentId = shipped.Active!.CandidateId;
+            var old = await StageBundleAsync(session, Path.Combine(root.Path, "dev", "plugins"), manifest,
+                shipped.Active.Description, changedBuild: true);
+            var reviewed = await StageBundleAsync(session, mount, manifest, shipped.Active.Description, changedBuild: false);
+            Assert.NotEqual(currentId, reviewed.Proof.CandidateId);
+            Assert.Equal(shipped.Active.ExecutionRevision, reviewed.Proof.ExecutionRevision);
+            var state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Proof], ["kohlchan"], 0);
+            state = await store.ApplyBundledStartupAsync([reviewed.Candidate], [reviewed.Proof], ["kohlchan"], state.Revision);
+            Assert.Null(Assert.Single(state.Plugins).Active);
+            var repair = Assert.Single((await store.PreviewBundledRepairsAsync()).Rows);
+            await store.ReauthorizeBundledRepairAsync(repair, state.Revision);
+        }
+
+        Directory.Delete(mount, recursive: true);
+        await using DesktopSessionHost restarted = CreateHost(profile, offline, acceptBundledPlugins: false);
+        await restarted.StartAsync().WaitAsync(Deadline);
+        Assert.True(restarted.State == DesktopSessionState.Ready, restarted.StartupError);
+        var plugins = Assert.IsType<PluginSession>(restarted.Plugins);
+        var active = Plugin(await plugins.ProfileStore.ReadAsync(), RepairPlugin);
+        Assert.Equal(currentId, active.Active?.CandidateId);
+        Assert.Equal(currentId, active.StartupCandidateId);
+        Assert.True(Assert.Single(plugins.Sources, source => source.Name == "kohlchan").Enabled);
+        Assert.Null(plugins.StartupRepairWarning);
+        Assert.Equal(permission, Assert.Single(Config.LoadConfig(profile).SourceMediaIntegrityPermissions).Value);
+        Assert.Empty(offline.Requests);
+    }
+
     private static async Task<(PluginCandidateObservation Candidate, DeliveredCandidateProvenance Proof)> StageBundleAsync(
         PluginSession plugins, string folder, string manifest, PluginDescription description, bool changedBuild)
     {
