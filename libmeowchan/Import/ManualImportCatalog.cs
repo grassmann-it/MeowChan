@@ -390,8 +390,7 @@ internal sealed class ManualImportCatalogStore
         byte[]? replacedDigest = _cachedDigest;
         ForgetCache();
         _validatedBackupDigest = null;
-        string json = Encoding.UTF8.GetString(bytes);
-        try { AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true); }
+        try { AtomicJsonFile.WriteAllUtf8(_path, bytes, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // Distinguish an already published write from a failure before the replacement; never apply twice.

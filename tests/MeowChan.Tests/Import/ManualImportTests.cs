@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Text;
 using MeowChan.Archive;
@@ -91,6 +93,62 @@ public sealed class ManualImportTests
         // Nothing in the file names a source path; only the file name and the folder label are kept.
         Assert.DoesNotContain(fixture.Source, File.ReadAllText(fixture.Store.FilePath));
     }
+
+    [Fact]
+    public void FiveCatalogPublicationsMatchTheTextWriterIncludingUnicodeBackupAndCancellation()
+    {
+        string source = ReadCatalogSource();
+        int start = source.IndexOf("private void Publish(ManualImportCatalogSnapshot snapshot, byte[] bytes", StringComparison.Ordinal);
+        int end = source.IndexOf("private void CheckBackup()", start, StringComparison.Ordinal);
+        string publish = source[start..end];
+        Assert.Contains("AtomicJsonFile.WriteAllUtf8(_path, bytes, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true)", publish);
+        Assert.DoesNotContain("GetString(", publish);
+        Assert.DoesNotContain("GetBytes(", publish);
+
+        using Fixture fixture = new();
+        string path = fixture.Store.FilePath;
+        string control = Path.Combine(fixture.Profile, "legacy-writer.json");
+        using ProfileAdmissionToken admission = fixture.Lease.Admission.EnterStoreWriter();
+        ManualImportBatch batch = Batch(items: Item() with { Name = "猫-ä.png" }) with { Name = "Révision 猫", Tags = ["blå", "猫"] };
+        for (int revision = 0; revision < 5; revision++)
+        {
+            var snapshot = fixture.Store.PutBatchAdmitted(batch with { TagsApplied = revision % 2 == 0 }, revision, admission);
+            string legacy = Encoding.UTF8.GetString(ManualImportCatalogStore.Serialize(snapshot));
+            Assert.Contains('\n', legacy);
+            AtomicJsonFile.WriteAllText(control, legacy, backupCurrentFile: true, allowEquivalentWindowsAcl: true);
+            Assert.Equal(File.ReadAllBytes(control), File.ReadAllBytes(path));
+            if (revision > 0) Assert.Equal(File.ReadAllBytes(control + ".bak"), File.ReadAllBytes(path + ".bak"));
+
+            if (revision == 0)
+            {
+                // Both writers rotate the existing bytes without changing the prior snapshot's line endings.
+                string crlf = legacy.Replace("\n", "\r\n", StringComparison.Ordinal);
+                File.WriteAllText(control, crlf);
+                File.WriteAllText(path, crlf);
+            }
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Equal(new FileInfo(control).GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorBinaryForm(),
+                    new FileInfo(path).GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorBinaryForm());
+                if (revision > 0)
+                    Assert.Equal(new FileInfo(control + ".bak").GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorBinaryForm(),
+                        new FileInfo(path + ".bak").GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorBinaryForm());
+            }
+        }
+
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            fixture.Store.PutBatchAdmitted(batch, 5, admission, new CancellationToken(canceled: true)));
+        Assert.Equal(File.ReadAllBytes(control), File.ReadAllBytes(path));
+        Assert.Equal(File.ReadAllBytes(control + ".bak"), File.ReadAllBytes(path + ".bak"));
+        var read = Assert.Single(new ManualImportCatalogStore(fixture.Profile, fixture.Lease).Read().Batches);
+        Assert.Equal(batch.Name, read.Name);
+        Assert.Equal(batch.Tags, read.Tags);
+        Assert.Equal(batch.Items[0].Name, Assert.Single(read.Items).Name);
+    }
+
+    private static string ReadCatalogSource([CallerFilePath] string caller = "") =>
+        File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(caller)!,
+            "../../../libmeowchan/Import/ManualImportCatalog.cs")));
 
     [Fact]
     public void ReadsAreServedFromTheCacheUntilTheFileChangesAndTheBackupIsParsedOnlyOnce()
