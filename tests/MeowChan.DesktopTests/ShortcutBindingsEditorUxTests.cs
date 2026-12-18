@@ -312,6 +312,58 @@ public sealed class ShortcutBindingsEditorUxTests : IDisposable
         }
     });
 
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    public void SaveRefreshesTheListOnceAfterCompletion(bool succeeds, bool newerEdit, bool detached) =>
+        BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var session = new ShortcutDraftSession();
+        using var editor = new ShortcutBindingsEditor(session);
+        Window window = new() { Width = 800, Height = 600, Content = editor };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            session.Clear(ActionId);
+            editor.SearchInput.Text = ActionId;
+            Select(editor, ActionId);
+            Assert.True(editor.SearchInput.Focus());
+
+            var completion = new TaskCompletionSource();
+            editor.SaveHandler = _ => completion.Task;
+            var save = (Task)typeof(ShortcutBindingsEditor).GetMethod("SaveAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(editor, null)!;
+            Assert.False(save.IsCompleted);
+            if (newerEdit) session.Clear("navigation.rules");
+            if (detached) editor.Detach();
+
+            int refreshes = 0;
+            editor.ActionList.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == ItemsControl.ItemsSourceProperty) refreshes++;
+            };
+            if (succeeds) completion.SetResult();
+            else completion.SetException(new IOException("test save failure"));
+            BooruComponentDispatcher.Wait(save);
+            Assert.Equal(1, refreshes);
+            Assert.Equal(ActionId, Assert.IsType<ListBoxItem>(editor.ActionList.SelectedItem).Tag);
+            Assert.True(editor.SearchInput.IsFocused);
+            Assert.Equal(!succeeds || newerEdit, editor.SaveButton.IsEnabled);
+            string status = Field<TextBlock>(editor, "_status").Text!;
+            if (succeeds)
+                Assert.Equal(Texts.T(newerEdit ? "shortcuts.window.savedPending" : "shortcuts.window.saved"), status);
+            else
+                Assert.Equal(Texts.T("shortcuts.window.saveFailed", Texts.T("error.cause.io")), status);
+            Assert.Equal(succeeds, session.Baseline.HasOverride(ActionId));
+            Assert.Equal(newerEdit, session.Draft.HasOverride("navigation.rules"));
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void ShortcutsWindowForwardsUnhandledWindowKeysToEditor()
     {

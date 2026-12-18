@@ -1135,6 +1135,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         {
             _saving = false;
         }
+        ShortcutTableModel previousModel = _model;
         if (saved)
         {
             // What was saved becomes the baseline; an edit made on the other surface (the Settings card) while the save ran stays
@@ -1142,7 +1143,8 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             _session.CommitSaved(draft);
             SetStatus(() => Texts.T(_session.IsDirty ? "shortcuts.window.savedPending" : "shortcuts.window.saved"));
         }
-        RefreshList();
+        // CommitSaved synchronously refreshes the editor while it is subscribed to the session.
+        if (ReferenceEquals(previousModel, _model)) RefreshList();
         _closeDecision?.Invoke(saved);
     }
 
