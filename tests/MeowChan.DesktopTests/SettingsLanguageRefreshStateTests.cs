@@ -1,4 +1,7 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using Avalonia.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
@@ -85,6 +88,55 @@ public sealed class SettingsLanguageRefreshStateTests : IDisposable
         Assert.Equal(new[] { false }, slideshowVisibility);
         Assert.Equal(39L, Get<long>(editor, "_draftRevision"));
     });
+
+    [Theory]
+    [InlineData(nameof(SettingsEditor.CancelChanges))]
+    [InlineData("CancelChangesAfterSave")]
+    public void ResetLoadsEachDraftGroupOnceAndPreservesToastMascotAndBackdrop(string resetMethod) =>
+        ReaderSettingsEditorTests.RunWithSettingsResources(() =>
+    {
+        string source = ReadEditorSource();
+        var body = Regex.Match(source, $@"(?ms)^        (?:internal|private) void {resetMethod}\(.*?^        \}}");
+        Assert.True(body.Success);
+        string[] loaders = Regex.Matches(body.Value, @"\bLoad\w+Draft\(_config\)")
+            .Select(match => match.Value).ToArray();
+        Assert.Equal(33, loaders.Length);
+        Assert.Equal(loaders.Length, loaders.Distinct().Count());
+
+        var config = new Config { ToastVisibleCount = 4, ViewerBackdropMode = Config.ViewerBackdropModeAmbient };
+        using SettingsEditor editor = new(config) { IsAvailable = true };
+        var toast = editor.FindControl<NumericUpDown>("ToastVisibleCountInput")!;
+        toast.Value = 2m;
+        editor.SelectedViewerBackdropMode = editor.ViewerBackdropModeChoices.First();
+        editor.SelectedMascotMode = editor.MascotModeChoices.First(choice => choice.Value != config.MascotMode);
+        Assert.True(editor.HasUnsavedChanges);
+
+        int backdrop = 0, mascot = 0;
+        editor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SettingsEditor.ViewerBackdropModeChoices)) backdrop++;
+            if (e.PropertyName == nameof(SettingsEditor.MascotModeChoices)) mascot++;
+        };
+        typeof(SettingsEditor).GetMethod(resetMethod, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(editor, resetMethod == nameof(SettingsEditor.CancelChanges) ? null : [config.ShortcutBindings]);
+
+        Assert.Equal(2, backdrop);
+        Assert.Equal(1, mascot);
+        Assert.Equal(4m, toast.Value);
+        Assert.Equal(config.MascotMode, editor.SelectedMascotMode!.Value);
+        Assert.Equal(config.ViewerBackdropMode, editor.SelectedViewerBackdropMode!.Value);
+        Assert.False(editor.HasUnsavedChanges);
+
+        Texts.SetLanguage("de");
+        Assert.Equal(3, backdrop);
+        Assert.Equal(config.ViewerBackdropMode, editor.SelectedViewerBackdropMode!.Value);
+        Assert.Equal(Texts.T("settings.viewerBackdrop.ambient"), editor.SelectedViewerBackdropMode.Label);
+        Assert.False(editor.HasUnsavedChanges);
+    });
+
+    private static string ReadEditorSource([CallerFilePath] string caller = "") =>
+        File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(caller)!,
+            "../../Desktop/Views/Settings/SettingsEditor.axaml.cs")));
 
     [Fact]
     public void GuardRestoresOnFailureAndDoesNotSuppressUnrelatedRealInput() =>
