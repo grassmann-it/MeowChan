@@ -3323,6 +3323,7 @@ namespace MeowChan
                 CompletedMediaVerificationReadMiBPerMinute = CompletedMediaVerificationReadMiBPerMinute,
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
                 ProfileActivationTimeoutMilliseconds = ProfileActivationTimeoutMilliseconds,
+                AcceptBrowserLinks = AcceptBrowserLinks,
                 ProfileUrlCount = ProfileUrlCount,
                 ProfileUrlLengthKiB = ProfileUrlLengthKiB,
                 ProfileUrlTimeoutMilliseconds = ProfileUrlTimeoutMilliseconds,
@@ -3981,6 +3982,7 @@ namespace MeowChan
             CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds;
+            AcceptBrowserLinks = source.AcceptBrowserLinks;
             ProfileUrlCount = source.ProfileUrlCount;
             ProfileUrlLengthKiB = source.ProfileUrlLengthKiB;
             ProfileUrlTimeoutMilliseconds = source.ProfileUrlTimeoutMilliseconds;
@@ -4509,6 +4511,7 @@ namespace MeowChan
             CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds;
+            AcceptBrowserLinks = source.AcceptBrowserLinks;
             ProfileUrlCount = source.ProfileUrlCount;
             ProfileUrlLengthKiB = source.ProfileUrlLengthKiB;
             ProfileUrlTimeoutMilliseconds = source.ProfileUrlTimeoutMilliseconds;

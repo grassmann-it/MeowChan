@@ -855,6 +855,7 @@ public partial class SettingsEditor
         LoadBoardSuggestionDraft(defaults);
         MonitorClipboardUrls = defaults.MonitorClipboardUrls;
         SubmitUrlsOnPaste = defaults.SubmitUrlsOnPaste;
+        AcceptBrowserLinks = defaults.AcceptBrowserLinks;
         MinimizeToTray = defaults.MinimizeToTray;
         CloseToTray = defaults.CloseToTray;
         StartInTray = defaults.StartInTray;

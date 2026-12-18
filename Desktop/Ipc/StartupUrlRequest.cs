@@ -8,6 +8,7 @@ internal sealed class StartupUrlRequest(UrlCommand[] commands, Action<UrlResult[
 {
     private int _taken;
     private int _reported;
+    internal bool FromScheme => commands.Length > 0 && commands[0].FromScheme;
 
     // The launcher that won the lease keeps its request until startup and first-run setup have settled.
     internal async Task RunAsync(Task<UrlResult?> readiness, Func<UrlCommand[], Task<UrlResult[]>> dispatch)

@@ -477,6 +477,7 @@ public static class SettingsTransfer
             CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute,
             TrayHostProbeMinutes = source.TrayHostProbeMinutes,
             ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds,
+            AcceptBrowserLinks = source.AcceptBrowserLinks,
             ProfileUrlCount = source.ProfileUrlCount,
             ProfileUrlLengthKiB = source.ProfileUrlLengthKiB,
             ProfileUrlTimeoutMilliseconds = source.ProfileUrlTimeoutMilliseconds,

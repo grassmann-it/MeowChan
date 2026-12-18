@@ -50,6 +50,20 @@ public sealed class StartupUrlRequestTests
         Assert.Equal([shutdown ? UrlResult.Canceled : UrlResult.SetupRequired], Assert.Single(reports));
     }
 
+    [Fact]
+    public void DisabledProfileRejectsThePendingSchemeRequest()
+    {
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, main) =>
+        {
+            var report = new TaskCompletionSource<UrlResult[]>();
+            var request = new StartupUrlRequest([new(UrlAction.Open, "https://example.invalid/", FromScheme: true)],
+                result => report.SetResult(result));
+            await main.RunStartupUrlsAsync(request);
+            Assert.Equal([UrlResult.BrowserLinksDisabled], await report.Task);
+            Assert.Empty(main.OwnedWindows.Where(window => window.IsVisible));
+        }, config => config.AcceptBrowserLinks = false);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

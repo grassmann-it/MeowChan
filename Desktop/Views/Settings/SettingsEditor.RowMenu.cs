@@ -219,6 +219,7 @@ public partial class SettingsEditor
             Flag(FooterIconsOnlyInput, () => FooterIconsOnly, value => FooterIconsOnly = value, config => config.FooterIconsOnly),
             Flag(RememberReadingPositionInput, () => RememberReadingPosition, value => RememberReadingPosition = value, config => config.RememberReadingPosition),
             Flag(SubmitUrlsOnPasteInput, () => SubmitUrlsOnPaste, value => SubmitUrlsOnPaste = value, config => config.SubmitUrlsOnPaste),
+            Flag(AcceptBrowserLinksInput, () => AcceptBrowserLinks, value => AcceptBrowserLinks = value, config => config.AcceptBrowserLinks),
             Flag(MonitorClipboardUrlsInput, () => MonitorClipboardUrls, value => MonitorClipboardUrls = value, config => config.MonitorClipboardUrls),
             Flag(AutomaticUpdatesInput, () => AutomaticUpdateChecks, value => AutomaticUpdateChecks = value, config => config.AutomaticUpdateChecks),
             Flag(PrereleaseUpdatesInput, () => IncludePrereleaseUpdates, value => IncludePrereleaseUpdates = value, config => config.IncludePrereleaseUpdates),

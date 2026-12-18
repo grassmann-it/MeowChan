@@ -4540,6 +4540,29 @@
                         </Grid>
                     </Border>
                     </StackPanel>
+                    <StackPanel Classes="settings-topic" Tag="settings.topic.browserLinks">
+                        <TextBlock Text="{Binding BrowserLinksHeading}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="AcceptBrowserLinksFieldLabel" Text="{Binding AcceptBrowserLinksLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding AcceptBrowserLinksHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="AcceptBrowserLinksInput" IsChecked="{Binding AcceptBrowserLinks, Mode=TwoWay}" AutomationProperties.Name="{Binding AcceptBrowserLinksLabel}" AutomationProperties.HelpText="{Binding AcceptBrowserLinksHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=AcceptBrowserLinksFieldLabel}" />
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding BrowserLinkStatusText}" Classes="workspace-field-label" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                                <WrapPanel Grid.Column="1" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" IsVisible="{Binding ShowBrowserLinkActions}">
+                                    <Button Content="{Binding RegisterBrowserLinkLabel}" Click="OnRegisterBrowserLinks" IsEnabled="{Binding CanRegisterBrowserLinks}" />
+                                    <Button Content="{Binding RemoveBrowserLinkLabel}" Click="OnRemoveBrowserLinks" IsEnabled="{Binding CanRemoveBrowserLinks}" />
+                                </WrapPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
                     <StackPanel Classes="settings-topic" Tag="settings.topic.session">
                         <TextBlock Text="{Binding SessionTopicLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">

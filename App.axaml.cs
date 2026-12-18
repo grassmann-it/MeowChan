@@ -34,6 +34,10 @@ public partial class App : Application
 
     public override void Initialize()
     {
+        // Subscribe before constructing the splash or the shell so the first Apple event can be queued.
+        if (OperatingSystem.IsMacOS() && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop &&
+            TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activatable)
+            _macBrowserLinks = new MacBrowserLinkActivation(desktop, activatable);
         LinuxVideoPreflight.Begin();
         using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.app.harfbuzz")) LinuxHarfBuzzBootstrap.EnsureLoaded();
         using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.app.xaml")) AvaloniaXamlLoader.Load(this);
@@ -88,6 +92,9 @@ public partial class App : Application
         if (SmokeMainWindowFactory is { } factory) return factory();
         return new MainWindow();
     }
+
+    private MacBrowserLinkActivation? _macBrowserLinks;
+    internal IBrowserLinkRegistration? BrowserLinks { get; set; }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -170,6 +177,15 @@ public partial class App : Application
             catch (OperationCanceledException) { ProfileStartup.UrlRequest?.Fail(UrlResult.Canceled); }
             catch (Exception error)
             {
+                if (error is IOException macConflict && ProfileLease.IsLockConflict(macConflict) &&
+                    (Current as App)?._macBrowserLinks is { HasPending: true } macLinks &&
+                    ProfileActivation.ResolveStartupWorkingProfile() is { } macOwner)
+                {
+                    await macLinks.ForwardAsync(macOwner);
+                    activated = true;
+                    desktop.Shutdown();
+                    return;
+                }
                 if (error is IOException conflict && ProfileLease.IsLockConflict(conflict) &&
                     ProfileStartup.UrlRequest is { } urls && ProfileActivation.ResolveStartupWorkingProfile() is { } owner)
                 {
@@ -274,11 +290,13 @@ public partial class App : Application
         SetMainWindow(desktop, main);
         EnableProfileActivation(desktop, main);
         StartupUrlRequest? urlRequest = ProfileStartup.UrlRequest;
-        if (urlRequest != null) main.EnsureVisibleForStartupDialog();
+        MacBrowserLinkActivation? macLinks = (Current as App)?._macBrowserLinks;
+        if (urlRequest != null || macLinks is { HasPending: true }) main.EnsureVisibleForStartupDialog();
         else if (allowStartInTray) main.PrepareStartInTray();
         progress.SetStartupPhase("profile.startup.rendering");
         using (startup.Measure("shell-show")) main.Show();
         if (urlRequest != null) OpenActions.Start(() => main.RunStartupUrlsAsync(urlRequest), "profile.activation.startup");
+        macLinks?.StartDrain(main);
         await startup.ObserveFirstFrameAsync(main);
     }
 

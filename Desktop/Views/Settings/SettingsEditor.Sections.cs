@@ -84,6 +84,7 @@ public partial class SettingsEditor
             EnsureMediaFolders();
         }
         if (id == "settings.booru-accounts") RefreshBooruAccounts();
+        if (id == "settings.behavior" && changed) OpenActions.Start(() => RefreshBrowserLinkRegistrationAsync(), "browser-links.status");
         // A regular category entry is not WV12 Details: leave no stale diff, page or text restriction behind.
         if (id == "settings.workviews" && resetWorkViewOverview) _workViewOverview?.SetDifferenceFilter(null);
         if (changed)

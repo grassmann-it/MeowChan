@@ -11,10 +11,10 @@ internal enum UrlResult : byte
 {
     Added = 1, AlreadyPresent, Opened, Preview, InvalidUrl, UrlTooLong, TooManyUrls, Unsupported,
     ConfirmationRequired, Canceled, Failed, Busy, Starting, SetupRequired, StartupFailed, Unavailable,
-    OutcomeUnknown, Ready, NotRunning, ArchiveOncePending, Superseded
+    OutcomeUnknown, Ready, NotRunning, ArchiveOncePending, Superseded, BrowserLinksDisabled
 }
 
-internal readonly record struct UrlCommand(UrlAction Action, string Url);
+internal readonly record struct UrlCommand(UrlAction Action, string Url, bool FromScheme = false);
 
 internal readonly record struct UrlCommandLimits(int Count, int LengthKiB, int TimeoutMilliseconds)
 {
@@ -79,7 +79,7 @@ internal static class UrlCommandParser
                 return false;
             }
             if (!TryDecode(encoded, out string url)) return false;
-            parsed.Add(new(action, url));
+            parsed.Add(new(action, url, FromScheme: true));
         }
         if (parsed.Count == 0) return false;
         commands = parsed.ToArray();

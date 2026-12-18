@@ -489,6 +489,12 @@ def build_appimage(appdir: Path, output: Path, rid: str, tools: Path) -> None:
     output.chmod(0o755)
 
 
+def desktop_entry() -> str:
+    return ("[Desktop Entry]\nType=Application\nName=MeowChan\nExec=MeowChan %u\n"
+            "Icon=MeowChan\nCategories=Network;\nTerminal=false\n"
+            "MimeType=x-scheme-handler/meowchan;\n")
+
+
 def package(publish: Path, rid: str, version: str, commit: str, runtime_dir: Path, runtime_manifest: Path,
             tools: Path, output: Path) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+-]*", version) or not re.fullmatch(r"[0-9a-f]{40}", commit):
@@ -522,6 +528,7 @@ def package(publish: Path, rid: str, version: str, commit: str, runtime_dir: Pat
         base = staging / "system"
         copy_payload(publish, base)
         (base / "MeowChan").chmod(0o755)
+        (base / "MeowChan.desktop").write_text(desktop_entry(), encoding="utf-8")
         write_json(base / "linux-video-runtime.json", {"SchemaVersion": 1, "Mode": "system", "RuntimeIdentifier": rid})
         system_file = output / names[0]
         archive_payload(base, system_file)
@@ -549,7 +556,7 @@ def package(publish: Path, rid: str, version: str, commit: str, runtime_dir: Pat
         bundled.rename(target)
         (appdir / "AppRun").write_text('#!/bin/sh\nset -eu\nHERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)\nexec "$HERE/usr/lib/meowchan/MeowChan" "$@"\n')
         (appdir / "AppRun").chmod(0o755)
-        (appdir / "MeowChan.desktop").write_text('[Desktop Entry]\nType=Application\nName=MeowChan\nExec=MeowChan\nIcon=MeowChan\nCategories=Network;\nTerminal=false\n')
+        (appdir / "MeowChan.desktop").write_text(desktop_entry(), encoding="utf-8")
         icon = target / "Assets/meowchan.png"
         if not icon.is_file():
             raise ValueError("Published application icon is missing.")

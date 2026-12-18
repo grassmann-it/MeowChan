@@ -43,11 +43,12 @@ public partial class MainWindow
     };
 
     internal Task RunStartupUrlsAsync(StartupUrlRequest request) =>
-        request.RunAsync(WaitForUrlStartupAsync(), commands => ProfileActivation.DispatchValidatedAsync(commands,
+        request.RunAsync(WaitForUrlStartupAsync(request.FromScheme), commands => ProfileActivation.DispatchValidatedAsync(commands,
             _config.GetProfileUrlLimits(), CancellationToken.None, DispatchUrlCommandsAsync));
 
-    private async Task<UrlResult?> WaitForUrlStartupAsync()
+    private async Task<UrlResult?> WaitForUrlStartupAsync(bool fromScheme)
     {
+        if (DeclineBrowserLinks(fromScheme)) return UrlResult.BrowserLinksDisabled;
         await _restoreTask;
         await StartupProfileDecision;
         if (_firstRunSetupSettled != null) await _firstRunSetupSettled;
@@ -74,6 +75,8 @@ public partial class MainWindow
         token.ThrowIfCancellationRequested();
         UrlResult readiness = UrlReadiness();
         if (commands.Length == 0) return [readiness];
+        if (DeclineBrowserLinks(commands[0].FromScheme))
+            return ProfileActivation.Repeat(UrlResult.BrowserLinksDisabled, commands.Length);
         if (!_isClosing) RestoreFromReopen(activateVisible: true);
         if (readiness != UrlResult.Ready) return ProfileActivation.Repeat(readiness, commands.Length);
 
@@ -142,6 +145,21 @@ public partial class MainWindow
             _importing = false;
             if (!_isClosing) UpdateInteractionState();
         }
+    }
+
+    private bool DeclineBrowserLinks(bool fromScheme)
+    {
+        if (!fromScheme || _config.AcceptBrowserLinks) return false;
+        if (!_isClosing) RestoreFromReopen(activateVisible: true);
+        ShowBrowserLinkError("urlLaunch.browserLinksDisabled");
+        return true;
+    }
+
+    internal void ShowBrowserLinkError(string key)
+    {
+        if (!_isClosing)
+            ShowNotification(Texts.T("settings.topic.browserLinks"), Texts.T(key), NotificationType.Warning,
+                operation: "profile.activation.browserLink");
     }
 
     private async Task<bool> TryOpenUrlViewAsync(string url, CancellationToken token)

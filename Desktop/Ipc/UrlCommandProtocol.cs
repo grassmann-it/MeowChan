@@ -10,6 +10,7 @@ internal static class UrlCommandProtocol
 {
     internal const byte Request = 3;
     internal const byte Supported = 4;
+    internal const byte SchemeRequest = 6;
     private const byte Reply = 5;
     private const byte Version = 1;
 
@@ -28,7 +29,7 @@ internal static class UrlCommandProtocol
     }
 
     // The listener has already consumed the request marker. An empty list is the status query.
-    internal static async Task<UrlCommand[]?> ReadRequestAsync(Stream stream, CancellationToken token)
+    internal static async Task<UrlCommand[]?> ReadRequestAsync(Stream stream, CancellationToken token, bool fromScheme = false)
     {
         UrlCommandLimits maximum = UrlCommandLimits.Maximum;
         byte[] metadata = new byte[2];
@@ -48,7 +49,7 @@ internal static class UrlCommandProtocol
             string value;
             try { value = UrlCommandParser.Utf8.GetString(url); }
             catch (System.Text.DecoderFallbackException) { value = string.Empty; }
-            commands[index] = new(action, value);
+            commands[index] = new(action, value, fromScheme);
         }
         return commands;
     }

@@ -87,7 +87,9 @@ internal static partial class Program
 
         // Successful handoff needs neither Avalonia nor a secondary log writer. Keep the usual startup/error
         // path if the owner cannot acknowledge, including when an older version holds the profile lease.
-        if (ProfileStartup.TryActivationOnLockConflict)
+        // Launch Services sends scheme links after Avalonia starts receiving Apple events.
+        // On macOS an ordinary lease handoff happens in App, once those events can be read.
+        if (ProfileStartup.TryActivationOnLockConflict && !OperatingSystem.IsMacOS())
         {
             (bool contended, bool activated) = ProfileActivation.TryHandOff();
             if (contended) ProfileStartup.TryActivationOnLockConflict = false;
@@ -109,7 +111,11 @@ internal static partial class Program
         try
         {
             exitCode = SystemNotificationBootstrap.Configure(BuildAvaloniaApp())
-                .AfterSetup(_ => UnhandledErrors.AttachDispatcher())
+                .AfterSetup(builder =>
+                {
+                    UnhandledErrors.AttachDispatcher();
+                    if (builder.Instance is App app) app.BrowserLinks = BrowserLinkRegistration.Create();
+                })
                 .StartWithClassicDesktopLifetime(args);
         }
         finally

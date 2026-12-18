@@ -85,6 +85,14 @@ class MacosPackagingTests(unittest.TestCase):
         self.assertEqual("keep", self.sibling.read_text(encoding="utf-8"))
         self.assertEqual([self.sibling], list(self.output.iterdir()))
 
+    def test_bundle_metadata_declares_the_meowchan_url_scheme(self):
+        metadata = plistlib.loads(plistlib.dumps(packaging.bundle_metadata("1.2.1")))
+        self.assertEqual([{
+            "CFBundleTypeRole": "Viewer",
+            "CFBundleURLName": "org.meowchan.desktop",
+            "CFBundleURLSchemes": ["meowchan"],
+        }], metadata["CFBundleURLTypes"])
+
     def test_complete_bundle_preserves_source_and_siblings(self):
         source_mode = (self.publish / "MeowChan").stat().st_mode
         bundle, archive = self.package()

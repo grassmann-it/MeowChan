@@ -18,11 +18,11 @@ public sealed class UrlCommandTests
             $"MEOWCHAN://add?url={Uri.EscapeDataString(first)}&url={Uri.EscapeDataString(second)}",
             Limits, out UrlCommand[] commands, out string? error));
         Assert.Null(error);
-        Assert.Equal([new(UrlAction.Add, first), new(UrlAction.Add, second)], commands);
+        Assert.Equal([new(UrlAction.Add, first, FromScheme: true), new(UrlAction.Add, second, FromScheme: true)], commands);
         Assert.All(commands, command => Assert.Null(UrlCommandParser.Validate(command.Url, Limits)));
         Assert.True(UrlCommandParser.TryParseLink("meowchan://open?url=https%3A%2F%2Fexample.org%2Fa+b",
             Limits, out commands, out _));
-        Assert.Equal(new UrlCommand(UrlAction.Open, "https://example.org/a+b"), Assert.Single(commands));
+        Assert.Equal(new UrlCommand(UrlAction.Open, "https://example.org/a+b", FromScheme: true), Assert.Single(commands));
     }
 
     [Theory]

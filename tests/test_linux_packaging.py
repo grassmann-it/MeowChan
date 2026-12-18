@@ -1,4 +1,5 @@
 """Small offline packaging/provenance fixtures; not native distribution proof."""
+import configparser
 import hashlib
 import importlib.util
 import io
@@ -39,6 +40,12 @@ class LinuxPackagingTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="linux package fixture ")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+
+    def test_desktop_entry_passes_one_scheme_url_to_the_launcher(self):
+        entry = configparser.ConfigParser(interpolation=None)
+        entry.read_string(pack.desktop_entry())
+        self.assertEqual("MeowChan %u", entry["Desktop Entry"]["Exec"])
+        self.assertEqual("x-scheme-handler/meowchan;", entry["Desktop Entry"]["MimeType"])
 
     def test_ubuntu_maintained_vlc_3020_supported_without_allowing_older_or_other_abi(self):
         for version in ("3.0.20 Vetinari", "3.0.21 Vetinari", "3.0.22", "3.1.0"):

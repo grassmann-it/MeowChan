@@ -15,6 +15,9 @@ public partial class Config
     // Leave headroom for process startup and exit within the two-second activation target.
     internal const int ProfileActivationTimeoutMillisecondsMaximum = 1500;
 
+    public bool AcceptBrowserLinks { get; set; } = AcceptBrowserLinksDefault;
+    internal const bool AcceptBrowserLinksDefault = true;
+
     public int ProfileUrlCount { get; set; } = ProfileUrlCountDefault;
     public int ProfileUrlLengthKiB { get; set; } = ProfileUrlLengthKiBDefault;
     public int ProfileUrlTimeoutMilliseconds { get; set; } = ProfileUrlTimeoutMillisecondsDefault;

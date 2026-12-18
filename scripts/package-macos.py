@@ -143,6 +143,11 @@ def bundle_metadata(version: str) -> dict[str, object]:
         "CFBundleName": "MeowChan",
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": release,
+        "CFBundleURLTypes": [{
+            "CFBundleTypeRole": "Viewer",
+            "CFBundleURLName": "org.meowchan.desktop",
+            "CFBundleURLSchemes": ["meowchan"],
+        }],
         "CFBundleVersion": release,
         "MeowChanProductVersion": version,
         "LSMinimumSystemVersion": MINIMUM_MACOS_VERSION,

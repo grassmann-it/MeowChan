@@ -466,6 +466,7 @@ namespace MeowChan
             bool closeOnDiscard, bool applySettingsPublishesConfig)
         {
             ArgumentNullException.ThrowIfNull(config);
+            _browserLinkRegistration = (Application.Current as App)?.BrowserLinks;
             InitializeComponent();
             ThemeInput.ContainerPrepared += (_, e) =>
             {
@@ -549,6 +550,7 @@ namespace MeowChan
             RememberReadingPosition = config.RememberReadingPosition;
             MonitorClipboardUrls = config.MonitorClipboardUrls;
             SubmitUrlsOnPaste = config.SubmitUrlsOnPaste;
+            AcceptBrowserLinks = config.AcceptBrowserLinks;
             AutomaticUpdateChecks = config.AutomaticUpdateChecks;
             ShowInformationNotifications = config.ShowInformationNotifications;
             ShowWarningNotifications = config.ShowWarningNotifications;
@@ -1387,6 +1389,7 @@ namespace MeowChan
             RememberReadingPosition = _config.RememberReadingPosition;
             MonitorClipboardUrls = _config.MonitorClipboardUrls;
             SubmitUrlsOnPaste = _config.SubmitUrlsOnPaste;
+            AcceptBrowserLinks = _config.AcceptBrowserLinks;
             AutomaticUpdateChecks = _config.AutomaticUpdateChecks;
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);
@@ -1736,6 +1739,7 @@ namespace MeowChan
             RefreshWindowMaterialLabels();
             RefreshYtDlpLabels();
             RefreshPlatformMannersLabels();
+            RefreshBrowserLinkLabels();
         }
 
         private void RefreshChoices(string theme, string mode, string language, string? readingFontSize = null, string? animations = null, string? statsHeaderGraph = null, string? readerPostWidth = null, string? headerTagline = null, string? headerTaglineFixed = null, string? viewerBackdropMode = null, string? accentColorMode = null)
@@ -2044,6 +2048,7 @@ namespace MeowChan
             candidate.RememberReadingPosition = RememberReadingPosition;
             candidate.MonitorClipboardUrls = MonitorClipboardUrls;
             candidate.SubmitUrlsOnPaste = SubmitUrlsOnPaste;
+            candidate.AcceptBrowserLinks = AcceptBrowserLinks;
             candidate.AutomaticUpdateChecks = AutomaticUpdateChecks;
             candidate.ShowInformationNotifications = ShowInformationNotifications;
             ApplyWorkViewSwitchNoticeDraft(candidate);
@@ -2159,6 +2164,7 @@ namespace MeowChan
             RememberReadingPosition = _config.RememberReadingPosition;
             MonitorClipboardUrls = _config.MonitorClipboardUrls;
             SubmitUrlsOnPaste = _config.SubmitUrlsOnPaste;
+            AcceptBrowserLinks = _config.AcceptBrowserLinks;
             AutomaticUpdateChecks = _config.AutomaticUpdateChecks;
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);

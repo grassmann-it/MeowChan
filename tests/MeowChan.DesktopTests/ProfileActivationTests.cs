@@ -188,6 +188,39 @@ public sealed class ProfileActivationTests
             providers: [new FourChanImageBoard(http)]);
     }
 
+    [Fact]
+    public void TheRunningProfileDeclinesBrowserLinksButAcceptsCliCommands()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        const string url = "https://example.invalid/";
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, main) =>
+        {
+            ClassicDesktopStyleApplicationLifetime lifetime = new() { MainWindow = main };
+            App.EnableProfileActivation(lifetime, main);
+            try
+            {
+                host.Config.AcceptBrowserLinks = false;
+                string link = $"meowchan://open?url={Uri.EscapeDataString(url)}";
+                var (schemeExit, schemeJson, _, _) = await LaunchAsync(host.ProfileDirectory, link, "--json");
+                Assert.Equal(1, schemeExit);
+                using (JsonDocument rejected = JsonDocument.Parse(schemeJson))
+                {
+                    JsonElement result = rejected.RootElement.GetProperty("results")[0];
+                    Assert.False(result.GetProperty("accepted").GetBoolean());
+                    Assert.Equal("browserLinksDisabled", result.GetProperty("code").GetString());
+                }
+                Assert.Empty(main.OwnedWindows.Where(window => window.IsVisible));
+
+                var (cliExit, cliJson, _, _) = await LaunchAsync(host.ProfileDirectory, "open", url, "--json");
+                Assert.Equal(0, cliExit);
+                using JsonDocument preview = JsonDocument.Parse(cliJson);
+                Assert.Equal("preview", preview.RootElement.GetProperty("results")[0].GetProperty("code").GetString());
+                Assert.Empty(host.Projection.View.Threads);
+            }
+            finally { lifetime.MainWindow = null; }
+        });
+    }
+
     private sealed class OfflineHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
