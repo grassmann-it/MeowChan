@@ -34,7 +34,7 @@ public partial class MainWindow
         Task write = _session.SaveLastWorkspacePageAsync(StartupPageAdmission.ToStoredPageKey(page));
         if (ReferenceEquals(write, _lastWorkspacePageWrite)) return;
         _lastWorkspacePageWrite = write;
-        _ = ObserveLastWorkspacePageWriteAsync(write);
+        OpenActions.Start(() => ObserveLastWorkspacePageWriteAsync(write), "preferences.workspace-page");
     }
 
     private async Task ObserveLastWorkspacePageWriteAsync(Task write)
@@ -52,7 +52,7 @@ public partial class MainWindow
             || (_workspacePageFlush is { } running && ReferenceEquals(running.Draft, _lastWorkspacePageWrite) && !running.Flush.IsCompleted)) return;
         Task flush = _session.FlushPreferencesAsync();
         _workspacePageFlush = (_lastWorkspacePageWrite, flush);
-        _ = ObserveLastWorkspacePageWriteAsync(flush);
+        OpenActions.Start(() => ObserveLastWorkspacePageWriteAsync(flush), "preferences.workspace-page.flush");
     }
 
     private void InitializeWindowPreferences()
