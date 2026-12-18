@@ -129,6 +129,7 @@ public partial class ReaderAndRasterDeltaTests
             Assert.Contains("Observed edit", page.CurrentThread!.Posts[page.CurrentThread.FindPostIndex("43000")].Html!, StringComparison.Ordinal);
             Assert.Equal("43001", (posts.SelectedItem as ArchivePostRow)?.Id);
             Assert.False(page.HasPendingReaderUpdate);
+            Assert.Equal(0, page.ReaderUpdateTargetLookups);
 
             // The shown revision is the inspected one: polling it again reads nothing.
             before = ReaderLiveCounters.Of(page);
@@ -204,6 +205,93 @@ public partial class ReaderAndRasterDeltaTests
             BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
             Assert.Equal(before.Probes + 1, ReaderLiveCounters.Of(page).Probes);
             Assert.Equal(before.Reads, ReaderLiveCounters.Of(page).Reads);
+        });
+    }
+
+    [Theory]
+    [InlineData(false, false, 1)]
+    [InlineData(false, false, 2)]
+    [InlineData(true, false, 2)]
+    [InlineData(false, true, 2)]
+    public void ReaderLiveUpdateReusesPreparedTargetsOnlyForTheComparedSnapshots(bool follow, bool replaceDisplayed, int added)
+    {
+        using TempDirectory profile = new();
+        ReaderLiveRun(profile.Path, (page, _, catalog) =>
+        {
+            const int oldCount = 300;
+            ReaderLiveCapture(catalog, ReaderLiveSnapshot(profile.Path, oldCount));
+            BooruComponentDispatcher.Wait(page.LoadThreadAsync(ReaderLiveThread));
+            ArchivedThreadView displayed = page.CurrentThread!;
+            var before = ReaderLiveCounters.Of(page);
+            ReaderLiveCapture(catalog, ReaderLiveSnapshot(profile.Path, oldCount + added));
+            BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            Assert.True(page.HasPendingReaderUpdate);
+            Assert.Same(displayed, page.CurrentThread);
+
+            if (replaceDisplayed)
+            {
+                // Simulate replacing just the displayed reference between comparison and adoption.
+                // Here the new comparison baseline already contains the first of the offered posts.
+                CapturedPost[] replacement = ReaderLiveSnapshot(profile.Path, oldCount + 1).Posts.ToArray();
+                typeof(ArchivePage).GetField("_thread", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(page, new ArchivedThreadView(displayed.Summary with { PostCount = replacement.Length }, replacement));
+            }
+            if (follow) BooruComponentDispatcher.Wait(page.SetFollowLiveAsync(true));
+            else BooruComponentDispatcher.Wait(page.ShowReaderUpdatesAsync());
+
+            ArchivedThreadView current = page.CurrentThread!;
+            Assert.Equal(oldCount + added, current.PostCount);
+            Assert.Equal(before.Reads + 1, page.ReaderThreadReads);
+            Assert.Equal(replaceDisplayed ? 302 : 0, page.ReaderUpdateTargetLookups);
+            Assert.Equal(follow || replaceDisplayed ? "43301" : "43300", page.CurrentReaderPostId);
+            Assert.False(page.HasPendingReaderUpdate);
+            Assert.Equal("43300", ReaderThreadChanges.NewPostForRefresh(displayed, current, latest: false, out int baselineLookups));
+            Assert.Equal(301, baselineLookups);
+        });
+    }
+
+    [Fact]
+    public void ReaderLiveUpdateCannotRestoreItsTargetAfterNavigationCancelsTheAdoption()
+    {
+        using TempDirectory profile = new();
+        ReaderLiveRun(profile.Path, (page, window, catalog) =>
+        {
+            ResourceId nextId = new("4chan", "g", "53000");
+            CapturedThreadSnapshot before = ReaderLiveSnapshot(profile.Path, 4);
+            ReaderLiveCapture(catalog, before);
+            ReaderLiveCapture(catalog, before with
+            {
+                Id = nextId, Url = "https://boards.4chan.org/g/thread/53000",
+                Posts = [new("53000", 0, PostFieldPresence.Html, Html: "<p>Other thread</p>")]
+            });
+            BooruComponentDispatcher.Wait(page.LoadThreadAsync(ReaderLiveThread));
+            BooruComponentDispatcher.Wait(page.FocusPostAsync("43001"));
+            ReaderLiveCapture(catalog, ReaderLiveSnapshot(profile.Path, 5));
+            BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            Assert.True(page.HasPendingReaderUpdate);
+
+            TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            page.BeforePassiveReaderContentAsync = () => { entered.TrySetResult(); return release.Task; };
+            Task following = page.SetFollowLiveAsync(true);
+            try
+            {
+                BooruComponentDispatcher.Wait(entered.Task);
+                BooruComponentDispatcher.Wait(page.LoadThreadAsync(nextId));
+                BooruComponentDispatcher.Wait(page.FocusPostAsync("53000"));
+                var focus = window.FocusManager?.GetFocusedElement();
+                var anchor = page.CurrentReaderAnchor;
+                Assert.Equal("53000", anchor?.PostId);
+                release.TrySetResult();
+                BooruComponentDispatcher.Wait(following);
+                Assert.Equal(nextId, page.CurrentThread!.Summary.Id);
+                Assert.Equal("53000", page.CurrentReaderPostId);
+                Assert.Equal(anchor, page.CurrentReaderAnchor);
+                Assert.Same(focus, window.FocusManager?.GetFocusedElement());
+                Assert.False(page.HasPendingReaderUpdate);
+                Assert.Equal(0, page.ReaderUpdateTargetLookups);
+            }
+            finally { release.TrySetResult(); }
         });
     }
 

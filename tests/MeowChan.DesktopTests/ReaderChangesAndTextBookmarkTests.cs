@@ -45,8 +45,10 @@ public sealed class ReaderChangesAndTextBookmarkTests
             new ReaderPostChange("101", true),
             new ReaderPostChange("105", false, ReaderChangedText.Subject)
         }, ReaderThreadChanges.Compare(baseline, updated));
-        Assert.Equal("101", ReaderThreadChanges.NewPostForRefresh(baseline, updated, latest: false));
-        Assert.Equal("101", ReaderThreadChanges.NewPostForRefresh(baseline, updated, latest: true));
+        Assert.Equal("101", ReaderThreadChanges.NewPostForRefresh(baseline, updated, latest: false, out int firstLookups));
+        Assert.Equal("101", ReaderThreadChanges.NewPostForRefresh(baseline, updated, latest: true, out int lastLookups));
+        Assert.Equal(2, firstLookups);
+        Assert.Equal(updated.PostCount, lastLookups);
         Assert.Empty(ReaderThreadChanges.Compare(updated, baseline));
         Assert.Empty(ReaderThreadChanges.Compare(baseline, baseline));
         Assert.Equal(new ReaderPostChange("100", false, ReaderChangedText.Body),

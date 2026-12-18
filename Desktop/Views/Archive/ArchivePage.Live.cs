@@ -1,5 +1,6 @@
 using MeowChan.Desktop.WorkViews;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -31,6 +32,7 @@ public partial class ArchivePage
     internal long ReaderHiddenSkips { get; private set; }
     internal long ReaderSummaryCoveredSkips { get; private set; }
     internal long ReaderSummaryStaleResults { get; private set; }
+    internal long ReaderUpdateTargetLookups { get; private set; }
     private Window? _readerVisibilityWindow;
     private bool _readerWindowShown;
     /// <summary>The catch-up poll started when the reader's window became visible again (tests await it).</summary>
@@ -39,13 +41,33 @@ public partial class ArchivePage
     private bool _followReader;
     private ResourceId? _liveReaderId;
     private ArchivedThreadView? _readerChangesBaseline;
-    private ArchivedThreadView? _preparedReaderUpdate;
+    private PreparedReaderUpdate? _preparedReaderUpdate;
     // The catalog revision the reader last inspected (shown or fully read); null once the thread left the catalog.
     private long? _inspectedReaderRevision;
     private ArchiveThreadSummary? _pendingReaderUpdate;
     private ArchiveThreadSummary? _latestReaderSummary;
     internal Func<ResourceId, bool>? CanFollowLive { get; set; }
     internal Func<bool>? ReaderRefreshAllowed { get; set; }
+
+    private sealed record PreparedReaderUpdate(ArchivedThreadView Displayed, ArchivedThreadView Candidate,
+        string? FirstNew, string? LastNew)
+    {
+        internal static PreparedReaderUpdate? Compare(ArchivedThreadView displayed, ArchivedThreadView candidate,
+            CancellationToken token)
+        {
+            var changes = MeowChan.Desktop.ReaderThreadChanges.Compare(displayed, candidate, token);
+            if (changes.Count == 0) return null;
+            string? first = null, last = null;
+            foreach (var change in changes)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!change.New) continue;
+                first ??= change.PostId;
+                last = change.PostId;
+            }
+            return new(displayed, candidate, first, last);
+        }
+    }
 
     private void InitializeReaderUpdates()
     {
@@ -261,14 +283,14 @@ public partial class ArchivePage
                     // A different revision (also a thread that reappeared) starts one full read. Without a
                     // per-post revision in the catalog an edit or deletion is only visible in the posts themselves.
                     bool scanned = revision != null && revision != inspected && Current();
-                    bool hasChanges = false;
+                    PreparedReaderUpdate? update = null;
                     if (scanned)
                     {
                         ReaderThreadReads++;
                         prepared = await reader.ReadThreadAsync(id, _lifetime.Token);
                         if (Current() && prepared is { } candidate)
-                            hasChanges = await Task.Run(() => MeowChan.Desktop.ReaderThreadChanges.Compare(displayed, candidate,
-                                _lifetime.Token).Count > 0, _lifetime.Token);
+                            update = await Task.Run(() => PreparedReaderUpdate.Compare(displayed, candidate, _lifetime.Token),
+                                _lifetime.Token);
                     }
                     if (!Current())
                     {
@@ -290,8 +312,8 @@ public partial class ArchivePage
                         {
                             _latestReaderSummary = prepared!.Summary;
                             _inspectedReaderRevision = prepared.Summary.Revision;
-                            _preparedReaderUpdate = hasChanges ? prepared : null;
-                            _pendingReaderUpdate = _preparedReaderUpdate?.Summary;
+                            _preparedReaderUpdate = update;
+                            _pendingReaderUpdate = update?.Candidate.Summary;
                         }
                         // A stable revision keeps the inspected summary: capture switch and source state bump the
                         // revision too. Whether the thread is still watched is asked live through CanFollowLive.
@@ -329,11 +351,19 @@ public partial class ArchivePage
 
     internal async Task ShowReaderUpdatesAsync(bool deliberate = true)
     {
-        if (_ended || _busy || _thread == null || _preparedReaderUpdate is not { } prepared || !MayRefreshReaderNow) return;
+        if (_ended || _busy || _thread == null || _preparedReaderUpdate is not { } update || !MayRefreshReaderNow) return;
         ArchivedThreadView previous = _thread;
+        ArchivedThreadView prepared = update.Candidate;
         ResourceId id = previous.Summary.Id;
         int interactionRevision = _readerInteractionRevision;
-        string? target = MeowChan.Desktop.ReaderThreadChanges.NewPostForRefresh(previous, prepared, latest: _followReader);
+        string? target;
+        if (ReferenceEquals(previous, update.Displayed))
+            target = _followReader ? update.LastNew : update.FirstNew;
+        else
+        {
+            target = MeowChan.Desktop.ReaderThreadChanges.NewPostForRefresh(previous, prepared, latest: _followReader, out int lookups);
+            ReaderUpdateTargetLookups += lookups;
+        }
         // Guard the inner anchor restoration as well as the final follow target. Capturing
         // permission after LoadThreadAsync returns would already be too late for its focus write.
         using ReaderFocusIntent? focusIntent = deliberate ? null : new(this, requireRefreshAllowed: true);

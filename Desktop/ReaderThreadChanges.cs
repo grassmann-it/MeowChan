@@ -45,11 +45,13 @@ internal static class ReaderThreadChanges
         return changes.AsReadOnly();
     }
 
-    internal static string? NewPostForRefresh(ArchivedThreadView previous, ArchivedThreadView current, bool latest)
+    internal static string? NewPostForRefresh(ArchivedThreadView previous, ArchivedThreadView current, bool latest, out int lookups)
     {
+        lookups = 0;
         string? target = null;
         foreach (CapturedPost post in current.Posts)
         {
+            lookups++;
             if (previous.FindPostIndex(post.PostId) >= 0) continue;
             target = post.PostId;
             if (!latest) break;
