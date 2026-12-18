@@ -13,6 +13,55 @@ namespace MeowChan.DesktopTests;
 public sealed class ArchiveInitialReaderSelectionTests
 {
     [Fact]
+    public async Task HiddenMediaBuildsNoNeighbourRowsInEitherDirection()
+    {
+        using ReaderArchiveTestFixture archive = new();
+        const int center = 75;
+        ResourceId id = new("synthetic", "board", "100");
+        CapturedPost[] captured = Enumerable.Range(0, 151).Select(i => new CapturedPost(
+            (100 + i).ToString(), i, PostFieldPresence.All, Html: "post >>101",
+            Attachments: i == center ? [] : [new CapturedAttachment(0, "image.png")])).ToArray();
+        ArchivedThreadView view = await archive.CaptureAsync(id, "Reader neighbours", captured);
+        archive.Run(page =>
+        {
+            page.RegisterPostClassifier(new NeighbourStubs());
+            Assert.True(page.ToggleReaderViewOption("reader.view.hide-media"));
+            ReaderArchiveTestFixture.Load(page, view);
+            BooruComponentDispatcher.Wait(page.WaitForReaderViewAsync());
+            ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+            var find = typeof(ArchivePage).GetMethod("NeighbourMediaPost", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .CreateDelegate<Func<int, ArchivePostRow?>>(page);
+            posts.SelectedIndex = center;
+            ReaderPostRows hidden = Assert.IsType<ReaderPostRows>(posts.ItemsSource);
+            int before = hidden.BuiltCount;
+            Assert.Null(find(-1));
+            Assert.Null(find(1));
+            Assert.Equal(0, hidden.BuiltCount - before);
+            Assert.Equal("175", page.CurrentReaderPostId);
+
+            Assert.True(page.ToggleReaderViewOption("reader.view.hide-media"));
+            BooruComponentDispatcher.Wait(page.WaitForReaderViewAsync());
+            Assert.NotSame(hidden, posts.ItemsSource);
+            Assert.Equal("175", page.CurrentReaderPostId);
+            Assert.Equal("173", find(-1)?.Id);
+            Assert.Equal("177", find(1)?.Id);
+            Assert.False(posts.IsKeyboardFocusWithin);
+        });
+    }
+
+    private sealed class NeighbourStubs : IReaderPostClassifier
+    {
+        public long Revision => 1;
+        public bool UsesQuoteGraph => false;
+        public bool IsActive(ResourceId thread) => true;
+        public void Classify(ArchivedThreadView thread, ReaderQuoteGraph? quotes, ReaderPostVerdict[] verdicts, CancellationToken token)
+        {
+            verdicts[74] = new(ReaderPostVisibility.Stub, ReaderPostMarks.None, null);
+            verdicts[76] = new(ReaderPostVisibility.Stub, ReaderPostMarks.None, null);
+        }
+    }
+
+    [Fact]
     public async Task InitialEmbeddedReaderSelectsFirstRowWithoutKeyboardFocusAndEnablesFocusedMedia()
     {
         using ReaderArchiveTestFixture archive = new();

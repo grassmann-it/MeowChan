@@ -90,8 +90,8 @@ public partial class ArchivePage
     /// <summary>The nearest post in reading order with shown media before (delta &lt; 0) or after the focused post.</summary>
     private ArchivePostRow? NeighbourMediaPost(int delta)
     {
-        // The projection answers "has files" without building rows; only a candidate is materialized (and checked for hidden media).
-        if (ArchivePosts.ItemsSource is not ReaderPostRows rows || Projection is not { } projection) return null;
+        // Use the preference captured by the bound rows. The projection answers "has files" before a candidate is built.
+        if (ArchivePosts.ItemsSource is not ReaderPostRows { HideMedia: false } rows || Projection is not { } projection) return null;
         int start = ArchivePosts.SelectedIndex;
         if (start < 0 || rows.Count == 0) return null;
         int step = Math.Sign(delta);

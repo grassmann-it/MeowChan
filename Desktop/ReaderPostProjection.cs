@@ -365,13 +365,14 @@ internal sealed class ReaderPostProjection
 }
 
 // ItemsSourceView uses IList directly. Giving it only an enumerable would make it copy every row before layout.
-internal sealed class ReaderPostRows(ReaderPostProjection projection, Func<ReaderPostEntry, ArchivePostRow> build)
+internal sealed class ReaderPostRows(ReaderPostProjection projection, Func<ReaderPostEntry, ArchivePostRow> build, bool hideMedia = false)
     : IReadOnlyList<ArchivePostRow>, IList
 {
     // Callers can hold a row before its card is realized. Keep that identity until the list is replaced.
     private readonly Dictionary<int, ArchivePostRow> _rows = new();
 
     public int Count => projection.Count;
+    internal bool HideMedia { get; } = hideMedia;
     internal int BuiltCount { get; private set; }
     internal IEnumerable<ArchivePostRow> Materialized => _rows.Values;
 

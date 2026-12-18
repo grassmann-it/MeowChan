@@ -905,7 +905,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
                 ? current.Posts[openingIndex].PostedAt : null;
             PostRowContext context = new(current, openingPost, openingPostAt, now, unreadCarrier, unreadCount,
                 _readerView.HideMedia, projection?.IsOrdered == true, _mediaRead, _postInteraction);
-            ReaderPostRows? posts = projection == null ? null : new(projection, entry => BuildPostRow(entry, context));
+            ReaderPostRows? posts = projection == null ? null : new(projection, entry => BuildPostRow(entry, context), context.HideMedia);
 
             int selected = -1;
             if (projection != null && _projectionSelectionPost is { } target)
