@@ -196,10 +196,27 @@ public partial class MainWindow
     private BoardRow[] SelectedBoards() => _sessionRowsApplying ? Array.Empty<BoardRow>() : DownloadList(true).SelectedItems.Cast<object>().OfType<BoardRow>()
         .Where(row => _boardRows.TryGetValue(row.WatchId, out BoardRow? current) && ReferenceEquals(row, current)
             && (_appliedBoardSearchReconciliation?.Includes(row) ?? false)).ToArray();
-    private ThreadRow? LeadThread => _sessionRowsApplying || SelectedThreads().Length == 0 ? null
-        : SelectedThreads().FirstOrDefault(row => row.WatchId == _threadLeadId) ?? SelectedThreads().FirstOrDefault();
-    private BoardRow? LeadBoard => _sessionRowsApplying || SelectedBoards().Length == 0 ? null
-        : SelectedBoards().FirstOrDefault(row => row.WatchId == _boardLeadId) ?? SelectedBoards().FirstOrDefault();
+    private ThreadRow? LeadThread
+    {
+        get
+        {
+            ThreadRow[] selected = SelectedThreads();
+            foreach (ThreadRow row in selected)
+                if (row.WatchId == _threadLeadId) return row;
+            return selected.FirstOrDefault();
+        }
+    }
+
+    private BoardRow? LeadBoard
+    {
+        get
+        {
+            BoardRow[] selected = SelectedBoards();
+            foreach (BoardRow row in selected)
+                if (row.WatchId == _boardLeadId) return row;
+            return selected.FirstOrDefault();
+        }
+    }
 
     /// <summary>The press landed on a column header of a downloads table (and on no row).</summary>
     internal static bool IsDownloadColumnHeaderSource(object? source) => source is Visual visual

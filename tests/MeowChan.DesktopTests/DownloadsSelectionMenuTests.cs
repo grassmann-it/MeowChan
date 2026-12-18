@@ -34,6 +34,76 @@ public sealed class DownloadsSelectionMenuTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
     [Fact]
+    public void LeadGettersMaterializeEachSelectionOnce() => RunWithGrid(fixture =>
+    {
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+        var thread = Thread(1);
+        var board = new DesktopBoardEntry(3, new BoardSnapshot(new("offline", "a"),
+            "https://downloads.invalid/a/", "Board", "", null, null), "Offline fixture", "/a/");
+        fixture.ShowRows([thread, Thread(2)], [board]);
+        fixture.Select(1, 2);
+        var boards = fixture.Find<DataGrid>("BoardsDataGrid");
+        boards.SelectedItem = Assert.Single(boards.ItemsSource!.Cast<BoardRow>());
+
+        Check<ThreadRow>("Thread", fixture.Threads.SelectedItems.Cast<ThreadRow>().First(), 2);
+        Check<BoardRow>("Board", (BoardRow)boards.SelectedItem!, 3);
+        return Task.CompletedTask;
+
+        void Check<T>(string kind, T first, long leadId) where T : class
+        {
+            Type windowType = typeof(MainWindow);
+            var selection = windowType.GetMethod("Selected" + kind + "s", members)!
+                .CreateDelegate<Func<T[]>>(fixture.Window);
+            var lead = windowType.GetProperty("Lead" + kind, members)!.GetMethod!
+                .CreateDelegate<Func<T?>>(fixture.Window);
+            var id = windowType.GetField("_" + kind.ToLowerInvariant() + "LeadId", members)!;
+            T[] current = selection();
+            Assert.NotEmpty(current);
+            long oneSelection = Allocated(selection);
+            id.SetValue(fixture.Window, leadId);
+            Assert.Same(current[^1], lead());
+            long hit = Allocated(lead);
+            id.SetValue(fixture.Window, -1L);
+            Assert.Same(first, lead());
+            long fallback = Allocated(lead);
+            Assert.True(hit < 2 * oneSelection && fallback < 2 * oneSelection,
+                $"{kind}, bytes per call: selection {oneSelection}, lead hit {hit}, fallback {fallback}.");
+        }
+
+        static long Allocated<T>(Func<T> read)
+        {
+            for (int i = 0; i < 32; i++) read();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 128; i++) read();
+            return (GC.GetAllocatedBytesForCurrentThread() - before) / 128;
+        }
+    });
+
+    [Fact]
+    public void LeadFollowsTheAppliedSearchAndIsUnavailableDuringReconciliation() => RunWithGrid(async fixture =>
+    {
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+        var lead = typeof(MainWindow).GetProperty("LeadThread", members)!.GetMethod!
+            .CreateDelegate<Func<ThreadRow?>>(fixture.Window);
+        var leadId = typeof(MainWindow).GetField("_threadLeadId", members)!;
+        var applying = typeof(MainWindow).GetField("_sessionRowsApplying", members)!;
+        fixture.ShowThreads([Thread(1), Thread(2)]);
+        fixture.Select(1, 2);
+        leadId.SetValue(fixture.Window, 2L);
+        Assert.Equal(2L, lead()?.WatchId);
+
+        fixture.Window.FocusDownloadSearch();
+        fixture.Find<TextBox>("DownloadSearchInput").Text = "Thread 1";
+        await BooruTestSupport.WaitAsync(() => fixture.Window.VisibleThreads.Count == 1
+            && !(bool)applying.GetValue(fixture.Window)!, "the filtered selection");
+        leadId.SetValue(fixture.Window, 2L);
+        Assert.Equal(1L, lead()?.WatchId);
+        applying.SetValue(fixture.Window, true);
+        try { Assert.Null(lead()); }
+        finally { applying.SetValue(fixture.Window, false); }
+    });
+
+    [Fact]
     public void DownloadRowMenuKeepsItsSectionsAndDirectCommands() => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)], 1);
